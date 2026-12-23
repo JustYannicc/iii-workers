@@ -260,9 +260,19 @@ export interface SignInsShape {
   ) => Effect.Effect<Started, SignInFailed, AccountsEnv | CurrentSettings>;
   /**
    * Forget a sign-in that was started and will not be finished: its consent page never opened, or
-   * `why` it ended, told to whoever follows it.
+   * `why` it ended, told to whoever follows it. Whether it still waited: one whose callback came is
+   * being saved, and ends by itself.
    */
-  readonly forget: (state: string, why?: Said) => Effect.Effect<void>;
+  readonly forget: (state: string, why?: Said) => Effect.Effect<boolean>;
+  /**
+   * Another sign-in, `attempt`, connected the account this one waits for. One that was to make that
+   * account could no longer save it: it is forgotten, and whoever follows it hears of the other.
+   * False for one that renews an account or adds to it, which goes on.
+   */
+  readonly overtaken: (
+    state: string,
+    attempt: string
+  ) => Effect.Effect<boolean>;
   /** The attempt a `state` belongs to, waiting or finished, for the way back to the console. */
   readonly attemptOf: (state: string | undefined) => string | undefined;
   /** Finish the sign-in the service sent the browser back for. */
@@ -764,6 +774,17 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             if (attempt !== undefined && why !== undefined) {
               yield* attempt.progress.failed(why);
             }
+            return attempt !== undefined;
+          }),
+        overtaken: (state, by) =>
+          Effect.gen(function* overtaken() {
+            const attempt = attempts.get(state);
+            if (attempt === undefined || attempt.startedOn !== undefined) {
+              return false;
+            }
+            attempts.delete(state);
+            yield* states.join(attempt.progress.id, by);
+            return true;
           }),
         attemptOf: (state = "") =>
           attempts.get(state)?.progress.id ?? finished.get(state)?.attempt,

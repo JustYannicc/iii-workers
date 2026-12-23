@@ -44,6 +44,12 @@ import { notYet, findForStart } from "./start-service.ts";
  */
 const TAB_ARRIVES_MS = 3000;
 
+/**
+ * How long the browser may take to open a sign-in's tab. The page waits 20 seconds for all of the
+ * start (ui/src/state.ts): a slow browser is answered before that, while the page still hears it.
+ */
+const OPENS_WITHIN = "12 seconds";
+
 /** The header iii's browser sets, itself, on every request it fulfils on a tab's excepted path. */
 export const SESSION_HEADER = "iii-browser-session";
 
@@ -158,6 +164,9 @@ export interface SignInOf {
   readonly account: string;
 }
 
+const sameAccount = (one: SignInOf, other: SignInOf | undefined) =>
+  one.suite === other?.suite && one.account === other.account;
+
 interface Pending {
   readonly of: SignInOf;
   tab: string | undefined;
@@ -185,11 +194,20 @@ interface Tabs {
   /**
    * This sign-in takes the place of those started before it for the same suite and account: each is
    * forgotten by `forget` first, since without its tab on record a callback from anywhere could
-   * finish it, and then its tab closes. The panel stays for this one.
+   * finish it, and then its tab closes. The panel stays for this one. One `forget` says no longer
+   * waits is being saved: it is left to its own end.
    */
   readonly replaceEarlier: (
     state: string,
-    forget: (earlier: string) => Effect.Effect<void>
+    forget: (earlier: string) => Effect.Effect<boolean>
+  ) => Effect.Effect<void>;
+  /**
+   * This sign-in connected its account: the others still under way for it that `overtaken` ends
+   * close their tabs. Before `release`, which then leaves the panel to those that go on.
+   */
+  readonly endOvertaken: (
+    state: string,
+    overtaken: (other: string) => Effect.Effect<boolean>
   ) => Effect.Effect<void>;
   /** A sign-in whose tab never opened: forgotten. */
   readonly forget: (state: string) => Effect.Effect<void>;
@@ -282,11 +300,29 @@ export const signInTabsLayer = (
       const close = (tab: string, afterMs: number) =>
         leaving(Effect.sleep(afterMs).pipe(Effect.andThen(stop(tab))));
       // The panel is left to the sign-ins still under way, the one that took its place among them.
+      // The tab is one remembered: it closes only while the browser says it is connect's.
       const closeReplaced = (tab: string) =>
         leaving(
-          stop(tab),
+          connectsTab(tab).pipe(
+            Effect.flatMap((own) =>
+              Option.contains(own, true) ? stop(tab) : Effect.void
+            ),
+            Effect.provideContext(env)
+          ),
           Effect.suspend(() => (pending.size === 0 ? leavePanel : Effect.void))
         );
+      const endReplaced = Effect.fnUntraced(function* endReplaced(
+        state: string,
+        held: Pending
+      ) {
+        if (held.tab === undefined) {
+          // The browser has not said which tab yet: bind closes it when it does.
+          held.replaced = true;
+          return;
+        }
+        pending.delete(state);
+        yield* closeReplaced(held.tab);
+      });
       return SignInTabs.of({
         bind: (state, tab) =>
           Effect.gen(function* bind() {
@@ -318,18 +354,21 @@ export const signInTabsLayer = (
               if (other === state) {
                 return;
               }
+              if (sameAccount(held.of, of) && (yield* forget(other))) {
+                yield* endReplaced(other, held);
+              }
+            }
+          }),
+        endOvertaken: (state, overtaken) =>
+          Effect.gen(function* endOvertaken() {
+            const of = pending.get(state)?.of;
+            for (const [other, held] of pending) {
               if (
-                held.of.suite === of?.suite &&
-                held.of.account === of.account
+                other !== state &&
+                sameAccount(held.of, of) &&
+                (yield* overtaken(other))
               ) {
-                yield* forget(other);
-                if (held.tab === undefined) {
-                  // The browser has not said which tab yet: bind closes it when it does.
-                  held.replaced = true;
-                } else {
-                  pending.delete(other);
-                  yield* closeReplaced(held.tab);
-                }
+                yield* endReplaced(other, held);
               }
             }
           }),
@@ -530,6 +569,7 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       ttl_ms: Math.max(1, Math.ceil(started.expiresAt - at)),
       url: started.url,
     }).pipe(
+      Effect.timeout(OPENS_WITHIN),
       Effect.option,
       // Asked no more (the page went away, the call timed out): nothing will open, so a callback
       // waiting for its tab is answered now, and the sign-in is forgotten.

@@ -10,6 +10,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { onTestFinished, test } from "vitest";
 
 import { connectionsAt } from "../src/consoles.ts";
+import { accountChanged } from "../src/contracts.ts";
 import type { accountAttempt } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import {
@@ -172,7 +173,7 @@ const comesBack = async (attempt: typeof accountAttempt.output.Type) => {
       { within: "5 seconds" }
     )
   );
-  return registry;
+  return Object.assign(registry, { fire: console.fire });
 };
 
 test("a sign-in the person cancelled says so on its row", async () => {
@@ -184,6 +185,31 @@ test("a sign-in the person cancelled says so on its row", async () => {
   const said = registry.get(problems).todoist ?? "";
   assert.match(said, /declined\. Try again/u);
   assert.ok(!said.includes("planted-words"));
+});
+
+test("that a newer sign-in took its place is said until that account connects", async () => {
+  const registry = await comesBack({
+    account: "work",
+    reason: { key: "sign-in.replaced", text: "planted-words" },
+    service: "todoist",
+    state: "failed",
+  });
+  const said = () => registry.get(problems).todoist;
+  const changed = {
+    at: "2026-01-01T00:00:00Z",
+    message: "-",
+    service: "todoist",
+    status: "connected" as const,
+  };
+  assert.match(said() ?? "", /took this one's place/u);
+  await registry.fire(accountChanged.id, { ...changed, account: "home" });
+  assert.match(said() ?? "", /took this one's place/u);
+  await registry.fire(accountChanged.id, { ...changed, account: "work" });
+  await Effect.runPromise(
+    waitFor("the sentence to go", () => said() === undefined, {
+      within: "5 seconds",
+    })
+  );
 });
 
 test("a sign-in that connected leaves no problem on its row", async () => {

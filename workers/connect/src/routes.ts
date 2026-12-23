@@ -818,12 +818,22 @@ export const callbackPageLive = implement(
       const signIns = yield* SignIns;
       const attempt = signIns.attemptOf(query_params.state);
       const finished = yield* signIns.finish(query_params).pipe(Effect.result);
+      const tabs = yield* SignInTabs;
+      if (
+        finished._tag === "Success" &&
+        query_params.state !== undefined &&
+        attempt !== undefined
+      ) {
+        yield* tabs.endOvertaken(query_params.state, (other) =>
+          signIns.overtaken(other, attempt)
+        );
+      }
       // A sign-in started in iii's browser ends here either way: its tab closes, and its panel.
       // First the page hears of it: once it has asked how, it has opened the panel there is to close.
       if (attempt !== undefined && (yield* isHere(query_params.state))) {
         yield* tellPage(attempt);
       }
-      const ended = yield* (yield* SignInTabs).release(query_params.state);
+      const ended = yield* tabs.release(query_params.state);
       // That tab may reach no console: it closes, and the row on Connections says how it ended.
       const shown = (page: pages.PageResponse) => {
         if (Option.isSome(ended)) {

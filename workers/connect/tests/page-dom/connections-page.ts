@@ -23,6 +23,8 @@ export const mountConnections = async (
   client: ReturnType<typeof fakeConsole>,
   options: {
     readonly panels?: boolean;
+    /** What the person answers when the console asks to confirm: no, unless told. */
+    readonly confirms?: boolean;
     /** What opened Connections, when something did: a sign-in's tab that came back. */
     readonly context?: Readonly<Record<string, string>> | undefined;
   } = {}
@@ -92,7 +94,7 @@ export const mountConnections = async (
             ConfirmDialog,
             confirm: async ({ title }) => {
               prompts.push(title);
-              return await Promise.resolve(false);
+              return await Promise.resolve(options.confirms === true);
             },
           },
         },
@@ -146,6 +148,7 @@ export const mountConnections = async (
     open,
     calls: client.calls,
     timeouts: client.timeouts,
+    fire: client.fire,
     said,
     prompts,
     opened,

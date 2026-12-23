@@ -423,7 +423,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "sign-in.renew-no-store",
     () =>
-      "This account no longer has a supported marketplace. Connect it again.",
+      "This account no longer has a supported marketplace. Remove it, then connect it again.",
   ],
   [
     "sign-in.finishing",
@@ -935,7 +935,7 @@ const ATTEMPT = new Map<string, string>([
   ],
   [
     "sign-in.renew-no-store",
-    "This account no longer has a supported marketplace. Connect it again.",
+    "This account no longer has a supported marketplace. Remove it, then connect it again.",
   ],
   ["steps.ended", "This sign-in has ended. Start again."],
   [

@@ -201,6 +201,9 @@ test("an account whose stores are gone is told to connect again, not to try agai
   });
   await page.press("Sign in with Amazon");
   await vi.waitFor(() => {
-    assert.match(page.text(), /no longer has a supported marketplace/u);
+    assert.match(
+      page.text(),
+      /no longer has a supported marketplace\. Remove it, then connect it again\./u
+    );
   });
 });

@@ -442,6 +442,66 @@ const whoIn = (
 // check can predate the click, so retry the attempt read instead.
 const unreadable = Atom.family((_attempt: string) => Atom.make(false));
 
+/** What an attempt's ending says that is no longer so once its account is connected. */
+const UNTIL_CONNECTED = new Set(["sign-in.replaced", "sign-in.unconfirmed"]);
+
+/** Where a row says one of those: for which account, and the sentence. */
+interface SaidUntil {
+  readonly account: string;
+  readonly message: string;
+}
+const untilConnected = Atom.make<Readonly<Record<string, SaidUntil>>>({}).pipe(
+  Atom.keepAlive
+);
+
+/** Those rows once an attempt's ending is said on `suite`'s. */
+const saidUntilConnected = (
+  before: Readonly<Record<string, SaidUntil>>,
+  suite: string,
+  key: string,
+  {
+    account,
+    message,
+  }: { readonly account: string | undefined; readonly message: string }
+) => {
+  const { [suite]: _earlier, ...others } = before;
+  return account === undefined || !UNTIL_CONNECTED.has(key)
+    ? others
+    : { ...others, [suite]: { account, message } };
+};
+
+/** `account` is connected: what its row said until then goes, unless it says something else by now. */
+const nowConnected = (
+  { read, write }: Reach,
+  suite: string,
+  account: string
+) => {
+  const until = read(untilConnected)[suite];
+  const said = read(problems);
+  if (until?.account === account && said[suite] === until.message) {
+    const { [suite]: _over, ...others } = said;
+    write(problems, others);
+  }
+};
+
+/** Each answer of the MCP accounts' list, never the one kept while a newer is on its way. */
+const mcpConnected = consoleRuntime.atom((get) => {
+  const list = get(mcpAccountRows);
+  return Effect.sync(() => {
+    if (!AsyncResult.isSuccess(list) || list.waiting) {
+      return;
+    }
+    const reach = reachOf(get);
+    for (const { accounts, service } of list.value.services) {
+      for (const { label, state } of accounts) {
+        if (state === "connected") {
+          nowConnected(reach, service, label);
+        }
+      }
+    }
+  });
+});
+
 /**
  * Connect's account events, each handed to the waits, for as long as the waits are shown. The
  * stream is folded here rather than held in an atom, which keeps only the last of a burst.
@@ -450,6 +510,9 @@ const accountEvents = consoleRuntime.atom((get) =>
   events(accountChanged).pipe(
     Stream.runForEach((event) =>
       Effect.sync(() => {
+        if (event.status === "connected") {
+          nowConnected(reachOf(get), event.service, event.account);
+        }
         const wait = get
           .once(currentWaits)
           .waiting.find(
@@ -786,6 +849,14 @@ interface Reach {
   readonly write: <R, W>(atom: Atom.Writable<R, W>, value: W) => void;
 }
 
+/** That of an atom which reads without following what it reads. */
+const reachOf = (get: Atom.AtomContext): Reach => ({
+  read: (atom) => get.once(atom),
+  write: (atom, value) => {
+    get.set(atom, value);
+  },
+});
+
 /**
  * A suite's attempt in iii's browser ended without connecting: its wait ends, the row says how in
  * the page's words, and offers the same sign-in in a new tab.
@@ -834,12 +905,7 @@ const signInEndings = consoleRuntime.atom((get) =>
             return;
           }
           endHere(
-            {
-              read: (atom) => get.once(atom),
-              write: (atom, value) => {
-                get.set(atom, value);
-              },
-            },
+            reachOf(get),
             suite,
             wait.name,
             ended.outcome,
@@ -938,19 +1004,13 @@ const followAttempt = Atom.family((attempt: string) =>
         if (current === undefined) {
           return;
         }
+        // Its accounts are mcp-client's, which no account event of connect's announces. Asked before
+        // anything is said, so what is said is not held against the list from before.
+        if (wait.mcp !== undefined) {
+          get.refresh(mcpAccountRows);
+        }
         if (answer.state === "gone") {
-          yield* forgotten(
-            {
-              read: (atom) => get.once(atom),
-              write: (atom, value) => {
-                get.set(atom, value);
-              },
-            },
-            current
-          );
-          if (current.mcp !== undefined) {
-            get.refresh(mcpAccountRows);
-          }
+          yield* forgotten(reachOf(get), current);
           get.refresh(snapshot);
           // Another sign-in may have started while the account was read: its wait is not this one's.
           if (
@@ -974,6 +1034,15 @@ const followAttempt = Atom.family((attempt: string) =>
               ? `${name} refused the redirect URI. Check the allowed addresses for this client. This sign-in sent ${answer.redirect_uri}`
               : attemptWords(answer.reason.key, name, answer.account);
           get.set(problems, { ...get.once(problems), [suite]: message });
+          get.set(
+            untilConnected,
+            saidUntilConnected(
+              get.once(untilConnected),
+              suite,
+              answer.reason.key,
+              { account: answer.account ?? current.account, message }
+            )
+          );
           if (get.once(hereTabs)[suite] !== undefined) {
             get.set(hereFallback, { ...get.once(hereFallback), [suite]: true });
           }
@@ -999,10 +1068,6 @@ const followAttempt = Atom.family((attempt: string) =>
               `${who === undefined ? name : `${name}: ${who}`} is connected.`
             )
           );
-        }
-        // Its accounts are mcp-client's, which no account event of connect's announces.
-        if (wait.mcp !== undefined) {
-          get.refresh(mcpAccountRows);
         }
         get.set(waitState, {
           type: answer.state === "done" ? "done" : "stop",
@@ -1038,6 +1103,10 @@ const signInOutcomes = Atom.make((get) => {
   get.mount(accountEvents);
   get.mount(signInEndings);
   get.mount(attemptEndings);
+  // Read only while a row waits for its account to be there.
+  if (Object.keys(get(untilConnected)).length > 0) {
+    get.mount(mcpConnected);
+  }
   for (const wait of get(currentWaits).waiting) {
     if (wait.attempt !== undefined) {
       get.mount(followAttempt(wait.attempt));
@@ -2447,6 +2516,15 @@ const mcpLeft = Effect.fnUntraced(function* mcpLeft({
   }
 });
 
+/** A sign-in that took the place of the one the row waits for did not open: that one is over too. */
+export const mcpWaitOver = consoleRuntime.fn<McpAsked>()(mcpLeft);
+
+/** The steps of a removal that stopped after the account was signed out. */
+const SIGNED_OUT_BEFORE = new Set<McpAccountRefused["step"]>([
+  "remove",
+  "confirm",
+]);
+
 /** One of the MCP accounts' calls, its refusal in the page's own words from connect's code. */
 const mcpCall = <A, E extends Failure, R>(
   write: Effect.Effect<A, E, R>,
@@ -2533,7 +2611,16 @@ export const signOutMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
 export const removeMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
   mcpClicked(asked.service).pipe(
     Effect.andThen(
-      mcpCall(call(mcpAccountsRemove, asked, { timeout: WRITE_TIMEOUT }))
+      mcpCall(
+        call(mcpAccountsRemove, asked, { timeout: WRITE_TIMEOUT }).pipe(
+          Effect.tapError((failure) =>
+            failure instanceof McpAccountRefused &&
+            SIGNED_OUT_BEFORE.has(failure.step)
+              ? mcpLeft(asked)
+              : Effect.void
+          )
+        )
+      )
     ),
     Effect.tap(() => mcpLeft(asked))
   )

@@ -19,7 +19,7 @@ import type { ReactNode, SubmitEvent } from "react";
 import { ServiceLogo } from "service-logos/react";
 
 import { serverName } from "../../src/mcp-names.ts";
-import { attemptWords, GENERIC, SaidHere } from "./failure-words.ts";
+import { GENERIC, SaidHere } from "./failure-words.ts";
 import { QUIET } from "./look.ts";
 import {
   actsOn,
@@ -36,6 +36,7 @@ import type { Opener } from "./sign-in-tab.ts";
 import type { McpStart } from "./state.ts";
 import {
   addMcpAccount,
+  mcpWaitOver,
   removeMcpAccount,
   signInMcpAccount,
   signOutMcpAccount,
@@ -132,12 +133,6 @@ const SignInState = ({
   const waits =
     wait !== undefined &&
     !accounts.some((account) => finishedSignIn(wait.mcp, account));
-  // What it said was not confirmed yet is, once the list shows that account connected.
-  const confirmed = accounts.some(
-    ({ label, state }) =>
-      state === "connected" &&
-      problem === attemptWords("sign-in.unconfirmed", service.name, label)
-  );
   return (
     <>
       {waits && (
@@ -157,7 +152,7 @@ const SignInState = ({
           </Button>
         </div>
       )}
-      {problem !== undefined && !confirmed && (
+      {problem !== undefined && (
         <p className="text-destructive text-sm" role="alert">
           {problem}
         </p>
@@ -199,6 +194,7 @@ export const McpAccountsCard = ({
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
   const waits = useAtomSet(waitState);
+  const waitOver = useAtomSet(mcpWaitOver);
   const accounts = row?.accounts ?? [];
   const waiting =
     row === undefined
@@ -228,19 +224,27 @@ export const McpAccountsCard = ({
   /** Opens an account's sign-in in the tab of this click, then waits on the row for how it ends. */
   const signInTo = async (label: string, tab: Opener, ask: typeof signIn) => {
     let attempt: string | undefined;
-    await openInTab(
-      tab,
-      async () => {
-        const asked: Mutable<McpStart> = { label, service: service.id };
-        if (tab.console !== undefined) {
-          asked.console = tab.console;
-        }
-        const started = await ask(asked);
-        ({ attempt } = started);
-        return started.authorize_url;
-      },
-      onStart
-    );
+    try {
+      await openInTab(
+        tab,
+        async () => {
+          const asked: Mutable<McpStart> = { label, service: service.id };
+          if (tab.console !== undefined) {
+            asked.console = tab.console;
+          }
+          const started = await ask(asked);
+          ({ attempt } = started);
+          return started.authorize_url;
+        },
+        onStart
+      );
+    } catch (error) {
+      // mcp-client keeps one sign-in for an account: this one took the earlier one's place.
+      if (attempt !== undefined) {
+        waitOver({ label, service: service.id });
+      }
+      throw error;
+    }
     if (attempt !== undefined) {
       const server = serverName(service.id, label);
       waits({

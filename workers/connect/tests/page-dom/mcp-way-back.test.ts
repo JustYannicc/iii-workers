@@ -7,6 +7,7 @@ import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
+import { stepsWorkersChanged } from "../../src/contracts.ts";
 import type { accountAttempt } from "../../src/contracts.ts";
 import type { McpAccountRow } from "../../ui/src/mcp-accounts.ts";
 import { answers, service } from "../service-answers.ts";
@@ -31,6 +32,12 @@ const mounted = async (
 ) => {
   const reply = answers([]);
   let starts = 0;
+  const second = Promise.withResolvers<{
+    attempt: string;
+    authorize_url: string;
+  }>();
+  /** Where the next removal stops. */
+  const removal = new Map<"step", string>();
   const ended = Promise.withResolvers<Attempt>();
   let accounts = [
     row(before),
@@ -62,15 +69,25 @@ const mounted = async (
       }
       case "connect::mcp-accounts::sign-in-again": {
         starts += 1;
-        // Only the first click's sign-in starts: a later one is left asking.
+        // Only the first click's sign-in starts: a later one is left asking, or answered as told.
         return starts === 1
           ? { attempt: ATTEMPT, authorize_url: AUTHORIZE }
-          : await Promise.withResolvers<never>().promise;
+          : await second.promise;
       }
       case "connect::mcp-accounts::add": {
         throw typedFailure(id, {
           _tag: "McpAccountRefused",
           code: "label_taken",
+        });
+      }
+      case "connect::mcp-accounts::remove": {
+        if (!removal.has("step")) {
+          return { removed: true };
+        }
+        throw typedFailure(id, {
+          _tag: "McpAccountRefused",
+          code: "removal_incomplete",
+          step: removal.get("step"),
         });
       }
       case "connect::mcp-accounts::sign-out": {
@@ -84,7 +101,11 @@ const mounted = async (
       }
     }
   });
-  const page = await mountConnections(client, { panels: true, context });
+  const page = await mountConnections(client, {
+    confirms: true,
+    context,
+    panels: true,
+  });
   await vi.waitFor(() => {
     page.button(AGAIN);
   });
@@ -98,12 +119,11 @@ const mounted = async (
       await ended.promise;
     });
   };
-  /** The list changes on mcp-client's side: the page reads it again when it is looked at. */
+  /** The list changes on mcp-client's side: the page reads it again when a worker comes or goes. */
   const listed = async (state: McpAccountRow["state"]) => {
     accounts = [row(state), ...accounts.slice(1)];
     await act(async () => {
-      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-      await Promise.resolve();
+      await page.fire(stepsWorkersChanged.id, {});
     });
   };
   const start = async () => {
@@ -112,7 +132,7 @@ const mounted = async (
       assert.match(text(), /Finish signing in to work in the new tab\./u);
     });
   };
-  return { ...page, alert, end, listed, start, text };
+  return { ...page, alert, end, listed, removal, second, start, text };
 };
 
 const failed = (key: string): Attempt => ({
@@ -269,4 +289,52 @@ test("not confirmed yet goes once the list shows the account connected", async (
   await vi.waitFor(() => {
     assert.equal(page.alert(), undefined);
   });
+  // It does not come back once that session ends.
+  await page.listed("sign_in_again");
+  await vi.waitFor(() => {
+    assert.equal(page.button(AGAIN).disabled, false);
+    assert.match(page.text(), /work\s*Sign in again/u);
+  });
+  assert.equal(page.alert(), undefined);
 });
+
+test("a second sign-in whose tab was closed before it opened ends the wait for the first", async () => {
+  const page = await mounted("sign_in_again");
+  await page.start();
+  await page.press(AGAIN);
+  const tab = page.tabs.at(-1);
+  assert.ok(tab !== undefined && page.tabs.length === 2);
+  tab.closed = true;
+  await act(async () => {
+    page.second.resolve({ attempt: "another", authorize_url: AUTHORIZE });
+    await page.second.promise;
+  });
+  await vi.waitFor(() => {
+    assert.match(page.alert() ?? "", /closed before it opened/u);
+  });
+  assert.doesNotMatch(page.text(), /Finish signing in/u);
+});
+
+for (const [step, waits] of [
+  [undefined, false],
+  ["remove", false],
+  ["confirm", false],
+  // Not signed out: the sign-in under way can still finish.
+  ["sign_out", true],
+] as const) {
+  test(`a removal ${step === undefined ? "that went through" : `stopped at ${step}`} ${waits ? "leaves" : "ends"} the wait`, async () => {
+    const page = await mounted("sign_in_again");
+    await page.start();
+    if (step !== undefined) {
+      page.removal.set("step", step);
+    }
+    await page.press("Remove work");
+    await vi.waitFor(() => {
+      assert.match(
+        page.text(),
+        step === undefined ? /Removed work\./u : /Press Remove again/u
+      );
+    });
+    assert.equal(/Finish signing in to work in/u.test(page.text()), waits);
+  });
+}

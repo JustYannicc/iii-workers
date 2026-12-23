@@ -113,13 +113,32 @@ test("Plex's row gets the code and a link that sends the person back to it, not 
         headers.location,
         `${MAIN}#/connect-accounts/${plex.id}/${started.attempt}`
       );
+      // One that is not listed changes nothing: the tab still goes to the listed one.
+      yield* codeSignInLive.handler({
+        account: "home",
+        console: "https://evil.example.com/",
+        service: plex.id,
+      });
+      const kept = yield* back(started.attempt);
+      assert.equal(kept.headers.location, headers.location);
       yield* posted({ account: "home", service: plex.id });
       assert.equal(
         stand.seen.filter(({ what }) => what.startsWith("POST")).length,
         2
       );
+    })
+  );
+});
+
+test("Plex's row hears that the account is connected once the code is confirmed", async () => {
+  await pin(({ plex, stand }) =>
+    Effect.gen(function* confirmed() {
+      const { attempt } = yield* codeSignInLive.handler({
+        account: "home",
+        service: plex.id,
+      });
       stand.confirmed = true;
-      assert.deepEqual(yield* ended(started.attempt), {
+      assert.deepEqual(yield* ended(attempt), {
         account: "home",
         service: plex.id,
         state: "done",
