@@ -138,6 +138,8 @@ const RecordFields = {
   key_ends_at: Schema.optionalKey(Schema.String),
   // The key (its key_revision) a renewal was asked for: never asked again for the same one.
   key_renewal_tried: Schema.optionalKey(Schema.String),
+  // That renewal is under way: still so after a restart, its answer may be lost (key-renewal.ts).
+  key_renewing: Schema.optionalKey(Schema.Literal(true)),
   // Each renewal gives the refresh token a new life, so it has no end while connect renews it.
   refresh_rolls: Schema.optionalKey(Schema.Literal(true)),
   // When the service last refused to renew it while its access token still worked: it stops at
@@ -1997,6 +1999,7 @@ const shown = (
       "began_at",
       "key_ends_at",
       "key_renewal_tried",
+      "key_renewing",
       "refresh_ends_at",
       "refresh_rolls",
       "renewal_refused_at",

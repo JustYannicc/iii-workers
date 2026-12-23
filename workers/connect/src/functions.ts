@@ -79,7 +79,7 @@ import { checkSoon } from "./first-checks.ts";
 import { GitHubTokens } from "./github-tokens.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { endKey, markLeaving, sweepLeaving } from "./kept-keys.ts";
-import { renewKeys } from "./key-renewal.ts";
+import { renewKeys, settleRenewals } from "./key-renewal.ts";
 import { beginObservation, observeAnswer } from "./limits.ts";
 import { whyNotMedia } from "./media.ts";
 import { moveTold, tellPerson } from "./notices.ts";
@@ -258,6 +258,8 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
   Effect.gen(function* checkAccountsHandler() {
     const log = yield* EvlogLogger;
     yield* sweepRefusals;
+    // Before the checks, which would say of a key lost at its renewal only that it is refused.
+    yield* settleRenewals;
     const result = yield* checkAll(input.force === true);
     // A key renewed now is delivered and copied below.
     yield* renewKeys;

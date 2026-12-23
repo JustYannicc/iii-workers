@@ -10,7 +10,10 @@
 // - the new key goes into the store under the same name before anything else happens.
 //
 // Whatever goes wrong before the answer leaves the key as it was, and its person is told of its end
-// in time (ends.ts). After a lost answer the account's own check says whether it still works.
+// in time (ends.ts). The account says that a renewal is under way until its outcome is known: so
+// when an answer is lost, or connect stops before the new key is saved, the service is asked
+// whether the key still works, at once, at connect's next start and at every check until it says,
+// and the page asks for a new key as soon as it does not.
 import {
   Clock,
   Effect,
@@ -19,6 +22,7 @@ import {
   Redacted,
   Schedule,
   Schema,
+  Struct,
 } from "effect";
 import { EvlogLogger } from "iii-effect";
 
@@ -32,10 +36,11 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { send, sendAs } from "./api.ts";
-import { checkAccount } from "./check.ts";
+import { send, sendAs, whoIs } from "./api.ts";
 import type { Service } from "./contracts.ts";
+import { Credentials } from "./credentials.ts";
 import { bindings } from "./key-bindings-store.ts";
+import { nameOf, say, sayingOf } from "./said.ts";
 import { atSite } from "./sites.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 import { changingLinks } from "./web-links.ts";
@@ -139,12 +144,81 @@ const rehearsed = Effect.fnUntraced(function* rehearsed(name: string) {
 const noteTried = Effect.fnUntraced(function* noteTried(record: AccountRecord) {
   yield* updateAccount(record, (current) =>
     sameKey(current, record) && current.key_revision !== undefined
-      ? { ...current, key_renewal_tried: current.key_revision }
+      ? {
+          ...current,
+          key_renewal_tried: current.key_revision,
+          key_renewing: true,
+        }
       : current
   );
   const noted = yield* findAccount(record.service, record.account);
   return (
     sameKey(noted, record) && noted.key_renewal_tried === record.key_revision
+  );
+});
+
+/** The outcome of a renewal is known: the account no longer says that one is under way. */
+const noteSettled = (record: AccountRecord) =>
+  updateAccount(record, (current) =>
+    sameKey(current, record)
+      ? Struct.omit(current, ["key_renewing", "last_error"])
+      : current
+  );
+
+/**
+ * After a renewal whose outcome is not known: whether the key still works, asked of the service. One
+ * it refuses is gone, and so is the new one. One that does not answer is asked again later.
+ */
+const settle = Effect.fnUntraced(function* settle(
+  given: Service,
+  found: AccountRecord
+) {
+  const record = yield* findAccount(suiteOf(given), found.account);
+  const name = keyName(record.secret);
+  if (
+    record.key_renewing !== true ||
+    record.status !== "connected" ||
+    name === undefined
+  ) {
+    return;
+  }
+  const service = atSite(given, record.site);
+  const held = yield* (yield* TokenStore).read(name);
+  const who = Option.isNone(held)
+    ? Option.none()
+    : yield* whoIs(service, held.value).pipe(
+        // No answer is one too: it is not known yet.
+        Effect.orElseSucceed(() => Option.none())
+      );
+  if (Option.isSome(who) && who.value.status === 200) {
+    yield* noteSettled(record);
+    yield* Effect.logInfo("a key whose renewal was cut short still works");
+    return;
+  }
+  if (Option.isNone(held) || (Option.isSome(who) && who.value.status === 401)) {
+    yield* (yield* Credentials).broken(
+      service,
+      record,
+      say("credentials.key-renewal-lost", { service: nameOf(service) })
+    );
+    yield* Effect.logWarning(
+      "a key's renewal was cut short and the new key is lost; its account asks for another"
+    );
+    return;
+  }
+  // The page says so meanwhile, rather than that all is well.
+  yield* updateAccount(record, (current) =>
+    sameKey(current, record)
+      ? {
+          ...current,
+          last_error: sayingOf(
+            say("credentials.key-renewal-unknown", { service: nameOf(service) })
+          ),
+        }
+      : current
+  );
+  yield* Effect.logWarning(
+    "whether a key survived its renewal is not known yet; asked again at the next check"
   );
 });
 
@@ -188,7 +262,7 @@ const asked = Effect.fnUntraced(function* asked(
   yield* updateAccount(record, (current) =>
     sameKey(current, record)
       ? {
-          ...current,
+          ...Struct.omit(current, ["key_renewing"]),
           began_at: new Date().toISOString(),
           key_ends_at: new Date(
             Number.isNaN(end) ? Date.parse(until) : end
@@ -240,26 +314,51 @@ const renewOne = Effect.fnUntraced(function* renewOne(
   if (ended === "renewed") {
     yield* Effect.logInfo("a key was renewed before it ended");
   } else if (ended === "refused") {
+    yield* noteSettled(record);
     yield* Effect.logWarning(
       "a key could not be renewed; its person is told before it ends"
     );
   } else {
-    yield* Effect.logWarning(
-      "the answer to a key's renewal was lost; its account is checked now"
-    );
-    yield* checkAccount(service, record);
+    yield* settle(given, record);
   }
 });
+
+/** The services whose keys are renewed, each with how. */
+const renewingServices = services.list.pipe(
+  Effect.map((known) =>
+    known.flatMap((service) =>
+      service.auth.type === "api_key" && service.auth.renews !== undefined
+        ? [{ renews: service.auth.renews, service }]
+        : []
+    )
+  )
+);
+
+/** Every renewal whose outcome is not known, at connect's start and at every check. Never fails. */
+export const settleRenewals = Effect.gen(function* settleRenewals() {
+  const known = yield* services.list;
+  for (const record of yield* accountsOf()) {
+    const service = known.find(
+      (each) => suiteOf(each) === record.service && each.id in onOf(record)
+    );
+    if (record.key_renewing === true && service !== undefined) {
+      yield* changingLinks(settle(service, record), service).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("a key's renewal was not settled this round", cause)
+        )
+      );
+    }
+  }
+}).pipe(
+  Effect.catchCause((cause) =>
+    Effect.logWarning("the renewals to settle were not looked for", cause)
+  )
+);
 
 /** At every scheduled check: renews the keys whose end is near. Never fails. */
 export const renewKeys = Effect.gen(function* renewKeys() {
   const now = yield* Clock.currentTimeMillis;
-  const known = yield* services.list;
-  const renewing = known.flatMap((service) =>
-    service.auth.type === "api_key" && service.auth.renews !== undefined
-      ? [{ renews: service.auth.renews, service }]
-      : []
-  );
+  const renewing = yield* renewingServices;
   if (renewing.length === 0) {
     return;
   }
