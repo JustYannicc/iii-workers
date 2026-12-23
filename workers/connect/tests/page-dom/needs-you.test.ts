@@ -64,6 +64,8 @@ interface World {
   readonly stepsAfter?: Promise<unknown>;
   /** The MCP server refuses to start a sign-in. */
   readonly refused?: true;
+  /** The MCP server starts a sign-in only once this has. */
+  readonly startsAfter?: Promise<unknown>;
 }
 
 /** What starts a sign-in, whichever way: none of them is answered but an MCP server's. */
@@ -81,6 +83,7 @@ const mounted = async (world: World) => {
   const reply = answers([]);
   const client = fakeConsole(async (id, payload) => {
     if (id === "connect::mcp-accounts::sign-in-again") {
+      await world.startsAfter;
       if (world.refused === true) {
         throw typedFailure(id, { _tag: "McpAccountRefused", code: "changed" });
       }
@@ -390,10 +393,15 @@ test.each([
     assert.ok(start);
     // The next account's line is where the first was, and any row may be under the pointer.
     await page.press(page.inBlock("Sign in again"));
-    await page.press(page.button("More for home at Music"));
+    const elsewhere = page.button("More for home at Music");
+    let landed = 0;
+    elsewhere.addEventListener("click", () => {
+      landed += 1;
+    });
+    await page.press(elsewhere);
+    assert.equal(landed, 0);
     assert.deepEqual(page.begun(), [start]);
     assert.equal(page.tabs.length, 0);
-    assert.equal(document.querySelector('[role="menu"]'), null);
     // A press of its own counts again.
     await vi.waitFor(async () => {
       await page.press(page.inBlock("Sign in again"));
@@ -401,6 +409,37 @@ test.each([
     });
   }
 );
+
+test("a line that goes long after its press takes no click with it", async () => {
+  const answer = Promise.withResolvers<undefined>();
+  const page = await mounted({
+    accounts: [home("music", endsSoon)],
+    mcp: [cloud("sign_in_again")],
+    services: [...cloudService, ...music],
+    startsAfter: answer.promise,
+  });
+  await page.listed(2);
+  const elsewhere = page.button("More for home at Music");
+  let landed = 0;
+  elsewhere.addEventListener("click", () => {
+    landed += 1;
+  });
+  await page.press(page.inBlock("Sign in again"));
+  await page.press(elsewhere);
+  assert.equal(landed, 0);
+  // The moment of the press is over, and the server has still not answered.
+  await vi.waitFor(async () => {
+    await page.press(elsewhere);
+    assert.equal(landed, 1);
+  });
+  await act(async () => {
+    answer.resolve(undefined);
+    await answer.promise;
+  });
+  await page.listed(1);
+  await page.press(elsewhere);
+  assert.equal(landed, 2);
+});
 
 test("five lines are shown, and the rest are under Needs attention", async () => {
   const page = await mounted(six);
