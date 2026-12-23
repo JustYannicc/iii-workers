@@ -23,6 +23,7 @@ import { workersList } from "../src/callees.ts";
 import { declaredStatus } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { syncDeclared } from "../src/declared-copies.ts";
+import { copies } from "../src/declared-copy-records.ts";
 import { Declared, judge, loadDeclarations } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
 import { BegunOnPage } from "../src/declared-gate.ts";
@@ -1429,6 +1430,29 @@ test("a key kept at a copy's one name that connect may not read is said as one n
       assert.deepEqual(made.records("connect.accounts"), []);
     })
   );
+});
+
+test("a key given once that a script stored shows as given, and connect's own rounds neither take it over nor delete it; with nothing stored it is not given", async () => {
+  const stored = world(declarationsOf(EXIT_ENTRY));
+  stored.made.secrets.set("TS_AUTH_KEY", "kept-by-hand");
+  stored.made.readersOf.set("TS_AUTH_KEY", ["tailscale"]);
+  const empty = world(declarationsOf(EXIT_ENTRY));
+  const drawn = async ({ run, within }: typeof stored) => {
+    const exit = await run(
+      Effect.gen(function* drawRow() {
+        yield* registerDeclared;
+        yield* syncDeclared();
+        assert.deepEqual(yield* copies.list, [], "none is connect's own");
+        return yield* listServicesLive.handler({});
+      }).pipe(within)
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    return suiteLook(rowOf(exit.value, [], "network-join")).label;
+  };
+  assert.equal(await drawn(stored), "Given");
+  assert.equal(await drawn(empty), "Not given yet");
+  assert.equal(stored.made.secrets.get("TS_AUTH_KEY"), "kept-by-hand");
+  assert.deepEqual(stored.made.readersOf.get("TS_AUTH_KEY"), ["tailscale"]);
 });
 
 /**

@@ -83,6 +83,16 @@ test("a key given once is given, never connected, and its form names no worker o
   assert.equal(button.textContent, "Give the key");
   assert.doesNotMatch(text, /Connect/u);
   assert.doesNotMatch(text, INTERNAL);
+  const stored = render(
+    row({
+      keptElsewhere: true,
+      kind: "one_time",
+      owner: "running",
+      readers: "owner",
+    })
+  );
+  assert.equal(stored.button.textContent, "Give a new key");
+  assert.doesNotMatch(stored.text, INTERNAL);
   const again = render(
     row({
       givenAt: "2026-12-19T12:00:00.000Z",
