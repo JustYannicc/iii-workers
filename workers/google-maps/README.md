@@ -50,13 +50,13 @@ The first account is the default. For a different key, choose **Add another Goog
 
 ### How Connect checks the key
 
-Linking makes no request to Google. **Key saved, not checked** means Connect has yet to see Google accept this key. The account can have `status: "connected"` with `key_unchecked: true`.
+Connect tries the key as you paste it by asking Places for one place's own id, a request Google neither limits nor charges for ([Place Details Essentials, IDs Only](https://developers.google.com/maps/billing-and-pricing/pricing)), and keeps only a key Google accepts. It asks again every few hours, and with **Check now** on the account's row. One key serves all five services, so this one request proves it.
 
-Wait for a Maps request you need. For example, when Geocoding returns `OK` or `ZERO_RESULTS`, Connect clears `key_unchecked` and the account shows **Connected**. This confirms the key worked for that request. Other APIs may still be disabled or restricted, and other accounts keep their own status.
+The check needs Places API (New) enabled for the key. While it is not, the account says **Needs attention**, though the other APIs may work. Each of them may still be disabled or restricted by itself.
 
 A bad query, disabled API or permission denial leaves the key's status unchanged. HTTP 400 or 403 alone cannot identify a bad key. Places can reject a key with `API_KEY_INVALID` or an explicit invalid key message. Geocoding can reject it even in HTTP 200, but only when `REQUEST_DENIED` comes with an invalid key message.
 
-If Google rejects the key, choose **Reconnect** on that account in **Connections**. To rotate a working key, choose **Replace key** on its row. The replacement starts unchecked and keeps the same account and default selection.
+If Google rejects the key, choose **Reconnect** on that account in **Connections**. To rotate a working key, choose **Replace key** on its row. The replacement is checked as you paste it and keeps the same account and default selection.
 
 ## What a person can do in Google Maps
 

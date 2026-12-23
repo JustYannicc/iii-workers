@@ -29,7 +29,8 @@ import {
   withNewAccountId,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { identityBinding, whoIs } from "./api.ts";
+import { identityBinding, tryProof, whoIs } from "./api.ts";
+import { paidMiss } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
@@ -63,6 +64,7 @@ import { noteKeyEnd } from "./key-end.ts";
 import { clientSecrets } from "./oauth-clients.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
 import { ownPlace } from "./place.ts";
+import { bestToProve, costsToProve } from "./proof.ts";
 import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { keptKeyName } from "./secret-names.ts";
@@ -73,13 +75,27 @@ import { changingLinks } from "./web-links.ts";
 
 const refused = (reason: Said): SignInFailed => signInFailed("key", reason);
 
+/** Whose a key is, and what a real call to the service with it showed. */
+type Tried = Pick<
+  AccountRecord,
+  | "check_retry"
+  | "identity"
+  | "key_worked_at"
+  | "paid_checks"
+  | "proved_at"
+  | "used_at"
+>;
+
 /**
  * Whose a key is, tried before anything is written: a key that cannot be read, or that the
- * service refuses, links nothing. A service with nothing to ask takes the key on trust.
+ * service refuses, links nothing. A service that cannot say whose a key is is asked the small read
+ * its description names (api.check), at the best of the services the key turns on; one that did not
+ * answer that is saved, and checked again soon. One with nothing to ask is saved unproved.
  */
 const whoseKey = Effect.fnUntraced(function* whoseKey(
   service: Service,
-  trial: AccountRecord
+  trial: AccountRecord,
+  together: readonly Service[]
 ) {
   // Both failures are connect's own (credentials.ts), said again from the phrase they carry; the
   // key's reference is never said, since a failure names no secret's name.
@@ -118,9 +134,37 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
         : keyCheckRefusal(service, status)
     );
   }
-  return Option.isSome(answer)
-    ? (answer.value.identity ?? trial.identity)
-    : trial.identity;
+  const at = yield* now;
+  if (Option.isSome(answer)) {
+    return {
+      identity: answer.value.identity ?? trial.identity,
+      proved_at: at,
+      used_at: { [service.id]: at },
+    } satisfies Tried;
+  }
+  const { identity } = trial;
+  const [asked = service] = bestToProve([service, ...together]);
+  const shown = yield* tryProof(atSite(asked, trial.site), key);
+  if (shown === "refused") {
+    return yield* refused(say("keys.refused", { service: serviceName }));
+  }
+  // A client's own token was just made by the service: that is its answer.
+  const proved =
+    shown === "proved" || service.auth.type === "client_credentials";
+  if (!proved && costsToProve(asked)) {
+    // That was the one check: it is made again only because it was not answered.
+    return { identity, ...paidMiss(0, Date.parse(at)) } satisfies Tried;
+  }
+  return (
+    proved
+      ? {
+          identity,
+          key_worked_at: at,
+          proved_at: at,
+          used_at: { [asked.id]: at },
+        }
+      : { identity }
+  ) satisfies Tried;
 });
 
 /** What a key check's answer means, by its status: connect never repeats the service's own words. */
@@ -261,13 +305,6 @@ const fieldsOf = Effect.fnUntraced(function* fieldsOf(
   }
   return { fields };
 });
-
-/**
- * For a client (client_credentials): the service gave it a token as it was linked, or the link was
- * refused. So it has worked once, unlike a key nobody can ask about.
- */
-const workedAtLink = (service: Service, at: string) =>
-  service.auth.type === "client_credentials" ? { key_worked_at: at } : {};
 
 /** Link the key the secret store holds under `secret` as an account of the service's suite. */
 /** How a link names the account: as asked (the default), or for whom the service says the key is. */
@@ -568,14 +605,9 @@ export const link = (
       ...(user === undefined ? {} : { user }),
       ...kept,
     };
-    const identity = yield* whoseKey(service, trial);
+    const tried = yield* whoseKey(service, trial, together);
     const placed = yield* placeAccount(
-      {
-        ...trial,
-        checked_at: at,
-        identity,
-        ...workedAtLink(service, at),
-      },
+      { ...trial, checked_at: at, ...tried },
       { byIdentity, existing, given, secret: input.secret, site, suite }
     );
     // From now on the key goes only to these services, at this site and these origins. A key this

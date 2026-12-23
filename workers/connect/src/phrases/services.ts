@@ -19,6 +19,8 @@ export const servicesPhrases = {
   "services.identity-path-or-url": "identity needs either path or url",
   "services.identity-path": "identity.path must be a path under api.base_url",
   "services.identity-url": "identity.url is not an HTTPS address",
+  "services.api-check":
+    "api.check needs a whole path under api.base_url with no query in it, a body only with POST, and a path no secret answer comes from",
   "services.basic-no-name":
     "a key sent as basic auth goes in Authorization; leave name out",
   "services.key-needs-name":
@@ -93,6 +95,8 @@ export const servicesPhrases = {
   "services.key-fields-secret":
     "auth.fields names a field that reads as a secret; a plain field is never one, and the secret is the key",
   "services.key-fields-twice": "auth.fields names a field twice",
+  "services.renewal-refused":
+    "auth.renewal_refused is a field at the top of the token endpoint's answer and the exact values that mean the refresh token is over",
   "services.token-refused":
     "api.token_refused needs a field, a dotted path such as errors.0.message, and at least one value, each a code or a message as the service writes it, such as invalid_auth or Invalid access token.",
   "services.key-ends":

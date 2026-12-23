@@ -10,6 +10,7 @@ import {
   findAccount,
   findService,
   keyNeverWorked,
+  MISSES,
   needsSignIn,
   now,
   publicAccount,
@@ -22,6 +23,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { NotOwner, reportAccount } from "./contracts.ts";
 import { callerOwns } from "./owner-only.ts";
+import { rereadPages } from "./pages-reread.ts";
 import { nameOf, say } from "./said.ts";
 import type { RegisteredName, Said } from "./said.ts";
 import { findStepService } from "./steps-records.ts";
@@ -119,8 +121,9 @@ export const reportAccountLive = implement(reportAccount, (input) =>
       const changed = yield* modifyAccount(record, (current) =>
         checked(current)
           ? Option.some({
-              ...Struct.omit(current, ["reason", "last_error", "check_retry"]),
+              ...Struct.omit(current, ["reason", ...MISSES]),
               checked_at: at,
+              proved_at: at,
               ...workedAt(current, at),
               status: "connected" as const,
             })
@@ -128,13 +131,14 @@ export const reportAccountLive = implement(reportAccount, (input) =>
       );
       if (Option.isSome(changed)) {
         const { before, after } = changed.value;
-        if (
+        const news =
           before.status === "needs_sign_in" ||
           before.reason !== undefined ||
-          keyNeverWorked(before)
-        ) {
-          yield* announceConnected(suiteName(service), after, at);
-        }
+          keyNeverWorked(before);
+        // With no news, only the time is new, or what a check missed: an open page shows the old one.
+        yield* news
+          ? announceConnected(suiteName(service), after, at)
+          : rereadPages;
       }
     } else {
       yield* needsSignIn(

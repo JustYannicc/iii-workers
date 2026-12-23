@@ -41,6 +41,7 @@ import { stillFree } from "./keys.ts";
 import { clientsOf } from "./oauth-clients.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
+import { provedBy } from "./proof.ts";
 import { reviewExtras } from "./review-scopes.ts";
 import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -403,6 +404,7 @@ export const importLive = implement(importAccount, (input) =>
           ...saved,
           identity,
           ...identityBinding(first),
+          ...provedBy(first, at),
           ...signInBinding(service),
           ...labelsOf(input.labels, current),
           ...namedBy(current, input.account !== undefined),

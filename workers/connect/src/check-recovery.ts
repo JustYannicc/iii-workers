@@ -5,8 +5,9 @@ import { withLogger } from "evlog/effect";
 import { implement, raise } from "iii-effect";
 
 import type { Wake } from "./check-retry.ts";
-import { retryChecks } from "./check.ts";
+import { checkFirst, retryChecks } from "./check.ts";
 import { checksFinished } from "./contracts.ts";
+import { nextFirstCheck } from "./first-checks.ts";
 import { TokenStore } from "./token-store.ts";
 
 export const checksFinishedLive = implement(checksFinished, () =>
@@ -37,3 +38,24 @@ export const retryMissedChecks = Effect.gen(function* retryMissedChecks() {
     Effect.forever
   );
 });
+
+/** The most accounts just connected that are checked at once. */
+const FIRST_CHECKS = 4;
+
+/** Checks each account just connected as soon as it is, and tells the open page what came of it. */
+export const checkAsConnected = nextFirstCheck.pipe(
+  Effect.flatMap((named) =>
+    checkFirst(named).pipe(
+      Effect.tap((made) => (made ? raise(checksFinished, {}) : Effect.void)),
+      Effect.catchCause(() =>
+        Effect.logWarning("Could not finish an account's first check")
+      ),
+      withLogger("connect.first-check")
+    )
+  ),
+  Effect.forever,
+  Effect.replicateEffect(FIRST_CHECKS, {
+    concurrency: "unbounded",
+    discard: true,
+  })
+);

@@ -63,14 +63,16 @@ const localService = async ({ key, path, method, denied }: Read) => {
   let reply = denied;
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (url.pathname !== path || req.method !== method) {
-      res.writeHead(404).end();
-      return;
-    }
     const sent = {
       header: req.headers["x-api-key"],
       query: url.searchParams.get("key"),
     };
+    if (url.pathname !== path || req.method !== method) {
+      // Its own check, asked before a request's 401 ends the key, refuses that key the same way.
+      const over = reply.status === 401 && sent[key] === primary;
+      res.writeHead(over ? 401 : 404).end();
+      return;
+    }
     seen.push(sent[key]);
     res.writeHead(reply.status, { "content-type": "application/json" });
     res.end(JSON.stringify(reply.body));

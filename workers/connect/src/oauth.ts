@@ -18,10 +18,15 @@ import { signedInAt, suiteOf } from "./accounts.ts";
 import { isLoopbackHttp } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
 import { appSuite, sharesApp } from "./apart.ts";
-import { offline } from "./check-retry.ts";
+import { limitsCallers, offline } from "./check-retry.ts";
 import { clientSecretMayGo } from "./client-secrets.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
-import { oauthRejected, oauthUnavailable } from "./failures.ts";
+import {
+  fromSaid,
+  oauthRejected,
+  oauthUnavailable,
+  renewalRefused,
+} from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { tokenIdentity } from "./id-token.ts";
 import {
@@ -36,6 +41,7 @@ import type { Client } from "./oauth-clients.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { collection } from "./records.ts";
+import { FINAL, judgeRenewal } from "./renewal-answer.ts";
 import {
   codeOf,
   codeSaid,
@@ -212,21 +218,6 @@ export const operatorFor = Effect.fnUntraced(function* operatorFor(
   return yield* operatorAt(service, pick);
 });
 
-// Errors after which asking again cannot help: the grant or the client is gone.
-const FINAL = new Set([
-  "access_denied",
-  "invalid_client",
-  "invalid_grant",
-  "unauthorized_client",
-  // What GitHub and Slack call an invalid grant.
-  "bad_refresh_token",
-  "bad_verification_code",
-  "invalid_code",
-  "invalid_refresh_token",
-  // Connect's own: the token answer held none for the person.
-  "no_person_token",
-]);
-
 const TIMEOUT_MS = 20_000;
 
 const transport = (issuer: string, signal: AbortSignal) => {
@@ -334,11 +325,24 @@ const separateIdentity = (
   return rest;
 };
 
+/** Whether a refused renewal says, as the description names it, that the sign-in is over. */
+const saysOver = (
+  over: Service["auth"]["renewal_refused"],
+  { status }: Pick<Response, "status">,
+  answer: Schema.Json
+): boolean =>
+  over !== undefined &&
+  status >= 400 &&
+  status < 500 &&
+  isTokenObject(answer) &&
+  over.values.some((value) => value === answer[over.field]);
+
 const tokenAnswer =
   (
     send: TokenRequest,
     path: string | undefined,
-    takeIdentity?: (value: string | null) => void
+    takeIdentity?: (value: string | null) => void,
+    over?: Service["auth"]["renewal_refused"]
   ) =>
   async (
     url: string,
@@ -353,6 +357,10 @@ const tokenAnswer =
     const parsed = separateIdentity(answer.json, takeIdentity, url, response);
     if (typeof parsed !== "object" || parsed === null) {
       return new Response(read, response);
+    }
+    if (saysOver(over, response, answer.json)) {
+      // A body of its own, as below: none of the service's words or headers go on.
+      return Response.json({ error: "invalid_grant" }, { status: 400 });
     }
     const body = spacedScope(parsed);
     const text = body === answer.json ? read : JSON.stringify(body);
@@ -389,8 +397,9 @@ const tokenAnswer =
     }
     const error: unknown = Reflect.get(body, "error");
     if (
-      response.status === 200 &&
       typeof error === "string" &&
+      // The library reads a challenge header before the body, and with it no error the body names.
+      (response.status === 200 || FINAL.has(codeOf(error))) &&
       typeof Reflect.get(body, "access_token") !== "string"
     ) {
       // Its code alone: a description is the service's words, which may carry a code or a token.
@@ -445,7 +454,9 @@ const tokenTransport = (
       [oauth.customFetch]: tokenAnswer(
         send,
         service.auth.token_path,
-        identity?.from === "id_token" ? take : undefined
+        identity?.from === "id_token" ? take : undefined,
+        // Only a renewal carries the refresh token before.
+        previous === undefined ? undefined : service.auth.renewal_refused
       ),
     }),
     finish: (tokens: Tokens, now: number): Tokens => {
@@ -474,43 +485,82 @@ const tokenTransport = (
   };
 };
 
-/** The HTTP status of a token-endpoint answer oauth4webapi could not read as an OAuth error. */
-const refusedStatus = (error: unknown): number | undefined => {
-  if (error instanceof oauth.WWWAuthenticateChallengeError) {
-    return error.status;
+/** The token endpoint's answer behind a failure of oauth4webapi's, when it answered. */
+const refusedWith = (error: unknown): Response | undefined => {
+  if (
+    error instanceof oauth.ResponseBodyError ||
+    error instanceof oauth.WWWAuthenticateChallengeError
+  ) {
+    return error.response;
   }
   return error instanceof oauth.OperationProcessingError &&
     error.cause instanceof Response
-    ? error.cause.status
+    ? error.cause
     : undefined;
 };
 
+const isChallenges = Schema.is(
+  Schema.Array(
+    Schema.Struct({
+      parameters: Schema.Struct({ error: Schema.optionalKey(Schema.String) }),
+    })
+  )
+);
+
+/** The OAuth error a refusal names in its challenge header, when it is one that ends a sign-in. */
+const finalChallenge = ({
+  cause,
+}: oauth.WWWAuthenticateChallengeError): string | undefined =>
+  isChallenges(cause)
+    ? cause
+        .flatMap(({ parameters }) => parameters.error ?? [])
+        .find((code) => FINAL.has(codeOf(code)))
+    : undefined;
+
 const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
-  if (
-    error instanceof oauth.ResponseBodyError ||
-    error instanceof oauth.AuthorizationResponseError
-  ) {
-    // The code alone, in connect's words: a description may echo a code or a token.
+  if (error instanceof oauth.AuthorizationResponseError) {
     const code = codeOf(error.error);
     const reason = codeSaid(code);
-    // A code codeOf kept: one connect knows, or `unknown`.
     // A callback mismatch ends this attempt. It says nothing about a refresh grant.
-    return FINAL.has(code) ||
-      (error instanceof oauth.AuthorizationResponseError &&
-        code === "redirect_uri_mismatch")
+    return FINAL.has(code) || code === "redirect_uri_mismatch"
       ? oauthRejected(code, reason)
       : oauthUnavailable(say("oauth.coded", { code, reason }));
   }
-  // A client refused at the token endpoint, said with a challenge header (RFC 6749 5.2) or with
-  // no body to read, is refused for good: asking again changes nothing.
-  const status = refusedStatus(error);
-  if (status === undefined && error instanceof Error && offline(error)) {
+  const answer = refusedWith(error);
+  if (answer === undefined && error instanceof Error && offline(error)) {
     return oauthUnavailable(say("check.offline"));
   }
-  if (status === 401 || status === 403) {
-    return oauthRejected(
-      codeOf("invalid_client"),
-      say("oauth.token-endpoint-answered", { status })
+  if (answer !== undefined && answer.status >= 400 && answer.status < 500) {
+    const { status } = answer;
+    // In its body, or in its challenge header.
+    let named: string | undefined;
+    if (error instanceof oauth.ResponseBodyError) {
+      named = error.error;
+    } else if (error instanceof oauth.WWWAuthenticateChallengeError) {
+      named = finalChallenge(error);
+    }
+    const refusal = judgeRenewal({
+      error: named,
+      limited: limitsCallers(Object.fromEntries(answer.headers)),
+      status,
+    });
+    // The code alone, in connect's words: a description may echo a code or a token. A client refused
+    // with a 401 may say it with a challenge header (RFC 6749 5.2) or with no body to read.
+    const code = codeOf(
+      named ?? (status === 401 ? "invalid_client" : undefined)
+    );
+    const reason = codeSaid(code);
+    if (named === undefined) {
+      return renewalRefused(
+        refusal,
+        code,
+        say("oauth.token-endpoint-answered", { status })
+      );
+    }
+    return renewalRefused(
+      refusal,
+      code,
+      refusal === "ended" ? reason : say("oauth.coded", { code, reason })
     );
   }
   // Its kind and status only: an exception's message may hold what the answer held.
@@ -519,10 +569,10 @@ const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
   // A code codeOf kept: one connect knows, or `unknown`.
   const code = codeOf(Predicate.isString(given) ? given : fallback);
   return oauthUnavailable(
-    status === undefined
+    answer === undefined
       ? say("oauth.not-finished", { code })
       : say("oauth.not-finished-status", {
-          answer: statusSaid(status),
+          answer: statusSaid(answer.status),
           code,
         })
   );
@@ -607,7 +657,10 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
           ...transport(auth.issuer, signal),
         });
         return await oauth.processDiscoveryResponse(issuer, response);
-      });
+      }).pipe(
+        // Where a server's addresses are kept is no word on a sign-in, however often it refuses.
+        Effect.mapError((failure) => oauthUnavailable(fromSaid(failure)))
+      );
       servers.set(auth.issuer, found);
       return found;
     });

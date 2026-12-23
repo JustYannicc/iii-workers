@@ -6,6 +6,9 @@ export const service = defineService({
   api: {
     // The only origin the account's key is ever sent to.
     base_url: "https://api.firecrawl.dev",
+    // The team's remaining credits: a read that spends none.
+    // https://docs.firecrawl.dev/api-reference/endpoint/credit-usage
+    check: { path: "/v2/team/credit-usage" },
     key_check: { paths: ["/v2/team/credit-usage"] },
   },
   auth: {

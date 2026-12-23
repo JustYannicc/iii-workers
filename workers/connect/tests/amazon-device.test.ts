@@ -429,6 +429,73 @@ test("a device removed elsewhere makes the account need a sign-in, once, with no
   );
 });
 
+test("a 403 of Amazon's that names no error leaves the account as it is, and asks Amazon no more for now", async () => {
+  const { run, service, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* passing() {
+      yield* signIn(service);
+      for (const token of stand.tokens) {
+        stand.deadTokens.add(token);
+      }
+      stand.refuseRenewal = { body: {}, status: 403 };
+      const first = yield* requestLive.handler(read()).pipe(Effect.exit);
+      const second = yield* requestLive.handler(read()).pipe(Effect.exit);
+      const record = yield* storedAccount({ account: "us", service: SERVICE });
+      return { first, record, second };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { first, record, second } = exit.value;
+  assert.equal(failure(first)._tag, "ServiceUnavailable");
+  assert.equal(failure(second)._tag, "ServiceUnavailable");
+  assert.equal(stand.renewals.length, 1);
+  assert.ok(Option.isSome(record));
+  assert.equal(record.value.status, "connected");
+});
+
+const named = (code: string) => ({ response: { error: { code } } });
+
+test.each([
+  [400, {}, "connected"],
+  [404, {}, "connected"],
+  [408, {}, "connected"],
+  [429, {}, "connected"],
+  [400, named("Throttled"), "connected"],
+  [400, named("InvalidValue"), "connected"],
+  [401, {}, "needs_sign_in"],
+  [400, named("InvalidToken"), "needs_sign_in"],
+  [403, named("InvalidToken"), "needs_sign_in"],
+  [400, { error: "invalid_grant" }, "needs_sign_in"],
+] as const)(
+  "Amazon answering a renewal with %s %j leaves the account %s: only a 401 or an error that says so ends it",
+  async (status, body, stands) => {
+    const { run, service, stand } = await setUp();
+    const exit = await run(
+      Effect.gen(function* answered() {
+        yield* signIn(service);
+        for (const token of stand.tokens) {
+          stand.deadTokens.add(token);
+        }
+        stand.refuseRenewal = { body, status };
+        const asked = yield* requestLive.handler(read()).pipe(Effect.exit);
+        const record = yield* storedAccount({
+          account: "us",
+          service: SERVICE,
+        });
+        return { asked, record };
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const { asked, record } = exit.value;
+    assert.equal(
+      failure(asked)._tag,
+      stands === "connected" ? "ServiceUnavailable" : "SignInRequired"
+    );
+    assert.ok(Option.isSome(record));
+    assert.equal(record.value.status, stands);
+  }
+);
+
 test("removing the account removes this device at Amazon, and forgets it here when Amazon does not answer", async () => {
   const { run, service, stand } = await setUp();
   const removedOnce = createLogger();

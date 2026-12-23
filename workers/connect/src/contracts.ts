@@ -239,6 +239,15 @@ const OAuth2 = Schema.Struct({
     description:
       "What this service needs, as the service spells it in its answers. In a suite, a sign-in asks for the scopes of the services a person turns on, and their more_scopes.",
   }),
+  renewal_refused: Schema.optionalKey(
+    Schema.Struct({
+      field: Schema.String,
+      values: Schema.Array(Schema.String),
+    }).annotate({
+      description:
+        "For a service that says a refresh token is over in a field of its own, not with OAuth's invalid_grant, such as Twitch's message: the field at the top of the token endpoint's 4xx answer and the exact values that mean it. Without it such an account would never be told to sign in again.",
+    })
+  ),
   token_endpoint: Schema.optionalKey(Schema.String),
   token_path: Schema.optionalKey(
     Schema.String.annotate({
@@ -849,6 +858,20 @@ const CheckField = Schema.Struct({
   values: Schema.Array(Schema.String),
 });
 
+/** One way an answer says that it went through. */
+const SaysOk = Schema.Struct({
+  field: Schema.String.annotate({
+    description:
+      "The field, as a dotted path. A * stands for any one key at its place, for an answer keyed by day or by id: *.Status.",
+  }),
+  values: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "The values that mean it went through, a number as its digits. Left out, that the field is there does: only for one that no failure of the API has.",
+    })
+  ),
+});
+
 const KeyRefusal = Schema.Union([
   Schema.Int,
   Schema.Struct({
@@ -890,6 +913,61 @@ const Lasts = Schema.Struct({
   ),
 });
 
+/**
+ * A small read of the service's own API that proves a sign-in or key works, for a service nobody
+ * can ask who is signed in: connect sends it itself, right after connecting and on its schedule.
+ */
+export const ApiCheck = Schema.Struct({
+  accepted: Schema.optionalKey(
+    Schema.Union([SaysOk, Schema.Array(SaysOk)]).annotate({
+      description:
+        "For an API that answers a failure with 200: the answer's field and the values that mean it went through, such as Withings' status 0. A list where the API says it in several ways, any of which is enough: a request a worker sends is read by it too, so a form that names no status is listed by a field only a success has. Without it any 200 does.",
+    })
+  ),
+  body: Schema.optionalKey(
+    Schema.Json.annotate({
+      description:
+        "Sent as JSON with a POST, for a read the API takes only as one. Never a person's words.",
+    })
+  ),
+  costs: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(120)
+    ).annotate({
+      description:
+        "What one check costs the account, in plain words for the person (about a tenth of a US cent), when the service has no free call that proves a credential. Such a check runs once when the credential is given, again only while the service has not answered it, six calls in all, and otherwise only when the person asks: from then on using the account proves it.",
+    })
+  ),
+  method: Schema.optionalKey(
+    Schema.Literals(["GET", "POST"]).annotate({
+      description: "GET unless given. POST only for a read.",
+    })
+  ),
+  path: Schema.String.annotate({
+    description:
+      "The path under api.base_url, whole: /v2/team/credit-usage. It must need the credential, change nothing and be small.",
+  }),
+  query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  status: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ maximum: 499, minimum: 400 })).annotate(
+      {
+        description:
+          "The status that means it went through, in place of a 2xx: for a service where every complete request costs money, and an incomplete one is refused only once the credential was accepted, such as Exa's 400. With accepted, which names what the body says then: the status alone proves nothing.",
+      }
+    )
+  ),
+  refused: Schema.optionalKey(
+    Schema.Array(
+      Schema.Int.check(Schema.isBetween({ maximum: 499, minimum: 400 }))
+    ).annotate({
+      description:
+        "For an API that answers a credential it does not know with a 4xx other than 401, such as 404 for a private feed's link: those statuses. While connecting, one is a refusal. Later the account needs a new credential only at the second in a row, some minutes apart, since such a status can pass.",
+    })
+  ),
+});
+export type ApiCheck = typeof ApiCheck.Type;
+
 export const Service = Schema.Struct({
   lasts: Schema.optionalKey(
     Lasts.annotate({
@@ -898,6 +976,12 @@ export const Service = Schema.Struct({
     })
   ),
   api: Schema.Struct({
+    check: Schema.optionalKey(
+      ApiCheck.annotate({
+        description:
+          "For a service whose identity nobody can ask for (no identity.path or identity.url): a small read of its own API that proves the sign-in or key works. An account shows as connected only after it, or another real request, went through.",
+      })
+    ),
     discovered: Schema.optionalKey(Discovered),
     base_url: Schema.String.annotate({
       description:
@@ -1314,6 +1398,31 @@ export const Ends = Schema.Struct({
     "When this sign-in or key ends and only its person can renew it. Absent when connect renews it itself, when it has no end, and when nobody says.",
 });
 
+/** What shows that a connected account works (proof.ts). */
+export const AccountProof = Schema.Literals([
+  "proved",
+  "checking",
+  "unreachable",
+  "refused",
+  "unpaid",
+  "none",
+]);
+export type AccountProof = typeof AccountProof.Type;
+
+/** What is known of an account's trouble, for a page or an agent to act on without reading a sentence. */
+export const AccountTrouble = Schema.Literals([
+  "access_missing",
+  "app_secret_missing",
+  "key_refused",
+  "renewal_refused",
+  "saved_unreadable",
+  "sign_in_check_refused",
+]).annotate({
+  description:
+    "What is wrong with the account, where connect knows it by name. access_missing: the service knows the account and doesn't allow what is needed with it; signing in again and allowing that access helps, or a key that has it. app_secret_missing: connect no longer has the client secret of the OAuth app the account signed in with, so it can't renew the sign-in; giving that app's client secret again helps, and signing in again doesn't. While the access token lasts the account works, and proof says so; after that proof is refused. key_refused: the service refused the key, or the client ID and secret, given for the account; giving another helps. renewal_refused: the service keeps refusing to renew the sign-in, or to give the account's client a token, without an error that ends it; connect asks again every hour, and signing in again, or giving the client ID and secret again, helps at once. saved_unreadable: the secret store doesn't let connect read the saved sign-in or key, so nothing can be checked; that says nothing against the account, and only allowing connect to read it there helps. sign_in_check_refused: the website refused the visit that checks its sign-in; signing in again later helps.",
+});
+export type AccountTrouble = typeof AccountTrouble.Type;
+
 // Like named, always answered here, optional for rows from older versions and stand-ins.
 const DisplayName = Schema.optionalKey(
   Schema.String.annotate({
@@ -1332,6 +1441,24 @@ export const Account = Schema.Struct({
     })
   ),
   checked_at: Schema.optionalKey(Schema.String),
+  check_ended: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "Nothing shows now that the account works, and connect makes no check of it again by itself, since each costs something: the service refused it, answered without showing it, or did not answer six times. Only using the account or a check the person asks for says more.",
+    })
+  ),
+  proof: Schema.optionalKey(
+    AccountProof.annotate({
+      description:
+        "While status is connected, what shows that it works. proved: a real call to the service went through, and nothing since said otherwise; it ends with a check that does not go through. checking: just connected, and the first call has not been answered; it ends with that answer. unreachable: the last check did not go through, and that says nothing against the account (no answer, a limit, a first refusal that may pass); proved_at says whether it worked before; it ends with the next answer. refused: the service refused the account twice, minutes apart, with nothing working in between, or keeps refusing to renew the sign-in, or connect no longer has the app's client secret to renew it with; trouble says which; connect asks again every hour, where that is free; it ends when a check or a request goes through, or the person signs in again. unpaid: the service wants the account paid for first; it ends the same way. none: nothing can check it; it ends when a request goes through, where the service says that shows it. Absent while it needs a person.",
+    })
+  ),
+  proved_at: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "When a real call to the service last went through with this sign-in or key. Absent until one did.",
+    })
+  ),
   connected_at: Schema.String,
   default: Schema.Boolean.annotate({
     description: "Whether calls that name no account use this one.",
@@ -1373,6 +1500,12 @@ export const Account = Schema.Struct({
     Schema.String.annotate({
       description:
         "Why the last renewal or check did not go through, in connect's own words: one of its phrases, never a service's message. Left out for one kept before connect kept phrases, which connect cannot say.",
+    })
+  ),
+  trouble: Schema.optionalKey(
+    AccountTrouble.annotate({
+      description:
+        "Which trouble last_error is, or reason while the account needs a person, where connect knows it by name. access_missing: signing in again and allowing the access helps, or a key that has it. app_secret_missing: giving the OAuth app's client secret again helps. key_refused: giving another key, or the client ID and secret again, helps. renewal_refused: connect asks again every hour; signing in again, or giving the client ID and secret again, helps at once. saved_unreadable: allowing connect to read the saved sign-in or key in the secret store helps. sign_in_check_refused: signing in again later helps. Absent for any other trouble, for none, and from an older connect.",
     })
   ),
   reason: Schema.optionalKey(
@@ -2285,6 +2418,12 @@ export const listServices = defineFunction({
           description:
             "What people call that sign-in, such as Google. The service's own name when it shares none.",
         }),
+        shown_by_use: Schema.optionalKey(
+          Schema.Literal(true).annotate({
+            description:
+              "A request a worker sends with one of its keys shows that the key works (api.key_check), so an account nothing checks becomes connected by being used.",
+          })
+        ),
         takes: Schema.Literals([
           "sign_in",
           "key",
@@ -5157,6 +5296,11 @@ export const stepsList = defineFunction({
         accounts: Schema.Array(
           Schema.Struct({
             account: AccountLabel,
+            checked_at: Schema.optionalKey(
+              Schema.String.annotate({
+                description: "When its worker last said how it is.",
+              })
+            ),
             display_name: DisplayName,
             name: Schema.String.annotate({
               description:
@@ -5303,6 +5447,20 @@ export const stepsCancel = defineFunction({
   internal: true,
   onBehalf: "nobody_else",
   output: Schema.Struct({ cancelled: Schema.Boolean }),
+  visibility: ["app"],
+});
+
+export const stepsCheck = defineFunction({
+  callers: "app",
+  description:
+    "Asks the worker that signed an account in whether it still works, now, and keeps what it answered. checked: false when it is not running, did not answer or serves no check; the account then stays as it was. For connect's own page.",
+  error: UnknownService,
+  id: "connect::steps::check",
+  input: Schema.Struct({ account: AccountLabel, service: ServiceId }),
+  internal: true,
+  // Reads how the person's own account is and keeps when; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ checked: Schema.Boolean }),
   visibility: ["app"],
 });
 

@@ -4,7 +4,7 @@ import type { Phrases } from "../said-spec.ts";
 
 export const credentialsPhrases = {
   "credentials.invalid-id-token":
-    "The renewed ID token could not confirm this account. Sign in again.",
+    "The renewed sign-in could not be shown to be this account's. Sign in again.",
   "credentials.store-silent": "the token store did not answer",
   "credentials.stopped-working": "The saved sign-in stopped working.",
   "credentials.not-turned-on":
@@ -17,7 +17,7 @@ export const credentialsPhrases = {
   "credentials.no-key": "No usable key is linked to it.",
   "credentials.key-missing": "The key it points to is not in the secret store.",
   "credentials.key-issuer-moved":
-    "{{service}} now asks for tokens at another address. Link it again only if that is {{service}}.",
+    "{{service}} now takes this key at another address. Link it again only if that is {{service}}.",
   "credentials.no-client-id": "No client id is linked with its secret.",
   "credentials.client-refused": "{{service}} refused the client: {{reason}}",
   "credentials.no-user": "No user is linked with its key.",
@@ -44,6 +44,12 @@ export const credentialsPhrases = {
     "{{service}} stopped accepting it and gave nothing to renew it with.",
   "credentials.amazon-device-gone":
     "Amazon no longer accepts this device for {{service}}: it was removed at Amazon, or its sign-in ended there. Sign in again.",
+  "credentials.app-secret-gone":
+    "{{suite}}'s client secret is no longer here, so this sign-in can't be renewed. Give the app's client secret again on the Connections page.",
+  "credentials.renewal-fails":
+    "{{service}} keeps refusing to renew this sign-in. iii asks again every hour; signing in again fixes it at once.",
+  "credentials.renewal-refused":
+    "{{service}} refused to renew this sign-in without saying why. It is asked once more before that counts.",
   "credentials.no-longer-accepted":
     "{{service}} no longer accepts the saved sign-in.",
   "credentials.coded": "{{code}}: {{reason}}",

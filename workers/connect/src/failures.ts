@@ -16,6 +16,7 @@ import {
 } from "./contracts.ts";
 import { OAuthRejected } from "./oauth-rejected.ts";
 import { OAuthUnavailable } from "./oauth-unavailable.ts";
+import type { RenewalRefusal } from "./renewal-answer.ts";
 import type { Saying } from "./said-spec.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Code, Said } from "./said.ts";
@@ -134,6 +135,20 @@ export const oauthRejected = (code: Code, reason: Said) =>
 /** An authorization server that could not be asked, and why. */
 export const oauthUnavailable = (reason: Said) =>
   kept(new OAuthUnavailable(carried(reason)));
+
+/** What a token endpoint's refusal of a renewal is, as a failure: by what it says (renewal-answer.ts). */
+export const renewalRefused = (
+  refusal: RenewalRefusal,
+  code: Code,
+  reason: Said
+) => {
+  if (refusal === "ended") {
+    return oauthRejected(code, reason);
+  }
+  return refusal === "passing"
+    ? oauthUnavailable(reason)
+    : kept(new OAuthUnavailable({ refusal, ...carried(reason) }));
+};
 
 /** An account that was not renamed, and why. */
 export const notRenamed = (reason: Said) =>

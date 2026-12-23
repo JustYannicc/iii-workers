@@ -6,7 +6,7 @@ import { defineService, googleErrors } from "connect/service";
 import type { Service } from "connect/service";
 
 // A Maps Platform API key, sent as the `key` query parameter: the one way every Maps host
-// takes it. There is no request that says whose a key is, so a key is linked untested.
+// takes it. No request says whose a key is; Places' check below shows that one works.
 const auth = { in: "query", name: "key", type: "api_key" } as const;
 const suite = { id: "google-maps", name: "Google Maps" };
 
@@ -77,6 +77,14 @@ export const places = defineService(
     "Google Maps Places",
     "https://places.googleapis.com",
     {
+      // A place's own id and nothing else of it, the one Maps request Google does not limit or
+      // charge for: Place Details Essentials (IDs Only). One key serves the whole suite, so this
+      // proves it for all five.
+      // https://developers.google.com/maps/billing-and-pricing/pricing
+      check: {
+        path: "/v1/places/ChIJj61dQgK6j4AR4GeTYWZsKWw",
+        query: { fields: "id" },
+      },
       key_check: {
         paths: [
           "/v1/places:searchText",

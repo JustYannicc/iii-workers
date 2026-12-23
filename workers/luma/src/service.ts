@@ -40,9 +40,14 @@ export const service = defineService({
 });
 
 export const feed = defineService({
-  api: { base_url: "https://api2.luma.com" },
+  api: {
+    base_url: "https://api2.luma.com",
+    // The feed itself, free to read. One Luma does not know is a 404, as api2.luma.com answered a
+    // made-up id.
+    check: { path: "/ics/get", query: { entity: "user" }, refused: [404] },
+  },
   // The link Luma shows is https://api2.luma.com/ics/get?entity=user&id=icssk-…; the key is the
-  // `id` part. The feed has no who-am-I, so a link is taken untested.
+  // `id` part. The feed has no who-am-I: reading it is what shows the link works.
   auth: { in: "query", name: "id", type: "api_key" },
   connecting: {
     key_from: {

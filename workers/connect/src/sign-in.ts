@@ -47,6 +47,7 @@ import { Credentials } from "./credentials.ts";
 import { copyPasted } from "./declared-copies.ts";
 import { BegunOnPage } from "./declared-gate.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
+import { checkSoon } from "./first-checks.ts";
 import { askedOnly, askedScopes } from "./grant.ts";
 import { changedSince, keepSignIn, madeMeanwhile } from "./keep-renewal.ts";
 import {
@@ -65,6 +66,7 @@ import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { OAuth } from "./oauth.ts";
 import type { OAuthNotSetUp, Tokens } from "./oauth.ts";
 import { Operator } from "./operator.ts";
+import { provedBy } from "./proof.ts";
 import { reviewExtras } from "./review-scopes.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -985,6 +987,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           ...saved,
           identity,
           ...identityBinding(first),
+          ...provedBy(first, connectedNow),
           ...signInBinding(service),
           ...namedBy(existing, attempt.named),
           ...pageMarkOf(attempt.onPage),
@@ -1149,7 +1152,9 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           )
         );
         if (at === undefined) {
-          // The sign-in that made it announces it.
+          // The sign-in that made it announces it. Its token is the one kept, so whether the account
+          // works is still only what a check of it says.
+          yield* checkSoon(record);
           const has = onOf(record);
           return {
             overtaken: true,

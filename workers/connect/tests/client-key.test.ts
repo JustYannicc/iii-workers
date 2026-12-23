@@ -141,6 +141,8 @@ test("a client whose service names nobody is connected once the service gave it 
   assert.equal(accounts.length, 1);
   assert.equal(accounts[0]?.identity_unknown, true);
   assert.equal(accounts[0]?.key_unchecked, undefined);
+  // The service gave the client a token as it was linked: that is the check.
+  assert.equal(accounts[0]?.proof, "proved");
   const [suite] = suitesOf(listedServices.services, accounts);
   assert.ok(suite);
   assert.equal(suiteLook(suite).status, "connected");

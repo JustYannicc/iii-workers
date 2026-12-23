@@ -2,13 +2,14 @@ import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { readAnswerJson } from "./answer-json.ts";
-import { offline } from "./check-retry.ts";
+import { offline, limitsCallers } from "./check-retry.ts";
 import type { AmazonService } from "./contracts.ts";
-import { oauthRejected, oauthUnavailable } from "./failures.ts";
+import { oauthRejected, oauthUnavailable, renewalRefused } from "./failures.ts";
 import { safeIdentity } from "./identity-filter.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { Tokens } from "./oauth.ts";
+import { errorName, judgeRenewal } from "./renewal-answer.ts";
 import { codeOf, kindSaid, say, statusSaid } from "./said.ts";
 import type { Code, Said } from "./said.ts";
 // Amazon's device registration as connect speaks to it, the requests mkb79/Audible sends: a code
@@ -184,17 +185,19 @@ const codeIn = (error: AmazonError): string | undefined =>
     : (error.code ?? error.error_code ?? error.error ?? error.type);
 
 /**
- * Amazon's error code, lower-cased, as mkb79/Audible reads it (error_code in _registration.py):
+ * The error Amazon's refusal names, as mkb79/Audible reads it (error_code in _registration.py):
  * `error` at the top or under `response`, a string or an object's code.
  */
+const nameIn = (text: string): string | undefined => {
+  const answer = Option.getOrUndefined(readError(text));
+  const error = answer?.error ?? answer?.response?.error;
+  return error === undefined ? undefined : codeIn(error);
+};
+
+/** That error, lower-cased, as connect keeps a code. */
 export const errorCode = (text: string): Code | undefined => {
-  const answer = readError(text);
-  if (Option.isNone(answer)) {
-    return undefined;
-  }
-  const error = answer.value.error ?? answer.value.response?.error;
-  const code = error === undefined ? undefined : codeIn(error);
-  return code === undefined ? undefined : codeOf(code);
+  const name = nameIn(text);
+  return name === undefined ? undefined : codeOf(name);
 };
 
 /** Why Amazon refused, in connect's words: its description may echo what the request carried. */
@@ -286,7 +289,11 @@ export const amazonLayer = (
         ).pipe(
           Effect.flatMap((response) =>
             response.text.pipe(
-              Effect.map((text) => ({ status: response.status, text }))
+              Effect.map((text) => ({
+                limited: limitsCallers(response.headers),
+                status: response.status,
+                text,
+              }))
             )
           ),
           Effect.timeout(TIMEOUT),
@@ -362,7 +369,7 @@ export const amazonLayer = (
           }
         }),
         refresh: Effect.fnUntraced(function* refresh(input) {
-          const { status, text } = yield* exchange(
+          const { limited, status, text } = yield* exchange(
             HttpClientRequest.post(`${api(input.domain)}/auth/token`).pipe(
               HttpClientRequest.acceptJson,
               HttpClientRequest.bodyUrlParams({
@@ -375,7 +382,15 @@ export const amazonLayer = (
             )
           );
           if (status !== OK) {
-            return yield* failed(status, text);
+            const error = nameIn(text);
+            return yield* renewalRefused(
+              // A device removed at Amazon: its refresh token is said to be no token.
+              error !== undefined && errorName(error) === "invalid_token"
+                ? "ended"
+                : judgeRenewal({ error, limited, status }),
+              errorCode(text) ?? codeOf(undefined),
+              reasonOf(status, text)
+            );
           }
           const renewed = readRenewed(text);
           return Option.isSome(renewed)

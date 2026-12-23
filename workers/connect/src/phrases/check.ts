@@ -10,4 +10,12 @@ export const checkPhrases = {
   "check.offline": "This server couldn't reach the network.",
   "check.key": "key",
   "check.answered": "{{service}} answered {{answer}}",
+  "check.refused":
+    "{{service}} knows this account but doesn't allow what is needed with it. Sign in again and allow that access, or give a key that has it.",
+  "check.unexpected":
+    "{{service}} answered, but not as expected. It is checked again later.",
+  "check.first-no":
+    "{{service}} refused a check of this account. It is asked once more before that counts.",
+  "check.unpaid":
+    "{{service}} wants this account paid for before it can be used. Sort that out at {{service}}, then check it here.",
 } as const satisfies Phrases<"check">;

@@ -18,9 +18,9 @@ const Fields = Schema.Struct({
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
         "How often each account is checked against its service, in hours, so a revoked sign-in is noticed before something needs it.",
-      title: "Check accounts every",
+      title: "Check accounts every (hours)",
     }),
-    24
+    6
   ),
   most_answer_megabytes: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({

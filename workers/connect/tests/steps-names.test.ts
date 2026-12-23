@@ -13,7 +13,7 @@ import type { StepShown } from "../src/contracts.ts";
 import { accountKey, stepAccounts } from "../src/steps-records.ts";
 import type { StepAccount } from "../src/steps-records.ts";
 import { IDENTITY, SERVICE } from "./steps-stand-in.ts";
-import { PAGE, rowNow, stepsWorld } from "./steps-world.ts";
+import { PAGE, rowNow, stepsWorld, undated } from "./steps-world.ts";
 import type { StepsWorld } from "./steps-world.ts";
 
 const opened = () => {
@@ -67,7 +67,7 @@ test("a name given at the start is the account's for good, and its title on the 
   const done = await step(steps, { account: "work", page: PAGE });
   assert.deepEqual(done, { account: "work", done: { name: IDENTITY.name } });
   const row = await rowNow(steps);
-  assert.deepEqual(row?.accounts, [
+  assert.deepEqual(undated(row?.accounts), [
     {
       account: "work",
       display_name: "work",
@@ -84,7 +84,7 @@ test("an account started without a name has no title until the person names it",
   const steps = opened();
   await step(steps, { page: PAGE });
   const row = await rowNow(steps);
-  assert.deepEqual(row?.accounts, [
+  assert.deepEqual(undated(row?.accounts), [
     {
       account: "main",
       display_name: IDENTITY.name,
@@ -112,7 +112,7 @@ test("Rename changes only the title: the account stays as it is, and its worker 
   assert.equal(kept?.named, true);
   assert.equal(kept?.status, "connected");
   const row = await rowNow(steps);
-  assert.deepEqual(row?.accounts, [
+  assert.deepEqual(undated(row?.accounts), [
     {
       account: "work",
       display_name: "Work phone",

@@ -22,7 +22,13 @@ import { plain } from "../src/steps-words.ts";
 import { workerSteps } from "../src/worker-steps.ts";
 import { expectEnded } from "./attempt-checks.ts";
 import { IDENTITY, SERVICE, WORKER } from "./steps-stand-in.ts";
-import { accountsNow, PAGE, rowNow, stepsWorld } from "./steps-world.ts";
+import {
+  accountsNow,
+  PAGE,
+  rowNow,
+  stepsWorld,
+  undated,
+} from "./steps-world.ts";
 import type { StepsWorld } from "./steps-world.ts";
 
 const opened = () => {
@@ -93,7 +99,7 @@ test("a sign-in for an account connected now is refused before its worker is ask
   assert.deepEqual(steps.worker.cancelled, []);
   assert.deepEqual(steps.worker.forgetsAsked, []);
   const row = await rowNow(steps);
-  assert.deepEqual(row?.accounts, [
+  assert.deepEqual(undated(row?.accounts), [
     {
       account: "main",
       display_name: IDENTITY.name,
@@ -141,7 +147,7 @@ test("the same person under a new name, whose sign-out the worker did not answer
     },
   });
   const row = await rowNow(steps);
-  assert.deepEqual(row?.accounts, [
+  assert.deepEqual(undated(row?.accounts), [
     {
       account: "main",
       display_name: IDENTITY.name,
@@ -183,7 +189,7 @@ test("another person on an account that needs a sign-in, whose sign-out the work
     "Chat signed in as someone other than this account, and did not answer when asked to sign that out, so it may still be on. Remove it, then sign it in again as the same person.";
   assert.deepEqual(again, { refused: { why: reason } });
   const row = await rowNow(steps);
-  assert.deepEqual(row?.accounts, [
+  assert.deepEqual(undated(row?.accounts), [
     {
       account: "main",
       display_name: IDENTITY.name,
@@ -290,7 +296,7 @@ test("a name for who signed in that says how the sign-in is built is never shown
   const done = await step(steps, { page: PAGE });
   assert.deepEqual(done, { account: "main", done: {} });
   const row = await rowNow(steps);
-  assert.deepEqual(row?.accounts, [
+  assert.deepEqual(undated(row?.accounts), [
     { account: "main", display_name: "Chat", name: "", status: "connected" },
   ]);
   const again = await step(steps, { account: "main", page: PAGE });

@@ -206,11 +206,19 @@ const renewal = (isKey: boolean, renews: boolean) => {
     : "When it stops working, sign in again from Connections. ";
 };
 
-/** What the connected page is titled: a key nobody could check is saved, not known to work. */
-const connectedTitle = (serviceName: string, account: Account) =>
-  account.key_unchecked === true
-    ? `The ${serviceName} key is saved, not checked`
-    : `${serviceName} is connected`;
+/** What the page after a sign-in or a key is titled: connected only once the service answered it. */
+const connectedTitle = (
+  serviceName: string,
+  { proof }: Account,
+  isKey: boolean
+) =>
+  proof === "proved"
+    ? `${serviceName} is connected`
+    : `The ${serviceName} ${isKey ? "key" : "sign-in"} is saved`;
+
+/** What follows where it was only saved. */
+const nextCheck = ({ proof }: Account) =>
+  proof === "checking" ? "<p>Connections is checking that it works.</p>" : "";
 
 export const connectedPage = (
   serviceName: string,
@@ -224,8 +232,8 @@ export const connectedPage = (
 ): PageResponse =>
   page(
     200,
-    connectedTitle(serviceName, account),
-    `<h1>${escape(connectedTitle(serviceName, account))}</h1><p>${isKey ? "Linked" : "Signed in"}${account.identity_unknown === true ? "" : ` as ${escape(account.identity.name)}`} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the Connections page in iii's console when you want.</p>`}<p class="muted">${renewal(isKey, renews)}${NEXT}</p>`
+    connectedTitle(serviceName, account, isKey),
+    `<h1>${escape(connectedTitle(serviceName, account, isKey))}</h1>${nextCheck(account)}<p>${isKey ? "Linked" : "Signed in"}${account.identity_unknown === true ? "" : ` as ${escape(account.identity.name)}`} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the Connections page in iii's console when you want.</p>`}<p class="muted">${renewal(isKey, renews)}${NEXT}</p>`
   );
 
 /**

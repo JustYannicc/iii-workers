@@ -1,6 +1,6 @@
 // The page manages named OAuth clients and can still set a default with the original form.
 // A client can be removed or change its id only while no account is bound to it.
-import { Effect } from "effect";
+import { Effect, Struct } from "effect";
 import type { Types } from "effect";
 import { EvlogLogger, implement, raise } from "iii-effect";
 
@@ -10,6 +10,7 @@ import {
   now,
   publicUrl,
   signsInAt,
+  updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { callbackUri } from "./callback.ts";
@@ -23,6 +24,7 @@ import {
   updateClient,
 } from "./contracts.ts";
 import { serviceRejected } from "./failures.ts";
+import { checkSoon } from "./first-checks.ts";
 import { notKept, secretFor, secretShared } from "./kept-client-secrets.ts";
 import type { GivenSecret } from "./kept-client-secrets.ts";
 import { boundAccounts, prepareAnswer } from "./oauth-client-list.ts";
@@ -39,6 +41,7 @@ import {
 } from "./oauth-clients.ts";
 import type { Client, Clients } from "./oauth-clients.ts";
 import { ownPlace } from "./place.ts";
+import { awaitsAppSecret, worksWithoutSecret } from "./proof.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { atSite, isSite } from "./sites.ts";
@@ -114,6 +117,22 @@ const withSecret = (client: Client, reference: string | undefined): Client => {
   const { client_secret: _gone, ...rest } = client;
   return rest;
 };
+
+/**
+ * After a suite's clients changed, looks again at its accounts that lacked their app's client
+ * secret: one that still works has nothing against it until it is renewed, one that ended is
+ * renewed now.
+ */
+const recheck = Effect.fnUntraced(function* recheck(suite: string) {
+  for (const record of (yield* accountsOfApp(suite)).filter(awaitsAppSecret)) {
+    yield* updateAccount(record, (current) =>
+      worksWithoutSecret(current)
+        ? Struct.omit(current, ["check_retry", "last_error"])
+        : current
+    );
+    yield* checkSoon(record);
+  }
+});
 
 /** A new ID gets its own client. The old default may still have a sign-in in progress. */
 const setDefault = Effect.fnUntraced(function* setDefault(
@@ -193,6 +212,7 @@ const setDefault = Effect.fnUntraced(function* setDefault(
       say("oauth-clients.raced", { suite: suiteNameOf(service) })
     );
   }
+  yield* recheck(suite);
   return yield* answer(after, chosen.client_ref, records);
 });
 
@@ -296,6 +316,7 @@ export const addClientLive = implement(addClient, (input) =>
       return { ok: putClient(current, added, input.make_default === true) };
     });
     log.set({ connect: { client_ref: ref } });
+    yield* recheck(suite);
     yield* tellClients(suite);
     return yield* answer(after, ref, records);
   })
@@ -417,6 +438,7 @@ export const updateClientLive = implement(updateClient, (input) =>
       }
       return { ok: putClient(current, changed, input.make_default === true) };
     });
+    yield* recheck(suite);
     yield* tellClients(suite);
     return yield* answer(committed.after, ref, committed.records);
   })

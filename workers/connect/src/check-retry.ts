@@ -21,6 +21,9 @@ export const CheckRetry = Schema.Struct({
 
 export type Wake = "start" | "store" | "timer";
 
+/** The longest pause a check is given before it is made again (PAID_WAITS' last). */
+export const LONGEST_WAIT_MS = 6 * 3_600_000;
+
 export const retryDue = (
   retry: typeof CheckRetry.Type,
   at: number,
@@ -28,6 +31,8 @@ export const retryDue = (
 ) =>
   wake === "start" ||
   at >= retry.next ||
+  // Longer than any wait it was given: the clock was set back since.
+  retry.next - at > LONGEST_WAIT_MS ||
   (wake === "store" && retry.store && !retry.early);
 
 export const missedRead = (failure: Saying) =>
@@ -35,17 +40,86 @@ export const missedRead = (failure: Saying) =>
   failure.id === "oauth.store-silent" ||
   failure.id === "input-functions.store-silent";
 
+/**
+ * Minutes until a service that did not answer a check is asked again, by how often it did not: the
+ * last one from then on.
+ */
+export type Waits = readonly [number, ...(readonly number[])];
+export const SERVICE_WAITS: Waits = [1, 5, 15, 60];
+/** The same for a key only its owner reads, which connect sends at most once an hour. */
+export const OWNER_READ_WAITS: Waits = [60];
+
+/** How long after a service's first no a second one counts: one can pass, a firewall's or a hiccup's. */
+export const SECOND_NO_MS = 5 * 60_000;
+
+/**
+ * The first no a service said, where the one said now may follow it. One from later than now says
+ * that the clock was set back since: a wait counted from it could last as long as that, so the one
+ * said now is the first.
+ */
+export const firstNo = (
+  before: AccountRecord["first_no"],
+  at: number
+): AccountRecord["first_no"] =>
+  before !== undefined && Date.parse(before.at) <= at ? before : undefined;
+
+/** How soon an account shown as an error is asked about again, where asking is free. */
+export const RED_AGAIN_MS = 60 * 60_000;
+/** The same for a renewal refused in a way that names no error and is no 403: a mistake may pass. */
+export const REFUSED_FOR_MS = 24 * 3_600_000;
+
+/** Whether an answer's headers say only to come back later, or that no calls are left for now. */
+export const limitsCallers = (
+  headers: Readonly<Record<string, string | undefined>>
+): boolean =>
+  headers["retry-after"] !== undefined ||
+  headers["x-ratelimit-remaining"] === "0";
+
+/** The same for a check that costs something, and how often it is made again by itself: six calls in all. */
+const PAID_WAITS: Waits = [1, 5, 15, 60, 360];
+export const MOST_PAID_AGAIN = PAID_WAITS.length;
+
+/**
+ * What a record keeps of a check that cost something and was not answered, after `made` before it:
+ * when it is made again, or nothing once it was made again often enough.
+ */
+export const paidMiss = (
+  made: number,
+  at: number
+): Pick<AccountRecord, "check_retry" | "paid_checks"> => {
+  const paid = made + 1;
+  const minutes = PAID_WAITS[paid - 1];
+  return minutes === undefined
+    ? { paid_checks: paid }
+    : {
+        check_retry: {
+          attempts: Math.min(paid, 5),
+          early: true,
+          next: at + minutes * 60_000,
+          store: false,
+        },
+        paid_checks: paid,
+      };
+};
+
 export const missedCheck = (
   record: AccountRecord,
   failure: Saying,
   at: number,
-  wake: Wake
+  wake: Wake,
+  /** When to ask again a service that gave no usable answer; left out, at the next round. */
+  waits?: Waits
 ): typeof CheckRetry.Type | undefined => {
   const store = missedRead(failure);
-  if (!store && failure.id !== "check.offline") {
+  const here = store || failure.id === "check.offline";
+  if (!here && waits === undefined) {
     return;
   }
   const attempts = Math.min((record.check_retry?.attempts ?? 0) + 1, 5);
+  if (!here && waits !== undefined) {
+    const minutes = waits[Math.min(attempts, waits.length) - 1] ?? waits[0];
+    return { attempts, early: true, next: at + minutes * 60_000, store };
+  }
   return {
     attempts,
     // One early try per pause. A readable key beside a permanently unreadable one
