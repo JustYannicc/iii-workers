@@ -3,6 +3,7 @@ import type { Phrases } from "../said-spec.ts";
 
 export const connectingPhrases = {
   "connecting.at.app-from": "connecting.app_from",
+  "connecting.at.new-app": "connecting.app_from.new_app",
   "connecting.at.key-from": "connecting.key_from",
   "connecting.at.site-from": "connecting.site_from",
   "connecting.at.field": "a field's connecting.fields_from",
@@ -10,6 +11,12 @@ export const connectingPhrases = {
   "connecting.how-words": "{{at}}.how is words; an address goes in url",
   "connecting.url-https":
     "{{at}}.url is an https page with no user or password in it",
+  "connecting.new-app-address":
+    "connecting.app_from.new_app.url is the page alone; what it takes goes in query",
+  "connecting.new-app-long":
+    "connecting.app_from.new_app.query is longer than an address can be",
+  "connecting.new-app-placeholder":
+    "connecting.app_from.new_app.query stands in only the redirect_uri and scopes placeholders",
   "connecting.not-yet": "{{waiting}}",
   "connecting.not-yet-words":
     "connecting.not_yet is words, with no address in them",

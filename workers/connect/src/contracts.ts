@@ -85,6 +85,39 @@ export const GetIt = Schema.Struct({
   ),
 });
 
+/** The service's own page for making an app, opened with its form already filled in. */
+export const NewAppLink = Schema.Struct({
+  query: Schema.Record(Schema.String, Schema.Json).annotate({
+    description:
+      'What the page takes in its address, by name. A string goes as it is, anything else as JSON. In a string, "{redirect_uri}" stands for the address connect signs in through and "{scopes}" for everything a sign-in asks for; in JSON, a value that is exactly "{scopes}" becomes the list of them.',
+  }),
+  url: ConnectingText(
+    "The https page that opens the form, without a query, such as https://api.slack.com/apps."
+  ),
+});
+
+/** Where an OAuth app is registered, and the page that makes a new one from what connect knows. */
+const AppFrom = Schema.Struct({
+  ...GetIt.fields,
+  new_app: Schema.optionalKey(
+    NewAppLink.annotate({
+      description:
+        "For a service whose page for a new app can be opened filled in (Slack's app manifest, GitHub's new OAuth app): connect puts in the redirect address and the scopes, so the person types neither.",
+    })
+  ),
+});
+
+/** The same for the page: the address finished. */
+const AppFromShown = Schema.Struct({
+  ...GetIt.fields,
+  new_url: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The service's page for a new app, its form filled in with the redirect address and the scopes. Open it when a new app is made; url is where the existing ones are.",
+    })
+  ),
+});
+
 /**
  * What the Connections page tells a person about connecting this service: where each thing it asks
  * for comes from, that it cannot be connected yet and why, or the service whose row it belongs on.
@@ -100,7 +133,7 @@ export const Connecting = Schema.Struct({
     })
   ),
   app_from: Schema.optionalKey(
-    GetIt.annotate({
+    AppFrom.annotate({
       description:
         "For a sign-in through an OAuth app whoever runs the engine registers: where it is registered.",
     })
@@ -1860,7 +1893,10 @@ export const listServices = defineFunction({
           description: "The accounts this service is turned on for.",
         }),
         connecting: Schema.optionalKey(
-          Connecting.annotate({
+          Schema.Struct({
+            ...Connecting.fields,
+            app_from: Schema.optionalKey(AppFromShown),
+          }).annotate({
             description:
               "What the Connections page tells a person about connecting it; part_of only when both services are one worker's.",
           })
