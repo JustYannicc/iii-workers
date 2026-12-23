@@ -1,27 +1,24 @@
 // The person's website logins, for the browser worker alone: which of them fit the page they are
 // looking at, and the parts of the one they picked. The wide event gets counts and codes, never a
 // site, a title, a username or a value.
-import { Clock, Effect, Option, Redacted } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { totp } from "iii-effect-adapters/one-time-code";
 
 import { PersonsLogins } from "./access.ts";
-import { TAG, vaultNamed } from "./backend.ts";
+import { vaultNamed } from "./backend.ts";
 import { Callers } from "./callers.ts";
-import type { ErrorReply, LoginPart } from "./contracts.ts";
+import type { ErrorReply } from "./contracts.ts";
 import { findLogins, releaseLogin } from "./contracts.ts";
 import { loginOf } from "./login-item.ts";
-import type { Login, LoginOverview, OpenedLogin } from "./login-item.ts";
+import type { OpenedLogin } from "./login-item.ts";
+import { fits, MOST_OFFERED, offerOf, releasedOf } from "./offer.ts";
 import { Refused, refusedBy, saidOf } from "./refusals.ts";
 import { settings } from "./settings.ts";
-import { pageAt, reaches } from "./sites.ts";
+import { pageAt } from "./sites.ts";
 import { OnePassword } from "./store.ts";
 
 /** The only worker these functions answer, in this worker's namespace. */
 export const BROWSER_WORKER = "browser";
-
-/** More logins for one site than a person picks from in a list. */
-export const MOST_OFFERED = 20;
 
 /** A refusal in this vault's words: its own setting, and the token that was really used. */
 const said = (message: string, ownToken: boolean) => {
@@ -76,10 +73,6 @@ const answer = <A, R>(
     );
   });
 
-/** Never one of the secrets this worker keeps, should they share a vault. */
-const fits = (login: LoginOverview, page: URL) =>
-  !login.tags.includes(TAG) && reaches(login.websites, page);
-
 /** The item, read now, when it still fits the page. */
 const opened = (vaultId: string, id: string, page: URL) =>
   Effect.gen(function* openForPage() {
@@ -92,41 +85,6 @@ const opened = (vaultId: string, id: string, page: URL) =>
     }
     return loginOf(item);
   });
-
-const partsOf = (login: Login): (typeof LoginPart.Type)[] => [
-  ...(login.username === undefined ? [] : (["username"] as const)),
-  ...(login.password === undefined ? [] : (["password"] as const)),
-  ...(login.code === undefined ? [] : (["code"] as const)),
-];
-
-type Mutable<A> = { -readonly [K in keyof A]: A[K] };
-type Offer = Extract<
-  typeof findLogins.output.Type,
-  { readonly logins: unknown }
->["logins"][number];
-type Released = Exclude<
-  typeof releaseLogin.output.Type,
-  { readonly error: unknown }
->;
-
-/** What the person is shown of a login; nothing for one that could neither fill nor remind. */
-const offerOf = (id: string, title: string, login: Login): Offer[] => {
-  const parts = partsOf(login);
-  const { signInWith, username } = login;
-  if (parts.length === 0 && signInWith === undefined) {
-    return [];
-  }
-  const offer: Mutable<Offer> = { id, parts, title };
-  if (username !== undefined) {
-    offer.username = username;
-  }
-  if (signInWith !== undefined) {
-    const { account, provider } = signInWith;
-    offer.sign_in_with =
-      account === undefined ? { provider } : { account, provider };
-  }
-  return [offer];
-};
 
 export const findLoginsLive = implement(findLogins, (input) =>
   answer("find", input, (page, vaultId) =>
@@ -150,7 +108,7 @@ export const findLoginsLive = implement(findLogins, (input) =>
         { concurrency: 4 }
       );
       const logins = found.flatMap((one) =>
-        one === undefined ? [] : offerOf(one.id, one.title, one.login)
+        one === undefined ? [] : [offerOf(one.id, one.title, one.login)]
       );
       const log = yield* EvlogLogger;
       log.set({ logins: { found: logins.length } });
@@ -163,37 +121,13 @@ export const releaseLoginLive = implement(releaseLogin, (input) =>
   answer("release", input, (page, vaultId) =>
     Effect.gen(function* release() {
       const login = yield* opened(vaultId, input.id, page);
-      const held = partsOf(login);
-      const missing = new Refused({ problem: "login_part_missing" });
-      if (
-        input.parts.length === 0 ||
-        !input.parts.every((part) => held.includes(part))
-      ) {
-        return yield* missing;
-      }
-      const wants = (part: typeof LoginPart.Type) => input.parts.includes(part);
-      const { code, password, username } = login;
       const now = yield* Clock.currentTimeMillis;
-      const current =
-        code !== undefined && wants("code")
-          ? yield* Effect.try({
-              // A seed that is none is the item's fault: the person types the code.
-              catch: () => missing,
-              try: () => totp(Redacted.value(code), now),
-            })
-          : undefined;
+      const released = releasedOf(login, input.parts, now);
+      if (released === undefined) {
+        return yield* new Refused({ problem: "login_part_missing" });
+      }
       const log = yield* EvlogLogger;
       log.set({ logins: { released: input.parts.length } });
-      const released: Mutable<Released> = {};
-      if (username !== undefined && wants("username")) {
-        released.username = username;
-      }
-      if (password !== undefined && wants("password")) {
-        released.password = Redacted.value(password);
-      }
-      if (current !== undefined) {
-        released.code = current;
-      }
       return released;
     })
   )

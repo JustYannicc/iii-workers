@@ -16,7 +16,6 @@ import {
   putLive,
   removeLive,
   statusLive,
-  TAG,
 } from "../src/backend.ts";
 import { callersLayer } from "../src/callers.ts";
 import {
@@ -27,6 +26,7 @@ import {
   status,
 } from "../src/contracts.ts";
 import { itemsLive } from "../src/inventory.ts";
+import { TAG } from "../src/item.ts";
 import { settings } from "../src/settings.ts";
 import { layerOver, OnePassword, storeOver } from "../src/store.ts";
 import type { ItemStore, Port, Vault } from "../src/store.ts";

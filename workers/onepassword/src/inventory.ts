@@ -7,8 +7,9 @@ import {
   implement,
 } from "iii-effect";
 
-import { parseReference, refusal, TAG, vaultNamed } from "./backend.ts";
+import { parseReference, refusal, vaultNamed } from "./backend.ts";
 import { items } from "./contracts.ts";
+import { TAG } from "./item.ts";
 import { Refused, refusedBy } from "./refusals.ts";
 import { settings } from "./settings.ts";
 import { OnePassword } from "./store.ts";

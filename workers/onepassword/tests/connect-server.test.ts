@@ -24,19 +24,13 @@ import { onTestFinished, test, vi } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { layer as access } from "../src/access.ts";
-import {
-  getLive,
-  putLive,
-  removeLive,
-  statusLive,
-  TAG,
-} from "../src/backend.ts";
+import { getLive, putLive, removeLive, statusLive } from "../src/backend.ts";
 import { callersLayer } from "../src/callers.ts";
 import { connectServerAddress } from "../src/connect-http.ts";
 import { connectServerStore, TIMES } from "../src/connect-server.ts";
 import { get, items, put, remove, status } from "../src/contracts.ts";
 import { itemsLive } from "../src/inventory.ts";
-import { FIELD, NOTES } from "../src/item.ts";
+import { FIELD, NOTES, TAG } from "../src/item.ts";
 import { settings } from "../src/settings.ts";
 import type { ItemStore, StoreFailed } from "../src/store.ts";
 import {
