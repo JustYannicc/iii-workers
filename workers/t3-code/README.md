@@ -1,6 +1,6 @@
 # t3-code
 
-Connects iii to [T3 Code](https://github.com/pingdotgg/t3code), the app that runs coding agents such as Codex and Claude Code. Any caller in iii can read T3 Code's projects and threads and start a thread in it. The worker is an ordinary client of T3 Code's own socket: T3 Code stays as it is and keeps its threads.
+Connects iii to [T3 Code](https://github.com/pingdotgg/t3code), the app that runs coding agents such as Codex and Claude Code. T3 Code's threads stand among the chats of iii's console, with their text and status. A person can go on in them there, stop the agent and answer its questions, or begin a chat with T3 Code as its agent. Any caller in iii can start a thread. The worker is an ordinary client of T3 Code's own socket: T3 Code stays as it is and keeps its threads.
 
 ## Install
 
@@ -14,7 +14,7 @@ tar -xzf "$bundle" -C "$dir/t3-code"
 pnpm engine --with "$dir/t3-code"
 ```
 
-It needs iii's `secrets` and a running T3 Code that speaks orchestration protocol 2. Its container's `environment` names T3 Code's address as `T3_CODE_URL`; until then the worker runs and says `off`.
+It needs iii's `secrets`, `state`, `session-manager` (1.7) and `harness` (1.22 or later), and a running T3 Code that speaks orchestration protocol 2. Its container's `environment` names T3 Code's address as `T3_CODE_URL`; until then the worker runs and says `off`.
 
 ## Quickstart
 
@@ -44,6 +44,9 @@ A new token counts at the next connection, without a restart: within 15 seconds 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `token` | `secret://T3_CODE_TOKEN` | The secret holding the token T3 Code issued |
+| `project` | empty | The project of a chat begun in the console when its folder is not a project's: name, folder or id. Not needed while there is only one |
+| `shown_threads` | `40` | How many of the latest threads stand among iii's chats |
+| `shown_days` | `7` | Threads nobody used for longer stay in T3 Code only |
 | `provider` | empty | The agent of a new thread when neither the caller nor the project names one, by the id of its entry in T3 Code, such as `codex` |
 | `model` | empty | The model that agent uses |
 
@@ -52,6 +55,21 @@ Where the token goes is the machine's to say, never a setting:
 | Environment | What it is |
 | --- | --- |
 | `T3_CODE_URL` | T3 Code's address over http or https, such as `http://127.0.0.1:3773`, or `unix:/path/to.sock` for a Unix socket (letters, digits, `.`, `_`, `-` and `/`). Unset, the worker runs without T3 Code and says `off` |
+
+## In iii's console
+
+T3 Code is one of the agents a chat can run on, beside iii's own.
+
+- **Which threads are shown:** the latest ones, by the settings above, and every thread an agent works in. An older one appears once it is opened or continued in T3 Code. What T3 Code shows inside another thread is not a chat of its own.
+- **Messages from both sides:** what is written in T3 Code appears in iii and the other way round, each once. While the agent works, a message waits, or goes to the agent at once when T3 Code's agent takes one in between.
+- **Stop** stops the run in T3 Code. What waited behind it is not sent.
+- **Questions** become a card with up to four questions of two to four choices. It can be answered on either side. Any other question is answered in T3 Code, and the chat says so.
+- **Deleting a chat** removes it from iii for good. The thread stays in T3 Code.
+- **When this worker was away,** the chat catches up with what happened meanwhile. After 30 seconds iii calls the turn failed; the worker opens a new one while the agent still works.
+
+What a chat does not show: a thread's pictures and files, the output of commands, and, in a long thread, what lies before its latest part. iii's harness and session manager write a chat's title and the beginning of its messages into the engine's traces, so those of T3 Code's threads too.
+
+A message an agent, a schedule or T3 Code itself wrote is shown as a note, never as the person's own words. The functions that speak for the person (`t3-code::harness::*`) answer iii's harness only.
 
 ## Functions
 
@@ -78,5 +96,6 @@ Code of this worker that follows T3 Code takes the service `T3` from `src/t3/t3.
 | `state` | Connected or not, since when and why |
 
 - **Ids:** T3 Code takes the ids its clients choose and answers a repeated `commandId` as it did the first time. So after `T3Away` or `InternalError` from `dispatch` or `launch`, when nobody knows whether it was done, send the same `commandId` again. Make them with `idFor(…)` from `src/ids.ts`, from what the request is about, and a repeat starts nothing twice. They all begin with `iii:`, so a message or thread that came from iii is known when T3 Code sends it back.
+- **Chats:** `src/chat/chat.ts` keeps one chat the same as its thread, `src/chat/chats.ts` decides which are followed, `src/chat/agent.ts` answers the harness. Which chat belongs to which thread follows from the ids (`src/chat/ids.ts`).
 - **Shapes:** `src/t3/wire.ts` holds the fields this worker reads. Add the ones you need; T3 Code's own definitions are in `packages/contracts/src/orchestrationV2.ts` of its repository.
-- **Tests:** `tests/stand-in.ts` is a real socket on loopback that speaks T3 Code's frames and takes one token. Its answers come from a real T3 Code.
+- **Tests:** `tests/stand-in.ts` is a real socket on loopback that speaks T3 Code's frames and takes one token. Its answers come from a real T3 Code. `tests/harness.ts` stands in for iii's harness and session manager.

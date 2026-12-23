@@ -6,7 +6,7 @@ description: >-
 
 # t3-code
 
-T3 Code runs coding agents in a person's projects, one thread per task. This worker is a client of it: it reads the projects and threads and starts new threads. The thread stays in T3 Code, where the person sees it.
+T3 Code runs coding agents in a person's projects, one thread per task. This worker is a client of it: it reads the projects and threads and starts new threads. The person sees the thread in T3 Code and among the chats of iii's console.
 
 ## When to Use
 

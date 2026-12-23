@@ -11,6 +11,11 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!t3-code::on-config-change"
+  # Only iii's harness hands over what a person wrote, stopped or answered; the worker refuses
+  # every other caller as well.
+  - "!t3-code::harness::*"
+  # What a deleted chat leaves to do; only the observer runs it.
+  - "!t3-code::on-chat-deleted"
   - t3-code::status
   - t3-code::projects::list
   - t3-code::threads::list

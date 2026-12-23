@@ -25,7 +25,7 @@ import { projectsLive, startLive, statusLive, threadsLive } from "./threads.ts";
 const worker = layer({
   connections: manifest.connections,
   description:
-    "Reads T3 Code's projects and threads and starts threads in it, for any caller in iii.",
+    "Shows T3 Code's threads in iii's console, where they can be continued, stopped and answered, and starts new ones from iii.",
   name: manifest.name,
   version: manifest.version,
 });
