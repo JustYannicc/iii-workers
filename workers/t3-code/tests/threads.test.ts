@@ -507,3 +507,30 @@ test("a secret that holds no token is named, and one with a line end works", asy
     })
   );
 });
+
+test("a token without T3's scope for reading needs a person, as a refused one does", async () => {
+  await run(
+    Effect.gen(function* lacking() {
+      const t3 = yield* standIn({
+        answer: () => ({
+          fail: {
+            _tag: "EnvironmentAuthorizationError",
+            message: "The authenticated token is missing a scope",
+          },
+        }),
+        token: () => "good",
+      });
+      yield* against(
+        t3.url,
+        () => "good"
+      )(() =>
+        until(
+          "the missing scope",
+          call(status, {}).pipe(
+            Effect.map((answer) => answer.reason === "refused")
+          )
+        )
+      );
+    })
+  );
+});

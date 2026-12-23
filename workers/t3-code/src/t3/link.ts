@@ -91,10 +91,21 @@ export const BROKE = "InternalError";
 
 /** T3's refusals keep their tag; a connection that broke during a call is T3 away. */
 const failed =
-  (call: string) => (error: RpcClientError | { readonly _tag: string }) =>
-    error._tag === "RpcClientError"
-      ? new T3Away({ reason: "unreachable" })
-      : new T3Refused({ call, refusal: error._tag });
+  (call: string) =>
+  (error: RpcClientError | { readonly _tag: string }): T3Away | T3Refused => {
+    switch (error._tag) {
+      case "RpcClientError": {
+        return new T3Away({ reason: "unreachable" });
+      }
+      // The token is good but may not do this: only a person can issue another one.
+      case "EnvironmentAuthorizationError": {
+        return new T3Away({ reason: "refused" });
+      }
+      default: {
+        return new T3Refused({ call, refusal: error._tag });
+      }
+    }
+  };
 
 /**
  * The end of a call as one of this worker's failures. T3 sends its own defects and interruptions
