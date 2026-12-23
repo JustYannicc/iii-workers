@@ -21,13 +21,16 @@ export const emptyStateFor = (stockAvailable: boolean, history: boolean) => {
   };
 };
 
-/** A forbidden list read means this console connection cannot read the whole queue. */
+/**
+ * A forbidden list read means this console connection was not granted the whole queue. Where a
+ * connection's name is new each time, none can be, so the person is told where to go instead.
+ */
 export const errorStateFor = (error: Error | undefined) => {
   if (error instanceof InboxError && error.reason === "forbidden") {
     return {
       description:
-        "This console connection does not have permission to read the queue.",
-      title: "Inbox access denied",
+        "Here Inbox can’t tell you from an agent, so it shows nothing. Allow or deny a waiting call on the approvals page on your phone, or from your terminal. Answer a question in its chat.",
+      title: "Not shown in the console",
     };
   }
   return {
