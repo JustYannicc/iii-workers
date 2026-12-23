@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./stand-in": "./src/stand-in.ts",
     "./testing": "./src/testing.ts",
-    "./tables": "./src/tables.ts"
+    "./tables": "./src/tables.ts",
+    "./handlers": "./src/handlers.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -19,10 +20,12 @@
     "connect": "workspace:*",
     "effect": "4.2.1",
     "evlog": "2.39.0",
-    "iii-effect": "workspace:*"
+    "iii-effect": "workspace:*",
+    "person-approval": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
+    "oxfmt": "^0.80.0",
     "typescript": "7.0.2"
   }
 }

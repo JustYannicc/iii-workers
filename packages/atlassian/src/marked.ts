@@ -1,0 +1,286 @@
+// A worker's generated functions, each doing in a person's name what its entry in the worker's
+// marks says. Reads and what runs are served here. What asks or refuses is served by the worker's
+// own src/generated-handlers.ts, one handler written out per function (src/handlers.ts writes it),
+// so that `pnpm check:worker` reads each approval; this module does what such a handler does once
+// the person approved.
+import { Effect, Option, Ref, Schema } from "effect";
+import type { JsonSchema } from "effect";
+import { defineFunction, implement } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import {
+  approvalOf,
+  describeContract,
+  describeId,
+  implementDescription,
+  NeedsPersonApproval,
+} from "person-approval";
+import type {
+  ApprovalSpec,
+  PersonApproved,
+  Refusal as Refused,
+} from "person-approval";
+
+import { describedBy, idOf } from "./api.ts";
+import type {
+  InputSchema,
+  Operation,
+  OperationTable,
+  Refusal,
+  Sender,
+} from "./api.ts";
+import { callOperation, neverSent } from "./call.ts";
+import type { Calling } from "./call.ts";
+import type { Given } from "./given.ts";
+import { problemOf, refusedBecause, shownFor } from "./lines.ts";
+import { markKey, marksProblems, takenBy } from "./marks.ts";
+import type { Acts, Mark, Marks } from "./marks.ts";
+import { heldToNames, namesSchema, NotWhatWasApproved } from "./names.ts";
+import { narrowed, openDefinitions } from "./narrow.ts";
+import { leftOut, refusedLine, withBefore } from "./said-in-contracts.ts";
+import { schemasOf } from "./schemas.ts";
+import type { WithSchemas } from "./schemas.ts";
+
+/**
+ * The functions of `tables`, marked as `marks` says. Throws, naming each, when a write has no
+ * entry: src/contracts.ts is built of them, so the worker's tests and `pnpm check:worker` stop
+ * there too.
+ */
+export const markedFunctions = <
+  S extends Sender<F, R>,
+  F,
+  R,
+  No extends F & Refused,
+>(
+  options: Omit<Calling<S, F, R>, "refuse"> & {
+    readonly tables: readonly OperationTable[];
+    readonly marks: Marks<S, F, R>;
+    readonly refuse: (operation: Operation, refusal: Refusal) => No;
+  }
+) => {
+  const { marks, tables } = options;
+  const wrong = marksProblems(tables, marks, (table, operation) =>
+    neverSent(options, table, operation)
+  );
+  const worker = tables[0]?.worker ?? "";
+  if (wrong.length > 0) {
+    throw new Error(
+      `workers/${worker}/src/marks.ts does not say what every write does:\n${wrong.join("\n")}`
+    );
+  }
+  type Failures = F | NeedsPersonApproval | NotWhatWasApproved;
+  type Contract = FunctionSpec<Given, unknown, Failures>;
+  /** What each function was built of, by its id. */
+  const built = new Map<
+    string,
+    {
+      readonly mark: Mark<S, F, R> | undefined;
+      readonly operation: Operation;
+      readonly table: OperationTable;
+    }
+  >();
+  /** The line of each function that asks, by its id. */
+  const shows = new Map<string, (given: Given) => string>();
+  const refused = refusedLine(worker);
+
+  /** One call, once `ready` holds, handing back what it replaced where its mark reads that. */
+  const acting = <F2 = never, R2 = never>(
+    table: OperationTable,
+    operation: Operation,
+    { before }: Pick<Acts<S, F, R>, "before">,
+    given: Given,
+    ready: (at: S) => Effect.Effect<void, F2, R2> = () => Effect.void
+  ) =>
+    before === undefined
+      ? callOperation(options, table, operation, given, ready)
+      : Effect.gen(function* replaces() {
+          const replaced = yield* Ref.make<Schema.Json>(null);
+          const answer = yield* callOperation(
+            options,
+            table,
+            operation,
+            given,
+            (at) =>
+              ready(at).pipe(
+                Effect.andThen(before(given, at)),
+                Effect.flatMap((now) => Ref.set(replaced, now))
+              )
+          );
+          return { answer, before: yield* Ref.get(replaced) };
+        });
+
+  const inputOf =
+    (table: OperationTable) =>
+    (input: InputSchema, operation: Operation): InputSchema => {
+      const mark = marks[markKey(table, operation)];
+      if (mark === undefined || "refuses" in mark) {
+        return input;
+      }
+      const less = narrowed(table, input, takenBy(mark));
+      return "asks" in mark
+        ? {
+            ...less,
+            properties: {
+              ...less.properties,
+              names: namesSchema(mark.asks.names),
+            },
+          }
+        : less;
+    };
+  const outputOf =
+    (table: OperationTable) =>
+    (output: JsonSchema.JsonSchema, operation: Operation) => {
+      const mark = marks[markKey(table, operation)];
+      return mark !== undefined && "before" in mark
+        ? withBefore(output)
+        : output;
+    };
+
+  /** One function's contract, what serves it when nobody is asked, and its line. */
+  const functionOf = (table: OperationTable, found: WithSchemas) => {
+    const { input, operation, output } = found;
+    const id = idOf(table, operation);
+    const about = describedBy(table, operation);
+    const plain = { error: options.failure, id, input, output };
+    const mark = marks[markKey(table, operation)];
+    built.set(id, { mark, operation, table });
+    if (mark === undefined) {
+      const contract: Contract = defineFunction({
+        ...plain,
+        description: about,
+        readOnly: true,
+      });
+      const live = implement(contract, (given) =>
+        callOperation(options, table, operation, given)
+      );
+      return { contract, live, says: undefined };
+    }
+    if ("refuses" in mark) {
+      const refusing = {
+        ...plain,
+        description: `${about} Always refuses: ${mark.refuses}`,
+        onBehalf: mark.mark,
+        refuses: mark.refuses,
+      };
+      const contract: Contract =
+        mark.mark === "nobody_else"
+          ? defineFunction(refusing)
+          : defineFunction({
+              ...refusing,
+              approvalDescribe: refused.id,
+              error: Schema.Union([options.failure, NeedsPersonApproval]),
+            });
+      return { contract, live: undefined, says: undefined };
+    }
+    const checked = input.check(
+      Schema.makeFilter(
+        (given: Given) => problemOf(mark, operation, given) ?? true
+      )
+    );
+    if (mark.mark === "nobody_else") {
+      const contract: Contract = defineFunction({
+        ...plain,
+        description: `${about}${leftOut(mark)}`,
+        input: checked,
+        onBehalf: mark.mark,
+      });
+      const live = implement(contract, (given) =>
+        acting(table, operation, mark, given)
+      );
+      return { contract, live, says: undefined };
+    }
+    const contract: Contract = defineFunction({
+      ...plain,
+      approvalDescribe: describeId({ id }),
+      description: `${about} Runs only once the person approved exactly this call.${leftOut(mark)}`,
+      error: Schema.Union([
+        options.failure,
+        NotWhatWasApproved,
+        NeedsPersonApproval,
+      ]),
+      input: checked,
+      onBehalf: mark.mark,
+    });
+    // Of the arguments as they come: a call that will be refused gets a line too, which says so.
+    const read = Schema.decodeUnknownOption(Schema.toCodecJson(input));
+    const line = (given: Given) =>
+      Option.match(read(given), {
+        onNone: () => refusedBecause("it does not fit what the function takes"),
+        onSome: (fits) => shownFor(mark, operation, fits),
+      });
+    shows.set(id, line);
+    const says = implementDescription(
+      describeContract({ ...contract, input: Schema.JsonObject }),
+      line
+    );
+    return { contract, live: undefined, says };
+  };
+
+  const functions = tables.flatMap((table) =>
+    schemasOf(table, {
+      defs: openDefinitions,
+      input: inputOf(table),
+      output: outputOf(table),
+      withhold: options.withhold,
+    }).map((found) => functionOf(table, found))
+  );
+
+  return {
+    /**
+     * What a function that asks does once the person approved it: every name the call carries is
+     * held to what Atlassian says now, then the approved arguments are sent.
+     */
+    act: <P extends ApprovalSpec>(approval: PersonApproved<P>) =>
+      Effect.gen(function* actsAsApproved() {
+        const proven = approvalOf(approval);
+        const id = Option.getOrUndefined(proven)?.contract.id ?? "";
+        const found = built.get(id);
+        if (
+          Option.isNone(proven) ||
+          found?.mark === undefined ||
+          !("asks" in found.mark)
+        ) {
+          return yield* Effect.die(
+            new Error("act is for the proof of a function whose mark asks")
+          );
+        }
+        const given = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(
+          proven.value.arguments
+        ).pipe(Effect.orDie);
+        const { mark, operation, table } = found;
+        return yield* acting(table, operation, mark, given, (at) =>
+          heldToNames(mark.asks.names, given, at)
+        );
+      }),
+    /** Every operation's contract, in the order of the tables. */
+    contracts: functions.map(({ contract }) => contract),
+    /** The describe functions' contracts, the one of everything that refuses last. */
+    lines: [...functions.flatMap(({ says }) => says?.spec ?? []), refused],
+    /** The marks these functions were built of. */
+    marks,
+    /** What the person asked about a call of `id` reads; undefined for one nobody is asked about. */
+    lineOf: (id: string, given: Given) => shows.get(id)?.(given),
+    /** What a function that always refuses answers, for person-approval's `refusing`. */
+    refusalOf: (contract: { readonly id: string }) => {
+      const found = built.get(contract.id);
+      if (found?.mark === undefined || !("refuses" in found.mark)) {
+        throw new Error(`${contract.id} does not always refuse`);
+      }
+      const { mark, operation, table } = found;
+      const refusal = neverSent(options, table, operation) ?? {
+        reason: mark.refuses,
+        route: mark.route,
+      };
+      return () => options.refuse(operation, refusal);
+    },
+    /** The reads, what runs without asking, and every describe function, served. */
+    served: [
+      ...functions.flatMap(({ live }) => live ?? []),
+      ...functions.flatMap(({ says }) => says ?? []),
+      implement(refused, () =>
+        Effect.succeed({
+          summary: "This will be refused: the function does nothing.",
+        })
+      ),
+    ],
+  };
+};

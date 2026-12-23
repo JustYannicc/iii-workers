@@ -9,7 +9,7 @@ import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { apiFunctions, multipart, scopeRefusal } from "../src/api.ts";
+import { apiFunctions, multipart } from "../src/api.ts";
 import type { OperationTable } from "../src/api.ts";
 import {
   CATALOG_END,
@@ -17,6 +17,7 @@ import {
   catalogLines,
   withCatalog,
 } from "../src/catalog.ts";
+import { scopeRefusal } from "../src/scopes.ts";
 import { tables } from "../src/tables.ts";
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}

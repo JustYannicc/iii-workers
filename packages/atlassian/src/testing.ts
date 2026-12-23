@@ -16,6 +16,9 @@ import type { Answer, Request } from "./stand-in.ts";
 import type { Product } from "./suite.ts";
 import { withheldAt } from "./withheld.ts";
 
+export { unshownFields } from "./fields-shown.ts";
+export type { Example } from "./fields-shown.ts";
+
 /** As connect does: every withheld field is replaced in the answer, at any depth. */
 const withheld = (body: unknown, fields: readonly string[]): unknown => {
   if (fields.length === 0 || typeof body !== "object" || body === null) {

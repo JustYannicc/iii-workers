@@ -1,0 +1,758 @@
+// The generated functions once their writes are marked: what runs, what asks and what it is held
+// to, what always refuses, and that a write nobody marked stops everything. No engine and no
+// Atlassian: the sender records what it is asked, and approval-gate stands in.
+import assert from "node:assert/strict";
+
+import { Effect, Layer, Schema } from "effect";
+import { call, implement, serve, testLayer } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import {
+  NeedsPersonApproval,
+  refusing,
+  requirePersonApproval,
+} from "person-approval";
+import { GateStandIn } from "person-approval/testing";
+import { onTestFinished, test } from "vitest";
+
+import type { Operation, OperationTable, Refusal } from "../src/api.ts";
+import { textAt, textsAt } from "../src/given.ts";
+import type { Given } from "../src/given.ts";
+import { markedFunctions } from "../src/marked.ts";
+import { asking } from "../src/marks.ts";
+import type { Marks } from "../src/marks.ts";
+import { NotWhatWasApproved, one, several } from "../src/names.ts";
+import { exact, richText, someone, words } from "../src/shows.ts";
+import { tables } from "../src/tables.ts";
+import { unshownFields } from "../src/testing.ts";
+import { wholeList, quoted, whole } from "../src/words.ts";
+
+class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
+  reason: Schema.String,
+}) {}
+
+/** What the tests change of Atlassian as it is now. */
+interface Now {
+  readonly issues: ReadonlyMap<string, string>;
+  readonly people: ReadonlyMap<string, string>;
+  preference: string | null;
+  role: readonly string[] | undefined;
+}
+const now: Now = {
+  issues: new Map([["PROJ-1", "Fix the roof"]]),
+  people: new Map([
+    ["u-1", "Ada Lovelace"],
+    ["u-2", "Bentley Cook"],
+  ]),
+  preference: "true",
+  role: ["Ada Lovelace", "Bentley Cook"],
+};
+const sent: { readonly method: string; readonly path: string }[] = [];
+const looked: string[] = [];
+const fresh = () => {
+  sent.length = 0;
+  looked.length = 0;
+  gate.clear();
+};
+
+const siteOf = () =>
+  Effect.succeed({
+    root: "/ex/jira/cloud-1",
+    send: (request: { readonly method: string; readonly path: string }) =>
+      Effect.sync(() => {
+        sent.push(request);
+        return { ok: true };
+      }),
+    titleOf: (key: string) =>
+      Effect.sync(() => {
+        looked.push(key);
+        return now.issues.get(key);
+      }),
+  });
+type At = Effect.Success<ReturnType<typeof siteOf>>;
+
+const asks = asking<At, NotOffered, never>({
+  people: (ids) =>
+    Effect.succeed(
+      ids.flatMap((id) => {
+        const called = now.people.get(id);
+        return called === undefined ? [] : [called];
+      })
+    ),
+});
+const issue = one({
+  description: "The issue's title.",
+  of: ["issueIdOrKey"],
+  read: (given: Given, at: At) =>
+    at.titleOf(textAt(given, "issueIdOrKey") ?? ""),
+});
+
+const marks: Marks<At, NotOffered, never> = {
+  "agile::delete-build-by-key": {
+    mark: "sends",
+    refuses: "only a provider's app may",
+    route: "A provider's credential.",
+    why: "Takes builds off issues others read.",
+  },
+  "api::add-comment": {
+    asks: asks({
+      also: {
+        "body.body": richText("saying"),
+        "body.visibility.type": exact("only for the"),
+        "body.visibility.value": exact("called"),
+      },
+      names: { issue },
+      said: ["issueIdOrKey"],
+      says: ({ most, name, text }) =>
+        `Comment on ${text("issueIdOrKey")} ${quoted(name("issue"), most)}`,
+    }),
+    mark: "sends",
+    why: "Its watchers are mailed.",
+  },
+  "api::create-project": {
+    asks: asks({
+      also: {
+        "body.description": words("about"),
+        "body.leadAccountId": someone("led by"),
+      },
+      people: ["body.leadAccountId"],
+      said: ["body.key", "body.name"],
+      says: ({ most, text }) =>
+        `Make the project ${text("body.key")} ${quoted(text("body.name"), most)}`,
+    }),
+    mark: "sends",
+    why: "Others can see it.",
+    without: { "body.permissionScheme": "it changes who may do what" },
+  },
+  "api::create-screen": {
+    mark: "administers",
+    refuses: "a screen is shared by every project that uses it",
+    route: "A Jira admin, in Jira's settings.",
+    why: "Shared by many projects.",
+  },
+  "api::set-actors": {
+    asks: asks({
+      names: {
+        leaving: several({
+          description: "Who is in it now.",
+          of: [],
+          read: () => Effect.succeed(now.role),
+        }),
+      },
+      people: ["body.categorisedActors.u"],
+      said: ["body.categorisedActors.u", "id", "projectIdOrKey"],
+      says: ({ given, names, person, text }) =>
+        `In ${text("projectIdOrKey")}, role ${text("id")}, out: ${wholeList(names("leaving"))}, in: ${wholeList(textsAt(given, "body", "categorisedActors", "u").map(person))}`,
+    }),
+    mark: "sends",
+    why: "Gives and takes access.",
+  },
+  "api::set-preference": {
+    before: () => Effect.succeed(now.preference),
+    mark: "nobody_else",
+    refusedFor: (given) =>
+      textAt(given, "key") === "user.default.share.private"
+        ? "this key decides whether new filters are private"
+        : undefined,
+    takes: ["body", "key"],
+    why: "The person's own setting.",
+  },
+  "api::set-user-columns": {
+    mark: "nobody_else",
+    takes: ["form.columns"],
+    why: "The person's own list.",
+    without: { accountId: "it names somebody else" },
+  },
+};
+
+/** One full call of each function that asks. */
+const examples = {
+  "api::add-comment": {
+    call: {
+      body: {
+        body: {
+          content: [
+            {
+              content: [
+                { text: "See ", type: "text" },
+                { attrs: { id: "u-2" }, type: "mention" },
+                {
+                  marks: [
+                    { attrs: { href: "https://example.com/a" }, type: "link" },
+                  ],
+                  text: " here",
+                  type: "text",
+                },
+              ],
+              type: "paragraph",
+            },
+          ],
+          type: "doc",
+          version: 1,
+        },
+        visibility: { type: "role", value: "Developers" },
+      },
+      issueIdOrKey: "PROJ-1",
+      names: { issue: "Fix the roof", people: ["Bentley Cook"] },
+    },
+    others: { "body.visibility.type": "group" },
+  },
+  "api::create-project": {
+    call: {
+      body: {
+        description: "What it is for",
+        key: "NEW",
+        leadAccountId: "u-1",
+        name: "New",
+      },
+      names: { people: ["Ada Lovelace"] },
+    },
+  },
+  "api::set-actors": {
+    call: {
+      body: { categorisedActors: { u: ["u-1"] } },
+      id: 10_002,
+      names: { leaving: ["Bentley Cook"], people: ["Ada Lovelace"] },
+      projectIdOrKey: "PROJ",
+    },
+  },
+};
+
+const only = (table: OperationTable, names: readonly string[]) => ({
+  ...table,
+  operations: table.operations.filter(({ name }) => names.includes(name)),
+});
+const small = [
+  only(tables.jira, [
+    "get-issue",
+    ...Object.keys(marks).map((key) => key.split("::")[1] ?? ""),
+  ]),
+  only(tables.jiraSoftware, ["delete-build-by-key"]),
+];
+
+const build = (
+  with_: Marks<At, NotOffered, never> = marks,
+  scopes: readonly string[] = [
+    "read:jira-work",
+    "write:jira-work",
+    "manage:jira-configuration",
+    "manage:jira-project",
+  ]
+) =>
+  markedFunctions({
+    at: siteOf,
+    failure: NotOffered,
+    marks: with_,
+    refuse: (_operation: Operation, { reason }: Refusal) =>
+      new NotOffered({ reason }),
+    scopes,
+    tables: small,
+  });
+const functions = build();
+
+const named = (id: string) => {
+  const found = functions.contracts.find((contract) => contract.id === id);
+  assert.ok(found, id);
+  return found;
+};
+const describes = (id: string) => {
+  const found = functions.lines.find((line) => line.id === `${id}::describe`);
+  assert.ok(found, id);
+  return found;
+};
+
+const gate = new GateStandIn();
+const comment = named("jira::api::add-comment");
+const project = named("jira::api::create-project");
+const actors = named("jira::api::set-actors");
+const screen = named("jira::api::create-screen");
+const builds = named("jira::agile::delete-build-by-key");
+
+const asked = [comment, project, actors].map((contract) =>
+  implement(contract, () =>
+    requirePersonApproval(contract).pipe(Effect.flatMap(functions.act))
+  )
+);
+const refused = [screen, builds].map((contract) =>
+  implement(contract, refusing(contract, functions.refusalOf(contract)))
+);
+
+const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
+  await Effect.runPromise(
+    Effect.result(effect).pipe(
+      Effect.provide(
+        serve(...functions.served, ...asked, ...refused, gate.consume).pipe(
+          Layer.provideMerge(testLayer({ caller: { worker: "harness" } }))
+        )
+      )
+    )
+  );
+const fromSession = { metadata: { __harness_session: "s_1" } };
+
+/** A call as the harness makes it once the person allowed it. */
+const approved = async (contract: typeof comment, input: Given) => {
+  gate.allow(contract, input, "s_1");
+  return await run(call(contract, input, fromSession));
+};
+
+const lineOf = async (id: string, input: Given) => {
+  const result = await run(call(describes(id), { arguments: input }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  return Schema.decodeUnknownSync(Schema.Struct({ summary: Schema.String }))(
+    result.success
+  ).summary;
+};
+
+const COMMENT = {
+  body: {
+    body: {
+      content: [
+        { content: [{ text: "Done", type: "text" }], type: "paragraph" },
+      ],
+      type: "doc",
+      version: 1,
+    },
+  },
+  issueIdOrKey: "PROJ-1",
+  names: { issue: "Fix the roof" },
+};
+
+test("a write without an entry, an entry for none, and one that could never run stop everything", () => {
+  const { "api::add-comment": _left, ...without } = marks;
+  assert.throws(
+    () => build(without),
+    /api::add-comment \(POST .* has no entry/u
+  );
+  assert.throws(
+    () =>
+      build({
+        ...marks,
+        "api::no-such-thing": { mark: "nobody_else", takes: [], why: "" },
+      }),
+    /api::no-such-thing is no write/u
+  );
+  assert.throws(
+    () =>
+      build({
+        ...marks,
+        "agile::delete-build-by-key": {
+          mark: "nobody_else",
+          takes: ["buildNumber", "pipelineId"],
+          why: "",
+        },
+      }),
+    /agile::delete-build-by-key is never sent.*delete:build-info:jira/u
+  );
+  assert.throws(
+    () =>
+      build({
+        ...marks,
+        "api::set-user-columns": {
+          mark: "nobody_else",
+          takes: ["form.colums"],
+          why: "",
+          without: { acountId: "misspelt" },
+        },
+      }),
+    /has no field form\.colums[^]*cannot leave out acountId/u
+  );
+  assert.throws(
+    () =>
+      build({
+        ...marks,
+        "api::set-preference": { mark: "nobody_else", takes: ["key"], why: "" },
+      }),
+    /api::set-preference needs body, which it does not take/u
+  );
+  // A read needs none, and is never given one.
+  assert.throws(
+    () =>
+      build({
+        ...marks,
+        "api::get-issue": { mark: "nobody_else", takes: [], why: "" },
+      }),
+    /api::get-issue is no write/u
+  );
+});
+
+test("each contract says what its entry says", () => {
+  assert.equal(named("jira::api::get-issue").readOnly, true);
+  assert.equal(comment.onBehalf, "sends");
+  assert.equal(comment.approvalDescribe, "jira::api::add-comment::describe");
+  assert.equal(screen.onBehalf, "administers");
+  assert.match(screen.description, /Always refuses: a screen is shared/u);
+  assert.equal(screen.approvalDescribe, "jira::refused::describe");
+  assert.equal(named("jira::api::set-preference").onBehalf, "nobody_else");
+  for (const contract of functions.contracts) {
+    assert.equal(
+      contract.readOnly === true,
+      contract.onBehalf === undefined,
+      contract.id
+    );
+  }
+});
+
+test("an approved call is sent as approved, once its names are what Atlassian says now", async () => {
+  fresh();
+  const result = await approved(comment, COMMENT);
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  assert.deepEqual(looked, ["PROJ-1"]);
+  assert.deepEqual(sent, [
+    {
+      body: COMMENT.body,
+      method: "POST",
+      params: { issueIdOrKey: "PROJ-1" },
+      path: "/ex/jira/cloud-1/rest/api/3/issue/{issueIdOrKey}/comment",
+    },
+  ]);
+});
+
+test("without the person's approval nothing is read and nothing is sent", async () => {
+  fresh();
+  const result = await run(call(comment, COMMENT, fromSession));
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof NeedsPersonApproval);
+  assert.deepEqual([looked, sent], [[], []]);
+});
+
+for (const [why, key, reason] of [
+  ["is called otherwise now", "PROJ-1", "reads_otherwise"],
+  ["cannot be read", "PROJ-9", "unreadable"],
+] as const) {
+  test(`a thing that ${why} is refused unsent, the failure saying neither name`, async () => {
+    fresh();
+    const result = await approved(comment, {
+      ...COMMENT,
+      issueIdOrKey: key,
+      names: { issue: "Fix the cellar" },
+    });
+    assert.ok(result._tag === "Failure");
+    assert.ok(result.failure instanceof NotWhatWasApproved);
+    assert.deepEqual(
+      { reason: result.failure.reason, what: result.failure.what },
+      { reason, what: "names.issue" }
+    );
+    assert.doesNotMatch(
+      `${JSON.stringify(result.failure)} ${result.failure.message}`,
+      /roof|cellar/u
+    );
+    assert.deepEqual(sent, []);
+  });
+}
+
+test("a call that lacks a name is refused before anyone is asked, and its line says so", async () => {
+  fresh();
+  const { names: _names, ...nameless } = COMMENT;
+  const result = await run(call(comment, nameless, fromSession));
+  assert.equal(result._tag, "Failure");
+  assert.match(JSON.stringify(result), /names\.issue needs one name/u);
+  assert.deepEqual(gate.asked, []);
+  assert.equal(
+    await lineOf("jira::api::add-comment", nameless),
+    "This will be refused: names.issue needs one name"
+  );
+  assert.equal(
+    await lineOf("jira::api::add-comment", { issueIdOrKey: 7 }),
+    "This will be refused: it does not fit what the function takes"
+  );
+});
+
+test("everyone in a list only Atlassian knows is held to it, in any order", async () => {
+  fresh();
+  const input = {
+    ...examples["api::set-actors"].call,
+    names: {
+      leaving: ["Bentley Cook", "Ada Lovelace"],
+      people: ["Ada Lovelace"],
+    },
+  };
+  assert.equal(
+    await lineOf("jira::api::set-actors", input),
+    'In PROJ, role 10002, out: "Bentley Cook", "Ada Lovelace", in: "Ada Lovelace". As default account'
+  );
+  const result = await approved(actors, input);
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  // One is missing from who is in it now.
+  const missing = await approved(actors, examples["api::set-actors"].call);
+  assert.ok(missing._tag === "Failure");
+  assert.ok(missing.failure instanceof NotWhatWasApproved);
+  assert.equal(sent.length, 1);
+});
+
+test("a list Atlassian does not answer is not read as an empty one", async () => {
+  fresh();
+  const before = now.role;
+  onTestFinished(() => {
+    now.role = before;
+  });
+  now.role = undefined;
+  const result = await approved(actors, {
+    ...examples["api::set-actors"].call,
+    names: { leaving: [], people: ["Ada Lovelace"] },
+  });
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof NotWhatWasApproved);
+  assert.equal(result.failure.reason, "unreadable");
+  assert.deepEqual(sent, []);
+});
+
+test("people who do not fit the line are never cut off: the call is refused, and says so", async () => {
+  fresh();
+  const many = Array.from({ length: 12 }, (_, at) => `Maximiliane ${at}`);
+  const input = {
+    ...examples["api::set-actors"].call,
+    body: { categorisedActors: { u: many.map((_, at) => `m-${at}`) } },
+    names: { leaving: ["Bentley Cook"], people: many },
+  };
+  assert.match(
+    await lineOf("jira::api::set-actors", input),
+    /^This will be refused: the person could not read all of it/u
+  );
+  const result = await run(call(actors, input, fromSession));
+  assert.equal(result._tag, "Failure");
+  assert.match(JSON.stringify(result), /could not read all of it/u);
+  assert.deepEqual([gate.asked, sent], [[], []]);
+});
+
+test("every field a function takes shows in its line, and nothing else gets through", () => {
+  assert.deepEqual(unshownFields(functions, examples), []);
+});
+
+test("a field that would not show is found, however deep", () => {
+  const { "api::add-comment": comments } = marks;
+  assert.ok(comments && "asks" in comments);
+  const silent = build({
+    ...marks,
+    "api::add-comment": {
+      ...comments,
+      asks: asks({
+        names: { issue },
+        said: [
+          "body.body",
+          "body.visibility.type",
+          "body.visibility.value",
+          "issueIdOrKey",
+        ],
+        says: ({ name, text }) =>
+          `Comment on ${text("issueIdOrKey")} ${whole(name("issue"))} for ${text("body.visibility.type")}`,
+      }),
+    },
+  });
+  const found = unshownFields(silent, examples);
+  assert.ok(
+    found.includes("api::add-comment: body.visibility.value does not show"),
+    found.join("\n")
+  );
+  assert.ok(
+    found.some((each) => each.includes("body.body.content.0.content.0.text")),
+    found.join("\n")
+  );
+  const { "api::create-project": _left, ...fewer } = examples;
+  assert.deepEqual(unshownFields(functions, fewer), [
+    "api::create-project has no example",
+  ]);
+});
+
+test("a mention shows the person's name at Atlassian, a link where it leads, whatever the text says", async () => {
+  assert.equal(
+    await lineOf("jira::api::add-comment", examples["api::add-comment"].call),
+    'Comment on PROJ-1 "Fix the roof": saying "See @Bentley Cook here (https://example.com/a)", only for the "role", called "Developers". It names "Bentley Cook". As default account'
+  );
+  // A picture, an app's block, a name other than the person's, and an attribute nobody would see.
+  for (const node of [
+    { attrs: { id: "m-1" }, type: "mediaSingle" },
+    { attrs: { extensionKey: "x" }, type: "extension" },
+    { attrs: { id: "u-2", text: "@Ada" }, type: "mention" },
+    { attrs: { note: "unseen" }, type: "paragraph" },
+  ]) {
+    assert.equal(
+      // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+      await lineOf("jira::api::add-comment", {
+        ...COMMENT,
+        body: { body: { content: [node], type: "doc", version: 1 } },
+        names: {
+          issue: "Fix the roof",
+          ...(node.type === "mention" && { people: ["Bentley Cook"] }),
+        },
+      }),
+      "This will be refused: body.body holds something no line can show the person"
+    );
+  }
+});
+
+test("somebody named in a text too long to show is still named, whole", async () => {
+  const long = `${"Road trip ".repeat(40)}[~accountid:u-2]`;
+  const line = await lineOf("jira::api::add-comment", {
+    ...COMMENT,
+    body: { body: long },
+    names: { issue: "Fix the roof", people: ["Bentley Cook"] },
+  });
+  assert.match(line, /\(416 characters\)\. It names "Bentley Cook"\./u);
+  assert.ok(line.length <= 256, line);
+});
+
+test("a long title is shortened where it can be seen, and whose account it is stays whole", async () => {
+  const account = "a".repeat(32);
+  for (const title of [
+    "Road trip ".repeat(40),
+    "\u202E".repeat(300),
+    '"'.repeat(300),
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    const line = await lineOf("jira::api::add-comment", {
+      ...COMMENT,
+      account,
+      names: { issue: title },
+      site: "example",
+    });
+    assert.ok(line.length <= 256, `${line.length}: ${line}`);
+    assert.ok(line.endsWith(`As account ${whole(account)} on "example"`), line);
+    assert.doesNotMatch(line, /[\p{Cc}\u202E]/u);
+  }
+});
+
+test("a field that is not taken refuses the call by its name, rather than running without it", async () => {
+  fresh();
+  const columns = named("jira::api::set-user-columns");
+  assert.match(
+    columns.description,
+    /Does not take accountId: it names somebody else\./u
+  );
+  const other = await run(call(columns, { accountId: "u-2" }));
+  assert.equal(other._tag, "Failure");
+  assert.match(
+    JSON.stringify(other),
+    /accountId.* is not taken here: it names somebody else/u
+  );
+  const deeper = await run(call(columns, { form: { colums: ["summary"] } }));
+  assert.equal(deeper._tag, "Failure");
+  assert.match(JSON.stringify(deeper), /form\.colums.* is not taken here/u);
+  const own = await run(call(columns, { form: { columns: ["summary"] } }));
+  assert.equal(own._tag, "Success", JSON.stringify(own));
+  assert.equal(sent.length, 1);
+  const { body, names } = examples["api::create-project"].call;
+  for (const [with_, why] of [
+    [
+      { body: { ...body, permissionScheme: 1 }, names },
+      '"body.permissionScheme" is not taken here: it changes who may do what',
+    ],
+    [{ body, names, dryRun: true }, '"dryRun" is not taken here'],
+    [
+      { body, names: { ...names, lead: "Ada" } },
+      '"names.lead" is not taken here',
+    ],
+  ] as const) {
+    assert.equal(
+      // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+      await lineOf("jira::api::create-project", with_),
+      `This will be refused: ${why}`
+    );
+  }
+});
+
+test("what runs hands back what it replaced, and refuses what its entry says", async () => {
+  fresh();
+  onTestFinished(() => {
+    now.preference = "true";
+  });
+  const preference = named("jira::api::set-preference");
+  const set = await run(
+    call(preference, { body: "false", key: "own.setting" })
+  );
+  assert.ok(set._tag === "Success", JSON.stringify(set));
+  assert.deepEqual(set.success, { answer: null, before: "true" });
+  now.preference = null;
+  const first = await run(
+    call(preference, { body: "false", key: "own.setting" })
+  );
+  assert.ok(first._tag === "Success", JSON.stringify(first));
+  assert.deepEqual(first.success, { answer: null, before: null });
+  const share = await run(
+    call(preference, { body: "false", key: "user.default.share.private" })
+  );
+  assert.equal(share._tag, "Failure");
+  assert.match(
+    JSON.stringify(share),
+    /decides whether new filters are private/u
+  );
+  assert.equal(sent.length, 2);
+});
+
+test("an approved change hands back what it replaced, never in a failure", async () => {
+  fresh();
+  const { "api::add-comment": comments } = marks;
+  assert.ok(comments && "asks" in comments);
+  const replacing = build({
+    ...marks,
+    "api::add-comment": {
+      ...comments,
+      before: () => Effect.succeed({ text: "The old words" }),
+    },
+  });
+  const contract = replacing.contracts.find(({ id }) => id === comment.id);
+  assert.ok(contract);
+  const change = async (input: Given) => {
+    gate.allow(contract, input, "s_1");
+    return await Effect.runPromise(
+      Effect.result(call(contract, input, fromSession)).pipe(
+        Effect.provide(
+          serve(
+            implement(contract, () =>
+              requirePersonApproval(contract).pipe(
+                Effect.flatMap(replacing.act)
+              )
+            ),
+            gate.consume
+          ).pipe(
+            Layer.provideMerge(testLayer({ caller: { worker: "harness" } }))
+          )
+        )
+      )
+    );
+  };
+  const done = await change(COMMENT);
+  assert.ok(done._tag === "Success", JSON.stringify(done));
+  assert.deepEqual(done.success, {
+    answer: { ok: true },
+    before: { text: "The old words" },
+  });
+  const other = await change({ ...COMMENT, names: { issue: "Another" } });
+  assert.equal(other._tag, "Failure");
+  assert.doesNotMatch(JSON.stringify(other), /old words|roof|Another/u);
+});
+
+test("what always refuses answers why, asks nobody and sends nothing", async () => {
+  fresh();
+  const administers = await run(
+    call(screen, { body: { name: "S" } }, fromSession)
+  );
+  assert.ok(administers._tag === "Failure");
+  assert.ok(administers.failure instanceof NotOffered);
+  assert.match(administers.failure.reason, /shared by every project/u);
+  // One Atlassian would not take anyway says which right it lacks.
+  const provider = await run(
+    call(builds, { buildNumber: 1, pipelineId: "p" }, fromSession)
+  );
+  assert.ok(provider._tag === "Failure");
+  assert.ok(provider.failure instanceof NotOffered);
+  assert.match(provider.failure.reason, /delete:build-info:jira/u);
+  assert.deepEqual([gate.asked, looked, sent], [[], [], []]);
+  assert.throws(() => functions.refusalOf(comment), /does not always refuse/u);
+});
+
+test("act takes only a proof this process was given, of a function that asks", async () => {
+  fresh();
+  const forged = {
+    arguments: COMMENT,
+    contract: { id: comment.id, onBehalf: comment.onBehalf },
+    decidedAt: 1,
+  };
+  // @ts-expect-error -- a forged proof does not type-check either
+  const forging = implement(comment, () => functions.act(forged));
+  const result = await Effect.runPromise(
+    Effect.result(call(comment, COMMENT)).pipe(
+      Effect.provide(serve(forging).pipe(Layer.provideMerge(testLayer())))
+    )
+  );
+  assert.equal(result._tag, "Failure");
+  assert.deepEqual(sent, []);
+});
