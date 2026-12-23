@@ -138,26 +138,43 @@ export const checkRole = Atom.family((_accountId: string) =>
   timedAction(checkAccess)
 );
 
-// A renewal and a new sign-in never share typed values, even when both names are main.
+// A renewal and a new sign-in never share typed values.
 const formKey = Atom.make((get) => {
   const prompt = get(signInPrompt);
   return prompt?.kind === "renew" ? `renew:${prompt.account}` : prompt?.kind;
 });
 
-const formField = <A>(initial: A) =>
-  Atom.writable<A, A>(
+const formField = () =>
+  Atom.writable<string, string>(
     (get) => {
       get(formKey);
-      return initial;
+      return "";
     },
     (ctx, value) => {
       ctx.setSelf(value);
     }
   );
 
-export const startUrl = formField<string>("");
-export const region = formField<string>("");
-export const signInName = formField<string | undefined>(undefined);
+export const startUrl = formField();
+export const region = formField();
+
+/**
+ * What the form sends: the account it renews, or none for a new sign-in, which gets the next free
+ * name from connect.
+ */
+export const asTyped = (
+  portal: string,
+  where: string,
+  renew: string | undefined
+): typeof startSignIn.input.Type => {
+  const input =
+    where.trim() === ""
+      ? { start_url: portal }
+      : { region: where, start_url: portal };
+  return renew === undefined
+    ? input
+    : { ...input, account: renew, again: true };
+};
 export const challenge = Atom.make<typeof startSignIn.output.Type | undefined>(
   undefined
 );

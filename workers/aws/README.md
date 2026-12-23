@@ -54,13 +54,13 @@ What a person chooses about their accounts is kept per sign-in in iii's `state` 
 
 Open **AWS** in iii's console. If you already have several sign-ins and no default, choose one by name. An empty list of AWS accounts means the portal has no assignments for that sign-in. You can refresh the list after your administrator assigns a role.
 
-To connect for the first time, open your AWS access portal, choose **Access keys** for a permission set and find **IAM Identity Center credentials**. Paste the **SSO Start URL** into the AWS page in iii. Give the sign-in a name or leave it empty for the next available name, starting with `main`.
+To connect for the first time, open your AWS access portal, choose **Access keys** for a permission set and find **IAM Identity Center credentials**. Paste the **SSO Start URL** into the AWS page in iii. The sign-in gets the next free name, starting with `main`; you can rename it on **Connections**. Do that before marking accounts: production marks and the default role are kept under the name, so they start over after a rename.
 
 Enter the **SSO Region** unless the URL already names it. Connect takes the start URL in each of AWS's forms: `https://d-0123456789.awsapps.com/start` or a chosen `https://<name>.awsapps.com/start`, which need the region; and the dual-stack `https://<instance>.portal.<region>.app.aws` or IPv4 `https://<instance>.<region>.portal.amazonaws.com`, whose address names the region, so the field stays empty. That region can differ from the region your resources are in.
 
 Choose **Connect AWS**, then **Open AWS's page**. Check that the code in the new tab matches the one in iii before you approve. Sign in as your organization normally asks. Leave the AWS page in iii open. It checks the result every few seconds and loads your accounts when connected. If the code expires or AWS declines the sign-in, the page tells you why and lets you try again. Connect keeps the sign-in and renews it.
 
-When a sign-in expires, its name stays fixed on the form. If you already renewed it in another tab, choose **Check sign-in again**. Removing the account before you submit the renewal stops it from being recreated.
+When a sign-in expires, the form says which one it renews. If you already renewed it in another tab, choose **Check sign-in again**. Removing the account before you submit the renewal stops it from being recreated.
 
 Identity Center registers a public client for each sign-in automatically. Your organization decides what each role may do.
 

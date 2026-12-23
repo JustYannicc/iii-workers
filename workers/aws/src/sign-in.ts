@@ -31,9 +31,7 @@ const signInFailure = (
     );
   }
   if (failure._tag === "NameTaken") {
-    return unavailable(
-      "That sign-in name is already in use. Pick another name."
-    );
+    return unavailable("Another sign-in took that name just now. Start again.");
   }
   return unavailable(failure.reason);
 };
