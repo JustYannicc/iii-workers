@@ -570,8 +570,9 @@ export const SuiteView = ({
   // The app was given (here or in another tab): the sheet is done, and stays shut if it is needed again.
   if (settingUp && suite.needsApp === undefined) {
     setSettingUp(false);
-    if (choosesNext) {
-      setChoosesNext(false);
+    setChoosesNext(false);
+    // A save refused here leaves why: the app then came from another tab.
+    if (choosesNext && problem === null) {
       setChoosing({ base: {} });
     }
   }
