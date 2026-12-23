@@ -38,14 +38,13 @@ const useExpiry = (times: readonly (number | undefined)[]) => {
 export const AccountLimits = ({
   row,
   suite,
-  opened = false,
 }: {
   row: AccountRow;
   suite: SuiteRow;
-  opened?: boolean;
 }) => {
-  const result = useAtomValue(serviceLimits);
-  const snapshot = Option.getOrUndefined(AsyncResult.value(result));
+  const snapshot = Option.getOrUndefined(
+    AsyncResult.value(useAtomValue(serviceLimits))
+  );
   const entries =
     snapshot?.accounts.filter(
       (entry) => entry.suite === suite.id && entry.account === row.account
@@ -64,40 +63,31 @@ export const AccountLimits = ({
     }
     const entry = entries.find((item) => item.service === service.id);
     const detail = entry === undefined ? undefined : limitWords(entry, now);
-    if (detail === undefined && !opened) {
+    if (detail === undefined) {
       return [];
     }
     const prefix = suite.services.length > 1 ? `${service.name} · ` : "";
-    let text = "Limit unknown";
-    if (AsyncResult.isFailure(result)) {
-      text = "Couldn't read limits";
-    } else if (AsyncResult.isInitial(result) || result.waiting) {
-      text = "Checking limits…";
-    }
     return [
       <span
-        className={detail?.warning === true ? statusToneClasses.bad : QUIET}
+        className={detail.warning ? statusToneClasses.bad : QUIET}
         key={service.id}
       >
         {prefix}
-        {detail?.text ?? text}
-        {!opened &&
-          service.plansUrl !== undefined &&
-          detail !== undefined &&
-          !detail.warning && (
-            <>
-              {" "}
-              ·{" "}
-              <a
-                className="underline"
-                href={service.plansUrl}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                View plans
-              </a>
-            </>
-          )}
+        {detail.text}
+        {service.plansUrl !== undefined && !detail.warning && (
+          <>
+            {" "}
+            ·{" "}
+            <a
+              className="underline"
+              href={service.plansUrl}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              View plans
+            </a>
+          </>
+        )}
       </span>,
     ];
   });
