@@ -146,13 +146,15 @@ export const McpAccountsCard = ({
   const { id, name, notYet } = service;
   const settling = useSettling(wait, checking);
   const accounts = row?.accounts ?? [];
-  const { actions, busy, connect, run, said, stopWaiting } = useMcpActions({
-    accounts,
-    confirm,
-    onStart,
-    openTab,
-    service,
-  });
+  const { actions, adding, busy, connect, run, said, stopWaiting } =
+    useMcpActions({
+      accounts,
+      checking,
+      confirm,
+      onStart,
+      openTab,
+      service,
+    });
   const canSignIn =
     notYet === undefined && row !== undefined && connectable(row);
   const { settles, waited } = nowOf(wait, settling, accounts);
@@ -161,10 +163,11 @@ export const McpAccountsCard = ({
     waiting: waited !== undefined,
   };
   const { label = "", status } = serviceLook({ notYet, row }, now);
-  const free = freeLabel(id, [
+  const taken = [
     ...accounts.map((account) => account.label),
     ...(service.taken ?? []),
-  ]);
+  ];
+  const free = freeLabel(id, taken);
   // By the account itself, never by the sentence, which two accounts may share.
   const unconfirmed = useAtomValue(mcpUnconfirmed)[id];
   const ended = accounts.some(
@@ -176,9 +179,9 @@ export const McpAccountsCard = ({
   const adds = (first: boolean) =>
     notYet !== undefined || notHereYet(row) || free === null ? null : (
       <Button
-        disabled={!canSignIn || busy}
+        disabled={!canSignIn || busy || adding || now.checking}
         onClick={() => {
-          connect(free);
+          connect(free, taken);
         }}
         size="sm"
         variant={first ? "default" : "outline"}

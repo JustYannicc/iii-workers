@@ -13,9 +13,10 @@ import type { McpAccountRow, McpServiceShown } from "./mcp-accounts.ts";
 import type { Opener } from "./sign-in-tab.ts";
 import type { McpStart } from "./state.ts";
 import {
-  addMcpAccount,
+  connectMcpAccount,
   removeMcpAccount,
   renameMcpAccount,
+  resumeMcpAccount,
   signInMcpAccount,
   signOutMcpAccount,
   waitState,
@@ -37,20 +38,31 @@ export type OpenTab = () => Opener;
 /** How the page asks once before a removal: the console's confirm. */
 export type Confirm = ReturnType<typeof useConfirm>["confirm"];
 
+/** Starts an account's sign-in: its address, and the label it got when connect picked another. */
+type Ask = (asked: McpStart) => Promise<{
+  readonly attempt: string;
+  readonly authorize_url: string;
+  readonly label?: string;
+}>;
+
 export const useMcpActions = ({
   accounts,
+  checking,
   confirm,
   onStart,
   openTab,
   service: { id, name },
 }: {
   accounts: readonly McpAccountRow[];
+  /** Whether the list is being read now. */
+  checking: boolean;
   confirm: Confirm;
   onStart: (() => () => void) | undefined;
   openTab: OpenTab;
   service: McpServiceShown;
 }) => {
-  const add = useAtomSet(addMcpAccount(id), { mode: "promise" });
+  const add = useAtomSet(connectMcpAccount(id), { mode: "promise" });
+  const resume = useAtomSet(resumeMcpAccount(id), { mode: "promise" });
   const signIn = useAtomSet(signInMcpAccount(id), { mode: "promise" });
   const rename = useAtomSet(renameMcpAccount, { mode: "promise" });
   const signOut = useAtomSet(signOutMcpAccount, { mode: "promise" });
@@ -58,6 +70,12 @@ export const useMcpActions = ({
   const waits = useAtomSet(waitState);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
+  // An add can leave an account behind even when it fails. Until the list has been read again its
+  // label looks free here, and another click would make a second account instead of finishing it.
+  const [unread, setUnread] = useState(false);
+  if (unread && !busy && !checking) {
+    setUnread(false);
+  }
   const titled = (label: string) => titleOf(name, accounts, label);
   /** Runs one click, busy meanwhile, what it did or why not said under the accounts. */
   const run = async (step: () => Promise<string | null>) => {
@@ -76,7 +94,8 @@ export const useMcpActions = ({
     setBusy(false);
   };
   /** Opens an account's sign-in in the tab of this click, then waits on the row for how it ends. */
-  const signInTo = async (label: string, tab: Opener, ask: typeof signIn) => {
+  const signInTo = async (wanted: string, tab: Opener, ask: Ask) => {
+    let label = wanted;
     let attempt: string | undefined;
     await openInTab(
       tab,
@@ -87,6 +106,7 @@ export const useMcpActions = ({
         }
         const started = await ask(asked);
         ({ attempt } = started);
+        label = started.label ?? wanted;
         return started.authorize_url;
       },
       onStart
@@ -111,7 +131,7 @@ export const useMcpActions = ({
       });
     }
   };
-  const start = (label: string, ask: typeof signIn) => {
+  const start = (label: string, ask: Ask) => {
     const tab = openTab();
     void run(async () => {
       await signInTo(label, tab, ask);
@@ -145,7 +165,7 @@ export const useMcpActions = ({
     },
     // One whose adding stopped halfway is finished first, under the label it has.
     signIn: (account) => {
-      start(account.label, unfinished(account) ? add : signIn);
+      start(account.label, unfinished(account) ? resume : signIn);
     },
     signOut: ({ label }) => {
       const title = titled(label);
@@ -157,10 +177,13 @@ export const useMcpActions = ({
   };
   return {
     actions,
+    /** Whether the list is still to show what the last add left. */
+    adding: unread,
     busy,
-    /** Connects a new account under this label. */
-    connect: (label: string) => {
-      start(label, add);
+    /** Connects a new account under this label, or the next one nothing has. */
+    connect: (label: string, taken: readonly string[]) => {
+      setUnread(true);
+      start(label, async (asked) => await add({ ...asked, taken }));
     },
     run,
     said,

@@ -182,7 +182,7 @@ test.each(["add", "sign in again"])(
     );
     const resume = () =>
       action === "add"
-        ? mcpAccountsAddLive.handler(work)
+        ? mcpAccountsAddLive.handler({ ...work, resume: true })
         : mcpAccountsSignInLive.handler(work);
     mcp.breaks.set("mcp-client::login::start", "down");
     assert.ok(Exit.isFailure(await run(resume())));
