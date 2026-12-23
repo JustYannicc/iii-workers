@@ -87,6 +87,7 @@ export const SERVICES = {
   simplelogin: { icon: "simplelogin", title: "SimpleLogin" },
   slack: { icon: "slack", title: "Slack" },
   spotify: { icon: "spotify", title: "Spotify" },
+  "t3-code": { site: "https://t3.codes/", title: "T3 Code" },
   tailscale: { icon: "tailscale", title: "Tailscale" },
   todoist: { icon: "todoist", title: "Todoist" },
   trello: { icon: "trello", title: "Trello" },
