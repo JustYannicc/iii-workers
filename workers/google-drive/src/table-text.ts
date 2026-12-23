@@ -2,9 +2,13 @@
 // =IMAGE("https://example.com/?x="&A1), and Sheets asks it as soon as the sheet exists.
 
 const TABLE = /^text\/(?:csv|tab-separated-values)(?:; ?charset="?utf-8"?)?$/iu;
-/** Where a formula may begin: any =, or a sign at the start of a cell that is no plain number. */
+/**
+ * Where a formula may begin: any =, or a sign or @ at what may be the start of a cell. A number with
+ * its sign is none, unless what comes after it may go on with it: a line break or a tab ends a cell
+ * only outside quotes, and where quotes begin is read differently by different programs.
+ */
 const FORMULA =
-  /[=]|(?:^|[,;|\t\r\n"'])\s*(?:@|[+\-\u2212](?![\d.,\s%]*(?:[;|\t\r\n"']|$)))/u;
+  /[=]|(?:^|[,;|:^\t\r\n"'])\s*(?:@|[+\-\u2212](?![\d.,\s%]*(?:$|[;|\t\r\n"'](?![\s%"']*[*/^&<>=+\-\u2212({:]))))/u;
 
 /**
  * Whether a file of this type and these bytes is a table without a function in it: UTF-8 text in

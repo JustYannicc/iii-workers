@@ -141,11 +141,11 @@ What a person can do in Google Sheets and the API cannot is a function all the s
 | `google-sheets::activity::get` | Browser worker: Tools > Activity dashboard; the Drive Activity API reports edits, not views |
 | `google-sheets::timelines::create` | Browser worker: Insert > Timeline |
 | `google-sheets::add-ons::install` | Browser worker: Extensions > Add-ons |
-| `google-sheets::spreadsheets::copy` | google-drive (Drive's origin and scopes): `google-drive::files::copy` |
+| `google-sheets::spreadsheets::copy` | google-drive (Drive's origin and scopes): `google-drive::files::copy-any`, which needs the person's approval |
 | `google-sheets::spreadsheets::share` | google-drive: `google-drive::permissions::list`, then `::create`, `::update` or `::delete` |
 | `google-sheets::spreadsheets::move` | google-drive: `google-drive::files::update` with the new folder |
 | `google-sheets::spreadsheets::trash` | google-drive: `google-drive::files::update` with `trashed` |
-| `google-sheets::spreadsheets::import` (into an existing spreadsheet) | `google-drive::files::upload` converting it to a new spreadsheet, then its tab copied in with `google-sheets::tabs::copy` and the new one trashed. A new spreadsheet from a file works now, and CSV text into an existing tab: pasteData through `google-sheets::spreadsheets::batch-update` |
+| `google-sheets::spreadsheets::import` (into an existing spreadsheet) | `google-sheets::spreadsheets::import` into a new spreadsheet, then its tab copied in with `google-sheets::tabs::copy` and the new one trashed. A new spreadsheet from a file works now, and CSV text into an existing tab: pasteData through `google-sheets::spreadsheets::batch-update` |
 | `google-sheets::spreadsheets::email` | The file from `google-sheets::spreadsheets::export` (or `google-drive::files::download`), then a Gmail draft with it attached; a note to collaborators through the browser worker |
 | `google-sheets::versions::list` | google-drive: `google-drive::revisions::list` |
 | `google-sheets::comments::list` | google-drive: `google-drive::comments::list` |

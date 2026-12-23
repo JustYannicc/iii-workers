@@ -183,6 +183,13 @@ const onlyNewAndOwn = (input: typeof uploadFile.input.Type) =>
         "a new version goes to everyone who can open the file: upload the content as a file of its own, then use google-drive::files::replace, which needs the person's approval"
       );
     }
+    // Drive imports a file by its type, so this would convert it past convert_to.
+    if (input.content_type.toLowerCase().startsWith(GOOGLE)) {
+      return yield* refuse(
+        400,
+        "content_type says what the bytes are, never one of Google's own types: convert_to makes it a Google Doc, Sheet or Slides"
+      );
+    }
     if (
       input.convert_to === "spreadsheet" &&
       !isPlainTable(input.content_type, input.base64) &&
@@ -211,7 +218,15 @@ export const uploadFileLive = implement(uploadFile, (input) =>
     });
     const uploaded = yield* ask(DriveFileDetails, {
       account: input.account,
-      bytes: multipart(JSON.stringify(meta), input.content_type, input.base64),
+      bytes: multipart(
+        JSON.stringify(meta),
+        // What was looked through as UTF-8 is read as that, not as what Drive guesses.
+        input.convert_to === "spreadsheet" &&
+          isPlainTable(input.content_type, input.base64)
+          ? `${input.content_type.split(";")[0]}; charset=utf-8`
+          : input.content_type,
+        input.base64
+      ),
       method: "POST",
       path: "/upload/drive/v3/files",
       query: {

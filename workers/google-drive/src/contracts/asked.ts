@@ -12,7 +12,6 @@ import {
   NeedsPersonApproval,
 } from "person-approval/contract";
 
-import { NotDownloadable } from "./bytes.ts";
 import { account, Failure, Id } from "./common.ts";
 import { FileDetails } from "./files.ts";
 
@@ -36,18 +35,26 @@ const Named = Schema.Struct({
 });
 export type NamedFile = typeof Named.Type;
 
+const GOOGLE = "application/vnd.google-apps.";
+
 const REPLACE = { id: "google-drive::files::replace" };
 export const replaceFile = defineFunction({
   ...REPLACE,
   approvalDescribe: describeId(REPLACE),
   description:
-    "Gives a file in Google Drive the content of another one as its new version. Everyone who can open the file gets it, by its public link too; Drive keeps the version before for 30 days, or until there are 100 newer ones. Upload the new content with google-drive::files::upload first and name that file in `from`: a file with bytes, the person's own and not shared. It stays where it is. Runs only after the person approves exactly this call.",
-  error: Schema.Union([Failure, NotDownloadable, NeedsPersonApproval]),
+    "Gives a file in Google Drive the content of another one as its new version. Everyone who can open the file gets it, by its public link too; Drive keeps the version before for 30 days, or until there are 100 newer ones. Upload the new content with google-drive::files::upload first and name that file in `from`: the person's own and not shared. Both are files with bytes, not Google Docs, Sheets or Slides. The file stays where it is. Runs only after the person approves exactly this call.",
+  error: Schema.Union([Failure, NeedsPersonApproval]),
   input: Schema.Struct({
     account,
     file: Named.annotate({ description: "The file that gets the version." }),
     from: Named.annotate({ description: "The file whose content it gets." }),
-  }),
+  }).check(
+    Schema.makeFilter(({ file, from }) =>
+      [file, from].some((one) => one.mime_type.startsWith(GOOGLE))
+        ? "a Google Doc, Sheet, Slides or Form has no bytes to take or replace: change it with its own worker"
+        : undefined
+    )
+  ),
   onBehalf: "sends",
   output: FileDetails,
 });
@@ -58,7 +65,7 @@ export const copyAnyFile = defineFunction({
   ...COPY_ANY,
   approvalDescribe: describeId(COPY_ANY),
   description:
-    "Copies a file of a Google Drive account where google-drive::files::copy refuses: into a shared folder, whose people then have the copy; a Google Sheet, whose copy brings a copy of the form it collects answers from; a Google Form, whose copy may take answers at once; or a file made a Google Sheet, whose formulas may fetch addresses. To put new content into a shared folder, upload it with google-drive::files::upload and copy it from there. Runs only after the person approves exactly this call.",
+    "Copies a file of a Google Drive account where google-drive::files::copy refuses: into a shared folder, whose people then have the copy; a Google Sheet, whose copy brings a copy of the form it collects answers from; a Google Form, whose copy may take answers at once; another Google file, such as a script; or a file made a Google Sheet, whose formulas may fetch addresses. To put new content into a shared folder, upload it with google-drive::files::upload and copy it from there. Runs only after the person approves exactly this call.",
   error: Schema.Union([Failure, NeedsPersonApproval]),
   input: Schema.Struct({
     account,
