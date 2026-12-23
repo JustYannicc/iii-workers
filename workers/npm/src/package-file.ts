@@ -8,9 +8,11 @@ import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 
 import PackageJson from "@npmcli/package-json";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
+import type { Types } from "effect";
 import { call, defineFunction } from "iii-effect";
 import { Parser } from "tar/core";
+import type { EntryData } from "tar/core";
 
 import { PackageRefused } from "./contracts.ts";
 import type { publishPackage } from "./contracts.ts";
@@ -31,17 +33,16 @@ export const getObject = defineFunction({
   }),
 });
 
-/** The most a package may unpack to, so a small file cannot fill the worker's memory. */
+// What one approved file may cost this worker. npm's reader works through a package.json at length
+// (a licence expression above all), so its size bounds the time, and the unpacked size the memory.
 const MOST_UNPACKED = 100 * 1024 * 1024;
-
-const Text = Schema.Record(Schema.String, Schema.String);
+const MOST_ENTRIES = 50_000;
+const MOST_MANIFEST = 256 * 1024;
+const MOST_README = 1024 * 1024;
 
 /** The parts of a package.json that decide whether, where and as what it may be published. */
 const Manifest = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
-  directories: Schema.optionalKey(
-    Schema.Struct({ bin: Schema.optionalKey(Schema.String) })
-  ),
   name: Schema.String,
   packageExtensions: Schema.optionalKey(Schema.Unknown),
   private: Schema.optionalKey(Schema.Unknown),
@@ -51,12 +52,12 @@ const Manifest = Schema.Struct({
   version: Schema.String,
 });
 
-const refused = (reason: string) => new PackageRefused({ reason });
-
 const NPM_REGISTRY = /^https:\/\/registry\.npmjs\.org\/?$/u;
 
 const digest = (algorithm: "sha1" | "sha512", bytes: Uint8Array) =>
   createHash(algorithm).update(bytes);
+
+const refused = (reason: string) => new PackageRefused({ reason });
 
 const unzip = promisify(gunzip);
 
@@ -69,13 +70,54 @@ interface Contents {
 const README = /^readme(?:\.[^/]*)?$/iu;
 const MARKDOWN = /\.m?a?r?k?d?o?w?n?$/iu;
 
-/** Read the archive in memory: npm takes the first folder off every path, whatever its name. */
+const NOT_PACKED =
+  "the archive is not one that npm pack made: it holds links, odd paths, a second package.json or data after its end.";
+
+/** An entry's path in the package: npm takes the first folder off, whatever its name. */
+const pathOf = ({ path: named, type }: EntryData): string => {
+  const isFolder = type === "Directory";
+  const parts = (isFolder ? named.replace(/\/$/u, "") : named).split("/");
+  const isFile = type === "File" || type === "OldFile";
+  if (
+    !(isFile || isFolder) ||
+    parts.some((part) => part === "" || part === "." || part === "..") ||
+    (isFile && parts.length < 2)
+  ) {
+    throw refused(NOT_PACKED);
+  }
+  return isFile ? parts.slice(1).join("/") : "";
+};
+
+/** How much of a file is read: of the two that become the manifest, all or a refusal. */
+const mostOf = (at: string): number => {
+  if (at === "package.json") {
+    return MOST_MANIFEST;
+  }
+  return README.test(at) ? MOST_README : 0;
+};
+
+const unpacked = async (bytes: Uint8Array): Promise<Uint8Array> => {
+  try {
+    return await unzip(bytes, { maxOutputLength: MOST_UNPACKED });
+  } catch {
+    throw refused("the file is not a .tgz, or unpacks to more than 100 MiB.");
+  }
+};
+
+/**
+ * Read the archive in memory. Anything npm's own reader could take differently from this one is
+ * refused, so the package.json checked here is the one people install: other kinds of entries,
+ * paths that need tidying, a second package.json whatever its letters, bytes after the end.
+ */
 const readArchive = async (bytes: Uint8Array): Promise<Contents> => {
+  const archive = await unpacked(bytes);
   const parser = new Parser({ strict: true });
-  parser.push(await unzip(bytes, { maxOutputLength: MOST_UNPACKED }));
+  parser.push(archive);
   parser.end();
   const paths: string[] = [];
   const texts = new Map<string, string>();
+  let entries = 0;
+  let manifests = 0;
   let at = "";
   let parts: Uint8Array[] = [];
   for (
@@ -84,21 +126,35 @@ const readArchive = async (bytes: Uint8Array): Promise<Contents> => {
     event = parser.next()
   ) {
     if (event.type === "entry") {
-      const { path: named, type } = event.entry;
-      const isFile = type === "File" || type === "OldFile";
-      // A link or a folder holds nothing to publish a manifest from; npm packs neither.
-      at = isFile ? named.split("/").slice(1).join("/") : "";
+      at = pathOf(event.entry);
       parts = [];
-      if (isFile) {
+      entries += 1;
+      manifests += at.toLowerCase() === "package.json" ? 1 : 0;
+      if (entries > MOST_ENTRIES || manifests > 1) {
+        throw refused(
+          manifests > 1 ? NOT_PACKED : "it holds more than 50,000 files."
+        );
+      }
+      if (mostOf(at) > 0 && event.entry.size > mostOf(at)) {
+        throw refused(
+          at === "package.json"
+            ? "its package.json is larger than 256 KiB."
+            : "its readme is larger than 1 MiB."
+        );
+      }
+      if (at !== "") {
         paths.push(at);
       }
-    } else if (at === "package.json" || README.test(at)) {
+    } else if (mostOf(at) > 0) {
       if (event.type === "body") {
         parts.push(event.data);
       } else {
         texts.set(at, Buffer.concat(parts).toString("utf-8"));
       }
     }
+  }
+  if (archive.subarray(parser.position).some((byte) => byte !== 0)) {
+    throw refused(NOT_PACKED);
   }
   return { paths, texts };
 };
@@ -114,19 +170,31 @@ const readmeOf = ({ texts }: Contents) => {
     : { readme: texts.get(name) ?? "", readmeFilename: name };
 };
 
-/** The commands of a package that names a folder of them (`directories.bin`). */
-const binsOf = ({ paths }: Contents, folder: string) => {
-  const under = `${path.posix.join("/", folder).slice(1)}/`;
+/** The commands of a package that names a folder of them (`directories.bin`), hidden files aside. */
+const binsOf = ({ paths }: Contents, named: string) => {
+  const folder = path.posix.join("/", named).replaceAll(/^\/+|\/+$/gu, "");
+  if (folder === "") {
+    throw refused("its directories.bin names the whole package.");
+  }
+  const inside = paths
+    .filter((each) => each.startsWith(`${folder}/`))
+    .map((each) => each.slice(folder.length + 1))
+    .filter((each) => !each.split("/").some((part) => part.startsWith(".")));
   return Object.fromEntries(
-    paths
-      .filter((each) => each.startsWith(under))
-      .map((each) => [path.posix.basename(each), each])
+    inside.map((each) => [path.posix.basename(each), `${folder}/${each}`])
   );
 };
 
+/** The types beside a package's main file, which npm names in the manifest when it does not. */
+const typesOf = ({ paths }: Contents, main: string) => {
+  const { dir, name } = path.posix.parse(path.posix.join("/", main));
+  const types = path.posix.join(dir, `${name}.d.ts`).slice(1);
+  return paths.includes(types) ? `./${types}` : undefined;
+};
+
 // npm's own steps for a manifest it publishes, those that read the package's folder left out:
-// the readme, a folder of commands and a native addon's build are filled in below from the
-// archive, and gitHead, AUTHORS and man pages are not sent.
+// the readme, a folder of commands, the types beside the main file and a native addon's build are
+// filled in below from the archive, and gitHead, AUTHORS and man pages are not sent.
 const STEPS = [
   "_attributes",
   "_id",
@@ -141,32 +209,51 @@ const STEPS = [
 
 const Loose = Schema.Record(Schema.String, Schema.Unknown);
 
+const parsed = (text: string | undefined) => {
+  if (text === undefined) {
+    throw refused("it has no package.json.");
+  }
+  // npm reads one that starts with a byte order mark too.
+  const read = Schema.decodeUnknownOption(Schema.fromJsonString(Loose))(
+    text.replace(/^\uFEFF/u, "")
+  );
+  if (Option.isNone(read)) {
+    throw refused("its package.json is not a JSON object.");
+  }
+  return read.value;
+};
+
+const isText = Schema.is(Schema.String);
+const isSaid = Schema.is(Schema.NonEmptyString);
+
 /** The package.json in the file, as npm publishes one. */
 const manifestOf = async (bytes: Uint8Array) => {
   const contents = await readArchive(bytes);
-  const raw = Schema.decodeUnknownSync(Loose)(
-    JSON.parse(contents.texts.get("package.json") ?? "")
-  );
-  const { directories } = Schema.decodeUnknownSync(Manifest)(raw);
-  const scripts = Schema.is(Text)(raw.scripts) ? raw.scripts : {};
-  const builds =
+  const raw = parsed(contents.texts.get("package.json"));
+  const filled: Types.Mutable<typeof Loose.Type> = { ...raw };
+  const { bin } = Schema.is(Loose)(raw.directories) ? raw.directories : {};
+  if (raw.bin === undefined && isText(bin)) {
+    filled.bin = binsOf(contents, bin);
+  }
+  const scripts = Schema.is(Loose)(raw.scripts) ? raw.scripts : {};
+  if (
     contents.paths.some((each) => /^[^/]+\.gyp$/u.test(each)) &&
     raw.gypfile !== false &&
-    scripts.install === undefined &&
-    scripts.preinstall === undefined;
-  const filled = {
-    ...raw,
-    ...(raw.bin === undefined && directories?.bin !== undefined
-      ? { bin: binsOf(contents, directories.bin) }
-      : undefined),
-    ...(builds
-      ? {
-          gypfile: true,
-          scripts: { ...scripts, install: "node-gyp rebuild" },
-        }
-      : undefined),
-    ...(raw.readme === undefined ? readmeOf(contents) : undefined),
-  };
+    !isSaid(scripts.install) &&
+    !isSaid(scripts.preinstall)
+  ) {
+    filled.gypfile = true;
+    filled.scripts = { ...scripts, install: "node-gyp rebuild" };
+  }
+  if (!("types" in raw || "typings" in raw)) {
+    const types = typesOf(contents, isSaid(raw.main) ? raw.main : "index.js");
+    if (types !== undefined) {
+      filled.types = types;
+    }
+  }
+  if (!isSaid(raw.readme)) {
+    Object.assign(filled, readmeOf(contents));
+  }
   const { content } = await new PackageJson()
     .fromJSON(JSON.stringify(filled))
     .normalize({ steps: STEPS });
@@ -202,7 +289,12 @@ const whyNot = (
   if (elsewhere) {
     return "its package.json publishes to another registry than npm's.";
   }
-  if (access !== undefined && access !== null && access !== release.access) {
+  if (
+    access !== undefined &&
+    access !== null &&
+    // npm reads private as another word for restricted.
+    (access === "private" ? "restricted" : access) !== release.access
+  ) {
     return "its publishConfig sets another access than the call: pass the same access, so the person approves it.";
   }
   return release.access === "restricted" && !release.package.startsWith("@")
@@ -230,7 +322,10 @@ export const documentFor = Effect.fnUntraced(function* documentFor(
     return yield* refused("the file's integrity is not the one in the call.");
   }
   const content = yield* Effect.tryPromise({
-    catch: () => refused("the file is not a package that npm pack made."),
+    catch: (failure) =>
+      failure instanceof PackageRefused
+        ? failure
+        : refused("npm's own reader does not take its package.json."),
     try: async () => await manifestOf(bytes),
   });
   const manifest = yield* Schema.decodeUnknownEffect(Manifest)(content).pipe(
@@ -252,9 +347,11 @@ export const documentFor = Effect.fnUntraced(function* documentFor(
     },
     _id: name,
     access: release.access ?? null,
-    description: manifest.description,
     "dist-tags": { [release.tag]: version },
     name,
+    ...(manifest.description === undefined
+      ? undefined
+      : { description: manifest.description }),
     versions: {
       [version]: {
         ...content,

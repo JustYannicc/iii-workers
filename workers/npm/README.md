@@ -41,7 +41,7 @@ npm pack --json   # filename and integrity
 }
 ```
 
-`npm::packages::publish` takes that, waits for the person's approval, checks that the file is exactly the one approved, and sends it as `npm publish <file>` would. It reads the file in memory, builds nothing and runs none of the package's scripts. Unlike npm it does not add `gitHead`, contributors from an `AUTHORS` file, or man pages from `directories.man` to what the registry shows. It cannot add a provenance statement either, which npm makes only in a CI run, so `publishConfig.provenance` has no effect here.
+`npm::packages::publish` takes that, waits for the person's approval, checks that the file is exactly the one approved, and sends it as `npm publish <file>` would. It reads the file in memory, builds nothing and runs none of the package's scripts. It refuses an archive that npm could read differently from this worker (links, untidy paths, a second `package.json`, data after its end), a `package.json` above 256 KiB, a readme above 1 MiB, and one that unpacks to more than 100 MiB or 50,000 files. Unlike npm it does not add `gitHead`, contributors from an `AUTHORS` file, or man pages from `directories.man` to what the registry shows. It cannot add a provenance statement either, which npm makes only in a CI run, so `publishConfig.provenance` has no effect here.
 
 `access` counts for the whole package: npm opens or closes an existing package, its older versions included. Leave it out to keep an existing package as it is.
 
