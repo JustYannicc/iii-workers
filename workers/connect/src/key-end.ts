@@ -15,6 +15,13 @@ const readSaid = Schema.decodeUnknownOption(
 );
 const readTime = Schema.decodeUnknownOption(Schema.NullOr(Schema.String));
 
+/** Nobody waits longer for it: the key works by then, and the page would call it a failure. */
+const PATIENCE = "3 seconds";
+
+/** A time that names no zone is taken as UTC, as a day is, wherever this runs. */
+const inUtc = (time: string) =>
+  /^\d{4}-\d{2}-\d{2}[T ][\d:.]+$/u.test(time) ? `${time}Z` : time;
+
 /** Asks when the account's key ends and notes it. Never fails: the account works all the same. */
 export const noteKeyEnd = (service: Service, record: AccountRecord) =>
   Effect.gen(function* noted() {
@@ -25,7 +32,7 @@ export const noteKeyEnd = (service: Service, record: AccountRecord) =>
     const { body, status } = yield* sendAs(service, record, {
       method: "GET",
       path,
-    });
+    }).pipe(Effect.timeout(PATIENCE));
     // An answer without the field says nothing; one with null says that the key has no end.
     const time = Option.flatMap(readSaid(body), (fields) =>
       readTime(fields[field])
@@ -33,7 +40,7 @@ export const noteKeyEnd = (service: Service, record: AccountRecord) =>
     if (status !== 200 || Option.isNone(time)) {
       return;
     }
-    const at = time.value === null ? undefined : Date.parse(time.value);
+    const at = time.value === null ? undefined : Date.parse(inUtc(time.value));
     if (Number.isNaN(at)) {
       return;
     }

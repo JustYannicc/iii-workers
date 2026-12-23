@@ -15,6 +15,7 @@ import { Effect, Equal, Option, Schema } from "effect";
 import { CurrentInvocation, EvlogLogger } from "iii-effect";
 
 import { accountsOf, membersOf, services, suiteOf } from "./accounts.ts";
+import { withoutEnds } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { takeBackService } from "./deliver.ts";
@@ -24,14 +25,15 @@ import { ownerOf, recordedOwnerOf } from "./service-owners.ts";
 import { isWebSession } from "./web-accounts.ts";
 
 /**
- * Everything about signing in but the scopes, which each service of a suite has its own of: the
+ * Everything about signing in but the scopes, which each service of a suite has its own of, and
+ * where the end of a key is said, which one worker of a suite may learn before another: the
  * sign-in, and whether and how an account gives its site.
  */
 export const signInOf = (service: Service) =>
   [
     service.auth.type === "oauth2"
       ? { ...service.auth, more_scopes: [], scopes: [] }
-      : service.auth,
+      : withoutEnds(service.auth),
     service.site ?? null,
     service.identity?.from === undefined ? null : service.identity,
   ] as const;

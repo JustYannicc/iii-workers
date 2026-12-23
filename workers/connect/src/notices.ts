@@ -81,6 +81,8 @@ export interface Watched {
   readonly because?:
     | { readonly key: string; readonly text: string }
     | undefined;
+  /** It works by a key its person gives: a new one keeps it, not a sign-in. */
+  readonly by_key?: boolean;
   readonly display_name?: string | undefined;
   readonly ends?: typeof Ends.Type | undefined;
   readonly service: string;
@@ -181,7 +183,7 @@ const whoIs = (service: string, name: string | undefined): string => {
 
 /** One account's line, in the message. */
 export const lineFor = (
-  { because, display_name: name, ends }: Watched,
+  { because, by_key, display_name: name, ends }: Watched,
   service: string
 ): string => {
   const who = whoIs(service, name);
@@ -195,15 +197,15 @@ export const lineFor = (
   if (ends.final === true) {
     return `${who} ends on ${day}, and so does a new one. ${ends.instead ?? ""}`.trim();
   }
-  return `${who} ends ${ends.latest ? "by" : "on"} ${day}. Sign in again before then.`;
+  return `${who} ends ${ends.latest ? "by" : "on"} ${day}. ${by_key === true ? "Paste a new key" : "Sign in again"} before then.`;
 };
 
 /** Every account, with why connect's page says it needs its person. */
 const watched = Effect.gen(function* watching() {
-  const reasons = new Map(
+  const records = new Map(
     (yield* accountsOf()).map((record) => [
       keyOf(record.service, record.account),
-      record.reason?.id,
+      record,
     ])
   );
   return (yield* accountsIncludingSteps()).map((row) => {
@@ -211,9 +213,13 @@ const watched = Effect.gen(function* watching() {
     const { reason } = row;
     const because =
       reason === undefined || Schema.is(Schema.String)(reason)
-        ? { key: reasons.get(key) ?? "", text: reason ?? "Sign in again." }
+        ? {
+            key: records.get(key)?.reason?.id ?? "",
+            text: reason ?? "Sign in again.",
+          }
         : reason;
-    return { key, row: { ...row, because } satisfies Watched };
+    const by_key = records.get(key)?.secret !== undefined;
+    return { key, row: { ...row, because, by_key } satisfies Watched };
   });
 });
 
