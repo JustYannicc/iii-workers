@@ -28,27 +28,22 @@ interface Given {
   /** What to give in place of one that lacks an access. */
   readonly allowed: string;
   readonly another: string;
-  /** What of it connect keeps in the store. */
-  readonly saved: string;
   readonly what: string;
 }
 
 const SIGN_IN: Given = {
   allowed: "sign in again and allow that access",
   another: "sign in again",
-  saved: "saved sign-in",
   what: "sign-in",
 };
 const KEY: Given = {
   allowed: "paste a key that has that access",
   another: "paste a new key",
-  saved: "saved key",
   what: "key",
 };
 const CLIENT: Given = {
   allowed: "give a client ID and secret that have that access",
   another: "give them again",
-  saved: "saved client secret",
   what: "client ID and secret",
 };
 
@@ -146,8 +141,9 @@ const TROUBLES: Record<
       ? `${again}; signing in again fixes it at once.`
       : `${again}.`;
   },
-  saved_unreadable: ({ given }) =>
-    `iii isn't allowed to read this account's ${given.saved}, so it can't check it. Whoever runs this server needs to allow that.`,
+  // The sign-in or key, or the client secret of its app: connect says the same of both.
+  saved_unreadable: () =>
+    "iii isn't allowed to read what's saved for this account, so it can't check it. Whoever runs this server needs to allow that.",
   sign_in_check_refused: ({ name, offers }) =>
     line(
       `${name} refused the check of this sign-in.`,

@@ -282,9 +282,9 @@ export const checkLine = (
   }
   // What stops its checks is said under it (noteOf), so this line has only since when.
   if (row.trouble === "saved_unreadable") {
-    return row.seenAt === undefined
-      ? undefined
-      : `Last checked ${agoOf(row.seenAt, now)}.`;
+    const ago = row.seenAt === undefined ? JUST_NOW : agoOf(row.seenAt, now);
+    // "Just now" beside "it can't check it" would read as a contradiction.
+    return ago === JUST_NOW ? undefined : `Last checked ${ago}.`;
   }
   if (failsUntilFixed(row)) {
     return row.seenAt === undefined
