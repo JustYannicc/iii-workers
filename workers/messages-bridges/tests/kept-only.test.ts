@@ -452,6 +452,36 @@ test("an answer from before a sign-in finished is not told: the account stays co
   assert.deepEqual(w.reports, []);
 });
 
+test("a sign-in that finishes while an old report is on its way is told again at the next look", async () => {
+  const w = await withFoundLogin();
+  await w.keep("main");
+  const [login] = w.wa.logins;
+  assert.ok(login !== undefined);
+  login.state = { state_event: "LOGGED_OUT" };
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  w.reportWait.until = promise;
+  const looking = w.run(reportHealth);
+  await vi.waitFor(
+    () => {
+      assert.equal(w.reports.length, 1);
+    },
+    { timeout: 10_000 }
+  );
+  assert.deepEqual(await signInAgain(w, "main"), {
+    done: { id: LOGIN, name: PHONE },
+  });
+  resolve(undefined);
+  const looked = await looking;
+  assert.ok(looked._tag === "Success", JSON.stringify(looked));
+  // Connect may have taken the old answer last: it hears how the account is now, once.
+  await statusRead(w);
+  await statusRead(w);
+  assert.deepEqual(
+    w.reports.map(({ ok }) => ok),
+    [false, true]
+  );
+});
+
 test("every function that names an account refuses a found login's as one never given out", async () => {
   const w = await withFoundLogin();
   const account = `whatsapp:${LOGIN}`;
