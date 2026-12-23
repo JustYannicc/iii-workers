@@ -1,6 +1,6 @@
 # spotify
 
-Spotify search, playlists and playback control as functions on the engine, for any Spotify account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+Spotify search, library, playlists, listening and playback control as functions on the engine, for any Spotify account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no token and has no settings. It tells connect how Spotify signs people in and where its Web API is, and sends every request through `connect::request`, which adds the account's token.
 
@@ -46,6 +46,7 @@ Every function takes `account`, the name of a connected Spotify account, and use
 | `spotify::playlists::list` | The playlists in the account's library |  |
 | `spotify::playlists::get` | One playlist's details, its version (`snapshot_id`) and how many items it holds |  |
 | `spotify::playlists::create` | An empty playlist, private unless `public` is given | yes |
+| `spotify::playlists::update` | Renames one of the person's own playlists, or changes its description, whether their profile shows it, or whether others may change it | **asks** |
 | `spotify::playlists::remove` | Removes a playlist from the library (Spotify's Delete) | yes |
 | `spotify::playlist-items::list` | A playlist's tracks and episodes, in order |  |
 | `spotify::playlist-items::add` | Adds up to 100 items at a position or at the end | yes |
@@ -57,11 +58,26 @@ Every function takes `account`, the name of a connected Spotify account, and use
 | `spotify::playback::play` | Starts an album, playlist, artist or list of tracks, or resumes | yes |
 | `spotify::playback::pause`, `next`, `previous` | Pause, skip forward, skip back | yes |
 | `spotify::playback::shuffle`, `repeat`, `volume` | Shuffle on or off; repeat `off`, `track` or `context`; volume 0 to 100 | yes |
+| `spotify::playback::seek` | Jumps to a place in what plays | yes |
 | `spotify::playback::transfer` | Moves playback to another device | yes |
 | `spotify::queue::get` | What plays now and what comes next |  |
 | `spotify::queue::add` | Adds a track or episode to the queue | yes |
+| `spotify::library::save`, `spotify::library::remove` | Saves up to 40 tracks, albums, shows or episodes, or takes them out | yes |
+| `spotify::library::check` | Which of up to 40 things are saved, and which artists are followed |  |
+| `spotify::saved-tracks::list` | The saved tracks (Liked Songs) |  |
+| `spotify::saved-albums::list`, `spotify::saved-shows::list`, `spotify::saved-episodes::list` | The saved albums, shows and episodes |  |
+| `spotify::artists::follow`, `spotify::artists::unfollow` | Follows an artist, or stops | **asks** |
+| `spotify::followed-artists::list` | The artists the account follows |  |
+| `spotify::recently-played::list` | The tracks played last |  |
+| `spotify::top-tracks::list`, `spotify::top-artists::list` | What the account plays most, over four weeks, six months or a year |  |
 
 Functions that change nothing are marked `readOnly` in their contracts.
+
+Others can see whom the person follows and what their playlists are called, so the functions marked **asks** are sends (`onBehalf: "sends"`): each runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Each also carries the artist's or playlist's name as it is now (`name_now`), which the person reads and the worker checks against Spotify before it changes anything. Put them in approval-gate's `always_ask`.
+
+Reading the library, the artists followed, what was played last and what is played most, and `spotify::library::check`, need rights connect has asked Spotify for only since this worker had them: an account connected before may have to sign in again.
+
+In February 2026 Spotify took several endpoints away from personal apps ([its changelog](https://developer.spotify.com/personal/documentation/web-api/references/changes/february-2026)). Saving, removing and following all go through `PUT` and `DELETE /me/library` since then. New releases, an artist's top tracks, browse categories and other people's profiles and playlists are gone, so nothing here offers them. Following a person or a playlist, saved audiobooks and a playlist's cover image are still there and not offered yet.
 
 Playback commands answer `{ "accepted": true }` once Spotify took them. Spotify applies them on the device a moment later and does not promise to apply two in the order they were sent, so read `spotify::playback::get` when the result matters. They need Spotify Premium.
 
@@ -80,6 +96,8 @@ pnpm call spotify::devices::list
 | `SignInRequired` | The sign-in was revoked or has lapsed | A person signs in again at its `sign_in_url` |
 | `ServiceUnavailable` | Spotify or connect could not be reached | Try again later |
 | `ServiceRefused` | Spotify answered with an error. 404 "No active device found": nothing plays and no `device_id` was given. 403: playback control needs Premium, or the Personal app's owner hasn't added the user in **User Management**. Spotify can allow sign-in and still refuse API calls | Read its `reason` |
+| `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
+| `NotWhatWasApproved` | The id names another artist or playlist than the person read when approving; nothing was changed | Read it again and ask with the name it has now |
 | `UnexpectedAnswer` | Spotify answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Permissions
@@ -100,7 +118,8 @@ Not proven: the real Spotify. Development-mode limits, Spotify's own error texts
 | `src/service.ts` | How Spotify signs people in, where its API is, whose a sign-in is |
 | `src/shapes.ts` | Tracks, episodes, playlists, devices as handed out, and the references a caller gives |
 | `src/contracts.ts`, `src/playback.contracts.ts` | The functions' contracts: catalog and playlists; devices, playback and queue |
-| `src/library.ts`, `src/playback.ts` | The handlers |
+| `src/saved.contracts.ts`, `src/listening.contracts.ts`, `src/approved.contracts.ts` | The contracts of the library, of what the person listens to, and of what others can see |
+| `src/library.ts`, `src/playback.ts`, `src/saved.ts`, `src/listening.ts`, `src/approved.ts` | The handlers |
 | `src/functions.ts` | Every function, served together |
 | `tests/` | The handlers against a stand-in for connect |
 | `live/` | A proof on a real engine with real connect against a local stand-in for Spotify |

@@ -16,6 +16,7 @@ import {
   Repeat,
   previous,
   repeat,
+  seek,
   shuffle,
   transfer,
   volume,
@@ -151,6 +152,15 @@ export const nextLive = implement(
 export const previousLive = implement(
   previous,
   onDevice("previous", "POST", "/v1/me/player/previous")
+);
+
+export const seekLive = implement(seek, ({ account, device_id, position_ms }) =>
+  command("seek", device_id, {
+    account,
+    method: "PUT",
+    path: "/v1/me/player/seek",
+    query: { device_id, position_ms },
+  })
 );
 
 export const shuffleLive = implement(shuffle, ({ account, device_id, on }) =>

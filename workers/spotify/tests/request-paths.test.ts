@@ -17,6 +17,7 @@ import {
   replacePlaylistItems,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
+import { changes } from "./changes.ts";
 import { page, playlistAnswer } from "./fixtures.ts";
 
 // A playlist id is letters and digits (SpotifyId), so nothing in it needs encoding.
@@ -77,5 +78,12 @@ for (const [name, effect, expected] of cases) {
     });
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
+  });
+}
+
+for (const one of changes) {
+  test(`${one.id} sends ${one.expected.paths.join(", ")}`, async () => {
+    const { sent } = await one.approved();
+    assert.deepEqual(sent.map(wentTo), one.expected.paths);
   });
 }

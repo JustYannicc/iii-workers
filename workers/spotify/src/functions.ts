@@ -2,6 +2,7 @@
 // serve the same list.
 import { serve } from "iii-effect";
 
+import { approvedLive } from "./approved.ts";
 import {
   addPlaylistItemsLive,
   createPlaylistLive,
@@ -14,6 +15,7 @@ import {
   replacePlaylistItemsLive,
   searchLive,
 } from "./library.ts";
+import { listeningLive } from "./listening.ts";
 import {
   addToQueueLive,
   getPlaybackLive,
@@ -24,10 +26,12 @@ import {
   playLive,
   previousLive,
   repeatLive,
+  seekLive,
   shuffleLive,
   transferLive,
   volumeLive,
 } from "./playback.ts";
+import { savedLive } from "./saved.ts";
 
 export const functions = serve(
   searchLive,
@@ -46,10 +50,14 @@ export const functions = serve(
   pauseLive,
   nextLive,
   previousLive,
+  seekLive,
   shuffleLive,
   repeatLive,
   volumeLive,
   transferLive,
   getQueueLive,
-  addToQueueLive
+  addToQueueLive,
+  ...savedLive,
+  ...listeningLive,
+  ...approvedLive
 );

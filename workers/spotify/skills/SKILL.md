@@ -1,7 +1,7 @@
 ---
 name: spotify
 description: >-
-  Searches Spotify, reads and changes a person's playlists, and controls what plays on their Spotify Connect devices (play, pause, skip, shuffle, repeat, volume, queue). Use it when a person asks for music, wants a playlist made or changed, or an automation needs to start or stop music on a speaker.
+  Searches Spotify, reads and changes a person's library and playlists, says what they listen to, follows artists, and controls what plays on their Spotify Connect devices (play, pause, skip, seek, shuffle, repeat, volume, queue). Use it when a person asks for music, wants something saved or a playlist made or changed, or an automation needs to start or stop music on a speaker.
 ---
 
 # spotify
@@ -16,6 +16,8 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 - A person wants a playlist made or changed: `spotify::playlists::create`, then `spotify::playlist-items::add`; read the order with `spotify::playlist-items::list` before `reorder`, and pass the `snapshot_id` from `spotify::playlists::get` so Spotify applies the move to that version.
 - Music should start on a particular speaker: `spotify::devices::list` for its `id`, then `spotify::playback::play` with `device_id` and the album or playlist as `context_uri`. To start somewhere random in a playlist, read its `items_total` with `spotify::playlists::get` and pass a random `offset.position` (Spotify gives no count for a playlist the person neither owns nor collaborates on).
 - Something should pause, skip, shuffle, repeat or get louder: the matching `spotify::playback::*` function.
+- A person likes what plays, or wants an album or podcast kept: `spotify::library::save` with its `uri`.
+- A person wants music like what they already play: `spotify::top-artists::list`, `spotify::top-tracks::list` or `spotify::recently-played::list`, then a search.
 - To know whether anything is playing, or whether a person paused or changed it: `spotify::playback::get`; `playback` is null when nothing plays or is paused anywhere.
 - A link copied from Spotify's Share menu: pass it as it is wherever a URI is asked for.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can sign in.
@@ -27,13 +29,16 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 - Spotify lists only devices it can reach now, and never some models. It cannot group speakers: a group made in the speakers' own app shows as one device at most.
 - Removing a playlist removes it from the person's library, as Delete does in Spotify's apps; others who follow it keep it.
 - Search returns at most 10 per kind per page. Lists come in pages: pass `next_offset` back as `offset` until it is null.
-- It does not save tracks or albums to the library, follow artists, or read listening history.
+- `spotify::artists::follow`, `spotify::artists::unfollow` and `spotify::playlists::update` ask the person about exactly that call, and fail with `NeedsPersonApproval` otherwise. Each takes the name the artist or playlist has now as `name_now`, which the person reads; `NotWhatWasApproved` means the id names another, so read it again. Only the person's own playlists can be changed.
+- The library, followed artists, recent and top reads refused with 401 or 403: the account may have been connected before those rights were asked for, and signing in again gives them.
+- Spotify no longer offers apps like this one new releases, an artist's top tracks, or other people's profiles and playlists.
 
 ## Functions
 
 - `spotify::catalog::search` — tracks, albums, artists or playlists matching a query.
 - `spotify::playlists::list` / `spotify::playlists::get` — the person's playlists; one playlist's details and how many items it holds.
 - `spotify::playlists::create` / `spotify::playlists::remove` — make an empty playlist, private unless asked; remove one from the library.
+- `spotify::playlists::update` — rename one of the person's own playlists, or change its description or who sees it; asks the person.
 - `spotify::playlist-items::list` — a playlist's tracks and episodes, in order.
 - `spotify::playlist-items::add` / `spotify::playlist-items::remove` — add items at a position or the end; remove every place an item appears.
 - `spotify::playlist-items::reorder` / `spotify::playlist-items::replace` — move a run of items; set the whole list at once.
@@ -41,6 +46,14 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 - `spotify::playback::get` — what plays, where, its progress, shuffle and repeat.
 - `spotify::playback::play` / `spotify::playback::pause` — start an album, playlist, artist or list of tracks, or resume; pause.
 - `spotify::playback::next` / `spotify::playback::previous` — skip forward or back.
+- `spotify::playback::seek` — jump to a place in what plays.
 - `spotify::playback::shuffle` / `spotify::playback::repeat` / `spotify::playback::volume` — shuffle on or off; repeat off, track or context; a device's volume.
 - `spotify::playback::transfer` — move playback to another device.
 - `spotify::queue::get` / `spotify::queue::add` — what comes next; add a track or episode to it.
+- `spotify::library::save` / `spotify::library::remove` — save tracks, albums, shows or episodes, or take them out.
+- `spotify::library::check` — which things are saved, and which artists are followed.
+- `spotify::saved-tracks::list` / `spotify::saved-albums::list` / `spotify::saved-shows::list` / `spotify::saved-episodes::list` — what the person saved.
+- `spotify::artists::follow` / `spotify::artists::unfollow` — follow an artist, or stop; asks the person.
+- `spotify::followed-artists::list` — the artists the person follows.
+- `spotify::recently-played::list` — the tracks played last.
+- `spotify::top-tracks::list` / `spotify::top-artists::list` — what the person plays most, over four weeks, six months or a year.

@@ -64,3 +64,7 @@ export const spotify = {
 } as const;
 
 export const service = defineService(spotify);
+
+/** What a function that needs one of more_scopes says of it. */
+export const LATER_RIGHT =
+  "An account connected before this right was asked for may have to sign in again.";

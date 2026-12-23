@@ -54,6 +54,18 @@ export const ContextRef = refTo(
   "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"
 );
 
+/** What a person saves to their library. An artist is followed instead, by its id. */
+export const SavableRef = refTo(
+  "track|album|show|episode",
+  "spotify:album:4aawyAB9vmqN3uQ7FjRGTy"
+);
+
+/** What can be asked about: whether it is saved, or followed for an artist. */
+export const SaveCheckRef = refTo(
+  "track|album|show|episode|playlist|artist",
+  "spotify:track:4iV5W9uYEdYUVa79Axb7Rh"
+);
+
 /** The URI of a reference given as a URI or as a link. */
 export const uriOf = (ref: string): string => {
   const link = LINK.exec(ref);
@@ -97,6 +109,14 @@ export const Episode = Schema.Struct({
     Schema.Struct({ id: Schema.String, name: Schema.String })
   ),
   type: Schema.Literal("episode"),
+  uri: Schema.String,
+});
+
+/** A podcast, or another show made of episodes. */
+export const Show = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  total_episodes: Schema.optionalKey(Schema.Int),
   uri: Schema.String,
 });
 
