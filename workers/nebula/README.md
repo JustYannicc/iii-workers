@@ -24,7 +24,7 @@ The scratch engine supplies state, secrets and configuration. Watching needs a d
 
 ## Quickstart
 
-Open **Connections** in the iii console. Choose **Nebula**, name the account and press **Connect**. Finish signing in by hand in the private tab in **Browser**, then press **Continue**. Wait for Connections to show the account as connected. Web-sessions saves the session in Connect’s secret for that account.
+Open **Connections** in the iii console. Choose **Nebula**, name the account and press **Connect**. Finish signing in by hand in the private tab in **Browser**, and Connections shows the account as connected by itself. If it doesn't, press **Continue**. Web-sessions saves the session in Connect’s secret for that account.
 
 ```sh
 iii call watching::lists::list services='["nebula"]'

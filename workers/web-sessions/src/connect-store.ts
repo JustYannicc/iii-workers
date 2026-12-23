@@ -21,6 +21,8 @@ import { resolveSecret } from "iii-effect-adapters/secrets";
 import { GUEST } from "./account-of.ts";
 import { webSession } from "./connect-contracts.ts";
 import { compareAndSet } from "./registry.ts";
+import { fitted, noteSize, unpacked } from "./session-text.ts";
+import type { Held } from "./session-text.ts";
 import {
   engineSessions,
   Saved,
@@ -44,29 +46,33 @@ const BothJson = Schema.fromJsonString(
 export const EMPTY = "{}";
 
 // A value that no longer decodes is as good as none: sign in again.
-const sessionIn = Schema.decodeOption(SavedJson);
+const savedIn = Schema.decodeOption(SavedJson);
+const sessionIn = (raw: string) => savedIn(unpacked(raw));
 
 const unconfirmedIn = (raw: string) =>
-  Schema.decodeOption(KeptJson)(raw).pipe(
+  Schema.decodeOption(KeptJson)(unpacked(raw)).pipe(
     Option.map(({ unconfirmed }) => unconfirmed)
   );
 
-/** The secret's text for an account's session, its unconfirmed sign-in, both or neither. */
-const textOf = (
-  session: Option.Option<Saved>,
-  unconfirmed: Option.Option<Unconfirmed>
-) => {
-  if (Option.isSome(session)) {
+/** The JSON of an account's session, its unconfirmed sign-in, both or neither. */
+const jsonOf = ({ session, unconfirmed }: Held) => {
+  if (session !== undefined) {
     return Schema.encodeSync(BothJson)(
-      Option.isSome(unconfirmed)
-        ? { ...session.value, unconfirmed: unconfirmed.value }
-        : session.value
+      unconfirmed === undefined ? session : { ...session, unconfirmed }
     );
   }
-  return Option.isSome(unconfirmed)
-    ? Schema.encodeSync(KeptJson)({ unconfirmed: unconfirmed.value })
-    : EMPTY;
+  return unconfirmed === undefined
+    ? EMPTY
+    : Schema.encodeSync(KeptJson)({ unconfirmed });
 };
+
+const heldBy = (
+  session: Option.Option<Saved>,
+  unconfirmed: Option.Option<Unconfirmed>
+): Held => ({
+  session: Option.getOrUndefined(session),
+  unconfirmed: Option.getOrUndefined(unconfirmed),
+});
 
 /**
  * `ours`, a session from before Connect kept them, put in the place Connect keeps now: none when
@@ -78,7 +84,7 @@ export const movedInto = (theirs: string, ours: string) => {
   }
   const kept = unconfirmedIn(theirs);
   return Option.isSome(kept) && Option.isNone(sessionIn(theirs))
-    ? Option.some(textOf(sessionIn(ours), kept))
+    ? Option.fromUndefinedOr(fitted(heldBy(sessionIn(ours), kept), jsonOf).text)
     : Option.none<string>();
 };
 
@@ -173,7 +179,7 @@ const rewrite = (
   account: string,
   operation: string,
   fresh: boolean,
-  textFrom: (raw: string) => string
+  heldFrom: (raw: string) => Held
 ) =>
   Effect.gen(function* rewriting() {
     // Only a sign-in's first save may bring the account's place into being.
@@ -185,11 +191,19 @@ const rewrite = (
         "the account was removed in Connect; nothing was saved"
       );
     }
+    const fits = fitted(heldFrom(raw.value), jsonOf);
+    yield* noteSize(fits);
+    if (fits.text === undefined) {
+      return yield* failed(
+        operation,
+        "the session is larger than a secret may be, even without what its pages keep; nothing was saved"
+      );
+    }
     const swapped = yield* swap(
       site,
       account,
       raw.value,
-      textFrom(raw.value),
+      fits.text,
       operation,
       place
     );
@@ -265,7 +279,7 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
                   return false;
                 }
                 yield* rewrite(site, account, operation, false, (current) =>
-                  textOf(sessionIn(current), Option.none())
+                  heldBy(sessionIn(current), Option.none())
                 );
                 return true;
               }).pipe(provide),
@@ -278,7 +292,7 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
                 "keep a sign-in",
                 options?.fresh === true,
                 (current) =>
-                  textOf(sessionIn(current), Option.some(unconfirmed))
+                  heldBy(sessionIn(current), Option.some(unconfirmed))
               ).pipe(provide),
         remove: (site, account) =>
           account === GUEST
@@ -309,7 +323,7 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
                   "save a session",
                   fresh,
                   (current) =>
-                    textOf(
+                    heldBy(
                       Option.some(saved),
                       options?.signedIn === true
                         ? Option.none()

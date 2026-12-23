@@ -150,7 +150,12 @@ export interface Tab {
     readonly entries: readonly Requested[];
   }>;
   /** Waits for a person to press continue in the page; true when they did. */
-  readonly handoff: (instructions: string, timeoutMs: number) => Run<boolean>;
+  readonly handoff: (
+    instructions: string,
+    timeoutMs: number,
+    /** What its button says, where the browser lets a caller name it. */
+    label?: string
+  ) => Run<boolean>;
   /** Presses continue on the tab's waiting handoff, as its banner does; false when none waits. */
   readonly confirm: Run<boolean>;
 }

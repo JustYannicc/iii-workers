@@ -15,6 +15,17 @@ export const turnsAway = (site: Site, answer: Answer): boolean =>
 /** What any site's sign-in form has: a password field, or the name asked for first. */
 const FORM = ["input[type=password]", 'input[autocomplete~="username"]'];
 
+const CODE = 'input[autocomplete="one-time-code"]';
+
+/** What the site asks a person for while they sign in, a code included. */
+export const asksOf = (site: Site) => [
+  ...FORM,
+  CODE,
+  ...[site.sign_in?.password, site.sign_in?.username].filter(
+    (css) => css !== undefined
+  ),
+];
+
 const checksOf = (site: Site) => {
   const { password, username } = site.sign_in ?? {};
   const { signed_out: marker } = site.signed_in;
@@ -32,6 +43,28 @@ const forVisitor = ({ matched }: Probe) =>
 /** A look that a moving page cut off is made again: once says nothing of the account. */
 export const lookedAgain = <A, E, R>(look: Effect.Effect<A, E, R>) =>
   look.pipe(Effect.retry({ schedule: Schedule.spaced(250), times: 2 }));
+
+/**
+ * Whether the person is still signing in on the open page: it asks for a name, a password or a
+ * code, or for anything typed when it is not one of the site's. Not when the site shows them signed
+ * in there (an account's own page can ask for a new password), nor when it cannot be seen.
+ */
+export const stillSigningIn = (tab: Tab, site: Site) =>
+  tab
+    .probe({
+      form: asksOf(site),
+      signed_in: checksOf(site).signed_in,
+      typed: ["email", "tel", "text"].map((type) => `input[type=${type}]`),
+    })
+    .pipe(
+      Effect.map(({ matched, origin }) =>
+        site.origins.includes(origin)
+          ? matched.includes("form") && !matched.includes("signed_in")
+          : matched.includes("form") || matched.includes("typed")
+      ),
+      lookedAgain,
+      Effect.orElseSucceed(() => false)
+    );
 
 /** The open page is one for a visitor: the site's signed-out element, or a form to sign in. */
 export const showsSignIn = (tab: Tab, site: Site) =>

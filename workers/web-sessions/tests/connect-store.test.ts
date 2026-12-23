@@ -2,6 +2,7 @@
 // asked for (and so the account brought into being) only on a sign-in's first save, and the one
 // move of the sessions web-sessions kept under its own name.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 
 import { Effect, Layer, Option, Schema } from "effect";
 import { implement, serve, testLayer, waitFor } from "iii-effect";
@@ -449,4 +450,66 @@ test("the move puts an old session beside a kept sign-in", () => {
   assert.ok(
     Option.isNone(movedInto(JSON.stringify(session), JSON.stringify(session)))
   );
+});
+
+/** What a page can keep: a cache of many like records, or bytes that no compression helps. */
+const cache = (kilobytes: number) =>
+  '{"id":1234,"title":"An episode","seen":false},'.repeat(
+    Math.ceil((kilobytes * 1024) / 46)
+  );
+const noise = (kilobytes: number) =>
+  randomBytes(kilobytes * 768).toString("base64");
+
+/** Saves `saved` as a first sign-in does, and reads it back; and the secret's own size. */
+const roundTrip = async (saved: Saved) => {
+  const vault = new Map<string, string>();
+  const { layer } = engine(vault);
+  const result = await run(
+    layer,
+    Effect.gen(function* flow() {
+      const sessions = yield* Sessions;
+      yield* sessions.write("shop", "personal", saved, { fresh: true });
+      return yield* sessions.read("shop", "personal");
+    })
+  );
+  const text = vault.get("connect.web.shop.personal") ?? "";
+  return { bytes: Buffer.byteLength(text), result };
+};
+
+test("a session larger than a secret may be is kept whole, compressed", async () => {
+  const saved = {
+    ...session,
+    storage: { "https://shop.example.com": { cache: cache(400), token: "t" } },
+  };
+  const { bytes, result } = await roundTrip(saved);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(Option.getOrUndefined(result.success), saved);
+  assert.ok(bytes < 65_536);
+});
+
+test("what still does not fit loses its largest page entries, never a cookie or a token", async () => {
+  const { bytes, result } = await roundTrip({
+    ...session,
+    session_storage: { "https://shop.example.com": { media: noise(90) } },
+    storage: {
+      "https://shop.example.com": { blob: noise(80), small: "s", token: "t" },
+    },
+  });
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(Option.getOrUndefined(result.success), {
+    ...session,
+    session_storage: { "https://shop.example.com": {} },
+    storage: { "https://shop.example.com": { small: "s", token: "t" } },
+  });
+  assert.ok(bytes <= 65_536);
+});
+
+test("cookies too large for a secret fail the save and leave the account's place as it was", async () => {
+  const { bytes, result } = await roundTrip({
+    ...session,
+    cookies: [{ name: "sid", value: noise(90) }],
+  });
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "StoreFailed");
+  assert.equal(bytes, EMPTY.length);
 });

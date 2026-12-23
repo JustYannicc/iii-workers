@@ -170,6 +170,7 @@ const packages = new Map<string, readonly string[] | "anywhere">(
     // The approval a site write is built from: its proof, never a request.
     "person-approval": ["approval.ts", "approved-json.ts", "site.ts"],
     "node:crypto": "anywhere",
+    "node:zlib": "anywhere",
     // The HTTP client and the address guard under it.
     "node:dns": ["addresses.ts"],
     "node:net": ["addresses.ts"],

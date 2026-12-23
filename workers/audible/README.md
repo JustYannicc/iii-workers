@@ -46,7 +46,7 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 
 ### Audible's website
 
-**App and website sign in separately.** A working library read confirms the app login only. For credits and returns, open Audible in **Connections**, choose the app account and the marketplace for website sign-in, and sign in through Amazon. Return to Audible in the Browser panel and press **Continue**. Wait until the website shows **Connected**. The person signing in must check that they chose the right Amazon account. Connect records their choice and cannot verify who signed in.
+**App and website sign in separately.** A working library read confirms the app login only. For credits and returns, open Audible in **Connections**, choose the app account and the marketplace for website sign-in, and sign in through Amazon. Amazon sends you back to Audible, and the website turns **Connected** by itself. If it doesn't, press **Continue**. The person signing in must check that they chose the right Amazon account. Connect records their choice and cannot verify who signed in.
 
 **Keep the app login.** Upgrade Connect and Audible together. Connect links the website to the app account's ID. Renaming the app leaves the website name and link intact. Pass the current app name for approvals and library checks. Audible asks Connect for the linked website on each call. If the link is absent or sign-in is pending, the call stops with `NeedsPerson` before opening a page. Matching names never establish a link. For an older unpaired website login, remove only that website entry in Connections, then choose the intended app account and sign in to the website again.
 

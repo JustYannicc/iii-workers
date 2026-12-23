@@ -36,7 +36,12 @@ for (const confirmed of [true, false]) {
       send: async () => await Promise.resolve(new Response(response)),
     });
     const finish = Promise.withResolvers<boolean>();
-    browser.person = async () => await finish.promise;
+    // Nobody is signed in when Continue is pressed: the tab asks again, and they give up.
+    let asked = 0;
+    browser.person = async () => {
+      asked += 1;
+      return asked === 1 ? await finish.promise : false;
+    };
     const h = harness({ browser });
     const saved = {
       cookies: [],
@@ -80,7 +85,7 @@ for (const confirmed of [true, false]) {
           {
             id: started.sign_in_id,
             state: "needs_person",
-            why: confirmed ? "signed_out" : "sign_in_incomplete",
+            why: "sign_in_incomplete",
           },
         ],
       },
@@ -138,7 +143,7 @@ test("a failed second reconnect cannot replace the first tab's result", async ()
       waiting.resolve(true);
       return await first.promise;
     }
-    return true;
+    return false;
   };
   const result = await harness({ browser }).run(
     Effect.gen(function* overlap() {
@@ -163,7 +168,7 @@ test("a failed second reconnect cannot replace the first tab's result", async ()
       ...connected,
       sign_ins: [
         { id: a.sign_in_id, state: "needs_person", why: "sign_in_incomplete" },
-        { id: b.sign_in_id, state: "needs_person", why: "signed_out" },
+        { id: b.sign_in_id, state: "needs_person", why: "sign_in_incomplete" },
       ],
     },
   ]);

@@ -244,6 +244,21 @@ export const Site = Schema.Struct({
         "The site's sign-in form, for signing in from the vault where the person allowed it; also the page a person finishes signing in on",
     })
   ),
+  // No contract bump: a web-sessions that ignores it opens the site's home, as before.
+  sign_in_start: Schema.optionalKey(
+    Schema.Struct({
+      click: Schema.optionalKey(
+        Css.annotate({
+          description:
+            "What to click on that page to get to the sign-in form, for a site whose form has no address of its own",
+        })
+      ),
+      path: Glob,
+    }).annotate({
+      description:
+        "Where a person's sign-in starts, for a site whose form is not in sign_in: the page to open. Without either, the tab opens the site's home and the person looks for the sign-in there",
+    })
+  ),
   signed_in: Schema.Union([
     Schema.Struct({
       css: Css,
