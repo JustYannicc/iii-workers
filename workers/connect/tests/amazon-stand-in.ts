@@ -4,7 +4,7 @@
 // API endpoint that says which token it was given. Nothing here reaches Amazon.
 import { once } from "node:events";
 import { createServer } from "node:http";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
 import { Schema } from "effect";
 
@@ -116,6 +116,40 @@ const json = (response: ServerResponse, status: number, body: JsonValue) => {
     "content-type": "application/json",
   });
   response.end(JSON.stringify(body));
+};
+
+const closed = async (server: Server) => {
+  server.close();
+  await once(server, "close");
+};
+
+/** Tries for a port that is free on both loopbacks. */
+const PORT_TRIES = 20;
+
+/**
+ * A server on each loopback, at one port: a store named localhost may resolve to ::1 before
+ * 127.0.0.1. Not one server on every address: the system may give that a port which another
+ * program has on 127.0.0.1 alone, and that program would answer in its place.
+ */
+const onBothLoopbacks = async (make: () => Server) => {
+  for (let tries = 0; tries < PORT_TRIES; tries += 1) {
+    const four = make();
+    four.listen({ host: "127.0.0.1", port: 0 });
+    // eslint-disable-next-line no-await-in-loop -- the next port only when this one is taken
+    await once(four, "listening");
+    const { port } = readPort(four.address());
+    const six = make();
+    six.listen({ host: "::1", port });
+    try {
+      // eslint-disable-next-line no-await-in-loop -- as above
+      await once(six, "listening");
+      return { port, servers: [four, six] };
+    } catch {
+      // eslint-disable-next-line no-await-in-loop -- as above
+      await closed(four);
+    }
+  }
+  throw new Error("no port is free on both loopbacks");
 };
 
 export const startAmazonStandIn = async (): Promise<AmazonStandIn> => {
@@ -252,17 +286,14 @@ export const startAmazonStandIn = async (): Promise<AmazonStandIn> => {
     json(response, 200, { host: request.headers.host ?? "", items: [] });
   };
 
-  const server = createServer((request, response) => {
-    void answer(request, response);
-  });
-  // Both loopbacks, dual-stack: a store named localhost may resolve to ::1 before 127.0.0.1.
-  server.listen({ host: "::", ipv6Only: false, port: 0 });
-  await once(server, "listening");
-  const { port } = readPort(server.address());
+  const { port, servers } = await onBothLoopbacks(() =>
+    createServer((request, response) => {
+      void answer(request, response);
+    })
+  );
   return Object.assign(stand, {
     close: async () => {
-      server.close();
-      await once(server, "close");
+      await Promise.all(servers.map(closed));
     },
     host: `127.0.0.1:${port}`,
     url: `http://127.0.0.1:${port}`,
