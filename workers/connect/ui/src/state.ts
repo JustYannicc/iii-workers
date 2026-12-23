@@ -1632,9 +1632,21 @@ const forRows = <A extends ReadonlyMap<string, unknown>>(
     (get, answered) => AsyncResult.map(get(answered), ({ rows }) => rows)
   );
 
-/** Why a website cannot start now when nobody tells the page that it can again. */
+/**
+ * Why a website cannot start now when nobody tells the page that it can again. A worker that comes
+ * back is announced before it has its functions, so the read made then still says it is away.
+ */
+const PASSING: ReadonlySet<string | undefined> = new Set([
+  "browser_unavailable",
+  "no_keeper",
+  "not_answered",
+]);
 const passes = ({ route_state: route, why }: WebOptions) =>
-  why === "not_answered" || route === "starting";
+  PASSING.has(why) || route === "starting";
+
+/** The same for iii's browser: it may be about to come. */
+const mayCome = ({ why }: { readonly why?: string | undefined }) =>
+  why === "no_browser" || why === "unknown";
 
 /**
  * Whether each website's sign-in can start, asked in one call for all of them when the rows change,
@@ -1707,7 +1719,7 @@ const hereAnswers = forRows(({ here: asked }) =>
         }
       )
     );
-    return { all: true, rows };
+    return { all: !here.some(mayCome), rows };
   })
 );
 

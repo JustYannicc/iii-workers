@@ -81,6 +81,11 @@ interface Slow {
   held?: Promise<boolean>;
 }
 
+/** Why no consent page can open in iii's browser now, if none can. */
+interface Away {
+  why?: string;
+}
+
 /** A suite's app as connect lists it, and answers when it is saved. */
 const clientOf = (suite: string) => ({
   accounts_bound: [],
@@ -104,6 +109,7 @@ const open = async () => {
   const down = { now: false, readiness: false };
   /** Why each website's sign-in cannot start, by service; a site that is left out can. */
   const blocked = new Map<string, object>();
+  const browser: Away = {};
   const lists: Slow = {};
   const apps: string[] = [];
   const steps = [{ ...chat, accounts: [...chat.accounts] }];
@@ -134,11 +140,20 @@ const open = async () => {
         if (down.readiness) {
           throw new Error("no answer in time");
         }
-        const { web = [] } = Schema.decodeUnknownSync(signInReadiness.input)(
-          payload
-        );
+        const { here = [], web = [] } = Schema.decodeUnknownSync(
+          signInReadiness.input
+        )(payload);
         if (web.length === 0) {
-          return await other(id, payload);
+          return browser.why === undefined
+            ? await other(id, payload)
+            : {
+                here: here.map((name) => ({
+                  ready: false,
+                  service: name,
+                  why: browser.why,
+                })),
+                web: [],
+              };
         }
         return {
           here: [],
@@ -207,6 +222,7 @@ const open = async () => {
     accounts,
     apps,
     blocked,
+    browser,
     calls,
     console,
     down,
@@ -318,19 +334,43 @@ test("a readiness call that fails says so of no site, and is made again by itsel
 
 const SLOW_SITE = "service-10";
 
-test("a website that did not answer in time is asked again until it does", async () => {
-  const page = await open();
-  page.blocked.set(SLOW_SITE, { ready: false, why: "not_answered" });
-  await page.console.fire(stepsWorkersChanged.id, {});
-  await vi.advanceTimersByTimeAsync(0);
-  assert.equal(readiness(page).web, 4);
-  page.blocked.clear();
-  await vi.advanceTimersByTimeAsync(5000);
-  assert.equal(readiness(page).web, 5);
-  page.console.calls.length = 0;
-  await vi.advanceTimersByTimeAsync(600_000);
-  assert.deepEqual(page.calls(), {});
-});
+// A worker that comes back is announced before it has its functions: the read made then says it is
+// still away, and nothing tells the page once it is not.
+test.each(["not_answered", "browser_unavailable", "no_keeper"])(
+  "a website whose sign-in is off for now (%s) is asked again until it is on",
+  async (why) => {
+    const page = await open();
+    page.blocked.set(SLOW_SITE, { ready: false, why });
+    await page.console.fire(stepsWorkersChanged.id, {});
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(readiness(page).web, 4);
+    page.blocked.clear();
+    await vi.advanceTimersByTimeAsync(5000);
+    assert.equal(readiness(page).web, 5);
+    page.console.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(600_000);
+    assert.deepEqual(page.calls(), {});
+  }
+);
+
+test.each(["no_browser", "unknown"])(
+  "iii's browser that may be on its way (%s) is asked about again until it is there",
+  async (why) => {
+    const page = await open();
+    const before = readiness(page).here;
+    page.browser.why = why;
+    await page.console.fire(stepsWorkersChanged.id, {});
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(readiness(page).here, 0);
+    delete page.browser.why;
+    await vi.advanceTimersByTimeAsync(5000);
+    assert.equal(readiness(page).here, before);
+    assert.notEqual(before, 0);
+    page.console.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(600_000);
+    assert.deepEqual(page.calls(), {});
+  }
+);
 
 for (const { id } of [accountChanged, checkAccounts, checksFinished]) {
   test(`a website's sign-in that is off for another reason is asked about again after ${id}`, async () => {
