@@ -87,20 +87,23 @@ export const hereBase = Effect.gen(function* hereBase() {
   return configuredBase(configured, signInHereLoopback);
 });
 
-/**
- * Why a service's sign-in cannot open in iii's browser now, if it cannot: asked of the browser
- * itself for exactly connect's path on `base`, opening nothing.
- */
-const whyNotHere = Effect.fnUntraced(function* whyNotHere(
-  service: Service,
-  base: Option.Option<string>
-) {
+/** Why a service itself never opens in iii's browser, if it does not. */
+const serviceRefusal = (service: Service): Option.Option<Why> => {
   if (!hasConsentPage(service)) {
     return Option.some<Why>("not_oauth");
   }
-  if (service.auth.checks_pkce === false) {
-    return Option.some<Why>("no_pkce");
-  }
+  return service.auth.checks_pkce === false
+    ? Option.some<Why>("no_pkce")
+    : Option.none();
+};
+
+/**
+ * Why no sign-in can open in iii's browser now, if none can: asked of the browser itself for
+ * exactly connect's path on `base`, opening nothing. The same for every service.
+ */
+export const browserRefusal = Effect.fnUntraced(function* browserRefusal(
+  base: Option.Option<string>
+) {
   if (Option.isNone(base)) {
     return Option.some<Why>("not_configured");
   }
@@ -125,6 +128,35 @@ const whyNotHere = Effect.fnUntraced(function* whyNotHere(
     ? Option.none<Why>()
     : Option.some<Why>("not_allowed");
 });
+
+/** Why a service's sign-in cannot open in iii's browser now, if it cannot. */
+const whyNotHere = <E, R>(
+  service: Service,
+  browser: Effect.Effect<Option.Option<Why>, E, R>
+) => {
+  const own = serviceRefusal(service);
+  return Option.isSome(own) ? Effect.succeed(own) : browser;
+};
+
+/** Whether a service's sign-in can open there, as the page is told; `browser` is browserRefusal. */
+export const hereAnswer = <E, R>(
+  service: Service,
+  browser: Effect.Effect<Option.Option<Why>, E, R>
+) =>
+  Effect.gen(function* answering() {
+    const waiting = notYet(service);
+    if (waiting !== undefined) {
+      return { ready: false, reason: waiting.text };
+    }
+    const why = yield* whyNotHere(service, browser);
+    return Option.isNone(why)
+      ? { ready: true }
+      : {
+          ready: false,
+          reason: elsewhere(why.value).reason,
+          why: why.value,
+        };
+  });
 
 /**
  * Whether `tab` is open in iii's browser as a tab connect started on its excepted path, or none
@@ -473,18 +505,15 @@ export const canSignInHereLive = implement(canSignInHereFn, (input) =>
   Effect.gen(function* canSignInHereHandler() {
     const log = yield* EvlogLogger;
     const service = yield* findService(input.service);
-    const waiting = notYet(service);
-    if (waiting !== undefined) {
-      return { ready: false, reason: waiting.text };
-    }
+    const answer = yield* hereAnswer(
+      service,
+      hereBase.pipe(Effect.flatMap((base) => browserRefusal(base)))
+    );
     log.set({ connect: { service: service.id } });
-    const why = yield* whyNotHere(service, yield* hereBase);
-    if (Option.isNone(why)) {
-      return { ready: true };
+    if ("why" in answer) {
+      log.set({ connect: { here: answer.why } });
     }
-    log.set({ connect: { here: why.value } });
-    const { reason } = elsewhere(why.value);
-    return { ready: false, reason, why: why.value };
+    return answer;
   })
 );
 
@@ -498,7 +527,7 @@ export const signInHereLive = implement(signInHereFn, (input) =>
     // One address for the whole sign-in: where the service sends the tab back, and the one path
     // the tab may reach.
     const base = yield* hereBase;
-    const why = yield* whyNotHere(service, base);
+    const why = yield* whyNotHere(service, browserRefusal(base));
     if (Option.isSome(why) || Option.isNone(base)) {
       const code = Option.getOrElse(why, (): Why => "not_configured");
       log.set({ connect: { here: code } });

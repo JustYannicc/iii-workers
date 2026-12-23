@@ -15,8 +15,11 @@ import {
   changes,
   consoleRuntime,
   events,
+  live,
   query,
   requireConnected,
+  tabHidden,
+  tabReturn,
 } from "iii-effect-ui";
 import { call } from "iii-effect/client";
 import type { CallOptions, IIIWorker } from "iii-effect/client";
@@ -36,6 +39,7 @@ import {
   linkKey,
   linkNewKey,
   addClient,
+  clientsChanged,
   listClients,
   listConnections,
   limitsChanged,
@@ -48,6 +52,7 @@ import {
   mcpGrantsGrant,
   mcpGrantsStop,
   mcpAccountsAdd,
+  mcpAccountsChanged,
   mcpAccountsList,
   mcpAccountsManage,
   mcpAccountsRemove,
@@ -70,9 +75,8 @@ import {
   signIn,
   signInTab,
   SignInFailed,
-  canSignInHereFn,
   signInHereFn,
-  webCanSignInFn,
+  signInReadiness,
   webCheckFn,
   webContinueFn,
   webDiscardFn,
@@ -157,16 +161,13 @@ import type {
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState, Waiting } from "./waiting.ts";
 import { webBlock } from "./web-readiness.ts";
+import type { WebOptions, WebReadiness } from "./web-readiness.ts";
 
-const onReturn = consoleRuntime.atom(changes([]));
-export const serviceLimits = query(
-  listLimits,
-  (get) => {
-    get(onReturn);
-    return {};
-  },
-  [limitsChanged, accountChanged]
-);
+export const serviceLimits = query(listLimits, {}, [
+  tabReturn,
+  limitsChanged,
+  accountChanged,
+]);
 
 export const siteIcons = query(listSiteIcons, {}, [
   registerService,
@@ -189,7 +190,8 @@ export const iconSources = Atom.make((get) => {
  * The functions whose calls change what the page shows; it reads again when any of them runs,
  * in this tab, another tab or a sign-in finishing in the browser. on-changed is the one that
  * matters most: connect raises it when a sign-in finishes, an account needs a person, or one is
- * removed.
+ * removed. A function that takes a pasted secret cannot be observed: connect raises an event for
+ * what it changed (on-changed for a key, clientsChanged for an app).
  */
 export const CHANGES = [
   accountChanged,
@@ -206,8 +208,8 @@ export const CHANGES = [
   removeService,
   setClient,
   removeClient,
+  clientsChanged,
   linkKey,
-  linkNewKey,
   inputChanged,
   removeInput,
 ] as const;
@@ -222,45 +224,66 @@ const READ: CallOptions = { timeout: READ_TIMEOUT };
  * The lists, read together whenever one of CHANGES runs: one set of observers for the page, and
  * never a fresh list beside a stale one.
  */
-export const snapshot = consoleRuntime.atom((get) => {
-  get(consoleRuntime.atom(changes(CHANGES)));
-  return inWords(
-    Effect.all(
-      {
-        accounts: call(accountsForPage, {}, READ),
-        clients: call(listClients, {}, READ),
-        services: call(servicesForPage, {}, READ),
-      },
-      { concurrency: 3 }
+const lists = live(
+  () =>
+    inWords(
+      Effect.all(
+        {
+          accounts: call(accountsForPage, {}, READ),
+          clients: call(listClients, {}, READ),
+          services: call(servicesForPage, {}, READ),
+        },
+        { concurrency: 3 }
+      )
+    ).pipe(
+      Effect.map(({ accounts, clients, services }): Snapshot => {
+        const data: Mutable<Snapshot> = {
+          accounts: accounts.accounts,
+          clients: clients.clients,
+          ...services.listed,
+        };
+        if (services.unavailable.workers.length > 0) {
+          data.unavailable = services.unavailable.workers;
+        }
+        return data;
+      })
+    ),
+  CHANGES
+);
+
+/** How long after a failed read of the lists they are read again, with nothing told meanwhile. */
+const RETRY_AFTER = "5 seconds";
+
+// A read that failed, as while connect starts again, may be the one that would have shown a sign-in.
+// A tab that is hidden reads when it is shown.
+const retryLists = consoleRuntime.atom((get) => {
+  const read = get(lists);
+  if (!AsyncResult.isFailure(read) || read.waiting) {
+    return Effect.void;
+  }
+  return Effect.sleep(RETRY_AFTER).pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        if (!tabHidden()) {
+          get.refresh(lists);
+        }
+      })
     )
-  ).pipe(
-    Effect.map(({ accounts, clients, services }): Snapshot => {
-      const data: Mutable<Snapshot> = {
-        accounts: accounts.accounts,
-        clients: clients.clients,
-        ...services.listed,
-      };
-      if (services.unavailable.workers.length > 0) {
-        data.unavailable = services.unavailable.workers;
-      }
-      return data;
-    })
   );
 });
 
-// Sign-in steps and installed apps share this observer and its focus fallback.
-// Keep account and settings changes independent if worker events are refused.
-export const workersChanged = consoleRuntime.atom(
-  changes([stepsWorkersChanged])
-);
-const settingsChanged = consoleRuntime.atom(changes([keeperSettingsChanged]));
-export const installed = consoleRuntime.atom((get) => {
-  get(settingsChanged);
-  get(workersChanged);
-  return inWords(call(listConnections, {}, READ)).pipe(
-    Effect.map(({ workers }) => workers)
-  );
+export const snapshot = Atom.transform(lists, (get, read) => {
+  get.mount(retryLists);
+  return get(read);
 });
+
+export const installed = live(
+  () =>
+    inWords(call(listConnections, {}, READ)).pipe(
+      Effect.map(({ workers }) => workers)
+    ),
+  [keeperSettingsChanged, stepsWorkersChanged]
+);
 
 type VaultState = NonNullable<Installation["status"]>;
 
@@ -332,25 +355,29 @@ export const installations = Atom.make((get) => {
   return { apps, failed: AsyncResult.isFailure(read), keeper };
 });
 
-// A restart changes readiness in the open tab. Use events here because
-// workersChanged falls back to focus if observing is refused. The query
-// already listens for focus so it can pick up OAuth in mcp-client's tab.
-const mcpWorkerEvents = consoleRuntime.atom(events(stepsWorkersChanged));
+// mcp-client's sign-in ends in a tab of its own. Connect says when it changed something; a
+// sign-in that ends in a tab this page never hears of is seen when the person comes back.
 const mcpList = query(
   mcpAccountsList,
-  (get) => {
-    get(mcpWorkerEvents);
-    return {};
-  },
-  [],
+  {},
+  [
+    tabReturn,
+    attemptEnded,
+    mcpAccountsChanged,
+    mcpAccountsRemove,
+    mcpAccountsSignOut,
+    stepsWorkersChanged,
+  ],
   READ
 );
+
+const mcpWorkers = consoleRuntime.atom(changes([stepsWorkersChanged]));
 
 // The engine can announce a connection before mcp-client finishes loading
 // configuration and registers its lists. Recheck an unavailable answer once.
 // A newer event interrupts the delay and a newer read supersedes the answer.
 const refreshMcpList = consoleRuntime.atom((get) => {
-  if (!AsyncResult.isSuccess(get(mcpWorkerEvents))) {
+  if (!AsyncResult.isSuccess(get(mcpWorkers))) {
     return Effect.void;
   }
   return Effect.gen(function* afterRegistration() {
@@ -376,15 +403,11 @@ export const mcpAccountRows = Atom.transform(mcpList, (get, list) => {
 
 // A key is made on connect's own page, in another tab, so the list is read again when the person
 // comes back to this one, as well as after a Revoke.
-const mcpClientsSeen = consoleRuntime.atom(changes([]));
-const mcpClientsRevoked = consoleRuntime.atom(changes([mcpClientsRevoke]));
-
 /** The clients of iii's MCP door, read again whenever one may have been made or was taken back. */
-export const mcpClients = consoleRuntime.atom((get) => {
-  get(mcpClientsSeen);
-  get(mcpClientsRevoked);
-  return inWords(call(agentsForPage, {}, READ));
-});
+export const mcpClients = live(
+  () => inWords(call(agentsForPage, {}, READ)),
+  [tabReturn, mcpClientsRevoke]
+);
 
 /** Why a read failed, in connect's words or the page's own (failure-words.ts). */
 const failureText = <A, E extends Failure>(
@@ -1112,18 +1135,25 @@ const followAttempt = Atom.family((attempt: string) =>
  * their next turn: the row is settled when the person is back on it, and connect, seeing this page
  * still open, lets that tab close (src/way-back.ts). The attempt may be known here by its link's id.
  */
+const askAttempts = (get: Atom.AtomContext) =>
+  Effect.sync(() => {
+    for (const { attempt } of get.once(currentWaits).waiting) {
+      if (attempt !== undefined) {
+        get.refresh(followAttempt(attempt));
+      }
+    }
+  });
+
 const attemptEndings = consoleRuntime.atom((get) =>
-  events(attemptEnded).pipe(
-    Stream.runForEach(() =>
-      Effect.sync(() => {
-        for (const { attempt } of get.once(currentWaits).waiting) {
-          if (attempt !== undefined) {
-            get.refresh(followAttempt(attempt));
-          }
-        }
-      })
-    )
-  )
+  events(attemptEnded).pipe(Stream.runForEach(() => askAttempts(get)))
+);
+
+/**
+ * The person is back from the provider's page, or the tab's connection is. A question asked while
+ * it was down is never answered, so each wait asks again now rather than when that one gives up.
+ */
+const attemptsOnReturn = consoleRuntime.atom((get) =>
+  changes([]).pipe(Stream.runForEach(() => askAttempts(get)))
 );
 
 // Sources that settle a waiting row. Mounting keeps each event stream alive without
@@ -1132,6 +1162,7 @@ const signInOutcomes = Atom.make((get) => {
   get.mount(accountEvents);
   get.mount(signInEndings);
   get.mount(attemptEndings);
+  get.mount(attemptsOnReturn);
   for (const wait of get(currentWaits).waiting) {
     if (wait.attempt !== undefined) {
       get.mount(followAttempt(wait.attempt));
@@ -1545,36 +1576,100 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
 );
 
 /**
- * Check web sign-ins with the lists and when returning from Tailscale. Only an explicit
- * ready answer lets a site start, even if the check after a route change fails.
+ * What the rows' readiness is asked about, as one text: the sign-ins the lists offer and where each
+ * account stands, which decides what a website can be linked to. A list read again that says the
+ * same is the same text, and asks nobody anything again.
  */
-export const webReadiness = consoleRuntime.atom((get) =>
+const Rows = Schema.fromJsonString(
+  Schema.Struct({
+    accounts: Schema.Array(Schema.Array(Schema.String)),
+    here: Schema.Array(Schema.Array(Schema.String)),
+    web: Schema.Array(Schema.Array(Schema.String)),
+  })
+);
+const encodeRows = Schema.encodeSync(Rows);
+const decodeRows = Schema.decodeSync(Rows);
+
+/** The lists were not read: the rows shown are old, and confirm nothing. */
+const FAILED = "";
+
+const rowsAsked = Atom.make((get): string | undefined => {
+  const { data, error } = get(shown);
+  if (error !== null) {
+    return FAILED;
+  }
+  if (data === null) {
+    return;
+  }
+  const { accounts, clients, services } = data;
+  const here: string[][] = [];
+  const web: string[][] = [];
+  for (const suite of signInsOf(services, accounts, clients)) {
+    const site = webServiceOf(suite);
+    if (site !== undefined) {
+      web.push([site, suite.id, suite.name]);
+    }
+    const page = signInServiceOf(suite);
+    if (page !== undefined) {
+      here.push([page, suite.id]);
+    }
+  }
+  return encodeRows({
+    accounts: accounts.map((row) => [row.service, row.account, row.status]),
+    here,
+    web,
+  });
+});
+
+/** A read of readiness for the rows the lists show now; none without lists that were just read. */
+const forRows = <A extends ReadonlyMap<string, unknown>>(
+  read: (rows: typeof Rows.Type) => Effect.Effect<A, never, IIIWorker>
+) =>
+  live(
+    (get): Effect.Effect<A, SaidHere, IIIWorker> => {
+      const asked = get(rowsAsked);
+      if (asked === undefined) {
+        return Effect.never;
+      }
+      return asked === FAILED
+        ? Effect.fail(new SaidHere({ message: GENERIC }))
+        : read(decodeRows(asked));
+    },
+    [stepsWorkersChanged]
+  );
+
+/**
+ * Whether each website's sign-in can start, asked in one call for all of them when the rows change,
+ * a worker comes or goes, and on return from Tailscale. Only an explicit ready answer lets a site
+ * start, even if the check after a route change fails.
+ */
+export const webReadiness = forRows(({ web: asked }) =>
   Effect.gen(function* readiness() {
-    const { accounts, clients, services } = yield* get.result(snapshot, {
-      suspendOnWaiting: true,
-    });
-    const asked = signInsOf(services, accounts, clients).flatMap((suite) => {
-      const service = webServiceOf(suite);
-      return service === undefined
-        ? []
-        : [{ name: suite.name, service, suite: suite.id }];
-    });
-    const answers = yield* Effect.all(
-      asked.map(({ name, service, suite }) =>
-        call(webCanSignInFn, { service }, READ).pipe(
-          Effect.orElseSucceed(() => ({
-            ready: false,
-            why: "not_answered" as const,
-          })),
-          Effect.map(
-            (answer) =>
-              [suite, webBlock(answer, name) ?? { options: answer }] as const
-          )
-        )
-      ),
-      { concurrency: 4 }
+    const { web } =
+      asked.length === 0
+        ? { web: [] }
+        : yield* call(
+            signInReadiness,
+            { web: asked.flatMap(([service]) => service ?? []) },
+            READ
+          ).pipe(Effect.orElseSucceed(() => ({ web: [] })));
+    const answers = new Map(
+      web.map((answer): readonly [string, WebOptions] => [
+        answer.service,
+        answer,
+      ])
     );
-    return new Map(answers);
+    const sites: WebReadiness = new Map(
+      asked.map(([service = "", suite = "", name = ""]) => {
+        // A site the answer leaves out did not answer.
+        const answer = answers.get(service) ?? {
+          ready: false,
+          why: "not_answered",
+        };
+        return [suite, webBlock(answer, name) ?? { options: answer }];
+      })
+    );
+    return sites;
   })
 );
 
@@ -1588,53 +1683,55 @@ export interface HereReadiness {
   readonly why?: string;
 }
 
-/**
- * Whether each suite's sign-in through a consent page can open in iii's browser, by suite
- * (connect::accounts::can-sign-in-here), asked again whenever the lists are read. Asked before
- * the click, so a click that cannot opens a tab of the person's own at once, as the browser
- * requires. A suite whose answer did not come is left out: its sign-in opens in a new tab.
- */
-export const canSignInHere = consoleRuntime.atom((get) =>
-  Effect.gen(function* hereReadiness() {
-    const { accounts, clients, services } = yield* get.result(snapshot, {
-      suspendOnWaiting: true,
-    });
-    const asked = signInsOf(services, accounts, clients).flatMap((suite) => {
-      const service = signInServiceOf(suite);
-      return service === undefined ? [] : [{ service, suite: suite.id }];
-    });
-    const answers = yield* Effect.all(
-      asked.map(({ service, suite }) =>
-        call(canSignInHereFn, { service }, READ).pipe(
+const hereAnswers = forRows(({ here: asked }) =>
+  Effect.gen(function* readiness() {
+    const { here } =
+      asked.length === 0
+        ? { here: [] }
+        : yield* call(
+            signInReadiness,
+            { here: asked.flatMap(([service]) => service ?? []) },
+            READ
+          ).pipe(Effect.orElseSucceed(() => ({ here: [] })));
+    const answers = new Map(here.map((answer) => [answer.service, answer]));
+    return new Map(
+      asked.map(
+        ([service = "", suite = ""]): readonly [string, HereReadiness] => {
+          // Not known is not here: the sign-in opens in a new tab, as it always did, and nothing is
+          // said, since there is nothing the person can do about it.
+          const { ready = false, why } = answers.get(service) ?? {};
           // The page's own sentence for connect's code, never the reason that came with it.
-          Effect.map(({ ready, why }): readonly [string, HereReadiness][] => {
-            const words = ready ? undefined : hereNoteWords(why);
-            return [
-              [suite, words === undefined ? { ready } : { ready, why: words }],
-            ];
-          }),
-          // Not known is not here: the sign-in opens in a new tab, as it always did, and nothing
-          // is said, since there is nothing the person can do about it.
-          Effect.orElseSucceed((): readonly [string, HereReadiness][] => [
-            [suite, { ready: false }],
-          ])
-        )
-      ),
-      { concurrency: 4 }
-    );
-    const refused = get(hereRefused);
-    return new Map<string, HereReadiness>(
-      answers
-        .flat()
-        .map(([suite, readiness]): readonly [string, HereReadiness] => {
-          const why = refused[suite];
-          return why === undefined
-            ? [suite, readiness]
-            : [suite, { ready: false, why }];
-        })
+          const words = ready ? undefined : hereNoteWords(why);
+          return [
+            suite,
+            words === undefined ? { ready } : { ready, why: words },
+          ];
+        }
+      )
     );
   })
 );
+
+/**
+ * Whether each suite's sign-in through a consent page can open in iii's browser, by suite
+ * (connect::accounts::sign-in-readiness, one call for all of them). Asked before the click, so a
+ * click that cannot opens a tab of the person's own at once, as the browser requires.
+ */
+export const canSignInHere = Atom.make((get) => {
+  const refused = Object.entries(get(hereRefused));
+  return AsyncResult.map(
+    get(hereAnswers),
+    (answers): ReadonlyMap<string, HereReadiness> =>
+      refused.length === 0
+        ? answers
+        : new Map([
+            ...answers,
+            ...refused.map(
+              ([suite, why]) => [suite, { ready: false, why }] as const
+            ),
+          ])
+  );
+});
 
 // Setting an app or linking a key reads state only; neither waits on anything outside the engine.
 const WRITE_TIMEOUT = "20 seconds";

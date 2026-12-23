@@ -330,6 +330,8 @@ export const workersList = defineFunction({
   output: Schema.Struct({
     workers: Schema.Array(
       Schema.Struct({
+        connected_at_ms: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+        id: Schema.optionalKey(Schema.String),
         name: Schema.NullOr(Schema.String),
         status: Schema.String,
         version: Schema.optionalKey(Schema.NullOr(Schema.String)),

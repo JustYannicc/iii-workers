@@ -2,7 +2,7 @@
 // A client can be removed or change its id only while no account is bound to it.
 import { Effect } from "effect";
 import type { Types } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement, raise } from "iii-effect";
 
 import {
   accountsOfApp,
@@ -15,6 +15,7 @@ import type { AccountRecord } from "./accounts.ts";
 import { callbackUri } from "./callback.ts";
 import {
   addClient,
+  clientsChanged,
   hasConsentPage,
   keepClientSecretFn,
   removeClient,
@@ -195,6 +196,18 @@ const setDefault = Effect.fnUntraced(function* setDefault(
   return yield* answer(after, chosen.client_ref, records);
 });
 
+export const clientsChangedLive = implement(clientsChanged, (event) =>
+  Effect.succeed(event)
+);
+
+/** Tells every open Connections page that a suite's clients changed. Never fails. */
+const tellClients = (suite: string) =>
+  raise(clientsChanged, { suite }).pipe(
+    Effect.catchTag("CallFailed", () =>
+      Effect.logWarning("nobody was told that an OAuth client changed")
+    )
+  );
+
 export const setClientLive = implement(setClient, (input) =>
   Effect.gen(function* setClientHandler() {
     const log = yield* EvlogLogger;
@@ -283,6 +296,7 @@ export const addClientLive = implement(addClient, (input) =>
       return { ok: putClient(current, added, input.make_default === true) };
     });
     log.set({ connect: { client_ref: ref } });
+    yield* tellClients(suite);
     return yield* answer(after, ref, records);
   })
 );
@@ -403,6 +417,7 @@ export const updateClientLive = implement(updateClient, (input) =>
       }
       return { ok: putClient(current, changed, input.make_default === true) };
     });
+    yield* tellClients(suite);
     return yield* answer(committed.after, ref, committed.records);
   })
 );

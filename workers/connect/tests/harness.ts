@@ -53,6 +53,7 @@ import { say } from "../src/said.ts";
 import { SelfFetch } from "../src/self-fetch.ts";
 import { defaults, settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import { sharedAnswersLayer } from "../src/shared-answers.ts";
 import { signInTabsLayer } from "../src/sign-in-here.ts";
 import { SignIns, signInsLive } from "../src/sign-in.ts";
 import { rolesLive } from "../src/signed.ts";
@@ -373,6 +374,7 @@ const makeLayer = (
     }),
     settings.of({ ...defaults, ...settingsOnly(changed) }),
     stepSignInsLayer,
+    sharedAnswersLayer,
     stockConnectionsLayer,
     tailscaleConfigurationLayer,
     declaredAttemptsLive,

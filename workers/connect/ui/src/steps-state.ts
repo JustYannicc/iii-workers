@@ -11,12 +11,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
-import {
-  changes,
-  consoleRuntime,
-  events,
-  requireConnected,
-} from "iii-effect-ui";
+import { consoleRuntime, events, live, requireConnected } from "iii-effect-ui";
 import { call } from "iii-effect/client";
 
 import {
@@ -27,11 +22,12 @@ import {
   stepsForget,
   stepsRename,
   stepsStep,
+  stepsWorkersChanged,
 } from "../../src/contracts.ts";
 import { untilEnded } from "./attempt-state.ts";
 import { attemptWords, inWords, NOT_CONNECTED } from "./failure-words.ts";
 import { stepsForPage, withStepNames } from "./page-lists.ts";
-import { announcement, workersChanged } from "./state.ts";
+import { announcement } from "./state.ts";
 import { IDLE, keepsAsking, phaseOf, signInOf } from "./steps.ts";
 import type { Phase, StepRow } from "./steps.ts";
 
@@ -43,10 +39,6 @@ const STEP_TIMEOUT = "75 seconds";
 const READ_TIMEOUT = "20 seconds";
 /** The least time between two asks while something is shown. */
 const LEAST_GAP_MS = 2000;
-
-const listChanged = consoleRuntime.atom(
-  changes([accountChanged, registerService, removeService, stepsRename])
-);
 
 /** Each row's sign-in, by service: only this page's. */
 export const phases = Atom.make<Readonly<Record<string, Phase>>>({}).pipe(
@@ -73,16 +65,23 @@ const settled = consoleRuntime.atom((get) =>
 );
 
 /** The services whose worker signs them in, read again whenever an account changes. */
-export const stepRows = consoleRuntime.atom((get) => {
-  get(listChanged);
-  get(workersChanged);
-  get.mount(settled);
-  return inWords(
-    call(stepsForPage, {}, { timeout: READ_TIMEOUT }).pipe(
-      Effect.map(withStepNames)
-    )
-  );
-});
+export const stepRows = live(
+  (get) => {
+    get.mount(settled);
+    return inWords(
+      call(stepsForPage, {}, { timeout: READ_TIMEOUT }).pipe(
+        Effect.map(withStepNames)
+      )
+    );
+  },
+  [
+    accountChanged,
+    registerService,
+    removeService,
+    stepsRename,
+    stepsWorkersChanged,
+  ]
+);
 
 /** What a row is now, as far as why it stopped can still be true: its accounts and its worker's reach. */
 const rowState = (row: StepRow): string =>

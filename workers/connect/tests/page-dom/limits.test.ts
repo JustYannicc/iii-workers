@@ -5,7 +5,7 @@ import { ConsolePage } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
-import { onTestFinished, test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import {
   accountChanged,
@@ -108,18 +108,28 @@ test("one cached read for two accounts, with a private update only on the affect
       },
     ],
   };
+  // A second change within a second is read when that second is over.
+  const changed = async (calls: number) => {
+    await act(async () => {
+      await client.fire(limitsChanged.id, {});
+    });
+    await vi.waitFor(
+      () => {
+        assert.equal(client.calls.length, calls);
+      },
+      { timeout: 5000 }
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
   fail = true;
-  await act(async () => {
-    await client.fire(limitsChanged.id, {});
-  });
+  await changed(3);
   assert.match(first.textContent ?? "", /Too many requests/u);
   assert.match(second.textContent ?? "", /^$/u);
   fail = false;
   hold = true;
-  await act(async () => {
-    await client.fire(limitsChanged.id, {});
-  });
-  assert.equal(client.calls.length, 4);
+  await changed(4);
   assert.match(first.textContent ?? "", /Too many requests/u);
   await act(async () => {
     held.resolve(answer);

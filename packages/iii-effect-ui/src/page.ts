@@ -3,12 +3,15 @@
 // tab or anywhere else), as iii's useWorkerLive does; `action` calls a function when asked.
 import type { ExtensionIii } from "@iii-dev/console-ui";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
-import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type { AtomRegistry } from "effect/reactivity/AtomRegistry";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { call, IIIWorker } from "iii-effect/client";
 import type { CallOptions, ObserveSource } from "iii-effect/client";
@@ -38,15 +41,30 @@ export const consoleRuntime = Atom.runtime((get) =>
   workerOf(get(consoleClient))
 );
 
-/** What a query re-reads on: a function, by its contract or id, or a full observer source. */
-export type Source = { readonly id: string } | string | ObserveSource;
+/**
+ * The person coming back to this tab, as a source beside functions: for what changes in another tab
+ * and is told by no function, such as a sign-in another worker runs.
+ */
+export const tabReturn = { tab: "return" } as const;
 
-const sourceOf = (source: Source): ObserveSource => {
-  if (typeof source === "string") {
-    return { function_id: source };
-  }
-  return "function_id" in source ? source : { function_id: source.id };
-};
+/** What a query re-reads on: a function, by its contract or id, a full observer source, or tabReturn. */
+export type Source =
+  | { readonly id: string }
+  | string
+  | ObserveSource
+  | typeof tabReturn;
+
+/** The functions among `sources`, as the console observes them. */
+const functionsOf = (sources: readonly Source[]): readonly ObserveSource[] =>
+  sources.flatMap((source) => {
+    if (typeof source === "string") {
+      return [{ function_id: source }];
+    }
+    if ("tab" in source) {
+      return [];
+    }
+    return ["function_id" in source ? source : { function_id: source.id }];
+  });
 
 const REGISTRATION = {
   description: "Tells a console page that a function it watches ran.",
@@ -72,40 +90,51 @@ const listenable = (value: unknown): value is Listenable =>
 // Focus and visibilitychange within this of each other are one return to the tab.
 const RETURN_WINDOW_MS = 1000;
 
+interface Tab {
+  readonly doc: Listenable;
+  readonly win: Listenable;
+}
+
+/** The browser's window and document; none outside a browser (a test), where no tab is hidden. */
+const browserTab = (): Tab | undefined => {
+  const win: unknown = Reflect.get(globalThis, "window");
+  const doc: unknown = Reflect.get(globalThis, "document");
+  return listenable(win) && listenable(doc) ? { doc, win } : undefined;
+};
+
+/** Whether the page's tab is behind another now: false where there is no tab (a test). */
+export const tabHidden = (): boolean => browserTab()?.doc.hidden === true;
+
+/** The tab a page is in, asked when a watcher starts; a test hands in one of its own. */
+export const BrowserTab = Context.Reference<() => Tab | undefined>(
+  "iii-effect-ui/BrowserTab",
+  { defaultValue: () => browserTab }
+);
+
 /**
- * Re-read when the person comes back to the tab: the fallback when observing is refused. Outside
- * a browser (a test) there is no tab, and nothing happens.
+ * Runs `returned` when the person comes back to the tab: when it is shown again and, with `focus`,
+ * when its window is focused.
  */
-const onReturn = (changed: () => void) =>
-  Effect.gen(function* listenForReturn() {
-    const win: unknown = Reflect.get(globalThis, "window");
-    const doc: unknown = Reflect.get(globalThis, "document");
-    if (!(listenable(win) && listenable(doc))) {
-      return;
+const onReturn = ({ doc, win }: Tab, returned: () => void, focus: boolean) => {
+  const visible = () => {
+    if (doc.hidden !== true) {
+      returned();
     }
-    // The fiber's clock, read in the browser's listeners: tests move it with TestClock.
-    const clock = yield* Clock.Clock;
-    // Coming back to the tab fires both events; one read is enough.
-    let last = Number.NEGATIVE_INFINITY;
-    const visible = () => {
-      const now = clock.currentTimeMillisUnsafe();
-      if (doc.hidden !== true && now - last > RETURN_WINDOW_MS) {
-        last = now;
-        changed();
-      }
-    };
-    yield* Effect.acquireRelease(
-      Effect.sync(() => {
+  };
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      if (focus) {
         win.addEventListener("focus", visible);
-        doc.addEventListener("visibilitychange", visible);
-        return () => {
-          win.removeEventListener("focus", visible);
-          doc.removeEventListener("visibilitychange", visible);
-        };
-      }),
-      (remove) => Effect.sync(remove)
-    );
-  });
+      }
+      doc.addEventListener("visibilitychange", visible);
+      return () => {
+        win.removeEventListener("focus", visible);
+        doc.removeEventListener("visibilitychange", visible);
+      };
+    }),
+    (remove) => Effect.sync(remove)
+  );
+};
 
 /**
  * 16 random bytes as hex. Not `crypto.randomUUID`: browsers offer it only on secure pages, and
@@ -113,35 +142,103 @@ const onReturn = (changed: () => void) =>
  */
 const randomId = () => Hex.encode(crypto.getRandomValues(new Uint8Array(16)));
 
+/** The least time between two re-reads: the first change is told at once, the rest together. */
+const PACE = "1 second";
+/** After a reconnect the engine hears again what this tab observes; a change until then is read here. */
+const SETTLES_AFTER = "2 seconds";
+
+/** Something may have changed. */
+interface Signal {
+  readonly count: number;
+  /** The tab was away or offline: a read under way may never be answered, so it starts again. */
+  readonly back: boolean;
+}
+
 /**
- * Counts the calls of `sources` while it runs. With no sources, or when the console refuses to
- * observe them, it counts the times the person comes back to the tab instead, as iii's
- * useWorkerLive does; with no sources it registers nothing with the engine.
+ * When what `sources` say may have changed, at most once a second and never while the tab is hidden:
+ * a burst is one signal at once and one for the rest. The engine tells an observer that is away
+ * nothing later, so a reconnect is a signal too. With `everyReturn` so is each time the tab is shown;
+ * without it, only one that had something held back while it was hidden.
  */
-export const changes = (
-  sources: readonly Source[]
-): Stream.Stream<number, never, IIIWorker> =>
-  Stream.callback<number, never, IIIWorker>((queue) =>
-    Effect.gen(function* watchChanges() {
+const signals = (
+  sources: readonly Source[],
+  everyReturn: boolean
+): Stream.Stream<Signal, never, IIIWorker> =>
+  Stream.callback<Signal, never, IIIWorker>((queue) =>
+    Effect.gen(function* watchSignals() {
+      const worker = yield* IIIWorker;
+      const clock = yield* Clock.Clock;
+      const woken = yield* Queue.sliding<undefined>(1);
       let count = 0;
-      const changed = () => {
+      let back = false;
+      let held = false;
+      let lastReturn = Number.NEGATIVE_INFINITY;
+      const changed = (away: boolean) => {
         count += 1;
-        Queue.offerUnsafe(queue, count);
+        back ||= away;
+        Queue.offerUnsafe(woken, undefined);
       };
+      const functions = functionsOf(sources);
       const observed =
-        sources.length > 0 && (yield* observeCalls(sources, changed));
-      if (!observed) {
-        yield* onReturn(changed);
+        functions.length > 0 &&
+        (yield* observeCalls(functions, () => {
+          changed(false);
+        }));
+      const returns = !observed || functions.length < sources.length;
+      const cameBack = () => {
+        // Coming back to the tab fires both events; one read is enough.
+        const now = clock.currentTimeMillisUnsafe();
+        const another = now - lastReturn > RETURN_WINDOW_MS;
+        if (held || (another && (returns || everyReturn))) {
+          lastReturn = now;
+          changed(true);
+        }
+      };
+      const tab = (yield* BrowserTab)();
+      if (tab !== undefined) {
+        yield* onReturn(tab, cameBack, returns);
+      }
+      yield* worker.reconnects.pipe(
+        Stream.runForEach(() =>
+          Effect.gen(function* reconnected() {
+            changed(true);
+            yield* Effect.sleep(SETTLES_AFTER);
+            changed(false);
+          })
+        ),
+        Effect.forkScoped
+      );
+      for (;;) {
+        yield* Queue.take(woken);
+        held = tab?.doc.hidden === true;
+        if (!held) {
+          Queue.offerUnsafe(queue, { back, count });
+          back = false;
+          yield* Effect.sleep(PACE);
+        }
       }
     })
   );
 
 /**
+ * Counts what may have changed while it runs: the calls of `sources`, told at most once a second,
+ * held while the tab is hidden and told when it is shown, and the tab's connection coming back.
+ * With no sources, or when the console refuses to observe one, it also counts the times the person
+ * comes back to the tab, as iii's useWorkerLive does; with no sources it registers nothing with
+ * the engine.
+ */
+export const changes = (
+  sources: readonly Source[]
+): Stream.Stream<number, never, IIIWorker> =>
+  signals(sources, false).pipe(Stream.map(({ count }) => count));
+
+/**
  * Observe `sources` while the scope lives, handing `onCall` what each call returned (an event
- * function returns its event); whether the console agreed. `changes` and `events` are both this.
+ * function returns its event); whether the console agreed to all of them. One it refuses leaves
+ * the others observed. `signals` and `events` are both this.
  */
 export const observeCalls = (
-  sources: readonly Source[],
+  sources: readonly ObserveSource[],
   onCall: (payload: unknown) => void
 ) =>
   Effect.gen(function* observeSources() {
@@ -156,18 +253,59 @@ export const observeCalls = (
       },
       REGISTRATION
     );
-    // oxlint-disable-next-line unicorn/no-array-for-each -- Effect.forEach, not an array's.
-    return yield* Effect.forEach(
-      sources,
-      (source) => worker.observe(sourceOf(source), id, {}),
-      { discard: true }
-    ).pipe(
-      Effect.tapError((refused) =>
-        Effect.logWarning("the console refused to observe", refused)
-      ),
-      Effect.isSuccess
+    const agreed = yield* Effect.all(
+      sources.map((source) =>
+        worker.observe(source, id, {}).pipe(
+          Effect.tapError((refused) =>
+            Effect.logWarning("the console refused to observe", refused)
+          ),
+          Effect.isSuccess
+        )
+      )
     );
+    return agreed.every(Boolean);
   });
+
+/**
+ * A read as an atom that keeps itself current: it reads again when one of `refreshOn` runs, when
+ * the tab is shown again and when its connection comes back, as `changes` paces it. What it
+ * observes outlives each read, so no change falls between two of them. A change during a read waits
+ * for it and is read after: a read that is slower than the changes still ends. Refreshing it reads
+ * again at once.
+ */
+export const live = <A, E>(
+  read: (
+    get: Atom.AtomContext
+  ) => Effect.Effect<A, E, AtomRegistry | IIIWorker | Scope.Scope>,
+  refreshOn: readonly Source[]
+): Atom.Atom<AsyncResult.AsyncResult<A, E>> => {
+  const changed = consoleRuntime.atom(signals(refreshOn, true));
+  const current = consoleRuntime.atom(read);
+  const keeper = Atom.make((get) => {
+    let again = false;
+    get.subscribe(changed, (signal) => {
+      if (!AsyncResult.isSuccess(signal)) {
+        return;
+      }
+      if (get.once(current).waiting && !signal.value.back) {
+        again = true;
+        return;
+      }
+      again = false;
+      get.refresh(current);
+    });
+    get.subscribe(current, ({ waiting }) => {
+      if (again && !waiting) {
+        again = false;
+        get.refresh(current);
+      }
+    });
+  });
+  return Atom.transform(current, (get) => {
+    get.mount(keeper);
+    return get(current);
+  });
+};
 
 /** A query's input read from other atoms. */
 type Reader<I> = (get: Atom.AtomContext) => I;
@@ -178,8 +316,8 @@ const isReader = <I>(input: I | Reader<I>): input is Reader<I> =>
 
 /**
  * A function's output as an atom: `AsyncResult` of its output or its typed failures. It reads
- * again each time one of `refreshOn` runs (without `refreshOn`, when the person comes back to the
- * tab); while it does, the last output stays shown (`waiting`). `input` may read other atoms
+ * again as `live` does when one of `refreshOn` runs (without `refreshOn`, when the person comes back
+ * to the tab); while it does, the last output stays shown (`waiting`). `input` may read other atoms
  * (`(get) => ({ name: get(name) })`): it reads again when they change, with the same watcher.
  * `options` are `call`'s, such as `timeout` (the console's default without it). Define queries
  * once, at module level or in an `Atom.family`, not while rendering.
@@ -190,11 +328,12 @@ export const query = <I, O, E>(
   refreshOn: readonly Source[] = [],
   options: CallOptions = {}
 ): Atom.Atom<AsyncResult.AsyncResult<O, E | CallFailed>> => {
-  const changed = consoleRuntime.atom(changes(refreshOn));
-  return consoleRuntime.atom((get) => {
-    get(changed);
-    return call(contract, isReader(input) ? input(get) : input, options);
-  });
+  // With nothing to observe, the person's return is all there is to read again on.
+  const sources = refreshOn.length === 0 ? [tabReturn] : refreshOn;
+  return live(
+    (get) => call(contract, isReader(input) ? input(get) : input, options),
+    sources
+  );
 };
 
 /**

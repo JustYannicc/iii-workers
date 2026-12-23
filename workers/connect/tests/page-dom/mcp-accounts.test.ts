@@ -1302,7 +1302,8 @@ test.each([
       await act(async () => {
         await page.client.fire(stepsWorkersChanged.id, {});
       });
-      await advance(500);
+      // A second announcement within a second is read when that second is over.
+      await advance(1000);
       assert.equal(reads, count);
       assert.equal(connects(page), ready);
     };

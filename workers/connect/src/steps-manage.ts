@@ -16,6 +16,7 @@ import {
 } from "./contracts.ts";
 import { titleOf } from "./display-name.ts";
 import { fromSaying, say } from "./said.ts";
+import { SharedAnswers } from "./shared-answers.ts";
 import {
   accountKey,
   announce,
@@ -85,9 +86,6 @@ const listedOf = (
   return shown;
 };
 
-/** How long the page's list waits for a worker to say whether a sign-in can start. */
-const AVAILABLE_TIMEOUT = "3 seconds";
-
 /** What a running worker says of its row: why no sign-in can start, and what a removal also does. */
 type Said = Pick<ListedRow, "removing" | "unavailable">;
 
@@ -95,29 +93,30 @@ type Said = Pick<ListedRow, "removing" | "unavailable">;
  * Why a sign-in of a running worker's service cannot start now, when its worker says so: its own
  * words when plain, else connect's. A worker that serves no answer, does not answer in time or
  * fails is taken as available: only its explicit no hides the row's start. What removing an
- * account does beyond this machine is said only in plain words, else not at all.
+ * account does beyond this machine is said only in plain words, else not at all. Every page that
+ * asks at once shares the worker's answer (shared-answers.ts).
  */
-const saidByWorker = (service: StepService) =>
-  call(
-    workerSteps(service.worker).available,
-    { service: service.id },
-    { timeout: AVAILABLE_TIMEOUT }
-  ).pipe(
-    Effect.map((answer) => {
-      const said: Said = {};
-      if (!answer.available) {
-        said.unavailable = plain(answer.why, service)
-          ? answer.why
-          : saidOf("steps.unavailable", service).text;
-      }
-      if (answer.removing !== undefined && plain(answer.removing, service)) {
-        said.removing = answer.removing;
-      }
-      return said;
-    }),
-    // Swallowed on purpose: no answer is no refusal, and the row stays as it was.
-    Effect.orElseSucceed((): Said => ({}))
-  );
+const saidByWorker = Effect.fnUntraced(function* saidByWorker(
+  service: StepService
+) {
+  const answers = yield* SharedAnswers;
+  const answer = yield* answers.available(service.worker, service.id);
+  const said: Said = {};
+  if (Option.isNone(answer)) {
+    return said;
+  }
+  const { removing } = answer.value;
+  if (!answer.value.available) {
+    const { why } = answer.value;
+    said.unavailable = plain(why, service)
+      ? why
+      : saidOf("steps.unavailable", service).text;
+  }
+  if (removing !== undefined && plain(removing, service)) {
+    said.removing = removing;
+  }
+  return said;
+});
 
 /** The reach of a worker that serves (true), does not (false), or the engine did not say. */
 const reachOf = (serves: boolean | undefined): Reach => {
@@ -181,7 +180,11 @@ export const stepsListLive = implement(stepsList, () =>
 );
 
 export const stepsWorkersChangedLive = implement(stepsWorkersChanged, () =>
-  Effect.succeed({})
+  // What stopped a sign-in may be what just connected: a no is asked again.
+  Effect.gen(function* workersChanged() {
+    yield* (yield* SharedAnswers).forgetRefusals;
+    return {};
+  })
 );
 
 export const stepsCancelLive = implement(stepsCancel, (input) =>

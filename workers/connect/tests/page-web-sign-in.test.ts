@@ -28,7 +28,7 @@ import {
 } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
-import { listed, service } from "./service-answers.ts";
+import { listed, service, withReadiness } from "./service-answers.ts";
 
 const BASE = "https://engine.example.com:3111";
 
@@ -93,15 +93,14 @@ const ANSWERS = new Map<string, () => object>([
 ]);
 
 /** Connect as the page reads it, with a web suite, and what a test answers differently. */
-const connect =
-  (answers: Answers = {}): Parameters<typeof fakeConsole>[0] =>
-  (functionId) => {
+const connect = (answers: Answers = {}): Parameters<typeof fakeConsole>[0] =>
+  withReadiness((functionId) => {
     const answer = answers[functionId] ?? ANSWERS.get(functionId);
     if (answer === undefined) {
       throw new Error(`not connect's: ${functionId}`);
     }
     return answer();
-  };
+  });
 
 type Tab = SignInTab & { at: string | null; closed: boolean };
 
@@ -567,8 +566,8 @@ test("a web suite whose sign-in cannot start says why in the page's words for co
   );
   // Only the web suite is asked.
   assert.deepEqual(
-    calledWith(console.calls, "connect::accounts::web-can-sign-in"),
-    [{ service: "network" }]
+    calledWith(console.calls, "connect::accounts::sign-in-readiness"),
+    [{ web: ["network"] }]
   );
   assert.deepEqual([...notReady], [["network", { message: why }]]);
   const rows = suitesOf(services, accounts, sample.clients, notReady);

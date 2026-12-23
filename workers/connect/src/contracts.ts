@@ -2618,6 +2618,16 @@ export const inputChanged = defineFunction({
   private: true,
 });
 
+/** `connect::clients::on-changed`: a suite's OAuth clients were added to or changed. */
+export const clientsChanged = defineFunction({
+  description:
+    "Called by connect when an OAuth client was added or changed on the Connections page, with its suite alone. Neither function that saves one can be observed, since a secret passes through it. Only connect calls it.",
+  id: "connect::clients::on-changed",
+  input: Schema.Struct({ suite: ServiceId }),
+  output: Schema.Struct({ suite: ServiceId }),
+  private: true,
+});
+
 export const renameAccount = defineFunction({
   description:
     "Gives one account another name. Calls that used the old name have to use the new one; the sign-in itself is untouched. An account signed in on a website keeps the name calls use, which its session is kept under, and only shows the new one (display_name).",
@@ -4100,6 +4110,50 @@ export const WebRouteState = Schema.Literals([
     "not_set_up: the server's connection to the exit node is not set up; down: that connection is not up, cause not stated; exit_offline: the exit node itself is offline; starting: the connection is starting; no_tailscale: Tailscale on the server does not answer; browser_takes_no_proxy: iii's browser here cannot go out through it; elsewhere: the site is set to sign in from another device; unknown: connect does not recognize the route state.",
 });
 
+/** Whether a web account's sign-in can start now, and what the row offers when it can. */
+const WebReadiness = {
+  ready: Schema.Boolean,
+  reason: Schema.optionalKey(
+    SaidReason.annotate({ description: "Why not, in connect's words." })
+  ),
+  default_home: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The site's first origin when absent from homes. Select it by omitting origin.",
+    })
+  ),
+  homes: Schema.optionalKey(Schema.Array(Schema.String)),
+  apps: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        account: AccountLabel,
+        website: Schema.optionalKey(AccountLabel),
+      })
+    )
+  ),
+  why: Schema.optionalKey(WebNotReady),
+  route_state: Schema.optionalKey(WebRouteState),
+  route: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The site's egress route from web-sessions, such as home, when the name is plain enough to show on the page.",
+    })
+  ),
+  tailscale: Schema.optionalKey(
+    Schema.Struct({
+      configuration_id: Schema.String.annotate({
+        description: "The id of the tailscale worker's settings entry.",
+      }),
+      page: Schema.Literal(true).annotate({
+        description: "The tailscale worker has a console page.",
+      }),
+    }).annotate({
+      description:
+        "Present with a route state when tailscale answers its configuration id.",
+    })
+  ),
+};
+
 /**
  * `connect::accounts::web-can-sign-in`: whether the Connections page can offer a web account's
  * sign-in now, and if not, why in connect's words. web-sessions' own words are never passed on.
@@ -4112,48 +4166,7 @@ export const webCanSignInFn = defineFunction({
   id: "connect::accounts::web-can-sign-in",
   input: Schema.Struct({ service: ServiceId }),
   internal: true,
-  output: Schema.Struct({
-    ready: Schema.Boolean,
-    reason: Schema.optionalKey(
-      SaidReason.annotate({ description: "Why not, in connect's words." })
-    ),
-    default_home: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "The site's first origin when absent from homes. Select it by omitting origin.",
-      })
-    ),
-    homes: Schema.optionalKey(Schema.Array(Schema.String)),
-    apps: Schema.optionalKey(
-      Schema.Array(
-        Schema.Struct({
-          account: AccountLabel,
-          website: Schema.optionalKey(AccountLabel),
-        })
-      )
-    ),
-    why: Schema.optionalKey(WebNotReady),
-    route_state: Schema.optionalKey(WebRouteState),
-    route: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "The site's egress route from web-sessions, such as home, when the name is plain enough to show on the page.",
-      })
-    ),
-    tailscale: Schema.optionalKey(
-      Schema.Struct({
-        configuration_id: Schema.String.annotate({
-          description: "The id of the tailscale worker's settings entry.",
-        }),
-        page: Schema.Literal(true).annotate({
-          description: "The tailscale worker has a console page.",
-        }),
-      }).annotate({
-        description:
-          "Present with a route state when tailscale answers its configuration id.",
-      })
-    ),
-  }),
+  output: Schema.Struct(WebReadiness),
   readOnly: true,
   visibility: ["app"],
 });
@@ -4312,6 +4325,15 @@ export const NotHere = Schema.Literals([
     "not_oauth: the service does not sign in through a consent page that comes back to connect (a key, a code, a site's own pages); no_pkce: the service does not say it checks the PKCE verifier (its description's auth.checks_pkce is false); not_configured: connect's public_url is not an https address it can send the service back to; no_browser: iii's browser does not run; unsupported: iii's browser has no sign-in tabs that connect can close; not_allowed: iii's browser would not open one for connect, as when its operator has not listed connect's path for it; unknown: iii's browser did not say; moved: a service the sign-in asks for moved and the person confirms that on connect's own page; other: it cannot start here now.",
 });
 
+/** Whether a service's sign-in can open in iii's browser now. */
+const HereReadiness = {
+  ready: Schema.Boolean,
+  reason: Schema.optionalKey(
+    SaidReason.annotate({ description: "Why not, in connect's words." })
+  ),
+  why: Schema.optionalKey(NotHere),
+};
+
 /**
  * `connect::accounts::can-sign-in-here`: whether the Connections page can open a service's
  * sign-in in iii's browser, asked before the click, so a click that cannot opens a tab at once.
@@ -4324,12 +4346,31 @@ export const canSignInHereFn = defineFunction({
   id: "connect::accounts::can-sign-in-here",
   input: Schema.Struct({ service: ServiceId }),
   internal: true,
+  output: Schema.Struct(HereReadiness),
+  readOnly: true,
+  visibility: ["app"],
+});
+
+/** More services than one engine offers; a page's list is never cut. */
+const MOST_ROWS = 1000;
+const Asked = Schema.optionalKey(
+  Schema.Array(ServiceId).check(Schema.isMaxLength(MOST_ROWS))
+);
+
+/**
+ * `connect::accounts::sign-in-readiness`: can-sign-in-here and web-can-sign-in for every row of the
+ * Connections page in one call.
+ */
+export const signInReadiness = defineFunction({
+  callers: "app",
+  description:
+    "Whether the sign-ins of many services can start from connect's page, in one call: for those in here, whether they can open in iii's browser (as can-sign-in-here answers one), and for those in web, whether a web account's sign-in can start (as web-can-sign-in answers one). A service connect does not know, or that is not signed in that way, is left out. Changes nothing. For connect's own page.",
+  id: "connect::accounts::sign-in-readiness",
+  input: Schema.Struct({ here: Asked, web: Asked }),
+  internal: true,
   output: Schema.Struct({
-    ready: Schema.Boolean,
-    reason: Schema.optionalKey(
-      SaidReason.annotate({ description: "Why not, in connect's words." })
-    ),
-    why: Schema.optionalKey(NotHere),
+    here: Schema.Array(Schema.Struct({ ...HereReadiness, service: ServiceId })),
+    web: Schema.Array(Schema.Struct({ ...WebReadiness, service: ServiceId })),
   }),
   readOnly: true,
   visibility: ["app"],
@@ -5109,6 +5150,18 @@ export const stepsWorkersChanged = defineFunction({
   // An observer's target: default listings leave it out.
   internal: true,
   // Nothing of the change is read: it only says the rows may have changed.
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+  readOnly: true,
+});
+
+export const mcpAccountsChanged = defineFunction({
+  description:
+    "Told by connect's observer of mcp-client that one of its servers changed, a sign-in there included; changes nothing. The Connections page observes it to read the MCP accounts again. Not for agents.",
+  id: "connect::mcp-accounts::on-changed",
+  // An observer's target: default listings leave it out.
+  internal: true,
+  // Nothing of the change is read: it only says the accounts may have changed.
   input: Schema.Struct({}),
   output: Schema.Struct({}),
   readOnly: true,

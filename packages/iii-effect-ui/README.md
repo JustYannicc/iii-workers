@@ -50,11 +50,14 @@ const [removing, removeOne] = useAtom(removeAccount);
 
 | Export | What it is |
 | --- | --- |
-| `query(contract, input, refreshOn?, options?)` | An atom of the function's `AsyncResult`. It calls the function through the contract (input encoded, output decoded, the contract's failures typed) and calls it again whenever one of `refreshOn` runs: a contract, an id, or a full observer source with filters. While it reads again, the last output stays shown (`waiting`). Without `refreshOn`, or on a console that refuses to observe, it reads again when the person comes back to the tab, as iii's `useWorkerLive` does. |
+| `query(contract, input, refreshOn?, options?)` | An atom of the function's `AsyncResult`. It calls the function through the contract (input encoded, output decoded, the contract's failures typed) and calls it again when one of `refreshOn` runs: a contract, an id, a full observer source with filters, or `tabReturn`. It keeps itself current as `live` does. While it reads again, the last output stays shown (`waiting`). Without `refreshOn`, or on a console that refuses to observe, it reads again when the person comes back to the tab, as iii's `useWorkerLive` does. |
+| `live(read, refreshOn)` | `query` for a read of your own: an Effect, or several calls as one. See [Staying current](#staying-current). |
+| `tabReturn` | A source for `refreshOn`: the person coming back to the tab. For what changes in another tab and no function tells, such as a sign-in another worker runs. |
 | `action(contract, options?)` | An atom you set with the input to call the function; it holds the last `AsyncResult`. `options` for both are `call`'s, such as `timeout`; without one, the console's default applies. |
 | `callNow(client, contract, input, options?)` | One call, now, as a promise: for code that runs outside an atom's read, such as a flow driven by timers and clicks (the gateway's sign-in). `client` is `get(consoleClient)`; it resolves with the output and rejects with the contract's typed failure or `CallFailed`. Not a registry made for one call: the call settles even after the page closes. |
 | `consoleRuntime` | The atom runtime for anything else: `consoleRuntime.atom(effect)` and `consoleRuntime.fn(...)` run with `IIIWorker`, so `call` and `observe` from `iii-effect/client` work as they do in a worker. |
-| `changes(sources)` | The stream `query` uses: a count of the calls of `sources`. |
+| `tabHidden()` | Whether the page's tab is behind another now: for a timer of a page's own, which should ask nothing then. |
+| `changes(sources)` | A stream that counts what may have changed: the calls of `sources`, at most once a second, held while the tab is hidden, and the tab's connection coming back. For something other than a read that must follow them. |
 | `events(contract)` | Each call of the contract's function, as what it returned (an event function returns its event), decoded by the contract's output, which is what the console hands an observer: for a page that reacts to the call itself, not only reads again. Fold it into an atom with `consoleRuntime.atom((get) => events(contract).pipe(Stream.runForEach(...)))`; a stream atom keeps only the last of a burst. On a console that refuses to observe it emits nothing. |
 | `connectionState`, `connected` | Atoms of the console tab's own connection to the engine: `connectionState` is the browser SDK's state (`"disconnected"`, `"connecting"`, `"connected"`, `"reconnecting"` or `"failed"`, decoded with `ConnectionStates`), `undefined` while it is not known (before the console says anything, after a value that is none of the five, on a console without `addConnectionStateListener`); `connected` is true for `"connected"` alone. |
 | `requireConnected` | `Effect<void, ConsoleNotConnected, AtomRegistry>`: succeeds while `connected`, fails at once otherwise, carrying the state. A write that must not go out late runs it before anything else, in a `consoleRuntime.fn`: the console's client holds a call made while it is disconnected and sends it once it is back, after the caller's timeout gave up, so a pasted key could reach the engine long after the person did. See [Writes that must not go out late](#writes-that-must-not-go-out-late). |
@@ -63,6 +66,18 @@ const [removing, removeOne] = useAtom(removeAccount);
 | `iii-effect-ui/tsconfig.page.json` | The one tsconfig a page extends: `{ "extends": "iii-effect-ui/tsconfig.page.json", "include": ["page.tsx", "src"] }` in `ui/tsconfig.json`. |
 | `iii-effect-ui/react`: `ConsolePage`, `PageScroll`, `useAtom`, `useAtomValue`, `useAtomSet`, `useAtomRefresh`, `useAtomMount` | `ConsolePage` gives the page's atoms the tab's engine client. Put `<PageScroll label={title}>` directly inside iii's `PageMain` so the content can scroll. Use the header title to name the section for screen readers. When the console moves focus into the active pane, it focuses the column marked `data-autofocus` if the column has mounted. Clicking anywhere in the column also puts focus inside it, so the keys scroll unless a control handles them. A page never takes focus by itself. The hooks are `@effect/atom-react`'s. |
 | `iii-effect-ui/testing`: `fakeConsole(answer, connection?)` | The console's engine client in memory: answers calls, keeps handlers and observers, and `fire(id, payload?)` runs what observes a function, handing it `payload`. Its connection is `"connected"` unless `connection.state` says otherwise (any value, to test decoding), handed to a listener when it subscribes as the browser SDK does (`firesOnSubscribe: false` holds it back); `connection(state)` changes it and tells every listener. |
+
+## Staying current
+
+A page shows what changes elsewhere without a reload, and what it asks of the engine does not grow with how much changes. `query` and `live` do this:
+
+- **A burst is two reads.** The first change is read at once, and all others within the next second together after it.
+- **One read at a time.** A change that comes during a read waits for it and is read after. A read slower than the changes still ends, so the page never stands still while things keep changing.
+- **Nothing is lost between two reads.** What a query observes stays observed for as long as it is mounted. Make the atom that observes once, at module level: one made inside another atom's read is taken off and put back on every read, and a change in between is never heard.
+- **A lost connection is a change.** The engine tells an observer that is away nothing, then or later. The page reads again when the tab's connection is back, and once more two seconds later, when the engine hears again what the tab observes.
+- **A hidden tab reads nothing.** It reads once when it is shown.
+
+Refreshing the atom (`useAtomRefresh`, `registry.refresh`) reads at once, whatever the pace. A function that takes a secret says `observable: false`, and the engine refuses its observers: raise an event for what it changed, and name that in `refreshOn`.
 
 ## Writes that must not go out late
 

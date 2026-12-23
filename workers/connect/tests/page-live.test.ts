@@ -1,0 +1,338 @@
+// The Connections page keeps itself current, and cheaply: a sign-in of any kind that finishes
+// anywhere is on every open page without a reload, also on one whose connection was away meanwhile,
+// and what the page asks of the engine does not grow with the services or the changes there are.
+import assert from "node:assert/strict";
+
+import { AsyncResult } from "effect/reactivity";
+import type { Atom, AtomRegistry } from "effect/reactivity";
+import { fakeConsole } from "iii-effect-ui/testing";
+import { onTestFinished, test, vi } from "vitest";
+
+import {
+  accountChanged,
+  attemptEnded,
+  clientsChanged,
+  listClients,
+  listConnections,
+  listServices,
+  mcpAccountsChanged,
+  mcpAccountsList,
+  registerService,
+  signInReadiness,
+  stepsList,
+  stepsWorkersChanged,
+} from "../src/contracts.ts";
+import {
+  canSignInHere,
+  installed,
+  mcpAccountRows,
+  serviceLimits,
+  siteIcons,
+  snapshot,
+  waitState,
+  webReadiness,
+} from "../ui/src/state.ts";
+import { stepRows } from "../ui/src/steps-state.ts";
+import { answers, chat, keyAccount, service } from "./service-answers.ts";
+
+const SERVICES = 50;
+/** Every tenth is a website, whose sign-in is asked of web-sessions. */
+const services = Array.from({ length: SERVICES }, (_, index) =>
+  service(
+    `service-${index}`,
+    `Service ${index}`,
+    index % 10 === 0 ? "web" : "sign_in"
+  )
+);
+
+/** The page's reads, all of them mounted as the open page has them. */
+const mounted =
+  <A>(atom: Atom.Atom<A>) =>
+  (registry: AtomRegistry.AtomRegistry) =>
+    registry.mount(atom);
+const PAGE = [
+  mounted(snapshot),
+  mounted(waitState),
+  mounted(webReadiness),
+  mounted(canSignInHere),
+  mounted(installed),
+  mounted(mcpAccountRows),
+  mounted(siteIcons),
+  mounted(serviceLimits),
+  mounted(stepRows),
+];
+
+const open = async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const accounts = [keyAccount("service-1")];
+  const down = { now: false };
+  const apps: string[] = [];
+  const steps = [{ ...chat, accounts: [...chat.accounts] }];
+  const servers: string[] = [];
+  const other = answers([]);
+  const console = fakeConsole((id, payload) => {
+    switch (id) {
+      case "connect::accounts::list": {
+        if (down.now) {
+          throw new Error("connect is starting");
+        }
+        return { accounts: [...accounts] };
+      }
+      case listServices.id: {
+        return { services, unserved: [] };
+      }
+      case listClients.id: {
+        return {
+          clients: apps.map((suite) => ({
+            accounts_bound: [],
+            client_id: "example-app",
+            client_ref: "example",
+            default: true,
+            name: "Example",
+            redirect_uri: "https://engine.example.com:3111/connect/callback",
+            secret_set: true,
+            services: [suite],
+            state: "set",
+            suite,
+          })),
+        };
+      }
+      case mcpAccountsList.id: {
+        return {
+          services: servers.map((label) => ({
+            accounts: [
+              {
+                by: "connect",
+                label,
+                server: `example-mcp-${label}`,
+                state: "connected",
+              },
+            ],
+            guard: "ready",
+            guard_glob: "example-mcp-*",
+            mcp_client: "ready",
+            service: "example-mcp",
+          })),
+        };
+      }
+      case stepsList.id: {
+        return { services: steps };
+      }
+      default: {
+        return other(id, payload);
+      }
+    }
+  });
+  const registry = console.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  for (const mount of PAGE) {
+    mount(registry);
+  }
+  await vi.advanceTimersByTimeAsync(0);
+  const calls = () => {
+    const counts: Record<string, number> = {};
+    for (const { functionId } of console.calls) {
+      counts[functionId] = (counts[functionId] ?? 0) + 1;
+    }
+    return counts;
+  };
+  const names = () => {
+    const read = registry.get(snapshot);
+    assert.ok(AsyncResult.isSuccess(read));
+    return read.value.accounts.map(({ account }) => account);
+  };
+  return {
+    accounts,
+    apps,
+    calls,
+    console,
+    down,
+    names,
+    registry,
+    servers,
+    steps,
+  };
+};
+
+/** `count` calls of one function, one every `ms`. */
+const burst = async (
+  console: ReturnType<typeof fakeConsole>,
+  id: string,
+  count: number,
+  ms: number
+): Promise<void> => {
+  if (count === 0) {
+    return;
+  }
+  await console.fire(id, {});
+  await vi.advanceTimersByTimeAsync(ms);
+  await burst(console, id, count - 1, ms);
+};
+
+const total = (counts: Readonly<Record<string, number>>) =>
+  Object.values(counts).reduce((sum, count) => sum + count, 0);
+
+test("opening the page with 50 services takes ten calls, none of them for one service", async () => {
+  const { calls } = await open();
+  assert.deepEqual(calls(), {
+    "connect::accounts::list": 1,
+    [listClients.id]: 1,
+    [listConnections.id]: 1,
+    "connect::limits": 1,
+    [mcpAccountsList.id]: 1,
+    [listServices.id]: 1,
+    [signInReadiness.id]: 2,
+    "connect::site-icons::list": 1,
+    [stepsList.id]: 1,
+  });
+});
+
+test("50 services registering in a burst are read at once and once more, their readiness not again", async () => {
+  const { calls, console } = await open();
+  const observed = [...console.observers];
+  console.calls.length = 0;
+  await burst(console, registerService.id, SERVICES, 10);
+  await vi.advanceTimersByTimeAsync(60_000);
+  assert.deepEqual(calls(), {
+    "connect::accounts::list": 2,
+    [listClients.id]: 2,
+    [listServices.id]: 2,
+    "connect::site-icons::list": 2,
+    [stepsList.id]: 2,
+  });
+  // None was taken off and put back, so nothing told meanwhile was lost.
+  assert.deepEqual(console.observers, observed);
+});
+
+test("50 workers starting again cost a few reads", async () => {
+  const { calls, console } = await open();
+  console.calls.length = 0;
+  // Gone, back, and its details told: three changes of each worker.
+  await burst(console, stepsWorkersChanged.id, SERVICES * 3, 5);
+  await vi.advanceTimersByTimeAsync(60_000);
+  assert.ok(total(calls()) <= 12, JSON.stringify(calls()));
+});
+
+test("a read that fails is tried again by itself, and the page shows what it missed", async () => {
+  const { accounts, console, down, names } = await open();
+  down.now = true;
+  accounts.push(keyAccount("service-2", "finished"));
+  await console.fire(accountChanged.id, {});
+  await vi.advanceTimersByTimeAsync(4000);
+  down.now = false;
+  await vi.advanceTimersByTimeAsync(1000);
+  assert.ok(names().includes("finished"));
+});
+
+const event = (name: string, account: string) => ({
+  account,
+  at: "2026-03-01T09:00:00Z",
+  message: "",
+  service: name,
+  status: "connected",
+});
+
+type Page = Awaited<ReturnType<typeof open>>;
+
+/** An account connect now lists, and the event it raises for one. */
+const connected = (name: string) => ({
+  finish: ({ accounts }: Page) => {
+    accounts.push(keyAccount(name, "finished"));
+  },
+  shows: ({ names }: Page) => names().includes("finished"),
+  tells: [accountChanged.id, event(name, "finished")] as const,
+});
+
+/** Each way an account or an app comes to be, what connect then says, and where the page shows it. */
+interface Kind {
+  readonly finish: (page: Page) => void;
+  readonly shows: (page: Page) => boolean;
+  readonly tells: readonly [string, object];
+}
+
+const KINDS = {
+  "a consent page in a new tab": connected("service-2"),
+  "a consent page in iii's browser": connected("service-3"),
+  "a code (AWS, Plex, Audible)": connected("service-4"),
+  "a website's session": connected("service-10"),
+  "a pasted key": connected("service-5"),
+  "an MCP server's account": {
+    finish: ({ servers }) => {
+      servers.push("work");
+    },
+    shows: ({ registry }) => {
+      const read = registry.get(mcpAccountRows);
+      return JSON.stringify(read).includes("work");
+    },
+    tells: [mcpAccountsChanged.id, {}],
+  },
+  "an MCP server's account, by its tab coming back": {
+    finish: ({ servers }) => {
+      servers.push("work");
+    },
+    shows: ({ registry }) =>
+      JSON.stringify(registry.get(mcpAccountRows)).includes("work"),
+    tells: [attemptEnded.id, { attempt: "of-another-tab" }],
+  },
+  "a worker's own steps (WhatsApp, Signal)": {
+    finish: ({ steps }) => {
+      steps[0]?.accounts.push({
+        account: "finished",
+        name: "+1 202 555 0199",
+        status: "connected",
+      });
+    },
+    shows: ({ registry }) =>
+      JSON.stringify(registry.get(stepRows)).includes("finished"),
+    tells: [accountChanged.id, event(chat.id, "finished")],
+  },
+  "an app saved": {
+    finish: ({ apps }) => {
+      apps.push("service-6");
+    },
+    shows: ({ registry }) => {
+      const read = registry.get(snapshot);
+      return (
+        AsyncResult.isSuccess(read) &&
+        read.value.clients.some(({ suite }) => suite === "service-6")
+      );
+    },
+    tells: [clientsChanged.id, { suite: "service-6" }],
+  },
+} satisfies Record<string, Kind>;
+
+for (const [kind, { finish, shows, tells }] of Object.entries<Kind>(KINDS)) {
+  test(`${kind}: every open page shows it when it finishes`, async () => {
+    const page = await open();
+    assert.equal(shows(page), false);
+    finish(page);
+    await page.console.fire(...tells);
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(shows(page), true);
+  });
+
+  test(`${kind}: a page whose connection was away when it finished shows it once it is back`, async () => {
+    const page = await open();
+    page.console.connection("disconnected");
+    finish(page);
+    await vi.advanceTimersByTimeAsync(20_000);
+    assert.equal(shows(page), false);
+    page.console.connection("connected");
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(shows(page), true);
+  });
+
+  test(`${kind}: the second of two changes in a row is shown too`, async () => {
+    const page = await open();
+    await page.console.fire(...tells);
+    finish(page);
+    await page.console.fire(...tells);
+    await vi.advanceTimersByTimeAsync(1000);
+    assert.equal(shows(page), true);
+  });
+}

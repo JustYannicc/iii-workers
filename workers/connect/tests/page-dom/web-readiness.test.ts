@@ -5,8 +5,9 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
+import { stepsWorkersChanged } from "../../src/contracts.ts";
 import type { Account } from "../../ui/src/suites.ts";
-import { answers, service } from "../service-answers.ts";
+import { answers, service, withReadiness } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
 
 const network = service("network", "Network", "web");
@@ -33,39 +34,43 @@ const draw = async (again: boolean, readiness: Promise<object>) => {
   const other = answers([]);
   let unavailable = false;
   let check = readiness;
-  const client = fakeConsole((id, payload) => {
-    switch (id) {
-      case "connect::mcp-accounts::list": {
-        return { services: [] };
-      }
-      case "connect::services::list": {
-        if (unavailable) {
-          throw new Error("unavailable");
+  const client = fakeConsole(
+    withReadiness((id, payload) => {
+      switch (id) {
+        case "connect::mcp-accounts::list": {
+          return { services: [] };
         }
-        return { services: [{ ...network, accounts: again ? ["home"] : [] }] };
+        case "connect::services::list": {
+          if (unavailable) {
+            throw new Error("unavailable");
+          }
+          return {
+            services: [{ ...network, accounts: again ? ["home"] : [] }],
+          };
+        }
+        case "connect::accounts::list": {
+          return { accounts: again ? [home] : [] };
+        }
+        case "connect::accounts::web-can-sign-in": {
+          return check;
+        }
+        case "connect::accounts::web-sign-in": {
+          return {
+            account: again ? "home" : "main",
+            state: "signing_in",
+            tab: "tab-1",
+            attempt: "try-1",
+          };
+        }
+        case "connect::accounts::attempt": {
+          return { service: network.id, state: "waiting" };
+        }
+        default: {
+          return other(id, payload);
+        }
       }
-      case "connect::accounts::list": {
-        return { accounts: again ? [home] : [] };
-      }
-      case "connect::accounts::web-can-sign-in": {
-        return check;
-      }
-      case "connect::accounts::web-sign-in": {
-        return {
-          account: again ? "home" : "main",
-          state: "signing_in",
-          tab: "tab-1",
-          attempt: "try-1",
-        };
-      }
-      case "connect::accounts::attempt": {
-        return { service: network.id, state: "waiting" };
-      }
-      default: {
-        return other(id, payload);
-      }
-    }
-  });
+    })
+  );
   const page = await mountConnections(client, { panels: true });
   const { list, find } = searchList(page.container);
   find(network.name);
@@ -125,6 +130,8 @@ const draw = async (again: boolean, readiness: Promise<object>) => {
         message: "",
         at: home.connected_at,
       });
+      // Another service's account asks nobody anything; a worker that comes or goes does.
+      await client.fire(stepsWorkersChanged.id, {});
     });
   };
   return { blocked, start, refresh, press: page.press, calls: page.calls };
@@ -159,7 +166,7 @@ for (const again of [false, true]) {
 const accountName = () =>
   document.querySelector<HTMLInputElement>('[role="dialog"] input');
 
-test("refreshing another service keeps what is typed in an open form", async () => {
+test("asking again when a worker comes keeps what is typed in an open form", async () => {
   const page = await draw(true, Promise.resolve({ ready: true }));
   await page.press("Rename home at Network");
   const field = accountName();
@@ -181,7 +188,7 @@ test("refreshing another service keeps what is typed in an open form", async () 
   await vi.waitFor(() => {
     assert.equal(
       page.calls.filter(
-        (call) => call.functionId === "connect::accounts::web-can-sign-in"
+        (call) => call.functionId === "connect::accounts::sign-in-readiness"
       ).length,
       2
     );

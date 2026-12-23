@@ -5,7 +5,7 @@ import { ConsolePage, useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { onTestFinished, test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { AccountOptions } from "../../ui/src/account-options.tsx";
 import { AccountLabels } from "../../ui/src/account-services.tsx";
@@ -177,9 +177,18 @@ test("Make active waits for check-all to confirm the switch after a failed copy"
     await act(async () => {
       await host.fire("connect::accounts::check-all", {});
     });
-    assert.ok(
-      host.calls.slice(before).some((call) => call.functionId === list)
+    // A second change within a second is read when that second is over.
+    await vi.waitFor(
+      () => {
+        assert.ok(
+          host.calls.slice(before).some((call) => call.functionId === list)
+        );
+      },
+      { timeout: 5000 }
     );
+    await act(async () => {
+      await Promise.resolve();
+    });
   };
   await check();
   assertPending();

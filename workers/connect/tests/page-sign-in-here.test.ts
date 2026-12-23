@@ -32,6 +32,7 @@ import {
 } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { SuiteRow } from "../ui/src/suites.ts";
+import { withReadiness } from "./service-answers.ts";
 
 const BASE = "https://engine.example.com:3111";
 
@@ -66,15 +67,14 @@ const ANSWERS = new Map<string, () => object>([
   ["connect::services::list", () => ({ services: sample.services })],
 ]);
 
-const connect =
-  (answers: Answers = {}): Parameters<typeof fakeConsole>[0] =>
-  (functionId) => {
+const connect = (answers: Answers = {}): Parameters<typeof fakeConsole>[0] =>
+  withReadiness((functionId) => {
     const answer = answers[functionId] ?? ANSWERS.get(functionId);
     if (answer === undefined) {
       throw new Error(`not connect's: ${functionId}`);
     }
     return answer();
-  };
+  });
 
 /** A browser that opens stand-in tabs, and counts them. */
 const browser = (): Opener & { readonly tabs: SignInTab[] } => {

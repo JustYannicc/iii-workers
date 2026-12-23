@@ -13,6 +13,7 @@ import { webSignInOf } from "../../ui/src/sign-in-tab.ts";
 import { webReadiness } from "../../ui/src/state.ts";
 import { suitesOf } from "../../ui/src/suites.ts";
 import { useWebChoices, WebChoices } from "../../ui/src/web-choices.tsx";
+import { withReadiness } from "../service-answers.ts";
 import { audible } from "./logo-services.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,31 +24,36 @@ const defaultChoice = (home?: string) =>
   home === undefined ? {} : { default_home: home };
 const draw = async (homes: string[], defaultHome?: string) => {
   let ready = false;
-  const client = fakeConsole((id) => {
-    switch (id) {
-      case "connect::services::list": {
-        return { services: audible };
+  const client = fakeConsole(
+    withReadiness((id) => {
+      switch (id) {
+        case "connect::services::list": {
+          return { services: audible };
+        }
+        case "connect::accounts::list": {
+          return { accounts: [] };
+        }
+        case "connect::clients::list": {
+          return { clients: [] };
+        }
+        case "connect::accounts::web-can-sign-in": {
+          const answer = {
+            ready,
+            ...defaultChoice(defaultHome),
+            homes,
+            apps: [
+              { account: "work" },
+              { account: "home", website: "personal" },
+            ],
+          };
+          return ready ? answer : { ...answer, why: "browser_unavailable" };
+        }
+        default: {
+          return assert.fail(id);
+        }
       }
-      case "connect::accounts::list": {
-        return { accounts: [] };
-      }
-      case "connect::clients::list": {
-        return { clients: [] };
-      }
-      case "connect::accounts::web-can-sign-in": {
-        const answer = {
-          ready,
-          ...defaultChoice(defaultHome),
-          homes,
-          apps: [{ account: "work" }, { account: "home", website: "personal" }],
-        };
-        return ready ? answer : { ...answer, why: "browser_unavailable" };
-      }
-      default: {
-        return assert.fail(id);
-      }
-    }
-  });
+    })
+  );
   const registry = client.registry();
   onTestFinished(() => {
     registry.dispose();

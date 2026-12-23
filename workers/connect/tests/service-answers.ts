@@ -3,6 +3,11 @@
 import * as Schema from "effect/Schema";
 import type { fakeConsole } from "iii-effect-ui/testing";
 
+import {
+  canSignInHereFn,
+  signInReadiness,
+  webCanSignInFn,
+} from "../src/contracts.ts";
 import type { Installation } from "../ui/src/page-lists.ts";
 import type { StepRow } from "../ui/src/steps.ts";
 import type { Account, ServiceEntry, Snapshot } from "../ui/src/suites.ts";
@@ -166,8 +171,45 @@ export const chat: StepRow = {
   accounts_kept: "one",
 };
 
+const readReadiness = Schema.decodeUnknownSync(signInReadiness.input);
+const readAnswer = Schema.decodeUnknownSync(
+  Schema.Record(Schema.String, Schema.Unknown)
+);
+
+/**
+ * Connect's one answer about every row's sign-in, from what `answer` says of each service through
+ * can-sign-in-here and web-can-sign-in, whose answers it holds.
+ */
+export const readinessFrom = async (
+  answer: Parameters<typeof fakeConsole>[0],
+  { here = [], web = [] }: typeof signInReadiness.input.Type
+) => {
+  const each = async (id: string, services: readonly string[]) =>
+    await Promise.all(
+      services.map(async (name) => ({
+        ...readAnswer(await answer(id, { service: name })),
+        service: name,
+      }))
+    );
+  const [hereAnswers, webAnswers] = await Promise.all([
+    each(canSignInHereFn.id, here),
+    each(webCanSignInFn.id, web),
+  ]);
+  return { here: hereAnswers, web: webAnswers };
+};
+
+/** `answer` with that one answer added. */
+export const withReadiness =
+  (
+    answer: Parameters<typeof fakeConsole>[0]
+  ): Parameters<typeof fakeConsole>[0] =>
+  async (id, payload) =>
+    id === signInReadiness.id
+      ? await readinessFrom(answer, readReadiness(payload))
+      : await answer(id, payload);
+
 const awsRead = Schema.is(Schema.Struct({ service: Schema.Literal("aws") }));
-export const answers =
+const listAnswers =
   (workers: readonly Installation[]): Parameters<typeof fakeConsole>[0] =>
   (id, payload) => {
     switch (id) {
@@ -216,3 +258,7 @@ export const answers =
       }
     }
   };
+
+export const answers = (
+  workers: readonly Installation[]
+): Parameters<typeof fakeConsole>[0] => withReadiness(listAnswers(workers));

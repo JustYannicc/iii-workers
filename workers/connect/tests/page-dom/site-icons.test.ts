@@ -8,7 +8,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { ICONS } from "service-logos";
-import { onTestFinished, test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { listSiteIcons } from "../../src/contracts.ts";
 import { AppConnection } from "../../ui/src/app-connection.tsx";
@@ -49,8 +49,13 @@ test("registration and the later icon save each refresh the page's icon map", as
   assert.equal(registered.size, 0);
   icons.push({ service: "bulletin", png_base64: png });
   await console.fire("connect::site-icons::on-changed");
-  const ready = await read();
-  assert.equal(ready.get("bulletin"), src);
+  // A second change within a second is read when that second is over.
+  await vi.waitFor(
+    () => {
+      assert.equal(registry.get(iconSources).get("bulletin"), src);
+    },
+    { timeout: 5000 }
+  );
   assert.equal(console.calls.length, 3);
 });
 
