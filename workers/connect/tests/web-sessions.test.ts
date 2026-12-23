@@ -2142,6 +2142,9 @@ test("a website account is renamed in what is shown alone, back again too, and t
   ]);
 });
 
+const FIRST = "2026-01-01T00:00:00Z";
+const SECOND = "2026-01-02T00:00:00Z";
+
 /** The open sign-in of the first account, as connect's list answers it to a worker. */
 const openFor = (worker: string) =>
   listAccountsLive.handler({}).pipe(
@@ -2178,6 +2181,40 @@ test("an open sign-in stays on the account for the page alone, until the list sa
       yield* TestClock.adjust("11 minutes");
       assert.equal(yield* openFor("browser:tab"), undefined);
     }).pipe(Effect.provide(TestClock.layer()))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("an open sign-in web-sessions no longer knows goes, a late list does not bring one back, and a failed start leaves no account", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* ends() {
+      yield* services.set(network.id, network);
+      yield* keep("me");
+      yield* saysOpen({ active_sign_in: "one", checked_at: SECOND });
+      yield* reconcileWebAccounts("network").pipe(
+        Effect.provide(keeperAs("web-sessions", { accounts: () => [] }))
+      );
+      assert.equal(yield* openFor("browser:tab"), undefined);
+      yield* applyWebState(state("me", "connected", { checked_at: SECOND }));
+      yield* saysOpen({ active_sign_in: "one", checked_at: FIRST });
+      assert.equal(yield* openFor("browser:tab"), undefined);
+      const made = yield* keepWaitingWebAccount(
+        network,
+        "network",
+        "new",
+        false,
+        undefined,
+        "start"
+      );
+      assert.ok(Option.isSome(made.kept));
+      yield* applyWebState(
+        state("new", "signing_in", { active_sign_in: "two" })
+      );
+      const taken = yield* takeBackWaitingWebAccount(made.kept.value, "start");
+      assert.equal(taken, true);
+    })
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
