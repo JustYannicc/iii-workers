@@ -67,11 +67,18 @@ const asWorker = <A, E, R>(effect: Effect.Effect<A, E, R>, worker: string) =>
     within: undefined,
   });
 
-/** What the person does in the Browser panel: fill in LinkedIn's form, maybe submit it, press Continue. */
-const person =
-  (submits: boolean, confirmed: boolean) =>
-  async (tab: Tab): Promise<boolean> =>
-    await Effect.runPromise(
+/**
+ * What the person does in the Browser panel: fill in LinkedIn's form, maybe submit it, press
+ * Continue. Asked again in the same tab, they give up.
+ */
+const person = (submits: boolean, confirmed: boolean) => {
+  const asked = new Set<string>();
+  return async (tab: Tab): Promise<boolean> => {
+    if (asked.has(tab.id)) {
+      return false;
+    }
+    asked.add(tab.id);
+    return await Effect.runPromise(
       Effect.gen(function* signsIn() {
         for (const [css, value] of [
           ["#username", USER],
@@ -91,6 +98,8 @@ const person =
         return confirmed;
       })
     );
+  };
+};
 
 /** The sign-in cookie LinkedIn set for an account's session, as web-sessions keeps it. */
 const sessionOf = (
@@ -284,11 +293,11 @@ test("a person who signs in on LinkedIn and presses Continue leaves the account 
   );
 });
 
-test("Continue pressed without signing in leaves the account needing its person, signed out", async () => {
+test("Continue pressed without signing in connects nothing, and giving up then leaves it unfinished", async () => {
   const account = await signedInByPerson(false);
   assert.deepEqual(
     { state: account?.state, why: account?.why },
-    { state: "needs_person", why: "signed_out" }
+    { state: "needs_person", why: "sign_in_incomplete" }
   );
 });
 
@@ -348,7 +357,7 @@ test("an unfinished sign-in without Continue says the wait ended", async () => {
 });
 
 for (const [feedPage, why] of [
-  ["login", "signed_out"],
+  ["login", "sign_in_incomplete"],
   ["challenge", "confirm_identity"],
   ["captcha", "captcha"],
   ["code", "second_factor"],
@@ -412,7 +421,7 @@ test("each account added keeps its own session, and Reconnect of one leaves the 
     submits: false,
   });
   assert.equal(recruiting.outcome.state, "needs_person");
-  assert.equal(recruiting.outcome.why, "signed_out");
+  assert.equal(recruiting.outcome.why, "sign_in_incomplete");
   assert.equal(recruiting.why, undefined);
 
   // main untouched; work on its new session; recruiting, whose Reconnect was not finished,

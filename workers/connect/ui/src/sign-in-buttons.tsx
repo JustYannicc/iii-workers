@@ -182,7 +182,7 @@ const waitingWords = (
       : "Still checking your sign-in. One moment. If the Browser panel still asks you for something, do that first.";
   }
   if (onContinue !== undefined) {
-    return "Sign in in the Browser panel. This page updates by itself once you're in. If it doesn't, press Continue.";
+    return "Use the Browser panel to sign in. This page updates by itself once you're in. If it doesn't, press Continue.";
   }
   if (suite.byCode === true) {
     return starting

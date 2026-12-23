@@ -165,23 +165,18 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
             ),
             provide
           ),
-        handoff: (instructions, timeoutMs, label) =>
-          call(
+        handoff: (instructions, timeoutMs, label) => {
+          const asks = { instructions, session_id, timeout_ms: timeoutMs };
+          return call(
             handoff,
-            {
-              ...(label === undefined ? {} : { confirm_label: label }),
-              instructions,
-              session_id,
-              timeout_ms: timeoutMs,
-            },
-            {
-              timeout: timeoutMs + 10_000,
-            }
+            label === undefined ? asks : { ...asks, confirm_label: label },
+            { timeout: timeoutMs + 10_000 }
           ).pipe(
             Effect.map((out) => out.confirmed),
             Effect.mapError(failed("waiting for a person")),
             provide
-          ),
+          );
+        },
         confirm: call(handoffConfirm, { session_id }).pipe(
           Effect.map((out) => out.ok),
           Effect.mapError(failed("pressing continue")),
