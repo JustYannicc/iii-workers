@@ -239,6 +239,7 @@ export const deviceSignInsLive: Layer.Layer<
         account_id: accountId,
         checked_at: at,
         client_id: device.client.id,
+        began_at: at,
         connected_at: existing?.connected_at ?? at,
         ...saved,
         identity: { id: startUrl, name: site },

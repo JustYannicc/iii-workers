@@ -535,6 +535,7 @@ export const link = (
     const at = yield* now;
     const trial: AccountRecord = {
       account,
+      began_at: at,
       connected_at: existing?.connected_at ?? at,
       key_revision: crypto.randomUUID(),
       identity: existing?.identity ?? {

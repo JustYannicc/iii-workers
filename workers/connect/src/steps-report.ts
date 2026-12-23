@@ -54,6 +54,10 @@ const shownAccount = (
   status: record.status,
 });
 
+/** The first day said stands while the worker keeps warning: a bridge that restarts says it anew. */
+const firstSaid = (before: string | undefined, said: string | undefined) =>
+  before !== undefined && said !== undefined && before < said ? before : said;
+
 export const reportStep = (input: Report, service: StepService) =>
   Effect.gen(function* reporting() {
     const caller = (yield* CurrentInvocation)?.caller?.worker;
@@ -68,18 +72,30 @@ export const reportStep = (input: Report, service: StepService) =>
         return Option.none();
       }
       if (input.ok) {
-        const { reason: was, ...rest } = record;
-        return record.status === "connected" && was === undefined
+        const { ends_at: ended, reason: was, ...rest } = record;
+        const ends = firstSaid(ended, input.ends_at);
+        return record.status === "connected" &&
+          was === undefined &&
+          ended === ends
           ? Option.none()
-          : Option.some({ ...rest, status: "connected" as const });
+          : Option.some({
+              ...rest,
+              ...(ends === undefined ? undefined : { ends_at: ends }),
+              status: "connected" as const,
+            });
       }
+      const { ends_at: _ended, ...kept } = record;
       return Option.some({
-        ...record,
+        ...kept,
         reason: sayingOf(reason),
         status: "needs_sign_in" as const,
       });
     });
-    if (Option.isSome(changed)) {
+    if (
+      Option.isSome(changed) &&
+      (changed.value.before.status !== changed.value.after.status ||
+        changed.value.before.reason !== changed.value.after.reason)
+    ) {
       yield* announce(
         service,
         input.account,

@@ -409,6 +409,7 @@ export const pinSignInsLive: Layer.Layer<
         account_id: accountId,
         checked_at: connectedNow,
         client_id: client,
+        began_at: connectedNow,
         connected_at: existing?.connected_at ?? connectedNow,
         ...saved,
         identity,

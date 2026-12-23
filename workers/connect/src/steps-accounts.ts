@@ -1,6 +1,6 @@
 // Account reads join the two stores only for the answer. A worker's sign-in never becomes
 // a grant, and a rename or removal is visible on the next read.
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 
 import {
   accountChoices,
@@ -23,6 +23,7 @@ import type { AccountRecord } from "./accounts.ts";
 import { AccountLabel, ExactAccountRefused } from "./contracts.ts";
 import type { Account, StepAccountRow } from "./contracts.ts";
 import { numberedName } from "./display-name.ts";
+import { stepEnds } from "./ends.ts";
 import { stepAccountNotFound } from "./failures.ts";
 import { fromSaying, knowService, nameOf, say, sayingOf } from "./said.ts";
 import {
@@ -55,7 +56,8 @@ const publicName = ({ account, title, identity }: StepAccount) =>
 const rowOf = (
   record: StepAccount,
   peers: readonly StepAccount[],
-  service: StepService
+  service: StepService,
+  at: number
 ) => {
   const row = {
     account: record.account,
@@ -63,8 +65,9 @@ const rowOf = (
     service: record.service,
     status: record.status,
   } satisfies StepAccountRow;
+  const ends = stepEnds(record, at);
   if (record.reason === undefined) {
-    return row;
+    return ends === undefined ? row : { ...row, ends };
   }
   knowService(service);
   const said = fromSaying(record.reason);
@@ -105,6 +108,7 @@ export const accountsIncludingSteps = Effect.fnUntraced(function* listing(
     (record) => record.service
   );
   const ordinary = yield* publicAccounts(service, byService);
+  const at = yield* Clock.currentTimeMillis;
   const rows = new Map<string, Account | StepAccountRow>(
     ordinary.map((row) => [keyOf(row.service, row.account), row])
   );
@@ -113,7 +117,10 @@ export const accountsIncludingSteps = Effect.fnUntraced(function* listing(
     for (const record of peers) {
       // Older labels still count for defaults and numbered names, even when the list can't encode them.
       if (isLabel(record.account)) {
-        rows.set(keyOf(step.id, record.account), rowOf(record, peers, step));
+        rows.set(
+          keyOf(step.id, record.account),
+          rowOf(record, peers, step, at)
+        );
       }
     }
   }
@@ -180,7 +187,7 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
   const named = peers.find((row) => row.account === account);
   // Older labels still count when choosing a default, but cannot be returned or offered.
   if (named !== undefined && isLabel(named.account)) {
-    return rowOf(named, peers, found.value);
+    return rowOf(named, peers, found.value, yield* Clock.currentTimeMillis);
   }
   if (
     account !== undefined &&

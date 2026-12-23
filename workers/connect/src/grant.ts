@@ -26,6 +26,8 @@ export const Grant = Schema.Struct({
   /** Milliseconds since the epoch; absent when the service gives no lifetime. */
   expires_at: Schema.optionalKey(Schema.Finite),
   refresh_token: Schema.optionalKey(Schema.String),
+  /** Milliseconds since the epoch: when the refresh token stops, where the service said so. */
+  refresh_ends_at: Schema.optionalKey(Schema.Finite),
   /** What the sign-in covers: with it, a lost account record knows which services were on. */
   scopes: Schema.optionalKey(Schema.Array(Schema.String)),
   /** For a declared Allow page only. Never used to turn on services or shown on the account. */
@@ -194,11 +196,19 @@ export const grantOf = (
       onSome: (seconds) => ({ expires_at: at + seconds * 1000 }),
     }),
     ...(refresh === undefined ? {} : { refresh_token: refresh }),
+    ...(tokens.refreshExpiresIn === undefined
+      ? {}
+      : { refresh_ends_at: at + tokens.refreshExpiresIn * 1000 }),
     ...(scopes === undefined ? {} : { scopes }),
   };
 };
 
-export const expiry = (grant: Grant) =>
-  grant.expires_at === undefined
-    ? {}
-    : { expires_at: new Date(grant.expires_at).toISOString() };
+/** When the access token runs out and when the refresh token stops, as the account keeps them. */
+export const expiry = (grant: Grant) => ({
+  ...(grant.expires_at === undefined
+    ? undefined
+    : { expires_at: new Date(grant.expires_at).toISOString() }),
+  ...(grant.refresh_ends_at === undefined
+    ? undefined
+    : { refresh_ends_at: new Date(grant.refresh_ends_at).toISOString() }),
+});

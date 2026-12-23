@@ -67,6 +67,8 @@ export interface Tokens {
   readonly refreshToken: Option.Option<Redacted.Redacted>;
   /** Seconds the access token lasts, when the server says. */
   readonly expiresIn: Option.Option<number>;
+  /** Seconds the refresh token lives, where the service says (Zendesk; Google in Testing). */
+  readonly refreshExpiresIn?: number | undefined;
   readonly scopes: Option.Option<readonly string[]>;
 }
 
@@ -533,9 +535,17 @@ const ask = <A>(run: (signal: AbortSignal) => Promise<A>) =>
       await run(AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])),
   });
 
+/** The two names services give the refresh token's life in seconds; no standard names it. */
+const refreshLife = (response: oauth.TokenEndpointResponse) =>
+  [response.refresh_token_expires_in, response.refresh_expires_in].find(
+    (life): life is number =>
+      Schema.is(Schema.Finite)(life) && life > 0 && life < 10 * 365 * 86_400
+  );
+
 const tokensOf = (response: oauth.TokenEndpointResponse): Tokens => ({
   accessToken: Redacted.make(response.access_token),
   expiresIn: Option.fromNullishOr(response.expires_in),
+  refreshExpiresIn: refreshLife(response),
   refreshToken: Option.map(
     Option.fromNullishOr(response.refresh_token),
     Redacted.make

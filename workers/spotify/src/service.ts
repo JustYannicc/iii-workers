@@ -11,8 +11,8 @@ export const spotify = {
     client: { type: "operator" },
     // Spotify publishes its endpoints (RFC 8414) and takes the client secret in the body.
     issuer: "https://accounts.spotify.com",
-    // Everything Spotify gives a personal app over its Web API, so an account can do what its
-    // person can. Left out: user-read-email, which such an app never receives, and the scopes of
+    // With more_scopes, everything Spotify gives a personal app over its Web API, so an account can
+    // do what its person can. Left out: user-read-email, which such an app never receives, and the scopes of
     // Spotify's players and partners. Adding one later means every connected account signs in again. Spotify returns the refresh token it keeps, or a new one now and then;
     // connect saves whichever comes back.
     scopes: [
@@ -54,6 +54,9 @@ export const spotify = {
     },
   },
   id: "spotify",
+  // Spotify ends every sign-in 180 days after the person allowed it, renewed or not:
+  // https://developer.spotify.com/documentation/web-api/tutorials/refreshing-tokens
+  lasts: { days: 180 },
   // Spotify's user id names the person; display_name may be null, and connect then shows the id.
   // Spotify's API description marks the email address deprecated, so it is not asked for.
   identity: { id: "id", name: "display_name", path: "/v1/me" },

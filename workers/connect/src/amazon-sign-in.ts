@@ -260,6 +260,7 @@ export const amazonSignInsLive: Layer.Layer<
         account,
         account_id: accountId,
         checked_at: at,
+        began_at: at,
         connected_at: existing?.connected_at ?? at,
         ...saved,
         identity: {

@@ -35,7 +35,7 @@ Connect uses a configured operator app for new sign-ins. Otherwise it tries to r
 
 With either app, Connect asks for `read_user`, `read_organizations`, `read_organization`, `read_databases`, `organization:read_branches` and `organization:read_backups`. It also asks for everything else on PlanetScale's [list of scopes](https://planetscale.com/docs/api/reference/oauth-access-scopes), and works without what is withheld: when the token response lists scopes, only those six are needed to enable the service. If the response omits the scope field, Connect assumes the requested scopes.
 
-An app that registered itself gets passwords, new databases, deploy requests to read and invoices. PlanetScale keeps writing and deleting branches, opening and deploying deploy requests, backups and members for an app made in the organization's settings: use [your own app](#optional-operator-app) for those.
+Connect then asks at the consent page only for what PlanetScale gave the app. One that registered itself gets passwords, new databases, deploy requests to read and invoices. PlanetScale keeps writing and deleting branches, opening and deploying deploy requests, backups and members for an app made in the organization's settings: use [your own app](#optional-operator-app) for those.
 
 ### Optional operator app
 

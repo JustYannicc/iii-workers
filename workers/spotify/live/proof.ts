@@ -180,10 +180,10 @@ const signIn = Effect.gen(function* signIn() {
     started.status_code
   );
   const asked = new URL(authorize).searchParams.get("scope")?.split(" ") ?? [];
+  const wanted = [...spotify.auth.scopes, ...(spotify.auth.more_scopes ?? [])];
   yield* check(
     "it asks for the worker's scopes and no more",
-    asked.length === spotify.auth.scopes.length &&
-      spotify.auth.scopes.every((s) => asked.includes(s)),
+    asked.length === wanted.length && wanted.every((s) => asked.includes(s)),
     asked
   );
   const consent = yield* Effect.promise(

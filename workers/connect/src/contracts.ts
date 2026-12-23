@@ -851,7 +851,40 @@ const KeyRefusal = Schema.Union([
   }),
 ]);
 
+/** A day, as a description writes one. */
+const LastsUntil = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)
+);
+
+/** How long a sign-in or key of a service lasts when nothing can renew it but its person. */
+const Lasts = Schema.Struct({
+  at_most: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The person may have chosen a shorter life: say the end as the latest.",
+    })
+  ),
+  days: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThan(0)).annotate({
+      description:
+        "Days from the person's sign-in, or from when they gave the key, whatever connect renews meanwhile: Spotify's 180.",
+    })
+  ),
+  until: Schema.optionalKey(
+    LastsUntil.annotate({
+      description:
+        "The day the service ends every sign-in or key of this kind, such as 2027-02-28.",
+    })
+  ),
+});
+
 export const Service = Schema.Struct({
+  lasts: Schema.optionalKey(
+    Lasts.annotate({
+      description:
+        "For a sign-in or key that stops for good after a time the service publishes, so connect tells the person before. Not for a token connect renews, nor for a life the service says in its token answer.",
+    })
+  ),
   api: Schema.Struct({
     discovered: Schema.optionalKey(Discovered),
     base_url: Schema.String.annotate({
@@ -1229,6 +1262,26 @@ export type MachineService = Service & {
 
 export const AccountStatus = Schema.Literals(["connected", "needs_sign_in"]);
 
+/** When a connected account stops working unless its person does something. */
+export const Ends = Schema.Struct({
+  at: Schema.String.annotate({ description: "When it ends (ISO 8601)." }),
+  latest: Schema.Boolean.annotate({
+    description: "Only the longest it can last is known: it may end before.",
+  }),
+  open_app: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "Opening the service's app on the phone keeps it: no new sign-in is needed.",
+    })
+  ),
+  soon: Schema.Boolean.annotate({
+    description: "It is time to tell the person.",
+  }),
+}).annotate({
+  description:
+    "When this sign-in or key ends and only its person can renew it. Absent when connect renews it itself, when it has no end, and when nobody says.",
+});
+
 // Like named, always answered here, optional for rows from older versions and stand-ins.
 const DisplayName = Schema.optionalKey(
   Schema.String.annotate({
@@ -1252,9 +1305,11 @@ export const Account = Schema.Struct({
     description: "Whether calls that name no account use this one.",
   }),
   display_name: DisplayName,
+  ends: Schema.optionalKey(Ends),
   expires_at: Schema.optionalKey(
     Schema.String.annotate({
-      description: "When the current access token runs out.",
+      description:
+        "When the current access token runs out. Connect renews it; when the sign-in itself ends is ends.",
     })
   ),
   identity: Schema.Struct({ id: Schema.String, name: Schema.String }),
@@ -2280,6 +2335,7 @@ export type ServiceAccountRow = typeof ServiceAccountRow.Type;
 const StepRow = Schema.Struct({
   account: Account.fields.account,
   display_name: Schema.String,
+  ends: Schema.optionalKey(Ends),
   reason: Schema.optionalKey(
     Schema.Struct({ key: Schema.String, text: Schema.String })
   ),
@@ -3668,6 +3724,14 @@ export const reportAccount = defineFunction({
   onBehalf: "nobody_else",
   input: Schema.Struct({
     account: AccountLabel,
+    ends_at: Schema.optionalKey(
+      Schema.String.check(
+        Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u)
+      ).annotate({
+        description:
+          "With ok: true, for an account its own steps signed in: when the service will end it (ISO 8601) unless the person opens the service's app on their phone. Left out, it has no known end.",
+      })
+    ),
     key_revision: KeyRevision,
     kind: Schema.optionalKey(
       Schema.Literals([
@@ -5057,6 +5121,7 @@ export const stepsList = defineFunction({
               description:
                 "Who it is, as the network named them when they signed in, such as a phone number; empty when that name could not be shown.",
             }),
+            ends: Schema.optionalKey(Ends),
             reason: Schema.optionalKey(
               SaidReason.annotate({
                 description:

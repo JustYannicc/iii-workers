@@ -101,6 +101,7 @@ export const SCOPES = [
   "connect.suite-sign-ins",
   "connect.step-services",
   "connect.step-accounts",
+  "connect.told",
 ] as const;
 type Scope = (typeof SCOPES)[number];
 

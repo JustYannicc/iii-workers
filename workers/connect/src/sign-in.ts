@@ -757,6 +757,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const record: AccountRecord = {
           account,
           account_id: accountId,
+          began_at: connectedNow,
           checked_at: connectedNow,
           client_id: attempt.clientId,
           ...clientBinding(attempt.clientRef),

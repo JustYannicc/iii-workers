@@ -151,6 +151,35 @@ for (const state_event of [
   });
 }
 
+test("connect is told when WhatsApp will unlink a phone it has not seen, and when it is back", async () => {
+  const w = await withFoundLogin();
+  await w.keep("main");
+  await statusRead(w);
+  const [login] = w.wa.logins;
+  assert.ok(login !== undefined);
+  // As mautrix-whatsapp says it from the twelfth day without the phone (phoneping.go).
+  login.state = {
+    error: "wa-phone-offline",
+    state_event: "TRANSIENT_DISCONNECT",
+    timestamp: Date.parse("2026-12-20T08:00:00.000Z") / 1000,
+  };
+  await statusRead(w);
+  await statusRead(w);
+  assert.deepEqual(w.reports.slice(1), [
+    {
+      account: "main",
+      ends_at: "2026-12-22T08:00:00.000Z",
+      ok: true,
+      service: WHATSAPP,
+    },
+  ]);
+  login.state = { state_event: "CONNECTED" };
+  await statusRead(w);
+  assert.deepEqual(w.reports.slice(2), [
+    { account: "main", ok: true, service: WHATSAPP },
+  ]);
+});
+
 test("connect is told again after reportMinutes, though nothing changed", async () => {
   const w = await withFoundLogin();
   await w.keep("main");
