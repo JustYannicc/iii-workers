@@ -8,7 +8,7 @@ export const amazonSignInPhrases = {
   "amazon-sign-in.not-registered":
     "Amazon did not register the device for {{service}}. Start the sign-in again.",
   "amazon-sign-in.wrong-person":
-    "The code was entered by another account of {{service}} than this one. Enter it as this account, or give this one a name of its own.",
+    "The code was entered by another account of {{service}} than this one. Enter it as this account, or use Add another account.",
   "amazon-sign-in.already-connected":
     "This account of {{service}} is already connected under another name.",
   "amazon-sign-in.not-saved":

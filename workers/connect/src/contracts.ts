@@ -2494,7 +2494,7 @@ export const inputChanged = defineFunction({
 
 export const renameAccount = defineFunction({
   description:
-    "Gives one account another name. Calls that used the old name have to use the new one; the sign-in itself is untouched.",
+    "Gives one account another name. Calls that used the old name have to use the new one; the sign-in itself is untouched. An account signed in on a website keeps the name calls use, which its session is kept under, and only shows the new one (display_name).",
   error: Schema.Union([
     UnknownService,
     AccountNotFound,
