@@ -58,9 +58,10 @@ const clientToStart = Effect.fnUntraced(function* clientToStart(
 
 /** The services named that belong to other suites signing in through the same app, by suite. */
 const laterOf = Effect.fnUntraced(function* laterOf(
-  suite: string,
+  service: OAuthService,
   named: readonly string[]
 ) {
+  const suite = suiteOf(service);
   const others: OAuthService[] = [];
   for (const member of yield* services.list) {
     const own = suiteOf(member);
@@ -68,7 +69,10 @@ const laterOf = Effect.fnUntraced(function* laterOf(
       named.includes(member.id) &&
       own !== suite &&
       appSuite(own) === appSuite(suite) &&
-      isOAuth(member)
+      isOAuth(member) &&
+      // The person confirms one address for every page of a press.
+      signedInAt(member) === signedInAt(service) &&
+      member.auth.authorization_endpoint === service.auth.authorization_endpoint
     ) {
       yield* mayStart(member);
       others.push(member);
@@ -135,7 +139,7 @@ export const signInPlan = Effect.fnUntraced(function* signInPlan(
   const later =
     renew === true || !sharesApp(suite)
       ? []
-      : yield* laterOf(suite, turnOn ?? []);
+      : yield* laterOf(service, turnOn ?? []);
 
   return {
     later,

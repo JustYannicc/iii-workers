@@ -115,7 +115,12 @@ const wanted = Effect.gen(function* wanted() {
   return {
     accounts: accounts.accounts
       .filter(isServiceAccount)
-      .filter((row) => row.services.includes(enabling.id))
+      // One from before Google Cloud was kept apart lists it still, with a sign-in that is not its.
+      .filter(
+        (row) =>
+          row.service === enabling.service.suite?.id &&
+          row.services.includes(enabling.id)
+      )
       .toSorted(
         (a, b) =>
           Number(b.status === "connected") - Number(a.status === "connected") ||

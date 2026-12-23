@@ -738,7 +738,14 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
   ) {
     return say("services.suite-of-others", { service: nameOf(service) });
   }
-  const differs = others.find((member) => !signsInAlike(member, service));
+  // A suite kept apart signs in through another's app, in one press with it: all of them alike.
+  const together = (yield* services.list).filter(
+    (member) =>
+      member.id !== service.id &&
+      !replaced.has(member.id) &&
+      appSuite(suiteOf(member)) === appSuite(suite)
+  );
+  const differs = together.find((member) => !signsInAlike(member, service));
   return differs === undefined
     ? undefined
     : say("services.suite-differs", {

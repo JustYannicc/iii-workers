@@ -6,14 +6,15 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import {
   accountsOf,
-  membersOf,
+  membersOfApp,
   publicUrl,
   services,
   signsInAt,
-  suitesOf,
+  suiteName,
+  suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { apartOf, appSuite } from "./apart.ts";
+import { appSuite } from "./apart.ts";
 import { callbackUri, configuredBase } from "./callback.ts";
 import { isOAuth, listClients } from "./contracts.ts";
 import type { OAuthService } from "./contracts.ts";
@@ -64,16 +65,20 @@ export const boundAccounts = (
   client: Client,
   records: readonly AccountRecord[],
   service: OAuthService | undefined
-) =>
-  records.flatMap((record) => {
-    const address =
-      service !== undefined &&
-      record.signed_in_at === undefined &&
-      record.client_ref === undefined
-        ? signsInAt(atSite(service, record.site).auth)
-        : undefined;
-    return boundTo(view, client, record, address) ? [record.account] : [];
-  });
+) => [
+  // One label for each: an account and those kept apart from it share theirs.
+  ...new Set(
+    records.flatMap((record) => {
+      const address =
+        service !== undefined &&
+        record.signed_in_at === undefined &&
+        record.client_ref === undefined
+          ? signsInAt(atSite(service, record.site).auth)
+          : undefined;
+      return boundTo(view, client, record, address) ? [record.account] : [];
+    })
+  ),
+];
 
 /** Recover only the site's value, including for clients saved before they had names. */
 const clientSite = (
@@ -175,24 +180,25 @@ const clientRows = Effect.fnUntraced(function* clientRows() {
   const redirect = yield* redirects;
   const place = yield* ownPlace;
   const rows = yield* Effect.forEach(
-    // A suite kept apart has no apps of its own to list.
-    suitesOf((yield* services.list).filter(isOAuth)).filter(
-      ({ suite }) => apartOf(suite) === undefined
-    ),
-    ({ members, name, suite }) =>
-      clientsOf(suite).pipe(
-        Effect.map((view) =>
-          suiteRows(
-            members.filter(isOAuth),
-            name,
-            suite,
-            redirect,
-            accounts.get(suite) ?? [],
-            view,
-            place
-          )
-        )
-      ),
+    // A suite kept apart has no apps of its own: they are listed under the suite they are set for,
+    // with the services of the ones kept apart only while that suite has none here.
+    Map.groupBy((yield* services.list).filter(isOAuth), (service) =>
+      appSuite(suiteOf(service))
+    ).keys(),
+    (suite) =>
+      Effect.gen(function* appRows() {
+        const members = (yield* membersOfApp(suite)).filter(isOAuth);
+        const [first] = members;
+        return suiteRows(
+          members,
+          first === undefined ? suite : suiteName(first),
+          suite,
+          redirect,
+          accounts.get(suite) ?? [],
+          yield* clientsOf(suite),
+          place
+        );
+      }),
     { concurrency: "unbounded" }
   );
   return rows.flat();
@@ -220,7 +226,7 @@ export const listClientsLive = implement(listClients, () =>
 export const prepareAnswer = Effect.fnUntraced(function* prepareAnswer(
   suite: string
 ) {
-  const members = (yield* membersOf(suite)).filter(isOAuth);
+  const members = (yield* membersOfApp(suite)).filter(isOAuth);
   const redirect = yield* redirects;
   const place = yield* ownPlace;
   return (view: Clients, ref: string, records: readonly AccountRecord[]) => {

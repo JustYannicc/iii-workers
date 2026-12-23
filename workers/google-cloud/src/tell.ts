@@ -25,7 +25,7 @@ const CONSOLE = "https://console.cloud.google.com";
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 
 const ownerWanted = (project: string): Message => ({
-  body: `Our Google services need APIs switched on in Google Cloud project ${project}, and no connected account may do that. Connect the Google account that owns the project on Connections. The link shows who that is.`,
+  body: `Our Google services need APIs switched on in Google Cloud project ${project}, and no connected account may do that. Connect the Google account that owns the project on Connections. The link shows who that is. If that account is connected already, switch on the Service Usage API in the project once: ${CONSOLE}/apis/library/serviceusage.googleapis.com?project=${project}`,
   link: `${CONSOLE}/iam-admin/iam?project=${project}`,
   title: "Connect the owner of your Google Cloud project",
 });

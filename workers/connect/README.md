@@ -148,7 +148,8 @@ Some access would end or spoil the rest of a sign-in. A Google Workspace can end
 - **Nothing is taken back.** A page the person refuses, or where someone else signs in, connects nothing there; what came before stays, the press goes on, and the row says what is off.
 - **Adding only what is kept apart** asks the provider for that alone and leaves the suite's own sign-in as it is.
 - **On the page** a suite kept apart has a row of its own once it has an account, since its sign-in can end by itself. **Reconnect** there renews it alone.
-- **The app** is set, listed and removed under the other suite, and counts the accounts of both.
+- **The app** is set, listed and removed under the other suite, and counts the accounts of both. While none of that suite's services run here, the row of the suite kept apart offers the app's form.
+- **One address.** All of them sign in alike: a service that signs in elsewhere is not registered into a suite kept apart, and no page of a press goes anywhere but the provider's page the person confirmed. A service whose address changed is confirmed on its own row, never in passing.
 
 A link from `connect::services::list` or a `SignInRequired` still asks for one service, beside those the account has on.
 

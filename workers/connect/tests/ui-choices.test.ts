@@ -136,13 +136,13 @@ test("what the provider withheld is said with what to do, and stays offered", ()
   const row = rowOf(suite);
   assert.equal(
     withheldLine(suite, row),
-    "Google didn't grant access to Google Admin and Google Drive, so they are off. To add them, tick them under Choose services in this account's menu, then tick every box on Google's page. You can also leave them out there."
+    "Google Admin and Google Drive were not connected at the last sign-in, so they are off. To add them, tick them under Choose services in this account's menu, then tick every box on Google's page. You can also leave them out there."
   );
   assert.equal(missingFrom(suite, row).length, 3);
   // Nothing can be turned on now, so the menu it would point to is not there.
   assert.equal(
     withheldLine(suite, { ...row, turnOn: [] }),
-    "Google didn't grant access to Google Admin and Google Drive, so they are off."
+    "Google Admin and Google Drive were not connected at the last sign-in, so they are off."
   );
   const none = google([account()]);
   assert.equal(withheldLine(none, rowOf(none)), undefined);

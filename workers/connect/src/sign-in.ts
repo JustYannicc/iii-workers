@@ -19,6 +19,7 @@ import {
   accountsOf,
   announceConnected,
   membersOf,
+  movedSince,
   namedBy,
   now,
   onOf,
@@ -113,6 +114,8 @@ interface Attempt {
   readonly leftOut: readonly string[] | undefined;
   /** What the same press asks for after this one, each a grant of its own (apart.ts). */
   readonly later: readonly (readonly OAuthService[])[];
+  /** The provider's page it asks at, without its query. */
+  readonly page: string;
   /** What the press came to before this one: absent for the first. */
   readonly sofar: Finished | undefined;
 }
@@ -120,6 +123,8 @@ interface Attempt {
 /** What goes on from one grant of a press to the next. */
 interface Going {
   readonly progress: Progress;
+  /** The provider's page the person confirmed for the press: every page of it is that one. */
+  readonly page: string;
   readonly later: readonly (readonly OAuthService[])[];
   readonly sofar: Finished;
 }
@@ -235,6 +240,26 @@ const hintFor = (
     : undefined;
 };
 
+/**
+ * Whether a later page of a press is not what the person confirmed: another page of the provider, or
+ * a service that moved since, which its own row shows and has confirmed, never a press in passing.
+ */
+const strays = (
+  going: Going,
+  { asked, existing }: Effect.Success<ReturnType<typeof signInPlan>>,
+  page: string
+) =>
+  going.page !== page ||
+  (existing !== undefined &&
+    asked.some((member) => movedSince(member, existing).length > 0));
+
+/** What the first page of a press has behind and before it. */
+const firstOf = ({ later }: Effect.Success<ReturnType<typeof signInPlan>>) => ({
+  later,
+  progress: undefined,
+  sofar: undefined,
+});
+
 /** Why a sign-in did not start, for the person. */
 const notStarted =
   (service: OAuthService) =>
@@ -253,6 +278,12 @@ const notStarted =
       )
     );
   };
+
+/** An address without its query: the page of the provider itself. */
+const pageAt = (address: string) => {
+  const url = URL.parse(address);
+  return url === null ? "" : `${url.origin}${url.pathname}`;
+};
 
 /** Whether a sign-in goes anywhere but where the person confirmed, or with another app. */
 const elsewhere = (
@@ -318,6 +349,8 @@ export interface Started {
   readonly state: string;
   /** Epoch ms: past it, the callback is refused as expired and the attempt is forgotten. */
   readonly expiresAt: number;
+  /** How many pages of the provider the press goes through at most, each with that long. */
+  readonly pages: number;
 }
 
 export interface SignInsShape {
@@ -378,6 +411,8 @@ export interface SignInsShape {
    * `why` it ended, told to whoever follows it.
    */
   readonly forget: (state: string, why?: Said) => Effect.Effect<void>;
+  /** Whether a sign-in's answer is being finished now: a second one of the same waits for it. */
+  readonly finishing: (state: string | undefined) => boolean;
   /** The attempt a `state` belongs to, waiting or finished, for the way back to the console. */
   readonly attemptOf: (state: string | undefined) => string | undefined;
   /** Finish the sign-in the service sent the browser back for. */
@@ -416,6 +451,9 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           readonly until: number;
         }
       >();
+
+      /** The states of sign-ins whose answer is being finished. */
+      const busy = new Set<string>();
 
       const tidy = (at: number) => {
         for (const [state, attempt] of attempts) {
@@ -541,13 +579,18 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         if (reviewed !== undefined && elsewhere(reviewed, started)) {
           return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
         }
+        const page = pageAt(started.url);
+        if (going !== undefined && strays(going, plan, page)) {
+          return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
+        }
         // Spend a page's one-use Replace only after checking the confirmed destination.
         const replacing = Effect.isEffect(replace)
           ? yield* replace
           : replace === true;
         const expiresAt = at + minutes * 60_000;
+        const { later, progress: begunBefore, sofar } = going ?? firstOf(plan);
         const progress =
-          going?.progress ?? (yield* states.start(given.id, expiresAt));
+          begunBefore ?? (yield* states.start(given.id, expiresAt));
         yield* progress.until(expiresAt);
         attempts.set(state, {
           progress,
@@ -567,11 +610,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           site: chosen,
           startedOn,
           verifier,
-          later: going?.later ?? plan.later,
-          sofar: going?.sofar,
+          later,
+          page,
+          sofar,
         });
         const begun: Started = {
           attempt: progress.id,
+          pages: 1 + later.length,
           expiresAt,
           state,
           url: started.url,
@@ -858,7 +903,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       const goOn = Effect.fnUntraced(function* goOn(
         attempt: Pick<
           Attempt,
-          "clientRef" | "later" | "onPage" | "progress" | "redirectUri"
+          "clientRef" | "later" | "onPage" | "page" | "progress" | "redirectUri"
         >,
         before: Finished
       ) {
@@ -889,6 +934,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             undefined,
             {
               later: attempt.later.slice(index + 1),
+              page: attempt.page,
               progress: attempt.progress,
               sofar,
             }
@@ -987,6 +1033,10 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               say("sign-in.unavailable")
             );
           }
+          const endpoint = yield* oauth
+            .authorizationEndpoint(plan.service)
+            .pipe(Effect.mapError(notStarted(plan.service)));
+          const page = pageAt(endpoint ?? "");
           const at = yield* Clock.currentTimeMillis;
           const progress = yield* states.start(given.id, at + STARTS_WITHIN_MS);
           const { next } = yield* goOn(
@@ -994,6 +1044,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               clientRef: reviewed?.ref ?? existing.client_ref,
               later,
               onPage: yield* BegunOnPage,
+              page,
               progress,
               redirectUri: callbackUri(address),
             },
@@ -1018,12 +1069,59 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           }
           return {
             attempt: progress.id,
+            pages: later.length,
             expiresAt: next.expiresAt,
             state: next.state,
             url: next.url,
           };
         }
       );
+
+      /** Finishes one page of a press, and starts the next or ends it. */
+      const settle = Effect.fnUntraced(function* settle(
+        attempt: Attempt,
+        state: string,
+        params: Readonly<Record<string, string>>
+      ) {
+        const { sofar } = attempt;
+        const outcome = yield* complete(attempt, state, params).pipe(
+          Effect.result
+        );
+        if (outcome._tag === "Failure" && sofar === undefined) {
+          const error = outcome.failure;
+          yield* attempt.progress.failed(
+            fromSaid(error),
+            refusedRedirect(error)
+          );
+          return yield* error;
+        }
+        // Later in a press nothing connected before is undone: what this one lacks stays off.
+        const lacks =
+          outcome._tag === "Success"
+            ? outcome.success.withheld
+            : attempt.services.map(({ name }) => name);
+        if (sofar !== undefined) {
+          yield* noteApart(
+            sofar.record,
+            attempt.services.map(({ id }) => id),
+            outcome._tag === "Success"
+          );
+        }
+        const first = sofar ?? Result.getOrThrow(outcome);
+        const result = yield* goOn(attempt, {
+          ...first,
+          withheld: sofar === undefined ? lacks : [...sofar.withheld, ...lacks],
+        });
+        finished.set(state, {
+          attempt: attempt.progress.id,
+          result,
+          until: attempt.expiresAt,
+        });
+        if (result.next === undefined) {
+          yield* attempt.progress.done(result.record.account);
+        }
+        return result;
+      });
 
       return SignIns.of({
         begin: (
@@ -1057,6 +1155,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           }),
         attemptOf: (state = "") =>
           attempts.get(state)?.progress.id ?? finished.get(state)?.attempt,
+        finishing: (state = "") => busy.has(state),
         start: press,
         finish: Effect.fn("signIn.finish")(function* finish(params) {
           const at = yield* Clock.currentTimeMillis;
@@ -1073,45 +1172,14 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           if (attempt === undefined) {
             return yield* signInFailed("expired", say("sign-in.expired"));
           }
-          const { sofar } = attempt;
-          const outcome = yield* complete(attempt, state, params).pipe(
-            Effect.result
+          busy.add(state);
+          return yield* settle(attempt, state, params).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                busy.delete(state);
+              })
+            )
           );
-          if (outcome._tag === "Failure" && sofar === undefined) {
-            const error = outcome.failure;
-            yield* attempt.progress.failed(
-              fromSaid(error),
-              refusedRedirect(error)
-            );
-            return yield* error;
-          }
-          // Later in a press nothing connected before is undone: what this one lacks stays off.
-          const lacks =
-            outcome._tag === "Success"
-              ? outcome.success.withheld
-              : attempt.services.map(({ name }) => name);
-          if (sofar !== undefined) {
-            yield* noteApart(
-              sofar.record,
-              attempt.services.map(({ id }) => id),
-              outcome._tag === "Success"
-            );
-          }
-          const first = sofar ?? Result.getOrThrow(outcome);
-          const result = yield* goOn(attempt, {
-            ...first,
-            withheld:
-              sofar === undefined ? lacks : [...sofar.withheld, ...lacks],
-          });
-          finished.set(state, {
-            attempt: attempt.progress.id,
-            result,
-            until: attempt.expiresAt,
-          });
-          if (result.next === undefined) {
-            yield* attempt.progress.done(result.record.account);
-          }
-          return result;
         }),
       });
     })

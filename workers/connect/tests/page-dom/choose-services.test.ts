@@ -54,6 +54,8 @@ const SERVICES = [
   entry("google-drive", "Google Drive"),
 ];
 const [, main] = sample.accounts;
+/** What private Google accounts end in, which no Workspace manages. */
+const PRIVATE_MAIL = "gmail.com";
 const account = (more: Partial<Account>): Account => {
   assert.ok(main);
   return { ...main, services: ["gmail"], ...more };
@@ -369,6 +371,33 @@ test("what an account can never use is said once, and not offered again", async 
   assert.doesNotMatch(page.container.textContent, /Add Google/u);
 });
 
+test("an account that has to be signed in again gets Google's own page too, and one at a private address is not offered what it can never use", async () => {
+  const cloudOnly = await mount(
+    [
+      account({
+        services: ["gmail", "google-admin", "google-drive"],
+        status: "needs_sign_in",
+      }),
+    ],
+    EVERYTHING
+  );
+  await cloudOnly.shows(/It shows 3 pages/u);
+  assert.ok(main);
+  const personal = await mount(
+    [
+      account({
+        identity: { ...main.identity, name: `ada@${PRIVATE_MAIL}` },
+        services: ["gmail", "google-drive"],
+      }),
+    ],
+    SERVICES.map((each) =>
+      each.id === "google-admin" ? { ...each, not_for: [PRIVATE_MAIL] } : each
+    )
+  );
+  await personal.shows(/Google Admin can't be used with this account/u);
+  assert.doesNotMatch(personal.container.textContent, /Add Google/u);
+});
+
 test("the list beside the button adds what is ticked in one sign-in", async () => {
   const page = await mount([account({})]);
   assert.doesNotMatch(page.container.textContent, /Turn on/u);
@@ -421,7 +450,7 @@ test("an account whose other services were left out looks finished", async () =>
   ]);
   assert.doesNotMatch(
     page.container.textContent,
-    /Add \d|Add Google|didn't grant/u
+    /Add \d|Add Google|not connected at the last/u
   );
   assert.match(page.container.textContent, /ada@example\.com/u);
 });
@@ -430,7 +459,7 @@ test("what Google did not grant is named on the row beside the way to add it", a
   const page = await mount([account({ withheld: ["google-drive"] })]);
   assert.match(
     page.container.textContent,
-    /Google didn't grant access to Google Drive, so it is off/u
+    /Google Drive was not connected at the last sign-in, so it is off/u
   );
   await page.press("Choose services for ada@example.com");
   assert.equal(box("Google Drive").checked, true);

@@ -186,8 +186,11 @@ export const withheldLine = (
   if (names.length === 0) {
     return undefined;
   }
-  const [them, are] = names.length === 1 ? ["it", "is"] : ["them", "are"];
-  const off = `${suite.name} didn't grant access to ${namesIn(names)}, so ${names.length === 1 ? "it" : "they"} ${are} off.`;
+  const [them, are, they, were] =
+    names.length === 1
+      ? ["it", "is", "it", "was"]
+      : ["them", "are", "they", "were"];
+  const off = `${namesIn(names)} ${were} not connected at the last sign-in, so ${they} ${are} off.`;
   // The menu entry is there only while something can be turned on.
   return row.turnOn.length === 0
     ? off
@@ -211,7 +214,12 @@ export const cannotLine = (
  * The pages of the provider one press goes through: how many, and those kept apart from the suite's
  * own, each with what it is for and why.
  */
-export const pagesOf = (suite: SuiteRow, asked: SignInInput | undefined) => {
+export const pagesOf = (
+  suite: SuiteRow,
+  asked: SignInInput | undefined,
+  /** The account it adds to: one that has to be signed in again gets the suite's own page too. */
+  row?: AccountRow
+) => {
   const own = (suite.choices ?? []).filter(
     ({ id }) => asked?.services?.includes(id) === true
   );
@@ -222,7 +230,11 @@ export const pagesOf = (suite: SuiteRow, asked: SignInInput | undefined) => {
       )
     ).values(),
   ];
-  const first = own.some((each) => each.apart === undefined) ? 1 : 0;
+  const first =
+    own.some((each) => each.apart === undefined) ||
+    (own.length > 0 && row?.needsPerson === true)
+      ? 1
+      : 0;
   return { apart, count: apart.length + first };
 };
 

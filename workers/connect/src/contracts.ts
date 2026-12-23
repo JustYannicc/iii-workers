@@ -1924,6 +1924,7 @@ export const listServices = defineFunction({
         limited_to: Service.fields.limited_to,
         known_limit: Service.fields.known_limit,
         unticked_because: Service.fields.unticked_because,
+        not_for: Service.fields.not_for,
         apart: Schema.optionalKey(
           Schema.Struct({
             because: Schema.String,
