@@ -8,7 +8,14 @@ import { test } from "vitest";
 import manifest from "../package.json" with { type: "json" };
 import { installedIcons, render } from "../scripts/render.ts";
 import type { SimpleIcon } from "../scripts/render.ts";
-import { lettersOf, logoOf, serviceOf, vanishes } from "../src/index.ts";
+import {
+  ICONS,
+  SERVICES,
+  logoOf,
+  serviceOf,
+  takesTextColour,
+  vanishes,
+} from "../src/index.ts";
 import { ServiceLogo } from "../src/react.tsx";
 
 const workers = path.join(import.meta.dirname, "../../../workers");
@@ -66,35 +73,25 @@ test("a more specific id Connect uses takes the entry it starts with", () => {
   }
 });
 
-test("a service with a mark draws it; one without, and an unknown id, get a monogram", () => {
-  assert.equal(logoOf("todoist").kind, "icon");
-  assert.deepEqual(logoOf("anki"), {
-    kind: "monogram",
-    letters: "AN",
-    title: "Anki",
-  });
-  assert.equal(logoOf("apple-health").kind, "monogram");
-  assert.deepEqual(logoOf("acme-mail"), {
-    kind: "monogram",
-    letters: "AM",
-    title: "Acme Mail",
-  });
+test("a service has a mark or the page its vendor's icon is fetched from, never both or neither", () => {
+  for (const [id, entry] of Object.entries(SERVICES)) {
+    const site = "site" in entry ? entry.site : undefined;
+    assert.notEqual("icon" in entry, site !== undefined, id);
+    assert.equal(logoOf(id).kind, site === undefined ? "icon" : "none", id);
+    if (site !== undefined) {
+      assert.equal(new URL(site).protocol, "https:", id);
+    }
+  }
+  assert.deepEqual(logoOf("anki"), { kind: "none", title: "Anki" });
+  assert.deepEqual(logoOf("acme-mail"), { kind: "none", title: "Acme Mail" });
+  assert.equal(logoOf("").title, "Unknown service");
   assert.equal(serviceOf("constructor"), undefined);
 });
 
-test("a monogram takes the first letters of the first two words, or the first two of one", () => {
-  assert.equal(lettersOf("Google Drive"), "GD");
-  assert.equal(lettersOf("Anki"), "AN");
-  assert.equal(lettersOf("x"), "X");
-  // By character, not by UTF-16 unit: an emoji stays whole.
-  assert.equal(lettersOf("😀 x"), "😀X");
-  // An acronym keeps its letters, which its initials would misread.
-  assert.deepEqual(logoOf("aws"), {
-    kind: "monogram",
-    letters: "AWS",
-    title: "AWS",
-  });
-  assert.equal(logoOf("").title, "Unknown service");
+test("a network without an entry never borrows its worker's own icon", () => {
+  assert.equal(logoOf("messages-bridges").kind, "icon");
+  assert.equal(logoOf("messages-bridges-signal").title, "Signal");
+  assert.equal(serviceOf("messages-bridges-other"), undefined);
 });
 
 test("an oversized library path stops generation before bundling", () => {
@@ -143,31 +140,30 @@ test("a mark that would vanish on a light or dark page is drawn in the text colo
   assert.doesNotMatch(todoist, /aria-label/u);
 });
 
-test("a decorative logo is hidden from screen readers and has no title; a monogram shows letters", () => {
-  const beside = renderToStaticMarkup(
-    ServiceLogo({ decorative: true, service: "todoist" })
-  );
-  assert.match(beside, /aria-hidden="true"/u);
-  assert.doesNotMatch(beside, /<title>|role="img"/u);
-  assert.match(
-    renderToStaticMarkup(ServiceLogo({ service: "asvz" })),
-    /font-size="11"[^>]*>AS<\/text>/u
-  );
-  // Counted by character: an emoji's two UTF-16 units are one letter.
-  assert.match(
-    renderToStaticMarkup(ServiceLogo({ service: "😀 x" })),
-    /font-size="11"/u
-  );
-  assert.match(
-    renderToStaticMarkup(ServiceLogo({ service: "sbb" })),
-    /font-size="8.5"[^>]*>SBB<\/text>/u
-  );
+test("a decorative logo is hidden from screen readers and has no title; without a mark it is a plug, never initials", () => {
+  const plug = ICONS["own-service"].path;
+  for (const service of ["todoist", "asvz", "acme-mail"]) {
+    const beside = renderToStaticMarkup(
+      ServiceLogo({ decorative: true, service })
+    );
+    assert.match(beside, /aria-hidden="true"/u);
+    assert.doesNotMatch(beside, /<title>|role="img"|<text/u);
+    assert.equal(beside.includes(plug), service !== "todoist", service);
+  }
+});
+
+test("black on white keeps both colours, and black alone takes the page's", () => {
+  assert.equal(takesTextColour(["FFFFFF", "000000"]), false);
+  assert.equal(takesTextColour(["000000", "181717"]), true);
+  assert.equal(takesTextColour(["000000", "E44332"]), false);
+  const notion = renderToStaticMarkup(ServiceLogo({ service: "notion" }));
+  assert.match(notion, /fill="#FFFFFF"/u);
+  assert.match(notion, /fill="#000000"/u);
 });
 
 test("an id this package does not know takes the name it registered under, never the id's words", () => {
   assert.deepEqual(logoOf("some-worker-chat", "Chat"), {
-    kind: "monogram",
-    letters: "CH",
+    kind: "none",
     title: "Chat",
   });
   assert.equal(logoOf("some-worker-chat", " ").title, "Some Worker Chat");

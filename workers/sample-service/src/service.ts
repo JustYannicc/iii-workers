@@ -42,4 +42,7 @@ export const service = defineService({
   // that a key still works. Leave it out for an API that has none: the key is then linked
   // untested, and README.md and SKILL.md should not promise that a bad key is caught at linking.
   identity: { id: "id", name: "email", path: "/v1/me" },
+  // The vendor's public home page, which connect fetches the row's icon from: for a service
+  // service-logos has no mark for (packages/service-logos/README.md). Leave it out when it has.
+  vendor_site: "https://example.com/",
 });

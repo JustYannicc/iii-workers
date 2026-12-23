@@ -244,7 +244,7 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
   ) {
     const { entry, handover } = declared;
     const kind = entry.kind ?? "key";
-    // A logo the page has a mark for, else none: the row shows its initials.
+    // A logo service-logos knows, else none: the row wears its own id's.
     const logo =
       Predicate.isString(entry.logo) && Object.hasOwn(SERVICES, entry.logo)
         ? { logo: entry.logo }

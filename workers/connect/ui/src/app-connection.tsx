@@ -140,7 +140,12 @@ export const AppConnection = ({ app }: { app: Installation }) => {
       }
       logo={
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
-          <ConnectionLogo decorative service={app.worker} size={24} />
+          <ConnectionLogo
+            decorative
+            name={name}
+            service={app.worker}
+            size={24}
+          />
         </span>
       }
       name={<h3 className="inline text-sm font-medium">{name}</h3>}

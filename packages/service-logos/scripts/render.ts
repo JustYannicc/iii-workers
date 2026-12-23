@@ -5,6 +5,7 @@ import * as simpleIcons from "simple-icons";
 import type { Icon } from "../src/drawing.ts";
 import { SERVICES } from "../src/services.ts";
 import { checkSize } from "./blob.ts";
+import { ownIcons } from "./own.ts";
 import { logos as pin, svgl } from "./pins.ts";
 import { notice, svglIcons } from "./svgl.ts";
 import { vendoredIcons } from "./vendor.ts";
@@ -16,14 +17,15 @@ export interface SimpleIcon extends Icon {
   readonly license?: { readonly type: string } | undefined;
 }
 
-/** The slugs `src/services.ts` names, once each, sorted. */
+/** The slugs `src/services.ts` names and ServiceLogo's plug, once each, sorted. */
 export const wantedSlugs = (): string[] =>
   [
-    ...new Set(
-      Object.values(SERVICES).flatMap((service) =>
+    ...new Set([
+      "own-service",
+      ...Object.values(SERVICES).flatMap((service) =>
         "icon" in service ? [service.icon] : []
-      )
-    ),
+      ),
+    ]),
   ].toSorted();
 
 /** `src/icons.ts`, from the pinned icons by slug; throws on a missing or refused icon. */
@@ -35,7 +37,7 @@ export const render = (
     const icon = bySlug.get(slug);
     if (icon === undefined) {
       throw new Error(
-        `No source has an icon "${slug}": fix its slug in src/services.ts, or drop "icon" for a monogram`
+        `No source has an icon "${slug}": fix its slug in src/services.ts, or give "site" in place of "icon"`
       );
     }
     checkSize(icon.path, slug);
@@ -46,7 +48,7 @@ export const render = (
         : licence !== undefined && licence !== "CC0-1.0"
     ) {
       throw new Error(
-        `"${slug}" is under ${licence}, which this package does not carry: drop "icon" for a monogram`
+        `"${slug}" is under ${licence}, which this package does not carry: give "site" in place of "icon"`
       );
     }
     const {
@@ -91,7 +93,7 @@ export const render = (
   return `// Written by scripts/generate.ts from simple-icons ${version},
 // ${pin.repository} at ${pin.commit} and
 // ${svgl.repository} at ${svgl.commit}.
-// The marks are their owners' trademarks. Run
+// The marks are their owners' trademarks; the own- ones are drawn in scripts/own.ts. Run
 // \`pnpm --filter service-logos generate\` to update.
 /*!
 ${notice.trim()}
@@ -113,7 +115,7 @@ const isIcon = (value: unknown): value is SimpleIcon =>
   "path" in value &&
   typeof value.path === "string";
 
-/** Later maps override earlier ones, including Firecrawl in both vendored sets. */
+/** Later sources override earlier ones, including Firecrawl in both vendored sets. */
 export const installedIcons = (): ReadonlyMap<string, SimpleIcon> => {
   const values: readonly unknown[] = Object.values(simpleIcons);
   const bySlug = new Map<string, SimpleIcon>();
@@ -121,6 +123,7 @@ export const installedIcons = (): ReadonlyMap<string, SimpleIcon> => {
     ...vendoredIcons(),
     ...values.filter(isIcon),
     ...svglIcons(),
+    ...ownIcons,
   ]) {
     bySlug.set(icon.slug, icon);
   }
