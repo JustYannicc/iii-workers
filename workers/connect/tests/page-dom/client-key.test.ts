@@ -46,6 +46,7 @@ const account: Account = {
   service: fleet.id,
   services: [fleet.id],
   sign_in_url: fleet.sign_in_url,
+  proof: "proved",
   status: "connected",
 };
 

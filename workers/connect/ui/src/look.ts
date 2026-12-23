@@ -4,8 +4,11 @@
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 import { logoOf } from "service-logos";
 
+import { accountWords } from "./account-words.ts";
 import {
   canReconnect,
+  cantCheck,
+  dayOf,
   declaredAccountLook,
   declaredLook,
   declaredStanding,
@@ -13,7 +16,13 @@ import {
   waitsOnPage,
   waitsOnSignIn,
 } from "./declared.ts";
-import { knownWho, lacksInput, wantedNow } from "./suites.ts";
+import {
+  failsUntilFixed,
+  knownWho,
+  lacksInput,
+  proven,
+  wantedNow,
+} from "./suites.ts";
 import type { AccountRow, SuiteRow } from "./suites.ts";
 
 /** Quiet text under a row: what it needs next, where a thing comes from. */
@@ -29,16 +38,14 @@ export interface Look {
 }
 
 const NEEDS_ATTENTION: Look = { label: "Needs attention", status: "error" };
+/** Its service refuses the account, or wants it paid for: the sentence under it says which. */
+const FAILED: Look = { label: "Error", status: "error" };
 const NOT_CONFIRMED: Look = { label: "Not confirmed", status: "error" };
 const NEEDS_SIGN_IN: Look = { label: "Needs sign-in", status: "error" };
 const WAITING: Look = {
   label: "Waiting for you to sign in",
   status: "importing",
 };
-
-/** An account that does not work yet and whose sign-in is open. */
-const waits = (row: AccountRow) =>
-  row.needsPerson && row.openSignIn !== undefined;
 
 /**
  * The tags under an account's title: Default only beside another account, then its labels. Its
@@ -134,28 +141,185 @@ export const renameStart = (
     ? { initial: row.title ?? row.account, placeholder: "work" }
     : { initial: "", placeholder: accountTitle(row).title };
 
-const KEY_UNCHECKED: Look = {
-  label: "Key saved, not checked",
-  status: "disconnected",
+const CHECKING: Look = { label: "Checking…", status: "importing" };
+const NOT_CHECKED: Look = { label: "Not checked", status: "disconnected" };
+
+/** An account not known to work whose sign-in is open: that, before any check of what it had. */
+const waits = (row: AccountRow) =>
+  row.openSignIn !== undefined && (row.needsPerson || !proven(row));
+
+/** How an account that needs nobody reads: by what shows that it works, and nothing else. */
+const proofLook = (row: AccountRow): Look => {
+  if (proven(row)) {
+    return { status: "connected" };
+  }
+  if (failsUntilFixed(row)) {
+    return FAILED;
+  }
+  // Nothing is being checked while its trouble stops that, and its line says which.
+  if (row.trouble !== undefined) {
+    return NOT_CHECKED;
+  }
+  // Not confirmed yet is still being checked, for as long as connect asks; its line says why.
+  return row.proof === "checking" ||
+    (row.proof === "unreachable" && row.checkEnded !== true)
+    ? CHECKING
+    : NOT_CHECKED;
 };
 
 /**
- * A key nobody has checked yet: saved, but nothing has shown it works. A declared row's key is read
- * by its own worker, never through a request connect sees, so it says what its declaration says.
+ * One explanation for all the accounts of the row that nothing here can check: using a key shows
+ * that it works where its service says so, and nothing does anywhere else.
  */
-const uncheckedHere = (suite: SuiteRow, row: AccountRow): boolean =>
-  row.unchecked === true && !row.needsPerson && suite.declared === undefined;
+export const uncheckedLine = (suite: SuiteRow): string | null => {
+  const unchecked =
+    vouched(suite) &&
+    suite.accounts.some(
+      (row) =>
+        !row.needsPerson && (row.proof === undefined || row.proof === "none")
+    );
+  if (!unchecked) {
+    return null;
+  }
+  return suite.shownByUse === true
+    ? `It shows as connected once ${suite.name} has answered.`
+    : "Nothing here can check this account yet.";
+};
 
-/** One explanation for all the unchecked keys on the row. */
-export const uncheckedLine = (suite: SuiteRow): string | null =>
-  suite.accounts.some((row) => uncheckedHere(suite, row))
-    ? `${suite.name} must accept the key before it can show as connected.`
-    : null;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+const counted = (count: number, unit: string): string =>
+  `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+
+/** How long ago a time was, as a person says it; from a week on, its day. */
+export const agoOf = (at: string, now: number): string => {
+  const passed = now - Date.parse(at);
+  if (passed < MINUTE) {
+    return "just now";
+  }
+  if (passed < HOUR) {
+    return counted(Math.floor(passed / MINUTE), "minute");
+  }
+  if (passed < DAY) {
+    return counted(Math.floor(passed / HOUR), "hour");
+  }
+  return passed < 7 * DAY
+    ? counted(Math.floor(passed / DAY), "day")
+    : `on ${dayOf(at, new Date(now))}`;
+};
 
 /**
- * An account's status: never connected on a declared row connect cannot vouch for, nor for a key
- * nobody has checked.
+ * How old a worker's last word on an account may be before its row says it couldn't be checked. A
+ * worker says how an account is every hour, or as often as it is set to, two and a half hours apart
+ * at most (messages-bridges' settings), and nothing while its network does not answer.
  */
+const REPORT_STANDS_MS = 3 * HOUR;
+
+/** Whether a worker has gone quiet about an account it once reported on. */
+export const reportIsOld = (at: string | undefined, now: number): boolean =>
+  at !== undefined && now - Date.parse(at) > REPORT_STANDS_MS;
+
+/** When something was last checked, and whether the check just made got no answer. */
+export const checkedWords = (
+  at: string | undefined,
+  now: number,
+  missed: boolean
+): string | undefined => {
+  const ago = at === undefined ? undefined : agoOf(at, now);
+  if (!missed) {
+    return ago === undefined ? undefined : `Checked ${ago}`;
+  }
+  return ago === undefined
+    ? "Couldn't check just now. We'll try again."
+    : `Couldn't check just now. Last checked ${ago}.`;
+};
+
+/**
+ * Whether the person can have an account checked now: one that needs nobody and that something can
+ * check. A key only its own part of the server uses is checked by connect's schedule alone.
+ */
+export const canCheckNow = (suite: SuiteRow, row: AccountRow): boolean =>
+  !row.needsPerson &&
+  row.unconfirmed === undefined &&
+  row.openSignIn === undefined &&
+  row.renewalBlocked !== true &&
+  row.proof !== undefined &&
+  row.proof !== "none" &&
+  row.proof !== "checking" &&
+  suite.readBy === undefined &&
+  !cantCheck(suite, row);
+
+/**
+ * What an account nothing has shown to work yet says: only that, whatever its service answered, since
+ * the person can do nothing about it, and whether iii goes on asking.
+ */
+const unconfirmedLine = (suite: SuiteRow, row: AccountRow): string => {
+  if (row.checkEnded !== true) {
+    return `${suite.name} hasn't confirmed this account yet. iii keeps trying.`;
+  }
+  const line = `${suite.name} hasn't confirmed this account.`;
+  return canCheckNow(suite, row) ? `${line} Check it now.` : line;
+};
+
+/** When an account was last checked, in one line under it; none while its badge says it all. */
+export const checkLine = (
+  suite: SuiteRow,
+  row: AccountRow,
+  now: number
+): string | undefined => {
+  if (
+    row.needsPerson ||
+    row.unconfirmed !== undefined ||
+    waits(row) ||
+    cantCheck(suite, row)
+  ) {
+    return undefined;
+  }
+  // What stops its checks is said under it (noteOf), so this line has only since when.
+  if (row.trouble === "saved_unreadable") {
+    return row.provedAt === undefined
+      ? undefined
+      : `Last checked ${agoOf(row.provedAt, now)}.`;
+  }
+  if (failsUntilFixed(row)) {
+    return row.provedAt === undefined
+      ? undefined
+      : `Last worked ${agoOf(row.provedAt, now)}.`;
+  }
+  if (row.proof === "unreachable" && row.provedAt === undefined) {
+    return row.trouble === undefined ? unconfirmedLine(suite, row) : undefined;
+  }
+  return row.proof === "proved" || row.proof === "unreachable"
+    ? checkedWords(row.provedAt, now, row.proof === "unreachable")
+    : undefined;
+};
+
+/** What is wrong with an account, in one line under it; none while nothing is, or its badge says it. */
+export const noteOf = (
+  suite: SuiteRow,
+  row: AccountRow
+): string | undefined => {
+  if (row.told === undefined) {
+    return undefined;
+  }
+  const { account, service, waiting } = row.told;
+  const words = cantCheck(suite, row)
+    ? undefined
+    : accountWords(service, account, {
+        appSetup:
+          suite.clients?.[0] !== undefined || suite.newApp !== undefined,
+        checkNow: canCheckNow(suite, row),
+        signInAgain: row.settling === true || canReconnect(suite, row),
+      });
+  // One that needs the person but can't be signed in yet says why it can't, too.
+  return waiting !== undefined && words !== undefined && row.needsPerson
+    ? `${words} ${waiting}`
+    : (waiting ?? words);
+};
+
+/** An account's status: connected only by a real call to its service that went through. */
 export const accountLook = (suite: SuiteRow, row: AccountRow): Look | null => {
   const declared = declaredAccountLook(suite, row);
   if (declared !== undefined) {
@@ -173,11 +337,13 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look | null => {
   if (lacksInput(row)) {
     return NEEDS_ATTENTION;
   }
-  if (!uncheckedHere(suite, row)) {
-    return { status: "connected" };
-  }
-  // When every key is unchecked the suite already says so.
-  return suiteLook(suite) === KEY_UNCHECKED ? null : KEY_UNCHECKED;
+  const look = proofLook(row);
+  // One nothing can check has no state of its own: the line of its service says so (uncheckedLine).
+  return look === NOT_CHECKED &&
+    row.checkEnded !== true &&
+    row.trouble === undefined
+    ? null
+    : look;
 };
 
 /**
@@ -188,6 +354,7 @@ const inUse = (row: AccountRow): boolean =>
   !row.needsPerson &&
   row.reviewUnknown !== true &&
   row.deliveryPending !== true &&
+  !failsUntilFixed(row) &&
   !lacksInput(row) &&
   !waitsOnPage(row);
 
@@ -206,13 +373,9 @@ const accountsInUse = (suite: SuiteRow): readonly AccountRow[] => {
     : suite.accounts.filter(inUse);
 };
 
-/**
- * Whether an account of the suite works now, as connect can vouch for it: a key nobody has checked
- * is not yet known to.
- */
+/** Whether an account of the suite works now, as connect can vouch for it. */
 const works = (suite: SuiteRow): boolean =>
-  vouched(suite) &&
-  accountsInUse(suite).some((row) => !uncheckedHere(suite, row));
+  vouched(suite) && accountsInUse(suite).some(proven);
 
 /**
  * A suite's status: Connected while any account works, even when new sign-ins wait for an app;
@@ -230,12 +393,17 @@ export const suiteLook = (suite: SuiteRow): Look => {
   if (works(suite)) {
     return { status: "connected" };
   }
-  // Keys saved and not checked, with nothing else waiting on the person: neither working nor broken.
-  if (
-    suite.accounts.some((row) => uncheckedHere(suite, row)) &&
-    !suite.accounts.some((row) => row.needsPerson || waitsOnPage(row))
-  ) {
-    return KEY_UNCHECKED;
+  if (suite.accounts.some(waits)) {
+    return WAITING;
+  }
+  // Nothing waits on the person, and nothing has shown yet that an account works: the first of them
+  // says where that stands.
+  const waiting = accountsInUse(suite);
+  const [first] = waiting;
+  if (first !== undefined && waiting.length === suite.accounts.length) {
+    return (
+      waiting.map(proofLook).find((look) => look === CHECKING) ?? NOT_CHECKED
+    );
   }
   if (
     suite.accounts.length > 0 &&
@@ -243,12 +411,14 @@ export const suiteLook = (suite: SuiteRow): Look => {
   ) {
     return NOT_CONFIRMED;
   }
-  if (suite.accounts.some(waits)) {
-    return WAITING;
-  }
   if (suite.accounts.length > 0) {
+    if (
+      suite.accounts.some((row) => !row.needsPerson && failsUntilFixed(row))
+    ) {
+      return FAILED;
+    }
     return suite.accounts.some(
-      (row) => row.siteBlocked === true || (lacksInput(row) && !row.needsPerson)
+      (row) => row.siteBlocked === true || (!row.needsPerson && lacksInput(row))
     )
       ? NEEDS_ATTENTION
       : NEEDS_SIGN_IN;
@@ -283,7 +453,11 @@ export const reconnectPlace = (
 ): ReconnectPlace => {
   const canStart = canReconnect(suite, row);
   // An account waiting on the person's allow wants the Allow page, not a sign-in.
-  const wanted = row.needsPerson || waitsOnSignIn(row);
+  // Nor does one whose app lacks its secret, which a sign-in would fail for too.
+  const wanted =
+    row.needsPerson ||
+    waitsOnSignIn(row) ||
+    (row.proof === "refused" && row.trouble !== "app_secret_missing");
   const byKeyHere = canStart && suite.keyHere !== undefined;
   const signsIn = canStart && suite.keyHere === undefined;
   return {
@@ -309,15 +483,20 @@ export const needsAttention = (suite: SuiteRow): boolean => {
     ((suite.needsApp !== undefined && suite.accounts.length > 0) ||
       suite.accounts.some(
         (row) =>
-          row.needsPerson || waitsOnPage(row) || row.inputs.some(wantedNow)
+          row.needsPerson ||
+          waitsOnPage(row) ||
+          failsUntilFixed(row) ||
+          // It works, but only until its sign-in has to be renewed.
+          row.trouble === "app_secret_missing" ||
+          row.inputs.some(wantedNow)
       ))
   );
 };
 
 /**
  * Whether a suite is done: an account works; a declared row's key Kept, Given or Connected. A suite
- * whose only keys nobody has checked is not done, nor needs the person: it is under All alone, and
- * the Services line does not count it connected, until a first use says which it is.
+ * whose accounts nothing has proved yet is not done, nor needs the person: it is under All alone,
+ * and the Services line does not count it connected, until its service has answered.
  */
 export const done = (suite: SuiteRow): boolean => {
   const standing = declaredStanding(suite);

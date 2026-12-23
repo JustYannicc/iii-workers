@@ -22,6 +22,7 @@ import {
   opensTab,
 } from "../../ui/src/here.ts";
 import type { Readiness, SignInWay } from "../../ui/src/here.ts";
+import { noteOf } from "../../ui/src/look.ts";
 import { OtherWays } from "../../ui/src/other-ways.tsx";
 import {
   AccountSignIn,
@@ -375,7 +376,7 @@ test("a LinkedIn row shows why and Sign in again starts that account", () => {
   const row = linkedin?.accounts[0];
   assert.ok(linkedin && row);
   const { clicks, onStart } = recorder();
-  assert.equal(row.note, reason);
+  assert.equal(noteOf(linkedin, row), reason);
   const { press } = draw(
     new Map(),
     createElement(AccountSignIn, { row, suite: linkedin, onStart })

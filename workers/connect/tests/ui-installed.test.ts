@@ -109,7 +109,7 @@ test("the three list reads agree on one row per sign-in, including every install
   for (const name of ["Exa", "Firecrawl", "Google Maps"]) {
     const suite = rows.find((row) => row.name === name)?.suites[0];
     assert.ok(suite);
-    assert.equal(suiteLook(suite).label, "Key saved, not checked");
+    assert.equal(suiteLook(suite).label, "Not checked");
     assert.deepEqual(suite.accounts.map(accountTitle), [{ title: name }]);
   }
 });

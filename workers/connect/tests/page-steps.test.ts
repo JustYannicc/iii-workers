@@ -281,6 +281,55 @@ test("Remove clears why an earlier sign-in of the row stopped: the person acted,
   assert.deepEqual(registry.get(phases)[SERVICE], IDLE);
 });
 
+test("a report that changed only the time is read by an open page, and settles nothing", async () => {
+  let reads = 0;
+  const console = fakeConsole((id) => {
+    if (id !== "connect::steps::list") {
+      return {};
+    }
+    reads += 1;
+    return {
+      services: [
+        {
+          accounts: [
+            {
+              account: "main",
+              checked_at: `2026-12-23T1${reads}:00:00.000Z`,
+              name: "+1 202 555 0100",
+              status: "connected",
+            },
+          ],
+          accounts_kept: "one",
+          id: SERVICE,
+          name: "Chat",
+          reach: "running",
+          worker: "chat-bridge",
+        },
+      ],
+    };
+  });
+  const registry = console.registry();
+  registry.mount(phases);
+  registry.mount(rowsSettle);
+  registry.mount(forgetProblems);
+  registry.mount(stepRows);
+  const read = async () => {
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, stepRows, { suspendOnWaiting: true })
+    );
+  };
+  await read();
+  const stopped = { kind: "stopped", why: "It ended." } as const;
+  const failed = { [`${SERVICE}/main`]: "Chat did not answer. Try again." };
+  registry.set(phases, { [SERVICE]: stopped });
+  registry.set(forgetProblems, failed);
+  await console.fire("connect::accounts::on-checks-finished", {});
+  await read();
+  assert.equal(reads, 2);
+  assert.deepEqual(phaseIn(registry), stopped);
+  assert.deepEqual(registry.get(forgetProblems), failed);
+});
+
 test("an account event settles a row that only said another page had it; this page's own sign-in goes on", async () => {
   const console = steps({
     elsewhere: { why: "Chat is being signed in on another page." },

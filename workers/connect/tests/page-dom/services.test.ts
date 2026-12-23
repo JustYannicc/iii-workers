@@ -289,7 +289,7 @@ test("a completed reconnect leaves Needs attention and its count together", () =
   });
   show([broken], true);
   assert.equal(selected().querySelectorAll("li").length, 1);
-  show([{ ...broken, status: "connected" }], false);
+  show([{ ...broken, proof: "proved", status: "connected" }], false);
   assert.equal(selected().querySelectorAll("li").length, 0);
   assert.match(container.textContent, /Nothing needs you/u);
   const tabs = [...container.querySelectorAll('[role="tab"]')].map(
@@ -335,7 +335,7 @@ test("Available retains Audible while its website sign-in waits, then releases t
   show([pending], true);
   assert.equal(panel.textContent, "Audible");
   assert.equal(tab.textContent, "Available1");
-  show([{ ...pending, status: "connected" }], false);
+  show([{ ...pending, proof: "proved", status: "connected" }], false);
   assert.match(panel.textContent, /Nothing available/u);
   assert.equal(tab.textContent, "Available");
 });

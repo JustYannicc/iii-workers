@@ -48,6 +48,7 @@ const ada: Account = {
   service: "notes",
   services: ["notes"],
   sign_in_url: `${BASE}/connect/start?service=notes&account=main`,
+  proof: "proved",
   status: "connected",
 };
 

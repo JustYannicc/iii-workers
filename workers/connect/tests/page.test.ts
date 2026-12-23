@@ -36,7 +36,6 @@ import type { SuiteRow } from "../ui/src/suites.ts";
 const BASE = "https://engine.example.com:3111";
 const CHANGES = [
   "connect::accounts::check",
-  "connect::accounts::check-all",
   "connect::accounts::on-changed",
   "connect::accounts::on-checks-finished",
   "connect::accounts::set-default",
@@ -114,6 +113,9 @@ const browser = (): Opener & { readonly tabs: Tab[] } => {
     tabs,
   };
 };
+
+/** What connect answers a key it connected: an account its service has answered for. */
+const CONNECTED = sample.accounts.find(({ status }) => status === "connected");
 
 const suite = (id: string): SuiteRow => {
   const found = suitesOf(sample.services, sample.accounts).find(
@@ -616,7 +618,7 @@ test("an app connect refuses keeps the page's sentence for connect's phrase", as
 });
 
 test("a key pasted on the page is handed to connect in one step, which names the account", async () => {
-  const { asked, console } = writes(() => sample.accounts[0]);
+  const { asked, console } = writes(() => CONNECTED);
   const registry = console.registry();
   registry.set(linkKeyHere, {
     key: pastedOnce("k-notes"),
@@ -636,7 +638,7 @@ test("a key pasted on the page is handed to connect in one step, which names the
 });
 
 test("a key pasted on the page with its site goes to connect with that site", async () => {
-  const { asked, console } = writes(() => sample.accounts[0]);
+  const { asked, console } = writes(() => CONNECTED);
   const registry = console.registry();
   registry.set(linkKeyHere, {
     key: pastedOnce("k-media"),

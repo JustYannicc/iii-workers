@@ -59,6 +59,7 @@ import {
   webSessionOf,
 } from "../src/web-session-custody.ts";
 import { webSignInLive } from "../src/web-sign-in.ts";
+import { noteOf } from "../ui/src/look.ts";
 import { snapshot, startSignIn, waitState } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
@@ -1503,7 +1504,11 @@ test("an unfinished handoff and a server problem give different next steps", () 
 
 for (const [why, words] of [
   ["sign_in_incomplete", /closed.*Sign in again/u],
-  ["check_refused", /429.*later/u],
+  // The page leaves the status out: it is for agents.
+  [
+    "check_refused",
+    /refused the check of this sign-in\. Try signing in again later/u,
+  ],
 ] as const) {
   test(`the open page replaces Continue with the first sign-in's ${why} reason`, async ({
     onTestFinished,
@@ -1594,10 +1599,10 @@ for (const [why, words] of [
     await console.fire("connect::accounts::on-changed", world.events[0]);
     assert.deepEqual(registry.get(waitState).waiting, []);
     const current = await read();
-    assert.match(
-      suitesOf(current.services, current.accounts)[0]?.accounts[0]?.note ?? "",
-      words
-    );
+    const [site] = suitesOf(current.services, current.accounts);
+    const [kept] = site?.accounts ?? [];
+    assert.ok(site && kept);
+    assert.match(noteOf(site, kept) ?? "", words);
   });
 }
 

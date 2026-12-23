@@ -1,0 +1,448 @@
+// Every sentence an account's row can show, in every state and with every phrase connect can give for
+// one: plain words for a person, never a status, a token or an endpoint.
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import { AccountProof, AccountTrouble } from "../src/contracts.ts";
+import { checkPhrases } from "../src/phrases/check.ts";
+import { credentialsPhrases } from "../src/phrases/credentials.ts";
+import { oauthPhrases } from "../src/phrases/oauth.ts";
+import { reportPhrases } from "../src/phrases/report.ts";
+import { suiteReplacedPhrases } from "../src/phrases/suite-replaced.ts";
+import { tokenStorePhrases } from "../src/phrases/token-store.ts";
+import { webAccountsPhrases } from "../src/phrases/web-accounts.ts";
+import { troubleOf } from "../src/proof.ts";
+import { cantCheck, canReconnect } from "../ui/src/declared.ts";
+import {
+  accountLook,
+  canCheckNow,
+  checkLine,
+  needsAttention,
+  noteOf,
+  reconnectPlace,
+  uncheckedLine,
+} from "../ui/src/look.ts";
+import { suitesOf } from "../ui/src/suites.ts";
+import type { Account, ClientEntry, ServiceEntry } from "../ui/src/suites.ts";
+import { keyAccount, service } from "./service-answers.ts";
+
+const NOW = Date.parse("2026-12-23T12:00:00Z");
+const EARLIER = "2026-12-23T09:00:00.000Z";
+const NOT_PLAIN = /HTTP|\b\d{3}\b|endpoint|token|\{\{/iu;
+
+/** Every phrase connect can keep with an account, its parts the most technical connect has. */
+const PHRASES = Object.entries({
+  ...checkPhrases,
+  ...credentialsPhrases,
+  ...oauthPhrases,
+  ...reportPhrases,
+  ...suiteReplacedPhrases,
+  ...tokenStorePhrases,
+  ...webAccountsPhrases,
+}).map(([id, phrase]) => ({
+  id,
+  text: phrase
+    .replaceAll(/\{\{(?:service|suite)\}\}/gu, "Exa")
+    .replaceAll("{{what}}", "sign-in")
+    .replaceAll("{{answer}}", "HTTP 429, too many requests")
+    .replaceAll(/\{\{[a-z]+\}\}/gu, "the token endpoint answered HTTP 403"),
+}));
+
+/** An account's trouble as connect tells it: the sentence for agents, and its name where it has one. */
+const told = ({ id, text }: (typeof PHRASES)[number]) => {
+  const trouble = troubleOf({ id });
+  return trouble === undefined ? { text } : { text, trouble };
+};
+const LAST_ERRORS: readonly Partial<Account>[] = [
+  {},
+  ...PHRASES.map(told).map(({ text, ...rest }) => ({
+    last_error: text,
+    ...rest,
+  })),
+  ...AccountTrouble.literals.map((trouble) => ({ trouble })),
+];
+/** Why an account needs the person is a sentence; its detail, a fragment, is only ever last_error. */
+const REASONS: readonly Partial<Account>[] = PHRASES.filter(
+  ({ id, text }) =>
+    /^[A-Z].*\.$/u.test(text) &&
+    // Said of a connected account alone.
+    id !== "check.unpaid"
+)
+  .map(told)
+  .map(({ text, ...rest }) => ({ reason: text, ...rest }));
+
+const { key_unchecked: _unchecked, ...ACCEPTED } = keyAccount("exa");
+const key = service("exa", "Exa", "key");
+const signedIn = service("exa", "Exa", "sign_in");
+const declared = { kind: "key", owner: "running", readers: "owner" } as const;
+const app: ClientEntry = {
+  accounts_bound: [],
+  client_id: "example",
+  client_ref: "app_example",
+  default: true,
+  name: "Work",
+  redirect_uri: "https://engine.example.com/connect/callback",
+  secret_set: false,
+  services: ["exa"],
+  state: "set",
+  suite: "exa",
+};
+
+interface Kind {
+  readonly clients?: readonly ClientEntry[];
+  readonly entry: ServiceEntry;
+}
+const KINDS = {
+  "a client ID and secret": {
+    entry: {
+      ...key,
+      key_labels: { key: "Client secret", user: "Client ID" },
+    },
+  },
+  "a declared key": { entry: { ...key, declared } },
+  "a declared key connect can't keep current": {
+    entry: { ...key, declared: { ...declared, held: true } },
+  },
+  "a declared key nothing in iii reads": {
+    entry: { ...key, declared: { ...declared, readers: "none" } },
+  },
+  "a declared key whose place holds one it may not read": {
+    entry: { ...key, declared: { ...declared, kept_unreadable: true } },
+  },
+  "a declared key whose worker is stopped": {
+    entry: { ...key, declared: { ...declared, owner: "not_running" } },
+  },
+  "a key": { entry: key },
+  "a service that can't be connected yet": {
+    entry: { ...signedIn, connecting: { not_yet: "Exa is not ready." } },
+  },
+  "a sign-in": { entry: signedIn },
+  "a sign-in with an app": { clients: [app], entry: signedIn },
+  "a website": { entry: service("exa", "Exa", "web") },
+} satisfies Readonly<Record<string, Kind>>;
+
+/** The badge and the lines of one account's row, and what the row offers. */
+const shown = ({ clients = [], entry }: Kind, more: Partial<Account>) => {
+  const [suite] = suitesOf([entry], [{ ...ACCEPTED, ...more }], clients);
+  const [row] = suite?.accounts ?? [];
+  assert.ok(suite && row);
+  return {
+    badge: accountLook(suite, row)?.label,
+    cantCheck: cantCheck(suite, row),
+    lines: [
+      checkLine(suite, row, NOW) ?? [],
+      noteOf(suite, row) ?? [],
+      uncheckedLine(suite) ?? [],
+    ].flat(),
+    note: noteOf(suite, row),
+    offers: {
+      appSetup: suite.clients?.[0] !== undefined,
+      checkNow: canCheckNow(suite, row),
+      signInAgain: canReconnect(suite, row),
+    },
+    place: reconnectPlace(suite, row),
+  };
+};
+
+/** What a line tells the person to do, by what their row must offer for it. */
+const ADVICE = {
+  appSetup: /under Sign-in setup/u,
+  checkNow: /check it (?:here|now)/iu,
+  signInAgain:
+    /sign(?:ing)? (?:it )?in again|paste a|give (?:it|them|a client|a key)|link it again/iu,
+} as const;
+/** Sentences that speak of these to say they are not needed, or don't help. */
+const NOT_ADVICE =
+  /You don't have to sign in again\.|Signing in again won't help|Give it again under Sign-in setup/gu;
+
+/** What a row says while connect goes on checking, and only then. */
+const ASKS_AGAIN = /iii (?:asks again|keeps trying)/u;
+
+const STATES: readonly Partial<Account>[] = [
+  ...AccountProof.literals,
+  undefined,
+].flatMap((proof) =>
+  [{}, { proved_at: EARLIER }].flatMap((time) =>
+    [{}, { check_pending: true as const }, { check_ended: true as const }].map(
+      (end) => ({
+        ...time,
+        ...end,
+        ...(proof === undefined ? undefined : { proof }),
+        status: "connected" as const,
+      })
+    )
+  )
+);
+const EVERY: readonly Partial<Account>[] = [
+  ...STATES.flatMap((state) =>
+    LAST_ERRORS.map((failed) => ({ ...state, ...failed }))
+  ),
+  ...REASONS.flatMap((reason) => [
+    { ...reason, status: "needs_sign_in" as const },
+    {
+      ...reason,
+      not_confirmed: true as const,
+      status: "needs_sign_in" as const,
+    },
+  ]),
+];
+
+test.each(Object.entries(KINDS))(
+  "every line of %s is plain, and tells the person only what its row offers",
+  (_name, kind) => {
+    const seen = new Set<string>();
+    const wrong = new Set<string>();
+    for (const state of EVERY) {
+      const { cantCheck: silent, lines, note, offers } = shown(kind, state);
+      for (const line of lines) {
+        seen.add(line);
+        const advice = line.replaceAll(NOT_ADVICE, "");
+        if (
+          NOT_PLAIN.test(line) ||
+          (ADVICE.checkNow.test(advice) && !offers.checkNow) ||
+          (ADVICE.appSetup.test(line) && !offers.appSetup) ||
+          (ASKS_AGAIN.test(line) &&
+            (state.status === "needs_sign_in" || state.check_ended === true) &&
+            // A renewal costs nothing, so its hourly asking never ends.
+            state.trouble !== "renewal_refused") ||
+          (state.not_confirmed !== true &&
+            ADVICE.signInAgain.test(advice) &&
+            !offers.signInAgain)
+        ) {
+          wrong.add(line);
+        }
+      }
+      if (silent && note !== undefined) {
+        wrong.add(`beside Can't check: ${note}`);
+      }
+    }
+    assert.ok(seen.size > 4, [...seen].join("\n"));
+    assert.deepEqual([...wrong], []);
+  }
+);
+
+// The words themselves, by kind and state: what the person reads.
+const WAS = { proved_at: EARLIER } as const;
+const PAID = { check_ended: true } as const;
+const KEEPS =
+  "Exa keeps refusing to renew this sign-in. iii asks again every hour";
+const KEPT = "a declared key whose place holds one it may not read";
+const cases: readonly [
+  keyof typeof KINDS,
+  Partial<Account>,
+  string | undefined,
+  readonly string[],
+][] = [
+  [
+    "a key",
+    { proof: "unreachable" },
+    "Checking…",
+    ["Exa hasn't confirmed this account yet. iii keeps trying."],
+  ],
+  [
+    "a key",
+    { ...PAID, proof: "unreachable" },
+    "Not checked",
+    ["Exa hasn't confirmed this account. Check it now."],
+  ],
+  [
+    "a key",
+    { proof: "refused" },
+    "Error",
+    [
+      "Exa refuses this key. iii asks again by itself. If it stays this way, paste a new key.",
+    ],
+  ],
+  [
+    "a sign-in",
+    { proof: "refused" },
+    "Error",
+    [
+      "Exa refuses this sign-in. iii asks again by itself. If it stays this way, sign in again.",
+    ],
+  ],
+  [
+    KEPT,
+    { proof: "refused" },
+    "Error",
+    ["Exa refuses this key. iii asks again by itself."],
+  ],
+  [
+    "a key",
+    { ...PAID, proof: "refused" },
+    "Error",
+    [
+      "Exa refuses this key. Paste a new key, or check it here once that is sorted out at Exa.",
+    ],
+  ],
+  [
+    "a key",
+    { proof: "unpaid" },
+    "Error",
+    [
+      "Exa wants a payment before it answers. Sort that out at Exa. iii asks again by itself.",
+    ],
+  ],
+  [
+    "a key",
+    { ...PAID, proof: "unpaid" },
+    "Error",
+    [
+      "Exa wants a payment before it answers. Sort that out at Exa, then check it here.",
+    ],
+  ],
+  [
+    "a sign-in",
+    { proof: "refused", trouble: "access_missing" },
+    "Error",
+    [
+      "Exa doesn't allow what iii needs with this account. iii asks again by itself. If it stays this way, sign in again and allow that access.",
+    ],
+  ],
+  [
+    "a key",
+    { proof: "refused", trouble: "access_missing" },
+    "Error",
+    [
+      "Exa doesn't allow what iii needs with this account. iii asks again by itself. If it stays this way, paste a key that has that access.",
+    ],
+  ],
+  [
+    KEPT,
+    { proof: "refused", trouble: "access_missing" },
+    "Error",
+    [
+      "Exa doesn't allow what iii needs with this account. iii asks again by itself.",
+    ],
+  ],
+  [
+    "a client ID and secret",
+    { proof: "refused", trouble: "access_missing" },
+    "Error",
+    [
+      "Exa doesn't allow what iii needs with this account. iii asks again by itself. If it stays this way, give a client ID and secret that have that access.",
+    ],
+  ],
+  [
+    "a key",
+    { ...PAID, proof: "refused", trouble: "access_missing" },
+    "Error",
+    [
+      "Exa doesn't allow what iii needs with this account. Paste a key that has that access, or check it here once that is sorted out at Exa.",
+    ],
+  ],
+  [
+    "a key",
+    { status: "needs_sign_in", trouble: "access_missing" },
+    "Needs sign-in",
+    [
+      "Exa doesn't allow what iii needs with this account. Paste a key that has that access.",
+    ],
+  ],
+  [
+    KEPT,
+    { status: "needs_sign_in", trouble: "access_missing" },
+    "Needs sign-in",
+    ["Exa doesn't allow what iii needs with this account."],
+  ],
+  [
+    "a declared key whose worker is stopped",
+    { proof: "refused", trouble: "access_missing" },
+    "Can't check",
+    [],
+  ],
+  [
+    "a sign-in",
+    { proof: "refused", trouble: "renewal_refused" },
+    "Error",
+    [`${KEEPS}; signing in again fixes it at once.`],
+  ],
+  [
+    "a client ID and secret",
+    { proof: "refused", trouble: "renewal_refused" },
+    "Error",
+    [
+      "Exa refuses this client ID and secret. iii asks again by itself. If it stays this way, give them again.",
+    ],
+  ],
+  [
+    "a client ID and secret",
+    { status: "needs_sign_in", trouble: "key_refused" },
+    "Needs sign-in",
+    ["Exa doesn't accept this client ID and secret. Give them again."],
+  ],
+  [
+    "a sign-in with an app",
+    { ...WAS, proof: "refused", trouble: "app_secret_missing" },
+    "Error",
+    [
+      "Last worked 3 hours ago.",
+      "iii no longer has the client secret of Exa's app. Give it again under Sign-in setup.",
+    ],
+  ],
+  [
+    "a sign-in with an app",
+    { ...WAS, proof: "proved", trouble: "app_secret_missing" },
+    undefined,
+    [
+      "Checked 3 hours ago",
+      "iii no longer has the client secret of Exa's app. Give it again under Sign-in setup.",
+    ],
+  ],
+  [
+    "a sign-in",
+    { ...WAS, proof: "unreachable", trouble: "saved_unreadable" },
+    undefined,
+    [
+      "Last checked 3 hours ago.",
+      "iii isn't allowed to read this account's saved sign-in, so it can't check it.",
+    ],
+  ],
+  [
+    "a key",
+    { proof: "unreachable", trouble: "saved_unreadable" },
+    "Not checked",
+    [
+      "iii isn't allowed to read this account's saved key, so it can't check it.",
+    ],
+  ],
+];
+test.each(cases)("%s that is %j says %s: %j", (kind, stands, badge, lines) => {
+  const said = shown(KINDS[kind], {
+    last_error: "Exa answered HTTP 403, does not allow it",
+    ...stands,
+  });
+  assert.equal(said.badge, badge);
+  assert.deepEqual(said.lines, lines);
+});
+
+test("a sign-in whose app lacks its secret isn't sent to sign in first: that fails for the same reason", () => {
+  const kind = KINDS["a sign-in with an app"];
+  const { place } = shown(kind, {
+    proof: "refused",
+    trouble: "app_secret_missing",
+  });
+  assert.deepEqual([place.onRow, place.inMenu], [false, true]);
+});
+
+test("one whose app lacks its secret needs attention while it still works", () => {
+  const { entry } = KINDS["a sign-in with an app"];
+  const of = (more: Partial<Account>) =>
+    suitesOf([entry], [{ ...ACCEPTED, ...more, proof: "proved" }], [app])[0] ??
+    assert.fail();
+  assert.equal(needsAttention(of({})), false);
+  assert.equal(needsAttention(of({ trouble: "app_secret_missing" })), true);
+});
+
+test("an account keeps its words while the sign-in of another is being checked", () => {
+  const [suite] = suitesOf(
+    [signedIn],
+    [{ ...ACCEPTED, reason: "Sign in again.", status: "needs_sign_in" }]
+  );
+  const [row] = suite?.accounts ?? [];
+  assert.ok(suite && row);
+  const waits = { ...row, again: undefined };
+  assert.equal(noteOf(suite, { ...waits, settling: true }), noteOf(suite, row));
+  assert.equal(noteOf(suite, waits), "This sign-in no longer works.");
+});

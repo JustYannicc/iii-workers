@@ -107,6 +107,7 @@ const github = (base: string, step: "setup" | "review" | "allowed") => {
     service: service.id,
     services: [service.id],
     sign_in_url: service.sign_in_url,
+    proof: "proved",
     status: "connected",
   };
   const [suite] = suitesOf([service], connected ? [account] : [], [

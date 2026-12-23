@@ -34,6 +34,7 @@ const accounts = names.map((account): Account => ({
   service: tasks.id,
   services: [tasks.id],
   sign_in_url: `/connect/start?service=tasks&account=${account}`,
+  proof: "proved",
   status: "connected",
 }));
 
