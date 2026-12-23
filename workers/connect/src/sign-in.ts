@@ -51,6 +51,7 @@ import { askedOnly, askedScopes } from "./grant.ts";
 import { changedSince, keepSignIn, madeMeanwhile } from "./keep-renewal.ts";
 import {
   forgetSignIn,
+  LATE_MS,
   keepSignIn as keepUnderWay,
   keptSignIn,
   signInKey,
@@ -463,6 +464,8 @@ const STARTS_WITHIN_MS = 60_000;
 
 /** How long a used-up sign-in is remembered: longer than one is kept (kept-sign-ins.ts). */
 const SPENT_MS = 24 * 60 * 60_000;
+const spentUntil = (at: number, attempt: Attempt | undefined) =>
+  Math.max(at + SPENT_MS, (attempt?.expiresAt ?? at) + 2 * LATE_MS);
 
 /** A `state` as connect makes one: anything else is none of its own, and is not looked up. */
 const STATE = /^[\w-]{43}$/u;
@@ -634,7 +637,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       /** The states of sign-ins whose answer is being finished. */
       const busy = new Set<string>();
 
-      const ownKey = signInKey(store);
+      const ownKey = yield* signInKey(store);
       /** Keeps a sign-in through a restart, when connect's own key can be had. */
       const keepStarted = Effect.fnUntraced(function* keeping(
         state: string,
@@ -1185,6 +1188,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             leftOut: undefined,
             named,
             onPage: yield* BegunOnPage,
+            // Nothing of it is kept: a code that waits is asked for again after a restart.
+            origin: {},
             page: "",
             progress,
             redirectUri: "",
@@ -1252,26 +1257,37 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             continue;
           }
           const sofar: Finished = { ...before, withheld: [...withheld] };
-          const opened = yield* start(
-            first,
-            yield* nameFor(suiteOf(first), identity.id, sofar.record.account),
-            group.map(({ id }) => id),
-            undefined,
-            // Named by the person only if they named the account it goes with.
-            before.record.named === true,
-            baseOf(attempt.redirectUri),
-            false,
-            false,
-            attempt.clientRef,
-            undefined,
-            undefined,
-            {
-              later: attempt.later.slice(index + 1),
-              page: attempt.page,
-              progress: attempt.progress,
-              sofar,
-            }
+          const opened = yield* nameFor(
+            suiteOf(first),
+            identity.id,
+            sofar.record.account
           ).pipe(
+            Effect.flatMap((name) =>
+              start(
+                first,
+                name,
+                group.map(({ id }) => id),
+                undefined,
+                // Named by the person only if they named the account it goes with.
+                before.record.named === true,
+                baseOf(attempt.redirectUri),
+                false,
+                false,
+                attempt.clientRef,
+                undefined,
+                undefined,
+                {
+                  later: attempt.later.slice(index + 1),
+                  page: attempt.page,
+                  progress: attempt.progress,
+                  sofar,
+                }
+              )
+            ),
+            // A state worker that went away meanwhile: what was connected before stands.
+            Effect.catchDefect(() =>
+              Effect.fail(signInFailed("store", say("sign-in.unavailable")))
+            ),
             Effect.provideService(BegunOnPage, attempt.onPage),
             Effect.provideService(StartedFrom, attempt.origin),
             Effect.tapError((failure) =>
@@ -1294,10 +1310,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             return { ...sofar, next };
           }
           withheld.push(...group.map(({ name }) => name));
-          yield* noteApart(
-            sofar.record,
-            group.map(({ id }) => id),
-            false
+          yield* savedAfterwards(
+            noteApart(
+              sofar.record,
+              group.map(({ id }) => id),
+              false
+            )
           );
         }
         const done: Finished = { ...before, withheld };
@@ -1436,10 +1454,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             ? outcome.success.withheld
             : attempt.services.map(({ name }) => name);
         if (sofar !== undefined) {
-          yield* noteApart(
-            sofar.record,
-            attempt.services.map(({ id }) => id),
-            outcome._tag === "Success"
+          yield* savedAfterwards(
+            noteApart(
+              sofar.record,
+              attempt.services.map(({ id }) => id),
+              outcome._tag === "Success"
+            )
           );
         }
         const first = sofar ?? Result.getOrThrow(outcome);
@@ -1468,7 +1488,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         state: string,
         place: Parameters<typeof SignIns.Service.revive>[1]
       ) {
-        const found = yield* keptSignIn(ownKey, state);
+        const found = yield* keptSignIn(
+          ownKey,
+          state,
+          yield* Clock.currentTimeMillis
+        );
         if (found === "no_answer") {
           return LATER;
         }
@@ -1563,7 +1587,10 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           Effect.gen(function* forget() {
             const attempt = attempts.get(state);
             attempts.delete(state);
-            spent.set(state, (yield* Clock.currentTimeMillis) + SPENT_MS);
+            spent.set(
+              state,
+              spentUntil(yield* Clock.currentTimeMillis, attempt)
+            );
             yield* forgetSignIn(state);
             if (attempt !== undefined && why !== undefined) {
               yield* attempt.progress.failed(why);
@@ -1610,7 +1637,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             return yield* signInFailed("expired", say("sign-in.expired"));
           }
           busy.add(state);
-          spent.set(state, at + SPENT_MS);
+          spent.set(state, spentUntil(at, attempt));
           return yield* used(attempt, state, at).pipe(
             Effect.andThen(settle(attempt, state, params)),
             Effect.ensuring(

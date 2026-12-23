@@ -436,50 +436,64 @@ export const renameAccountLive = implement(renameAccount, (input) =>
       (member) => suiteOf(member) === suite
     );
     const web = webSites(members).length > 0;
-    const taken = yield* storedAccount({ account: input.to, service: suite });
-    if (
-      (Option.isSome(taken) && input.to !== record.account) ||
-      (sharesApp(suite) &&
-        (yield* someoneElses(suite, record.identity.id, input.to)))
-    ) {
-      return yield* new NameTaken({ account: input.to, service: suite });
-    }
-    if (web) {
-      // web-sessions keeps the session under the account's own name, so only its title changes.
-      const titled = (yield* accountsOf(suite)).some(
-        (other) => other.account !== record.account && other.title === input.to
-      );
-      if (titled) {
+    const moving = Effect.gen(function* moving() {
+      const taken = yield* storedAccount({ account: input.to, service: suite });
+      if (
+        (Option.isSome(taken) && input.to !== record.account) ||
+        (sharesApp(suite) &&
+          (yield* someoneElses(suite, record.identity.id, input.to)))
+      ) {
         return yield* new NameTaken({ account: input.to, service: suite });
       }
-      yield* modifyAccount(record, (stored) =>
-        Option.some(
-          input.to === record.account
-            ? Struct.omit(stored, ["title"])
-            : { ...stored, title: input.to }
+      if (web) {
+        // web-sessions keeps the session under the account's own name, so only its title changes.
+        const titled = (yield* accountsOf(suite)).some(
+          (other) =>
+            other.account !== record.account && other.title === input.to
+        );
+        if (titled) {
+          return yield* new NameTaken({ account: input.to, service: suite });
+        }
+        yield* modifyAccount(record, (stored) =>
+          Option.some(
+            input.to === record.account
+              ? Struct.omit(stored, ["title"])
+              : { ...stored, title: input.to }
+          )
+        );
+        return;
+      }
+      const wasDefault = Option.contains(
+        yield* defaultOf(suite),
+        record.account
+      );
+      // The sign-in moves first: if that fails, the account is still whole under its old name.
+      // The person's inputs move first: if that fails, nothing else has changed yet.
+      yield* moveInputs(record, input.to).pipe(
+        Effect.mapError(() =>
+          notRenamed(
+            say("functions.inputs-not-moved", { suite: suiteNameOf(service) })
+          )
         )
       );
+      yield* (yield* Credentials).move(suite, record.account, input.to);
+      // The person gave this name: the page shows it from now on.
+      yield* saveAccount({ ...record, account: input.to, named: true });
+      if (wasDefault) {
+        yield* setDefault(suite, input.to);
+      }
+      yield* forgetAccount(record);
+      yield* moveTold(suite, record.account, input.to);
+      return { wasDefault };
+    });
+    // Another account of the app may be getting the name this one is given.
+    const moved = yield* sharesApp(suite)
+      ? moving.pipe(oneInApp(suite))
+      : moving;
+    if (moved === undefined) {
       return { account: record.account, service: suite };
     }
-    const wasDefault = Option.contains(yield* defaultOf(suite), record.account);
-    // The sign-in moves first: if that fails, the account is still whole under its old name.
-    // The person's inputs move first: if that fails, nothing else has changed yet.
-    yield* moveInputs(record, input.to).pipe(
-      Effect.mapError(() =>
-        notRenamed(
-          say("functions.inputs-not-moved", { suite: suiteNameOf(service) })
-        )
-      )
-    );
-    yield* (yield* Credentials).move(suite, record.account, input.to);
-    // The person gave this name: the page shows it from now on.
-    yield* saveAccount({ ...record, account: input.to, named: true });
-    if (wasDefault) {
-      yield* setDefault(suite, input.to);
-    }
-    yield* forgetAccount(record);
-    yield* moveTold(suite, record.account, input.to);
-    yield* reconcileReviews(suite, wasDefault);
+    yield* reconcileReviews(suite, moved.wasDefault);
     yield* removed(name, suite, record.account);
     yield* (yield* Announce).send({
       account: input.to,
@@ -501,14 +515,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
         : { reason: fromSaying(record.reason).text }),
     });
     return { account: input.to, service: suite };
-  }).pipe(
-    // Another account of the app may be getting the name this one is given.
-    (renaming) =>
-      Effect.flatMap(suiteOfAccounts(input.service), ({ suite }) =>
-        sharesApp(suite) ? renaming.pipe(oneInApp(suite)) : renaming
-      ),
-    changingAccount(input.service)
-  )
+  }).pipe(changingAccount(input.service))
 );
 
 /** connect::accounts::on-attempt-ended: what it is raised with is what observers see. */

@@ -992,8 +992,8 @@ const declaredOf = <A>(row: A | undefined): { declared?: A } =>
   row === undefined ? {} : { declared: row };
 
 /**
- * With the address of a new app's page finished: its suite has one app, so it is made with the
- * scopes of every service of the suite.
+ * With the address of a new app's page finished: one app serves its suite and those kept apart from
+ * it, so it is made with the scopes of every service of theirs.
  */
 const appFromShown = (
   service: Service,
@@ -1009,7 +1009,7 @@ const appFromShown = (
     return { ...rest, app_from: place };
   }
   const scopes = known
-    .filter((other) => suiteOf(other) === suiteOf(service))
+    .filter((other) => appSuite(suiteOf(other)) === appSuite(suiteOf(service)))
     .flatMap(({ auth }) => (auth.type === "oauth2" ? askedScopes(auth) : []));
   return {
     ...rest,

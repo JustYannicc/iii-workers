@@ -13,7 +13,7 @@ import {
   randomBytes,
 } from "node:crypto";
 
-import { Effect, Option, Redacted, Schedule, Schema } from "effect";
+import { Effect, Option, Redacted, Schedule, Schema, Stream } from "effect";
 
 import { AccountRecord } from "./accounts.ts";
 import { Service } from "./contracts.ts";
@@ -79,6 +79,8 @@ const Sealed = Schema.Struct({
   name: Schema.String,
   sealed: Schema.String,
   until: Schema.Finite,
+  /** Its answer came: nobody else takes it, though it could not be removed yet. */
+  used: Schema.optionalKey(Schema.Literal(true)),
 });
 const store = collection("connect.sign-ins", Sealed);
 
@@ -95,8 +97,13 @@ const KEY_BYTES = 32;
 /** The name of connect's own key in the token store: no account's, since those have two parts. */
 export const KEY_NAME = "connect.sign-in-key";
 
+/** How long the token store may take: keeping a sign-in is never worth a slow start. */
+const KEY_WITHIN = "2 seconds";
+
 /** Connect's own key for these records, made once. None while the token store does not answer. */
-export const signInKey = (tokens: typeof TokenStore.Service) => {
+export const signInKey = Effect.fnUntraced(function* signInKey(
+  tokens: typeof TokenStore.Service
+) {
   let known: Redacted.Redacted | undefined;
   const readKey = Effect.gen(function* readKey() {
     const stored = yield* tokens.read(KEY_NAME);
@@ -108,9 +115,20 @@ export const signInKey = (tokens: typeof TokenStore.Service) => {
       ? Option.some(made)
       : yield* tokens.read(KEY_NAME);
   });
+  // Removed or replaced while connect runs: read anew, or a restart could open nothing.
+  yield* tokens.changes.pipe(
+    Stream.filter((name) => name === KEY_NAME),
+    Stream.runForEach(() =>
+      Effect.sync(() => {
+        known = undefined;
+      })
+    ),
+    Effect.forkScoped
+  );
   return Effect.suspend(() =>
     known === undefined
       ? readKey.pipe(
+          Effect.timeout(KEY_WITHIN),
           Effect.tap((key) =>
             Effect.sync(() => {
               known = Option.getOrUndefined(key);
@@ -123,7 +141,7 @@ export const signInKey = (tokens: typeof TokenStore.Service) => {
         )
       : Effect.succeed(Option.some(known))
   );
-};
+});
 
 const keyOf = (own: Redacted.Redacted, state: string) =>
   Buffer.from(
@@ -166,7 +184,7 @@ const unseal = (own: Redacted.Redacted, state: string, sealed: string) =>
   })();
 
 /** How long after its time a sign-in is still known, to say that it ran out and offer it again. */
-const LATE_MS = 60 * 60_000;
+export const LATE_MS = 60 * 60_000;
 
 /** Keeping one is a precaution: a state worker that fails costs a restart's worth, not the sign-in. */
 const orSaid =
@@ -211,31 +229,43 @@ export const forgetSignIn = (state: string) =>
 
 /** Takes a sign-in out before its answer is used: false when another took it, or none can say. */
 export const useUp = (state: string) =>
-  store.take(nameOf(state)).pipe(
-    Effect.map(Option.isSome),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("a kept sign-in could not be used up", cause).pipe(
-        Effect.as(false)
-      )
+  store
+    .modify(nameOf(state), (kept) =>
+      kept.used === true
+        ? Option.none()
+        : Option.some({ ...kept, sealed: "", used: true as const })
     )
-  );
+    .pipe(
+      Effect.map(Option.isSome),
+      Effect.tap((mine) => (mine ? forgetSignIn(state) : Effect.void)),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("a kept sign-in could not be used up", cause).pipe(
+          Effect.as(false)
+        )
+      )
+    );
 
 /** What is kept under a `state`: none, or that the state worker or the token store cannot say now. */
 export const keptSignIn = (
   own: Effect.Effect<Option.Option<Redacted.Redacted>>,
-  state: string
+  state: string,
+  now: number
 ) =>
   Effect.gen(function* readKept() {
     const kept = yield* store.get(nameOf(state));
-    if (Option.isNone(kept)) {
+    if (Option.isNone(kept) || kept.value.used === true) {
       return Option.none<KeptSignIn>();
     }
     const key = yield* own;
-    return Option.isNone(key)
-      ? ("no_answer" as const)
-      : unseal(key.value, state, kept.value.sealed).pipe(
-          Option.flatMap(decode)
-        );
+    if (Option.isNone(key)) {
+      // Its time is over: no use asking for the key again and again.
+      return kept.value.expiresAt <= now
+        ? Option.none<KeptSignIn>()
+        : ("no_answer" as const);
+    }
+    return unseal(key.value, state, kept.value.sealed).pipe(
+      Option.flatMap(decode)
+    );
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("a kept sign-in could not be read", cause).pipe(
@@ -250,7 +280,9 @@ export const keptAttempt = (id: string) =>
     Effect.map((all) => {
       const attempt = attemptDigest(id);
       return Option.fromNullishOr(
-        all.find((kept) => kept.attempts.includes(attempt))
+        all.find(
+          (kept) => kept.used !== true && kept.attempts.includes(attempt)
+        )
       );
     })
   );
@@ -260,7 +292,7 @@ export const tidySignIns = (now: number) =>
   store.list.pipe(
     Effect.flatMap((all) =>
       Effect.forEach(
-        all.filter(({ until }) => until <= now),
+        all.filter(({ until, used }) => until <= now || used === true),
         ({ name }) => store.remove(name),
         { discard: true }
       )
