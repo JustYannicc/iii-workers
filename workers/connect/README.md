@@ -244,7 +244,7 @@ For `client_credentials`, the service entry has `takes: "key"` and `key_labels: 
 
 **Names.** An account answers with `named`: whether the person chose its name, by signing it in, linking its key or bringing it in under a name they gave, by changing the name connect's own page suggested, or by renaming it. A name connect gave (`main`, or one taken from whom the service says a key is) is not chosen, and the Connections page does not show it as a name. Once chosen, a name stays chosen through every sign-in again; an account kept before connect said so answers `false`.
 
-**Keys saved without a check.** A key service with no identity request answers `identity_unknown: true` and `key_unchecked: true`. The page shows the account name and “Key saved, not checked”. Replacing the key starts the check over.
+**Keys saved without a check.** A key service with no identity request answers `identity_unknown: true` and `key_unchecked: true`. The page shows the account name and “Key saved, not checked”. Replacing the key starts the check over. A client of a `client_credentials` service is checked as it is linked, since the service gives it a token or refuses it, and shows as connected at once.
 
 Declare `api.key_check` only for paths that require the key. Paths match the worker’s request path or template exactly. A direct JSON 2xx counts as success. When a 200 can be inconclusive, require a matching string with `accepted`, as in Geocoding’s `{ "field": "status", "values": ["OK", "ZERO_RESULTS"] }`. The first success records `key_worked_at` and announces the change once.
 

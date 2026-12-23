@@ -10,9 +10,11 @@ import { onTestFinished, test } from "vitest";
 import { findAccount, services } from "../src/accounts.ts";
 import { linkNewKey, listServices } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
+import { listAccountsLive } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive } from "../src/services.ts";
 import { NOT_CONNECTED } from "../ui/src/failure-words.ts";
+import { suiteLook } from "../ui/src/look.ts";
 import { linkKeyHere, pastedOnce, problems } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { makeWorld } from "./harness.ts";
@@ -107,6 +109,41 @@ test("a first link through linkKeyHere mints a token and a new secret alone keep
   assert.equal(await paste(account), account);
   assert.deepEqual(sent, [user, undefined]);
   assert.equal(provider.machineTokens, before + 2);
+});
+
+test("a client whose service names nobody is connected once the service gave it a token", async () => {
+  const world = makeWorld();
+  const runtime = ManagedRuntime.make(world.layer);
+  onTestFinished(async () => {
+    await runtime.dispose();
+  });
+  const { identity: _nobody, ...unnamed } = fleet;
+  await runtime.runPromise(services.set(fleet.id, unnamed));
+  const secret = crypto.randomUUID();
+  const user = "client-8";
+  provider.clients.set(user, {
+    person: { email: "ada@example.com", id: "ada" },
+    secret,
+  });
+  const give = async (key: string) =>
+    await runtime.runPromise(
+      linkNewKeyLive.handler({ key, service: fleet.id, user }).pipe(
+        Effect.match({
+          onFailure: (failed) => failed._tag,
+          onSuccess: () => "linked",
+        })
+      )
+    );
+  assert.equal(await give(crypto.randomUUID()), "SignInFailed");
+  assert.equal(await give(secret), "linked");
+  const listedServices = await runtime.runPromise(listServicesLive.handler({}));
+  const { accounts } = await runtime.runPromise(listAccountsLive.handler({}));
+  assert.equal(accounts.length, 1);
+  assert.equal(accounts[0]?.identity_unknown, true);
+  assert.equal(accounts[0]?.key_unchecked, undefined);
+  const [suite] = suitesOf(listedServices.services, accounts);
+  assert.ok(suite);
+  assert.equal(suiteLook(suite).status, "connected");
 });
 
 test.each([
