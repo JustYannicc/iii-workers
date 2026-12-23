@@ -312,6 +312,8 @@ export interface AppRedirects {
   readonly redirect: string;
   readonly from?: GetItRow;
   readonly site?: string;
+  /** The sites there are, when they are known: picked from a list. */
+  readonly siteOptions?: ServiceEntry["site_options"];
 }
 
 export interface OAuthApp {
@@ -326,6 +328,8 @@ export interface OAuthApp {
   readonly secretSet: boolean;
   readonly redirects: AppRedirects;
   readonly usable: boolean;
+  /** It was given while the page showed the address a sign-in sends now. */
+  readonly knowsAddress?: true;
 }
 
 export interface SuiteRow {
@@ -718,8 +722,7 @@ export const appKnowsAddress = (
     suite.accounts.length === 0 &&
     // Its key may be one to replace, asked first: the provider's question then opens the tab.
     suite.declared === undefined &&
-    app !== undefined &&
-    app.redirects.recorded === app.redirects.redirect
+    app?.knowsAddress === true
   );
 };
 

@@ -14,10 +14,11 @@ import { onTestFinished, test, vi } from "vitest";
 import { sample } from "../../ui/fixtures/sample.ts";
 import { AppForm, AppNeeded, firstAppName } from "../../ui/src/app-needed.tsx";
 import type {
-  AppControls,
+  AppFormControls,
   AppInput,
   ControlButtonProps,
   ControlInputProps,
+  ControlSiteProps,
 } from "../../ui/src/app-needed.tsx";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { OAuthApp, SuiteRow } from "../../ui/src/suites.ts";
@@ -42,7 +43,25 @@ const PlainInput = ({
 }: ControlInputProps) =>
   createElement("input", { disabled, id, onChange, placeholder, value });
 
-const controls: AppControls = { Button: PlainButton, Input: PlainInput };
+const PlainSite = ({ id, label, onChange, value }: ControlSiteProps) =>
+  createElement(
+    "div",
+    null,
+    createElement("label", { htmlFor: id }, label),
+    createElement(PlainInput, {
+      id,
+      onChange: (event) => {
+        onChange(event.currentTarget.value);
+      },
+      value,
+    })
+  );
+
+const controls: AppFormControls = {
+  Button: PlainButton,
+  Input: PlainInput,
+  SiteField: PlainSite,
+};
 
 const zendesk = (() => {
   const found = suitesOf(sample.services, sample.accounts).find(

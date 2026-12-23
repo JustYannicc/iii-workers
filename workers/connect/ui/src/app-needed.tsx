@@ -45,6 +45,15 @@ export interface ControlInputProps {
   readonly onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
 }
 
+/** What the forms ask of a site's field: SiteChoice takes it. */
+export interface ControlSiteProps {
+  readonly id: string;
+  readonly label: string;
+  readonly options?: AppRedirects["siteOptions"] | undefined;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+}
+
 /** The controls the forms are drawn with: the kit's on the page, plain elements in a test. */
 export interface AppControls {
   readonly Button: ComponentType<ControlButtonProps>;
@@ -54,6 +63,12 @@ export interface AppControls {
     readonly value: string;
     readonly label?: string;
   }>;
+}
+
+/** The controls an app's form is drawn with. */
+export interface AppFormControls extends AppControls {
+  /** A site of the service's: picked from its list where it has one, else typed. */
+  readonly SiteField: ComponentType<ControlSiteProps>;
 }
 
 /** Why the app form cannot be saved as it is, if it cannot. */
@@ -172,14 +187,12 @@ const appInput = (typed: {
 
 /** One labelled line of the form. */
 const TextLine = ({
-  children,
   id,
   input: TextInput,
   label,
   onText,
   ...field
 }: Pick<ControlInputProps, "disabled" | "placeholder"> & {
-  children?: ReactNode;
   id: string;
   input: AppControls["Input"];
   label: string;
@@ -198,7 +211,6 @@ const TextLine = ({
         onText(event.currentTarget.value);
       }}
     />
-    {children}
   </div>
 );
 
@@ -233,7 +245,7 @@ const Introduction = ({
 export const AppForm = ({
   name,
   needs,
-  controls: { Button: SaveButton, Input: TextInput, Copy },
+  controls: { Button: SaveButton, Input: TextInput, SiteField, Copy },
   idleMs = IDLE_BLANK_MS,
   onSave,
   footer,
@@ -245,7 +257,7 @@ export const AppForm = ({
 }: {
   name: string;
   needs: AppRedirects;
-  controls: AppControls;
+  controls: AppFormControls;
   idleMs?: number;
   onSave: (given: AppInput) => Promise<void>;
   footer?: ReactNode;
@@ -335,15 +347,16 @@ export const AppForm = ({
           value={clientId}
         />
         {client === undefined && needs.site !== undefined && (
-          <TextLine
-            id={`${id}-site`}
-            input={TextInput}
-            label={needs.site}
-            onText={setSite}
-            value={site}
-          >
+          <div className="flex flex-col gap-2">
+            <SiteField
+              id={`${id}-site`}
+              label={needs.site}
+              onChange={setSite}
+              options={needs.siteOptions}
+              value={site}
+            />
             <GetIt from={needs.siteFrom} what="the site" />
-          </TextLine>
+          </div>
         )}
         <ClientOptions
           client={client}
@@ -382,7 +395,7 @@ export const AppNeeded = ({
   saveLabel,
 }: {
   suite: SuiteRow;
-  controls: AppControls;
+  controls: AppFormControls;
   /** How long a pasted secret may sit with nothing typed before it is blanked. */
   idleMs?: number;
   onSave: (given: AppInput) => Promise<void>;
