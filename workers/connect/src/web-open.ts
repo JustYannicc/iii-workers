@@ -91,6 +91,14 @@ export const keepOpen = (
   known?: OpenBeforeRead
 ) =>
   keep(record, (stored) => {
+    if (
+      state.checked_at !== undefined &&
+      stored.web_checked_at !== undefined &&
+      state.checked_at < stored.web_checked_at
+    ) {
+      // From before what is kept: it could bring back a sign-in that has ended.
+      return stored.web_open;
+    }
     const open = openIn(state, stored.web_open);
     // A list read from before a sign-in opened says nothing of it.
     const opened =

@@ -91,6 +91,16 @@ export interface ServiceChoice {
   readonly sendsTo?: string;
 }
 
+/** An account's website sign-in that waits for the person in a tab of iii's browser. */
+export interface OpenSignInRow {
+  readonly service: string;
+  readonly tab?: string;
+  /** This page's person said they are signed in, and the site is being asked. */
+  readonly checking?: true;
+  /** Starts it over, for a tab that no longer works: the open one ends. */
+  readonly over?: Action;
+}
+
 export interface AccountRow {
   /** For a suite with a checklist: its services by id, on, left out by the person, or withheld. */
   readonly choice?: {
@@ -146,7 +156,7 @@ export interface AccountRow {
    * are signed in for, and the tab, when connect knows it. While it is set no other sign-in of the
    * account is offered, which would end this one.
    */
-  readonly openSignIn?: { readonly service: string; readonly tab?: string };
+  readonly openSignIn?: OpenSignInRow;
   /**
    * The person signed in and it could not be confirmed: the service its row checks that sign-in
    * for, or discards it for (connect::accounts::web-check and web-discard).
@@ -504,13 +514,16 @@ const withOpenSignIn = (row: AccountRow, account: Account): AccountRow => {
   if (account.signing_in === undefined || service === undefined) {
     return row;
   }
-  const { note: _before, unconfirmed: _kept, ...rest } = row;
+  const { note: _before, unconfirmed: _kept, again: over, ...rest } = row;
   const { tab } = account.signing_in;
-  return {
-    ...rest,
-    again: undefined,
-    openSignIn: tab === undefined ? { service } : { service, tab },
-  };
+  const open: Mutable<OpenSignInRow> = { service };
+  if (tab !== undefined) {
+    open.tab = tab;
+  }
+  if (over !== undefined) {
+    open.over = over;
+  }
+  return { ...rest, again: undefined, openSignIn: open };
 };
 
 const accountRow = (
