@@ -1,6 +1,6 @@
-// What is done in a shared project is seen by everyone in it: the functions that need no approval
-// look whose project it is and refuse a shared one, and the ones beside them run there only once
-// the person approved exactly that call. A stand-in for connect and Todoist, no engine.
+// Who hears of a change in a shared project. Adding and changing a task tells nobody, so it runs.
+// Commenting does, and completing or reopening may: those look first and refuse, and the ones beside
+// them run only once the person approved exactly that call. A stand-in for connect and Todoist.
 import assert from "node:assert/strict";
 
 import { refusedWith, wentTo, withConnect } from "connect/testing";
@@ -15,17 +15,13 @@ import {
   closeTask,
   createComment,
   createSharedComment,
-  createSharedTask,
   createTask,
   describeCloseShared,
   describeCommentShared,
-  describeCreateShared,
   describeReopenShared,
-  describeUpdateShared,
   NeedsPersonApproval,
   reopenSharedTask,
   reopenTask,
-  updateSharedTask,
   updateTask,
 } from "../src/contracts.ts";
 import { createCommentLive } from "../src/projects.ts";
@@ -69,7 +65,22 @@ const OTHERS_SEE = [...PROJECTS.keys()].filter(
   (name) => name !== "inbox" && name !== "mine"
 );
 
-const task = (project_id: string) => ({
+const ME = "u-me";
+/** What Todoist says of whose a task is; what is left out here is left out there. */
+interface Whose {
+  readonly added_by_uid?: string | null;
+  readonly assigned_by_uid?: string | null;
+  readonly parent_id?: string | null;
+  readonly responsible_uid?: string | null;
+}
+const MINE: Whose = {
+  added_by_uid: ME,
+  assigned_by_uid: null,
+  parent_id: null,
+  responsible_uid: null,
+};
+
+const task = (project_id: string, whose: Whose = MINE) => ({
   added_at: null,
   checked: false,
   completed_at: null,
@@ -83,38 +94,38 @@ const task = (project_id: string) => ({
   project_id,
   section_id: null,
   updated_at: null,
+  ...whose,
 });
-const section = (project_id: string) => ({
-  description: null,
-  id: `section-${project_id}`,
-  is_archived: false,
-  is_collapsed: false,
-  name: "Ideas",
-  project_id,
-  section_order: 1,
-});
+/** What a test's Todoist says beside its projects. */
+interface Said {
+  /** The status `/api/v1/user` answers with. */
+  readonly me?: number;
+  /** Where a list of sub-tasks goes on; null at its end. */
+  readonly more?: string | null;
+  readonly subtasks?: readonly { readonly id: string }[];
+  readonly whose?: Whose;
+}
 
-/**
- * Todoist with those projects, a task `in-<project>` and a section `section-<project>` in each, and
- * one of them the Inbox.
- */
+/** Todoist with those projects and a task `in-<project>` in each. */
 const todoistWith =
-  (inbox: string) =>
+  ({ me = 200, more = null, subtasks = [], whose }: Said) =>
   ({ method, path }: Sent): Answer => {
     const [kind, id = ""] = path.split("/").slice(3);
     if (kind === "user") {
-      return { body: { inbox_project_id: inbox }, status: 200 };
+      return { body: { id: ME }, status: me };
+    }
+    if (method === "GET" && kind === "projects") {
+      return {
+        body: { id, name: `Project ${id}`, ...PROJECTS.get(id) },
+        status: 200,
+      };
     }
     if (method === "GET") {
-      const project = id.slice(id.indexOf("-") + 1);
-      if (kind === "projects") {
-        return {
-          body: { id, name: `Project ${id}`, ...PROJECTS.get(id) },
-          status: 200,
-        };
-      }
       return {
-        body: kind === "sections" ? section(project) : task(project),
+        body:
+          id === ""
+            ? { next_cursor: more, results: subtasks }
+            : task(id.slice(id.indexOf("-") + 1), whose),
         status: 200,
       };
     }
@@ -130,7 +141,7 @@ const todoistWith =
   };
 
 const gate = new GateStandIn();
-const worker = (caller = "test", inbox = "inbox") =>
+const worker = (caller = "test", said: Said = {}) =>
   withConnect(
     Layer.mergeAll(
       serve(
@@ -143,7 +154,7 @@ const worker = (caller = "test", inbox = "inbox") =>
       ),
       serve(gate.consume)
     ),
-    todoistWith(inbox),
+    todoistWith(said),
     { caller: { worker: caller }, service: todoist.service }
   );
 type Run = ReturnType<typeof worker>["run"];
@@ -158,106 +169,134 @@ const statusOf = (
 ) =>
   result._tag === "Failure" ? refusedWith(result.failure)?.status : undefined;
 
-/** Every way to name a place, for each function that needs no approval. */
-const everyWay = async (run: Run, project: string) => {
+/** The approval's own functions aside, every call that may tell somebody: two of them comments. */
+const telling = async (run: Run, project: string) => {
   const id = `in-${project}`;
   return [
-    await run(call(createTask, { content: "x", project_id: project })),
-    await run(
-      call(createTask, { content: "x", section_id: `section-${project}` })
-    ),
-    await run(call(createTask, { content: "x", parent_id: id })),
-    await run(call(updateTask, { content: "x", id })),
-    await run(call(closeTask, { id })),
-    await run(call(reopenTask, { id })),
     await run(call(createComment, { content: "Done", project_id: project })),
     await run(call(createComment, { content: "Done", task_id: id })),
+    await run(call(closeTask, { id })),
+    await run(call(reopenTask, { id })),
   ];
 };
+const THEIRS: Whose = { ...MINE, assigned_by_uid: "u-else" };
 
 test.each(OTHERS_SEE)(
-  "nothing is done in a project others may see: %s",
+  "in a project others may see, nothing that tells somebody is done: %s",
   async (project) => {
-    const { run, sent } = worker();
-    const results = await everyWay(run, project);
-    assert.deepEqual(
-      results.map(statusOf),
-      results.map(() => 403)
-    );
+    const { run, sent } = worker("test", { whose: THEIRS });
+    const results = await telling(run, project);
+    assert.deepEqual(results.map(statusOf), [403, 403, 403, 403]);
     assert.deepEqual(writes(sent), []);
   }
 );
 
-test("a project only the person sees takes every change", async () => {
-  const project = "mine";
-  const { run, sent } = worker();
-  const results = await everyWay(run, project);
+test("in a project only the person sees, everything runs, whoever a task names", async () => {
+  const { run, sent } = worker("test", { whose: THEIRS });
+  const results = await telling(run, "mine");
   assert.deepEqual(
     results.map(({ _tag }) => _tag),
     results.map(() => "Success")
   );
-  const id = `in-${project}`;
+  assert.deepEqual(writes(sent).map(wentTo), [
+    "POST /api/v1/comments",
+    "POST /api/v1/comments",
+    "POST /api/v1/tasks/in-mine/close",
+    "POST /api/v1/tasks/in-mine/reopen",
+  ]);
+});
+
+test("adding and changing a task runs in a shared project too, and looks at nothing", async () => {
+  const { run, sent } = worker();
+  const results = [
+    await run(call(createTask, { content: "x", project_id: "shared" })),
+    await run(call(createTask, { content: "x", parent_id: "in-shared" })),
+    await run(call(createTask, { content: "x" })),
+    await run(call(updateTask, { content: "x", id: "in-shared" })),
+  ];
   assert.deepEqual(
-    writes(sent).map(({ path }) => path),
+    results.map(({ _tag }) => _tag),
+    results.map(() => "Success")
+  );
+  assert.deepEqual(
+    sent.map((one) => [wentTo(one), one.body]),
     [
-      "/api/v1/tasks",
-      "/api/v1/tasks",
-      "/api/v1/tasks",
-      `/api/v1/tasks/${id}`,
-      `/api/v1/tasks/${id}/close`,
-      `/api/v1/tasks/${id}/reopen`,
-      "/api/v1/comments",
-      "/api/v1/comments",
+      ["POST /api/v1/tasks", { content: "x", project_id: "shared" }],
+      ["POST /api/v1/tasks", { content: "x", parent_id: "in-shared" }],
+      ["POST /api/v1/tasks", { content: "x" }],
+      ["POST /api/v1/tasks/in-shared", { content: "x" }],
     ]
   );
 });
 
-test("a shared place is refused beside one of the person's own", async () => {
-  const { run, sent } = worker();
-  const results = [
-    await run(
-      call(createTask, {
-        content: "x",
-        project_id: "mine",
-        section_id: "section-shared",
-      })
-    ),
-    await run(
-      call(createTask, {
-        content: "x",
-        parent_id: "in-shared",
-        project_id: "mine",
-      })
-    ),
-  ];
-  assert.deepEqual(results.map(statusOf), [403, 403]);
+/** Completing and reopening the shared project's task. */
+const both = async (run: Run) => [
+  statusOf(await run(call(closeTask, { id: "in-shared" }))),
+  statusOf(await run(call(reopenTask, { id: "in-shared" }))),
+];
+
+test.each([
+  ["nobody", MINE],
+  ["the person", { ...MINE, assigned_by_uid: ME, responsible_uid: ME }],
+])(
+  "the person's own task in a shared project is completed and reopened, assigned to %s",
+  async (_who, whose) => {
+    const { run, sent } = worker("test", { whose });
+    assert.deepEqual(await both(run), [undefined, undefined]);
+    assert.deepEqual(writes(sent).map(wentTo), [
+      "POST /api/v1/tasks/in-shared/close",
+      "POST /api/v1/tasks/in-shared/reopen",
+    ]);
+  }
+);
+
+const { added_by_uid: _by, ...NO_MAKER } = MINE;
+const { assigned_by_uid: _from, ...NO_ASSIGNER } = MINE;
+const { responsible_uid: _to, ...NO_ASSIGNEE } = MINE;
+
+test.each<[string, Said]>([
+  ["somebody else made it", { whose: { ...MINE, added_by_uid: "u-else" } }],
+  ["its maker is unknown", { whose: { ...MINE, added_by_uid: null } }],
+  ["somebody else assigned it", { whose: THEIRS }],
+  ["somebody else has it", { whose: { ...MINE, responsible_uid: "u-else" } }],
+  ["its maker is left out", { whose: NO_MAKER }],
+  ["who assigned it is left out", { whose: NO_ASSIGNER }],
+  ["who has it is left out", { whose: NO_ASSIGNEE }],
+])(
+  "a task in a shared project is neither completed nor reopened when %s",
+  async (_why, said) => {
+    const { run, sent } = worker("test", said);
+    assert.deepEqual(await both(run), [403, 403]);
+    assert.deepEqual(writes(sent), []);
+  }
+);
+
+test("nothing is done when Todoist does not say who the person is", async () => {
+  const { run, sent } = worker("test", { me: 503 });
+  for (const refused of [
+    await run(call(closeTask, { id: "in-shared" })),
+    await run(call(reopenTask, { id: "in-shared" })),
+  ]) {
+    assert.equal(refused._tag, "Failure");
+  }
   assert.deepEqual(writes(sent), []);
+});
+
+test("completing takes sub-tasks along and reopening the tasks above, so both count as somebody else's", async () => {
+  const over = worker("test", { subtasks: [{ id: "under" }] });
+  assert.deepEqual(await both(over.run), [403, undefined]);
+  const cut = worker("test", { more: "c2" });
+  assert.deepEqual(await both(cut.run), [403, undefined]);
+  const under = worker("test", { whose: { ...MINE, parent_id: "above" } });
+  assert.deepEqual(await both(under.run), [undefined, 403]);
 });
 
 test("a refusal names the function that asks, and nothing of the project's", async () => {
-  const { run } = worker();
+  const { run } = worker("test", { whose: THEIRS });
   const result = await run(call(closeTask, { id: "in-shared" }));
   assert.ok(result._tag === "Failure");
   assert.match(result.failure.message, /todoist::tasks::close-shared/u);
-  assert.doesNotMatch(result.failure.message, /Project shared|Water/u);
-});
-
-test("a new task without a place goes to the Inbox, looked at and named", async () => {
-  const { run, sent } = worker();
-  await run(call(createTask, { content: "x" }));
-  assert.deepEqual(sent.map(wentTo), [
-    "GET /api/v1/user",
-    "GET /api/v1/projects/inbox",
-    "POST /api/v1/tasks",
-  ]);
-  assert.deepEqual(sent.at(-1)?.body, { content: "x", project_id: "inbox" });
-});
-
-test("an Inbox others may see is refused like any project", async () => {
-  const { run, sent } = worker("test", "shared");
-  const result = await run(call(createTask, { content: "x" }));
-  assert.equal(statusOf(result), 403);
-  assert.deepEqual(writes(sent), []);
+  assert.doesNotMatch(result.failure.message, /Project shared|Water|u-else/u);
 });
 
 test("a comment names one place, never both or none, and a day is a day", async () => {
@@ -290,16 +329,12 @@ const fromSession = { metadata: { __harness_session: "s_1" } };
 const id = "in-shared";
 const title = "Water the plants";
 const project_name = "Project shared";
-const NEW = { content: "Buy soil", project_id: "shared", project_name };
 const ONE = { id, project_name, title };
-const CHANGE = { ...ONE, content: "Water all plants" };
 const NOTE = { content: "Done", project_name, task_id: id, title };
 const PROJECT_NOTE = { content: "Done", project_id: "shared", project_name };
 
 /** Every function that asks, called as the agent harness releases a held call. */
 const everyShared = async (run: Run) => [
-  await run(call(createSharedTask, NEW, fromSession)),
-  await run(call(updateSharedTask, CHANGE, fromSession)),
   await run(call(closeSharedTask, ONE, fromSession)),
   await run(call(reopenSharedTask, ONE, fromSession)),
   await run(call(createSharedComment, NOTE, fromSession)),
@@ -319,8 +354,6 @@ test("without the person's approval nothing is even looked at", async () => {
 
 test("approved, each is done in the shared project, without what only the person reads", async () => {
   gate.clear();
-  gate.allow(createSharedTask, NEW, "s_1");
-  gate.allow(updateSharedTask, CHANGE, "s_1");
   gate.allow(closeSharedTask, ONE, "s_1");
   gate.allow(reopenSharedTask, ONE, "s_1");
   gate.allow(createSharedComment, NOTE, "s_1");
@@ -334,8 +367,6 @@ test("approved, each is done in the shared project, without what only the person
   assert.deepEqual(
     writes(sent).map(({ body, path }) => [path, body]),
     [
-      ["/api/v1/tasks", { content: "Buy soil", project_id: "shared" }],
-      [`/api/v1/tasks/${id}`, { content: "Water all plants" }],
       [`/api/v1/tasks/${id}/close`, undefined],
       [`/api/v1/tasks/${id}/reopen`, undefined],
       ["/api/v1/comments", { content: "Done", task_id: id }],
@@ -350,16 +381,13 @@ const misnamed = async (
   wrong: { readonly project_name?: string; readonly title?: string }
 ) => {
   const calls = {
-    change: { ...CHANGE, ...wrong },
     note: { ...NOTE, ...wrong },
     one: { ...ONE, ...wrong },
   };
-  gate.allow(updateSharedTask, calls.change, "s_1");
   gate.allow(createSharedComment, calls.note, "s_1");
   gate.allow(closeSharedTask, calls.one, "s_1");
   gate.allow(reopenSharedTask, calls.one, "s_1");
   return [
-    await run(call(updateSharedTask, calls.change, fromSession)),
     await run(call(createSharedComment, calls.note, fromSession)),
     await run(call(closeSharedTask, calls.one, fromSession)),
     await run(call(reopenSharedTask, calls.one, fromSession)),
@@ -372,48 +400,27 @@ test.each([{ title: "Something harmless" }, { project_name: "My own" }])(
     gate.clear();
     const { run, sent } = worker("harness");
     const results = await misnamed(run, wrong);
-    assert.deepEqual(results.map(statusOf), [409, 409, 409, 409]);
+    assert.deepEqual(results.map(statusOf), [409, 409, 409]);
     assert.deepEqual(writes(sent), []);
   }
 );
 
-test("a new task or comment lands only in the project whose name was approved", async () => {
+test("a comment lands only in the project whose name was approved", async () => {
   gate.clear();
   const { run, sent } = worker("harness");
-  const elsewhere = { ...NEW, section_id: "section-mine" };
-  const renamed = { ...NEW, project_name: "My own" };
   const note = { ...PROJECT_NOTE, project_name: "My own" };
-  gate.allow(createSharedTask, elsewhere, "s_1");
-  gate.allow(createSharedTask, renamed, "s_1");
   gate.allow(createSharedComment, note, "s_1");
-  const results = [
-    await run(call(createSharedTask, elsewhere, fromSession)),
-    await run(call(createSharedTask, renamed, fromSession)),
-    await run(call(createSharedComment, note, fromSession)),
-  ];
-  assert.deepEqual(results.map(statusOf), [409, 409, 409]);
+  const result = await run(call(createSharedComment, note, fromSession));
+  assert.equal(statusOf(result), 409);
   assert.deepEqual(writes(sent), []);
 });
 
-test("the person approving a call reads the project, the account, the title and what changes", async () => {
+test("the person approving a call reads the project, the account, the title and what is said", async () => {
   const { run } = worker();
   const lines = [
     await run(
-      call(describeCreateShared, {
-        arguments: { ...NEW, due_string: "tomorrow", labels: ["home"] },
-      })
+      call(describeCloseShared, { arguments: { ...ONE, account: "work" } })
     ),
-    await run(
-      call(describeUpdateShared, {
-        arguments: {
-          ...CHANGE,
-          account: "work",
-          due_date: "2026-12-24",
-          labels: [],
-        },
-      })
-    ),
-    await run(call(describeCloseShared, { arguments: ONE })),
     await run(call(describeReopenShared, { arguments: ONE })),
     await run(call(describeCommentShared, { arguments: NOTE })),
     await run(call(describeCommentShared, { arguments: PROJECT_NOTE })),
@@ -422,9 +429,7 @@ test("the person approving a call reads the project, the account, the title and 
   assert.deepEqual(
     lines.map((line) => line._tag === "Success" && line.success.summary),
     [
-      `${place}, default account: add the task "Buy soil"; due "tomorrow"; labels "home"`,
-      `${place}, account "work": change the task "Water the plants" to title "Water all plants"; due 2026-12-24; labels none`,
-      `${place}, default account: complete the task "Water the plants"`,
+      `${place}, account "work": complete the task "Water the plants"`,
       `${place}, default account: reopen the task "Water the plants"`,
       `${place}, default account: comment on the task "Water the plants": "Done"`,
       `${place}, default account: comment on the project: "Done"`,
@@ -440,14 +445,15 @@ test.each([
   ["one letter under many accents", `a${"\u0301".repeat(300)}`],
   ["quotes", '"; account "other'.repeat(20)],
   ["characters that turn the line round", "\u202E".repeat(300)],
+  ["characters nobody sees", "\u200B".repeat(300)],
 ])(
   "no text pushes the project, the account or the task out of the line: %s",
   async (_what, long) => {
     const { run } = worker();
     const line = await run(
-      call(describeUpdateShared, {
+      call(describeCommentShared, {
         arguments: {
-          ...CHANGE,
+          ...NOTE,
           account: "work",
           project_name: long,
           title: long,
@@ -460,10 +466,10 @@ test.each([
     assert.match(
       summary.slice(0, SHOWN),
       new RegExp(
-        `^In the shared Todoist project ${quotes}, account "work": change the task ${quotes} to title "Water all plants"`,
+        `^In the shared Todoist project ${quotes}, account "work": comment on the task ${quotes}: "Done"$`,
         "u"
       )
     );
-    assert.doesNotMatch(summary, /[\p{Cc}\u202E]/u);
+    assert.doesNotMatch(summary, /[\p{Cc}\u200B\u202E]/u);
   }
 );

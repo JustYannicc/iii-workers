@@ -47,7 +47,13 @@ iii call connect::accounts::sign-in service=todoist account=work   # the link to
 
 Every function takes `account`, the name of a connected Todoist account, and uses the default account without it. Reads are marked `readOnly` on their contracts and listed in `iii-permissions.yaml`; everything else writes to the person's Todoist.
 
-What others would see is a function of its own. Creating, changing, completing, reopening and commenting look first whose project it is, and refuse a shared one (and a team's or a public one, and any Todoist says too little about) with `ServiceRefused`, status 403, having done nothing. The `-shared` function beside each does it there, once per call the person approved: they read the project's name and the task's title, which the call gives and the worker checks against Todoist before it changes anything. A new task that names no place goes to the Inbox, which is looked at the same way.
+What may tell somebody else is a function of its own. In a shared project (or a team's, a public one, or any Todoist says too little about) everyone sees what is done, but Todoist tells people only of some of it:
+
+- **Adding and changing a task** tells nobody, so it runs there as anywhere. Neither can assign the task to anyone.
+- **Completing and reopening** a task may tell whoever made it, assigned it or has it. `::close` and `::reopen` run when all of those are the person. Otherwise they refuse with `ServiceRefused`, status 403, having done nothing; so they do when Todoist does not say, when completing would take sub-tasks along, and when a sub-task to reopen has a task above it.
+- **A comment** reaches everyone in the project, so `todoist::comments::create` refuses a shared one.
+
+The `-shared` function beside each of those three does it there, once per call the person approved: they read the project's name and the task's title, which the call gives and the worker checks against Todoist before it does anything.
 
 | Function | Does |
 | --- | --- |
@@ -57,7 +63,7 @@ What others would see is a function of its own. Creating, changing, completing, 
 | `todoist::tasks::create` | Add a task |
 | `todoist::tasks::update` | Change a task's fields |
 | `todoist::tasks::close`, `todoist::tasks::reopen` | Complete a task, or undo that |
-| `todoist::tasks::create-shared`, `::update-shared`, `::close-shared`, `::reopen-shared` | The same in a shared project, each call approved by the person |
+| `todoist::tasks::close-shared`, `::reopen-shared` | The same in a shared project where Todoist may tell somebody else, each call approved by the person |
 | `todoist::tasks::delete` | Remove a task for good, in any project: a deployment that lets agents change tasks without asking should still ask before this |
 | `todoist::projects::list`, `todoist::projects::get` | Projects |
 | `todoist::sections::list` | Sections, of one project or all |
@@ -114,7 +120,7 @@ What a subscriber may rely on:
 | `AccountNotFound` | No Todoist account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked or can no longer be renewed | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Todoist or connect could not be reached; the sign-in is kept | Try again later |
-| `ServiceRefused` | Todoist answered with an error, such as 404 for an unknown task; or the project is shared (403), or the title or name given is not Todoist's (409), and nothing was done | Read its `reason` |
+| `ServiceRefused` | Todoist answered with an error, such as 404 for an unknown task; or somebody else may be told (403), or the title or name given is not Todoist's (409), and nothing was done | Read its `reason` |
 | `NeedsPersonApproval` | A `-shared` function was called without the person's approval of exactly that call | Ask them |
 | `UnexpectedAnswer` | Todoist answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
@@ -134,8 +140,8 @@ What a subscriber may rely on:
 | `src/contracts.ts` | The functions' contracts |
 | `src/shapes.ts` | What Todoist answers: a task, a project, a section, a label, a comment, a page |
 | `src/tasks.ts`, `src/projects.ts` | The handlers: tasks; projects, sections, labels and comments |
-| `src/places.ts` | Whose project a change lands in, and the refusal of a shared one |
-| `src/shared.ts` | The changes others see, and the line the person approving one reads |
+| `src/places.ts` | Who may be told of a change, and the refusal when that is somebody else |
+| `src/shared.ts` | What may tell somebody else, and the line the person approving one reads |
 | `src/events.ts` | `todoist::on-task-changed` and the sync poll behind it |
 | `src/settings.ts` | The event's settings: how often, which account |
 | `live/` | The event's proof on a scratch engine: a stand-in for connect and Todoist, a subscriber that knows only the event, and restarts of each side and of the engine |
