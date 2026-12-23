@@ -21,6 +21,20 @@ export const DATA_CENTRES = [
   "zoho.sg",
 ] as const;
 
+const REGIONS: Readonly<Record<(typeof DATA_CENTRES)[number], string>> = {
+  "zoho.ae": "United Arab Emirates",
+  "zoho.com": "United States",
+  "zoho.com.au": "Australia",
+  "zoho.com.cn": "China",
+  "zoho.eu": "Europe",
+  "zoho.in": "India",
+  "zoho.jp": "Japan",
+  "zoho.sa": "Saudi Arabia",
+  "zoho.sg": "Singapore",
+  "zoho.uk": "United Kingdom",
+  "zohocloud.ca": "Canada",
+};
+
 // https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html
 const IDENTITY_SCOPES = ["openid", "email"];
 
@@ -28,6 +42,10 @@ const SITE = {
   example: "zoho.eu",
   kind: "host",
   name: "Your Zoho data centre",
+  options: DATA_CENTRES.map((value) => ({
+    label: `${REGIONS[value]} (${value})`,
+    value,
+  })),
 } as const;
 
 /**

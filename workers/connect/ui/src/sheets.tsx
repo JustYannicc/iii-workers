@@ -16,7 +16,7 @@ import { useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { AppNeeded } from "./app-needed.tsx";
-import type { AppControls, AppInput } from "./app-needed.tsx";
+import type { AppFormControls, AppInput } from "./app-needed.tsx";
 import { pasteWords, withPasteAgain } from "./declared.ts";
 import { KeyForm } from "./key-form.tsx";
 import type { KeyInput } from "./key-form.tsx";
@@ -27,14 +27,16 @@ import {
 } from "./pane-visible.ts";
 import type { Pane } from "./pane-visible.ts";
 import { IDLE_BLANK_MS } from "./secret-field.ts";
+import { SiteChoice } from "./site-choice.tsx";
 import { startsWithApp } from "./suites.ts";
 import type { SuiteRow } from "./suites.ts";
 
 /** The kit's controls the forms are drawn with. */
-export const KIT_CONTROLS: AppControls = {
+export const KIT_CONTROLS: AppFormControls = {
   Button,
   Copy: CopyButton,
   Input,
+  SiteField: SiteChoice,
 };
 
 /**
