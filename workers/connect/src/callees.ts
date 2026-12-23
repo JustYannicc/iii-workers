@@ -470,6 +470,9 @@ export const webDiscard = defineFunction({
  */
 export const WebAccountState = Schema.Struct({
   active_sign_in: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  // Only while one is open: its tab in iii's browser, and when the wait for the person ends.
+  active_tab: Schema.optionalKey(Schema.String),
+  active_until: Schema.optionalKey(Schema.String),
   check_status: Schema.optionalKey(Schema.Int),
   account: Schema.String,
   checked_at: Schema.optionalKey(Schema.String),

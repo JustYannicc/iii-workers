@@ -156,6 +156,14 @@ const RecordFields = {
   web_pending: Schema.optionalKey(
     Schema.Union([Schema.Literal(true), Schema.String])
   ),
+  // For a web account: the sign-in open in a tab of iii's browser (web-open.ts).
+  web_open: Schema.optionalKey(
+    Schema.Struct({
+      id: Schema.String,
+      tab: Schema.optionalKey(Schema.String),
+      until: Schema.optionalKey(Schema.String),
+    })
+  ),
   // For a web account: when connect first told a keeper where its session is kept. Until then
   // no state connects it, so a state read before an account was removed cannot connect the one
   // made under its name since.
@@ -1652,6 +1660,7 @@ const shown = (
       // a listing or the page.
       "account_id",
       "web_app",
+      "web_open",
       "web_pending",
       "web_start",
       "client_id",

@@ -272,11 +272,13 @@ const saidOnRow = (suite: SuiteRow, problem: string) =>
 /** The rows while a sign-in is being checked: none of them starts another, which would end it. */
 const settling = (suite: SuiteRow): SuiteRow => ({
   ...suite,
-  accounts: suite.accounts.map(({ unconfirmed: _kept, ...row }) => ({
-    ...row,
-    again: undefined,
-    turnOn: [],
-  })),
+  accounts: suite.accounts.map(
+    ({ openSignIn: _open, unconfirmed: _kept, ...row }) => ({
+      ...row,
+      again: undefined,
+      turnOn: [],
+    })
+  ),
 });
 
 const connectionStatus = (suite: SuiteRow) => {
@@ -370,7 +372,10 @@ const SuiteAccounts = ({
   const reopen =
     waiting && onContinue !== undefined ? undefined : reopenFor(suite, undo);
   const shown = checking ? settling(suite) : suite;
-  const progress = waiting || reopen !== undefined;
+  // The account's own row says that its website sign-in is open, and what to do.
+  const onRow =
+    !checking && suite.accounts.some((row) => row.openSignIn !== undefined);
+  const progress = !onRow && (waiting || reopen !== undefined);
   if (suite.accounts.length === 0 && !progress && problem === null) {
     return null;
   }
