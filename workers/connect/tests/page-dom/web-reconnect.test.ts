@@ -201,7 +201,7 @@ test("Reopen keeps the explicit Reconnect choice when the account still needs si
   const page = await mountConnections(client, { panels: true });
   searchList(page.container).find("Network");
   await page.press("Sign in again for home at Network");
-  const label = "Reopen the sign-in for home at Network";
+  const label = "Reopen the Network sign-in";
   await vi.waitFor(() => {
     assert.equal(page.button(label).disabled, false);
   });

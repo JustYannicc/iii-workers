@@ -1,11 +1,10 @@
-// Another account of a suite that has one: named here and signed in (a sign-in the console starts
-// by itself), its key given in a sheet (a key service), or the sign-in page opened (one that asks
-// for more than the console can); and one signed in elsewhere, brought in.
+// Another account of a suite that has one: signed in at once, after its address where each account
+// has its own, or its key given in a sheet; and one signed in elsewhere, brought in. Nobody is
+// asked for a name: the account is named for who signed in, and Rename on its row changes that.
 
 import { FormSheet } from "console-blocks/blocks/forms";
 import { Button } from "console-blocks/ui/button";
-import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
-import { Input } from "console-blocks/ui/input";
+import { FieldError } from "console-blocks/ui/field";
 import { useId, useState } from "react";
 
 import type { Give, Start } from "./actions.ts";
@@ -24,104 +23,69 @@ import {
 } from "./sign-in-buttons.tsx";
 import { SiteChoice } from "./site-choice.tsx";
 import { whyNotSite } from "./site.ts";
-import { tidyName } from "./suites.ts";
+import { anotherAction } from "./suites.ts";
 import type { Action, Mutable, SignInInput, SuiteRow } from "./suites.ts";
 
-/** Why a name typed for another account cannot be used, if it cannot. */
-export const whyNotName = (suite: SuiteRow, account: string) => {
-  if (account === "") {
-    return "Give it a name, such as work or personal.";
-  }
-  return suite.accounts.some((row) => row.account === account)
-    ? `${account} is here already. Use Reconnect beside it.`
-    : null;
-};
-
 /**
- * An account of a suite the console can sign in: the person names it, and gives its address first
- * where each account has its own (AWS's start address and region, a GitLab or Zendesk site). The
- * first account's button says Connect; another's, Add another <suite> account.
+ * A sign-in whose address is each account's own (AWS's access portal, a GitLab or Zendesk site):
+ * the sheet asks for the address alone and goes on to the sign-in.
  */
-export const NameAnother = ({
+export const SiteSignIn = ({
   suite,
   onStart,
   first = false,
 }: {
   suite: SuiteRow;
   onStart: Start;
-  /** The suite's first account: the button says Connect <suite> and the name may be left as it is. */
+  /** The suite's first account: the button says Connect <suite>. */
   first?: boolean;
 }) => {
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState(first ? "main" : "");
   const [site, setSite] = useState("");
+  const [region, setRegion] = useState("");
+  const [problem, setProblem] = useState<{
+    field: "site" | "region";
+    message: string;
+  } | null>(null);
   const choice = useClientChoice(suite, site);
+  const field = useId();
+  const asks = suite.asksSite;
+  if (asks === undefined) {
+    return null;
+  }
+  const show = () => {
+    setProblem(null);
+    setOpen(true);
+  };
   const close = () => {
     choice.handleChange(undefined);
     setOpen(false);
   };
-  const [region, setRegion] = useState("");
-  const [problem, setProblem] = useState<{
-    field: "name" | "site" | "region";
-    message: string;
-  } | null>(null);
-  const field = useId();
-  const invalid = (part: string) =>
-    problem?.field === part
-      ? ({
-          "aria-invalid": true,
-          "aria-describedby": `${field}-problem`,
-        } as const)
-      : {};
-  const asks = suite.asksSite;
-  const action = (account: string): Action => {
-    const input: Mutable<SignInInput> = {
-      account,
-      service: suite.connect.input.service,
-    };
-    const given = site.trim().toLowerCase();
-    if (asks !== undefined && given !== "") {
-      input.site = given;
-    }
-    if (asks?.region !== undefined && region.trim() !== "") {
-      input.region = region.trim().toLowerCase();
-    }
-    return { input, kind: "sign-in" };
-  };
-  const account = tidyName(name);
-  const typed = action(account);
-  const title = first
-    ? `Connect ${suite.name}`
-    : `Add another ${suite.name} account`;
+  const { input, ...rest } = first ? suite.connect : anotherAction(suite);
+  const given: Mutable<SignInInput> = { ...input };
+  if (site.trim() !== "") {
+    given.site = site.trim().toLowerCase();
+  }
+  if (asks.region !== undefined && region.trim() !== "") {
+    given.region = region.trim().toLowerCase();
+  }
+  const action: Action = { ...rest, input: given };
   return (
     <>
       {first ? (
-        <Button
-          onClick={() => {
-            setProblem(null);
-            setOpen(true);
-          }}
-          size="sm"
-        >
-          <NewTab action={typed} suite={suite} />
+        <Button onClick={show} size="sm">
+          <NewTab action={action} suite={suite} />
           {suite.signInWith === undefined
             ? `Connect ${suite.name}`
             : `Sign in with ${suite.signInWith}`}
         </Button>
       ) : (
-        <AddButton
-          suite={suite}
-          onClick={() => {
-            setName("");
-            setProblem(null);
-            setOpen(true);
-          }}
-        />
+        <AddButton onClick={show} suite={suite} />
       )}
       <FormSheet
         footer={
           <>
-            <ContinueButtons action={typed} label="Connect" suite={suite} />
+            <ContinueButtons action={action} label="Connect" suite={suite} />
             <Button onClick={close} type="button" variant="outline">
               Cancel
             </Button>
@@ -134,70 +98,40 @@ export const NameAnother = ({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          const nameProblem = whyNotName(suite, account);
-          if (nameProblem !== null) {
-            setProblem({ field: "name", message: nameProblem });
+          const why = whyNotSite(asks, given.site ?? "", given.region ?? "");
+          setProblem(why);
+          if (why !== null) {
             return;
           }
-          if (asks !== undefined) {
-            const why = whyNotSite(
-              asks,
-              typed.input.site ?? "",
-              typed.input.region ?? ""
-            );
-            if (why !== null) {
-              setProblem(why);
-              return;
-            }
-          }
-          setProblem(null);
           setOpen(false);
           // Inside the submit, so the browser lets the sign-in's tab open.
           onStart(
             suite,
-            choice.take(suite, typed),
+            choice.take(suite, action),
             sentPrivately(event.nativeEvent) ? "private" : "here"
           );
         }}
         open={open}
-        title={title}
+        title={
+          first ? `Connect ${suite.name}` : `Add another ${suite.name} account`
+        }
       >
-        <Field data-invalid={problem?.field === "name" || undefined}>
-          <FieldLabel htmlFor={field}>
-            Name for the {first ? "" : "new "}
-            {suite.name} account
-          </FieldLabel>
-          <Input
-            {...invalid("name")}
-            autoComplete="off"
-            id={field}
-            onChange={(event) => {
-              setName(event.currentTarget.value);
-            }}
-            placeholder="work"
-            value={name}
-          />
-        </Field>
-        {asks !== undefined && (
-          <SiteChoice
-            describedBy={`${field}-problem`}
-            id={`${field}-site`}
-            invalid={problem?.field === "site"}
-            label={asks.name}
-            onChange={setSite}
-            options={asks.options}
-            value={site}
-          />
-        )}
-        {asks !== undefined && (
-          <OAuthClientPicker
-            onChange={choice.handleChange}
-            site={site}
-            suite={suite}
-            value={choice.value}
-          />
-        )}
-        {asks?.region !== undefined && (
+        <SiteChoice
+          describedBy={`${field}-problem`}
+          id={`${field}-site`}
+          invalid={problem?.field === "site"}
+          label={asks.name}
+          onChange={setSite}
+          options={asks.options}
+          value={site}
+        />
+        <OAuthClientPicker
+          onChange={choice.handleChange}
+          site={site}
+          suite={suite}
+          value={choice.value}
+        />
+        {asks.region !== undefined && (
           <SiteChoice
             describedBy={`${field}-problem`}
             id={`${field}-region`}
@@ -251,7 +185,7 @@ export const AddAccount = ({
   give: Give;
   manage: Manage;
   onStart: Start;
-  /** Opens the checklist of a suite of several services, which asks for the name too. */
+  /** Opens the checklist of a suite of several services. */
   onChoose: () => void;
   problem: string | null;
 }) => {
@@ -269,25 +203,26 @@ export const AddAccount = ({
       </>
     );
   }
-  if (suite.canName) {
+  if (suite.asksSite !== undefined) {
     return (
       <>
-        <NameAnother onStart={onStart} suite={suite} />
+        <SiteSignIn onStart={onStart} suite={suite} />
         {bringIn}
       </>
     );
   }
+  const another = anotherAction(suite);
   return (
     <>
       <AddButton
         newTab
         onClick={() => {
-          onStart(suite, suite.connect);
+          onStart(suite, another);
         }}
         suite={suite}
       />
       <PrivateTab
-        action={suite.connect}
+        action={another}
         label={`Add another ${suite.name} account in a private tab`}
         onStart={onStart}
         suite={suite}

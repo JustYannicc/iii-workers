@@ -9,6 +9,7 @@ import { sample } from "../ui/fixtures/sample.ts";
 import { reconnectPlace, suiteLook, suitesUnder } from "../ui/src/look.ts";
 import { nextStep } from "../ui/src/next-step.ts";
 import {
+  anotherAction,
   clientsAt,
   importClientId,
   secretName,
@@ -210,15 +211,12 @@ test("connecting asks connect for the link; a site's row asks for its address fi
     input: { service: "todoist" },
     kind: "sign-in",
   });
-  assert.equal(suite("todoist").canName, true);
   assert.equal(suite("todoist").asksSite, undefined);
   assert.notEqual(suite("notes").keyHere, undefined);
-  assert.equal(suite("notes").canName, false);
   assert.deepEqual(suite("zendesk").connect, {
     input: { service: "zendesk" },
     kind: "sign-in",
   });
-  assert.equal(suite("zendesk").canName, true);
   assert.deepEqual(suite("zendesk").asksSite, {
     kind: "label",
     example: "your-company",
@@ -306,7 +304,6 @@ test("a site used through its own pages connects and reconnects like a sign-in",
     input: { service: "network" },
     kind: "sign-in",
   });
-  assert.equal(web[0]?.canName, true);
 });
 
 test("an Amazon device sign-in starts from one button, Sign in with Amazon, with nothing asked", () => {
@@ -900,4 +897,23 @@ test("a shared issuer offers the same named clients at every API site and skips 
     );
     assert.equal(importClientId(row, site), "shared-id");
   }
+});
+
+test("another account is asked for under a free name of connect's own, and the first under none", () => {
+  const google = suitesOf(
+    sample.services,
+    sample.accounts,
+    sample.clients
+  ).find(({ id }) => id === "google");
+  assert.ok(google);
+  assert.equal(google.connect.input.account, undefined);
+  const named = (...names: readonly string[]) =>
+    anotherAction({
+      ...google,
+      accounts: names.flatMap((account) =>
+        google.accounts.slice(0, 1).map((row) => ({ ...row, account }))
+      ),
+    }).input.account;
+  assert.equal(named("work"), "main");
+  assert.equal(named("main", "main-2"), "main-3");
 });

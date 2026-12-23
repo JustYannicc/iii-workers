@@ -21,8 +21,9 @@ import {
 import type { CenterService, codeSignIn, Service } from "./contracts.ts";
 import { DeviceSignIns } from "./device-sign-in.ts";
 import { signInFailed } from "./failures.ts";
+import { freeName } from "./own-label.ts";
 import { ownerOnly } from "./owner-only.ts";
-import { freeName, tidyName } from "./pages.ts";
+import { tidyName } from "./pages.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 
 const ownedCenter = Effect.fnUntraced(function* ownedCenter(id: string) {

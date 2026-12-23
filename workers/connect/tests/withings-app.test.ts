@@ -44,7 +44,6 @@ test("the shared setup shows the callback and requires the secret before offerin
       assert.ok(ready?.givenApp);
       assert.equal(ready.needsApp, undefined);
       assert.equal(ready.importHere, undefined);
-      assert.equal(ready.canName, true);
     }).pipe(Effect.provide(world.layer))
   );
 });
