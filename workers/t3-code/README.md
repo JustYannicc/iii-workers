@@ -64,11 +64,11 @@ A new thread runs with full access, as T3 Code starts its own: the agent may do 
 
 ## What T3 Code refuses
 
-A refusal arrives as `T3Refused` with T3 Code's own error tag, never its words, which may name a folder or a branch. While there is no connection, calls fail with `T3Away` and the reason. When the connection breaks during `threads::start`, T3 Code may have started the thread: the call fails with `T3Unanswered`, and the same call with its `request_id` finds out without starting a second one.
+A refusal arrives as `T3Refused` with T3 Code's own error tag, never its words, which may name a folder or a branch. `InternalError` is this worker's word for a call T3 Code broke on: it may have done it. While there is no connection, calls fail with `T3Away` and the reason. When the connection breaks during `threads::start`, T3 Code may have started the thread: the call fails with `T3Unanswered`, and the same call with its `request_id` finds out without starting a second one.
 
 ## Building on the connection
 
-Code of this worker that follows T3 Code takes the service `T3` from `src/t3/t3.ts`. There is one connection for the whole worker. It is opened again whenever it is lost, after half a second and then up to every 15 seconds, with the token as it is then.
+Code of this worker that follows T3 Code takes the service `T3` from `src/t3/t3.ts`. There is one connection for the whole worker. It is opened again whenever it is lost, after half a second when it had held for ten seconds, and at most 15 seconds later otherwise, with the token as it is then.
 
 | Of `T3` | What it gives |
 | --- | --- |
@@ -77,6 +77,6 @@ Code of this worker that follows T3 Code takes the service `T3` from `src/t3/t3.
 | `whileConnected(follow)` | Runs `follow` on every new connection until it is lost. Use it for whatever has to follow T3 Code all the time |
 | `state` | Connected or not, since when and why |
 
-- **Ids:** T3 Code takes the ids its clients choose and answers a repeated `commandId` as it did the first time. Make them with `idFor(…)` from `src/ids.ts`, from what the request is about, and a repeat starts nothing twice. They all begin with `iii:`, so a message or thread that came from iii is known when T3 Code sends it back.
+- **Ids:** T3 Code takes the ids its clients choose and answers a repeated `commandId` as it did the first time. So after `T3Away` or `InternalError` from `dispatch` or `launch`, when nobody knows whether it was done, send the same `commandId` again. Make them with `idFor(…)` from `src/ids.ts`, from what the request is about, and a repeat starts nothing twice. They all begin with `iii:`, so a message or thread that came from iii is known when T3 Code sends it back.
 - **Shapes:** `src/t3/wire.ts` holds the fields this worker reads. Add the ones you need; T3 Code's own definitions are in `packages/contracts/src/orchestrationV2.ts` of its repository.
 - **Tests:** `tests/stand-in.ts` is a real socket on loopback that speaks T3 Code's frames and takes one token. Its answers come from a real T3 Code.

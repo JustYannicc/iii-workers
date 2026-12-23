@@ -1,6 +1,7 @@
 // T3 Code, kept connected: one connection for the whole worker, opened again whenever it is lost,
 // with the token as it is at that moment. Everything this worker does with T3 goes through here.
 import {
+  Clock,
   Context,
   DateTime,
   Effect,
@@ -58,6 +59,7 @@ export interface T3Place<R> {
 // Half a second between tries, doubling, at most 15 seconds: T3's restart is over in a few.
 const FIRST_WAIT = 500;
 const LONGEST_WAIT = 15_000;
+const HELD = 10_000;
 
 /** What the log calls it. */
 const CONNECTION = "the connection to T3 Code";
@@ -136,8 +138,10 @@ export const makeT3 = <R>({ address, token }: T3Place<R>) =>
       yield* Effect.gen(function* keep() {
         let wait = FIRST_WAIT;
         while (true) {
-          // A connection that worked starts the waits over.
-          if (yield* once(address)) {
+          const began = yield* Clock.currentTimeMillis;
+          const worked = yield* once(address);
+          // A connection that held starts the waits over; one that breaks at once does not.
+          if (worked && (yield* Clock.currentTimeMillis) - began > HELD) {
             wait = FIRST_WAIT;
           }
           yield* Effect.sleep(wait);
