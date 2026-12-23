@@ -36,6 +36,7 @@ import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
 import { appSuite, sharesApp } from "./apart.ts";
 import { sendAs, whyNotList } from "./api.ts";
+import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
 import { checkAccount as check, checkAll } from "./check.ts";
 import { listedConsole } from "./consoles.ts";
@@ -500,7 +501,14 @@ export const renameAccountLive = implement(renameAccount, (input) =>
         : { reason: fromSaying(record.reason).text }),
     });
     return { account: input.to, service: suite };
-  }).pipe(changingAccount(input.service))
+  }).pipe(
+    // Another account of the app may be getting the name this one is given.
+    (renaming) =>
+      Effect.flatMap(suiteOfAccounts(input.service), ({ suite }) =>
+        sharesApp(suite) ? renaming.pipe(oneInApp(suite)) : renaming
+      ),
+    changingAccount(input.service)
+  )
 );
 
 /** connect::accounts::on-attempt-ended: what it is raised with is what observers see. */
