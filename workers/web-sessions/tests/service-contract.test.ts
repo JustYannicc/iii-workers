@@ -995,29 +995,30 @@ interface NickPublished {
 }
 
 /** The nickname typed, read as the field holds it now, right before the click that saves it. */
-const nickSteps = (typed: string, published: Partial<NickPublished> = {}) => [
-  { do: "go", path: "/account" } as const,
-  {
-    do: "fill",
-    prepares: true,
-    target: { css: "input[name=nick]" },
-    value: typed,
-  } as const,
-  {
-    as: "post",
-    do: "preview",
-    fields: {
-      seen: { css: "[data-user]" },
-      text: { css: "input[name=nick]", prop: "value" },
+const nickSteps = (typed: string, published: Partial<NickPublished> = {}) =>
+  [
+    { do: "go", path: "/account" },
+    {
+      do: "fill",
+      prepares: true,
+      target: { css: "input[name=nick]" },
+      value: typed,
     },
-    published: { content: ["text"], ...published },
-  } as const,
-  {
-    commits: true,
-    do: "click",
-    target: { css: "input[name=share]" },
-  } as const,
-];
+    {
+      as: "post",
+      do: "preview",
+      fields: {
+        seen: { css: "[data-user]" },
+        text: { css: "input[name=nick]", prop: "value" },
+      },
+      published: { content: ["text"], ...published },
+    },
+    {
+      commits: true,
+      do: "click",
+      target: { css: "input[name=share]" },
+    },
+  ] as const;
 
 /** The approved send of a nickname: the facts as its arguments, the audience among them or not. */
 const nickWrite = (
@@ -1124,4 +1125,79 @@ test("what a send publishes names the preview's own fields, read right before th
 // After every test: Vitest runs top-level code while it collects the tests, before any runs.
 afterAll(async () => {
   await site.close();
+});
+
+// ---- A deletion for good -----------------------------------------------------------------------
+
+const forgetNick = {
+  id: "stand-in-shop::profile::forget",
+  onBehalf: "deletes_for_good",
+} as const;
+
+/** The approved deletion of a nickname, run with these steps. */
+const forgetRun = (
+  steps: readonly Step[],
+  gone: string,
+  args: Readonly<Record<string, Schema.Json>>,
+  audience?: string
+) =>
+  outcome(
+    approvedIntent(
+      shop.site.id,
+      { arguments: args, contract: forgetNick, decidedAt: undefined },
+      {
+        account,
+        audience,
+        shows: { post: { seen: "Ada", text: gone } },
+        steps,
+        write: `Forget ${gone}`,
+      }
+    ).pipe(Effect.flatMap((intent) => shop.run({ account, intent, steps })))
+  );
+
+test("a deletion for good names what goes, and commits only when the page reads what was approved", async () => {
+  const h = harness({ vault });
+  const [go, fill, reads, commit] = nickSteps("bob");
+  const { published: _published, ...bare } = reads;
+  const naming: readonly Step[] = [
+    go,
+    fill,
+    { ...bare, removed: ["text"] },
+    commit,
+  ];
+  const approved = { name: "bob", seen: "Ada" };
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      return {
+        approved: yield* forgetRun(naming, "bob", approved),
+        // The page names another thing than the approved one: nothing goes.
+        otherThing: yield* forgetRun(naming, "bobby", {
+          ...approved,
+          name: "bobby",
+        }),
+        // What goes is one of the arguments the person approved.
+        notApproved: yield* forgetRun(naming, "bob", { seen: "Ada" }),
+        // A preview that names nothing that goes, or names it as something published.
+        unnamed: yield* forgetRun([go, fill, bare, commit], "bob", approved),
+        published: yield* forgetRun([go, fill, reads, commit], "bob", approved),
+        // Nobody sees a deletion, so no audience goes with it.
+        audience: yield* forgetRun(
+          naming,
+          "bob",
+          { ...approved, to: "all" },
+          "all"
+        ),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    approved: "ok",
+    audience: "NotAllowed",
+    notApproved: "NotAllowed",
+    otherThing: "NotAsAgreed",
+    published: "NotAllowed",
+    unnamed: "NotAllowed",
+  });
 });

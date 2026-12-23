@@ -45,13 +45,17 @@ import { gateWorker, standingGate } from "./gate-hook.ts";
 const fn = (
   function_id: string,
   worker: string,
-  marks: { readOnly?: boolean; onBehalf?: string } = {},
+  marks: { calledBy?: boolean; readOnly?: boolean; onBehalf?: string } = {},
   namespace = "default",
   version = "1.0.0"
 ): Registered => ({
   description: `${function_id} does something.`,
   function_id,
-  marks: { onBehalf: marks.onBehalf, readOnly: marks.readOnly ?? false },
+  marks: {
+    calledBy: marks.calledBy ?? false,
+    onBehalf: marks.onBehalf,
+    readOnly: marks.readOnly ?? false,
+  },
   namespace,
   version,
   worker,
@@ -104,6 +108,7 @@ const known = (overrides: Partial<Known> = {}): Known => ({
     fn("todoist::tasks::create", "todoist", { onBehalf: "nobody_else" }),
     fn("todoist::comments::create", "todoist"),
     fn("messages::send", "messages", { onBehalf: "sends" }),
+    fn("todoist::filters::delete", "todoist", { onBehalf: "deletes_for_good" }),
     fn("notify::send", "notify", { onBehalf: "sends_to_person" }),
     fn("aws::session::run", "aws", { onBehalf: "administers" }),
     fn("secrets::get", "secrets", { readOnly: true }),
@@ -148,6 +153,8 @@ test("a reviewed worker's marks let agents through; its unmarked write and what 
   assert.equal(at(k, "notify::send").decision, "continue");
   const send = at(k, "messages::send");
   assert.ok(send.decision === "continue" && send.asks, "held by the gate");
+  const gone = at(k, "todoist::filters::delete");
+  assert.ok(gone.decision === "continue" && gone.asks, "held by the gate");
   assert.equal(at(k, "todoist::comments::create").basis, "reviewed_unmarked");
   assert.equal(at(k, "todoist::comments::create").decision, "deny");
   assert.equal(at(k, "aws::session::run").decision, "deny");
@@ -165,6 +172,45 @@ test("a call that names no namespace changes something when any of them would", 
     namespace: undefined,
   });
   assert.ok(verdict.decision === "continue" && verdict.changes);
+});
+
+test("a deletion that says who calls it is refused to agents, whatever anyone chose for it", () => {
+  const id = "vault::items::forget";
+  const forget = fn(id, "vault", {
+    calledBy: true,
+    onBehalf: "deletes_for_good",
+  });
+  const refused = { basis: "called_by", decision: "deny", worker: "vault" };
+  for (const over of [
+    {},
+    // Named among the asks, and so held by the gate: the person's yes there would run it.
+    { asks: [id] },
+    { reads: [id] },
+    { classes: new Map([[`default/${id}`, chose("asks", "vault")]]) },
+    { classes: new Map([[`default/${id}`, chose("reads", "vault")]]) },
+    { mode: "list" },
+  ] as const) {
+    const k = known({
+      registry: registryOf(forget),
+      reviewedWorkers: ["vault"],
+      ...over,
+    });
+    assert.deepEqual(at(k, id), refused, JSON.stringify(over));
+    // A call that names no namespace is refused when any of them is one.
+    assert.deepEqual(
+      decide(k, { functionId: id, namespace: undefined }),
+      refused
+    );
+  }
+  // Without the sentence it is the gate's to hold, as a send is.
+  const asked = at(
+    known({
+      registry: registryOf(fn(id, "vault", { onBehalf: "deletes_for_good" })),
+      reviewedWorkers: ["vault"],
+    }),
+    id
+  );
+  assert.ok(asked.decision === "continue" && asked.asks);
 });
 
 test("the person's choice decides, over the definition's; the list still wins over both", () => {
@@ -423,6 +469,7 @@ const ListedFunction = Schema.Struct({
     Schema.Struct({
       read_only: Schema.optionalKey(Schema.Boolean),
       on_behalf: Schema.optionalKey(Schema.String),
+      called_by: Schema.optionalKey(Schema.String),
     })
   ),
 });
@@ -697,6 +744,43 @@ test("on the worker: an unlisted stock write is refused with where the person de
   );
   assert.equal(read.decision, "deny");
   assert.equal(own.decision, "continue");
+});
+
+test("on the worker: a deletion whose metadata says who calls it is refused, though it is among the asks and the gate holds it", async () => {
+  const id = "vault::items::forget";
+  const forget: Listed = {
+    description: "Forgets an item.",
+    function_id: id,
+    metadata: { on_behalf: "deletes_for_good" },
+    namespace: "default",
+    worker_name: "vault",
+  };
+  const { gate, listed } = fresh();
+  await Effect.runPromise(
+    Ref.update(gate, (entry) => ({
+      ...entry,
+      always_ask: [...entry.always_ask, id],
+    }))
+  );
+  const asked = async (metadata: NonNullable<Listed["metadata"]>) =>
+    await runWorker(
+      Ref.set(listed, [{ ...forget, metadata }]).pipe(
+        Effect.andThen(call(refresh, {})),
+        Effect.andThen(asAgent(id))
+      ),
+      listed,
+      gate,
+      [id]
+    );
+  // The same function without the sentence goes on: the gate holds it, and it asks the person.
+  const held = await asked({ on_behalf: "deletes_for_good" });
+  assert.equal(held.decision, "continue");
+  const refused = await asked({
+    called_by: "The person, by a button on its page",
+    on_behalf: "deletes_for_good",
+  });
+  assert.equal(refused.decision, "deny");
+  assert.match(refused.reason ?? "", /its worker says who calls it/u);
 });
 
 test("on the worker: a function registered after start is refused until classified, then reads goes on", async () => {

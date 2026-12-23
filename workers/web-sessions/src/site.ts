@@ -99,8 +99,8 @@ export const defineSite = (site: Site) => ({
   /**
    * A json write that goes only as the request the person approved: `binds` holds, by JSON
    * pointer into the body, the facts the person approved, rebuilt from the function's own
-   * arguments, and `terms` which of them are the total, the recipient, or what it publishes.
-   * Built from person-approval's proof, so the handler asks the person first.
+   * arguments, and `terms` which of them are the total, the recipient, what it publishes or what it
+   * deletes. Built from person-approval's proof, so the handler asks the person first.
    */
   approvedJson: (proof: PersonApproved<ApprovalSpec>, input: ApprovedJson) =>
     approvedJsonOf(site.id, proof, input),

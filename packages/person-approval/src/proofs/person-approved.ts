@@ -1,5 +1,5 @@
 // The proof `requirePersonApproval` hands back: a person allowed exactly this call, once, and the
-// receipt is spent. A kit that spends or sends on a person's behalf takes it as an argument, so
+// receipt is spent. A kit that spends, sends or deletes on their behalf takes it as an argument, so
 // the pairing "the approval, then the act" is a type, not a source text `check:worker` matches.
 //
 // This is the trusted module (gdp-ts's `proofs/`): only it makes a `PersonApproved`, and only

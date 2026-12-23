@@ -1,9 +1,10 @@
 // A json write in a person's name goes only as the request the person approved. In a worker that
-// drives a site through web-sessions, the handler of a function marked "spends", "sends" or
-// "acts_physically", and every function of the worker's own it reaches (in its file, or through a
-// relative import), makes no json call but a GET written as such, or one given what
-// `approvedJson` built. A call behind a service (a Context the handler yields) is not followed:
-// such a worker is listed in JSON_UNBOUND until it moves, and the list only shrinks.
+// drives a site through web-sessions, the handler of a function marked "spends", "sends",
+// "acts_physically" or "deletes_for_good" (without `calledBy`), and every function of the worker's
+// own it reaches (in its file, or through a relative import), makes no json call but a GET written
+// as such, or one given what `approvedJson` built. A call behind a service (a Context the handler
+// yields) is not followed: such a worker is listed in JSON_UNBOUND until it moves, and the list
+// only shrinks.
 import path from "node:path";
 
 import type { Node } from "@babel/types";
@@ -25,7 +26,12 @@ export const JSON_UNBOUND: readonly string[] = [];
 /** Every worker that was ever on the list; the list stays within it. */
 export const JSON_UNBOUND_EVER: readonly string[] = ["migros"];
 
-const APPROVED = new Set(["spends", "sends", "acts_physically"]);
+const APPROVED = new Set([
+  "spends",
+  "sends",
+  "acts_physically",
+  "deletes_for_good",
+]);
 const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 interface SourceFile {
@@ -216,7 +222,12 @@ export const jsonWriteProblems = (
     }
     return handlersOf(file.text, file.path).flatMap((handler) => {
       const fn = functions.find((f) => f.name === handler.contract);
-      if (fn?.onBehalf === undefined || !APPROVED.has(fn.onBehalf)) {
+      // A deletion no agent can call asks nobody (`calledBy`), so it has no proof to bind.
+      if (
+        fn?.onBehalf === undefined ||
+        !APPROVED.has(fn.onBehalf) ||
+        fn.calledBy !== undefined
+      ) {
         return [];
       }
       return reachedCalls(handler.node, scope, scopes).flatMap(

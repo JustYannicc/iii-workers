@@ -56,6 +56,9 @@ const standingOf = (
   ) {
     return { decidedBy: "list", standing: "denied_by_list" };
   }
+  if (fn.marks.calledBy) {
+    return { decidedBy: "mark", standing: "never" };
+  }
   const classified = classOf(known, fn);
   if (classified !== undefined) {
     return { decidedBy: classified.basis, standing: classified.cls };

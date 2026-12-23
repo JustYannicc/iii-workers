@@ -219,6 +219,7 @@ Function metadata the engine stores and lists (`engine::functions::list`), a con
 | `callers` | a function with `callers` | `"app"` or `"any"`. `mcp-apps` never offers a `callers: "app"` function. |
 | `returns_credential` | a function with `returnsCredential` | Who its answer's credential is for. No agent may call it: `pnpm check:worker` holds it to agent-guard's default deny list and to a `!` rule in its worker's `iii-permissions.yaml`. |
 | `approved_by` | a backend's write with `approvedBy` | The hub function that asks the person for it, so a listing of the engine's functions tells a write asked at its hub from one that skips the person. |
+| `called_by` | a `deletes_for_good` write with `calledBy` | Who calls it, and why that is not an agent: it asks for no approval, so a listing tells it from one the gate has to ask about. |
 
 `serve` adds `<worker>::ui-read` (marked `internal`, so default listings hide it) when any function it serves has a view: given `{ uri }`, it answers `{ uri, mimeType: "text/html;profile=mcp-app", text, _meta? }`, with `iiiView()` in the text and the view's resource fields in `_meta.ui`, or fails with `NoSuchView`. Its contract is `viewReader(worker)`. A worker serves all its views from one `serve` call; a second with views stops the worker at start, as does a view whose file is missing.
 
