@@ -29,7 +29,7 @@ export const service = defineService({
   // Where whoever runs the engine registers the app, for connect's Connections page.
   connecting: {
     app_from: {
-      how: "Create new app for your team, then set the redirect URI for OAuth 2.0 to the address shown here, tick every scope your plan offers, and install the app to the team.",
+      how: "Create new app for your team, then set the redirect URI for OAuth 2.0 to the address shown here, tick boards:read and boards:write, which cover everything on your boards, and install the app to the team.",
       url: "https://miro.com/app/settings/user-profile/apps",
     },
   },

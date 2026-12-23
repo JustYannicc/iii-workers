@@ -33,15 +33,15 @@ With both workers running, open the Connections page in iii's console, name the 
 
 Connect uses a configured operator app for new sign-ins. Otherwise it tries to register a public client with `token_endpoint_auth_method` set to `none` and uses PKCE (S256). PlanetScale's [server metadata](https://api.planetscale.com/.well-known/oauth-authorization-server) advertises a registration endpoint and both `none` and `client_secret_post` for token requests. Its [MCP guide](https://planetscale.com/docs/mcp-server) describes registration for MCP clients. Neither guarantees that PlanetScale will accept this worker's callback or grant the requested access.
 
-With either app, Connect asks for `read_user`, `read_organizations`, `read_organization`, `read_databases`, `organization:read_branches` and `organization:read_backups`. It also asks for everything else PlanetScale lets a person do, and works without what is withheld: when the token response lists scopes, only those six are needed to enable the service. If the response omits the scope field, Connect assumes the requested scopes.
+With either app, Connect asks for `read_user`, `read_organizations`, `read_organization`, `read_databases`, `organization:read_branches` and `organization:read_backups`. It also asks for everything else on PlanetScale's [list of scopes](https://planetscale.com/docs/api/reference/oauth-access-scopes), and works without what is withheld: when the token response lists scopes, only those six are needed to enable the service. If the response omits the scope field, Connect assumes the requested scopes.
 
-An app that registered itself gets passwords, new databases, deploy requests to read, insights, invoices and the audit log. PlanetScale keeps writing and deleting branches, opening and deploying deploy requests, backups and members for an app made in the organization's settings: use [your own app](#optional-operator-app) for those.
+An app that registered itself gets passwords, new databases, deploy requests to read and invoices. PlanetScale keeps writing and deleting branches, opening and deploying deploy requests, backups and members for an app made in the organization's settings: use [your own app](#optional-operator-app) for those.
 
 ### Optional operator app
 
 If automatic registration fails, check whether your version of Connections lets you add an optional app before creating one. The **Needs an app** form only appears for services that require an app. PlanetScale uses dynamic registration by default, so that form stays hidden.
 
-To use your own app, follow [PlanetScale's OAuth guide](https://planetscale.com/docs/api/reference/oauth) under **Settings → OAuth applications** in your organization. Register `<public_url>/connect/callback` on the same domain as the app and tick every user and organization scope: PlanetScale refuses a sign-in that asks for one the app does not have. Connect needs the app's client ID and client secret. PlanetScale shows the secret only once.
+To use your own app, follow [PlanetScale's OAuth guide](https://planetscale.com/docs/api/reference/oauth) under **Settings → OAuth applications** in your organization. Register `<public_url>/connect/callback` on the same domain as the app and tick every user and organization scope, since a sign-in asks for all of them. An app that has only the six reads needs the others ticked before its next sign-in. Connect needs the app's client ID and client secret. PlanetScale shows the secret only once.
 
 ### Additional permissions
 

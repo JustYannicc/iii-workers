@@ -40,6 +40,7 @@ import { say } from "../src/said.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { atSite } from "../src/sites.ts";
+import { signsInAlike } from "../src/suite-replaced.ts";
 import { tokenName } from "../src/token-store.ts";
 import {
   narrowedAtTokenWrite,
@@ -221,9 +222,14 @@ test("a scope a service can do without is asked for, and its loss leaves the ser
   assert.equal(response.status, 200);
 });
 
+test("services of one suite may each ask for rights of their own they can do without", () => {
+  assert.ok(signsInAlike(sender, files));
+});
+
 test("an app that registered itself is not asked for a right the service did not give it", async () => {
   provider.person = ADA;
-  provider.gives = ["mail.read"];
+  // As some services answer it: one text, commas between.
+  provider.gives = ["mail.read,openid"];
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* fewer() {

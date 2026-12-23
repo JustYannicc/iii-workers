@@ -138,7 +138,7 @@ const RegisteredClient = Schema.Struct({
   issuer: Schema.String,
   redirect_uri: Schema.String,
   scopes: Schema.String,
-  /** The scopes the service answered it gave the client, when it said and they are fewer. */
+  /** The scopes the service answered it gave the client, when it said. */
   given: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 const clients = collection("connect.clients", RegisteredClient);
@@ -690,7 +690,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       };
       const { scope } = registered;
       const kept = Schema.is(Schema.String)(scope)
-        ? { ...client, given: askedOnly(scope.split(" "), asked) }
+        ? { ...client, given: askedOnly(scope.split(/[\s,]+/u), asked) }
         : client;
       yield* clients.set(suiteOf(service), kept);
       return kept;
