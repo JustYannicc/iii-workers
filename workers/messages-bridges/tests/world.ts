@@ -164,9 +164,12 @@ export const world = async (
   const claimed: number[] = [];
   /** What connect was told of each account's health, in order. */
   const reports: (typeof reportAccount.input.Type)[] = [];
+  /** What connect waits for before it answers a report it has taken. */
+  const reportWait = { until: Promise.resolve(undefined) };
   const standInConnect = implement(reportAccount, (report) =>
-    Effect.sync(() => {
+    Effect.promise(async () => {
       reports.push(report);
+      await reportWait.until;
       return {
         account: report.account,
         connected_at: "2026-12-01T10:00:00.000Z",
@@ -296,6 +299,7 @@ export const world = async (
     keep,
     /** The worker's layer, as `run` builds it, for a test that provides more around it. */
     layer: layerFor,
+    reportWait,
     reports,
     events,
     handed,

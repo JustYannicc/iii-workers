@@ -25,8 +25,8 @@ export const MOST_REPORT_MINUTES = 90;
 const MOST_HEALTH_MINUTES = 60;
 
 /**
- * The most minutes `sweepMinutes` counts for, the same way: only a sweep ends what an unfinished
- * sign-in left, and deletes a sign-in from the person's own browser that nobody used.
+ * The most minutes `sweepMinutes` counts for, the same way: only a sweep ends what a sign-in left
+ * by a restart, and deletes a sign-in from the person's own browser that nobody used.
  */
 export const MOST_SWEEP_MINUTES = 60;
 
