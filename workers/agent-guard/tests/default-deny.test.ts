@@ -456,9 +456,53 @@ const GateEntry = Schema.Struct({
   never: Schema.Array(Schema.String),
   always_ask: Schema.Array(Schema.String),
   default_mode: Schema.String,
+  rules: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
-const gateStandIns = (entry: Ref.Ref<typeof GateEntry.Type>) => [
+/** What approval::pinned answers, as approval-gate's own PinnedReport has it. */
+const Pin = Schema.Struct({
+  always_ask: Schema.Array(Schema.String),
+  ask_each_time: Schema.Array(Schema.String),
+  never: Schema.Array(Schema.String),
+  pinned: Schema.Boolean,
+  policy: Schema.NullOr(Schema.Struct({ function_id: Schema.String })),
+  stored_entry_refused: Schema.optionalKey(Schema.String),
+});
+
+/** How often the gate's entry was read and its probe asked, and what it pinned, if it can say. */
+interface GateSeen {
+  readonly pin: typeof Pin.Type | undefined;
+  readonly probes: Ref.Ref<number>;
+  readonly reads: Ref.Ref<number>;
+  /** The entry the gate runs, when it has not loaded the stored one yet. */
+  readonly loaded: typeof GateEntry.Type | undefined;
+}
+const seenBy = (
+  pin?: typeof Pin.Type,
+  loaded?: typeof GateEntry.Type
+): GateSeen => ({
+  loaded,
+  pin,
+  probes: Ref.makeUnsafe(0),
+  reads: Ref.makeUnsafe(0),
+});
+
+const pinnedOf = (pin: typeof Pin.Type) =>
+  implement(
+    defineFunction({
+      description: "Stand-in for approval::pinned.",
+      id: "approval::pinned",
+      input: Schema.Struct({}),
+      output: Pin,
+    }),
+    () => Effect.succeed(pin)
+  );
+
+const gateStandIns = (
+  entry: Ref.Ref<typeof GateEntry.Type>,
+  { loaded, pin, probes, reads }: GateSeen = seenBy()
+) => [
+  ...(pin === undefined ? [] : [pinnedOf(pin)]),
   // The gate's probe, answered from its entry as the gate would: always_ask holds, never denies.
   implement(
     defineFunction({
@@ -474,9 +518,15 @@ const gateStandIns = (entry: Ref.Ref<typeof GateEntry.Type>) => [
       }),
     }),
     ({ function_id }) =>
-      Ref.get(entry).pipe(
-        Effect.map(({ always_ask, default_mode, never }) => {
-          if (never.includes(function_id)) {
+      Ref.update(probes, (n) => n + 1).pipe(
+        Effect.andThen(
+          loaded === undefined ? Ref.get(entry) : Effect.succeed(loaded)
+        ),
+        Effect.map(({ always_ask, default_mode, never, rules }) => {
+          if (
+            never.includes(function_id) ||
+            rules?.includes(`!${function_id}`) === true
+          ) {
             return { verdict: "deny" as const };
           }
           // Mode full lets through what always_ask does not hold; manual holds every call.
@@ -505,7 +555,11 @@ const gateStandIns = (entry: Ref.Ref<typeof GateEntry.Type>) => [
       input: Schema.Struct({ id: Schema.String, raw: Schema.Boolean }),
       output: Schema.Struct({ value: GateEntry }),
     }),
-    () => Ref.get(entry).pipe(Effect.map((value) => ({ value })))
+    () =>
+      Ref.update(reads, (n) => n + 1).pipe(
+        Effect.andThen(Ref.get(entry)),
+        Effect.map((value) => ({ value }))
+      )
   ),
   implement(
     defineFunction({
@@ -546,7 +600,8 @@ const runWorker = async <A, E>(
   listed: Ref.Ref<readonly Listed[]>,
   gate: Ref.Ref<typeof GateEntry.Type> | undefined,
   asks: readonly string[] = [],
-  deny: readonly string[] = DEFAULT_DENY
+  deny: readonly string[] = DEFAULT_DENY,
+  gateSeen?: GateSeen
 ) => {
   const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
   const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
@@ -562,7 +617,7 @@ const runWorker = async <A, E>(
         workersList(listed),
         refreshLive(registry, classes, lock),
         engineList(listed),
-        ...(gate === undefined ? [] : gateStandIns(gate))
+        ...(gate === undefined ? [] : gateStandIns(gate, gateSeen))
       )
     ),
     Layer.provide(
@@ -856,4 +911,145 @@ test("on the worker: classify records nothing for a worker connected on two vers
     "default/kanban::ticket::list",
   ]);
   assert.equal(result.call.decision, "deny");
+});
+
+const MOVES = Array.from(
+  { length: 1100 },
+  (_, n) => `kanban::ticket::move-${n}`
+);
+
+/** The guard's list of functions, all of which ask, against a gate that pinned `pin`. */
+const listMoves = async (
+  ids: readonly string[],
+  stored: typeof GateEntry.Type,
+  pin?: typeof Pin.Type,
+  loaded?: typeof GateEntry.Type,
+  deny: readonly string[] = DEFAULT_DENY
+) => {
+  const counts = seenBy(pin, loaded);
+  const { functions: rows } = await runWorker(
+    call(functions, { only: "classified" }),
+    Ref.makeUnsafe<readonly Listed[]>(
+      ids.map((function_id) => ({
+        description: "Moves a ticket.",
+        function_id,
+        namespace: "default",
+        worker_name: "kanban",
+      }))
+    ),
+    Ref.makeUnsafe(stored),
+    ids,
+    deny,
+    counts
+  );
+  return {
+    listed: rows.length,
+    notHeld: rows
+      .filter((row) => row.gate_holds !== true)
+      .map((row) => row.function_id),
+    probes: Effect.runSync(Ref.get(counts.probes)),
+    reads: Effect.runSync(Ref.get(counts.reads)),
+  };
+};
+
+const PIN: typeof Pin.Type = {
+  always_ask: MOVES,
+  ask_each_time: [],
+  never: ["secrets::*"],
+  pinned: true,
+  policy: null,
+};
+/** The gate's entry, naming what it pinned, in the mode that lets through all it does not name. */
+const STORED: typeof GateEntry.Type = {
+  always_ask: MOVES,
+  default_mode: "full",
+  never: ["secrets::*"],
+  rules: ["kanban::ticket::list"],
+};
+
+test("on the worker: what the gate pinned and stores alike is held without a probe, however many functions ask", async () => {
+  assert.deepEqual(await listMoves(MOVES, STORED, PIN), {
+    listed: MOVES.length,
+    notHeld: [],
+    probes: 0,
+    reads: 1,
+  });
+});
+
+const ONE = "kanban::ticket::move-1";
+const without = MOVES.filter((id) => id !== ONE);
+/** One function in doubt: what the gate pinned and stores, and what its probe says of it. */
+const inDoubt: readonly {
+  readonly name: string;
+  readonly pin?: Partial<typeof Pin.Type>;
+  readonly stored?: Partial<typeof GateEntry.Type>;
+  readonly loaded?: Partial<typeof GateEntry.Type>;
+}[] = [
+  {
+    // As after a write of the entry: the gate still runs the one before, and lets the call through.
+    loaded: { always_ask: without },
+    name: "only stored, and not loaded by the gate yet",
+    pin: { always_ask: without },
+  },
+  { name: "only pinned", stored: { always_ask: without } },
+  {
+    name: "refused by the pinned never",
+    pin: { never: [ONE] },
+    loaded: { never: [ONE] },
+  },
+  { name: "refused by the stored never", stored: { never: [ONE] } },
+  { name: "denied by a rule", stored: { rules: [`!${ONE}`] } },
+];
+test.each(inDoubt)(
+  "on the worker: a function that is $name is asked about, and not held",
+  async ({ loaded, pin, stored }) => {
+    const entry = { ...STORED, ...stored };
+    assert.deepEqual(
+      await listMoves(
+        MOVES,
+        entry,
+        { ...PIN, ...pin },
+        { ...entry, ...loaded }
+      ),
+      { listed: MOVES.length, notHeld: [ONE], probes: 1, reads: 2 }
+    );
+  }
+);
+
+const unsure: readonly (readonly [
+  string,
+  Partial<typeof Pin.Type> | undefined,
+  Partial<typeof GateEntry.Type>,
+])[] = [
+  ["pinned nothing", { pinned: false }, {}],
+  ["did not take its entry", { stored_entry_refused: "not read" }, {}],
+  ["asks a policy", { policy: { function_id: "policy::decide" } }, {}],
+  ["cannot say what it pinned", undefined, {}],
+  // Built from parts: the gate expands a variable that the entry holds as written.
+  ["stores a variable", {}, { never: [["$", "{HELD_BACK}"].join("")] }],
+  ["pinned a namespace", { never: ["laptop/shell::*"] }, {}],
+];
+test.each(unsure)(
+  "on the worker: a gate that %s is asked about every function",
+  async (_, pin, stored) => {
+    const { probes, notHeld } = await listMoves(
+      MOVES.slice(0, 4),
+      { ...STORED, ...stored },
+      pin === undefined ? undefined : { ...PIN, ...pin }
+    );
+    assert.deepEqual({ notHeld, probes }, { notHeld: [], probes: 4 });
+  }
+);
+
+test("on the worker: what the gate refuses agents anyway is asked about, though always_ask names it", async () => {
+  const ids = ["approval::resolve", "configuration::set", MOVES[0] ?? ""];
+  const named = { always_ask: ids };
+  const { probes } = await listMoves(
+    ids,
+    { ...STORED, ...named },
+    { ...PIN, ...named },
+    undefined,
+    []
+  );
+  assert.equal(probes, 2);
 });

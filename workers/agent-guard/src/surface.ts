@@ -17,7 +17,13 @@ import {
   SEVERAL_VERSIONS,
 } from "./decide.ts";
 import type { Known, Registered } from "./decide.ts";
-import { gateHolds, holdInGate, PAGE_SESSION } from "./gate.ts";
+import {
+  gateHolds,
+  holdInGate,
+  PAGE_SESSION,
+  storedFloor,
+  surelyHeld,
+} from "./gate.ts";
 import { inventoryMatcher } from "./globs.ts";
 import { knownNow } from "./guard.ts";
 import type { RegistryRef } from "./registry.ts";
@@ -66,12 +72,36 @@ const standingOf = (
 
 type Row = typeof FunctionRow.Type;
 
+/** Where a call that names no namespace goes. */
+const IMPLICIT = "default";
+
+/** What the gate says of all functions at once, each read at most once for one list. */
+interface Gate {
+  readonly floor: typeof storedFloor;
+  readonly surely: typeof surelyHeld;
+}
+
+/** Whether the gate holds a function that asks: known at once for most, else asked by its probe. */
+const heldByGate = (fn: Registered, gate: Gate) =>
+  Effect.gen(function* held() {
+    const surely = yield* gate.surely;
+    return (
+      surely(fn.function_id, fn.namespace) ||
+      (yield* gateHolds(
+        fn.function_id,
+        { implicit: IMPLICIT, namespace: fn.namespace },
+        PAGE_SESSION,
+        gate.floor
+      ))
+    );
+  });
+
 /** One function as the page shows it. */
 const rowOf = (
   known: Known,
   fn: Registered,
-  standing: Standing,
-  decidedBy: DecidedBy
+  { standing, decidedBy }: Placed,
+  gate: Gate
 ) =>
   Effect.gen(function* row() {
     let shown: Row = {
@@ -90,11 +120,7 @@ const rowOf = (
     if (standing === "asks") {
       shown = {
         ...shown,
-        gate_holds: yield* gateHolds(
-          fn.function_id,
-          { implicit: undefined, namespace: fn.namespace },
-          PAGE_SESSION
-        ),
+        gate_holds: yield* heldByGate(fn, gate),
       };
     }
     // A choice made for another worker or version no longer holds; the page shows it beside.
@@ -118,18 +144,21 @@ export const functionsLive = (registry: RegistryRef, classes: ClassesRef) =>
       const log = yield* EvlogLogger;
       const known = yield* knownNow(registry, classes);
       const want = only ?? "unclassified";
-      const rows: Row[] = [];
       const match = inventoryMatcher(known.deny);
-      for (const fn of known.registry?.values() ?? []) {
-        const { standing, decidedBy } = standingOf(known, fn, match);
-        const open = standing === "unclassified";
-        if (
-          (want === "unclassified" && !open) ||
-          (want === "classified" && open)
-        ) {
-          continue;
-        }
-        rows.push(yield* rowOf(known, fn, standing, decidedBy));
+      const wanted = [...(known.registry?.values() ?? [])].flatMap((fn) => {
+        const placed = standingOf(known, fn, match);
+        const open = placed.standing === "unclassified";
+        return want === "all" || (want === "unclassified") === open
+          ? [{ fn, placed }]
+          : [];
+      });
+      const gate: Gate = {
+        floor: yield* Effect.cached(storedFloor),
+        surely: yield* Effect.cached(surelyHeld),
+      };
+      const rows: Row[] = [];
+      for (const { fn, placed } of wanted) {
+        rows.push(yield* rowOf(known, fn, placed, gate));
       }
       rows.sort(
         (a, b) =>

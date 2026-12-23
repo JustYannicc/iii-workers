@@ -5,8 +5,9 @@
 // holds nothing. Classifying `asks` writes the gate's stored always_ask, which the gate reloads.
 import { Duration, Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 
-import { matchesGlob } from "./globs.ts";
+import { inventoryMatcher } from "./globs.ts";
 
 const gateEntry = defineFunction({
   description: "approval-gate's own configuration entry id.",
@@ -60,6 +61,31 @@ const evaluate = defineFunction({
   }),
 });
 
+/** What approval-gate pinned at its start, and whether it runs what is stored beside it. */
+const pinnedFloor = defineFunction({
+  description: "What approval-gate pinned at its start.",
+  id: "approval::pinned",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    pinned: Schema.Boolean,
+    never: Schema.Array(Schema.String),
+    always_ask: Schema.Array(Schema.String),
+    policy: Schema.optionalKey(Schema.NullOr(Schema.Json)),
+    stored_entry_refused: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+});
+
+/** The gate's inline rules as its entry stores them: a pattern, `!` before one it denies. */
+const Rules = Schema.Struct({
+  rules: Schema.Array(
+    Schema.Union([
+      Schema.String,
+      Schema.Struct({ action: Schema.String, function: Schema.String }),
+    ])
+  ),
+});
+const decodeRules = Schema.decodeUnknownOption(Rules);
+
 /** The session the page's question is asked for: a fresh one, on the gate's defaults. */
 export const PAGE_SESSION = "agent-guard-page";
 
@@ -75,32 +101,111 @@ export interface Where {
   readonly implicit: string | undefined;
 }
 
-const matchesAny = (
-  list: readonly string[] | null | undefined,
+/** Whether the gate's stored floor puts a function in always_ask and not in never. */
+export type Floored = (
   functionId: string,
   namespace: string | undefined
-) => (list ?? []).some((p) => matchesGlob(p, functionId, namespace));
+) => boolean;
 
-/** Whether the gate's stored floor puts the function in always_ask and not in never. */
-const inFloor = (functionId: string, namespace: string | undefined) =>
-  readGate.pipe(
-    Effect.map(({ value }) => {
-      const floor = decodeFloor(value);
-      return (
-        floor._tag === "Some" &&
-        matchesAny(floor.value.always_ask, functionId, namespace) &&
-        !matchesAny(floor.value.never, functionId, namespace)
-      );
-    })
-  );
+const NOTHING_FLOORED: Floored = () => false;
 
 /**
- * Whether the gate holds every call of this function for the person in `session`. Two answers
- * must agree: the gate's probe, as it runs now, says it would hold the call; and its floor puts
- * the function in always_ask, which no allow rule lifts (the probe sees no arguments, so an allow
- * rule constrained on them could let the real call through where the probe held it). An allow, a
- * deny, no gate or no answer: not held, so the guard refuses the call.
+ * The gate's stored floor, prepared once for any number of functions. A gate or an entry that does
+ * not answer in time, or does not decode, holds nothing.
  */
+export const storedFloor: Effect.Effect<Floored, never, IIIWorker> =
+  readGate.pipe(
+    Effect.map(({ value }): Floored => {
+      const floor = decodeFloor(value);
+      if (floor._tag === "None") {
+        return NOTHING_FLOORED;
+      }
+      const asks = inventoryMatcher(floor.value.always_ask ?? []);
+      const never = inventoryMatcher(floor.value.never ?? []);
+      return (functionId, namespace) =>
+        asks(functionId, namespace) !== undefined &&
+        never(functionId, namespace) === undefined;
+    }),
+    Effect.timeout(Duration.seconds(2)),
+    Effect.orElseSucceed(() => NOTHING_FLOORED)
+  );
+
+/** Whether the gate is known to hold a function without asking about it. No answer but yes counts. */
+export type SurelyHeld = (
+  functionId: string,
+  namespace: string | undefined
+) => boolean;
+
+const NOTHING_SURE: SurelyHeld = () => false;
+
+const DEFAULT_NAMESPACE = "default";
+
+/** A pattern the gate may read differently: it expands variables, and splits off a namespace. */
+const readsAlike = (pattern: string) =>
+  !(pattern.includes("/") || pattern.includes("${"));
+
+/** What the gate refuses an agent before it looks at always_ask, whatever that names. */
+const CONFIGURATION_WRITES: ReadonlySet<string> = new Set([
+  "configuration::ensure",
+  "configuration::migrate",
+  "configuration::register",
+  "configuration::set",
+]);
+const refusedAnyway = (functionId: string) =>
+  functionId.startsWith("approval::") || CONFIGURATION_WRITES.has(functionId);
+
+const deniedBy = (rule: (typeof Rules.Type)["rules"][number]) => {
+  if (Schema.is(Schema.String)(rule)) {
+    return rule.startsWith("!") ? [rule.slice(1)] : [];
+  }
+  return rule.action === "allow" ? [] : [rule.function];
+};
+
+/**
+ * What the gate surely holds, for a list of over a thousand functions, since it answers one probe
+ * at a time. A function is on it only when always_ask names it both where the gate pinned it, so it
+ * holds whatever the gate has loaded of its entry, and in that entry, which `gateHolds` goes by; and
+ * when no `never` and no rule that denies names it. Nothing is sure when the gate pinned no floor,
+ * did not take its entry, asks a policy function, or has a pattern it may read differently. What is
+ * not on it may be held all the same: the gate is asked.
+ */
+export const surelyHeld: Effect.Effect<SurelyHeld, never, IIIWorker> =
+  Effect.all([call(pinnedFloor, {}), readGate], { concurrency: 2 }).pipe(
+    Effect.map(([pin, { value }]): SurelyHeld => {
+      const stored = decodeFloor(value);
+      const rules = decodeRules(value);
+      if (
+        !pin.pinned ||
+        (pin.stored_entry_refused ?? null) !== null ||
+        (pin.policy ?? null) !== null ||
+        stored._tag === "None" ||
+        rules._tag === "None"
+      ) {
+        return NOTHING_SURE;
+      }
+      const refusing = [
+        ...pin.never,
+        ...(stored.value.never ?? []),
+        ...rules.value.rules.flatMap(deniedBy),
+      ];
+      const asking = stored.value.always_ask ?? [];
+      if (![...refusing, ...asking, ...pin.always_ask].every(readsAlike)) {
+        return NOTHING_SURE;
+      }
+      const refuses = inventoryMatcher(refusing);
+      const pinned = inventoryMatcher(pin.always_ask);
+      const named = inventoryMatcher(asking);
+      return (functionId, namespace) =>
+        namespace === DEFAULT_NAMESPACE &&
+        !refusedAnyway(functionId) &&
+        refuses(functionId, namespace) === undefined &&
+        pinned(functionId, namespace) !== undefined &&
+        named(functionId, namespace) !== undefined;
+    }),
+    Effect.timeout(Duration.seconds(5)),
+    Effect.orElseSucceed(() => NOTHING_SURE)
+  );
+
 /** The probe's question, carrying the call's namespaces only as far as the harness gave them. */
 const probeOf = (
   functionId: string,
@@ -120,17 +225,33 @@ const probeOf = (
   return probe;
 };
 
-export const gateHolds = (functionId: string, where: Where, session: string) =>
+/**
+ * Whether the gate holds every call of this function for the person in `session`. Two answers
+ * must agree: the gate's probe, as it runs now, says it would hold the call; and its floor puts
+ * the function in always_ask, which no allow rule lifts (the probe sees no arguments, so an allow
+ * rule constrained on them could let the real call through where the probe held it). An allow, a
+ * deny, no gate or no answer: not held, so the guard refuses the call. `floor` is the gate's stored
+ * floor, read at each call unless the caller asks about many functions and hands over one read.
+ */
+export const gateHolds = (
+  functionId: string,
+  where: Where,
+  session: string,
+  floor: Effect.Effect<Floored, never, IIIWorker> = storedFloor
+) =>
   Effect.all(
     [
       call(evaluate, probeOf(functionId, where, session), {
         timeout: Duration.seconds(2),
       }).pipe(Effect.map(({ verdict }) => verdict === "needs_approval")),
-      inFloor(functionId, where.namespace ?? where.implicit),
+      floor,
     ],
     { concurrency: 2 }
   ).pipe(
-    Effect.map(([probe, floor]) => probe && floor),
+    Effect.map(
+      ([probe, floored]) =>
+        probe && floored(functionId, where.namespace ?? where.implicit)
+    ),
     Effect.timeout(Duration.seconds(2)),
     Effect.orElseSucceed(() => false)
   );
