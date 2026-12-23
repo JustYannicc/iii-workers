@@ -78,6 +78,7 @@ test("a card's comments say who wrote them, unless that account is gone", async 
         by: WHO,
         date: COMMENT.date,
         id: COMMENT.id,
+        more_characters: 0,
         starts_with: text,
         text,
       },
@@ -85,6 +86,7 @@ test("a card's comments say who wrote them, unless that account is gone", async 
         author: null,
         date: COMMENT.date,
         id: "5e669f1f8b9d5e2a4c4d1f11",
+        more_characters: 0,
         starts_with: text,
         text,
       },
@@ -154,7 +156,8 @@ test("a search looks through cards and boards, by the start of a word too", asyn
       method: "GET",
       path: "/1/search",
       query: {
-        board_fields: "closed,dateLastActivity,desc,idOrganization,name,url",
+        board_fields:
+          "closed,dateLastActivity,desc,idOrganization,name,prefs,url",
         boards_limit: "5",
         card_fields:
           "closed,dateLastActivity,desc,due,dueComplete,idBoard,idLabels,idList,idMembers,labels,name,pos,url",
@@ -187,6 +190,12 @@ test("a found card may come without whether its date is done, and a member witho
   assert.deepEqual(members.success, {
     members: [{ ...member, memberType: "normal", unconfirmed: true }],
   });
+  const nameless = { ...member, username: null };
+  const nulls = await standIn(
+    ok([{ member: nameless, memberType: "normal", unconfirmed: true }])
+  ).run(call(listBoardMembers, { board_id: "dQHqCohZ" }));
+  assert.ok(nulls._tag === "Success");
+  assert.equal(nulls.success.members[0]?.username, null);
 });
 
 test("notifications say what happened, where and who did it, as far as Trello says", async () => {

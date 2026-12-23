@@ -24,6 +24,10 @@ const onComment = {
       "Who wrote it, exactly as author of trello::comments::list gives it, null included. The person reads it when approving, and nothing changes when it is another.",
   }),
   id: Id.annotate({ description: "The comment, from trello::comments::list." }),
+  more_characters: optional(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    "How many characters follow starts_with, as more_characters of trello::comments::list gives it; 0 unless given. The person reads it when approving, and nothing changes when it is another number."
+  ),
   starts_with: Schema.NonEmptyString.annotate({
     description:
       "How the comment begins now, exactly as starts_with of trello::comments::list gives it: its first 200 characters, or all of it when it is shorter. The person reads it when approving, and nothing changes when the comment begins otherwise.",
@@ -48,6 +52,10 @@ export const listComments = defineFunction({
       Schema.Struct({
         ...Comment.fields,
         author,
+        more_characters: Schema.Int.annotate({
+          description:
+            "How many characters follow starts_with; 0 when it is all.",
+        }),
         starts_with: Schema.String.annotate({
           description:
             "Its first 200 characters, or all of it when shorter: what trello::comments::update and trello::comments::delete take.",

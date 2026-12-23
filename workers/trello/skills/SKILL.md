@@ -25,9 +25,10 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 ## Boundaries
 
 - What deletes cannot be undone: a card, board, checklist, item, comment, label or attachment. Offer archiving a card or board first. Trello cannot delete a list; archive it.
-- Every write but `trello::cards::create`, `trello::cards::update` and `trello::comments::create` asks the person about exactly that call, and fails with `NeedsPersonApproval` otherwise. It takes what the thing is called now and where it is, which the person reads: `board_name` and `card_name` always, `name_now`, a label's `color_now`, and `author` and `starts_with` of a comment as `trello::comments::list` gives them. `NotWhatWasApproved` says why they did not hold; read the thing again.
+- Every write but `trello::cards::create`, `trello::cards::update` and `trello::comments::create` asks the person about exactly that call, and fails with `NeedsPersonApproval` otherwise. It takes what the thing is called now and where it is, which the person reads: `board_name` and `card_name` always, `name_now`, a label's `color_now`, and `author`, `starts_with` and `more_characters` of a comment as `trello::comments::list` gives them. `NotWhatWasApproved` says why they did not hold; read the thing again.
 - `trello::boards::update` with `closed: false` or a Workspace fails with `GuestsAffected` when guests of the board could cost the Workspace money or lose the board: the person does that in Trello.
-- `NotAsAsked` means the change was sent and Trello answered otherwise: look before sending it again.
+- `NotAsAsked` means the change was sent and Trello's answer does not show it: look before sending it again. `trello::board-members::invite` answers `sent: true` once the invitation is out, also when `listed` is null: never send it twice.
+- `trello::cards::copy` takes `to_another_board` and `to_public_board`; `prefs.permissionLevel` of `trello::boards::list` says whether a board is public.
 - `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::workspaces::list` and naming a Workspace fail with `SignInRequired` for an account connected before those rights were asked for: its link gives them.
 - It attaches links, not files, and knows nothing of custom fields, reactions or stickers.
 - Labels and members are given by id. On `trello::cards::update` they replace what the card had: read the card first and send the full list.

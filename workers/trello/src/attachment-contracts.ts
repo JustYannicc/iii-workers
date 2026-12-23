@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
-import { SendFailure } from "./failures.ts";
+import { ChangeFailure, SendFailure } from "./failures.ts";
 import {
   account,
   ASKS,
@@ -29,7 +29,7 @@ export const listAttachments = defineFunction({
 export const createAttachment = defineFunction({
   approvalDescribe: describeId({ id: "trello::attachments::create" }),
   description: `Attaches a link to a Trello card. ${ASKS}`,
-  error: SendFailure,
+  error: ChangeFailure,
   id: "trello::attachments::create",
   input: Schema.Struct({
     ...onCard,
