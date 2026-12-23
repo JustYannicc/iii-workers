@@ -94,6 +94,7 @@ const mount = (suite: SuiteRow) => {
         give: {
           pending: () => false,
           saveApp: unexpected,
+          saveAppAndSignIn: unexpected,
           consent: unexpected,
           forgetInput: unexpected,
           giveInput: unexpected,

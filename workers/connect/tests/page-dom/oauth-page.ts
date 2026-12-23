@@ -2,16 +2,18 @@
 // console frame and unrelated inventories are supplied by the test.
 import assert from "node:assert/strict";
 
-import type { PageRegistration } from "@iii-dev/console-ui";
 import { Effect, Exit, Schema } from "effect";
-import { constVoid } from "effect/Function";
 import { fakeConsole } from "iii-effect-ui/testing";
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
 import { onTestFinished } from "vitest";
 
 import { PublicUrl, services, suiteName } from "../../src/accounts.ts";
-import { addClient, updateClient, removeClient } from "../../src/contracts.ts";
+import {
+  addClient,
+  canSignInHereFn,
+  removeClient,
+  signInTab,
+  updateClient,
+} from "../../src/contracts.ts";
 import type { Service } from "../../src/contracts.ts";
 import { listAccountsLive } from "../../src/functions.ts";
 import {
@@ -21,11 +23,11 @@ import {
 } from "../../src/oauth-client-functions.ts";
 import { listClientsLive } from "../../src/oauth-client-list.ts";
 import { listServicesLive } from "../../src/services.ts";
-import setup from "../../ui/page.tsx";
+import { signInTabLive } from "../../src/sign-in-tab.ts";
 import { makeWorld, open } from "../harness.ts";
 import { answers } from "../service-answers.ts";
+import { mountConnections } from "./connections-page.ts";
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const address = "https://now.example.com:8443";
 export const current = `${address}/connect/callback`;
 const next = "https://later.example.com";
@@ -46,7 +48,24 @@ export const draw = async (
   const other = answers([]);
   let origin = address;
   type Answer = Parameters<typeof fakeConsole>[0];
-  const call = (id: string, payload: Parameters<Answer>[1]) => {
+  const call = (
+    id: string,
+    payload: Parameters<Answer>[1]
+  ): Effect.Effect<
+    unknown,
+    unknown,
+    Effect.Services<
+      ReturnType<
+        | (typeof listServicesLive)["handler"]
+        | (typeof listClientsLive)["handler"]
+        | (typeof listAccountsLive)["handler"]
+        | (typeof addClientLive)["handler"]
+        | (typeof updateClientLive)["handler"]
+        | (typeof removeClientLive)["handler"]
+        | (typeof signInTabLive)["handler"]
+      >
+    >
+  > => {
     switch (id) {
       case "connect::services::list": {
         return listServicesLive.handler({});
@@ -74,6 +93,15 @@ export const draw = async (
           Schema.decodeUnknownSync(removeClient.input)(payload)
         );
       }
+      // No browser of iii's here: a sign-in opens in a tab of the person's own.
+      case canSignInHereFn.id: {
+        return Effect.succeed({ ready: false });
+      }
+      case signInTab.id: {
+        return signInTabLive.handler(
+          Schema.decodeUnknownSync(signInTab.input)(payload)
+        );
+      }
       case "connect::accounts::list": {
         return listAccountsLive.handler({});
       }
@@ -88,6 +116,14 @@ export const draw = async (
   };
   const host: ReturnType<typeof fakeConsole> = fakeConsole(
     async (id, payload) => {
+      // No provider is reached from here: one that is asked for its endpoints first is offline.
+      if (
+        id === signInTab.id &&
+        service.auth.type === "oauth2" &&
+        service.auth.authorization_endpoint === undefined
+      ) {
+        throw new TypeError("The provider cannot be reached in this test.");
+      }
       const result = await run(call(id, payload));
       assert.ok(Exit.isSuccess(result), String(result));
       if (id === removeClient.id) {
@@ -96,33 +132,7 @@ export const draw = async (
       return result.value;
     }
   );
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  onTestFinished(() => {
-    act(() => {
-      root.unmount();
-    });
-    container.remove();
-  });
-  const pages = new Map<string, PageRegistration>();
-  setup({
-    iii: host.iii,
-    pages: {
-      register: (page) => {
-        pages.set(page.id, page);
-        return constVoid;
-      },
-    },
-  });
-  const accounts = pages.get("connect-accounts");
-  assert.ok(accounts);
-  await act(async () => {
-    root.render(
-      createElement(accounts.render, { panelSide: "left", tabId: "one" })
-    );
-    await Promise.resolve();
-  });
+  const { container, prompts, tabs } = await mountConnections(host);
   assert.ok(
     container.textContent.includes(suiteName(service)),
     container.textContent
@@ -131,5 +141,5 @@ export const draw = async (
     origin = next;
     await host.fire("connect::services::register");
   };
-  return { host, container, run, move };
+  return { host, container, run, move, prompts, tabs };
 };

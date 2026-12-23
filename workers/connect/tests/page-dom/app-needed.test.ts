@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
 import { sample } from "../../ui/fixtures/sample.ts";
-import { AppForm, AppNeeded } from "../../ui/src/app-needed.tsx";
+import { AppForm, AppNeeded, firstAppName } from "../../ui/src/app-needed.tsx";
 import type {
   AppControls,
   AppInput,
@@ -193,7 +193,6 @@ test("a refusal here blanks the pasted secret, sends nothing, and no fiber holds
   assert.equal(secret.type, "password");
   assert.equal(secret.autocomplete, "off");
   act(() => {
-    type(field("Client name"), "Work");
     type(secret, MARKER);
   });
   assert.equal(secret.value, MARKER, "the field took what was typed");
@@ -216,7 +215,6 @@ test("a saved app hands the secret on once and blanks the field, and no fiber ho
   const { container, field, saved, submit } = render(needing);
   const secret = field("Client secret");
   act(() => {
-    type(field("Client name"), "Work");
     type(field("Client ID"), "zd-app");
     type(secret, MARKER);
   });
@@ -224,7 +222,7 @@ test("a saved app hands the secret on once and blanks the field, and no fiber ho
   await submit();
 
   assert.deepEqual(saved, [
-    { clientId: "zd-app", name: "Work", secret: MARKER },
+    { clientId: "zd-app", name: "Zendesk", secret: MARKER },
   ]);
   assert.equal(secret.value, "");
   assert.equal(field("Client ID").value, "zd-app");
@@ -241,27 +239,31 @@ test("a saved app hands the secret on once and blanks the field, and no fiber ho
   assert.equal(fibersReach(container, "zd-app-typed").reached, true);
 });
 
-test("new clients need a name that follows the allowed characters", async () => {
-  const { container, field, saved, submit } = render(needing);
-  act(() => {
-    type(field("Client ID"), "zd-app");
-  });
-
-  await submit();
-  assert.equal(
-    container.querySelector("[role=alert]")?.textContent,
-    "Give this client a name."
+test("a renamed client needs a name that follows the allowed characters", async () => {
+  const { container, field, saved, submit } = render(
+    zendesk,
+    undefined,
+    existingClient
   );
+  const problem = () => container.querySelector("[role=alert]")?.textContent;
+  act(() => {
+    type(field("Client name"), "");
+  });
+  await submit();
+  assert.equal(problem(), "Give this client a name.");
 
   act(() => {
     type(field("Client name"), "Work/");
   });
   await submit();
-  assert.match(
-    container.querySelector("[role=alert]")?.textContent ?? "",
-    /Use 1–48 letters/u
-  );
+  assert.match(problem() ?? "", /Use 1–48 letters/u);
   assert.deepEqual(saved, []);
+});
+
+test("a first app is named for its service, in the characters connect takes", () => {
+  assert.equal(firstAppName("Zoho People"), "Zoho People");
+  assert.equal(firstAppName("Migros · Müsli"), "Migros  Msli");
+  assert.equal(firstAppName("网易"), "App");
 });
 
 test("the form goes when the app is set in another tab, and takes the pasted secret with it", () => {
@@ -323,7 +325,6 @@ test("a save after the page blanked an unsent secret asks for it again and sends
   const { container, field, saved, submit } = render(needing);
   const secret = field("Client secret");
   act(() => {
-    type(field("Client name"), "Work");
     type(field("Client ID"), "zd-app");
     type(secret, MARKER);
   });
@@ -342,14 +343,13 @@ test("a save after the page blanked an unsent secret asks for it again and sends
   });
   await submit();
   assert.deepEqual(saved, [
-    { clientId: "zd-app", name: "Work", secret: MARKER },
+    { clientId: "zd-app", name: "Zendesk", secret: MARKER },
   ]);
 });
 
 test("a save refused on the page blanks the secret, and the next save asks for it again", async () => {
   const { container, field, saved, submit } = render(needing);
   act(() => {
-    type(field("Client name"), "Work");
     type(field("Client secret"), MARKER);
   });
   await submit();
@@ -367,12 +367,11 @@ test("a save refused on the page blanks the secret, and the next save asks for i
 test("an app saved without a secret, the field never typed in, is sent as it is", async () => {
   const { field, saved, submit } = render(needing);
   act(() => {
-    type(field("Client name"), "Work");
     type(field("Client ID"), "zd-app");
   });
   hideTab();
   await submit();
-  assert.deepEqual(saved, [{ clientId: "zd-app", name: "Work" }]);
+  assert.deepEqual(saved, [{ clientId: "zd-app", name: "Zendesk" }]);
 });
 
 test("a site app add sends the entered site and leaves the first client default to the service", async () => {
@@ -385,13 +384,14 @@ test("a site app add sends the entered site and leaves the first client default 
   };
   const { field, saved, submit } = render(siteSuite);
   act(() => {
-    type(field("Client name"), "Work");
     type(field("Client ID"), "zd-app");
     type(field("Your Zendesk subdomain"), "acme");
   });
 
   await submit();
-  assert.deepEqual(saved, [{ clientId: "zd-app", name: "Work", site: "acme" }]);
+  assert.deepEqual(saved, [
+    { clientId: "zd-app", name: "Zendesk", site: "acme" },
+  ]);
 });
 
 test("editing a bound client keeps its ID, shows redirects and never reads back its secret", async () => {

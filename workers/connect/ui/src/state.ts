@@ -1533,7 +1533,14 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         }),
         Effect.ensuring(done)
       );
-    }),
+    }).pipe(
+      // A tab opened ahead of the click's questions goes when none of them came to use it.
+      Effect.ensuring(
+        Effect.sync(() => {
+          browser?.release?.();
+        })
+      )
+    ),
   { concurrent: true }
 );
 
@@ -1859,6 +1866,8 @@ const takeOnce = (pasted: PastedOnce) => {
 export interface AppGiven extends Omit<AppInput, "secret"> {
   readonly suite: SuiteRow;
   readonly secret?: PastedOnce;
+  /** The sign-in to start with the app once it is saved. */
+  readonly signIn?: SignInStart;
 }
 
 const PASTE_AGAIN = "Paste the client secret again.";
@@ -1914,22 +1923,53 @@ const writeApp = ({
   return call(updateClient, update, { timeout: WRITE_TIMEOUT });
 };
 
+/**
+ * Keeps an app, then starts the sign-in given with it, so one click does both. The sign-in runs on
+ * its own (startSignIn): the save is over, and its form free, once connect has answered.
+ */
 export const saveApp = consoleRuntime.fn<AppGiven>()(
-  whileConnected((given: AppGiven) =>
-    forSuiteSaying(
-      given.suite,
-      writeApp(given).pipe(
-        // Neither write can be observed because its input can contain a secret.
-        Effect.tap(() =>
-          Effect.gen(function* readClients() {
-            (yield* AtomRegistry).refresh(snapshot);
+  (given: AppGiven) =>
+    Effect.gen(function* savedThenSignedIn() {
+      const registry = yield* AtomRegistry;
+      const { signIn: next } = given;
+      let started = false;
+      yield* whileConnected((app: AppGiven) =>
+        forSuiteSaying(
+          app.suite,
+          writeApp(app).pipe(
+            // Neither write can be observed because its input can contain a secret.
+            Effect.tap((client) =>
+              Effect.sync(() => {
+                registry.refresh(snapshot);
+                if (next !== undefined) {
+                  started = true;
+                  const { action: asked } = next;
+                  const input = {
+                    ...asked.input,
+                    client_ref: client.client_ref,
+                  };
+                  registry.set(startSignIn, {
+                    ...next,
+                    action: { ...asked, input },
+                  });
+                }
+              })
+            )
+          ),
+          (client) => `Saved ${client.name} for ${app.suite.name}.`,
+          app.secret === undefined ? undefined : PASTE_AGAIN
+        )
+      )(given).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            // Nothing was saved, so no sign-in comes for the tab opened for it.
+            if (!started) {
+              next?.browser?.release?.();
+            }
           })
         )
-      ),
-      (client) => `Saved ${client.name} for ${given.suite.name}.`,
-      given.secret === undefined ? undefined : PASTE_AGAIN
-    )
-  ),
+      );
+    }),
   { concurrent: true }
 );
 
