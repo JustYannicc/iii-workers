@@ -1,11 +1,12 @@
 // Tells the person, through iii's notify worker, what only they can do about their sign-ins: one
 // that ends soon, and one that stopped working. Everything new since the last look goes in one
 // message, each once: again only when the account worked in between, or on the last day of one told
-// about earlier. A message that did not go out is tried at the next look.
-import { Clock, Effect, Option, Schema } from "effect";
-import { call, saidOnce } from "iii-effect";
+// about earlier. An attempt is written down before it is made: one that surely reached nobody is made
+// again at the next look, one that may have arrived once more a day later, and then no more.
+import { Clock, Effect, Option, Result, Schema, Semaphore } from "effect";
+import { call, neverLanded, sayOnChange } from "iii-effect";
 
-import { keyOf } from "./accounts.ts";
+import { accountsOf, keyOf } from "./accounts.ts";
 import { notifyPerson } from "./callees.ts";
 import { connectionsAt, consolesFrom } from "./consoles.ts";
 import type { Ends } from "./contracts.ts";
@@ -27,14 +28,35 @@ const Note = Schema.Struct({
   seen_at: Schema.Finite,
   /** When the person was told (epoch ms); none while it settles or the message did not go out. */
   told_at: Schema.optionalKey(Schema.Finite),
+  /** Whether that message arrived is not known. */
+  unsure: Schema.optionalKey(Schema.Literal(true)),
   /** It worked again since the person was told it was signed out. */
   worked: Schema.optionalKey(Schema.Literal(true)),
 });
 type Told = typeof Note.Type;
 const told = collection("connect.told", Note);
 
+/**
+ * Why an account needs its person right after something they did on the page themselves, which
+ * told them there: a sign-in left open or not confirmed, a removal or a sign-out that did not go
+ * through.
+ */
+const THEIR_OWN: ReadonlySet<string> = new Set([
+  "functions.not-removed",
+  "steps.sign-out-unanswered",
+  "steps.wrong-person",
+  "steps.wrong-person-unanswered",
+  "web-accounts.reason.never-signed-in",
+  "web-accounts.reason.not-confirmed",
+  "web-accounts.reason.sign-in-incomplete",
+]);
+
 /** An account as the message needs it. */
 export interface Watched {
+  /** Why it needs its person: the sentence connect's page says, and the phrase it is. */
+  readonly because?:
+    | { readonly key: string; readonly text: string }
+    | undefined;
   readonly display_name?: string | undefined;
   readonly ends?: typeof Ends.Type | undefined;
   readonly service: string;
@@ -50,7 +72,9 @@ export const aboutNow = (
 ): Told["about"] | undefined => {
   if (row.status === "needs_sign_in") {
     // An address the server's own settings refuse is nothing a sign-in can mend.
-    return row.site_blocked === true ? undefined : "signed_out";
+    return row.site_blocked === true || THEIR_OWN.has(row.because?.key ?? "")
+      ? undefined
+      : "signed_out";
   }
   if (row.ends?.soon !== true) {
     return undefined;
@@ -84,13 +108,13 @@ export const noteNow = (
 
 /** One account's line, in the message. */
 export const lineFor = (
-  { display_name: name, ends }: Watched,
+  { because, display_name: name, ends }: Watched,
   service: string
 ): string => {
   const who =
     name === undefined || name === service ? service : `${service} (${name})`;
   if (ends === undefined) {
-    return `${who} is signed out. Sign in again.`;
+    return `${who} needs you. ${because?.text ?? "Sign in again."}`;
   }
   const day = dayNamed(ends.at);
   if (ends.open_app === true) {
@@ -99,68 +123,134 @@ export const lineFor = (
   return `${who} ends ${ends.latest ? "by" : "on"} ${day}. Renew it before then.`;
 };
 
-/** Look at every account, and tell the person what is new. `nameOf` names a service for them. */
-export const tellPerson = Effect.fnUntraced(function* tellPerson(
-  nameOf: (service: string) => string
-) {
-  const { tell_person: wanted } = yield* settings.get;
-  if (!wanted) {
-    return 0;
-  }
-  const now = yield* Clock.currentTimeMillis;
-  const rows = yield* accountsIncludingSteps();
-  const due: {
-    readonly key: string;
-    readonly note: Told;
-    readonly row: Watched;
-  }[] = [];
-  for (const row of rows) {
+/** Every account, with why connect's page says it needs its person. */
+const watched = Effect.gen(function* watching() {
+  const reasons = new Map(
+    (yield* accountsOf()).map((record) => [
+      keyOf(record.service, record.account),
+      record.reason?.id,
+    ])
+  );
+  return (yield* accountsIncludingSteps()).map((row) => {
     const key = keyOf(row.service, row.account);
-    const before = Option.getOrUndefined(yield* told.get(key));
-    const about = aboutNow(row, before, now);
-    const note = noteNow(before, about, now);
-    if (note === undefined) {
-      if (before !== undefined) {
-        yield* told.remove(key);
-      }
-    } else {
-      if (note !== before) {
-        yield* told.set(key, note);
-      }
-      const settled =
-        about !== undefined &&
-        (about !== "signed_out" || now - note.seen_at >= SETTLES);
-      if (note.told_at === undefined && settled) {
-        due.push({ key, note, row });
+    const { reason } = row;
+    const because =
+      reason === undefined || Schema.is(Schema.String)(reason)
+        ? { key: reasons.get(key) ?? "", text: reason ?? "Sign in again." }
+        : reason;
+    return { key, row: { ...row, because } satisfies Watched };
+  });
+});
+
+/** Whether a message about it goes out now. */
+const isDue = (note: Told, about: Told["about"] | undefined, now: number) => {
+  if (about === undefined) {
+    return false;
+  }
+  if (note.told_at !== undefined) {
+    return note.unsure === true && now - note.told_at >= DAY;
+  }
+  return about !== "signed_out" || now - note.seen_at >= SETTLES;
+};
+
+// Two looks at once (the schedule's and a check a person asked for) would each send a message.
+const looks = Semaphore.makeUnsafe(1);
+const TELLING = "telling the person about their sign-ins";
+
+/** Look at every account, and tell the person what is new. `nameOf` names a service for them. */
+export const tellPerson = Effect.fnUntraced(
+  function* tellPerson(nameOf: (service: string) => string) {
+    const { tell_person: wanted } = yield* settings.get;
+    if (!wanted) {
+      return 0;
+    }
+    const now = yield* Clock.currentTimeMillis;
+    const due: {
+      readonly key: string;
+      readonly note: Told;
+      readonly row: Watched;
+    }[] = [];
+    for (const { key, row } of yield* watched) {
+      const before = Option.getOrUndefined(yield* told.get(key));
+      const about = aboutNow(row, before, now);
+      const note = noteNow(before, about, now);
+      if (note === undefined) {
+        if (before !== undefined) {
+          yield* told.remove(key);
+        }
+      } else {
+        if (note !== before) {
+          yield* told.set(key, note);
+        }
+        if (isDue(note, about, now)) {
+          due.push({ key, note, row });
+        }
       }
     }
-  }
-  if (due.length === 0) {
+    if (due.length === 0) {
+      return 0;
+    }
+    // Until its answer is here, a message may have arrived. The second one is the last.
+    const keep = (noteOf: (note: Told) => Told) =>
+      Effect.forEach(due, ({ key, note }) => told.set(key, noteOf(note)), {
+        discard: true,
+      });
+    const sentOnce = ({ unsure: _unsure, ...note }: Told): Told => ({
+      ...note,
+      told_at: now,
+    });
+    yield* keep((note) =>
+      note.unsure === true
+        ? sentOnce(note)
+        : { ...note, told_at: now, unsure: true }
+    );
+    const [home] = consolesFrom(process.env.CONNECT_CONSOLE_URLS).consoles;
+    const link = home === undefined ? {} : { link: connectionsAt(home) };
+    const sent = yield* call(
+      notifyPerson,
+      {
+        ...link,
+        body: `${due
+          .map(({ row }) => lineFor(row, nameOf(row.service)))
+          .join("\n")}\nIn iii: Connections.`,
+        title:
+          due.length === 1
+            ? "A connection needs you"
+            : `${due.length} connections need you`,
+      },
+      { timeout: "40 seconds" }
+    ).pipe(Effect.result);
+    if (Result.isSuccess(sent)) {
+      yield* sayOnChange(TELLING, undefined);
+      yield* keep(sentOnce);
+      return due.length;
+    }
+    const { failure } = sent;
+    yield* sayOnChange(
+      TELLING,
+      failure._tag === "CallFailed" ? failure.code : failure._tag
+    );
+    if (failure._tag === "NowhereToTell" || neverLanded(failure)) {
+      yield* keep((note) => note);
+    }
     return 0;
+  },
+  Semaphore.withPermits(looks, 1)
+);
+
+/** An account is gone or has another name: what its person was told goes, or goes with it. */
+export const moveTold = Effect.fnUntraced(function* moveTold(
+  service: string,
+  account: string,
+  to?: string
+) {
+  const key = keyOf(service, account);
+  const note = yield* told.get(key);
+  if (Option.isNone(note)) {
+    return;
   }
-  const [home] = consolesFrom(process.env.CONNECT_CONSOLE_URLS).consoles;
-  const link = home === undefined ? {} : { link: connectionsAt(home) };
-  const sent = yield* call(
-    notifyPerson,
-    {
-      ...link,
-      body: `${due
-        .map(({ row }) => lineFor(row, nameOf(row.service)))
-        .join("\n")}\nIn iii: Connections.`,
-      title:
-        due.length === 1
-          ? "A connection needs you"
-          : `${due.length} connections need you`,
-    },
-    { timeout: "20 seconds" }
-  ).pipe(saidOnce("telling the person about their sign-ins", { say: "kind" }));
-  if (Option.isNone(sent)) {
-    return 0;
+  if (to !== undefined) {
+    yield* told.set(keyOf(service, to), note.value);
   }
-  yield* Effect.forEach(
-    due,
-    ({ key, note }) => told.set(key, { ...note, told_at: now }),
-    { discard: true }
-  );
-  return due.length;
+  yield* told.remove(key);
 });

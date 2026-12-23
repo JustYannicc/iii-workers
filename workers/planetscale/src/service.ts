@@ -60,7 +60,7 @@ export const planetscale = defineService({
     client: { type: "dynamic" },
     issuer: "https://api.planetscale.com",
     // Treated as replaced at every renewal, so a renewed refresh token is always kept. Access
-    // tokens last 30 days, so this is about one write a month per account.
+    // tokens last 30 days, and connect renews one that rested a week, so this is about one write a week per account.
     rotating_refresh_tokens: true,
     more_scopes: moreScopes,
     scopes,

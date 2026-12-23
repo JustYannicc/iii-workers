@@ -22,6 +22,8 @@ export interface Provider {
   wantsClientId: boolean;
   /** The person removed the app: every token and refresh token is refused. */
   revoked: boolean;
+  /** Refuse every renewal while the access tokens it gave still work. */
+  refusesRenewals: boolean;
   /** The token endpoint answers 503. */
   down: boolean;
   /** Who the next consent is given by. */
@@ -194,6 +196,7 @@ export const startProvider = async (): Promise<Provider> => {
     registeredRedirects: Array.of<unknown>(),
     replays: 0,
     revoked: false,
+    refusesRenewals: false,
     rotates: true,
     omitRefreshOnConsent: false,
     tokenExtra: {},
@@ -228,6 +231,7 @@ export const startProvider = async (): Promise<Provider> => {
     };
   };
 
+  const noRenewals = () => state.revoked || state.refusesRenewals;
   // A renewal the service will not grant. Slack refuses with 200 and ok: false, as it does
   // everything.
   const refuseRenewal = (response: ServerResponse) => {
@@ -342,7 +346,7 @@ export const startProvider = async (): Promise<Provider> => {
       }
     }
     const grant = grants.get(refresh);
-    if (state.revoked || grant === undefined) {
+    if (noRenewals() || grant === undefined) {
       refuseRenewal(response);
       return;
     }

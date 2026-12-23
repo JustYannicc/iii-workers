@@ -2,6 +2,8 @@
 // every service. What connect renews itself has no end here. An end comes from what the service
 // said when it gave the sign-in (how long its refresh token lives), from the service's
 // description (`lasts`), or, for an account its own worker signs in, from that worker's report.
+import { Struct } from "effect";
+
 import type { AccountRecord } from "./accounts.ts";
 import type { Ends, Service } from "./contracts.ts";
 import type { StepAccount } from "./steps-records.ts";
@@ -55,11 +57,44 @@ const endsOf = (
   ];
 };
 
+const HOUR = 3_600_000;
+
+/**
+ * What a renewal makes of a refresh token's end. A service that gives each new one a whole life
+ * again (its end moved) has none while connect renews it. One that counts down to the same day
+ * keeps it, and so does a token the renewal kept without a word of its life; a new token of which
+ * nothing is said has no known end.
+ */
+export const refreshEnd = (
+  before: Pick<AccountRecord, "refresh_ends_at" | "refresh_rolls">,
+  /** Epoch ms, when the renewal's answer said it. */
+  said: number | undefined,
+  /** The renewal kept the refresh token. */
+  kept: boolean
+): Pick<AccountRecord, "refresh_ends_at" | "refresh_rolls"> => {
+  if (said === undefined) {
+    return kept
+      ? Struct.pick(before, ["refresh_ends_at", "refresh_rolls"])
+      : {};
+  }
+  const moved =
+    before.refresh_ends_at !== undefined &&
+    said - Date.parse(before.refresh_ends_at) > HOUR;
+  return before.refresh_rolls === true || moved
+    ? { refresh_rolls: true }
+    : { refresh_ends_at: new Date(said).toISOString() };
+};
+
 /** When a connected account's sign-in ends, of all that is known the earliest still to come. */
 export const accountEnds = (
   record: Pick<
     AccountRecord,
-    "began_at" | "connected_at" | "refresh_ends_at" | "status"
+    | "began_at"
+    | "connected_at"
+    | "expires_at"
+    | "refresh_ends_at"
+    | "renewal_refused"
+    | "status"
   >,
   /** The services the account has on. */
   members: readonly Pick<Service, "lasts">[],
@@ -69,10 +104,12 @@ export const accountEnds = (
     return undefined;
   }
   const began = Date.parse(record.began_at ?? record.connected_at);
-  const said =
-    record.refresh_ends_at === undefined
-      ? []
-      : [{ at: Date.parse(record.refresh_ends_at), latest: false }];
+  const said = [
+    record.refresh_ends_at,
+    record.renewal_refused === true ? record.expires_at : undefined,
+  ].flatMap((at) =>
+    at === undefined ? [] : [{ at: Date.parse(at), latest: false }]
+  );
   const [first] = [...said, ...members.flatMap((each) => endsOf(each, began))]
     .filter(({ at }) => at > now)
     .toSorted((one, other) => one.at - other.at);
@@ -89,7 +126,7 @@ export const stepEnds = (
   }
   const at = Date.parse(record.ends_at);
   // Its worker speaks up only when it is time.
-  return at <= now
+  return Number.isNaN(at) || at <= now
     ? undefined
     : {
         at: new Date(at).toISOString(),

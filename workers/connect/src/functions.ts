@@ -79,7 +79,7 @@ import { GitHubTokens } from "./github-tokens.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { beginObservation, observeAnswer } from "./limits.ts";
 import { whyNotMedia } from "./media.ts";
-import { tellPerson } from "./notices.ts";
+import { moveTold, tellPerson } from "./notices.ts";
 import { Operator } from "./operator.ts";
 import { ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
@@ -375,6 +375,7 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     // sign-in without an account would be a token nothing lists. A key the account pointed at is
     // the person's and stays where it is.
     yield* deleteAccount(record, (yield* defaultCopies(suite)).length > 0);
+    yield* moveTold(suite, record.account);
     // A keeper that asked for the session between the two (a sign-in saving just then) made it
     // again. One asking from now on finds no record, and deletes what it wrote itself. A delete
     // that fails leaves the session to be deleted when the name is connected again.
@@ -476,6 +477,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
       yield* setDefault(suite, input.to);
     }
     yield* forgetAccount(record);
+    yield* moveTold(suite, record.account, input.to);
     yield* reconcileReviews(suite, wasDefault);
     yield* removed(name, suite, record.account);
     yield* (yield* Announce).send({
