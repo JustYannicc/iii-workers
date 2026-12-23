@@ -37,12 +37,10 @@ export const PackageName = Schema.String.check(
   description: "The package's name, with its scope, such as @scope/name.",
 });
 
-/** One exact version: digits, then a pre-release or build part, never a range. */
+/** One exact version: digits, then a pre-release part. npm drops a build part (+…), so none. */
 export const Version = Schema.String.check(
   Schema.isMaxLength(256),
-  Schema.isPattern(
-    /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
-  )
+  Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u)
 ).annotate({ description: "One exact version, such as 1.4.0." });
 
 /** npm refuses a tag that reads as a version, so one starts with a letter and is not `v1`. */
@@ -134,7 +132,7 @@ const Release = Schema.Struct({
     key: Schema.String.check(Schema.isMinLength(1)),
   }).annotate({
     description:
-      "The .tgz that npm pack made, in iii's storage worker (put it there with storage::presignUrl). At most 10 MiB.",
+      "The .tgz that npm pack made, in iii's storage worker (put it there with storage::presignUrl). At most 10 MiB, and 100 MiB unpacked.",
   }),
   integrity: Schema.String.check(
     Schema.isPattern(/^sha512-[A-Za-z0-9+/]{86}==$/u)

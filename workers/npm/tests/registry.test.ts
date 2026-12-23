@@ -46,6 +46,7 @@ interface Fixture {
   readonly name: string;
   readonly version: string;
   readonly description?: string;
+  readonly main?: string;
   readonly directories?: Readonly<Record<string, string>>;
   readonly patchedDependencies?: Readonly<Record<string, string>>;
   readonly private?: boolean;
@@ -54,14 +55,15 @@ interface Fixture {
 /** A package file as npm pack makes it: everything under `package/`. */
 const pack = async (
   manifest: Fixture,
-  extra: Readonly<Record<string, string>> = {}
+  extra: Readonly<Record<string, string>> = {},
+  before = ""
 ) => {
   const folder = await mkdtemp(path.join(tmpdir(), "npm-fixture-"));
   try {
     await mkdir(path.join(folder, "package"));
     await writeFile(
       path.join(folder, "package", "package.json"),
-      JSON.stringify(manifest)
+      `${before}${JSON.stringify(manifest)}`
     );
     await writeFile(path.join(folder, "package", "README.md"), "# Tool\n");
     for (const [name, text] of Object.entries(extra)) {
@@ -308,6 +310,136 @@ test("a small file that unpacks to more than a package may is refused", async ()
   assert.deepEqual(sent, []);
 });
 
+const Versions = Schema.Struct({
+  versions: Schema.Record(
+    Schema.String,
+    Schema.Record(Schema.String, Schema.Unknown)
+  ),
+});
+
+/** What npm is sent of version 1.4.0 for a package file, or why it was refused. */
+const published = async (
+  bytes: Uint8Array,
+  change: { readonly access?: "public" | "restricted" } = {}
+) => {
+  const release = { ...releaseOf(bytes), ...change };
+  gate.allow(publishPackage, release, "s_1");
+  const { run, sent } = standIn(bytes, ok);
+  const result = await run(call(publishPackage, release, fromSession));
+  if (result._tag === "Failure") {
+    assert.ok(
+      result.failure instanceof PackageRefused,
+      JSON.stringify(result.failure)
+    );
+    assert.deepEqual(sent, []);
+    return { refused: result.failure.reason, version: undefined };
+  }
+  const { versions } = Schema.decodeUnknownSync(Versions)(sent[0]?.body);
+  return { refused: undefined, version: versions["1.4.0"] };
+};
+
+for (const folder of ["bin", "bin/", "./bin/", "/bin"]) {
+  test(`the commands in ${folder} go with the package, hidden files aside`, async () => {
+    const { version } = await published(
+      await pack(
+        { ...plain, directories: { bin: folder } },
+        { "bin/.hid": "", "bin/tool.js": "" }
+      )
+    );
+    assert.deepEqual(version?.bin, { "tool.js": "bin/tool.js" });
+  });
+}
+
+test("a package that names all of itself as its commands is refused", async () => {
+  const { refused } = await published(
+    await pack({ ...plain, directories: { bin: "." } })
+  );
+  assert.equal(refused, "its directories.bin names the whole package.");
+});
+
+test("the types beside the main file are named, as npm names them", async () => {
+  const { version } = await published(
+    await pack({ ...plain, main: "lib/tool.js" }, { "lib/tool.d.ts": "" })
+  );
+  assert.equal(version?.types, "./lib/tool.d.ts");
+});
+
+test("a package.json that starts with a byte order mark is read", async () => {
+  const { version } = await published(await pack(plain, {}, "\uFEFF"));
+  assert.equal(version?.version, "1.4.0");
+});
+
+test("private in publishConfig is npm's other word for restricted", async () => {
+  const { refused } = await published(
+    await pack({ ...plain, publishConfig: { access: "private" } }),
+    { access: "restricted" }
+  );
+  assert.equal(refused, undefined);
+});
+
+/** One entry of an archive, written by hand: what npm pack never makes. */
+const entry = (name: string, text: string, type = "0") => {
+  const header = Buffer.alloc(512);
+  header.write(name, 0);
+  header.write("0000644\0", 100);
+  header.write("0000000\0", 108);
+  header.write("0000000\0", 116);
+  header.write(`${text.length.toString(8).padStart(11, "0")}\0`, 124);
+  header.write("00000000000\0", 136);
+  header.write("        ", 148);
+  header.write(type, 156);
+  header.write("ustar\u000000", 257);
+  const sum = header.reduce((total, byte) => total + byte, 0);
+  header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
+  const body = Buffer.alloc(Math.ceil(text.length / 512) * 512);
+  body.write(text);
+  return Buffer.concat([header, body]);
+};
+const good = entry("package/package.json", JSON.stringify(plain));
+const evil = JSON.stringify({ ...plain, version: "6.6.6" });
+const end = Buffer.alloc(1024);
+
+test("an archive written by hand, with no readme or description, is read like npm pack's", async () => {
+  const { refused, version } = await published(
+    gzipSync(Buffer.concat([good, end]))
+  );
+  assert.equal(refused, undefined);
+  assert.equal(version?.version, "1.4.0");
+});
+
+const twoFaced: readonly (readonly [string, readonly Buffer[]])[] = [
+  ["a path with a dot", [good, entry("package/./package.json", evil), end]],
+  [
+    "a path with two slashes",
+    [good, entry("package//package.json", evil), end],
+  ],
+  ["other letters", [good, entry("package/PACKAGE.JSON", evil), end]],
+  ["the same path again", [good, entry("package/package.json", evil), end]],
+  [
+    "another kind of file",
+    [good, entry("package/package.json", evil, "7"), end],
+  ],
+  [
+    "a place after the end",
+    [good, Buffer.alloc(512), entry("package/package.json", evil), end],
+  ],
+  ["a way out of the package", [good, entry("package/../x", "x"), end]],
+];
+
+for (const [what, parts] of twoFaced) {
+  test(`a second package.json under ${what} is refused, since npm may read that one`, async () => {
+    const { refused } = await published(gzipSync(Buffer.concat(parts)));
+    assert.match(refused ?? "", /not one that npm pack made/u);
+  });
+}
+
+test("a package.json too large to read in good time is refused", async () => {
+  const { refused } = await published(
+    await pack({ ...plain, description: "x".repeat(300 * 1024) })
+  );
+  assert.equal(refused, "its package.json is larger than 256 KiB.");
+});
+
 test("commands in a folder and a native addon's build reach npm as npm sends them", async () => {
   const bytes = await pack(
     { ...plain, directories: { bin: "./bin" }, patchedDependencies: {} },
@@ -325,7 +457,7 @@ test("commands in a folder and a native addon's build reach npm as npm sends the
   const version = Schema.decodeUnknownSync(Built)(sent[0]?.body).versions[
     "1.4.0"
   ];
-  assert.deepEqual(version.bin, { "tool.js": "bin/tool.js" });
+  assert.deepEqual(version?.bin, { "tool.js": "bin/tool.js" });
   assert.deepEqual(version.scripts, { install: "node-gyp rebuild" });
   assert.ok(!("patchedDependencies" in version));
 });
@@ -342,7 +474,7 @@ test("a file that is no package is refused before npm hears of it", async () => 
   assert.deepEqual(sent, []);
 });
 
-test("a package that takes only staged releases says so in npm's code", async () => {
+test("a token that may only stage says so in npm's code", async () => {
   const bytes = await pack(plain);
   const release = releaseOf(bytes);
   gate.allow(publishPackage, release, "s_1");
