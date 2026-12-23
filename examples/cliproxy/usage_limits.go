@@ -15,9 +15,10 @@ const weekMs int64 = 7 * 24 * 60 * 60 * 1000
 // Only exhaustion is portable across unknown limits. Keep it off the wire
 // and out of the capture, without inventing a balance for a common window.
 type usageBlocks struct {
-	flags  usageFlags
-	all    bool
-	models []string
+	flags     usageFlags
+	all       bool
+	models    []string
+	noSession bool
 }
 
 func (b usageBlocks) denies(model string) bool {
@@ -42,10 +43,11 @@ func (b *usageBlocks) refuse(name string) {
 }
 
 type usageWindows struct {
-	slot    *slot
-	now     int64
-	result  []window
-	blocked usageBlocks
+	slot       *slot
+	now        int64
+	result     []window
+	blocked    usageBlocks
+	sessionRow bool
 }
 
 func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
@@ -196,7 +198,13 @@ func (u *usageWindows) claude(data []byte) bool {
 	if raw := body["limits"]; raw != nil && !u.claudeLimits(raw) {
 		return false
 	}
-	return common == 2
+	// Every counted common limit was valid, or this would have returned.
+	if common == 2 {
+		return true
+	}
+	week := slices.ContainsFunc(u.result, func(w window) bool { return w.Bucket == u.slot.Bucket+"-seven_day" })
+	u.blocked.noSession = common == 1 && week && !u.sessionRow && string(body["five_hour"]) == "null"
+	return u.blocked.noSession
 }
 
 func familyScope(name string) string {
@@ -247,6 +255,7 @@ func (u *usageWindows) claudeLimits(raw json.RawMessage) bool {
 		name, model, period := "", "", weekMs
 		switch row.Kind {
 		case "session":
+			u.sessionRow = true
 			name, period = "five_hour", 18000000
 		case "weekly_all":
 			name = "seven_day"

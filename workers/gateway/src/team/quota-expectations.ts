@@ -51,7 +51,7 @@ const Account = Schema.Struct({
     Schema.Struct({ model: Model, restricted: Schema.Boolean })
   ),
   // Exact independent set, including optional windows. Never guess the
-  // set from a balance, even if both mandatory windows are present.
+  // set from a balance, even if the all-model week is present.
   claudeWindows: Schema.optionalKey(
     Schema.NonEmptyArray(ClaudeWindow).check(Schema.isUnique())
   ),
@@ -86,11 +86,7 @@ export const windows = (entry: typeof Account.Type) => {
     return;
   }
   if (entry.provider === "claude") {
-    if (
-      claudeWindows === undefined ||
-      !claudeWindows.includes("five_hour") ||
-      !claudeWindows.includes("seven_day")
-    ) {
+    if (claudeWindows === undefined || !claudeWindows.includes("seven_day")) {
       return;
     }
     return claudeWindows.toSorted().map((name) => `${bucket}-${name}`);

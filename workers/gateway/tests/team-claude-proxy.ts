@@ -73,7 +73,7 @@ const reading = (
 export const proxy = (
   config: TeamConfig,
   beforeInventory?: (reply: () => void) => void,
-  retryFrom?: "ordinary" | "fallback" | "fable_empty"
+  retryFrom?: "ordinary" | "fallback" | "fable_empty" | "weekly_only"
 ) =>
   Effect.gen(function* listen() {
     const sql = yield* SqlClient.SqlClient;
@@ -113,15 +113,25 @@ export const proxy = (
           res.end(
             JSON.stringify(
               config.accounts.flatMap((account) =>
-                models.map((model) =>
-                  reading(
+                models.map((model) => {
+                  const row = reading(
                     model,
                     account,
                     exhausted(account),
                     observedAt,
                     fableEmpty
-                  )
-                )
+                  );
+                  if (retryFrom !== "weekly_only") {
+                    return row;
+                  }
+                  return {
+                    ...row,
+                    noSession: true,
+                    windows: row.windows.filter((w) =>
+                      w.bucket.endsWith("-seven_day")
+                    ),
+                  };
+                })
               )
             )
           );

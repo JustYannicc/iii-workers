@@ -66,10 +66,20 @@ test("an undated exhausted week still constrains only its own family", () => {
   }
 });
 
+test("an optional session does not suppress an alternative to an exhausted family week", () => {
+  assert.equal(
+    level((at) => {
+      const row = partial(at);
+      return [{ ...row, windows: row.windows.slice(1) }];
+    }),
+    "limited"
+  );
+});
+
 test("shared, incomplete, unnamed and conflicting counters cannot establish an exception", () => {
   for (const change of [
     (r: Route) => r.windows.map((w) => ({ ...w, shared: true })),
-    (r: Route) => r.windows.slice(1),
+    (r: Route) => r.windows.filter((w) => w.claudeWindow !== "seven_day"),
     (r: Route) => r.windows.map(({ claudeWindow: _name, ...w }) => w),
     (r: Route) => [...r.windows, ...r.windows.slice(0, 1)],
     (r: Route) => r.windows.map((w) => ({ ...w, unit: "tokens" })),

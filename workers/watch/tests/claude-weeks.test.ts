@@ -48,6 +48,31 @@ test("a slot counts once per blocked family and reset, independent of model orde
   );
 });
 
+test("weekly-only Claude history reports its week while a missing week stays incomplete", () => {
+  const full = partial("sessionless");
+  const weeklyOnly = {
+    ...full,
+    windows: full.windows.filter(
+      (window) => window.claudeWindow !== "five_hour"
+    ),
+  };
+  const accepted = weekReport(sample(start, [weeklyOnly]), start);
+  assert.equal(accepted?.incomplete, false);
+  assert.deepEqual(accepted?.groups, [
+    { accounts: 1, blocked: "opus", alternative: "sonnet" },
+  ]);
+
+  const sessionOnly = {
+    ...full,
+    windows: full.windows.filter(
+      (window) => window.claudeWindow !== "seven_day"
+    ),
+  };
+  const missingWeek = weekReport(sample(start, [sessionOnly]), start);
+  assert.equal(missingWeek?.incomplete, true);
+  assert.deepEqual(missingWeek?.groups, []);
+});
+
 test("the reported minute groups distinct reset instants without limiting account counts to a sizing example", () => {
   const rows = Array.from({ length: 35 }, (_, index) => {
     const r = partial(String(index));

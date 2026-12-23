@@ -75,7 +75,7 @@ const countersFor = (
       offset: offset + 2 + 4 * i,
     });
   }
-  if (!names.has("five_hour") || !names.has("seven_day")) {
+  if (!names.has("seven_day")) {
     return refusal.unknown;
   }
   return counters;

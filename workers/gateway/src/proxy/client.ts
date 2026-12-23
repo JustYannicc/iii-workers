@@ -39,6 +39,7 @@ const routes = Schema.Array(
     connected: Schema.Boolean,
     healthy: Schema.Boolean,
     inactive: Schema.optionalKey(Schema.Boolean),
+    noSession: Schema.optionalKey(Schema.Literal(true)),
     maxStreams: Schema.Int,
     model: Schema.String,
     observedAt: Schema.Int,

@@ -83,6 +83,44 @@ const weeks = (short: boolean, common: number, model: number) =>
     return sample(at, [{ ...account, windows }]);
   });
 
+test("Claude speed uses a weekly counter when the checked plan has no session limit", () => {
+  const history = [...baseline(3), ...fast].map((row) =>
+    sample(
+      row.at,
+      row.routes.map((entry) => {
+        const sessionWindow = entry.windows.find(
+          (window) => window.claudeWindow === "five_hour"
+        );
+        const used = sessionWindow ? 10_000 - sessionWindow.remaining : 0;
+        return {
+          ...entry,
+          windows: entry.windows
+            .filter((window) => window.claudeWindow !== "five_hour")
+            .map((window) =>
+              window.claudeWindow === "seven_day"
+                ? { ...window, remaining: 10_000 - used }
+                : window
+            ),
+        };
+      })
+    )
+  );
+  assert.equal(speed(history), 3);
+
+  const missingWeek = history.map((row) =>
+    sample(
+      row.at,
+      row.routes.map((entry) => ({
+        ...entry,
+        windows: entry.windows.filter(
+          (window) => window.claudeWindow !== "seven_day"
+        ),
+      }))
+    )
+  );
+  assert.equal(speed(missingWeek), undefined);
+});
+
 test("model-specific weeks neither trigger nor mask a surge on common counters", () => {
   for (const short of [true, false]) {
     assert.equal(speed(weeks(short, 20, 100)), undefined);

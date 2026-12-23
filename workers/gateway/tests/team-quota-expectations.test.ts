@@ -262,7 +262,7 @@ test("omissions, duplicate labels, sparse lists and unknown exclusions cannot be
   assert.equal(expectedQuota(host, undefined), undefined);
 });
 
-test("Claude requires independent membership even when both mandatory windows are present", () => {
+test("Claude requires the declared set, including a session limit only when present", () => {
   const claude = { ...slot, provider: "claude", account: "second" };
   const declaration = { ...account, ...claude, models: [disabled] };
   const current = { ...host, slots: [slot, claude] };
@@ -280,7 +280,7 @@ test("Claude requires independent membership even when both mandatory windows ar
     undefined,
     [],
     ["five_hour"],
-    ["seven_day"],
+    ["seven_day_opus"],
     ["five_hour", "seven_day", "other"],
     ["five_hour", "seven_day", "seven_day"],
   ]) {
@@ -304,6 +304,25 @@ test("Claude requires independent membership even when both mandatory windows ar
   ];
   assert.ok(
     !completeInventory(slots, [...routes, second], caps, [route, second])
+  );
+  const weekly = from(["seven_day"]);
+  const both = from(["five_hour", "seven_day"]);
+  assert.ok(weekly && both);
+  const onlyWeek = {
+    ...second,
+    noSession: true as const,
+    windows: second.windows
+      .slice(1)
+      .map((w) => ({ ...w, periodMs: 604_800_000, cadence: "fixed" as const })),
+  };
+  assert.ok(
+    completeInventory(weekly, [...routes, onlyWeek], caps, [route, onlyWeek])
+  );
+  assert.ok(
+    !completeInventory(both, [...routes, onlyWeek], caps, [route, onlyWeek])
+  );
+  assert.ok(
+    !completeInventory(weekly, [...routes, second], caps, [route, second])
   );
   const [base] = second.windows;
   assert.ok(base);
