@@ -1180,6 +1180,38 @@ test("a sign-in nobody finishes leaves the console as the person has it", async 
   assert.deepEqual([...screens], ["chat", "ext:browser"]);
 });
 
+const startFor = (account: string) =>
+  signInHereLive.handler({ account, service: tasks.id });
+
+test("a sign-in that ran out has its tab closed when the next one starts, but not while its answer may still be finishing", async () => {
+  const seen = browser({ screens: new Set(["ext:connect-accounts"]) });
+  const { close, run } = open(makeWorld({ ...CONFIGURED, sign_in_minutes: 1 }));
+  const exit = await run(
+    Effect.gen(function* again() {
+      yield* services.set(tasks.id, tasks);
+      yield* startFor("work");
+      yield* TestClock.adjust("90 seconds");
+      yield* startFor("home");
+      yield* Effect.yieldNow;
+      const soon = [...seen.stopped];
+      yield* TestClock.adjust("60 seconds");
+      yield* startFor("third");
+      // Real time: the clock here is the test's.
+      yield* Effect.promise(async () => {
+        await vi.waitFor(() => {
+          assert.ok(seen.stopped.length > 0);
+        });
+      });
+      return soon;
+    }).pipe(
+      Effect.provide(Layer.provideMerge(browserAs(seen), TestClock.layer()))
+    )
+  );
+  await close();
+  assert.deepEqual(exit, Exit.succeed([]));
+  assert.deepEqual(seen.stopped, ["tab-1"]);
+});
+
 /** Two sign-ins at once in one panel: the first finishes, then the second ends as `then` says. */
 const twoAtOnce = async (then: "finishes" | "refused") => {
   const screens = new Set(["ext:connect-accounts"]);

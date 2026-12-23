@@ -179,9 +179,31 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
   return "connected";
 });
 
+/** Whether two services ask the provider for exactly the same, so a grant can't tell them apart. */
+const asksTheSame = (a: Service, b: Service) =>
+  isOAuth(a) &&
+  isOAuth(b) &&
+  a.auth.scopes.toSorted().join(" ") === b.auth.scopes.toSorted().join(" ");
+
+/**
+ * Whether a grant shows that a person wanted this service. One to turn on by itself, asking for
+ * the same as another (Google Cloud's four), may have been left out: the grant would not say so.
+ */
+const shownBy = (
+  scopes: readonly string[],
+  member: Service,
+  members: readonly Service[]
+) =>
+  isOAuth(member) &&
+  member.auth.scopes.every((scope) => scopes.includes(scope)) &&
+  !(
+    member.opt_in === true &&
+    members.some((other) => other !== member && asksTheSame(other, member))
+  );
+
 /**
  * The record a stored sign-in is tried with: the account as it was, or a new one, which turns on
- * the services of the suite that the stored grant covers, at today's addresses.
+ * the services of the suite that the stored grant shows, at today's addresses.
  */
 const trialOf = (
   members: readonly Service[],
@@ -202,11 +224,7 @@ const trialOf = (
           ...(identity === undefined ? {} : { identity_origin: identity }),
           on: Object.fromEntries(
             members
-              .filter(
-                (member) =>
-                  isOAuth(member) &&
-                  member.auth.scopes.every((scope) => scopes.includes(scope))
-              )
+              .filter((member) => shownBy(scopes, member, members))
               .map((member) => [member.id, boundOf(member)])
           ),
           scopes,

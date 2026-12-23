@@ -19,7 +19,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - A sender is unwanted: `gmail::senders::block`, or `gmail::messages::unsubscribe` for a list.
 - A setting: vacation, signature (`gmail::send-as::update`), IMAP, POP, language, filters, S/MIME.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
-- A function fails with `NotOffered`: Google's API does not offer it yet; tell the person to do it in Gmail and name the planned `route`.
+- A function fails with `NotOffered`: Google's API does not offer it, or this worker does not do it yet; tell the person to do it in Gmail and name the planned `route`.
 
 ## Boundaries
 

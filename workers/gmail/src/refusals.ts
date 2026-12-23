@@ -1,4 +1,4 @@
-// The handlers of what Google's API does not offer: each fails with NotOffered, saying why and
+// The handlers of what this worker cannot do, mostly because Google's API does not offer it: each fails with NotOffered, saying why and
 // what route is planned. The contracts, with the inputs they will keep, are in refusal-contracts.ts.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
@@ -38,7 +38,7 @@ const NO_API = "Google's Gmail API does not offer it.";
 const ADMIN_ONLY =
   "Google's API allows it only to a Workspace administrator's service account with domain-wide authority, never to a person's own sign-in.";
 const NOT_BUILT =
-  "Gmail's API offers it and the sign-in allows it, but this worker does not do it yet; Gmail deletes the trash and spam for good after 30 days by itself.";
+  "Gmail's API offers it and a new sign-in allows it, but this worker does not do it yet; Gmail deletes the trash and spam for good after 30 days by itself.";
 const IN_GMAIL = "Gmail itself, where the person deletes it for good.";
 
 const refuse = <I, O>(

@@ -72,7 +72,10 @@ const laterOf = Effect.fnUntraced(function* laterOf(
       isOAuth(member) &&
       // The person confirms one address for every page of a press.
       signedInAt(member) === signedInAt(service) &&
-      member.auth.authorization_endpoint === service.auth.authorization_endpoint
+      member.auth.authorization_endpoint ===
+        service.auth.authorization_endpoint &&
+      // iii's browser takes a press by its first service, and only where the provider checks PKCE.
+      (member.auth.checks_pkce !== false || service.auth.checks_pkce === false)
     ) {
       yield* mayStart(member);
       others.push(member);
