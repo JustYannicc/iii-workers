@@ -1,6 +1,6 @@
 // Check now on an account's row: the bridge is asked for its logins, and the answer is how the one
-// this account keeps is, as a status read tells connect (healthOf). It works only when connected, and
-// does not only when it needs a new sign-in. Nothing is said of one between the two (on its way, a fault
+// this account keeps is, as a status read tells connect (healthOf). It works when connected or only
+// warned of an end, and does not only when it needs a new sign-in. Nothing is said of one between the two (on its way, a fault
 // the bridge cannot name, held back by its network), nor when the bridge does not answer in time.
 import { fromConnect, StepUnavailable } from "connect/worker-steps";
 import { Duration, Effect } from "effect";

@@ -101,9 +101,22 @@ export const signInAt = (
     : "needed";
 };
 
+/** How long WhatsApp keeps a linked device after the bridge's warning: it warns after 12 days
+ * without the phone, and WhatsApp unlinks after about 14
+ * (https://github.com/mautrix/whatsapp/blob/main/pkg/connector/phoneping.go). */
+const PHONE_WARNING_MS = 2 * 86_400_000;
+
+/** When the network ends a login unless the person opens its app on their phone, if it said so. */
+export const endsAtOf = (login: BridgeLogin | undefined) =>
+  login?.state?.error === "wa-phone-offline" &&
+  login.state.timestamp !== undefined
+    ? new Date(login.state.timestamp * 1000 + PHONE_WARNING_MS).toISOString()
+    : undefined;
+
 /**
- * What a status read may tell connect of a login: it works (connected, nothing less), it needs a
- * new sign-in, or neither can be said (on its way, a fault the bridge cannot name, held back).
+ * What a status read, or Check now, may tell connect of a login: it works (connected, or warned that
+ * its network will end it, which the bridge says in place of connected), it needs a new sign-in, or
+ * neither can be said (on its way, a fault the bridge cannot name, held back).
  */
 export const healthOf = (
   network: string,
@@ -112,7 +125,10 @@ export const healthOf = (
   if (login?.state?.state_event === "CONNECTED") {
     return "works";
   }
-  return signInAt(network, login) === "needed" ? "sign_in_again" : "unsaid";
+  if (signInAt(network, login) === "needed") {
+    return "sign_in_again";
+  }
+  return endsAtOf(login) === undefined ? "unsaid" : "works";
 };
 
 /** A login as an account of the model. One held back needs the person too: in the network's app. */

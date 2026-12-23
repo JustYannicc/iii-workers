@@ -241,6 +241,33 @@ test("connect may ask how one kept account is now: works, signed out, or no answ
 });
 
 test.each([
+  ["TRANSIENT_DISCONNECT", true],
+  ["BAD_CREDENTIALS", false],
+  ["LOGGED_OUT", false],
+] as const)(
+  "Check now and a report agree on a login its network warned of, at %s: works is %s",
+  async (state, works) => {
+    const w = await withFoundLogin();
+    await w.keep("main");
+    const [login] = w.wa.logins;
+    assert.ok(login !== undefined);
+    login.state = {
+      error: "wa-phone-offline",
+      state_event: state,
+      timestamp: Date.parse("2026-12-20T08:00:00.000Z") / 1000,
+    };
+    const asked = await w.run(
+      call(c.check, { account: "main", service: WHATSAPP }),
+      "connect"
+    );
+    assert.ok(asked._tag === "Success", JSON.stringify(asked));
+    assert.deepEqual(asked.success, { works });
+    await statusRead(w);
+    assert.equal(w.reports.at(-1)?.ok, works);
+  }
+);
+
+test.each([
   "CONNECTING",
   "BACKFILLING",
   "TRANSIENT_DISCONNECT",
