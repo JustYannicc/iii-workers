@@ -38,7 +38,7 @@ type Asked = "hand" | "lapse" | "itself";
  * Takes the kept sign-in for one check, noting the time and the description before anything opens,
  * so two checks never overlap and a failed one is not repeated at once.
  */
-const take = (site: Site, account: string, asked: Asked) =>
+const take = (site: Site, { account, state }: Account, asked: Asked) =>
   Effect.gen(function* taking() {
     const found = yield* usableSignIn(site, account);
     if (Option.isNone(found)) {
@@ -60,18 +60,20 @@ const take = (site: Site, account: string, asked: Asked) =>
     const sessions = yield* Sessions;
     yield* sessions.writeUnconfirmed(site.id, account, taken, {
       keys: storageKeys(site),
+      ownWorks: state === "connected",
     });
     return { before: kept, kept: taken, state: "taken" as const };
   }).pipe(withSessionLock(site.id, account));
 
 /** Writes the kept sign-in again, unless it was discarded or a newer one took its place. */
-const rewrite = (site: Site, account: string, kept: Unconfirmed) =>
+const rewrite = (site: Site, { account, state }: Account, kept: Unconfirmed) =>
   Effect.gen(function* refresh() {
     const sessions = yield* Sessions;
     const current = yield* sessions.readUnconfirmed(site.id, account);
     if (Option.exists(current, ({ id }) => id === kept.id)) {
       yield* sessions.writeUnconfirmed(site.id, account, kept, {
         keys: storageKeys(site),
+        ownWorks: state === "connected",
       });
     }
   }).pipe(withSessionLock(site.id, account));
@@ -185,7 +187,7 @@ export const connectWith = (
 
 const checkKept = (registered: Site, rec: Account, asked: Asked) =>
   Effect.gen(function* checking() {
-    const taken = yield* take(registered, rec.account, asked);
+    const taken = yield* take(registered, rec, asked);
     if (taken.state === "none") {
       return { answer: "none" as const };
     }
@@ -200,7 +202,7 @@ const checkKept = (registered: Site, rec: Account, asked: Asked) =>
     const { before, kept } = taken;
     const site = siteAsKept(registered, kept);
     // Nothing reached the site: the check did not happen, and may be made again at once.
-    const notMade = rewrite(site, rec.account, before);
+    const notMade = rewrite(site, rec, before);
     const tested = yield* testInTab(site, rec.account, kept).pipe(
       Effect.tapErrorTag("RouteUnavailable", () => notMade)
     );
@@ -220,7 +222,7 @@ const checkKept = (registered: Site, rec: Account, asked: Asked) =>
     }
     if ("session" in tested && tested.session !== undefined) {
       // Such as a cookie the site turned over during the check.
-      yield* rewrite(site, rec.account, {
+      yield* rewrite(site, rec, {
         ...kept,
         session: tested.session,
       });

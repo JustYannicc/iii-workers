@@ -103,7 +103,12 @@ export interface SessionsShape {
     site: string,
     account: string,
     unconfirmed: Unconfirmed,
-    options?: { readonly fresh?: boolean; readonly keys?: readonly string[] }
+    options?: {
+      readonly fresh?: boolean;
+      readonly keys?: readonly string[];
+      /** Whether the account's own session still works: one that does not makes room for this. */
+      readonly ownWorks?: boolean;
+    }
   ) => Effect.Effect<void, StoreFailed>;
   /** Drops the unconfirmed sign-in alone; whether there was one. */
   readonly dropUnconfirmed: (
@@ -211,7 +216,7 @@ export const engineSessions: Layer.Layer<Sessions, never, IIIWorker> =
             const fits = fitted(
               { session: saved },
               ({ session = saved }) => Schema.encodeSync(SavedJson)(session),
-              options?.keys
+              { keys: options?.keys }
             );
             yield* noteSize(fits);
             const { text: value } = fits;

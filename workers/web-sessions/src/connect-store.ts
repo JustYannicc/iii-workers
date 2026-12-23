@@ -22,7 +22,7 @@ import { GUEST } from "./account-of.ts";
 import { webSession } from "./connect-contracts.ts";
 import { compareAndSet } from "./registry.ts";
 import { fitted, noteSize, unpacked } from "./session-text.ts";
-import type { Held } from "./session-text.ts";
+import type { FitOptions, Held } from "./session-text.ts";
 import {
   engineSessions,
   Saved,
@@ -181,12 +181,11 @@ const rewrite = (
   {
     fresh = false,
     keeps = false,
-    keys,
-  }: {
+    ...fit
+  }: FitOptions & {
     fresh?: boolean;
     /** The write is there to keep an unconfirmed sign-in: without it, it failed. */
     keeps?: boolean;
-    keys?: readonly string[];
   },
   heldFrom: (raw: string) => Held
 ) =>
@@ -200,7 +199,7 @@ const rewrite = (
         "the account was removed in Connect; nothing was saved"
       );
     }
-    const fits = fitted(heldFrom(raw.value), jsonOf, keys);
+    const fits = fitted(heldFrom(raw.value), jsonOf, fit);
     yield* noteSize(fits);
     if (fits.text === undefined || (keeps && fits.unconfirmedLeftOut)) {
       return yield* failed(

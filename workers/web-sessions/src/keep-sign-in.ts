@@ -50,7 +50,12 @@ export const keepSignIn = (
         origin: site.origins[0] ?? "",
         session,
       },
-      { fresh: Option.isNone(stored), keys: storageKeys(site) }
+      {
+        fresh: Option.isNone(stored),
+        keys: storageKeys(site),
+        // A Reconnect of an account that works keeps its state until the new sign-in connects.
+        ownWorks: rec.state === "connected",
+      }
     );
     yield* needs(rec, "not_confirmed", undefined, undefined, finished);
   }).pipe(withSessionLock(site.id, rec.account));

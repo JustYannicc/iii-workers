@@ -115,6 +115,8 @@ interface SignInAs {
   readonly submits?: boolean;
   readonly confirmed?: boolean;
   readonly again?: true;
+  /** What they do in the tab, where filling in the form is not enough to say it. */
+  readonly person?: (tab: Tab) => Promise<boolean>;
 }
 
 type Listed = (typeof listAccounts.output.Type)["accounts"][number];
@@ -233,10 +235,10 @@ const linkedInOn = async (
 
   const signInAs = async (
     account: string,
-    { submits = true, confirmed = true, again }: SignInAs = {}
+    { submits = true, confirmed = true, again, person: does }: SignInAs = {}
   ) => {
     // What every tab's person does: the tests that sign in side by side all have them sign in.
-    browser.person = person(submits, confirmed);
+    browser.person = does ?? person(submits, confirmed);
     return await as("connect")(
       Effect.gen(function* signsIn() {
         const begun = yield* start(account, again);
@@ -457,4 +459,28 @@ test("a hundred accounts signed in side by side each keep a session of their own
     listed.accounts.filter((a) => a.state === "connected").length,
     names.length
   );
+});
+
+test("pressing twice while LinkedIn waits for the approval in its app keeps no visitor's session", async ({
+  onTestFinished,
+}) => {
+  // LinkedIn sends a visitor's feed somewhere this worker does not know.
+  const other = await startStandIn({ feedRedirect: "/authwall" });
+  onTestFinished(other.close);
+  const linkedIn = await linkedInOn(other.origin);
+  let presses = 0;
+  const account = await linkedIn.signIn("main", {
+    person: async (tab) => {
+      presses += 1;
+      if (presses === 1) {
+        await Effect.runPromise(
+          tab.go(`${other.origin}/checkpoint/challengesV2/approve`)
+        );
+      }
+      return presses < 3;
+    },
+  });
+  // Asked a third time, in the same tab. The site never said who they are.
+  assert.equal(presses, 3);
+  assert.equal(account.why, "unexpected_redirect");
 });
