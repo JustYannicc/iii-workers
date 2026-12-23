@@ -669,7 +669,11 @@ const whyNotKeyEnds = ({ api, auth, identity }: Service): Said | undefined => {
     ends !== undefined &&
     // Its requests run while the account is held, as what settles a capture does.
     (renews === undefined ||
-      (NAME_PATTERN.test(renews.name) && api.captures === undefined)) &&
+      (NAME_PATTERN.test(renews.name) &&
+        api.captures === undefined &&
+        // Neither a user beside the key nor a worker that holds it itself can follow a renewal.
+        auth.in !== "basic" &&
+        auth.read_by === undefined)) &&
     fields.every((field) => field === undefined || PLAIN_FIELD.test(field)) &&
     paths.every((path) => path === undefined || PLAIN_PATH.test(path))
     ? undefined

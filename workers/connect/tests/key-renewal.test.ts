@@ -13,10 +13,15 @@ import { onTestFinished, test } from "vitest";
 import type { Service } from "../src/contracts.ts";
 import { Declared } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
-import { checkAccountsLive, listAccountsLive } from "../src/functions.ts";
+import {
+  checkAccountsLive,
+  listAccountsLive,
+  requestLive,
+} from "../src/functions.ts";
 import { settleRenewals } from "../src/key-renewal.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
-import { registerServiceLive } from "../src/services.ts";
+import { nameOf, say, sayingOf } from "../src/said.ts";
+import { registerServiceLive, whyNot } from "../src/services.ts";
 import { readOf } from "./declared-review-world.ts";
 import { asAccount, makeWorld, open } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
@@ -116,6 +121,8 @@ const world = async (
     ],
   ]);
   const renewals: string[] = [];
+  /** Every request it got. */
+  const asked: string[] = [];
   const state: State = {
     now: NOW,
     silent: false,
@@ -128,6 +135,7 @@ const world = async (
       for await (const chunk of request.setEncoding("utf-8")) {
         text += String(chunk);
       }
+      asked.push(request.url ?? "");
       if (state.silent) {
         response.destroy();
         return;
@@ -232,16 +240,23 @@ const world = async (
       withhold: [{ fields: ["token"], path: "/keys" }],
     },
   };
-  await run(
-    registerServiceLive.handler(service).pipe(
-      Effect.provideService(CurrentInvocation, {
-        caller: { function: undefined, invocation: undefined, worker: "forge" },
-        functionId: "connect::services::register",
-        invocationId: "test",
-        within: undefined,
-      })
-    )
-  );
+  const register = async (described: Service) => {
+    await run(
+      registerServiceLive.handler(described).pipe(
+        Effect.provideService(CurrentInvocation, {
+          caller: {
+            function: undefined,
+            invocation: undefined,
+            worker: "forge",
+          },
+          functionId: "connect::services::register",
+          invocationId: "test",
+          within: undefined,
+        })
+      )
+    );
+  };
+  await register(service);
   const linked = await run(
     linkNewKeyLive
       .handler({ key: "k-1", service: "forge" })
@@ -251,6 +266,7 @@ const world = async (
   assert.ok(name !== undefined);
   return {
     account: linked.account,
+    asked,
     check: async (declared?: Declarations) => {
       const checked = checkAccountsLive.handler({ force: true });
       await run(
@@ -269,7 +285,16 @@ const world = async (
     },
     made,
     name,
+    register,
     renewals,
+    /** Somebody uses the account. */
+    request: async () => {
+      await run(
+        Effect.exit(
+          requestLive.handler({ method: "GET", path: "/me", service: "forge" })
+        )
+      );
+    },
     /** Connect runs again, with what it and its store kept. */
     restart: async () => {
       await run(settleRenewals);
@@ -353,7 +378,7 @@ const lostUntil = async (next: "check" | "restart") => {
   await forge.check();
   const between = await forge.listed();
   assert.equal(between?.status, "connected", "nobody can say yet");
-  assert.match(JSON.stringify(between.last_error), /did not answer/u);
+  assert.match(JSON.stringify(between.last_error), /not known yet/u);
   forge.state.silent = false;
   await forge[next]();
   const after = await forge.listed();
@@ -373,6 +398,9 @@ test("and at the next check too, before that would only say that the key is refu
 test("a renewal cut short before the service heard of it leaves the key at work, and is not tried again", async () => {
   const forge = await world({}, "ignores");
   await forge.check();
+  // It may be at it still, so that the key works now says nothing yet.
+  const first = await forge.listed();
+  assert.match(JSON.stringify(first?.last_error), /not known yet/u);
   await forge.restart();
   const shown = await forge.listed();
   assert.equal(shown?.status, "connected");
@@ -381,7 +409,7 @@ test("a renewal cut short before the service heard of it leaves the key at work,
   await forge.check();
   assert.deepEqual(forge.renewals, ["k-1"]);
   const [record] = forge.made.records("connect.accounts");
-  assert.ok(!JSON.stringify(record).includes("key_renewing"));
+  assert.match(JSON.stringify(record), /"key_renewal":\{[^}]*"settled":true/u);
 });
 
 test("it is asked only once it is the same day everywhere, so the day asked for is never one too many", async () => {
@@ -437,7 +465,7 @@ test("a new key the store does not take is kept and written later, and nobody is
   assert.equal(forge.held(), "k-1");
   const between = await forge.listed();
   assert.equal(between?.status, "connected");
-  assert.match(JSON.stringify(between.last_error), /did not answer/u);
+  assert.match(JSON.stringify(between.last_error), /not known yet/u);
   assert.ok(!forge.lines.some((line) => /k-[12]/u.test(line)));
   forge.made.refuseWrites.clear();
   await forge.check();
@@ -446,6 +474,131 @@ test("a new key the store does not take is kept and written later, and nobody is
   assert.equal(after?.status, "connected");
   assert.equal(after.last_error, undefined);
   assert.deepEqual(forge.renewals, ["k-1"]);
+});
+
+/** A renewal whose new key the store refuses, while the old one is dead. */
+const heldInMemory = async () => {
+  const forge = await world();
+  forge.state.onRenewed = () => {
+    forge.made.refuseWrites.add(forge.name);
+  };
+  await forge.check();
+  assert.equal(forge.held(), "k-1");
+  assert.deepEqual([...forge.keys.keys()], ["k-2"]);
+  return forge;
+};
+
+test("a new key held in memory is saved later even when a request with the old one was refused meanwhile", async () => {
+  const forge = await heldInMemory();
+  await forge.request();
+  const refused = await forge.listed();
+  assert.equal(refused?.status, "needs_sign_in");
+  const told = forge.made.events.length;
+  await forge.check();
+  forge.made.refuseWrites.clear();
+  await forge.check();
+  assert.equal(forge.held(), "k-2");
+  const after = await forge.listed();
+  assert.equal(after?.status, "connected");
+  assert.equal(after.reason, undefined);
+  assert.ok(
+    forge.made.events.slice(told).some(({ status }) => status === "connected"),
+    "whoever heard that it stopped hears that it works"
+  );
+});
+
+test("an account that asks for its person for another cause goes on doing so with its new key", async () => {
+  const forge = await heldInMemory();
+  forge.made.changeAccount("forge", forge.account, (stored) => ({
+    ...stored,
+    reason: { args: {}, id: "credentials.removed" },
+    status: "needs_sign_in",
+  }));
+  forge.made.refuseWrites.clear();
+  await forge.check();
+  assert.equal(forge.held(), "k-2");
+  const after = await forge.listed();
+  assert.equal(after?.status, "needs_sign_in");
+});
+
+test("a key somebody put into the store meanwhile is never written over", async () => {
+  const forge = await heldInMemory();
+  forge.keys.set("k-mine", {
+    created_at: `${dayIn(0)}T09:00:00.000Z`,
+    expires_at: dayIn(300),
+    name: "mine",
+  });
+  forge.made.secrets.set(forge.name, "k-mine");
+  forge.made.refuseWrites.clear();
+  await forge.check();
+  await forge.check();
+  assert.equal(forge.held(), "k-mine");
+  const after = await forge.listed();
+  assert.equal(after?.status, "connected");
+});
+
+test("a key that would end the same day again is not renewed", async () => {
+  // Given for a day and a half: the day after today is all it can be given again.
+  const forge = await world({
+    created_at: `${dayIn(-1)}T10:00:00.000Z`,
+    expires_at: dayIn(1),
+  });
+  forge.state.now = NOW + 5 * 3_600_000;
+  await forge.check();
+  assert.deepEqual(forge.renewals, []);
+});
+
+test("while a renewal is open the key is sent nowhere the account was not connected at", async () => {
+  const forge = await world({}, "drops");
+  forge.state.silentAfter = true;
+  await forge.check();
+  const elsewhere = await world();
+  await forge.register({
+    ...forge.service,
+    api: { ...forge.service.api, base_url: elsewhere.service.api.base_url },
+  });
+  const before = elsewhere.asked.length;
+  await forge.restart();
+  assert.equal(elsewhere.asked.length, before);
+  const shown = await forge.listed();
+  assert.doesNotMatch(JSON.stringify(shown?.reason ?? ""), /lost before/u);
+});
+
+test("a store that cannot be read after the renewal is said as not known yet", async () => {
+  const forge = await world({}, "drops");
+  forge.state.onRenewed = () => {
+    forge.made.readsDown = true;
+  };
+  await forge.check();
+  const between = await forge.listed();
+  assert.match(JSON.stringify(between?.last_error), /not known yet/u);
+  forge.made.readsDown = false;
+  await forge.check();
+  const after = await forge.listed();
+  assert.equal(after?.status, "needs_sign_in");
+  assert.match(JSON.stringify(after.reason), /lost before/u);
+});
+
+test("what could not follow a renewal is refused at registration", async () => {
+  const { service } = await world();
+  assert.ok(service.auth.type === "api_key");
+  const { auth } = service;
+  assert.ok(auth.renews !== undefined);
+  assert.equal(whyNot(service), undefined);
+  const { ends, ...endless } = auth;
+  assert.ok(ends !== undefined);
+  for (const [what, bad] of [
+    ["another host", { ...auth, renews: { ...auth.renews, path: "//e.com" } }],
+    ["up", { ...auth, renews: { ...auth.renews, says: "/../keys" } }],
+    ["no end", endless],
+    ["its own worker", { ...auth, read_by: "owner" }],
+    [
+      "a user beside it",
+      { ends, in: "basic", renews: auth.renews, type: "api_key" },
+    ],
+  ] as const) {
+    assert.ok(whyNot({ ...service, auth: bad }) !== undefined, what);
+  }
 });
 
 test("a connect that stopped after the new key was saved takes it for the account's, and renews it next year", async () => {
@@ -486,7 +639,9 @@ test("an account that a request with the old key marked meanwhile works again", 
   forge.state.onRenewed = () => {
     forge.made.changeAccount("forge", forge.account, (stored) => ({
       ...stored,
-      reason: { args: {}, id: "credentials.stopped-working" },
+      reason: sayingOf(
+        say("credentials.key-refused", { service: nameOf({ id: "forge" }) })
+      ),
       status: "needs_sign_in",
     }));
   };

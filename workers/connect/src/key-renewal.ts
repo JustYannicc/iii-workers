@@ -31,11 +31,13 @@ import { EvlogLogger } from "iii-effect";
 
 import {
   accountsOf,
+  announceConnected,
   findAccount,
   modifyAccount,
   onOf,
   sameKey,
   services,
+  suiteName,
   suiteOf,
   updateAccount,
 } from "./accounts.ts";
@@ -56,7 +58,7 @@ const DAY = 86_400_000;
 const MOST_AHEAD = 30 * DAY;
 /** The longest life asked for: what GitLab takes unless whoever runs it says otherwise. */
 const MOST_DAYS = 365;
-/** From this hour it is the same day everywhere: a service counts the days in a zone of its own. */
+/** From this hour the day in UTC has begun everywhere: a service counts days in a zone of its own. */
 const SAME_DAY_FROM = DAY / 2;
 
 const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
@@ -78,7 +80,10 @@ const readSaid = ({ began, ends }: Renews) => {
     read,
     Option.map((fields) => {
       const to = Date.parse(String(fields[ends]));
-      const days = Math.ceil((to - Date.parse(String(fields[began]))) / DAY);
+      const life = (to - Date.parse(String(fields[began]))) / DAY;
+      // What is less than the longest a service takes may be the longest this one takes: its days
+      // begin in a zone of its own, so it is asked for one fewer rather than one too many.
+      const days = life > MOST_DAYS - 1 ? MOST_DAYS : Math.floor(life);
       return { days, name: fields.name, to };
     }),
     Option.filter(({ days }) => days > 0)
@@ -115,32 +120,40 @@ const connectsAlone = Effect.fnUntraced(function* connectsAlone(name: string) {
 /** New keys the store has not taken yet, by the name they belong under: nothing else has them. */
 const unsaved = new Map<string, Redacted.Redacted>();
 
-/** Writes the new key over the old: whether it is there. Never fails, and takes a minute at most. */
+/**
+ * Writes the new key over the one it replaces, known by its fingerprint: whether it is there. Never
+ * over any other, which somebody put there since: then the new one is given up. Never fails, and
+ * takes a minute at most.
+ */
 const keep = Effect.fnUntraced(function* keep(
   name: string,
-  next: Redacted.Redacted
+  next: Redacted.Redacted,
+  replaces: string
 ) {
   const store = yield* TokenStore;
   unsaved.set(name, next);
-  const kept = yield* Effect.gen(function* write() {
+  const outcome = yield* Effect.gen(function* write() {
     const there = yield* store.read(name);
-    // A write whose answer was lost has landed all the same.
-    return (
-      Option.exists(
-        there,
-        (value) => Redacted.value(value) === Redacted.value(next)
-      ) || (yield* store.write(name, next, there))
-    );
+    if (Option.isSome(there)) {
+      // A write whose answer was lost has landed all the same.
+      if (Redacted.value(there.value) === Redacted.value(next)) {
+        return "kept" as const;
+      }
+      if ((yield* fingerprintOf(there.value)) !== replaces) {
+        return "other" as const;
+      }
+    }
+    return (yield* store.write(name, next, there)) ? "kept" : "refused";
   }).pipe(
-    Effect.filterOrFail((done) => done),
+    Effect.filterOrFail((done) => done !== "refused"),
     Effect.retry({ schedule: Schedule.spaced("2 seconds"), times: 30 }),
     Effect.timeout("1 minute"),
-    Effect.orElseSucceed(() => false)
+    Effect.orElseSucceed(() => "refused" as const)
   );
-  if (kept) {
+  if (outcome !== "refused") {
     unsaved.delete(name);
   }
-  return kept;
+  return outcome === "kept";
 });
 
 /** The account as it is now that it is this one's turn, if its key may be renewed at all. */
@@ -187,116 +200,173 @@ const forgetAsked = (record: AccountRecord) =>
     sameKey(current, record) ? Struct.omit(current, ["key_renewal"]) : current
   );
 
-/** The account holds its new key: whatever was said of the old one is over. */
-const noteRenewed = (
+/** Why an account asks for its person when its key was refused: over once it holds another. */
+const REFUSED = new Set([
+  "api.renewed-refused",
+  "credentials.key-refused",
+  "credentials.key-refused-first-use",
+  "credentials.key-renewal-lost",
+]);
+
+const askedForItsKey = ({ reason, status }: AccountRecord) =>
+  status === "needs_sign_in" && reason !== undefined && REFUSED.has(reason.id);
+
+/**
+ * The account holds its new key: what was said of the old one is over. One that asks for its person
+ * for another cause goes on doing so.
+ */
+const noteRenewed = Effect.fnUntraced(function* noteRenewed(
+  service: Service,
   record: AccountRecord,
-  began: number,
   /** When the new key ends; the next check asks when it is not known. */
   ends?: number
-) =>
-  updateAccount(record, (current) => {
+) {
+  const at = new Date(yield* Clock.currentTimeMillis).toISOString();
+  const changed = yield* modifyAccount(record, (current) => {
     if (!sameKey(current, record)) {
-      return current;
+      return Option.none();
     }
-    const renewed = {
-      ...Struct.omit(current, [
-        "key_ends_at",
-        "key_renewal",
-        "last_error",
-        "reason",
-      ]),
-      began_at: new Date(began).toISOString(),
+    const kept = {
+      ...Struct.omit(current, ["key_ends_at", "key_renewal", "last_error"]),
+      began_at: at,
       key_revision: crypto.randomUUID(),
-      // A request with the old key may have been refused meanwhile.
-      status: "connected" as const,
     };
-    return ends === undefined
-      ? renewed
-      : { ...renewed, key_ends_at: new Date(ends).toISOString() };
+    const renewed =
+      ends === undefined
+        ? kept
+        : { ...kept, key_ends_at: new Date(ends).toISOString() };
+    return Option.some(
+      askedForItsKey(current)
+        ? { ...Struct.omit(renewed, ["reason"]), status: "connected" as const }
+        : renewed
+    );
   });
+  yield* Effect.logInfo("a key was renewed before it ended");
+  if (Option.isSome(changed) && askedForItsKey(changed.value.before)) {
+    yield* announceConnected(suiteName(service), changed.value.after, at);
+  }
+});
 
-/** Whether the service takes the key: none while it does not say. */
-const takes = (service: Service, key: Redacted.Redacted) =>
-  whoIs(service, key).pipe(
-    Effect.map(
-      Option.flatMap(({ status }) => {
-        if (status === 200) {
-          return Option.some(true);
-        }
-        return status === 401 ? Option.some(false) : Option.none();
-      })
-    ),
+/**
+ * Whether the service takes the account's key as the store holds it now: none while nobody can say.
+ * It is sent as any request sends it, so never to an address the account was not connected at.
+ */
+const takes = (service: Service, record: AccountRecord) =>
+  Effect.gen(function* taken() {
+    const key = yield* (yield* Credentials).trial(service, record);
+    const who = yield* whoIs(service, key);
+    const status = Option.isSome(who) ? who.value.status : undefined;
+    if (status === 200) {
+      return Option.some(true);
+    }
+    return status === 401 ? Option.some(false) : Option.none<boolean>();
+  }).pipe(
     // Swallowed on purpose: no answer says nothing of the key.
     Effect.orElseSucceed(() => Option.none<boolean>())
   );
 
-/** After a renewal whose outcome is not known: which key the account holds, and whether it works. */
-const settle = Effect.fnUntraced(function* settle(
-  given: Service,
-  found: AccountRecord
+/** Which key the store holds under the name, by its fingerprint: none while it does not say. */
+const heldNow = (name: string) =>
+  Effect.gen(function* looked() {
+    const held = yield* (yield* TokenStore).read(name);
+    return Option.some(
+      Option.isSome(held) ? yield* fingerprintOf(held.value) : "nothing"
+    );
+  }).pipe(Effect.orElseSucceed(() => Option.none<string>()));
+
+/** The key is gone, and so is the new one: the account asks for another, in words of its own. */
+const noteLost = Effect.fnUntraced(function* noteLost(
+  service: Service,
+  record: AccountRecord
 ) {
-  const record = yield* findAccount(suiteOf(given), found.account);
-  const { key_renewal: asked } = record;
-  const name = keyName(record.secret);
-  if (asked === undefined || asked.settled === true || name === undefined) {
-    return;
-  }
-  const service = atSite(given, record.site);
-  const waiting = unsaved.get(name);
-  if (waiting !== undefined) {
-    yield* keep(name, waiting);
-  }
-  const held = yield* (yield* TokenStore).read(name);
-  const works = Option.isNone(held)
-    ? Option.some(false)
-    : yield* takes(service, held.value);
-  const renewed =
-    Option.isSome(held) && (yield* fingerprintOf(held.value)) !== asked.key;
-  if (Option.contains(works, true)) {
-    if (renewed) {
-      yield* noteRenewed(record, yield* Clock.currentTimeMillis);
-      yield* Effect.logInfo("a key was renewed before it ended");
-      return;
+  const why = say("credentials.key-renewal-lost", { service: nameOf(service) });
+  yield* (yield* Credentials).broken(service, record, why);
+  yield* updateAccount(record, (current) => {
+    if (!sameKey(current, record) || current.key_renewal === undefined) {
+      return current;
     }
-    yield* updateAccount(record, (current) =>
-      sameKey(current, record)
-        ? {
-            ...Struct.omit(current, ["last_error"]),
-            key_renewal: { ...asked, settled: true },
-          }
-        : current
-    );
-    yield* Effect.logWarning(
-      "a key was not renewed and still works; its person is told before it ends"
-    );
-    return;
-  }
-  const called = nameOf(service);
-  if (Option.contains(works, false) && !unsaved.has(name)) {
-    yield* (yield* Credentials).broken(
-      service,
-      record,
-      say("credentials.key-renewal-lost", { service: called })
-    );
-    yield* Effect.logWarning(
-      "a renewed key was lost before it was saved; its account asks for another"
-    );
-    return;
-  }
-  // The page says so meanwhile, rather than that all is well.
+    const settled = {
+      ...Struct.omit(current, ["last_error"]),
+      key_renewal: { ...current.key_renewal, settled: true as const },
+    };
+    // A request may have been refused first, and said only that.
+    return askedForItsKey(current)
+      ? { ...settled, reason: sayingOf(why) }
+      : settled;
+  });
+  yield* Effect.logWarning(
+    "a renewed key was lost before it was saved; its account asks for another"
+  );
+});
+
+/** The key was not renewed and works on: its person is told of its end in time. */
+const noteKept = Effect.fnUntraced(function* noteKept(record: AccountRecord) {
+  yield* updateAccount(record, (current) =>
+    sameKey(current, record) && current.key_renewal !== undefined
+      ? {
+          ...Struct.omit(current, ["last_error"]),
+          key_renewal: { ...current.key_renewal, settled: true },
+        }
+      : current
+  );
+  yield* Effect.logWarning(
+    "a key was not renewed and still works; its person is told before it ends"
+  );
+});
+
+/** What became of the key is not known: the page says so meanwhile, not that all is well. */
+const noteUnknown = Effect.fnUntraced(function* noteUnknown(
+  service: Service,
+  record: AccountRecord
+) {
   yield* updateAccount(record, (current) =>
     sameKey(current, record)
       ? {
           ...current,
           last_error: sayingOf(
-            say("credentials.key-renewal-unknown", { service: called })
+            say("credentials.key-renewal-unknown", { service: nameOf(service) })
           ),
         }
       : current
   );
   yield* Effect.logWarning(
-    "whether a key survived its renewal is not known yet; looked at again at the next check"
+    "what became of a key's renewal is not known yet; looked at again at the next check"
   );
+});
+
+/** After a renewal whose outcome is not known: which key the account holds, and whether it works. */
+const settle = Effect.fnUntraced(function* settle(
+  given: Service,
+  found: AccountRecord,
+  /** It was asked for just now: the service may still be at it, and the store was tried already. */
+  justAsked: boolean
+) {
+  const record = yield* findAccount(suiteOf(given), found.account);
+  const { key_renewal: note } = record;
+  const name = keyName(record.secret);
+  if (note === undefined || note.settled === true || name === undefined) {
+    return;
+  }
+  const service = atSite(given, record.site);
+  const waiting = unsaved.get(name);
+  if (waiting !== undefined && !justAsked) {
+    yield* keep(name, waiting, note.key);
+  }
+  const held = yield* heldNow(name);
+  const works = Option.contains(held, "nothing")
+    ? Option.some(false)
+    : yield* takes(service, record);
+  if (Option.isNone(held) || Option.isNone(works) || unsaved.has(name)) {
+    yield* noteUnknown(service, record);
+  } else if (!works.value) {
+    yield* noteLost(service, record);
+  } else if (held.value !== note.key) {
+    yield* noteRenewed(service, record);
+  } else if (justAsked) {
+    yield* noteUnknown(service, record);
+  } else {
+    yield* noteKept(record);
+  }
 });
 
 /**
@@ -309,6 +379,7 @@ const asked = Effect.fnUntraced(function* asked(
   renews: Renews,
   { name, record }: { readonly name: string; readonly record: AccountRecord },
   held: Redacted.Redacted,
+  replaces: string,
   until: string
 ) {
   const log = yield* EvlogLogger;
@@ -332,15 +403,11 @@ const asked = Effect.fnUntraced(function* asked(
   if (status < 200 || status > 299 || Option.isNone(next)) {
     return "unclear";
   }
-  if (!(yield* keep(name, Redacted.make(next.value.token)))) {
+  if (!(yield* keep(name, Redacted.make(next.value.token), replaces))) {
     return "unclear";
   }
   const end = Date.parse(next.value[renews.ends] ?? until);
-  yield* noteRenewed(
-    record,
-    yield* Clock.currentTimeMillis,
-    Number.isNaN(end) ? undefined : end
-  );
+  yield* noteRenewed(service, record, Number.isNaN(end) ? undefined : end);
   return "renewed";
 });
 
@@ -370,26 +437,29 @@ const renewOne = Effect.fnUntraced(function* renewOne(
   ) {
     return;
   }
-  const held = yield* rehearsed(name);
-  if (
-    Option.isNone(held) ||
-    !(yield* noteAsked(record, yield* fingerprintOf(held.value)))
-  ) {
+  const until = dayOf(now + Math.min(said.value.days, MOST_DAYS) * DAY);
+  // One that would end the same day gains nothing: such a short one is left to end.
+  if (Date.parse(until) <= said.value.to) {
     return;
   }
-  const until = dayOf(now + Math.min(said.value.days, MOST_DAYS) * DAY);
+  const held = yield* rehearsed(name);
+  if (Option.isNone(held)) {
+    return;
+  }
+  const replaces = yield* fingerprintOf(held.value);
+  if (!(yield* noteAsked(record, replaces))) {
+    return;
+  }
   // Nothing stops it halfway but connect's own end.
   const ended = yield* Effect.uninterruptible(
-    asked(service, renews, own.value, held.value, until)
+    asked(service, renews, own.value, held.value, replaces, until)
   );
   const log = yield* EvlogLogger;
   log.set({ connect: { key_renewed: ended } });
-  if (ended === "renewed") {
-    yield* Effect.logInfo("a key was renewed before it ended");
-  } else if (ended === "untouched") {
+  if (ended === "untouched") {
     yield* forgetAsked(record);
-  } else {
-    yield* settle(given, record);
+  } else if (ended === "unclear") {
+    yield* settle(given, record, true);
   }
 });
 
@@ -414,10 +484,9 @@ export const settleRenewals = Effect.gen(function* settleRenewals() {
     if (
       record.key_renewal !== undefined &&
       record.key_renewal.settled !== true &&
-      record.status === "connected" &&
       service !== undefined
     ) {
-      yield* changingLinks(settle(service, record), service).pipe(
+      yield* changingLinks(settle(service, record, false), service).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("a key's renewal was not settled this round", cause)
         )
