@@ -265,3 +265,22 @@ test("only a suite whose OAuth app the instance was given offers an import", () 
     ?.accounts.map((row) => row.labels);
   assert.deepEqual(labels, [["personal"], ["work"]]);
 });
+
+/** What the page says after Remove, by what connect answers of the key. */
+const saidOfKey = async (key: string) => {
+  const { console } = connect(() => ({
+    account: "work",
+    key,
+    service: "google",
+  }));
+  const registry = console.registry();
+  registry.set(removeHere, { account: "work", suite: google(), who: "Ada" });
+  await settled(registry, removeHere);
+  return registry.get(announcement)?.text ?? "";
+};
+
+test("Remove says when the account's key stays or goes later", async () => {
+  assert.equal(await saidOfKey("deleted"), "Google (Ada) is removed.");
+  assert.match(await saidOfKey("kept"), /still on this server/u);
+  assert.match(await saidOfKey("later"), /tries again every ten minutes/u);
+});

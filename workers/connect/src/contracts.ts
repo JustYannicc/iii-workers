@@ -2601,14 +2601,23 @@ export const setDefaultAccount = defineFunction({
 
 export const removeAccount = defineFunction({
   description:
-    "Forgets one account and deletes its saved sign-in. The service itself still lists the app as authorised until the person removes it there. A web account's session is deleted first: when it cannot be (ServiceUnavailable), the account stays, marked so a person sees why.",
+    "Forgets one account and deletes its saved sign-in, or its key when connect kept that itself from a paste. The service itself still lists the app as authorised until the person removes it there. A web account's session is deleted first: when it cannot be (ServiceUnavailable), the account stays, marked so a person sees why.",
   error: Schema.Union([UnknownService, AccountNotFound, ServiceUnavailable]),
   id: "connect::accounts::remove",
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
   callers: "app",
   onBehalf: "nobody_else",
   input: Schema.Struct({ account: AccountLabel, service: ServiceId }),
-  output: Schema.Struct({ account: AccountLabel, service: ServiceId }),
+  output: Schema.Struct({
+    account: AccountLabel,
+    /**
+     * For an account with a key: whether the key went from the secret store too. `kept`: connect
+     * did not put it there, so it stays. `later`: the store did not delete it, and connect tries
+     * again every ten minutes.
+     */
+    key: Schema.optionalKey(Schema.Literals(["deleted", "kept", "later"])),
+    service: ServiceId,
+  }),
 });
 
 /** An input that cannot be given or removed as asked: not declared, not the person's, too large. */

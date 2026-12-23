@@ -78,6 +78,7 @@ import {
 } from "./failures.ts";
 import { GitHubTokens } from "./github-tokens.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
+import { endKey, markLeaving, sweepLeaving } from "./kept-keys.ts";
 import { beginObservation, observeAnswer } from "./limits.ts";
 import { whyNotMedia } from "./media.ts";
 import { moveTold, tellPerson } from "./notices.ts";
@@ -249,6 +250,7 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
   Effect.gen(function* checkAccountsHandler() {
     const log = yield* EvlogLogger;
     yield* sweepRefusals;
+    yield* sweepLeaving;
     const result = yield* checkAll(input.force === true);
     // Stock workers read their credential themselves: keep each delivered one current.
     yield* deliverAll();
@@ -373,8 +375,9 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     const tokens = yield* GitHubTokens;
     const tokenGoes = yield* tokens.remember(service, record);
     // Then the record: an account without a saved sign-in asks for a new one, while a saved
-    // sign-in without an account would be a token nothing lists. A key the account pointed at is
-    // the person's and stays where it is.
+    // sign-in without an account would be a token nothing lists. A key connect kept from a paste
+    // goes with it, and is marked first; one the person keeps in the store stays there.
+    yield* markLeaving(record.secret);
     yield* deleteAccount(record, (yield* defaultCopies(suite)).length > 0);
     // A keeper that asked for the session between the two (a sign-in saving just then) made it
     // again. One asking from now on finds no record, and deletes what it wrote itself. A delete
@@ -397,6 +400,11 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     // The person's inputs go with the account, and what they were told of it.
     yield* forgetInputs(record);
     yield* moveTold(suite, record.account);
+    const ended =
+      record.secret === undefined ? undefined : yield* endKey(record.secret);
+    if (ended !== undefined) {
+      log.set({ connect: { key: ended } });
+    }
     // What it delivered to another worker is taken back now, not at the next scheduled check.
     yield* deliverAll().pipe(
       Effect.catchCause((cause) =>
@@ -420,7 +428,8 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     // web-sessions forgets the session connect deleted.
     yield* forgetAtWebSessions(sites, record.account);
     yield* removed(name, suite, record.account);
-    return { account: record.account, service: suite };
+    const gone = { account: record.account, service: suite };
+    return ended === undefined ? gone : { ...gone, key: ended };
   }).pipe(changingAccount(input.service))
 );
 

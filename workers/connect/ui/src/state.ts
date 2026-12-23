@@ -2571,17 +2571,25 @@ export const removeDescription = action(removeService, {
   timeout: REMOVE_TIMEOUT,
 });
 
-/** Forgets one account and deletes its saved sign-in (connect::accounts::remove). */
+/** What became of a removed account's key, where the person would think it deleted. */
+const KEY_LEFT = {
+  deleted: "",
+  kept: " Its key is still on this server, since something else may use it. Whoever runs the server can delete it.",
+  later: " Its key couldn't be deleted yet. iii tries again every ten minutes.",
+} as const;
+
+/** Forgets one account and deletes its saved sign-in or key (connect::accounts::remove). */
 export const removeHere = consoleRuntime.fn<AccountAt>()(
   ({ account, suite, who }) =>
-    forSuite(
+    forSuiteSaying(
       suite,
       call(
         removeAccount,
         { account, service: suite.id },
         { timeout: REMOVE_TIMEOUT }
       ).pipe(Effect.tap(() => forgetAsked(suite, account))),
-      `${suite.name} (${personOf(suite, who)}) is removed.`
+      ({ key }) =>
+        `${suite.name} (${personOf(suite, who)}) is removed.${key === undefined ? "" : KEY_LEFT[key]}`
     ),
   { concurrent: true }
 );
