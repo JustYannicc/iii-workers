@@ -78,6 +78,7 @@ import {
   webSignInFn,
 } from "../../src/contracts.ts";
 import { serverName } from "../../src/mcp-names.ts";
+import { isOwnLabel } from "../../src/own-label.ts";
 import { identityName } from "./account-name.ts";
 import { agentRevoked } from "./agents.ts";
 import { untilEnded } from "./attempt-state.ts";
@@ -434,7 +435,23 @@ const whoIn = (
   const found = read.value.accounts.find(
     (each) => each.service === suite && each.account === account
   );
-  return found === undefined ? undefined : identityName(found);
+  return found === undefined
+    ? undefined
+    : (found.title ?? identityName(found) ?? found.display_name);
+};
+
+/** Which account a message is about, where its service has several; undefined where it has one. */
+const whichIn = (
+  read: AsyncResult.AsyncResult<Snapshot, unknown>,
+  suite: string,
+  account: string | undefined
+): string | undefined => {
+  const peers = AsyncResult.isSuccess(read)
+    ? read.value.accounts.filter((each) => each.service === suite)
+    : [];
+  return account === undefined || peers.length < 2
+    ? undefined
+    : (whoIn(read, suite, account) ?? account);
 };
 
 // Account events identify an account, not which tab finished. Use them as a fallback
@@ -975,10 +992,9 @@ const followAttempt = Atom.family((attempt: string) =>
               : attemptWords(
                   answer.reason.key,
                   name,
-                  answer.account === undefined
-                    ? undefined
-                    : (whoIn(get.once(snapshot), suite, answer.account) ??
-                        answer.account)
+                  // Connect names it for an MCP server's account, which the lists here do not have.
+                  answer.account ??
+                    whichIn(get.once(snapshot), suite, current.account)
                 );
           get.set(problems, { ...get.once(problems), [suite]: message });
           if (get.once(hereTabs)[suite] !== undefined) {
@@ -1667,6 +1683,9 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
   ({ account, service, suite }) =>
     Effect.gen(function* continued() {
       const registry = yield* AtomRegistry;
+      const who =
+        rowTitle(suite, account) ??
+        (isOwnLabel(account) ? suite.name : account);
       const wait = registry
         .get(waitState)
         .waiting.find(
@@ -1702,12 +1721,12 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
             registry.set(waitState, { suite: suite.id, type: "stop" });
             return Effect.fail(
               new SaidHere({
-                message: `No sign-in of ${account} was waiting any more. Connect it again.`,
+                message: `No sign-in of ${who} was waiting any more. Connect it again.`,
               })
             );
           })
         ),
-        `Finishing the ${suite.name} sign-in for ${account}.`
+        `Finishing the ${suite.name} sign-in for ${who}.`
       );
       registry.refresh(snapshot);
     }),

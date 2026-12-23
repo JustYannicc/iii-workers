@@ -493,7 +493,7 @@ test("Continue with no sign-in waiting any more stops waiting and says to connec
   );
   assert.deepEqual(registry.get(waitState).waiting, []);
   assert.deepEqual(registry.get(problems), {
-    network: "No sign-in of home was waiting any more. Connect it again.",
+    network: "No sign-in of Network was waiting any more. Connect it again.",
   });
 });
 

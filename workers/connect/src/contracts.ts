@@ -1247,6 +1247,12 @@ export const Account = Schema.Struct({
         "Whether the person chose the account's name: signing it in under a name they gave, renaming it, or importing it under one. False while it has the name connect gave it, such as main or one taken from the identity; absent, from a connect that does not say, it means false.",
     })
   ),
+  title: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "For an account signed in on a website: the name the person gave it. Only what is shown: calls and approvals go on using account, which its session is kept under.",
+    })
+  ),
   renewed_at: Schema.optionalKey(Schema.String),
   scopes: Schema.Array(Schema.String),
   secret: Schema.optionalKey(

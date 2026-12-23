@@ -98,6 +98,8 @@ export interface AccountRow {
     readonly leftOut: readonly string[];
     readonly withheld: readonly string[];
   };
+  /** The name the person gave a website account, whose stored name calls go on using. */
+  readonly title?: string;
   readonly displayName?: string | undefined;
   readonly serviceName?: string;
   readonly account: string;
@@ -547,6 +549,9 @@ const accountRow = (
       checkedAt:
         account.key_unchecked === true ? undefined : account.checked_at,
     };
+  }
+  if (account.title !== undefined) {
+    row.title = account.title;
   }
   if (account.not_confirmed === true && on[0] !== undefined) {
     row.unconfirmed = { service: on[0].id };
