@@ -380,8 +380,10 @@ export const defineFunction = <I, O, E = never>(spec: {
   /**
    * What it does in a person's name: `spends` money, `sends` to someone else, `acts_physically`,
    * `administers` (what no single approval bounds; never through an agent, refuses for now),
-   * `sends_to_person`, or `nobody_else` (costs nothing, reaches nobody and shows nobody anything
-   * new). See `OnBehalf`; `pnpm check:worker` holds the handler to it.
+   * `sends_to_person`, or `nobody_else` (it changes only the person's own things, the worker's own
+   * state, or something shared in a way that can be taken back, costs nothing, reaches nobody and
+   * shows nobody anything new; `sends` when it cannot tell). See `OnBehalf`; `pnpm check:worker`
+   * holds the handler to it.
    */
   readonly onBehalf?: OnBehalf | undefined;
   /**

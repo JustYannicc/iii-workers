@@ -55,7 +55,7 @@ export const baselineProblems = (
     listed.includes(id)
       ? []
       : [
-          `${id} changes something but does not say in whose name. Fix: onBehalf in its contract: "spends", "sends" or "acts_physically" (person-approval), "administers" (never through an agent, refuses for now), "sends_to_person", or "nobody_else" when it costs nothing, reaches nobody and shows nobody anything new; readOnly: true when it changes nothing`,
+          `${id} changes something but does not say in whose name. Fix: onBehalf in its contract: "spends", "sends" or "acts_physically" (person-approval), "administers" (never through an agent, refuses for now), "sends_to_person", or "nobody_else" when it changes only the person's own things, the worker's own state, or something shared in a way that can be taken back, costs nothing, reaches nobody and shows nobody anything new ("sends" when it cannot tell); readOnly: true when it changes nothing`,
         ]
   ),
   ...listed.flatMap((id) =>
@@ -194,7 +194,7 @@ const goneFrom = (base: Baseline, head: Baseline) =>
 
 /** How a write that left without saying it acts may leave: say it, or a line this change adds. */
 const exitFix = (id: string) =>
-  `Fix: onBehalf "spends", "sends", "acts_physically", "administers" or "sends_to_person" (refuses while its route is not built); or, if it truly reaches nobody, a line added in this change to the exits of ${fileOf(id)}: { "id": "${id}", "to": "nobody_else" | "readOnly" | "private" | "renamed:<new id>" | "deleted", "why": "<one line>" }`;
+  `Fix: onBehalf "spends", "sends", "acts_physically", "administers" or "sends_to_person" (refuses while its route is not built); or, if it is none of those, a line added in this change to the exits of ${fileOf(id)}: { "id": "${id}", "to": "nobody_else" | "readOnly" | "private" | "renamed:<new id>" | "deleted", "why": "<one line>" }`;
 
 /**
  * Every write that left the baseline in this change, and the problems. A write leaves by saying it
