@@ -77,12 +77,15 @@ export const refreshEnd = (
       ? Struct.pick(before, ["refresh_ends_at", "refresh_rolls"])
       : {};
   }
-  const moved =
-    before.refresh_ends_at !== undefined &&
-    said - Date.parse(before.refresh_ends_at) > HOUR;
-  return before.refresh_rolls === true || moved
+  const first =
+    before.refresh_ends_at === undefined
+      ? said
+      : Date.parse(before.refresh_ends_at);
+  // The first end is what the next renewal is held against, so one that moves by minutes each
+  // time adds up to one that moved.
+  return before.refresh_rolls === true || said - first > HOUR
     ? { refresh_rolls: true }
-    : { refresh_ends_at: new Date(said).toISOString() };
+    : { refresh_ends_at: new Date(Math.min(said, first)).toISOString() };
 };
 
 /** When a connected account's sign-in ends, of all that is known the earliest still to come. */

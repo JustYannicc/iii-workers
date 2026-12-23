@@ -7,7 +7,12 @@ import { TestClock } from "effect/testing";
 import { implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { findAccount, needsSignIn, services } from "../src/accounts.ts";
+import {
+  findAccount,
+  needsSignIn,
+  saveAccount,
+  services,
+} from "../src/accounts.ts";
 import { notifyPerson } from "../src/callees.ts";
 import { checkAll } from "../src/check.ts";
 import type { OAuthService } from "../src/contracts.ts";
@@ -17,11 +22,12 @@ import {
   renameAccountLive,
   requestLive,
 } from "../src/functions.ts";
-import { aboutNow, lineFor, tellPerson } from "../src/notices.ts";
+import { DISCARDED } from "../src/grant.ts";
+import { endNow, lineFor, signedOutNow, tellPerson } from "../src/notices.ts";
 import { NowhereToTell } from "../src/nowhere-to-tell.ts";
 import { say } from "../src/said.ts";
 import { accountsIncludingSteps } from "../src/steps-accounts.ts";
-import { connect, makeWorld, open } from "./harness.ts";
+import { connect, inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const DAY = 86_400_000;
@@ -107,10 +113,19 @@ test("each line says what stops, when, and what keeps it", () => {
 test("someone told two weeks ahead is told once more on the last day", () => {
   const ends = { at: day(14), latest: false, soon: true };
   const row = { ends, service: "x", status: "connected" } as const;
-  const before = { about: "ends", seen_at: START, told_at: START } as const;
-  assert.equal(aboutNow(row, before, START + 12 * DAY), "ends");
-  assert.equal(aboutNow(row, before, START + 13.5 * DAY), "last_day");
-  assert.equal(aboutNow(row, undefined, START + 13.5 * DAY), "ends");
+  const at = START + 14 * DAY;
+  const before = { at, seen_at: START, told_at: START };
+  assert.equal(endNow(row, before, START + 12 * DAY), before);
+  const last = START + 13.5 * DAY;
+  assert.deepEqual(endNow(row, before, last), {
+    at,
+    last_day: true,
+    seen_at: last,
+  });
+  assert.deepEqual(endNow(row, undefined, last), { at, seen_at: last });
+  // A new sign-in that ends on another day is told of anew.
+  const later = { ...before, at: START };
+  assert.deepEqual(endNow(row, later, last), { at, seen_at: last });
 });
 
 const provider = await startProvider();
@@ -122,20 +137,27 @@ const named = (id: string, name: string): OAuthService => ({
 const music = { ...named("music", "Music"), lasts: { days: 180 } };
 const desk = named("desk", "Desk");
 
-/** Whether the message arrives, has nowhere to go, or arrives while its answer is lost. */
+/** Whether the message arrives, surely does not, or arrives while its answer is lost. */
 interface Reach {
-  answer: "sent" | "nowhere" | "lost";
+  answer: "sent" | "nowhere" | "too_fast" | "lost";
+  /** Connect cannot read or write what was told. */
+  notesFail: boolean;
 }
+
+const ofNotes = inScope("connect.told");
 
 /** A world whose notify worker keeps what it was asked to say, or cannot be reached. */
 const told = () => {
   const said: { title: string; body: string }[] = [];
-  const reach: Reach = { answer: "sent" };
+  const reach: Reach = { answer: "sent", notesFail: false };
   const notify = serve(
     implement(notifyPerson, ({ body, title }) =>
       Effect.gen(function* telling() {
         if (reach.answer === "nowhere") {
           return yield* new NowhereToTell();
+        }
+        if (reach.answer === "too_fast") {
+          return yield* Effect.fail({ _tag: "TooFast" } as const);
         }
         said.push({ body, title });
         // It arrived, and the answer that says so did not.
@@ -145,7 +167,11 @@ const told = () => {
       })
     )
   );
-  const world = makeWorld();
+  const world = makeWorld({}, ({ payload }, proceed) =>
+    reach.notesFail && ofNotes(payload)
+      ? Effect.die(new Error("state is away"))
+      : proceed
+  );
   const { close, run } = open(world);
   onTestFinished(close);
   const look = tellPerson((id) => (id === "music" ? "Music" : "Desk")).pipe(
@@ -175,6 +201,8 @@ test("the person is told once, in one message, and again only after it worked", 
       yield* TestClock.adjust("10 minutes");
       // What could not be sent is not taken as told.
       reach.answer = "nowhere";
+      assert.equal(yield* look, 0);
+      reach.answer = "too_fast";
       assert.equal(yield* look, 0);
       reach.answer = "sent";
       assert.equal(yield* look, 1);
@@ -259,9 +287,12 @@ test("a refresh token whose every renewal starts its life anew has no end", () =
   assert.deepEqual(rolled, { refresh_rolls: true });
   assert.deepEqual(refreshEnd(rolled, START + 9 * DAY, false), rolled);
   // One that counts down to the same day keeps it, give or take the seconds of an answer.
-  assert.deepEqual(refreshEnd(first, START + 7 * DAY + 2000, true), {
-    refresh_ends_at: new Date(START + 7 * DAY + 2000).toISOString(),
-  });
+  assert.deepEqual(refreshEnd(first, START + 7 * DAY + 2000, true), first);
+  // Renewed so often that its end moves by minutes each time, it still moves.
+  const minutes = (count: number) => START + 7 * DAY + count * 60_000;
+  const often = refreshEnd(first, minutes(58), false);
+  assert.deepEqual(often, first);
+  assert.deepEqual(refreshEnd(often, minutes(116), false), rolled);
   // Kept without a word of its life, or replaced by one nothing is said of.
   assert.deepEqual(refreshEnd(first, undefined, true), first);
   assert.deepEqual(refreshEnd(first, undefined, false), {});
@@ -273,7 +304,7 @@ test("a time that is none ends nothing", () => {
 });
 
 const needsYou = (key: string) =>
-  aboutNow(
+  signedOutNow(
     { because: { key, text: "" }, service: "x", status: "needs_sign_in" },
     undefined,
     START
@@ -289,8 +320,9 @@ test("nobody is told of what they were just doing on the page themselves", () =>
   ]) {
     assert.equal(needsYou(key), undefined, key);
   }
-  assert.equal(needsYou("web-accounts.reason.other"), "signed_out");
-  assert.equal(needsYou("steps.report.sign-in-again"), "signed_out");
+  const news = { seen_at: START };
+  assert.deepEqual(needsYou("web-accounts.reason.other"), news);
+  assert.deepEqual(needsYou("steps.report.sign-in-again"), news);
 });
 
 /** Desk connected as work, and signed out long enough to be told of. */
@@ -363,6 +395,43 @@ test("what was told follows an account to its new name, and goes with a removed 
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
+test("an account that keeps dropping is told of its end once, and of the drops once a week", async () => {
+  const { look, run, said } = told();
+  const exit = await run(
+    Effect.gen(function* dropping() {
+      yield* TestClock.setTime(START);
+      yield* services.set(music.id, music);
+      yield* connect(provider, "main", music);
+      yield* TestClock.adjust("167 days");
+      yield* look;
+      assert.equal(said.length, 1);
+      yield* Effect.repeat(
+        Effect.gen(function* drop() {
+          const record = yield* findAccount(music.id, "main");
+          yield* needsSignIn(
+            record,
+            "Music",
+            say("credentials.stopped-working")
+          );
+          yield* look;
+          yield* TestClock.adjust("10 minutes");
+          yield* look;
+          // Back by itself, as a site's session is: the sign-in is the one it was.
+          yield* saveAccount(record);
+          yield* look;
+          yield* TestClock.adjust("12 hours");
+          yield* look;
+        }),
+        { times: 3 }
+      );
+      assert.equal(said.length, 2);
+      assert.match(said[0]?.body ?? "", / ends on 30 May\./u);
+      assert.match(said[1]?.body ?? "", / needs you\./u);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
 /** Desk with a thirty-day access token, checked on the eighth day while renewing breaks. */
 const checkedEarly = async (breaks: () => void) => {
   const { run } = told();
@@ -412,4 +481,82 @@ test("an early renewal that reaches nobody changes nothing", async () => {
   assert.equal(row?.status, "connected");
   assert.equal(status, 200);
   assert.equal(row.ends, undefined);
+});
+
+test("the end told is that of the token still held, not of one lost in a restart", async () => {
+  provider.lifetime = 30 * 86_400;
+  provider.rotates = false;
+  onTestFinished(() => {
+    provider.lifetime = 3600;
+    provider.rotates = true;
+    provider.refusesRenewals = false;
+  });
+  const world = makeWorld();
+  const at = async <A, E>(
+    days: number,
+    work: Effect.Effect<A, E, Layer.Success<typeof world.layer>>
+  ) => {
+    const { close, run } = open(world);
+    const exit = await run(
+      TestClock.setTime(START + days * DAY).pipe(
+        Effect.andThen(work),
+        Effect.provide(TestClock.layer())
+      )
+    );
+    await close();
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    return exit.value;
+  };
+  const kept = {
+    ...desk,
+    auth: { ...desk.auth, rotating_refresh_tokens: false },
+  };
+  await at(0, connect(provider, "main", kept));
+  // The renewed token lasts until day 38 and is held in memory only.
+  await at(8, checkAll(true));
+  provider.refusesRenewals = true;
+  const [row] = await at(
+    16,
+    checkAll(true).pipe(Effect.andThen(accountsIncludingSteps(desk.id)))
+  );
+  assert.equal(row?.ends?.at, day(30));
+});
+
+test("an account whose OAuth app is gone works until its token runs out", async () => {
+  const { run } = told();
+  provider.lifetime = 30 * 86_400;
+  onTestFinished(() => {
+    provider.lifetime = 3600;
+  });
+  const exit = await run(
+    Effect.gen(function* appGone() {
+      yield* TestClock.setTime(START);
+      yield* connect(provider, "main", desk);
+      const record = yield* findAccount(desk.id, "main");
+      yield* saveAccount({ ...record, client_ref: "removed" });
+      yield* TestClock.adjust("8 days");
+      yield* checkAll(true);
+      const [works] = yield* accountsIncludingSteps(desk.id);
+      assert.equal(works?.status, "connected");
+      assert.equal(works.ends?.at, day(30));
+      yield* TestClock.adjust("22 days");
+      yield* checkAll(true);
+      const [over] = yield* accountsIncludingSteps(desk.id);
+      assert.equal(over?.status, "needs_sign_in");
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("an account goes with its sign-in though what was told of it cannot be read", async () => {
+  const { reach, run, world } = told();
+  const exit = await run(
+    Effect.gen(function* removing() {
+      yield* connect(provider, "main", desk);
+      reach.notesFail = true;
+      yield* removeAccountLive.handler({ account: "main", service: desk.id });
+      assert.deepEqual([...world.secrets.values()], [DISCARDED]);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });
