@@ -257,6 +257,29 @@ test("Claude and Codex honor a no-reset balance without inventing its reset", ()
   }
 });
 
+const singleClaudeWindow = (name: "five_hour" | "seven_day") =>
+  providerView((at) => [
+    {
+      ...route("claude", "only", at, 0),
+      windows: [
+        {
+          ...window(
+            at,
+            "counter",
+            name === "five_hour" ? 5 * hour : week,
+            1000
+          ),
+          claudeWindow: name,
+        },
+      ],
+    },
+  ]);
+
+test("a named weekly-only plan needs its all-model week", () => {
+  assert.equal(singleClaudeWindow("seven_day").level, "ok");
+  assert.equal(singleClaudeWindow("five_hour").level, "unknown");
+});
+
 test("Gemini first use leaves every sample unchanged below threshold", () => {
   const next = compareSamples((at, used) => {
     const r = metered(at, "only", 1000, 1000);

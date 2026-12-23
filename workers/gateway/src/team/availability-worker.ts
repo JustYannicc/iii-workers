@@ -123,6 +123,7 @@ export const observationRoute = (r: Route): Route => ({
   connected: r.connected,
   healthy: r.healthy,
   inactive: r.inactive,
+  noSession: r.noSession,
   maxStreams: r.maxStreams,
   observedAt: r.observedAt,
   quotaScope: r.quotaScope,

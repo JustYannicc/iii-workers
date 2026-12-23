@@ -104,10 +104,10 @@ export const draftInventory = async (
     if (row.provider !== "claude" && row.provider !== "codex") {
       return false;
     }
-    const required =
+    const [week, session] =
       row.provider === "claude"
-        ? ["five_hour", "seven_day"]
-        : ["primary", "secondary"];
+        ? ["seven_day", "five_hour"]
+        : ["secondary", "primary"];
     return (
       row.status !== "connected" ||
       row.observedAt <= 0 ||
@@ -117,11 +117,9 @@ export const draftInventory = async (
         ?.every(
           (route) =>
             route.connected &&
-            required.every((suffix) =>
-              route.windows.some((window) =>
-                window.bucket.endsWith(`-${suffix}`)
-              )
-            )
+            route.windows.some((w) => w.bucket.endsWith(`-${week}`)) &&
+            (route.noSession === true ||
+              route.windows.some((w) => w.bucket.endsWith(`-${session}`)))
         ) !== true
     );
   });

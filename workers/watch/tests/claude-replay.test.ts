@@ -46,6 +46,23 @@ const expiryReadings = (count: number) =>
     ];
   });
 
+test("a sessionless Claude inventory keeps its weekly counter and refuses a missing week", () => {
+  const full = route(start, [0, 0]);
+  const weeklyOnly = {
+    ...full,
+    windows: full.windows.filter(
+      (window) => window.claudeWindow !== "five_hour"
+    ),
+  };
+  const reading = sample(start, [weeklyOnly]);
+  const check = inventory(reading);
+  assert.ok(!("reason" in check));
+  assert.ok(!("reason" in check(reading, 1)));
+
+  const sessionOnly = sample(start, [route(start, [0])]);
+  assert.equal(inventory(sessionOnly), refusal.unknown);
+});
+
 test("each copy of a burst sees the rate after the previous debit", () => {
   const result = minutes(2, (at, index) => [
     route(at, [0, index * 3500], "a"),

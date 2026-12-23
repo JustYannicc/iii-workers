@@ -108,6 +108,9 @@ type reading struct {
 	Healthy    bool     `json:"healthy"`
 	ObservedAt int64    `json:"observedAt"`
 	Windows    []window `json:"windows"`
+	// The provider said in so many words that this plan has no limit shorter
+	// than a week. Never inferred from a window that is merely absent.
+	NoSession bool `json:"noSession,omitempty"`
 }
 type route struct {
 	modelRefused bool
@@ -238,6 +241,7 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 	} else if len(windows) > 0 {
 		r.Windows = windows
 		r.ObservedAt = now
+		r.NoSession = blocked.noSession
 		r.Healthy = true
 		a.usageSucceeded()
 	}
@@ -420,13 +424,16 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 				own.ResetAt = conservativeReset(own.ResetAt, w.ResetAt)
 			}
 		}
-		if hasUndated || mixedReset {
+		if r.NoSession || hasUndated || mixedReset {
 			r.ObservedAt = mergedAt
 		}
 		if !r.Healthy {
 			r.Windows = []window{}
 		} else if r.modelRefused {
 			r.Healthy = false
+		}
+		if len(r.Windows) == 0 {
+			r.NoSession = false
 		}
 	}
 	return routes
@@ -507,6 +514,13 @@ func (a *slot) project(m model, r reading, at time.Time) route {
 	}
 	if row.Windows == nil {
 		row.Windows = []window{}
+	}
+	if row.NoSession && a.sessionExhausted(at.UnixMilli()) {
+		row.Healthy = false
+		row.Windows = []window{}
+	}
+	if len(row.Windows) == 0 || a.meter != nil || slices.ContainsFunc(row.Windows, func(w window) bool { return w.PeriodMs < weekMs }) {
+		row.NoSession = false
 	}
 	return row
 }

@@ -293,3 +293,11 @@ test("one subscription uses its latest observation and never revives an invalid 
     );
   }
 });
+
+test("a weekly-only plan has no session row", async () => {
+  const { section } = await start(() => [account("a", win("7d", 100))]);
+  const block = section();
+  assert.ok(block);
+  assert.match(block.textContent ?? "", /Weekly100%/u);
+  assert.doesNotMatch(block.textContent ?? "", /Session/u);
+});

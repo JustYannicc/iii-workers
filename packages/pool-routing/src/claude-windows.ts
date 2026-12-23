@@ -80,24 +80,40 @@ const invalidTerms = (
       w.resetAt <= now ||
       w.resetAt - w.observedAt > w.periodMs));
 
-// Only the Claude reader can attest to a balance without a clock. Check
-// every counter together, including those a model-specific route may omit.
-export const validUndatedLimits = (route: {
+interface ReportedLimits {
   readonly provider: string;
   readonly billing: string;
   readonly quotaScope?: string | undefined;
+  readonly noSession?: true | undefined;
   readonly observedAt: number;
   readonly windows: readonly (Counter & { readonly bucket: string })[];
-}) => {
-  if (!route.windows.some((w) => w.resetAt === null)) {
+}
+
+// A dropped counter on its own does not establish a plan without a session.
+const completeDatedLimits = ({ provider, windows }: ReportedLimits) => {
+  const reported = new Set(
+    windows.map((w) => w.bucket.slice(w.bucket.lastIndexOf("-") + 1))
+  );
+  if (provider !== "claude" || ![...reported].some((name) => names.has(name))) {
     return true;
   }
+  return reported.has("five_hour") && reported.has("seven_day");
+};
+
+// Only the proxy can attest to a plan without a session limit, and only its
+// Claude reader to a balance without a reset time.
+// Check every counter, including those a model-specific route may omit.
+export const validUndatedLimits = (route: ReportedLimits) => {
   if (
-    route.provider !== "claude" ||
-    route.billing !== "quota" ||
-    route.quotaScope !== undefined ||
-    route.windows.length > names.size
+    route.noSession !== true &&
+    !route.windows.some((w) => w.resetAt === null)
   ) {
+    return completeDatedLimits(route);
+  }
+  if (route.billing !== "quota" || route.quotaScope !== undefined) {
+    return false;
+  }
+  if (route.provider !== "claude" || route.windows.length > names.size) {
     return false;
   }
   const [first] = route.windows;
@@ -125,7 +141,10 @@ export const validUndatedLimits = (route: {
     }
     seen.add(name);
   }
-  return seen.has("five_hour") && seen.has("seven_day");
+  return (
+    seen.has("five_hour") !== (route.noSession === true) &&
+    seen.has("seven_day")
+  );
 };
 
 // A zero must belong exclusively to a different family. The live caller
@@ -135,6 +154,7 @@ export const positiveClaudeWindows = <W extends Counter>(
     readonly provider: string;
     readonly billing: string;
     readonly quotaScope?: string | undefined;
+    readonly noSession?: true | undefined;
     readonly model: string;
     readonly observedAt: number;
     readonly windows: readonly W[];
@@ -166,7 +186,10 @@ export const positiveClaudeWindows = <W extends Counter>(
     }
     seen.add(name);
   }
-  if (!seen.has("five_hour") || !seen.has("seven_day")) {
+  if (
+    seen.has("five_hour") === (route.noSession === true) ||
+    !seen.has("seven_day")
+  ) {
     return;
   }
   const positive = route.windows.filter((w) => w.remaining !== 0);

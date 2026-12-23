@@ -60,6 +60,23 @@ export const consistentAccount = (
   return first;
 };
 
+// Older histories carry no counter names. Keep their existing projection,
+// but require an all-model week once the capture identifies its counters.
+export const hasClaudeWeek = (route: RouteReading) => {
+  if (route.provider !== "claude") {
+    return true;
+  }
+  const names = route.windows.map((w) => w.claudeWindow);
+  if (names.every((name) => name === undefined)) {
+    return true;
+  }
+  return (
+    names.every((name) => name !== undefined) &&
+    new Set(names).size === names.length &&
+    names.includes("seven_day")
+  );
+};
+
 // Stored balances include settled charges. This can suggest a last resort
 // before the provider reports the zero needed for actual admission.
 export const claudeAlternatives = (
@@ -70,7 +87,15 @@ export const claudeAlternatives = (
   if (!consistentAccount(routes, at, through)) {
     return [];
   }
-  return routes.filter((r) =>
-    positiveClaudeWindows(r, through, (w) => w.claudeWindow)
-  );
+  return routes.filter((r) => {
+    // Gateway already verified the captured set against the pinned inventory.
+    const noSession = r.windows.some((w) => w.claudeWindow === "five_hour")
+      ? undefined
+      : true;
+    return positiveClaudeWindows(
+      { ...r, noSession },
+      through,
+      (w) => w.claudeWindow
+    );
+  });
 };

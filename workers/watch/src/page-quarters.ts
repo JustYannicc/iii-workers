@@ -1,5 +1,5 @@
 import { nextBoundary } from "./calendar.ts";
-import { claudeAlternatives } from "./claude-weeks.ts";
+import { claudeAlternatives, hasClaudeWeek } from "./claude-weeks.ts";
 import { consistentOwnership, DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
@@ -184,7 +184,11 @@ export const projection = (
       continue;
     }
     let rank = worst.get(r.account) ?? "ok";
-    if (!connected(r, close.at, end) || r.windows.length === 0) {
+    if (
+      !connected(r, close.at, end) ||
+      r.windows.length === 0 ||
+      !hasClaudeWeek(r)
+    ) {
       rank = worse(rank, "unknown");
     } else {
       for (const w of r.windows) {

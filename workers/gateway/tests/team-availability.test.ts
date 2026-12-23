@@ -17,6 +17,7 @@ import {
 import { idleProbe } from "../src/team/idle-probe.ts";
 import { teamAvailability } from "../src/team/team-availability.ts";
 import { WriterSignals } from "../src/team/writer-signals.ts";
+import { route as claudeRoute, sonnet } from "./claude-routes.ts";
 import { route } from "./team-dispatch-fixture.ts";
 import { arrange, grantInput, run } from "./team-grant-fixture.ts";
 import { configFor } from "./team-vault-fixture.ts";
@@ -360,6 +361,22 @@ test("a unique alias cannot bypass an ambiguous canonical spelling", () => {
     now
   );
   assert.equal(sample?.reason, "no_route");
+});
+
+test("the observer keeps a confirmed plan without a session limit usable", () => {
+  const full = claudeRoute(sonnet, "one", []);
+  const at = full.observedAt;
+  const row = {
+    ...full,
+    noSession: true as const,
+    windows: full.windows.slice(1, 2),
+  };
+  const assess = (r: typeof full) =>
+    teamAvailability(config, [observationRoute(r)], empty, new Set(), at, {
+      inventoryMs: 10,
+    })?.reason;
+  assert.equal(assess(row), "candidate");
+  assert.notEqual(assess({ ...full, windows: row.windows }), "candidate");
 });
 
 test("the observer copies only known properties at every depth", () => {
