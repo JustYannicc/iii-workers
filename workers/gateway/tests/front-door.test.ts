@@ -291,3 +291,57 @@ test("the front door relays on its listen address, and shutting down does not wa
     proxy.close();
   }
 });
+
+test("the front door adds the proxy's effort levels to an Anthropic model list", async () => {
+  const proxy = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      req.headers["user-agent"]?.includes("grok-shell") === true
+        ? '{"data":[{"id":"claude-example","reasoning_efforts":[{"value":"high"}]}]}'
+        : '{"data":[{"id":"claude-example"}],"has_more":false}'
+    );
+  });
+  const proxyPort = await listenOn(proxy);
+  const port = await freePort();
+  const worker = frontDoorLayer.pipe(
+    Layer.provide(
+      Layer.succeed(AllowedDestinations)(
+        decodeDestinations(
+          JSON.stringify({
+            main: { trafficOrigin: `http://127.0.0.1:${proxyPort}` },
+          })
+        )
+      )
+    ),
+    Layer.provide(doorSettings(port, proxyPort)),
+    Layer.provide(testLayer())
+  );
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* listed() {
+        yield* Layer.build(worker);
+        yield* waitFor(
+          "the front door to answer",
+          Effect.promise(
+            async () => (await get(port, "/v1/models").catch(() => 0)) === 200
+          )
+        );
+        const answer = yield* Effect.promise(async () => {
+          const response = await fetch(`http://127.0.0.1:${port}/v1/models`, {
+            headers: {
+              "accept-encoding": "identity",
+              "anthropic-version": "2023-06-01",
+              "x-api-key": "fixture-client-key",
+            },
+          });
+          return await response.text();
+        });
+        assert.match(answer, /"high":\{"supported":true\}/u);
+        assert.match(answer, /"xhigh":\{"supported":false\}/u);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    proxy.closeAllConnections();
+    proxy.close();
+  }
+});

@@ -1,12 +1,14 @@
 // The front door's relay: a request in, a request the door builds for the proxy (upstream-request),
-// the proxy's answer back unchanged, and the facts of the turn when it ends. Plain Node streams:
-// the bytes never pass through Effect or the engine.
+// the proxy's answer back unchanged (but for what model-list.ts adds to one model list), and the
+// facts of the turn when it ends. Plain Node streams: the bytes never pass through Effect or the
+// engine.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 import { answerCopy } from "./answer-copy.ts";
 import { present } from "./fields.ts";
+import type { ModelLists } from "./model-list.ts";
 import { wasInterrupted } from "./personal-drain.ts";
 import { callerOf, passOn, pathOf } from "./relay-headers.ts";
 import type { StreamReading } from "./stream-output.ts";
@@ -36,7 +38,8 @@ export const relayHttp = (
   target: Target,
   framing: Framing,
   done: (facts: TurnFacts, reading?: StreamReading) => void,
-  checkedBody?: Buffer
+  checkedBody?: Buffer,
+  lists?: ModelLists
 ) => {
   const started = performance.now();
   const caller = callerOf(req);
@@ -47,6 +50,7 @@ export const relayHttp = (
   let streamed = false;
   let upstreamSent = false;
   let finished = false;
+  let release: (() => void) | undefined;
 
   const record = (outcome: TurnFacts["outcome"]) => {
     const reader = copy?.reader;
@@ -128,6 +132,7 @@ export const relayHttp = (
       return;
     }
     upstream.destroy();
+    release?.();
     if (res.headersSent) {
       res.destroy();
     } else {
@@ -189,12 +194,28 @@ export const relayHttp = (
       countDeltas,
     });
     const { feed } = copy;
-    res.writeHead(
-      answer.statusCode ?? 502,
-      answer.statusMessage,
-      passOn(answer.rawHeaders)
+    const head = () => {
+      res.writeHead(
+        answer.statusCode ?? 502,
+        answer.statusMessage,
+        passOn(answer.rawHeaders)
+      );
+      res.flushHeaders();
+    };
+    // While the door reads the levels itself, the proxy's silence is not this answer's.
+    release = lists?.hold(
+      { answer, req, res, target },
+      {
+        sending: touch,
+        untouched: head,
+        waiting: () => {
+          clearTimeout(idle);
+        },
+      }
     );
-    res.flushHeaders();
+    if (release === undefined) {
+      head();
+    }
     res.on("drain", () => {
       if (!finished) {
         touch();
@@ -229,7 +250,9 @@ export const relayHttp = (
         touch();
         feed(chunk);
       });
-      answer.pipe(res);
+      if (release === undefined) {
+        answer.pipe(res);
+      }
     }
     answer.on("error", () => {
       cut("upstream-failed");
