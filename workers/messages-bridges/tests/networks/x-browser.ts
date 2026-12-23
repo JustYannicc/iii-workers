@@ -94,6 +94,17 @@ export const enterCookies2612 = {
   },
 };
 
+/** v0.2612.0's page for a check X wants done there first (login.go L786-L835): another step id. */
+const accountAccess2612 = {
+  ...enterCookies,
+  cookies: {
+    ...enterCookies.cookies,
+    js_required: true,
+    url: "https://x.com/account/access",
+  },
+  step_id: `${PREFIX}account_access`,
+};
+
 /** The PIN step after the cookies (login.go L643-L670), for a person with an X Chat PIN. */
 const pinStep = {
   instructions:
@@ -230,7 +241,8 @@ export interface XBrowser {
     | "pin_2612"
     | "complete"
     | "bad_cookies"
-    | "cookies_again";
+    | "cookies_again"
+    | "account_access";
   /** What the bridge refuses the cookies with instead, by status and code. */
   readonly cookiesFailure?: {
     readonly status: number;
@@ -258,6 +270,7 @@ export const xBrowser = async ({
 }: XBrowser = {}) => {
   /** What waits in iii's secrets now, and every name deleted there, in order. */
   let held = own;
+  let heldSince = new Date().toISOString();
   const deleted: string[] = [];
   const paths: string[] = [];
   /** What reached the bridge's cookies submit, in order. */
@@ -319,6 +332,7 @@ export const xBrowser = async ({
         pinAsked = true;
       }
       return {
+        account_access: accountAccess2612,
         bad_cookies: badCookies,
         complete: completeStep,
         cookies_again: first,
@@ -591,6 +605,7 @@ export const xBrowser = async ({
         reportMinutes: 60,
         retrySeconds: 15,
         stepWaitSeconds: 1,
+        ownSignInHours: 24,
         handOverHours: 24,
         sweepMinutes: 30,
         syncSeconds: 1,
@@ -604,6 +619,18 @@ export const xBrowser = async ({
         // `authorized_record`); a worker deletes one it alone reads (functions.rs, `delete`).
         intercept: ({ functionId, payload }, proceed) => {
           const asked = JSON.stringify(payload);
+          // Metadata alone: a fingerprint that changes with the value (store.rs, `SecretMeta`).
+          if (functionId === "secrets::get") {
+            return Effect.succeed(
+              Predicate.isString(held)
+                ? {
+                    consumers: ["messages-bridges"],
+                    fingerprint: `mark-${held.length}`,
+                    updated_at: heldSince,
+                  }
+                : null
+            );
+          }
           if (functionId === "secrets::delete") {
             deleted.push(asked);
             held = undefined;
@@ -654,6 +681,11 @@ export const xBrowser = async ({
     cookiesSent,
     deleted,
     events,
+    /** The person's browser sends its sign-in, again or for the first time. */
+    send: (value: string) => {
+      held = value;
+      heldSince = new Date().toISOString();
+    },
     paths,
     pinsSent,
     run,

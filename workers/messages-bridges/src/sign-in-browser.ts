@@ -77,7 +77,8 @@ const cannot = (step: Step): keyof typeof ENDS | undefined => {
   }
   const notCarried: readonly [boolean, keyof typeof ENDS][] = [
     [
-      asks.extract_js !== undefined && !cookiesSuffice(asks.fields ?? []),
+      asks.js_required === true ||
+        (asks.extract_js !== undefined && !cookiesSuffice(asks.fields ?? [])),
       "asksScript",
     ],
     [asks.hidden === true, "asksHidden"],

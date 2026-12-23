@@ -227,6 +227,7 @@ export const world = async (
           reportMinutes: 60,
           retrySeconds: 15,
           stepWaitSeconds: 1,
+          ownSignInHours: 24,
           handOverHours: 24,
           sweepMinutes: 30,
           syncSeconds: 1,

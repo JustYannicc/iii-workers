@@ -203,10 +203,14 @@ const answerBytes = async (
 const settle = (where: Where, failure: Failed) => {
   const { status, reason } = failure;
   if (status === undefined || status === 429 || status >= 500) {
-    return new BackendUnavailable({
-      backend: BACKEND,
-      reason: `${where.what} did not answer: ${reason}`,
-    });
+    // The status and code stay for local callers, as below: X's hold on sign-ins is a 429.
+    return Object.assign(
+      new BackendUnavailable({
+        backend: BACKEND,
+        reason: `${where.what} did not answer: ${reason}`,
+      }),
+      { errcode: failure.errcode, status }
+    );
   }
   // Keep the validated code for local callers. The public failure schema stays unchanged.
   return Object.assign(

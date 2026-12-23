@@ -2,9 +2,9 @@
 // cookies the bridge's cookies step asks for wait in iii's secrets as
 // `MESSAGES_BRIDGES_<NETWORK>_SIGN_IN`, a JSON object by cookie name, with this worker as the only
 // reader. A sign-in that finds one submits it straight to the bridge and opens no page of the
-// network's. It is used once: taken by the network or refused as no longer good, it is deleted, so
-// no copy of a live session is left lying here. One the network held back for now, or a bridge that
-// did not answer, leaves it for the next try.
+// network's. It stays until that sign-in is done, so a PIN prompt closed, a restart or a network
+// that holds sign-ins back costs nothing; then, or once the network no longer takes it, it is
+// deleted. One nobody uses is deleted by the sweep after `ownSignInHours`: it is a live session.
 // The secret's name is fixed by the network, never a setting: a setting could point it at another
 // secret, and send that to a bridge.
 import { Effect, Option, Redacted, Schema } from "effect";
@@ -31,38 +31,71 @@ const secretDelete = defineFunction({
   output: Schema.Struct({ deleted: Schema.Boolean }),
 });
 
-/** What iii's secrets says of a name without its value: who may read it, or null for no such name. */
+/**
+ * What iii's secrets says of a name without its value, or null for no such name: who may read it,
+ * a keyed fingerprint of the value, and when it was last written.
+ */
 export const secretGet = defineFunction({
   description: "A secret's metadata, never its value.",
   id: "secrets::get",
   input: Schema.Struct({ name: Schema.String }),
   output: Schema.NullOr(
-    Schema.Struct({ consumers: Schema.Array(Schema.String) })
+    Schema.Struct({
+      consumers: Schema.Array(Schema.String),
+      fingerprint: Schema.optionalKey(Schema.String),
+      updated_at: Schema.optionalKey(Schema.String),
+    })
   ),
 });
 
+const about = (network: string) =>
+  call(secretGet, { name: waitingName(network) });
+
 /** Whether a sign-in waits for `network`, asked without reading it. */
 export const isWaiting = (network: string) =>
-  call(secretGet, { name: waitingName(network) }).pipe(
+  about(network).pipe(
     Effect.map((found) => found?.consumers.includes(manifest.name) === true)
   );
 
-/** What waits for a network: nothing, a secret that did not answer, or its text. */
+/** What waits for a network: nothing, one this worker may not or could not read, or its text. */
 export type Waiting =
   | { readonly kind: "none" }
+  | { readonly kind: "forbidden" }
   | { readonly kind: "unread" }
-  | { readonly kind: "held"; readonly value: Redacted.Redacted };
+  | {
+      readonly kind: "held";
+      /** Which one it is, so that only this one is deleted later. */
+      readonly mark: string | undefined;
+      readonly value: Redacted.Redacted;
+    };
+
+const KIND_OF = new Map<string, "none" | "forbidden">([
+  ["SECRET_FORBIDDEN", "forbidden"],
+  ["SECRET_NOT_FOUND", "none"],
+]);
 
 /** Reads what waits for `network`. Only "there is none" counts as none. */
 export const waitingFor = (network: string) =>
-  resolveSecret(`secret://${waitingName(network)}`).pipe(
-    Effect.map((value): Waiting => ({ kind: "held", value })),
+  Effect.gen(function* reading() {
+    // Marked before it is read: one sent again in between has another mark, and is kept.
+    // Swallowed on purpose: without a mark it is still used, and the sweep deletes it later.
+    const found = yield* about(network).pipe(Effect.option);
+    const mark = Option.getOrNull(found)?.fingerprint;
+    const value = yield* resolveSecret(`secret://${waitingName(network)}`);
+    const held: Waiting = { kind: "held", mark, value };
+    return held;
+  }).pipe(
     Effect.catch(({ code }) =>
-      code === "SECRET_NOT_FOUND"
-        ? Effect.succeed<Waiting>({ kind: "none" })
-        : note({ waiting_sign_in: "unread", waiting_sign_in_code: code }).pipe(
-            Effect.as<Waiting>({ kind: "unread" })
-          )
+      Effect.gen(function* notHeld() {
+        const waiting: Waiting = { kind: KIND_OF.get(code) ?? "unread" };
+        if (waiting.kind !== "none") {
+          yield* note({
+            waiting_sign_in: waiting.kind,
+            waiting_sign_in_code: code,
+          });
+        }
+        return waiting;
+      })
     )
   );
 
@@ -94,17 +127,38 @@ export const answersFrom = (
   return answers;
 };
 
-/** Deletes what waited, once it was used. One that stays is said: it is a live session. */
-export const dropWaiting = (network: string) =>
-  call(secretDelete, { name: waitingName(network) }).pipe(
-    Effect.asVoid,
-    Effect.catch(({ code }) =>
-      note({ waiting_sign_in_left: code }).pipe(
-        Effect.andThen(
-          Effect.logWarning(
-            "A sign-in taken over from the person's own browser was used and could not be deleted from iii's secrets"
-          )
-        )
+const HOUR_MS = 3_600_000;
+
+/** Deletes what waits while `gone` says so of it. One that stays is said: it is a live session. */
+const dropWhile = (
+  network: string,
+  gone: (found: NonNullable<typeof secretGet.output.Type>) => boolean
+) =>
+  Effect.gen(function* dropping() {
+    const found = yield* about(network);
+    if (found !== null && gone(found)) {
+      yield* call(secretDelete, { name: waitingName(network) });
+    }
+  }).pipe(
+    Effect.catch(() =>
+      Effect.logWarning(
+        "A sign-in from the person's own browser is no longer needed and could not be deleted from iii's secrets"
       )
     )
+  );
+
+/** Deletes the one a sign-in used, by its mark: one sent again meanwhile stays. */
+export const dropWaiting = (network: string, mark: string | undefined) =>
+  dropWhile(
+    network,
+    (found) => mark !== undefined && found.fingerprint === mark
+  );
+
+/** Deletes one of this worker's that nobody used for `hours`. */
+export const dropStale = (network: string, hours: number, now: number) =>
+  dropWhile(
+    network,
+    (found) =>
+      found.consumers.includes(manifest.name) &&
+      now - Date.parse(found.updated_at ?? "") > hours * HOUR_MS
   );

@@ -62,6 +62,7 @@ Compose uses `default-messages-bridges` in its `default` namespace, or `<namespa
 | `raisesPerLook` | `25` | How many waiting messages one look passes on at most |
 | `mostAttachmentMegabytes` | `10` | The largest attachment handed over; the hub's own limit applies too |
 | `stepWaitSeconds` | `20` | How long one sign-in step waits for the bridge before answering what is shown now again |
+| `ownSignInHours` | `24` | How long a sign-in sent from the person's own browser waits to be used before it is deleted (1–168 hours). |
 | `handOverHours` | `24` | How long to retry browser sign-in cleanup after a restart (5–168 hours). |
 | `sweepMinutes` | `30` | How often sign-ins nobody finished in time are let go of (ending what each started, by its id) and the sweep finds logins no account keeps, which it never logs out; it also runs when the worker starts |
 | `reportMinutes` | `60` | How often connect is told again how each kept account's login is, beside telling it at once when that changes |
@@ -135,7 +136,7 @@ Connect opens [X’s sign-in page](https://github.com/mautrix/twitter/blob/v0.26
 
 #### Using a sign-in the person already has
 
-X may refuse a new sign-in in a browser it does not know ("We've temporarily limited your login"). The worker can take over the sign-in of a browser where the person is already signed in instead, which is what [mautrix-twitter's own guide](https://docs.mau.fi/bridges/go/twitter/authentication.html) does by hand. Store X's `auth_token` and `ct0` cookies in iii's secrets as `MESSAGES_BRIDGES_TWITTER_SIGN_IN`, with `messages-bridges` as the only consumer and a JSON object as the value:
+X may refuse a new sign-in in a browser it does not know ("We've temporarily limited your login"). The worker can take over the sign-in of a browser where the person is already signed in instead. [mautrix-twitter's own guide](https://docs.mau.fi/bridges/go/twitter/authentication.html) hands over the same two cookies, but from a fresh sign-in in a private window; here the session stays in use in that browser. Store X's `auth_token` and `ct0` cookies in iii's secrets as `MESSAGES_BRIDGES_TWITTER_SIGN_IN`, with `messages-bridges` as the only consumer and a JSON object as the value:
 
 ```json
 { "auth_token": "…", "ct0": "…" }
@@ -143,9 +144,9 @@ X may refuse a new sign-in in a browser it does not know ("We've temporarily lim
 
 Whoever runs the machine writes it from a file or a pipe, never on a command line. The next **Connect** or **Reconnect** on X's row finds it, submits the cookies the bridge asks for, opens no page of X's and asks for the X Chat PIN. With no such secret, X's page opens in iii's Browser panel as described above.
 
-- **Used once.** The worker deletes the secret once X took the cookies or no longer accepts them, or when one is missing. It stays when X holds sign-ins back, when the account is locked, or when the bridge did not answer, so the next try can use it. A secret that could not be deleted is logged as a warning.
+- **Kept until the account is connected.** The worker deletes the secret once the sign-in is done, when X no longer accepts the cookies or has suspended the account, or when a cookie is missing. It stays when the PIN prompt was closed, when X holds sign-ins back or wants the account checked first, or when the bridge did not answer, so the next try can use it. One nobody used is deleted after `ownSignInHours`. To delete it sooner, call `secrets::delete` with its name. One that could not be deleted is logged as a warning.
 - **In this worker's memory for one request.** On this path messages-bridges does hold the cookies, from reading the secret to submitting them to the bridge on loopback. They are in no answer, wide event, trace or state.
-- **The same session as the browser's.** Signing out of X in that browser signs iii out too.
+- **The same session as the browser's.** Signing out of X in that browser signs iii out too. Removing the X account in iii [signs that session out at X](https://github.com/mautrix/twitter/blob/v0.2609.0/pkg/twittermeow/client.go#L254-L257), so the browser has to sign in again.
 - **X's rules.** X's [automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid automating X outside its API and it may suspend an account for it. That holds for either way of signing the bridge in.
 
 #### The PIN
