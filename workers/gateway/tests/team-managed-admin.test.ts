@@ -217,46 +217,48 @@ test("row 8 revokes exactly the named key; refusals and uncertain outcomes are j
   });
 });
 
-test("rows 7, 8 and 11 refuse a body outside the row before acting, and journal it", async () => {
-  const invalid: [AdminRow, string][] = [
-    [7, '{"offset":-1}'],
-    [7, '{"offset":0,"team":"team-b"}'],
-    [7, '{"offset":1.5}'],
-    [8, '{"credential":"not-a-uuid"}'],
-    [8, "{}"],
-    [11, '{"provider":"*","model":"gpt-x","enabled":true,"revision":3}'],
-    [11, '{"provider":"codex","model":"gpt x","enabled":true,"revision":3}'],
+// One database per row. Starting one for each body took this test to the
+// 30-second limit on a slow runner.
+const invalid: readonly (readonly [AdminRow, readonly string[]])[] = [
+  [7, ['{"offset":-1}', '{"offset":0,"team":"team-b"}', '{"offset":1.5}']],
+  [8, ['{"credential":"not-a-uuid"}', "{}"]],
+  [
+    11,
     [
-      11,
+      '{"provider":"*","model":"gpt-x","enabled":true,"revision":3}',
+      '{"provider":"codex","model":"gpt x","enabled":true,"revision":3}',
       JSON.stringify({
         provider: "codex",
         model: "m".repeat(257),
         enabled: true,
         revision: 3,
       }),
-    ],
-    [11, '{"provider":"codex","model":"gpt-x","enabled":"yes","revision":3}'],
-    [11, '{"provider":"codex","model":"gpt-x","enabled":true,"revision":-1}'],
-    [
-      11,
+      '{"provider":"codex","model":"gpt-x","enabled":"yes","revision":3}',
+      '{"provider":"codex","model":"gpt-x","enabled":true,"revision":-1}',
       '{"provider":"codex","model":"gpt-x","enabled":true,"revision":3,"pool":"p"}',
     ],
-    [12, '{"team":"team-b"}'],
-  ];
-  await each(invalid, async ([number, body]) => {
+  ],
+  [12, ['{"team":"team-b"}']],
+];
+
+test.each(invalid)(
+  "row %i refuses a body outside the row before acting, and journals it",
+  async (number, refused) => {
     const { calls, audit } = await harness({}, async (path) => {
-      const answer = await post(path, number, ADMIN, body);
-      assert.equal(answer.status, 400, body);
-      assert.equal(answer.body, '{"error":"invalid_request"}');
+      await each(refused, async (body) => {
+        const answer = await post(path, number, ADMIN, body);
+        assert.equal(answer.status, 400, body);
+        assert.equal(answer.body, '{"error":"invalid_request"}');
+      });
     });
     assert.deepEqual([calls.list, calls.revoke, calls.changes], [[], [], []]);
     assert.equal(calls.catalog, 0);
     assert.deepEqual(
       audit.map((row) => [row.action, row.outcome]),
-      [[actions[number], "refused"]]
+      refused.map(() => [actions[number], "refused"])
     );
-  });
-});
+  }
+);
 
 test("row 11 passes the exact change to the router with a fresh administrator check", async () => {
   let rechecked = 0;
