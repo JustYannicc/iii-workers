@@ -127,6 +127,28 @@ test("one app serves a suite, so it is made with the scopes of all its services"
   );
 });
 
+const member = (id: string, suite: string, scope: string): OAuthService => ({
+  ...chat,
+  auth: { ...chat.auth, more_scopes: [], scopes: [scope] },
+  id,
+  name: id,
+  suite: { id: suite, name: suite },
+});
+
+test("one app serves the suites kept apart from another too, so it asks for their scopes", async () => {
+  const { services } = await listed(
+    member("mail", "google", "mail"),
+    member("projects", "google-cloud", "cloud"),
+    member("sleep", "google-health", "sleep")
+  );
+  for (const { connecting } of services) {
+    assert.equal(
+      new URL(connecting?.app_from?.new_url ?? "").searchParams.get("scope"),
+      "mail,cloud,sleep"
+    );
+  }
+});
+
 test("a new app opens the filled form, one already given the list of apps", async () => {
   const { clients, services } = await listed(chat);
   const filled = services[0]?.connecting?.app_from?.new_url;

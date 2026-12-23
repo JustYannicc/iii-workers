@@ -427,16 +427,23 @@ export const removeAccountLive = implement(removeAccount, (input) =>
 export const renameAccountLive = implement(renameAccount, (input) =>
   Effect.gen(function* renameAccountHandler() {
     const log = yield* EvlogLogger;
-    const { name, record, service, suite } = yield* resolveAccount(input);
+    const {
+      name,
+      record: found,
+      service,
+      suite,
+    } = yield* resolveAccount(input);
     log.set({ connect: { to: input.to } });
-    if (input.to === (record.title ?? record.account)) {
-      return { account: record.account, service: suite };
+    if (input.to === (found.title ?? found.account)) {
+      return { account: found.account, service: suite };
     }
     const members = (yield* services.list).filter(
       (member) => suiteOf(member) === suite
     );
     const web = webSites(members).length > 0;
     const moving = Effect.gen(function* moving() {
+      // Read when it is this one's turn: a sign-in that finished meanwhile is moved with it.
+      const record = yield* findAccount(suite, found.account, service.id);
       const taken = yield* storedAccount({ account: input.to, service: suite });
       if (
         (Option.isSome(taken) && input.to !== record.account) ||
@@ -484,17 +491,21 @@ export const renameAccountLive = implement(renameAccount, (input) =>
       }
       yield* forgetAccount(record);
       yield* moveTold(suite, record.account, input.to);
-      return { wasDefault };
+      return { record, wasDefault };
     });
     // Another account of the app may be getting the name this one is given.
     const moved = yield* sharesApp(suite)
       ? moving.pipe(oneInApp(suite))
       : moving;
     if (moved === undefined) {
-      return { account: record.account, service: suite };
+      return { account: found.account, service: suite };
     }
-    yield* reconcileReviews(suite, moved.wasDefault);
-    yield* removed(name, suite, record.account);
+    const { record, wasDefault } = moved;
+    yield* reconcileReviews(suite, wasDefault);
+    // Another account may have the old name by now: that one was not removed.
+    if (Option.isNone(yield* storedAccount(record))) {
+      yield* removed(name, suite, record.account);
+    }
     yield* (yield* Announce).send({
       account: input.to,
       at: yield* now,

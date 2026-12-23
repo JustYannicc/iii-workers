@@ -558,6 +558,45 @@ test("a later page that gave nothing is announced once more, so every open page 
   );
 });
 
+test("a rename that waited for a sign-in takes along what that one turned on", async () => {
+  const slow = makeWorld({}, ({ payload }, proceed) =>
+    inScope("connect.accounts")(payload)
+      ? Effect.yieldNow.pipe(
+          Effect.repeat({ times: 200 }),
+          Effect.andThen(proceed)
+        )
+      : proceed
+  );
+  await world(slow)(
+    Effect.gen(function* takesAlong() {
+      yield* pressAs("u-ada", "main");
+      const signIns = yield* SignIns;
+      const files = ALL.find(({ id }) => id === "files");
+      assert.ok(files !== undefined);
+      const { url } = yield* signIns.start(files, "main", ["files"]);
+      const answer = provider.consent(url);
+      const [finished] = yield* Effect.all(
+        [
+          signIns.finish(answer).pipe(Effect.exit),
+          renameAccountLive.handler({
+            account: "main",
+            service: "google",
+            to: "work",
+          }),
+        ],
+        { concurrency: "unbounded" }
+      );
+      // Whichever came first, a sign-in that says it is done is on the account.
+      const on = yield* onIn("google", "work");
+      assert.deepEqual(
+        on,
+        Exit.isSuccess(finished) ? ["files", "mail"] : ["mail"]
+      );
+      assert.ok(Exit.isSuccess(finished), "the sign-in had its turn first");
+    })
+  );
+});
+
 test("a name a person chose, taken by someone else in another suite, gets a number", async () => {
   await world()(
     Effect.gen(function* chosen() {

@@ -401,6 +401,9 @@ const noteApart = (
       : current
   );
 
+/** What is lost when that note cannot be written, for the log. */
+const NOTED = "noted with what a later page gave";
+
 /**
  * The account another sign-in of the same person made meanwhile (madeMeanwhile), with what the
  * person chose in this one written on it: as it is then, or none when there is no such account, or
@@ -1288,8 +1291,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               )
             ),
             // A state worker that went away meanwhile: what was connected before stands.
-            Effect.catchDefect(() =>
-              Effect.fail(signInFailed("store", say("sign-in.unavailable")))
+            crashedAsNotSaved(
+              signInFailed("store", say("sign-in.unavailable"))
             ),
             Effect.provideService(BegunOnPage, attempt.onPage),
             Effect.provideService(StartedFrom, attempt.origin),
@@ -1318,7 +1321,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               sofar.record,
               group.map(({ id }) => id),
               false
-            )
+            ),
+            NOTED
           );
         }
         const done: Finished = { ...before, withheld };
@@ -1441,6 +1445,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       ) {
         const { sofar } = attempt;
         const outcome = yield* complete(attempt, state, params).pipe(
+          crashedAsNotSaved(signInFailed("store", say("sign-in.not-saved"))),
           Effect.result
         );
         if (outcome._tag === "Failure" && sofar === undefined) {
@@ -1462,7 +1467,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               sofar.record,
               attempt.services.map(({ id }) => id),
               outcome._tag === "Success"
-            )
+            ),
+            NOTED
           );
         }
         const first = sofar ?? Result.getOrThrow(outcome);
@@ -1569,15 +1575,16 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         state: string,
         at: number
       ) {
-        const free =
-          attempt.revived === true
-            ? yield* useUp(state)
-            : yield* Effect.as(forgetSignIn(state), true);
+        const mine = yield* useUp(state);
+        // One held in memory is used once whatever the store says: it is taken out of there again
+        // once it is saved.
+        const free = attempt.revived !== true || mine === "yes";
         if (!free || attempt.expiresAt <= at) {
           const why = say("sign-in.expired");
           yield* attempt.progress.failed(why);
           return yield* signInFailed("expired", why);
         }
+        return mine;
       });
 
       return SignIns.of({
@@ -1658,7 +1665,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           busy.add(state);
           spent.set(state, spentUntil(at, attempt));
           return yield* used(attempt, state, at).pipe(
-            Effect.andThen(settle(attempt, state, params)),
+            Effect.flatMap((mine) =>
+              settle(attempt, state, params).pipe(
+                Effect.tap(() =>
+                  mine === "no_answer" ? forgetSignIn(state) : Effect.void
+                )
+              )
+            ),
             Effect.ensuring(
               Effect.sync(() => {
                 busy.delete(state);
