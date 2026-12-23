@@ -2,9 +2,11 @@
 // gate. The package files are real ones, packed here, and nothing reaches npm.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 
 import { refusedWith, wentTo, withConnect } from "connect/testing";
 import { Effect, Schema } from "effect";
@@ -17,6 +19,7 @@ import { beforeEach, test } from "vitest";
 import {
   deprecatePackage,
   describePublish,
+  describeStage,
   getPackage,
   listPackages,
   NeedsPersonApproval,
@@ -43,14 +46,16 @@ interface Fixture {
   readonly name: string;
   readonly version: string;
   readonly description?: string;
+  readonly directories?: Readonly<Record<string, string>>;
+  readonly patchedDependencies?: Readonly<Record<string, string>>;
   readonly private?: boolean;
-  readonly publishConfig?: {
-    readonly access?: string;
-    readonly registry?: string;
-  };
+  readonly publishConfig?: Readonly<Record<string, string>>;
 }
 /** A package file as npm pack makes it: everything under `package/`. */
-const pack = async (manifest: Fixture) => {
+const pack = async (
+  manifest: Fixture,
+  extra: Readonly<Record<string, string>> = {}
+) => {
   const folder = await mkdtemp(path.join(tmpdir(), "npm-fixture-"));
   try {
     await mkdir(path.join(folder, "package"));
@@ -59,6 +64,11 @@ const pack = async (manifest: Fixture) => {
       JSON.stringify(manifest)
     );
     await writeFile(path.join(folder, "package", "README.md"), "# Tool\n");
+    for (const [name, text] of Object.entries(extra)) {
+      const at = path.join(folder, "package", name);
+      mkdirSync(path.dirname(at), { recursive: true });
+      writeFileSync(at, text);
+    }
     const file = path.join(folder, "fixture.tgz");
     await create({ cwd: folder, file, gzip: true, portable: true }, [
       "package",
@@ -235,6 +245,14 @@ const refusals: readonly (readonly [
     {},
   ],
   [
+    "another registry for the package's scope",
+    {
+      ...plain,
+      publishConfig: { "@fixture:registry": "https://npm.example.com/" },
+    },
+    {},
+  ],
+  [
     "an access the person was not shown",
     { ...plain, publishConfig: { access: "restricted" } },
     {},
@@ -259,6 +277,58 @@ for (const [what, manifest, change] of refusals) {
     assert.deepEqual(sent, []);
   });
 }
+
+test("nothing on this machine that the package points at reaches npm", async () => {
+  const secret = path.join(tmpdir(), `npm-canary-${process.pid}`);
+  await writeFile(secret, "canary-value");
+  const up = "../".repeat(12);
+  const bytes = await pack(plain, {
+    ".git/HEAD": `ref: ${up}${secret.slice(1)}`,
+    ".git/packed-refs": "",
+  });
+  const release = releaseOf(bytes);
+  gate.allow(publishPackage, release, "s_1");
+  const { run, sent } = standIn(bytes, ok);
+  const result = await run(call(publishPackage, release, fromSession));
+  await rm(secret);
+  assert.equal(result._tag, "Success");
+  const body = JSON.stringify(sent[0]?.body);
+  assert.doesNotMatch(body, /canary-value|gitHead/u);
+});
+
+test("a small file that unpacks to more than a package may is refused", async () => {
+  const bytes = gzipSync(Buffer.alloc(101 * 1024 * 1024));
+  const release = releaseOf(bytes);
+  gate.allow(publishPackage, release, "s_1");
+  const { run, sent } = standIn(bytes, ok);
+  const result = await run(call(publishPackage, release, fromSession));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof PackageRefused
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("commands in a folder and a native addon's build reach npm as npm sends them", async () => {
+  const bytes = await pack(
+    { ...plain, directories: { bin: "./bin" }, patchedDependencies: {} },
+    { "bin/tool.js": "", "binding.gyp": "{}" }
+  );
+  const release = releaseOf(bytes);
+  gate.allow(publishPackage, release, "s_1");
+  const { run, sent } = standIn(bytes, ok);
+  await run(call(publishPackage, release, fromSession));
+  const Built = Schema.Struct({
+    versions: Schema.Struct({
+      "1.4.0": Schema.Record(Schema.String, Schema.Unknown),
+    }),
+  });
+  const version = Schema.decodeUnknownSync(Built)(sent[0]?.body).versions[
+    "1.4.0"
+  ];
+  assert.deepEqual(version.bin, { "tool.js": "bin/tool.js" });
+  assert.deepEqual(version.scripts, { install: "node-gyp rebuild" });
+  assert.ok(!("patchedDependencies" in version));
+});
 
 test("a file that is no package is refused before npm hears of it", async () => {
   const bytes = Buffer.from("not a package");
@@ -409,6 +479,15 @@ test("the person deciding reads what goes out, to whom and from which account", 
   assert.ok(result._tag === "Success");
   assert.equal(
     result.success.summary,
-    "Publish @fixture/tool 1.4.0 to npm under the tag latest, public, for everyone, from npm account work. This version number can never be used again"
+    "Publish @fixture/tool 1.4.0 to npm under the tag latest, making the whole package public, its older versions too, from npm account work. This version number can never be used again"
   );
+});
+
+test("the person staging a release reads what is public at once", async () => {
+  const { run } = standIn(none, ok);
+  const result = await run(
+    call(describeStage, { arguments: releaseOf(new Uint8Array([1])) })
+  );
+  assert.ok(result._tag === "Success");
+  assert.match(result.success.summary, /0\.0\.0-stage are public at once$/u);
 });

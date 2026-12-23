@@ -247,18 +247,20 @@ export const deprecatePackageLive = implement(deprecatePackage, (input) =>
 const from = (account: string | undefined) =>
   account === undefined ? "the default npm account" : `npm account ${account}`;
 
+/** Who gets it. npm applies an access named on a release to the whole package, old versions too. */
 const audience = ({
   access,
   package: name,
 }: typeof publishPackage.input.Type) => {
-  if (access !== undefined) {
-    return access === "public"
-      ? "public, for everyone"
-      : "restricted to people with access";
+  if (!name.startsWith("@")) {
+    return "public, for everyone";
   }
-  return name.startsWith("@")
-    ? "with the access the package has (a new one is restricted)"
-    : "public, for everyone";
+  if (access === undefined) {
+    return "with the access the package has (a new one is restricted)";
+  }
+  return access === "public"
+    ? "making the whole package public, its older versions too"
+    : "restricting the whole package to people with access, its older versions too";
 };
 
 export const describePublishLive = implementDescription(
@@ -270,7 +272,7 @@ export const describePublishLive = implementDescription(
 export const describeStageLive = implementDescription(
   describeStage,
   (input: typeof stagePackage.input.Type) =>
-    `Hand ${input.package} ${input.version} to npm for the tag ${input.tag}, ${audience(input)}, from ${from(input.account)}. You release it on npmjs.com with your two-factor code`
+    `Hand ${input.package} ${input.version} to npm for the tag ${input.tag}, ${audience(input)}, from ${from(input.account)}. You release it on npmjs.com with your two-factor code; if the name is new to npm, the name and an empty version 0.0.0-stage are public at once`
 );
 
 export const describeSetTagLive = implementDescription(

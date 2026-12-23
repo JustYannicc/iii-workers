@@ -125,7 +125,7 @@ const Release = Schema.Struct({
   access: Schema.optionalKey(
     Schema.Literals(["public", "restricted"]).annotate({
       description:
-        "Who may install a scoped package. npm makes a new scoped package restricted unless this says public; left out, an existing package stays as it is.",
+        "Who may install a scoped package, all its versions: npm changes an existing package to what this says. Left out, an existing package stays as it is and a new one is restricted.",
     })
   ),
   account,
@@ -156,7 +156,7 @@ const PUBLISH = "npm::packages::publish";
 export const publishPackage = defineFunction({
   approvalDescribe: describeId({ id: PUBLISH }),
   description:
-    "Publishes one version of a package to npm from a .tgz in storage. Everyone who can install the package gets it, and a version number can never be used twice, so it runs only after the person approves exactly this call. ServiceRefused with status 401 means the token was made without Bypass two-factor authentication; 403 that the version exists already or the token may not write this package; code E_STAGE_REQUIRED that npm takes this release only through npm::packages::stage.",
+    "Publishes one version of a package to npm from a .tgz in storage. Everyone who can install the package gets it, and a version number can never be used twice, so it runs only after the person approves exactly this call. ServiceRefused with status 401 means the token was made without Bypass two-factor authentication; 403 that the version exists already or the token may not write this package; code E_STAGE_REQUIRED that the token may only stage: use npm::packages::stage.",
   error: ReleaseFailure,
   id: PUBLISH,
   input: Release,
@@ -174,7 +174,7 @@ const STAGE = "npm::packages::stage";
 export const stagePackage = defineFunction({
   approvalDescribe: describeId({ id: STAGE }),
   description:
-    "Hands one version of a package to npm without releasing it: a maintainer releases it on npmjs.com with their two-factor code. For a package that takes no direct publishing. A name new to npm becomes publicly visible at once, with an empty placeholder version. It runs only after the person approves exactly this call.",
+    "Hands one version of a package to npm without releasing it: a maintainer releases it on npmjs.com with their two-factor code. For a token that may not publish directly. A name new to npm becomes publicly visible at once, with an empty placeholder version. It runs only after the person approves exactly this call.",
   error: ReleaseFailure,
   id: STAGE,
   input: Release,
