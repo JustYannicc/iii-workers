@@ -67,7 +67,8 @@ export interface EndsLine {
   readonly who: string;
 }
 
-const NEEDS: Readonly<Record<RenewKind, string>> = {
+/** What an account that stopped working needs, after who it is. */
+export const NEEDS: Readonly<Record<RenewKind, string>> = {
   key: " needs a new key.",
   link: " needs you to link it again.",
   sign_in: " needs you to sign in again.",

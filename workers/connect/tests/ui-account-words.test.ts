@@ -396,7 +396,7 @@ const cases: readonly [
     undefined,
     [
       "Last checked 3 hours ago.",
-      "iii isn't allowed to read this account's saved sign-in, so it can't check it.",
+      "iii isn't allowed to read this account's saved sign-in, so it can't check it. Whoever runs this server needs to allow that.",
     ],
   ],
   [
@@ -404,7 +404,7 @@ const cases: readonly [
     { proof: "unreachable", trouble: "saved_unreadable" },
     "Not checked",
     [
-      "iii isn't allowed to read this account's saved key, so it can't check it.",
+      "iii isn't allowed to read this account's saved key, so it can't check it. Whoever runs this server needs to allow that.",
     ],
   ],
 ];
@@ -465,6 +465,10 @@ test("the day an account was connected is never said to be when it was last chec
     ),
     /Last/u
   );
+  assert.doesNotMatch(
+    linesOf({ proof: "proved", trouble: "app_secret_missing" }).lines.join(" "),
+    /Checked/u
+  );
   // Checked since, it says so again, and one just connected was asked then.
   assert.deepEqual(
     linesOf({ proof: "unreachable", proved_at: EARLIER }).lines,
@@ -482,4 +486,47 @@ test("an address the server doesn't allow is said before an older trouble", () =
     trouble: "key_refused",
   });
   assert.deepEqual(lines, [blocked]);
+});
+
+test("a check that got no answer never says in one line that it was checked just now", () => {
+  const { lines } = shown(KINDS["a sign-in"], {
+    proof: "unreachable",
+    proved_at: new Date(NOW - 20_000).toISOString(),
+  });
+  assert.deepEqual(lines, ["Couldn't check just now. We'll try again."]);
+});
+
+test("one kept apart from the row that has its app's setup names that row", () => {
+  const google = {
+    ...service("google", "Google", "sign_in"),
+    suite: "google",
+    suite_name: "Google",
+  };
+  const cloud: ServiceEntry = {
+    ...service("google-cloud", "Projects", "sign_in"),
+    apart: { because: "Google Cloud is asked for alone.", with: "google" },
+    suite: "google-cloud",
+    suite_name: "Google Cloud",
+  };
+  const account: Account = {
+    ...ACCEPTED,
+    proof: "refused",
+    service: "google-cloud",
+    services: ["google-cloud"],
+    trouble: "app_secret_missing",
+  };
+  const noteWith = (clients: readonly ClientEntry[]) => {
+    const suite = suitesOf([google, cloud], [account], clients).find(
+      ({ id }) => id === "google-cloud"
+    );
+    const [row] = suite?.accounts ?? [];
+    assert.ok(suite && row);
+    return noteOf(suite, row);
+  };
+  const gone = "iii no longer has the client secret of Google Cloud's app.";
+  assert.equal(
+    noteWith([{ ...app, services: ["google"], suite: "google" }]),
+    `${gone} Give it again under Sign-in setup on Google's row.`
+  );
+  assert.equal(noteWith([]), gone);
 });

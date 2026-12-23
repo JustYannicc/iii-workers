@@ -190,6 +190,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+const JUST_NOW = "just now";
+
 const counted = (count: number, unit: string): string =>
   `${count} ${unit}${count === 1 ? "" : "s"} ago`;
 
@@ -197,7 +199,7 @@ const counted = (count: number, unit: string): string =>
 export const agoOf = (at: string, now: number): string => {
   const passed = now - Date.parse(at);
   if (passed < MINUTE) {
-    return "just now";
+    return JUST_NOW;
   }
   if (passed < HOUR) {
     return counted(Math.floor(passed / MINUTE), "minute");
@@ -231,7 +233,8 @@ export const checkedWords = (
   if (!missed) {
     return ago === undefined ? undefined : `Checked ${ago}`;
   }
-  return ago === undefined
+  // Two "just now" in one line would say both that it was checked and that it wasn't.
+  return ago === undefined || ago === JUST_NOW
     ? "Couldn't check just now. We'll try again."
     : `Couldn't check just now. Last checked ${ago}.`;
 };
@@ -310,6 +313,7 @@ export const noteOf = (
     : accountWords(service, account, {
         appSetup:
           suite.clients?.[0] !== undefined || suite.newApp !== undefined,
+        appSetupOn: suite.appSetupOn,
         checkNow: canCheckNow(suite, row),
         signInAgain: row.settling === true || canReconnect(suite, row),
       });
