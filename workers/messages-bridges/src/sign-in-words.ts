@@ -124,6 +124,13 @@ export const ENDS = {
     `The ${label} sign-in in the browser was lost. Start again.`,
   unreachable: (label: string) =>
     `${label} could not be reached on this machine to finish the sign-in; try again.`,
+  // A sign-in taken over from the person's own browser (sign-in-waiting.ts).
+  ownUnread: (label: string) =>
+    `Your existing ${label} sign-in could not be read just now; try again in a moment.`,
+  ownIncomplete: (label: string) =>
+    `Your existing ${label} sign-in arrived incomplete. Send it from your browser again, then start again.`,
+  ownRefused: (label: string) =>
+    `${label} did not take your existing sign-in. Check that ${label} is still signed in in your browser, send it again, then start again.`,
   // What came after the browser (sign-in.ts).
   noNext: (label: string) =>
     `${label} took the sign-in from the browser but did not say what comes next; start again.`,
@@ -193,9 +200,43 @@ const BY_STATUS = new Map<number, (label: string) => string>([
   ),
 ]);
 
-/** The statuses a refusal has words of its own for; any other is said generally. */
-export const STATUSES_SAID = [...BY_STATUS.keys()];
-
 export const refusedWith = (label: string, status: number | undefined) =>
   (status === undefined ? undefined : BY_STATUS.get(status))?.(label) ??
   ENDS.declined(label);
+
+/** X's codes whose status says less than they do: v0.2612.0 answers both holds with 400 and 403. */
+const HELD_BACK = new Set([
+  "FI.MAU.TWITTER.LOGIN_BLOCKED",
+  "FI.MAU.TWITTER.RATE_LIMITED",
+]);
+const HOLDS_BACK = 429;
+const NOT_TAKEN = 401;
+
+/** What a refusal of the person's own sign-in comes to. */
+interface OwnRefusal {
+  readonly usedUp: boolean;
+  readonly why: string;
+}
+
+/**
+ * What the bridge's refusal of the person's own sign-in says, and whether it is used up: only one
+ * the network no longer takes is. A 401 without the network's own code is this machine's setup.
+ */
+export const ownRefusal = (
+  label: string,
+  status: number | undefined,
+  code: string | undefined
+): OwnRefusal => {
+  if (code !== undefined && HELD_BACK.has(code)) {
+    return { usedUp: false, why: refusedWith(label, HOLDS_BACK) };
+  }
+  if (status !== NOT_TAKEN) {
+    return { usedUp: false, why: refusedWith(label, status) };
+  }
+  return code?.startsWith("FI.MAU.") === true
+    ? { usedUp: true, why: ENDS.ownRefused(label) }
+    : { usedUp: false, why: ENDS.setup(label) };
+};
+
+/** The statuses a refusal has words of its own for; any other is said generally. */
+export const STATUSES_SAID = [...BY_STATUS.keys()];
