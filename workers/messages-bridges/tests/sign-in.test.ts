@@ -665,7 +665,11 @@ test("another phone never takes the place of a login WhatsApp is about to unlink
   assert.ok(login !== undefined);
   login.state = UNSEEN;
   const other = await signIn(w, "main", OTHER);
-  assert.ok("refused" in other, JSON.stringify(other));
+  assert.deepEqual(other, {
+    refused: {
+      why: "That was another WhatsApp number. The one connected here still works and stays; remove it first to use another.",
+    },
+  });
   assert.deepEqual(await keptAccounts(w), {
     [`${WHATSAPP}/main`]: { login: LOGIN, network: "whatsapp" },
   });

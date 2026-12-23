@@ -31,6 +31,10 @@ export const X_REMOVING =
 export const secondAccount = ({ label, loginNoun }: Network) =>
   `This server is not set up for a second ${label} ${loginNoun} yet.`;
 
+/** A finished login is another than the one kept, which still works. */
+export const otherLogin = ({ label, loginNoun }: Network) =>
+  `That was another ${label} ${loginNoun}. The one connected here still works and stays; remove it first to use another.`;
+
 /** The bridge has already replaced the session of the account that keeps this login. */
 export const sameLogin = (
   { label, loginNoun, relinked }: Network,
