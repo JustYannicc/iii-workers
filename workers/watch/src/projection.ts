@@ -737,6 +737,15 @@ const priced = (provider: ProjectionProvider) =>
   finiteNonNegative(provider.monthlyUsdPerAccount) &&
   finiteNonNegative(provider.fixedMonthlyUsd);
 
+// A subscription's limits never depend on its price. An unknown price only
+// withholds the cost. A metered project is sized in spend and needs both.
+const usableCosts = (provider: ProjectionProvider) =>
+  provider.metered === true
+    ? priced(provider)
+    : [provider.monthlyUsdPerAccount, provider.fixedMonthlyUsd].every(
+        (cost) => cost === null || finiteNonNegative(cost)
+      );
+
 export const refusedWork = "Blocked work is not quantified";
 
 const learningReason = (
@@ -800,8 +809,7 @@ const learningReason = (
   if (provider.blockedWorkUnquantified) {
     return refusedWork;
   }
-  // A verified quota template can supply a minimum without a current price.
-  if (requirePrice && !priced(provider)) {
+  if (requirePrice && !usableCosts(provider)) {
     return "Monthly provider costs are incomplete";
   }
   return null;
@@ -813,7 +821,7 @@ export const refusedRate = (provider: ProjectionProvider) => {
   if (
     !provider.blockedWorkUnquantified ||
     (!provider.verifiedEnrollment && !provider.minimumTemplate) ||
-    !priced(provider) ||
+    !usableCosts(provider) ||
     provider.healthy !== provider.paid ||
     provider.metered === true ||
     learningReason(provider) !== refusedWork
