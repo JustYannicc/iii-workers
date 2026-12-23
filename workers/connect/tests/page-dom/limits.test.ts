@@ -96,7 +96,12 @@ test("one cached read for two accounts, with a private update only on the affect
   await act(async () => {
     await client.fire(limitsChanged.id, {});
   });
-  assert.match(first.textContent ?? "", /Too many requests.*Try again after/u);
+  await vi.waitFor(() => {
+    assert.match(
+      first.textContent ?? "",
+      /Too many requests.*Try again after/u
+    );
+  });
   assert.equal(second.textContent, "");
   answer = {
     accounts: [

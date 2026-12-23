@@ -154,12 +154,14 @@ test("an MCP server's row and an inactive listing wear their site icon too", asy
   await act(async () => {
     await console.fire("connect::site-icons::on-changed");
   });
-  assert.deepEqual(
-    [...container.querySelectorAll("img")].map((image) =>
-      image.getAttribute("src")
-    ),
-    [src, src]
-  );
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      [...container.querySelectorAll("img")].map((image) =>
+        image.getAttribute("src")
+      ),
+      [src, src]
+    );
+  });
 });
 
 test("a suite uses its owner's sign-in service even when another worker sorts first", async () => {
@@ -203,5 +205,7 @@ test("a suite uses its owner's sign-in service even when another worker sorts fi
   await act(async () => {
     await console.fire("connect::site-icons::on-changed");
   });
-  assert.equal(container.querySelector("img")?.getAttribute("src"), src);
+  await vi.waitFor(() => {
+    assert.equal(container.querySelector("img")?.getAttribute("src"), src);
+  });
 });
