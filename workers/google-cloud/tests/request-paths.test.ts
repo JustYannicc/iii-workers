@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 
+import {
+  listAccounts,
+  listClients,
+  listServices as listRegistered,
+} from "connect/contracts";
 import { refusedWith, wentTo, withConnect } from "connect/testing";
+import { Effect } from "effect";
 import type { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -8,6 +14,7 @@ import { test } from "vitest";
 import {
   createProject,
   enableServices,
+  ensureApis,
   getOperation,
   getProject,
   getService,
@@ -15,6 +22,7 @@ import {
   listServices,
 } from "../src/contracts.ts";
 import { creation, enabling, projects, services } from "../src/service.ts";
+import { account, client, CLIENT_ID } from "./google.ts";
 import { served } from "./harness.ts";
 
 // https://cloud.google.com/resource-manager/reference/rest/v3/projects
@@ -293,4 +301,70 @@ test("listing resolves a project ID to the Resource Manager number", async () =>
     "GET /v3/projects/tokyo-rain-123",
     "GET /v1/projects/415104041262/services?filter=state%3AENABLED&pageSize=25",
   ]);
+});
+
+test("ensuring the needed APIs reads every state in one request and switches on what is off in one batch", async () => {
+  const answers = new Map<string, unknown>([
+    [listAccounts.id, { accounts: [account("work")] }],
+    [listClients.id, { clients: [client(CLIENT_ID)] }],
+    [
+      listRegistered.id,
+      {
+        services: ["gmail", "google-drive"].map((id) => ({
+          accounts: [],
+          id,
+          name: id,
+          sign_in_url: "http://127.0.0.1:3111/connect/start",
+          suite: "google",
+          suite_name: "Google",
+          takes: "sign_in",
+        })),
+      },
+    ],
+  ]);
+  const { run, sent } = withConnect(
+    served,
+    ({ method }) => ({
+      body: method === "GET" ? {} : { ...usage, done: true },
+      status: 200,
+    }),
+    {
+      intercept: ({ functionId }, proceed) =>
+        answers.has(functionId)
+          ? Effect.succeed(answers.get(functionId))
+          : proceed,
+      service: enabling.service,
+    }
+  );
+  const result = await run(call(ensureApis, {}));
+  assert.equal(result._tag, "Success");
+  const states = [
+    "admin",
+    "calendar-json",
+    "cloudresourcemanager",
+    "docs",
+    "drive",
+    "forms",
+    "gmail",
+    "health",
+    "meet",
+    "people",
+    "photoslibrary",
+    "photospicker",
+    "serviceusage",
+    "sheets",
+    "slides",
+    "youtube",
+  ].map((api) => `names=projects/415104041262/services/${api}.googleapis.com`);
+  assert.deepEqual(sent.map(wentTo), [
+    `GET /v1/projects/415104041262/services:batchGet?${states.join("&")}&fields=services%28name%2Cstate%29`,
+    "POST /v1/projects/415104041262/services:batchEnable",
+  ]);
+  assert.deepEqual(
+    sent.map(({ service }) => service),
+    ["google-cloud-services", "google-cloud-enable"]
+  );
+  assert.deepEqual(sent[1]?.body, {
+    serviceIds: ["drive.googleapis.com", "gmail.googleapis.com"],
+  });
 });

@@ -48,7 +48,7 @@ YouTube gives a project 10,000 quota units a day across every account, and 100 s
 - `youtube::feed::home` — the home feed's recommendations; fails with `NotOffered`.
 - `youtube::videos::not-interested` — tell YouTube a recommendation is not wanted; fails with `NotOffered`.
 - `youtube::notifications::list` — the person's notifications; fails with `NotOffered`.
-- `youtube::comments::list` — a video's comments; fails with `NotOffered` (a scope this worker does not ask for).
+- `youtube::comments::list` — a video's comments; fails with `NotOffered` (not built yet).
 - `youtube::comments::create` — post a comment; fails with `NotOffered`.
 - `youtube::live::super-chat` — a paid message in a live chat; fails with `NotOffered`.
 - `youtube::playlist-items::move` — move a video to a position in one of the person's playlists.

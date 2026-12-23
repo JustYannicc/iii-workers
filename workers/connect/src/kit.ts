@@ -557,6 +557,28 @@ export const googleErrors: NonNullable<Service["errors"]> = {
   ],
 };
 
+/** The mail domains of private Google accounts, which no Workspace manages. */
+const PRIVATE_GMAIL = ["gmail.com", "googlemail.com"];
+
+/** Google's sign-in, and the two kept apart from it (apart.ts). */
+const GOOGLE_SUITES = {
+  google: { id: "google", name: "Google" },
+  "google-cloud": { id: "google-cloud", name: "Google Cloud" },
+  "google-health": { id: "google-health", name: "Google Health" },
+};
+
+/** What Google needs to say who signed in, then the service's own. */
+const googleScopes = ({
+  more_scopes,
+  scopes: own,
+}: {
+  readonly more_scopes?: readonly string[];
+  readonly scopes: readonly string[];
+}) => {
+  const scopes = [...GOOGLE_IDENTITY_SCOPES, ...own];
+  return more_scopes === undefined ? { scopes } : { more_scopes, scopes };
+};
+
 /**
  * Sign-in suites: services that share one sign-in. Each gives the service everything about signing
  * in; the service adds what is its own.
@@ -573,6 +595,8 @@ export const suites = {
     readonly name: string;
     readonly base_url: string;
     readonly scopes: readonly string[];
+    /** Asked for too, and done without where the person leaves them unticked on Google's page. */
+    readonly more_scopes?: readonly string[];
     /** What it is for, in a few words, for the page's list of services. */
     readonly about?: string;
     /** Which accounts can use it, when not all can. */
@@ -581,6 +605,13 @@ export const suites = {
     readonly known_limit?: string;
     /** Why the page does not tick it by itself. */
     readonly unticked_because?: string;
+    /** Whether only a Workspace account can use it: a private Gmail account then leaves it off. */
+    readonly workspace_only?: boolean;
+    /**
+     * A grant of its own, in the same press: for what would end or spoil the rest of the Google
+     * sign-in (connect's apart.ts says why for each).
+     */
+    readonly apart?: "google-cloud" | "google-health";
     readonly withhold?: readonly Withheld[];
     /** An import needs to name this service or find it already on for the account. */
     readonly opt_in?: boolean;
@@ -592,23 +623,23 @@ export const suites = {
     auth: {
       authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
       authorization_params: {
-        // A refresh token comes only with offline access and a fresh consent; granted scopes add
-        // up, so turning on another Google service keeps the ones before.
+        // A refresh token comes only with offline access and a fresh consent. Connect asks for
+        // everything an account has on each time, and turns include_granted_scopes off here, so a
+        // grant never picks up what is kept apart from it (oauth.ts).
         access_type: "offline",
         include_granted_scopes: "true",
         prompt: "select_account consent",
       },
       client: { type: "operator" },
       issuer: "https://accounts.google.com",
-      // What Google needs to say who signed in, then the service's own.
-      scopes: [...GOOGLE_IDENTITY_SCOPES, ...service.scopes],
+      ...googleScopes(service),
       token_endpoint: "https://oauth2.googleapis.com/token",
       type: "oauth2",
     },
     // Where whoever runs the engine registers the one Google app, for the Connections page.
     connecting: {
       app_from: {
-        how: "Google Cloud console, Credentials: open your OAuth client (Web application), add the address shown here under Authorized redirect URIs, Save. No client yet: Create credentials, OAuth client ID, Web application. Enable each service's API. Consent screen in Testing: add yourself as a test user.",
+        how: "Google Cloud console, Credentials: open your OAuth client (Web application), add the address shown here under Authorized redirect URIs, Save. No client yet: Create credentials, OAuth client ID, Web application. Then under Audience press Publish app: in Testing, every sign-in ends after 7 days.",
         url: "https://console.cloud.google.com/apis/credentials",
       },
     },
@@ -622,6 +653,7 @@ export const suites = {
     name: service.name,
     ...wordsOf(service),
     ...(service.opt_in === true ? { opt_in: true } : {}),
-    suite: { id: "google", name: "Google" },
+    not_for: service.workspace_only === true ? PRIVATE_GMAIL : [],
+    suite: GOOGLE_SUITES[service.apart ?? "google"],
   }),
 };

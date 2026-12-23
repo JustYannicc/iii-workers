@@ -1,5 +1,6 @@
 import { Id } from "connect/service";
-// What a person can do in Gmail that Google's API does not offer to their own sign-in. Each has
+// What a person can do in Gmail and this worker cannot, mostly because Google's API does not offer it
+// to their own sign-in. Each has
 // its function already, under the name and with the input and output it will keep, so a caller's
 // code does not change the day its route is built: today it fails with NotOffered, naming the
 // route planned for it. When a route lands only the handler changes.
@@ -299,7 +300,7 @@ export const deleteDelegate = defineFunction({
   output: Schema.Struct({ delegateEmail: Schema.String }),
 });
 
-// Needs the widest scope
+// Not built yet
 
 export const deleteForever = defineFunction({
   ...writes,

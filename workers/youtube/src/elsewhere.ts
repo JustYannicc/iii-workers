@@ -32,11 +32,11 @@ import {
 } from "./elsewhere.contracts.ts";
 import { notOffered, refuse, WEB_SESSION } from "./failures.ts";
 
-// Under a person's sign-in the Data API reads comments only with this scope, which also allows
-// posting, editing and deleting comments and captions; the worker does not ask for it.
+// Under a person's sign-in the Data API reads and posts comments only with this scope. YouTube
+// (changes) asks for it; the calls themselves are not built.
 // https://developers.google.com/youtube/v3/docs/commentThreads/list
 const FORCE_SSL =
-  "YouTube's API under the https://www.googleapis.com/auth/youtube.force-ssl scope, added to the YouTube services' scopes and signed in again; this worker asks for youtube.readonly and youtube only.";
+  "YouTube itself, or YouTube's API under the https://www.googleapis.com/auth/youtube.force-ssl scope, which YouTube (changes) asks for, once this worker makes the call.";
 
 // The person's own videos: the Data API publishes them, a part of YouTube this worker leaves out.
 const PUBLISHING =
@@ -115,7 +115,7 @@ export const listCommentsLive = implement(
   listComments,
   onAnotherRoute(
     "reading a video's comments",
-    "Under a person's sign-in, YouTube's API reads comments only with a scope that also allows writing them, which this worker does not ask for.",
+    "YouTube's API offers it and YouTube (changes) has the permission, but this worker does not read comments yet.",
     FORCE_SSL
   )
 );
@@ -217,7 +217,7 @@ export const accountWords = (account: string | undefined) =>
 const COMMENTING = {
   capability: "posting a comment",
   reason:
-    "Under a person's sign-in, YouTube's API posts comments only with a scope this worker does not ask for.",
+    "YouTube's API offers it and YouTube (changes) has the permission, but this worker does not post comments yet.",
   route: FORCE_SSL,
 };
 

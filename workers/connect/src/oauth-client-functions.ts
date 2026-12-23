@@ -5,8 +5,8 @@ import type { Types } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
-  accountsOf,
-  findSuite,
+  accountsOfApp,
+  findAppSuite,
   now,
   publicUrl,
   signsInAt,
@@ -50,7 +50,7 @@ const appAt = Effect.fnUntraced(function* appAt(input: {
   readonly service: string;
   readonly site?: string | undefined;
 }) {
-  const found = yield* findSuite(input.service);
+  const found = yield* findAppSuite(input.service);
   if (found.service.site !== undefined) {
     const site = input.site?.toLowerCase();
     if (site === undefined || !isSite(found.service, site, yield* ownPlace)) {
@@ -101,7 +101,7 @@ const commitWithAccounts = (
   ) => { readonly ok: Clients } | { readonly refused: Said }
 ) =>
   Effect.gen(function* commitBound() {
-    const records = yield* accountsOf(suite);
+    const records = yield* accountsOfApp(suite);
     const after = yield* commit(suite, (current) => change(current, records));
     return { after, records };
   }).pipe(withClientBindings);
@@ -133,7 +133,7 @@ const setDefault = Effect.fnUntraced(function* setDefault(
   const registered = callbackUri(yield* publicUrl);
   const addedRef = freshRef();
   const answer = yield* prepareAnswer(suite);
-  const records = yield* accountsOf(suite);
+  const records = yield* accountsOfApp(suite);
   const after = yield* commit(suite, (current) => {
     const same = byClientId(current, clientId, at);
     if (
@@ -258,7 +258,7 @@ export const addClientLive = implement(addClient, (input) =>
     const registered = callbackUri(yield* publicUrl);
     const ref = freshRef();
     const answer = yield* prepareAnswer(suite);
-    const records = yield* accountsOf(suite);
+    const records = yield* accountsOfApp(suite);
     const after = yield* commit(suite, (current) => {
       const why =
         whyNot(current) ??
@@ -289,7 +289,7 @@ export const addClientLive = implement(addClient, (input) =>
 
 /** The suite a change of one of its clients is about, refused when it takes no client. */
 const suiteFor = Effect.fnUntraced(function* suiteFor(given: string) {
-  const { service, suite } = yield* findSuite(given);
+  const { service, suite } = yield* findAppSuite(given);
   if (!hasConsentPage(service)) {
     return yield* serviceRejected(
       say("services.takes-key", { suite: suiteNameOf(service) })
@@ -350,7 +350,7 @@ export const updateClientLive = implement(updateClient, (input) =>
     ) {
       return yield* serviceRejected(say("oauth-clients.nothing"));
     }
-    const early = whyNot(view, yield* accountsOf(suite));
+    const early = whyNot(view, yield* accountsOfApp(suite));
     if (early !== undefined) {
       return yield* serviceRejected(early);
     }

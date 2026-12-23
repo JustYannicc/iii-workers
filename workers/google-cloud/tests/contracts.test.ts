@@ -13,32 +13,35 @@ import {
   getService,
   listProjects,
   listServices,
+  ensureApis,
+  lookAgain,
   setupOAuthClients,
+  statusApis,
 } from "../src/contracts.ts";
 import { creation, enabling, projects, services } from "../src/service.ts";
 import { served } from "./harness.ts";
 
 const project_id = "tokyo-rain-123";
 
-test("Connect accepts all four opt-in Google descriptions, each limited to one API and scope", () => {
+test("Connect accepts all four opt-in Google descriptions, each limited to one API", () => {
   const crm = "https://cloudresourcemanager.googleapis.com";
   const usage = "https://serviceusage.googleapis.com";
-  for (const [source, base, scope] of [
-    [projects, crm, "cloudplatformprojects.readonly"],
-    [creation, crm, "cloudplatformprojects"],
-    [services, usage, "cloud-platform.read-only"],
-    [enabling, usage, "service.management"],
+  for (const [source, base] of [
+    [projects, crm],
+    [creation, crm],
+    [services, usage],
+    [enabling, usage],
   ] as const) {
     const { service } = source;
     withConnect(served, { body: {}, status: 200 }, { service });
     assert.equal(service.api.base_url, base);
-    assert.equal(service.suite?.id, "google");
+    assert.equal(service.suite?.id, "google-cloud");
     assert.equal(service.opt_in, true);
     assert.equal(service.auth.type, "oauth2");
     assert.deepEqual(service.auth.scopes, [
       "openid",
       "https://www.googleapis.com/auth/userinfo.email",
-      `https://www.googleapis.com/auth/${scope}`,
+      "https://www.googleapis.com/auth/cloud-platform",
     ]);
   }
 });
@@ -74,6 +77,13 @@ test("only project creation and service enablement are writes, including for a n
       { account: "second", effect: "write" }
     );
   }
+});
+
+test("keeping the needed APIs on is the person's own doing and takes no argument", () => {
+  assert.equal(ensureApis.readOnly, false);
+  assert.equal(ensureApis.onBehalf, "nobody_else");
+  assert.equal(statusApis.readOnly, true);
+  assert.equal(lookAgain.onBehalf, "nobody_else");
 });
 
 test("project IDs include both length boundaries", () => {

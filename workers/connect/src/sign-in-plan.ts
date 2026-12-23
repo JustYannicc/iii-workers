@@ -9,12 +9,14 @@ import {
   membersOf,
   movedSince,
   onOf,
+  services,
   renewalWidens,
   signedInAt,
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { safeAddress } from "./addresses.ts";
+import { appSuite, sharesApp } from "./apart.ts";
 import { callbackUri } from "./callback.ts";
 import { isOAuth } from "./contracts.ts";
 import type { OAuthService } from "./contracts.ts";
@@ -52,6 +54,39 @@ const clientToStart = Effect.fnUntraced(function* clientToStart(
   return bound._tag === "client" && clientServes(bound.client, at)
     ? bound.client.client_ref
     : undefined;
+});
+
+/** The services named that belong to other suites signing in through the same app, by suite. */
+const laterOf = Effect.fnUntraced(function* laterOf(
+  service: OAuthService,
+  named: readonly string[]
+) {
+  const suite = suiteOf(service);
+  const others: OAuthService[] = [];
+  for (const member of yield* services.list) {
+    const own = suiteOf(member);
+    if (
+      named.includes(member.id) &&
+      own !== suite &&
+      appSuite(own) === appSuite(suite) &&
+      isOAuth(member) &&
+      // The person confirms one address for every page of a press.
+      signedInAt(member) === signedInAt(service) &&
+      member.auth.authorization_endpoint ===
+        service.auth.authorization_endpoint &&
+      // iii's browser takes a press by its first service, and only where the provider checks PKCE.
+      (member.auth.checks_pkce !== false || service.auth.checks_pkce === false)
+    ) {
+      yield* mayStart(member);
+      others.push(member);
+    }
+  }
+  return [
+    ...Map.groupBy(
+      others.toSorted((a, b) => a.id.localeCompare(b.id)),
+      suiteOf
+    ).values(),
+  ];
 });
 
 export const signInPlan = Effect.fnUntraced(function* signInPlan(
@@ -102,8 +137,22 @@ export const signInPlan = Effect.fnUntraced(function* signInPlan(
     );
   }
   const clientRef = yield* clientToStart(service, existing, givenClient);
+  // Those of a suite kept apart from this one get a grant of their own, in the same press. A
+  // renewal renews one grant.
+  const later =
+    renew === true || !sharesApp(suite)
+      ? []
+      : yield* laterOf(service, turnOn ?? []);
 
-  return { asked, chosen, clientRef, existing, renew: renew === true, service };
+  return {
+    later,
+    asked,
+    chosen,
+    clientRef,
+    existing,
+    renew: renew === true,
+    service,
+  };
 });
 
 const describeTab = (
@@ -113,7 +162,8 @@ const describeTab = (
   callback: string,
   address: URL
 ) => {
-  const { asked, chosen, existing, service } = plan;
+  const { asked, chosen, existing, later, service } = plan;
+  const all = [...asked, ...later.flat()];
   const review = {
     account,
     address: address.origin,
@@ -130,7 +180,7 @@ const describeTab = (
               from: movedAddress(from),
               to: movedAddress(to),
             })),
-    services: asked.map((member) => member.name),
+    services: all.map((member) => member.name),
   };
   const confirm = createHash("sha256")
     .update(
@@ -143,7 +193,7 @@ const describeTab = (
         existing?.account_id,
         address.href,
         plan.renew,
-        asked.map((member) => [
+        all.map((member) => [
           member.id,
           boundOf(member),
           signedInAt(member),
@@ -195,6 +245,7 @@ export const firstSignIns = (
           chosen: undefined,
           clientRef: app.client_ref,
           existing: undefined,
+          later: [],
           renew: false,
           service,
         },

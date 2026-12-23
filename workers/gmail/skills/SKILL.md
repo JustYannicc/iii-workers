@@ -19,7 +19,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - A sender is unwanted: `gmail::senders::block`, or `gmail::messages::unsubscribe` for a list.
 - A setting: vacation, signature (`gmail::send-as::update`), IMAP, POP, language, filters, S/MIME.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
-- A function fails with `NotOffered`: Google's API does not offer it yet; tell the person to do it in Gmail and name the planned `route`.
+- A function fails with `NotOffered`: Google's API does not offer it, or this worker does not do it yet; tell the person to do it in Gmail and name the planned `route`.
 
 ## Boundaries
 
@@ -56,4 +56,4 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - `gmail::messages::import`, `gmail::messages::insert` — put a raw message in without sending it.
 - `gmail::threads::mute`, `gmail::messages::report-phishing`, `gmail::templates::list`, `gmail::templates::save`, `gmail::messages::send-confidential`, `gmail::settings::display::get`, `gmail::settings::display::update`, `gmail::settings::accounts::check-mail-from`, `gmail::profile::storage` — not offered by Gmail's API; refuse with `NotOffered` and the planned route.
 - `gmail::settings::auto-forwarding::update`, `gmail::settings::forwarding-addresses::create`, `gmail::settings::forwarding-addresses::delete`, `gmail::send-as::create`, `gmail::send-as::delete`, `gmail::send-as::verify`, `gmail::settings::delegates::list`, `gmail::settings::delegates::create`, `gmail::settings::delegates::delete` — open only to an administrator's service account; refuse with `NotOffered`.
-- `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` — need the widest Gmail scope; refuse with `NotOffered`.
+- `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` — not built yet; refuse with `NotOffered`.

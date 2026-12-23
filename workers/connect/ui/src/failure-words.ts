@@ -905,6 +905,10 @@ const ATTEMPT = new Map<string, string>([
     "{{suite}} did not grant the access needed. Try again and allow access.",
   ],
   [
+    "sign-in.not-for-account",
+    "This account can't use what was ticked, so nothing was connected. Tick something else, or sign in with another account.",
+  ],
+  [
     "sign-in.would-turn-off",
     "{{suite}} did not allow everything the services already on need, so nothing was changed. Try again and allow everything on its page.",
   ],

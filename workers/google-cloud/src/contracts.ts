@@ -5,6 +5,8 @@ import { defineFunction } from "iii-effect/contract";
 
 import { PageSize } from "./settings.ts";
 
+export { ensureApis, lookAgain, statusApis } from "./apis.contracts.ts";
+
 const { account, Failure } = serviceContract({
   id: "google-cloud",
   name: "Google",

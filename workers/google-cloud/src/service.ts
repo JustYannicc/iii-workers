@@ -1,30 +1,29 @@
 import { defineService, suites } from "connect/service";
 
-// Connect registers one origin and one scope set per service. Keep both writes
-// optional, so reading projects never requires a write grant. Each description
-// is written out, so the Connections coverage check counts all four.
+// Connect registers one origin per service, so Google's two APIs are services of their own, split
+// again by what iii does with them. Each description is written out, so the Connections coverage
+// check counts all four.
 const RESOURCE_MANAGER = "https://cloudresourcemanager.googleapis.com";
 const SERVICE_USAGE = "https://serviceusage.googleapis.com";
-const scope = (name: string) => [`https://www.googleapis.com/auth/${name}`];
+// Google's one scope for all of Google Cloud, which every method here takes
+// (https://developers.google.com/identity/protocols/oauth2/scopes). What the account may do in a
+// project is still decided by its roles there.
+const SCOPES = ["https://www.googleapis.com/auth/cloud-platform"];
 
-/**
- * A Google Workspace can limit how long any app holding a Google Cloud scope stays signed in
- * (https://knowledge.workspace.google.com/admin/security/set-session-length-for-google-cloud-services),
- * and connect has one sign-in per account: when it ends, Gmail and the rest stop with it. So none
- * of the four starts ticked on connect's page. This is the one place that says so.
- */
-const UNTICKED =
-  "Off by default. With a work account, Google may make you sign in again every day, for Gmail and Calendar too";
+// A Google Workspace can limit how long any app holding a Google Cloud scope stays signed in
+// (https://knowledge.workspace.google.com/admin/security/set-session-length-for-google-cloud-services),
+// so the four have a grant apart from Gmail's and the rest: when it ends, only it does.
+const apart = "google-cloud";
 
 export const projects = defineService(
   suites.google({
     base_url: RESOURCE_MANAGER,
     about: "List projects",
     id: "google-cloud",
-    unticked_because: UNTICKED,
+    apart,
     name: "Google Cloud (read projects)",
     opt_in: true,
-    scopes: scope("cloudplatformprojects.readonly"),
+    scopes: SCOPES,
   })
 );
 export const creation = defineService(
@@ -32,10 +31,10 @@ export const creation = defineService(
     base_url: RESOURCE_MANAGER,
     about: "Create projects",
     id: "google-cloud-create",
-    unticked_because: UNTICKED,
+    apart,
     name: "Google Cloud (create projects)",
     opt_in: true,
-    scopes: scope("cloudplatformprojects"),
+    scopes: SCOPES,
   })
 );
 export const services = defineService(
@@ -43,10 +42,10 @@ export const services = defineService(
     base_url: SERVICE_USAGE,
     about: "See which APIs a project uses",
     id: "google-cloud-services",
-    unticked_because: UNTICKED,
+    apart,
     name: "Google Cloud (list enabled APIs)",
     opt_in: true,
-    scopes: scope("cloud-platform.read-only"),
+    scopes: SCOPES,
   })
 );
 export const enabling = defineService(
@@ -54,9 +53,9 @@ export const enabling = defineService(
     base_url: SERVICE_USAGE,
     about: "Turn on APIs in a project",
     id: "google-cloud-enable",
-    unticked_because: UNTICKED,
+    apart,
     name: "Google Cloud (enable APIs)",
     opt_in: true,
-    scopes: scope("service.management"),
+    scopes: SCOPES,
   })
 );

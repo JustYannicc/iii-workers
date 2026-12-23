@@ -272,13 +272,13 @@ test("a web-only unsubscribe answers the link, and says what it would take to fo
   assert.equal(sent.length, 1);
 });
 
-test("what Google's API does not offer refuses with the route planned for it", async () => {
+test("what this worker cannot do refuses with another route", async () => {
   const { run, sent } = gmail(() => ok({}));
   const mute = await run(call(muteThread, { account: "work", ids: ["t1"] }));
   assert.ok(mute._tag === "Failure" && mute.failure instanceof NotOffered);
   assert.match(mute.failure.route, /browser worker/u);
   const empty = await run(call(emptyTrash, {}));
   assert.ok(empty._tag === "Failure" && empty.failure instanceof NotOffered);
-  assert.match(empty.failure.reason, /mail\.google\.com/u);
+  assert.match(empty.failure.reason, /does not do it yet/u);
   assert.deepEqual(sent, []);
 });

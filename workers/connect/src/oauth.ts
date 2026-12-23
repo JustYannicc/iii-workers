@@ -17,6 +17,7 @@ import * as oauth from "oauth4webapi";
 import { signedInAt, suiteOf } from "./accounts.ts";
 import { isLoopbackHttp } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
+import { appSuite, sharesApp } from "./apart.ts";
 import { offline } from "./check-retry.ts";
 import { clientSecretMayGo } from "./client-secrets.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
@@ -87,6 +88,8 @@ export interface OAuthShape {
     readonly appName: string;
     /** The client to sign in with, by connect's ref: left out, the one a new sign-in uses. */
     readonly clientRef?: string | undefined;
+    /** Who is signing in, as the service names them, when a sign-in just said so (login_hint). */
+    readonly hint?: string | undefined;
   }) => Effect.Effect<
     {
       readonly url: string;
@@ -542,6 +545,25 @@ const tokensOf = (response: oauth.TokenEndpointResponse): Tokens => ({
   ),
 });
 
+/** What a sign-in through a shared app asks for differently: its own grant, and no second choosing. */
+const askApart = (
+  params: URLSearchParams,
+  service: Service,
+  hint: string | undefined
+) => {
+  // Kept apart, a grant holds only what was asked for it: never what the app was given before.
+  if (sharesApp(suiteOf(service)) && params.has("include_granted_scopes")) {
+    params.set("include_granted_scopes", "false");
+  }
+  // The person was just signed in: the provider asks for consent, not again for the account.
+  if (hint !== undefined) {
+    params.set("login_hint", hint);
+    if (params.get("prompt")?.includes("consent") === true) {
+      params.set("prompt", "consent");
+    }
+  }
+};
+
 export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
   OAuth,
   Effect.gen(function* oauthService() {
@@ -621,7 +643,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         {
           signsInAt: signedInAt(service) ?? "",
           sited: service.site !== undefined,
-          suite: suiteOf(service),
+          suite: appSuite(suiteOf(service)),
         },
         Option.isSome(operator) ? operator.value.signs_in_at : undefined
       );
@@ -788,6 +810,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         )) {
           url.searchParams.set(name, value);
         }
+        askApart(url.searchParams, service, input.hint);
         url.searchParams.set("response_type", "code");
         url.searchParams.set("client_id", clientId);
         url.searchParams.set("redirect_uri", input.redirectUri);

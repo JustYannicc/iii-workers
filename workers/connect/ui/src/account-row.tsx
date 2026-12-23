@@ -13,14 +13,8 @@ import { AccountLabels, AccountServices } from "./account-services.tsx";
 import type { Give, Start } from "./actions.ts";
 import { KeyAdder } from "./add-account.tsx";
 import { CheckAgain } from "./check-again.tsx";
-import {
-  addLabel,
-  limitLines,
-  missingFrom,
-  ticksAgain,
-  withheldLine,
-} from "./choices.ts";
-import { OpenChecklist } from "./choose-services.tsx";
+import { cannotLine, limitLines, ticksAgain, withheldLine } from "./choices.ts";
+import { AddMissing, OpenChecklist } from "./choose-services.tsx";
 import { dayOf, declaredAccountLine } from "./declared.ts";
 import { AccountLimits } from "./limits.tsx";
 import { QUIET, accountLook, accountTitle, reconnectPlace } from "./look.ts";
@@ -41,6 +35,7 @@ const AccountActions = ({
   suite,
   onStart,
   onChoose,
+  prepare,
   manage,
   give,
   problem,
@@ -50,6 +45,8 @@ const AccountActions = ({
   onStart: Start;
   /** Opens the checklist of the suite's services for this account. */
   onChoose: () => void;
+  /** A sign-in with the app picked on the suite's row, as onStart sends it. */
+  prepare: (action: Action) => Action;
   manage: Manage;
   give: Give;
   problem: string | null;
@@ -84,11 +81,10 @@ const AccountActions = ({
     />
   );
   // One button for everything the account lacks; a suite without a checklist has one per service.
-  const missing = missingFrom(suite, row);
   const single = suite.choices === undefined ? row.turnOn : [];
   const signIn = <AccountSignIn row={row} suite={suite} onStart={onStart} />;
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2">
+    <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
       {reviewAt !== undefined && (
         <a
           aria-label={`Review ${title} at ${suite.name}`}
@@ -102,15 +98,15 @@ const AccountActions = ({
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
       )}
-      {missing.length > 0 && (
-        <Button
-          aria-label={`${addLabel(missing)} for ${title}`}
-          onClick={onChoose}
-          size="sm"
-          variant="outline"
-        >
-          {addLabel(missing)}
-        </Button>
+      {suite.choices !== undefined && (
+        <AddMissing
+          onChoose={onChoose}
+          onStart={onStart}
+          prepare={prepare}
+          row={row}
+          suite={suite}
+          title={title}
+        />
       )}
       {single.map((service) => (
         <Button
@@ -196,6 +192,7 @@ export const AccountItem = ({
   const look = accountLook(suite, row);
   const { title, who } = accountTitle(row);
   const withheld = withheldLine(suite, row);
+  const cannot = cannotLine(suite, row);
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 p-3">
       <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1.5">
@@ -235,6 +232,9 @@ export const AccountItem = ({
         ))}
         {withheld !== undefined && (
           <p className={`${QUIET} text-pretty`}>{withheld}</p>
+        )}
+        {cannot !== undefined && (
+          <p className={`${QUIET} text-pretty`}>{cannot}</p>
         )}
         {row.details.length > 0 && (
           <p className={QUIET}>
@@ -281,6 +281,7 @@ export const AccountItem = ({
           setChoosing(true);
         }}
         onStart={handleStart}
+        prepare={prepare}
         problem={problem}
         row={row}
         suite={suite}

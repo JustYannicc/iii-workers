@@ -25,9 +25,9 @@ const READERS = new Map<string, HealthService>([
   ["hydration-log", nutrition],
 ]);
 
-// The write-only scope each logged type's create takes. No service asks for them: every log
-// refuses (logs.ts), so a person is never asked to grant one. tests/discovery.test.ts holds each
-// log's request to a method that takes its scope.
+// The write-only scope each logged type's create takes. The service that reads the type asks for it
+// too, though every log refuses for now (logs.ts). tests/discovery.test.ts holds each log's request
+// to a method that takes its scope, and the scope to that service.
 const WRITE_SCOPES = new Map<string, string>([
   ["weight", "health_metrics_and_measurements.writeonly"],
   ["body-fat", "health_metrics_and_measurements.writeonly"],

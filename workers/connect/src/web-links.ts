@@ -5,12 +5,14 @@ import { Effect, Option, Semaphore } from "effect";
 import {
   accountsOf,
   findAccount,
-  findSuite,
+  suiteOfAccounts,
   onOf,
   services,
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { sharesApp } from "./apart.ts";
+import { oneInApp } from "./app-lock.ts";
 import type { Service } from "./contracts.ts";
 import { signInFailed, unavailable } from "./failures.ts";
 import { say, suiteNameOf } from "./said.ts";
@@ -49,8 +51,12 @@ export const changingLinks = <A, E, R>(
 export const changingAccount =
   (id: string) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.flatMap(findSuite(id), ({ service }) =>
-      changingLinks(effect, service)
+    Effect.flatMap(suiteOfAccounts(id), ({ service, suite }) =>
+      changingLinks(
+        // Another account of the app may be getting the name this one is given.
+        sharesApp(suite) ? effect.pipe(oneInApp(suite)) : effect,
+        service
+      )
     );
 
 const mismatch = () => signInFailed("service", say("web-sign-in.wrong-app"));

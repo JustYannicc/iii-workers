@@ -49,6 +49,8 @@ export const signInPhrases = {
     "{{suite}} was not connected: it was not given the access {{services}} {{need}}. Try again and allow it.",
   "sign-in.would-turn-off":
     "{{suite}} did not allow everything {{services}} {{need}}, so nothing was changed and this account keeps what it has. Try again and allow everything on its page.",
+  "sign-in.not-for-account":
+    "{{services}} cannot be used with this account, so nothing was connected. Tick something else, or sign in with another account.",
   "sign-in.needs": "needs",
   "sign-in.need": "need",
   "sign-in.none": "",
