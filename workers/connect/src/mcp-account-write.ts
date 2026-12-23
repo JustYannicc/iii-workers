@@ -75,32 +75,50 @@ const matchesSavedEntry = (
   return mine.fingerprint === (mine.stale ? record.fingerprint : fingerprint);
 };
 
-export const prepareSignIn = Effect.fn("connect.mcpPrepareSignIn")(
-  function* prepareSignIn(
-    service: McpService,
-    server: string,
-    adding: boolean
-  ) {
-    const entry = entryOf(service);
-    const record = Option.getOrUndefined(yield* mcpAccounts.get(server));
+/** What a sign-in starts for: a new account, one whose adding stopped, or one added before. */
+export type Starting = "new" | "resume" | "again";
+
+/** Connect's record of the account a sign-in starts for: none for a new one, which has to be free. */
+const recordToStart = Effect.fn("connect.mcpRecordToStart")(
+  function* recordToStart(service: McpService, server: string, how: Starting) {
+    const saved = yield* mcpAccounts.read(server);
+    // A new account never lands on one that is there, whose sign-in may be under way elsewhere.
+    if (how === "new" && saved._tag !== "absent") {
+      return yield* refused("label_taken");
+    }
+    if (saved._tag === "unreadable") {
+      return yield* refused("cant_check");
+    }
+    const record = saved._tag === "present" ? saved.value : undefined;
     if (
       record !== undefined &&
       (record.service !== service.id ||
-        record.url !== entry.url ||
+        record.url !== service.auth.url ||
         record.server !== server)
     ) {
       return yield* refused("changed");
     }
+    return record;
+  }
+);
+
+export const prepareSignIn = Effect.fn("connect.mcpPrepareSignIn")(
+  function* prepareSignIn(service: McpService, server: string, how: Starting) {
+    const entry = entryOf(service);
+    const record = yield* recordToStart(service, server, how);
     const listed = yield* serversList;
     const mine = yield* current(service.id, server, entry);
     if (mine === undefined && listed.has(server)) {
       return yield* refused("set_up_by_hand");
     }
-    if (!adding && mine === undefined) {
+    if (how === "new" && mine !== undefined) {
+      return yield* refused("label_taken");
+    }
+    if (how === "again" && mine === undefined) {
       return yield* refused("not_connects");
     }
     if (
-      adding &&
+      how === "resume" &&
       mine !== undefined &&
       listed.get(server) === "ready" &&
       mine.stale !== true
@@ -116,7 +134,7 @@ export const prepareSignIn = Effect.fn("connect.mcpPrepareSignIn")(
       fingerprint,
       record,
       write:
-        adding ||
+        how !== "again" ||
         record === undefined ||
         record.fingerprint !== fingerprint ||
         listed.get(server) === "unapproved",

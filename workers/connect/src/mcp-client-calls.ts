@@ -122,7 +122,7 @@ export const validated = (server: string, entry: typeof McpEntry.Type) =>
     })
   );
 
-/** mcp-client keeps the entry for connect, at exactly this fingerprint. */
+/** mcp-client keeps the entry for connect, at exactly this fingerprint: whether it is a new one. */
 export const put = (
   server: string,
   entry: typeof McpEntry.Type,
@@ -133,7 +133,7 @@ export const put = (
     Effect.flatMap(answered),
     Effect.flatMap((kept) =>
       kept.server === server && kept.fingerprint === fingerprint
-        ? Effect.void
+        ? Effect.succeed({ created: kept.created })
         : Effect.fail(refused("changed"))
     )
   );
