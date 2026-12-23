@@ -1,8 +1,10 @@
 # Agent permissions for the t3-code worker. First match wins.
 #
 # The three reads change nothing. start sets a coding agent with full access to work in the person's
-# project, in T3 Code's own machine and with the rights its agents have. It sends nothing, buys nothing
-# and deletes nothing, so an agent may call it; the worker holds agents to a number of threads.
+# project, in T3 Code's own machine and with the rights its agents have there: it can run any command,
+# and what it can reach it can also change or send. An agent may start one without asking, as T3 Code's own
+# agents may; the worker holds iii's agents to a number of threads and names in each who started it. A
+# deployment that wants a person asked first puts it in its approval gate's `always_ask`.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

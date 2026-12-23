@@ -183,7 +183,7 @@ export const startLive = implement(start, (input) =>
           thread_id: taken.threadId,
         }))
       );
-    const started = yield* by.isAgent
+    const started = yield* by.isCounted
       ? counted(list, threadId, launch)
       : launch;
     log.set({ t3: { agent: by.isAgent, thread: started.thread_id } });

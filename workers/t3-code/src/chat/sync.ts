@@ -7,7 +7,7 @@ import { Clock, Effect } from "effect";
 import { call } from "iii-effect";
 
 import type { T3Link } from "../t3/link.ts";
-import { closeCards, openCards } from "./asking.ts";
+import { closeAllCards, closeCards, openCards } from "./asking.ts";
 import {
   hasEntry,
   isHeld,
@@ -27,7 +27,7 @@ import {
   goingOnKey,
   messageKey,
 } from "./ids.ts";
-import { prepare } from "./prepare.ts";
+import { prepare, readTurn } from "./prepare.ts";
 import { dropStop } from "./record.ts";
 import { report, send, turnStatus } from "./stock.ts";
 import type { Message } from "./stock.ts";
@@ -123,12 +123,16 @@ const endTurn = (chat: Chat, turn: Turn, run: Run | undefined): Work<void> =>
 /** T3 no longer has the thread: whatever the chat waited for does not come. */
 export const endGone = (chat: Chat): Work<void> =>
   Effect.gen(function* endsGone() {
+    if (chat.turn === undefined && !chat.deleted) {
+      // After a restart only the harness knows that the chat still waits.
+      yield* readTurn(chat);
+    }
     const { turn } = chat;
     chat.view = undefined;
-    if (chat.stop?.isKept === true) {
+    if (chat.stop !== undefined) {
+      chat.stop = undefined;
       yield* dropStop(chat.sessionId);
     }
-    chat.stop = undefined;
     if (turn === undefined || chat.deleted) {
       return;
     }
@@ -137,6 +141,7 @@ export const endGone = (chat: Chat): Work<void> =>
       entryOf(turn.id, "gone"),
       "This thread was deleted in T3 Code."
     );
+    yield* closeAllCards(chat);
     yield* endTurn(chat, turn, undefined);
   });
 

@@ -6,7 +6,6 @@ import {
   Effect,
   FiberMap,
   Layer,
-  Option,
   Queue,
   Schedule,
   Semaphore,
@@ -23,16 +22,15 @@ import type { T3List } from "../t3/list.ts";
 import { T3 } from "../t3/t3.ts";
 import type { Thread } from "../t3/wire.ts";
 import {
-  copiesShown,
+  chatsListed,
   endUnbegun,
   isBusy,
+  isTheirs,
   newChat,
   putAway,
-  readAgain,
-  writtenIn,
 } from "./chat.ts";
 import type { Chat } from "./chat.ts";
-import { messageFromChat, sessionOf, threadOf } from "./ids.ts";
+import { isCopy, sessionOf, threadOf } from "./ids.ts";
 import { fateOf, isThere, keepFate } from "./record.ts";
 import { threadsToShow } from "./shown.ts";
 import { endGone, sync } from "./sync.ts";
@@ -42,6 +40,8 @@ import type { ThreadView } from "./thread.ts";
 export interface ChatsService {
   /** The chat of this session, whether or not anything is known about it yet. */
   readonly chatOf: (sessionId: string) => Chat;
+  /** The chat of this session, when it shows a thread of T3's that was looked at. */
+  readonly known: (sessionId: string) => Chat | undefined;
   /** Follows the thread until nothing happens in it any more. */
   readonly follow: (chat: Chat, link: T3Link) => Effect.Effect<void>;
   /** Ends a turn that could not begin, with a sentence for the person. */
@@ -92,32 +92,6 @@ const wanted = (list: T3List) =>
   Effect.gen(function* choosing() {
     const now = yield* Clock.currentTimeMillis;
     return threadsToShow(list, yield* settings.get, now);
-  });
-
-/** Whether T3 has every message a person wrote in this copy in iii. */
-const hasAll = (sessionId: string, link: T3Link) =>
-  Effect.gen(function* comparing() {
-    const written = yield* writtenIn(sessionId);
-    if (written.length === 0) {
-      return true;
-    }
-    const first = yield* link.thread(threadOf(sessionId), "whole").pipe(
-      Stream.map((sent) => applyChange(undefined, sent)),
-      Stream.filter((view) => view !== undefined),
-      Stream.runHead,
-      // Deleted there: then only iii has them.
-      Effect.catchTag("T3Refused", () => Effect.succeedNone)
-    );
-    const items = Option.match(first, {
-      onNone: () => [],
-      onSome: (view) => [...view.items.values()],
-    });
-    const there = new Set(
-      items.flatMap((one) =>
-        one.type === "user_message" ? [one.messageId] : []
-      )
-    );
-    return written.every((id) => there.has(messageFromChat(id)));
   });
 
 export const chatsLayer = Layer.effect(
@@ -187,7 +161,7 @@ export const chatsLayer = Layer.effect(
         // iii was away for a moment: read what the chat shows again and go on from there.
         Effect.onError(() =>
           Effect.sync(() => {
-            readAgain(chat);
+            chat.isOld = true;
             current.delete(chat.threadId);
           })
         )
@@ -275,32 +249,51 @@ export const chatsLayer = Layer.effect(
         )
       );
 
+    const isInUse = (threadId: string) => {
+      const chat = chats.get(threadId);
+      return (
+        FiberMap.hasUnsafe(followed, threadId) ||
+        (chat !== undefined && isBusy(chat))
+      );
+    };
+
     /**
-     * Takes the copies out of iii's list whose threads are not among the latest any more. One with
-     * a message T3 does not have stays.
+     * Ends what iii still shows at work though T3's list no longer has its thread, as after a
+     * restart: T3 says of each whether it is archived or gone.
      */
-    const tidy = (threads: readonly Thread[], link: T3Link) =>
+    const followLeft = (list: T3List, link: T3Link) =>
+      Effect.gen(function* following() {
+        for (const { isWorking, sessionId } of yield* chatsListed) {
+          const threadId = threadOf(sessionId);
+          if (isWorking && !list.threads.has(threadId) && !isInUse(threadId)) {
+            start(chatFor(threadId), link, true);
+          }
+        }
+      }).pipe(saidOnce("looking after the chats of threads T3 Code left out"));
+
+    /**
+     * Takes the copies out of iii's list whose threads are not among the latest any more. One a
+     * person has made their own stays.
+     */
+    const tidy = (threads: readonly Thread[]) =>
       Effect.gen(function* tidying() {
         const kept = new Set(threads.map(({ id }) => sessionOf(id)));
-        for (const sessionId of yield* copiesShown) {
+        for (const { sessionId } of yield* chatsListed) {
           const threadId = threadOf(sessionId);
-          const chat = chats.get(threadId);
-          const isInUse =
-            FiberMap.hasUnsafe(followed, threadId) ||
-            (chat !== undefined && isBusy(chat));
           if (
+            !isCopy(sessionId) ||
             kept.has(sessionId) ||
-            isInUse ||
+            isInUse(threadId) ||
             (yield* fateOf(sessionId)) === "kept"
           ) {
             continue;
           }
-          if (yield* hasAll(sessionId, link)) {
+          if (yield* isTheirs(sessionId)) {
+            yield* keepFate(sessionId, "kept");
+          } else if (!isInUse(threadId)) {
             chats.delete(threadId);
             current.delete(threadId);
             yield* putAway(sessionId);
-          } else {
-            yield* keepFate(sessionId, "kept");
           }
         }
       }).pipe(saidOnce("taking old threads of T3 Code out of the chats"));
@@ -314,7 +307,8 @@ export const chatsLayer = Layer.effect(
             const threads = yield* wanted(list);
             // The last used one last, so it stands on top of iii's list.
             yield* lookAt(threads.toReversed(), link);
-            yield* tidy(threads, link);
+            yield* tidy(threads);
+            yield* followLeft(list, link);
           })
         )
       );
@@ -326,7 +320,7 @@ export const chatsLayer = Layer.effect(
           yield* FiberMap.clear(followed);
           current.clear();
           for (const chat of chats.values()) {
-            if (isBusy(chat)) {
+            if (isBusy(chat) || chat.stop !== undefined) {
               yield* follow(chat, link);
             }
           }
@@ -344,7 +338,7 @@ export const chatsLayer = Layer.effect(
         Effect.gen(function* readAll() {
           for (const chat of chats.values()) {
             if (isBusy(chat)) {
-              readAgain(chat);
+              chat.isOld = true;
               yield* lookAgain(chat);
             }
           }
@@ -370,6 +364,7 @@ export const chatsLayer = Layer.effect(
         ),
       chatOf: (sessionId) => chatFor(threadOf(sessionId)),
       follow,
+      known: (sessionId) => chats.get(threadOf(sessionId)),
       lookAgain,
       forget: (sessionId) =>
         Effect.gen(function* forgets() {

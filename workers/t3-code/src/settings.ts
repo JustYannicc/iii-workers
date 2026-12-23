@@ -49,7 +49,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Threads iii's agents may start in 24 hours",
         description:
-          "Threads you start yourself, and those of schedules and other workers, are not counted.",
+          "Whatever an agent may have set off counts, a script or a workflow too. What you start in the console or on the command line, and iii's cron, does not.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
     shown_threads: Schema.Int.check(

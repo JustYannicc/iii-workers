@@ -97,6 +97,18 @@ export const openCard = defineFunction({
   output: Schema.Json,
 });
 
+export const openCards = defineFunction({
+  description: "The question cards of a chat that wait for an answer.",
+  id: "harness::ask::list",
+  input: Schema.Struct({
+    session_id: Schema.String,
+    state: Schema.Literal("open"),
+  }),
+  output: Schema.Struct({
+    entries: Schema.Array(Schema.Struct({ question_id: Schema.String })),
+  }),
+});
+
 export const withdrawCard = defineFunction({
   description: "Takes a question card back.",
   id: "harness::ask::withdraw",
@@ -141,7 +153,9 @@ export const listChats = defineFunction({
   }),
   output: Schema.Struct({
     next_cursor: text,
-    sessions: Schema.Array(Schema.Struct({ session_id: Schema.String })),
+    sessions: Schema.Array(
+      Schema.Struct({ session_id: Schema.String, status: text })
+    ),
   }),
 });
 
@@ -150,7 +164,17 @@ export const chatAbout = defineFunction({
   id: "session::get",
   input: Schema.Struct({ session_id: Schema.String }),
   output: Schema.NullOr(
-    Schema.Struct({ meta: Schema.Struct({ metadata, title: Schema.String }) })
+    Schema.Struct({
+      meta: Schema.Struct({
+        // What waits in the input box, unsent.
+        draft: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        draft_attachments: Schema.optionalKey(
+          Schema.NullOr(Schema.Array(Schema.Unknown))
+        ),
+        metadata,
+        title: Schema.String,
+      }),
+    })
   ),
 });
 

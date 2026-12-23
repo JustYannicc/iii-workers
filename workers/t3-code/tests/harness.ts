@@ -15,6 +15,7 @@ import {
   listChats,
   messages,
   openCard,
+  openCards,
   patchMeta,
   report,
   send,
@@ -33,6 +34,7 @@ interface Picked {
 const USUAL: Picked = { model: "m", provider: "codex" };
 
 interface Session {
+  draft: string;
   cards: Map<string, string>;
   entries: Map<string, Message>;
   metadata: Record<string, Schema.Json>;
@@ -58,6 +60,7 @@ export const harness = () => {
     }
     const made: Session = {
       cards: new Map(),
+      draft: "",
       entries: new Map(),
       metadata: {},
       queue: [],
@@ -136,12 +139,21 @@ export const harness = () => {
         const session = sessions.get(session_id);
         return session === undefined
           ? null
-          : { meta: { metadata: session.metadata, title: session.title } };
+          : {
+              meta: {
+                draft: session.draft,
+                metadata: session.metadata,
+                title: session.title,
+              },
+            };
       })
     ),
     implement(listChats, () =>
       Effect.sync(() => ({
-        sessions: [...sessions.keys()].map((session_id) => ({ session_id })),
+        sessions: [...sessions].map(([session_id, { turn }]) => ({
+          session_id,
+          status: turn?.status === "running" ? "working" : "done",
+        })),
       }))
     ),
     implement(patchMeta, ({ session_id, set, title }) =>
@@ -249,6 +261,13 @@ export const harness = () => {
         cards.set(question_id, "open");
         return { question_id, status: "awaiting_answer" };
       })
+    ),
+    implement(openCards, ({ session_id }) =>
+      Effect.sync(() => ({
+        entries: [...sessionOf(session_id).cards].flatMap(
+          ([question_id, state]) => (state === "open" ? [{ question_id }] : [])
+        ),
+      }))
     ),
     implement(withdrawCard, ({ question_id, session_id }) =>
       Effect.sync(() => {

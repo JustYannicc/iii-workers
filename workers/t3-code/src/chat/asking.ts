@@ -9,7 +9,7 @@ import { remark, write } from "./chat.ts";
 import type { Chat, Turn, Work } from "./chat.ts";
 import { cardEntries } from "./entries.ts";
 import { cardOf, entryOf, entryOfCard } from "./ids.ts";
-import { openCard, withdrawCard } from "./stock.ts";
+import { openCard, openCards as openCardsOf, withdrawCard } from "./stock.ts";
 import { isWorking } from "./thread.ts";
 import type { ThreadView } from "./thread.ts";
 
@@ -101,6 +101,26 @@ export const openCards = (chat: Chat, view: ThreadView): Work<void> =>
     }
   });
 
+const takeBack = (chat: Chat, id: string) =>
+  call(withdrawCard, {
+    question_id: id,
+    reason: "answered_in_terminal",
+    session_id: chat.sessionId,
+  }).pipe(
+    // Swallowed on purpose: the harness refuses a card that is answered already.
+    Effect.catchIf(isRefused, () => Effect.void)
+  );
+
+/** Takes back every card: nobody waits for an answer any more. */
+export const closeAllCards = (chat: Chat): Work<void> =>
+  call(openCardsOf, { session_id: chat.sessionId, state: "open" }).pipe(
+    Effect.flatMap(({ entries }) =>
+      Effect.forEach(entries, ({ question_id: id }) => takeBack(chat, id), {
+        discard: true,
+      })
+    )
+  );
+
 /** Takes back the cards of this turn whose question was answered in T3, or is over. */
 export const closeCards = (chat: Chat, view: ThreadView): Work<void> =>
   Effect.gen(function* closing() {
@@ -112,14 +132,7 @@ export const closeCards = (chat: Chat, view: ThreadView): Work<void> =>
       const id = cardOf(turn.id, item.requestId);
       const isShown = chat.shown?.has(entryOfCard(turn.id, id)) === true;
       if (!waits && isShown && !chat.settled.has(id)) {
-        yield* call(withdrawCard, {
-          question_id: id,
-          reason: "answered_in_terminal",
-          session_id: chat.sessionId,
-        }).pipe(
-          // Swallowed on purpose: the harness refuses a card that is answered already.
-          Effect.catchIf(isRefused, () => Effect.void)
-        );
+        yield* takeBack(chat, id);
         chat.settled.add(id);
       }
     }

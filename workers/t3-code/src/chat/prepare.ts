@@ -1,9 +1,8 @@
 // Before anything is written into a chat: is it there, what does it show already, and which turn
 // does the harness run for it. This worker may have started anew, or iii was away.
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect } from "effect";
 import { call } from "iii-effect";
 
-import type { ModelChoice } from "../t3/wire.ts";
 import { entriesIn, looks } from "./chat.ts";
 import type { Chat, Work } from "./chat.ts";
 import { AGENT, isCopy } from "./ids.ts";
@@ -16,30 +15,10 @@ import {
   turnStatus,
 } from "./stock.ts";
 import type { ThreadView } from "./thread.ts";
-
-/** A model as the console names it. */
-export const modelKey = ({
-  instanceId,
-  model,
-}: Pick<ModelChoice, "instanceId" | "model">) => `${instanceId}::${model}`;
-
-const TITLE = "t3_title";
-const MODEL = "t3_model";
-
-const Told = Schema.Struct({
-  [MODEL]: Schema.optional(Schema.String),
-  [TITLE]: Schema.optional(Schema.String),
-});
-const readTold = Schema.decodeUnknownOption(Told);
-
-/** The title and model of T3's this chat was last given, as the chat itself keeps them. */
-export const toldIn = (metadata: Parameters<typeof readTold>[0]) => {
-  const told = Option.getOrUndefined(readTold(metadata));
-  return { model: told?.[MODEL], title: told?.[TITLE] };
-};
+import { MODEL, MODEL_AT, modelKey, TITLE, toldIn } from "./told.ts";
 
 /** The turn the harness runs for this chat now, which may have ended without this worker. */
-const readTurn = (chat: Chat): Work<void> =>
+export const readTurn = (chat: Chat): Work<void> =>
   Effect.gen(function* reading() {
     const before = chat.turn;
     const last = yield* call(turnStatus, { session_id: chat.sessionId });
@@ -68,7 +47,8 @@ const keepAbout = (chat: Chat, view: ThreadView): Work<void> =>
       return;
     }
     const about = yield* call(chatAbout, { session_id: chat.sessionId });
-    const isTheirs =
+    const now = yield* Clock.currentTimeMillis;
+    const isNamed =
       about !== null &&
       about.meta.title !== told?.title &&
       (told?.title !== undefined || isCopy(chat.sessionId));
@@ -76,12 +56,16 @@ const keepAbout = (chat: Chat, view: ThreadView): Work<void> =>
       session_id: chat.sessionId,
       set: {
         [TITLE]: view.title,
-        ...(isMoved ? { [MODEL]: model, model } : undefined),
+        ...(isMoved ? { [MODEL]: model, [MODEL_AT]: now, model } : undefined),
       },
       touch: false,
-      ...(isRetitled && !isTheirs ? { title: view.title } : undefined),
+      ...(isRetitled && !isNamed ? { title: view.title } : undefined),
     });
-    chat.told = { model, title: view.title };
+    chat.told = {
+      model: model ?? told?.model,
+      modelAt: isMoved ? now : (told?.modelAt ?? 0),
+      title: view.title,
+    };
   });
 
 /** The chat is there and read; false for one a person deleted, which stays away for good. */
@@ -90,7 +74,8 @@ export const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
     if (chat.deleted) {
       return false;
     }
-    if (chat.shown === undefined) {
+    if (chat.shown === undefined || chat.isOld) {
+      chat.isOld = false;
       const fate = yield* fateOf(chat.sessionId);
       chat.stop ??= yield* stopOf(chat.sessionId);
       if (fate === "deleted") {
@@ -98,13 +83,16 @@ export const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
         return false;
       }
       const model = view.model === undefined ? undefined : modelKey(view.model);
+      const now = yield* Clock.currentTimeMillis;
       const { created, meta } = yield* call(ensureChat, {
         harness: AGENT,
         metadata: {
           agent: AGENT,
           t3_thread: chat.threadId,
           [TITLE]: view.title,
-          ...(model === undefined ? undefined : { [MODEL]: model, model }),
+          ...(model === undefined
+            ? undefined
+            : { [MODEL]: model, [MODEL_AT]: now, model }),
         },
         session_id: chat.sessionId,
         title: view.title,
@@ -122,6 +110,7 @@ export const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
       chat.told = toldIn(meta.metadata);
       yield* readTurn(chat);
       const entries = created ? [] : yield* entriesIn(chat.sessionId);
+      chat.drawn = new WeakSet();
       chat.shown = new Map(
         entries.map(({ entry_id: id, message }) => [
           id,

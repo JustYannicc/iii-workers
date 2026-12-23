@@ -10,7 +10,7 @@ const SCOPE = "t3-code-chats";
 
 /**
  * `away`: this worker took its copy out of the list itself, and makes it again when it is needed.
- * `kept`: it holds a message T3 may not have, so it is never taken out.
+ * `kept`: a person has made the copy their own, so it is never taken out.
  */
 const fate = Schema.Literals(["away", "deleted", "kept", "shown"]);
 export type Fate = typeof fate.Type;
@@ -34,20 +34,25 @@ export const keepFate = (sessionId: string, value: Fate) =>
 const STOPS = "t3-code-stops";
 
 const Kept = Schema.Struct({
+  at: Schema.Finite,
   entryId: Schema.optional(Schema.String),
-  runs: Schema.optional(Schema.Array(Schema.String)),
+  runs: Schema.Array(Schema.String),
   turnId: Schema.String,
 });
 const readStop = Schema.decodeUnknownOption(Kept);
 
-export const keepStop = (sessionId: string, { entryId, runs, turnId }: Stop) =>
+export const keepStop = (
+  sessionId: string,
+  { at, entryId, runs, turnId }: Stop
+) =>
   call(stateSet, {
     key: sessionId,
     scope: STOPS,
     value: {
+      at,
+      runs: [...runs],
       turnId,
       ...(entryId === undefined ? undefined : { entryId }),
-      ...(runs === undefined ? undefined : { runs: [...runs] }),
     },
   });
 
@@ -59,8 +64,8 @@ export const stopOf = (sessionId: string) =>
         ? undefined
         : {
             ...stop,
-            isKept: true,
-            runs: stop.runs === undefined ? undefined : new Set(stop.runs),
+            runs: new Set(stop.runs),
+            settled: new Set(),
           };
     })
   );

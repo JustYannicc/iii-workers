@@ -1,7 +1,7 @@
 // Threads iii's agents start in T3. Each one uses the accounts behind T3's agents, so an agent that
 // goes round in circles is stopped by a number, and a thread says who started it.
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
-import { call, CurrentInvocation } from "iii-effect";
+import { call, CurrentInvocation, saidOnce } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 
 import { chatAbout } from "./chat/stock.ts";
@@ -24,6 +24,12 @@ type Record = typeof Started.Type;
 /** Through these an agent calls: iii's own harness, and the doors for agents outside. */
 const AGENTS = new Set(["harness", "mcp-apps", "mcp-server"]);
 
+/**
+ * Through these a person calls, or a schedule: the console, the command line and iii's cron. Anyone
+ * else is counted, since an agent reaches this through what it can run: a script, a workflow.
+ */
+const UNCOUNTED = new Set(["ade", "cron", "iii-cli:call"]);
+
 const Marked = Schema.Struct({ __harness_session: Schema.String });
 const readMark = Schema.decodeUnknownOption(Marked);
 
@@ -34,6 +40,7 @@ export const asker = Effect.gen(function* asking() {
   const session = Option.getOrUndefined(readMark(invocation?.metadata));
   return {
     isAgent: worker !== undefined && AGENTS.has(worker),
+    isCounted: worker === undefined || !UNCOUNTED.has(worker),
     session: worker === "harness" ? session?.__harness_session : undefined,
     worker,
   };
@@ -70,10 +77,10 @@ const isRunning = (list: T3List, now: number) => (row: Record[number]) => {
 };
 
 /**
- * Runs `start` for an agent if it may have one more thread, and counts the thread, which T3 will
- * know as `threadId`.
+ * Runs `start` if iii's agents may have one more thread, and counts the thread, which T3 will know
+ * as `threadId`.
  */
-export const counted = <A extends { readonly thread_id: string }, E, R>(
+export const counted = <A, E extends { readonly _tag: string }, R>(
   list: T3List,
   threadId: string,
   start: Effect.Effect<A, E, R>
@@ -104,11 +111,18 @@ export const counted = <A extends { readonly thread_id: string }, E, R>(
           of: "today",
         });
       }
-      const started = yield* start;
-      yield* call(stateSet, {
-        ...SLOT,
-        value: [...kept, { at: now, thread: started.thread_id }],
-      });
-      return started;
+      const write = (value: Record) => call(stateSet, { ...SLOT, value });
+      // Counted before it starts: one that cannot be counted does not start, and one T3 may have
+      // taken stays counted.
+      yield* write([...kept, { at: now, thread: threadId }]);
+      return yield* start.pipe(
+        Effect.tapError(({ _tag }) =>
+          _tag === "T3Refused"
+            ? write(kept).pipe(
+                saidOnce("taking back a thread that did not start")
+              )
+            : Effect.void
+        )
+      );
     })
   );

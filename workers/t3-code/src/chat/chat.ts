@@ -9,7 +9,6 @@ import type { Entry } from "./entries.ts";
 import {
   AGENT,
   entryOf,
-  isCopy,
   isOwnEntry,
   messageFromChat,
   sessionOf,
@@ -17,6 +16,7 @@ import {
 import { keepFate } from "./record.ts";
 import {
   append,
+  chatAbout,
   deleteChat,
   listChats,
   messages,
@@ -31,6 +31,8 @@ import {
   workingRun,
 } from "./thread.ts";
 import type { Item, Run, ThreadView } from "./thread.ts";
+import { toldIn } from "./told.ts";
+import type { Told } from "./told.ts";
 
 /** A turn the harness runs for this chat. */
 export interface Turn {
@@ -41,14 +43,16 @@ export interface Turn {
   runId?: string;
 }
 
-/** What a person's Stop still has to reach in T3. */
+/** A person's Stop, until T3 has it. */
 export interface Stop {
+  /** When it was pressed, in epoch milliseconds: what somebody starts later is not its concern. */
+  readonly at: number;
   /** The message of the stopped turn, until T3 shows the run it is in. */
   entryId?: string | undefined;
-  /** Written down, so that a restart does not lose it. */
-  isKept?: boolean;
-  /** The runs that were not over when Stop was pressed; undefined when T3 was not read then. */
-  runs?: Set<string> | undefined;
+  /** The runs it is about whatever their time: open when it was pressed, or with that message. */
+  readonly runs: Set<string>;
+  /** What T3 was asked already, and answered: a run, or a run with its status. */
+  readonly settled: Set<string>;
   readonly turnId: string;
 }
 
@@ -59,6 +63,8 @@ export interface Chat {
   deleted: boolean;
   /** Each part of the thread as it was last written: the same one is not looked at again. */
   drawn: WeakSet<Item>;
+  /** iii was away: what the chat shows is to be read again. */
+  isOld: boolean;
   /** Something about it changed in iii: it is to be looked at once more. */
   isStale: boolean;
   /** Tells the one who follows the chat that it is stale. */
@@ -73,10 +79,7 @@ export interface Chat {
   stoppedAt?: number;
   readonly threadId: string;
   /** The title and model of T3's this chat was last given. */
-  told?: {
-    readonly model: string | undefined;
-    readonly title: string | undefined;
-  };
+  told?: Told;
   turn?: Turn | undefined;
   view?: ThreadView | undefined;
 }
@@ -85,17 +88,12 @@ export const newChat = (threadId: string): Chat => ({
   asked: new Map(),
   deleted: false,
   drawn: new WeakSet(),
+  isOld: false,
   isStale: false,
   sessionId: sessionOf(threadId),
   settled: new Set(),
   threadId,
 });
-
-/** The chat is read again before anything more is written into it. */
-export const readAgain = (chat: Chat) => {
-  chat.shown = undefined;
-  chat.drawn = new WeakSet();
-};
 
 export type Work<A> = Effect.Effect<A, CallFailed, IIIWorker>;
 
@@ -210,46 +208,56 @@ export const runOfTurn = (view: ThreadView, turn: Turn) => {
 export const isHeld = (run: Run) =>
   isWaitingBehind(run) && run.queueHeld === true;
 
-/** Whether there is anything left to follow: a run at work, a turn without its end, or a Stop. */
+/** Whether there is anything left to follow: a run at work, or a turn without its end. */
 export const isBusy = ({ deleted, stop, turn, view }: Chat) =>
-  stop !== undefined ||
-  (!deleted &&
-    (turn !== undefined ||
-      [...(view?.runs.values() ?? [])].some(
-        (run) => !isOver(run) && !isHeld(run)
-      )));
+  (!deleted && turn !== undefined) ||
+  // A deleted chat has no more to show, but its Stop still has to arrive.
+  ((!deleted || stop !== undefined) &&
+    [...(view?.runs.values() ?? [])].some(
+      (run) => !isOver(run) && !isHeld(run)
+    ));
 
-/** The copies of T3's threads that stand in iii's list. */
-export const copiesShown: Work<readonly string[]> = Effect.gen(
-  function* listing() {
-    const found: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page: typeof listChats.output.Type = yield* call(listChats, {
-        harnesses: [AGENT],
-        limit: PAGE,
-        ...(cursor === undefined ? undefined : { cursor }),
-      });
-      for (const { session_id: id } of page.sessions) {
-        if (isCopy(id)) {
-          found.push(id);
-        }
-      }
-      cursor = page.next_cursor;
-    } while (cursor !== undefined);
-    return found;
-  }
-);
+/** The chats of this worker that stand in iii's list, and whether iii shows them at work. */
+export const chatsListed: Work<
+  readonly { readonly isWorking: boolean; readonly sessionId: string }[]
+> = Effect.gen(function* listing() {
+  const found: { isWorking: boolean; sessionId: string }[] = [];
+  let cursor: string | undefined;
+  do {
+    const page: typeof listChats.output.Type = yield* call(listChats, {
+      harnesses: [AGENT],
+      limit: PAGE,
+      ...(cursor === undefined ? undefined : { cursor }),
+    });
+    for (const { session_id: sessionId, status } of page.sessions) {
+      found.push({ isWorking: status === "working", sessionId });
+    }
+    cursor = page.next_cursor;
+  } while (cursor !== undefined);
+  return found;
+});
 
-/** The messages a person wrote in this chat in iii, by entry. */
-export const writtenIn = (sessionId: string) =>
-  entriesIn(sessionId).pipe(
-    Effect.map((entries) =>
-      entries.flatMap(({ entry_id: id, message }) =>
-        message?.role === "user" && !isOwnEntry(id) ? [id] : []
-      )
-    )
-  );
+/** Whether a person has made this copy their own: named it, or written in it, sent or not. */
+export const isTheirs = (sessionId: string): Work<boolean> =>
+  Effect.gen(function* looking() {
+    const about = yield* call(chatAbout, { session_id: sessionId });
+    if (about === null) {
+      return false;
+    }
+    const { draft, draft_attachments: files, metadata, title } = about.meta;
+    const { title: told } = toldIn(metadata);
+    if (
+      (draft ?? "") !== "" ||
+      (files ?? []).length > 0 ||
+      (told !== undefined && told !== title)
+    ) {
+      return true;
+    }
+    const entries = yield* entriesIn(sessionId);
+    return entries.some(
+      ({ entry_id: id, message }) => message?.role === "user" && !isOwnEntry(id)
+    );
+  });
 
 /** Takes a copy out of iii's list. The thread stays in T3, and the copy can be made again. */
 export const putAway = (sessionId: string): Work<void> =>

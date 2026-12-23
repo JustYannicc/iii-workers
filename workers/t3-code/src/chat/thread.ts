@@ -13,6 +13,8 @@ export const run = Schema.Struct({
   ordinal: Schema.Int,
   /** It waits because the run before it was stopped: only a person sends it on. */
   queueHeld: Schema.optional(Schema.Boolean),
+  /** When somebody sent the message it begins with. */
+  requestedAt: Schema.optional(Schema.String),
   status: Schema.String,
   userMessageId: Schema.String,
 });

@@ -2,11 +2,10 @@
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
-import { call, waitFor } from "iii-effect";
-import { memoryState } from "iii-effect/state";
+import { waitFor } from "iii-effect";
+import { memoryState, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
-import { chatDeleted } from "../src/chat/contracts.ts";
 import { entriesFor } from "../src/chat/entries.ts";
 import {
   entryOfKey,
@@ -60,6 +59,20 @@ const except =
       ? answer()
       : usual(asked);
 
+const ask = (status: string) => ({
+  questions: [
+    {
+      header: "Colour",
+      id: "q",
+      options: [{ label: "Red" }, { label: "Blue" }],
+      question: "Which?",
+    },
+  ],
+  requestId: "ask-1",
+  status,
+  type: "user_input_request",
+});
+
 test("a thread keeps its agent and model until the person picks another one in iii", async () => {
   await run(
     Effect.gen(function* models() {
@@ -87,10 +100,12 @@ test("a thread keeps its agent and model until the person picks another one in i
         });
         assert.ok(!JSON.stringify(dispatched(t3)).includes("modelSelection"));
         yield* stock.lapse(session);
-        yield* stock.write(session, "Other", 1, {
-          model: "gpt",
-          provider: "codex",
-        });
+        const other = { model: "gpt", provider: "codex" };
+        // Written before the chat was given T3's model, so it says nothing about that one.
+        yield* stock.write(session, "Older", 1, other);
+        assert.ok(!JSON.stringify(dispatched(t3)).includes("modelSelection"));
+        yield* stock.lapse(session);
+        yield* stock.write(session, "Other", Date.now(), other);
         assert.partialDeepStrictEqual(dispatched(t3).at(-1), {
           modelSelection: { instanceId: "codex", model: "gpt" },
         });
@@ -99,57 +114,104 @@ test("a thread keeps its agent and model until the person picks another one in i
   );
 });
 
-test("a copy made again holds what the person wrote in it, and one with a message T3 lacks stays", async () => {
+test("a copy a person made their own stays: written in, named or with a text in the input box", async () => {
   await run(
     Effect.gen(function* copies() {
-      const one = thread3("th-1");
-      const two = thread3("th-2");
-      for (const each of [one, two]) {
-        each.run("run-1", "completed", "web:1");
-        each.says("a-1", "run-1", "Done");
-      }
+      const threads = ["written", "named", "draft", "untouched"].map((id) => {
+        const one = thread3(id);
+        one.run("run-1", "completed", "web:1");
+        one.says("a-1", "run-1", "Done");
+        return one;
+      });
       const stock = harness();
-      const [first, second] = [sessionOf(one.id), sessionOf(two.id)];
-      const usual = answering([one, two], () => null);
+      const usual = answering(threads, () => null);
       const t3 = yield* standIn({
-        answer: (asked) =>
-          JSON.stringify(asked.payload).includes("Lost words")
-            ? { fail: { _tag: "OrchestratorDispatchError" } }
-            : usual(asked),
+        answer: except(usual, "message.dispatch", () => ({
+          fail: { _tag: "OrchestratorDispatchError" },
+        })),
         token: () => "good",
       });
+      const chat = (id: string) => {
+        const found = stock.sessions.get(sessionOf(id));
+        assert.ok(found !== undefined);
+        return found;
+      };
       yield* Effect.gen(function* aging() {
-        yield* waitFor(
-          "both copies",
-          () => says(stock, first, "Done") && says(stock, second, "Done")
+        yield* waitFor("the copies", () =>
+          threads.every(({ id }) => says(stock, sessionOf(id), "Done"))
         );
-        const { entryId } = yield* stock.write(first, "From iii", 1);
-        const mine = messageFromChat(entryId);
-        t3.sendTo(one.id, one.writes(mine, "run-2", "From iii"));
-        t3.sendTo(one.id, one.says("a-2", "run-2", "Heard"));
-        t3.sendTo(one.id, one.run("run-2", "completed", mine));
-        yield* waitFor(
-          "its answer",
-          () => statusIn(stock, first) === "completed"
-        );
-        yield* stock.write(second, "Lost words", 1);
+        yield* stock.write(sessionOf("written"), "Lost words", 1);
         yield* waitFor("the word about it", () =>
-          says(stock, second, "did not take the message")
+          says(stock, sessionOf("written"), "did not take the message")
         );
-        t3.send(seen(two, 30));
-        t3.send(seen(one, 30));
-        yield* waitFor("the first to leave", () => !stock.sessions.has(first));
-        yield* call(chatDeleted, { output: { session_id: first } });
-        assert.ok(says(stock, second, "Lost words"));
-        t3.send(seen(one, 0));
-        yield* waitFor("it to come back", () => says(stock, first, "Heard"));
-        assert.deepEqual(textsIn(stock, first), [
-          "assistant: Done",
-          "user: From iii",
-          "assistant: Heard",
-        ]);
-        assert.ok(says(stock, second, "Lost words"));
+        chat("named").title = "My name for it";
+        chat("draft").draft = "Not sent yet";
+        for (const one of threads.toReversed()) {
+          t3.send(seen(one, 30));
+        }
+        yield* waitFor(
+          "the untouched one to leave",
+          () => !stock.sessions.has(sessionOf("untouched"))
+        );
+        t3.send(seen(thread3("nothing"), 30));
+        yield* waitFor("the next look", () => stock.sessions.size === 3);
+        assert.ok(says(stock, sessionOf("written"), "Lost words"));
       }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
+test("a chat made for a thread that holds messages from iii shows them", async () => {
+  await run(
+    Effect.gen(function* forked() {
+      // A fork in T3 takes the messages of its source along.
+      const one = thread3("fork");
+      const mine = messageFromChat("e_elsewhere");
+      one.run("run-1", "running", mine);
+      one.writes(mine, "run-1", "From iii");
+      one.says("a-1", "run-1", "Heard");
+      const stock = harness();
+      const t3 = yield* standIn({
+        answer: answering([one], () => "run-1"),
+        token: () => "good",
+      });
+      yield* waitFor("its answer", () =>
+        says(stock, sessionOf(one.id), "Heard")
+      ).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+      assert.deepEqual(textsIn(stock, sessionOf(one.id)), [
+        "user: From iii",
+        "custom: The agent goes on in T3 Code.",
+        "assistant: Heard",
+      ]);
+    })
+  );
+});
+
+test("a new thread counts as started though iii could not note it", async () => {
+  await run(
+    Effect.gen(function* unnoted() {
+      const stock = harness();
+      const state = memoryState();
+      const t3 = yield* standIn({
+        answer: answering([], () => null),
+        token: () => "good",
+      });
+      const failing: typeof state = (id, payload) => {
+        if (id === stateSet.id) {
+          throw new Error("the state is away");
+        }
+        return state(id, payload);
+      };
+      yield* ready.pipe(
+        Effect.andThen(stock.write("s_1", "Hello", 1)),
+        Effect.provide(worker(t3.url, stock, failing))
+      );
+      assert.equal(
+        t3.asked.filter(({ tag }) => tag === "orchestration.launchThread")
+          .length,
+        1
+      );
+      assert.ok(!says(stock, "s_1", "not sent"));
     })
   );
 });
@@ -255,6 +317,8 @@ test("a chat ends when its thread is deleted in T3, also while the connection is
         each.run("run-1", "running", "web:1");
         each.writes("web:1", "run-1", "Fix it");
       }
+      two.run("run-1", "waiting", "web:1");
+      two.item("ask", "run-1", ask("waiting"));
       const stock = harness();
       const isRunning = ({ id }: Thread3) =>
         statusIn(stock, sessionOf(id)) === "running";
@@ -269,29 +333,53 @@ test("a chat ends when its thread is deleted in T3, also while the connection is
       });
       yield* Effect.gen(function* living() {
         yield* waitFor("both turns", () => isRunning(one) && isRunning(two));
+        yield* waitFor("the card", () =>
+          says(stock, sessionOf(two.id), "Waits for an answer")
+        );
         t3.sendTo(one.id, one.about({ deletedAt: "2026-12-23T12:00:00.000Z" }));
         yield* waitFor("the first end", () => !isRunning(one));
         left = [];
         t3.drop();
         yield* waitFor("the second end", () => !isRunning(two));
         assert.ok(says(stock, sessionOf(two.id), "was deleted in T3 Code"));
+        // Nobody can answer its question any more.
+        assert.deepEqual(
+          [...(stock.sessions.get(sessionOf(two.id))?.cards.values() ?? [])],
+          ["withdrawn"]
+        );
       }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
     })
   );
 });
 
-const ask = (status: string) => ({
-  questions: [
-    {
-      header: "Colour",
-      id: "q",
-      options: [{ label: "Red" }, { label: "Blue" }],
-      question: "Which?",
-    },
-  ],
-  requestId: "ask-1",
-  status,
-  type: "user_input_request",
+test("a chat at work ends after a restart when its thread was deleted meanwhile", async () => {
+  await run(
+    Effect.gen(function* meanwhile() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Fix it");
+      const stock = harness();
+      const state = memoryState();
+      const session = sessionOf(one.id);
+      let isThere = true;
+      const t3 = yield* standIn({
+        answer: (asked) =>
+          !isThere && asked.tag === "orchestration.subscribeThread"
+            ? { fail: { _tag: "OrchestrationV2GetThreadProjectionError" } }
+            : answering(isThere ? [one] : [], () => "run-1")(asked),
+        token: () => "good",
+      });
+      const isRunning = () => statusIn(stock, session) === "running";
+      yield* waitFor("the turn", isRunning).pipe(
+        Effect.provide(worker(t3.url, stock, state))
+      );
+      isThere = false;
+      yield* waitFor("its end", () => !isRunning()).pipe(
+        Effect.provide(worker(t3.url, stock, state))
+      );
+      assert.ok(says(stock, session, "was deleted in T3 Code"));
+    })
+  );
 });
 
 test("a card is taken back when T3 got the answer while this worker was gone", async () => {

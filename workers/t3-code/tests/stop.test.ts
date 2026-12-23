@@ -164,3 +164,139 @@ test("a stop pressed while T3 is away is carried out after it is back, and after
     })
   );
 });
+
+test("a message T3 starts while it is taken back is stopped as a run, and not called unsent", async () => {
+  await run(
+    Effect.gen(function* started() {
+      const one = thread3("iii:chat:s_1");
+      const stock = harness();
+      const usual = answering([one], () => null);
+      const t3 = yield* standIn({
+        answer: (asked) =>
+          JSON.stringify(asked.payload).includes("queued-run.cancel")
+            ? { fail: { _tag: "OrchestratorDispatchError" } }
+            : usual(asked),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* talking() {
+        yield* ready;
+        const { entryId } = yield* stock.write("s_1", "Mine", 1);
+        const mine = messageFromChat(entryId);
+        yield* waitFor("the thread to be followed", () =>
+          t3.asked.some(({ tag }) => tag === "orchestration.subscribeThread")
+        );
+        one.writes(mine, "run-2", "Mine");
+        t3.sendTo(one.id, one.run("run-2", "queued", mine));
+        yield* call(cancelTurn, turnOf(stock, "s_1"));
+        yield* waitFor(
+          "a try in vain",
+          () => commands(t3, "queued-run.cancel").length === 1
+        );
+        t3.sendTo(one.id, one.run("run-2", "running", mine));
+        yield* waitFor(
+          "the stop",
+          () => commands(t3, "run.interrupt").length === 1
+        );
+        assert.ok(
+          !textsIn(stock, "s_1").some((text) => text.includes("not sent"))
+        );
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
+test("a stop pressed without T3 stops what was sent before it, not what began later", async () => {
+  await run(
+    Effect.gen(function* blind() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Fix it");
+      const two = thread3("th-2");
+      two.run("run-1", "running", "web:1");
+      two.writes("web:1", "run-1", "Fix it");
+      const stock = harness();
+      const state = memoryState();
+      const [first, second] = [sessionOf(one.id), sessionOf(two.id)];
+      let token = "good";
+      const t3 = yield* standIn({
+        answer: answering([one, two], () => "run-1"),
+        token: () => token,
+      });
+      yield* waitFor(
+        "both turns",
+        () =>
+          statusIn(stock, first) === "running" &&
+          statusIn(stock, second) === "running"
+      ).pipe(Effect.provide(worker(t3.url, stock, state)));
+      token = "another";
+      const pressed = Date.now();
+      // Started anew, the worker has not read T3 when Stop is pressed.
+      yield* Effect.all([
+        call(cancelTurn, turnOf(stock, first)),
+        call(cancelTurn, turnOf(stock, second)),
+      ]).pipe(Effect.provide(worker(t3.url, stock, state)));
+      one.run("run-1", "running", "web:1", {
+        requestedAt: new Date(pressed - 60_000).toISOString(),
+      });
+      two.run("run-1", "completed", "web:1", {
+        requestedAt: new Date(pressed - 60_000).toISOString(),
+      });
+      two.writes("web:2", "run-2", "Something else");
+      two.says("a-2", "run-2", "On it");
+      two.run("run-2", "running", "web:2", {
+        requestedAt: new Date(pressed + 60_000).toISOString(),
+      });
+      token = "good";
+      yield* Effect.all([
+        waitFor("the stop", () => commands(t3, "run.interrupt").length > 0),
+        waitFor("the later run", () =>
+          textsIn(stock, second).includes("assistant: On it")
+        ),
+      ]).pipe(Effect.provide(worker(t3.url, stock, state)));
+      assert.equal(commands(t3, "run.interrupt").length, 1);
+      assert.partialDeepStrictEqual(commands(t3, "run.interrupt")[0], {
+        threadId: one.id,
+      });
+    })
+  );
+});
+
+test("the next message waits until the stop before it has reached T3", async () => {
+  await run(
+    Effect.gen(function* ordered() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Fix it");
+      const stock = harness();
+      const session = sessionOf(one.id);
+      let isBroken = true;
+      const usual = answering([one], () => "run-1");
+      const t3 = yield* standIn({
+        answer: (asked) =>
+          isBroken && JSON.stringify(asked.payload).includes("run.interrupt")
+            ? { breaks: "answer" }
+            : usual(asked),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* talking() {
+        yield* waitFor(
+          "the turn",
+          () => statusIn(stock, session) === "running"
+        );
+        yield* call(cancelTurn, turnOf(stock, session));
+        yield* stock.lapse(session);
+        isBroken = false;
+        yield* stock.write(session, "Do this instead", Date.now() + 1000);
+        const sent = dispatched(t3).map((one3) => JSON.stringify(one3));
+        const stop = sent.findLastIndex((text) =>
+          text.includes("run.interrupt")
+        );
+        const message = sent.findIndex((text) =>
+          text.includes("message.dispatch")
+        );
+        assert.ok(stop >= 1);
+        assert.ok(message > stop);
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});

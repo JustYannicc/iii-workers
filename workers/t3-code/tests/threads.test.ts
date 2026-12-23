@@ -645,22 +645,39 @@ test("iii's agents have a number of threads, and each says which chat it came fr
           assert.equal(t3Threads.taken[0], first.thread_id);
         })
       );
-      // Another worker, such as one that watches the mail, is not held to the number.
+      // What an agent runs comes as another worker, so it has a number too.
       yield* against(
         t3.url,
         () => "good",
         chosen,
-        "events"
+        "code-runner"
+      )(() =>
+        Effect.gen(function* scripted() {
+          yield* until("the connection", connected);
+          yield* call(start, { message: "s", project: "p-demo" });
+          yield* call(start, { message: "t", project: "p-demo" });
+          const third = yield* Effect.flip(
+            call(start, { message: "u", project: "p-demo" })
+          );
+          assert.ok(third instanceof TooManyThreads);
+        })
+      );
+      // What the person or their schedule starts is not held to it.
+      yield* against(
+        t3.url,
+        () => "good",
+        chosen,
+        "cron"
       )(() =>
         Effect.gen(function* asking() {
           yield* until("the connection", connected);
           for (const message of ["a", "b", "c", "d"]) {
             yield* call(start, { message, project: "p-demo" });
           }
-          assert.equal(t3Threads.taken.length, 7);
+          assert.equal(t3Threads.taken.length, 9);
           assert.ok(
             JSON.stringify(t3.asked.at(-1)?.payload).includes(
-              "(Started from iii by events.)"
+              "(Started from iii by cron.)"
             )
           );
         })

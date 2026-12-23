@@ -39,11 +39,17 @@ import {
   turnEnded,
 } from "./contracts.ts";
 import { AGENT, entryOf, isOwnEntry, messageFromChat } from "./ids.ts";
-import { modelKey, toldIn } from "./prepare.ts";
 import { fateOf, keepFate } from "./record.ts";
 import { chatAbout } from "./stock.ts";
 import type { Message } from "./stock.ts";
-import { applyStop, NOT_SENT, rememberStop, stopNow } from "./stop.ts";
+import {
+  applyStop,
+  NOT_SENT,
+  rememberStop,
+  stopFirst,
+  stopNow,
+} from "./stop.ts";
+import { modelKey, toldIn } from "./told.ts";
 
 const HARNESS = "harness";
 
@@ -200,8 +206,11 @@ const startThread = (chat: Chat, link: T3Link, turn: Turn, entryId: string) =>
       workspaceStrategy: { type: "root" },
     });
     yield* maybeTaken(launch, entryId);
-    // The next message goes to the thread, though T3's list may not have it yet.
-    yield* keepFate(chat.sessionId, "shown");
+    // The next message goes to the thread, though T3's list may not have it yet. T3 has this one
+    // whether or not that can be written down.
+    yield* keepFate(chat.sessionId, "shown").pipe(
+      saidOnce("writing down a new chat of T3 Code")
+    );
   });
 
 const passOn = (
@@ -228,7 +237,8 @@ const passOn = (
 /**
  * The agent and model the person changed the thread to in the console. It names one with every
  * message, so only one that is neither the thread's own nor the last one the chat was given is a
- * choice. Without a choice the thread goes on as it is, with its options.
+ * choice, and only in a message written after the chat was given that one. Without a choice the
+ * thread goes on as it is, with its options.
  */
 const changedModel = (chat: Chat, list: T3List, turn: Turn) =>
   Effect.gen(function* comparing() {
@@ -238,11 +248,12 @@ const changedModel = (chat: Chat, list: T3List, turn: Turn) =>
     }
     const chosen = { instanceId: pick.provider, model: pick.model };
     const about = yield* call(chatAbout, { session_id: chat.sessionId });
-    const told = toldIn(about?.meta.metadata).model;
+    const { model: told, modelAt } = toldIn(about?.meta.metadata);
     const own = list.threads.get(chat.threadId)?.modelSelection;
     const key = modelKey(chosen);
     return told === undefined ||
       told === key ||
+      (turn.message?.timestamp ?? 0) < modelAt ||
       (own !== undefined && modelKey(own) === key)
       ? undefined
       : chosen;
@@ -292,6 +303,10 @@ const bringToThread = (chat: Chat, turn: Turn, entryId: string) =>
     const chats = yield* Chats;
     const link = yield* t3.link;
     const list = yield* t3.list;
+    if (chat.stop !== undefined) {
+      yield* chats.follow(chat, link);
+      yield* stopFirst(chat);
+    }
     chat.turn = { entryId, id: turn.turn_id };
     hasEntry(chat, entryId);
     const isListed = list.threads.has(chat.threadId);
@@ -468,8 +483,9 @@ export const chatDeletedLive = implement(chatDeleted, ({ output }) =>
 export const turnEndedLive = implement(turnEnded, ({ input }) =>
   Effect.gen(function* endedHandler() {
     const chats = yield* Chats;
-    const chat = chats.chatOf(input.session_id);
-    if (chat.turn?.id === input.turn_id) {
+    // iii says it of every chat, most of which are none of T3's.
+    const chat = chats.known(input.session_id);
+    if (chat !== undefined && chat.turn?.id === input.turn_id) {
       // Ended by the harness: while the run goes on it gets another turn.
       chat.turn = undefined;
       yield* chats.lookAgain(chat);
