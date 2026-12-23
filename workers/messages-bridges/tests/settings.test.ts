@@ -9,7 +9,8 @@ import { TestClock } from "effect/testing";
 import { test, vi } from "vitest";
 
 import { watchingHealth } from "../src/health.ts";
-import { settings } from "../src/settings.ts";
+import { MOST_SWEEP_MINUTES, settings } from "../src/settings.ts";
+import { sweeping } from "../src/sign-in-registry.ts";
 import { LOGIN, PHONE } from "./bridge.ts";
 import { world } from "./world.ts";
 import type { World } from "./world.ts";
@@ -112,4 +113,47 @@ test("a sign-out is told within five minutes, and an account that stays as it wa
     w.reports.map(({ ok }) => ok),
     [true, true, false, false]
   );
+});
+
+test("a look that breaks on what a bridge said does not end the looks", async () => {
+  const w = await withAccount({});
+  // A time no calendar holds.
+  w.login.state = {
+    error: "wa-phone-offline",
+    state_event: "TRANSIENT_DISCONNECT",
+    timestamp: 1e15,
+  };
+  const heard = await heardOver(w, {
+    before: (minute) => {
+      if (minute === 5) {
+        w.login.state = { state_event: "CONNECTED" };
+      }
+    },
+    every: 5,
+    looks: 3,
+  });
+  assert.deepEqual(heard, [5]);
+});
+
+test("a day saved for the sweep still lets go of what is left within the hour", async () => {
+  const w = await withAccount(SAVED);
+  const swept = await w.run(
+    Effect.scoped(
+      Effect.gen(function* aSweep() {
+        const clock = yield* TestClock.testClockWith(Effect.succeed);
+        yield* Layer.build(sweeping);
+        yield* Effect.promise(async () => {
+          await vi.waitFor(
+            () => {
+              const { sleeps, timestamp } = clock.stateUnsafe();
+              const next = timestamp + MOST_SWEEP_MINUTES * MINUTE;
+              assert.ok(sleeps.some(([until]) => until === next));
+            },
+            { timeout: 10_000 }
+          );
+        });
+      })
+    ).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.equal(swept._tag, "Success", JSON.stringify(swept));
 });

@@ -16,13 +16,19 @@ const between = (
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(usual)));
 
 /**
- * The most minutes connect goes without word of an account, whatever is saved. Its page calls one
+ * The most minutes `reportMinutes` counts for, whatever is saved. Connect's page calls an account
  * unchecked three hours after it was last told of it, and it is told on a look at the connections:
- * the longest of both together stays under that. A longer one saved is taken and counts as this,
- * since a setting refused would take every other saved setting with it.
+ * this and the longest wait between looks together stay under that. A longer one saved is taken and
+ * counts as this, since a setting refused would take every other saved setting with it.
  */
 export const MOST_REPORT_MINUTES = 90;
 const MOST_HEALTH_MINUTES = 60;
+
+/**
+ * The most minutes `sweepMinutes` counts for, the same way: only a sweep ends what an unfinished
+ * sign-in left, and deletes a sign-in from the person's own browser that nobody used.
+ */
+export const MOST_SWEEP_MINUTES = 60;
 
 export const settings = defineSettings({
   description:
@@ -128,7 +134,7 @@ export const settings = defineSettings({
       1440,
       30,
       "Sweep for found logins (minutes)",
-      "How often sign-ins nobody finished in time are let go of, ending what each started by its id, and logins no account keeps are found, to be listed, never logged out. It also runs when the worker starts."
+      `How often sign-ins nobody finished in time are let go of, ending what each started by its id, and logins no account keeps are found, to be listed, never logged out. More than ${MOST_SWEEP_MINUTES} counts as ${MOST_SWEEP_MINUTES}. It also runs when the worker starts.`
     ),
     syncSeconds: between(
       1,

@@ -21,7 +21,7 @@ import {
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
 import { networkOf, serviceIdOf } from "./networks/index.ts";
-import { settings } from "./settings.ts";
+import { MOST_SWEEP_MINUTES, settings } from "./settings.ts";
 import { LET_GO_SECONDS, letGoOfHandOver } from "./sign-in-browser.ts";
 import {
   forgetHandOver,
@@ -349,7 +349,9 @@ export const sweeping = Layer.effectDiscard(
           ({ network }) => dropStale(network, ownSignInHours, Date.now()),
           { discard: true }
         );
-        yield* Effect.sleep(Duration.minutes(sweepMinutes));
+        yield* Effect.sleep(
+          Duration.minutes(Math.min(sweepMinutes, MOST_SWEEP_MINUTES))
+        );
       })
     )
   )
