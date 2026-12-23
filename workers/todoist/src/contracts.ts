@@ -4,6 +4,11 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import { todoist } from "./service.ts";
 import {
@@ -17,6 +22,7 @@ import {
 
 export { Comment, Due, Label, Project, Section, Task, page } from "./shapes.ts";
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { NeedsPersonApproval } from "person-approval/contract";
 
 /** What any Todoist function can fail with. The first two say what a person has to do. */
 export const { Failure } = todoist;
@@ -42,7 +48,10 @@ const dueString = optional(
   Schema.String,
   "When it is due, as a person would write it: tomorrow at 9, every friday."
 );
-const dueDate = optional(Schema.String, "When it is due, as YYYY-MM-DD.");
+const dueDate = optional(
+  Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
+  "When it is due, as YYYY-MM-DD."
+);
 const labels = optional(Schema.Array(Schema.String), "Label names.");
 
 export const listTasks = defineFunction({
@@ -116,43 +125,49 @@ export const listCompletedTasks = defineFunction({
   readOnly: true,
 });
 
+const newTask = {
+  account,
+  content: Schema.NonEmptyString.annotate({
+    description: "The task's title.",
+  }),
+  description: optional(Schema.String, "Longer notes under the title."),
+  due_date: dueDate,
+  due_string: dueString,
+  labels,
+  parent_id: optional(Id, "Makes it a sub-task of this task."),
+  priority,
+  project_id: optional(Id, "The project to put it in."),
+  section_id: optional(Id, "The section to put it in."),
+};
+
 export const createTask = defineFunction({
   description:
-    "Creates a task in a Todoist account. Without project_id it lands in the Inbox.",
+    "Creates a task in a Todoist account. Without project_id it lands in the Inbox. It refuses a shared project: todoist::tasks::create-shared is for those.",
   error: Failure,
   id: "todoist::tasks::create",
-  input: Schema.Struct({
-    account,
-    content: Schema.NonEmptyString.annotate({
-      description: "The task's title.",
-    }),
-    description: optional(Schema.String, "Longer notes under the title."),
-    due_date: dueDate,
-    due_string: dueString,
-    labels,
-    parent_id: optional(Id, "Makes it a sub-task of this task."),
-    priority,
-    project_id: optional(Id, "The project to put it in."),
-    section_id: optional(Id, "The section to put it in."),
-  }),
+  input: Schema.Struct(newTask),
+  onBehalf: "nobody_else",
   output: Task,
 });
 
+const taskChanges = {
+  account,
+  content: optional(Schema.NonEmptyString, "The task's new title."),
+  description: optional(Schema.String, "The new notes under the title."),
+  due_date: dueDate,
+  due_string: dueString,
+  id: Id,
+  labels,
+  priority,
+};
+
 export const updateTask = defineFunction({
   description:
-    "Changes fields of one task of a Todoist account. Fields left out stay as they are.",
+    "Changes fields of one task of a Todoist account. Fields left out stay as they are. It refuses a task in a shared project: todoist::tasks::update-shared is for those.",
   error: Failure,
   id: "todoist::tasks::update",
-  input: Schema.Struct({
-    account,
-    content: optional(Schema.NonEmptyString, "The task's new title."),
-    description: optional(Schema.String, "The new notes under the title."),
-    due_date: dueDate,
-    due_string: dueString,
-    id: Id,
-    labels,
-    priority,
-  }),
+  input: Schema.Struct(taskChanges),
+  onBehalf: "nobody_else",
   output: Task,
 });
 
@@ -160,18 +175,21 @@ const Done = Schema.Struct({ id: Id });
 
 export const closeTask = defineFunction({
   description:
-    "Completes one task of a Todoist account. A recurring task moves to its next date instead.",
+    "Completes one task of a Todoist account. A recurring task moves to its next date instead. It refuses a task in a shared project: todoist::tasks::close-shared is for those.",
   error: Failure,
   id: "todoist::tasks::close",
   input: ById,
+  onBehalf: "nobody_else",
   output: Done,
 });
 
 export const reopenTask = defineFunction({
-  description: "Reopens a completed task of a Todoist account.",
+  description:
+    "Reopens a completed task of a Todoist account. It refuses a task in a shared project: todoist::tasks::reopen-shared is for those.",
   error: Failure,
   id: "todoist::tasks::reopen",
   input: ById,
+  onBehalf: "nobody_else",
   output: Done,
 });
 
@@ -258,19 +276,133 @@ export const listComments = defineFunction({
   readOnly: true,
 });
 
+const newComment = {
+  account,
+  content: Schema.NonEmptyString,
+  project_id: optional(Id, "The project to comment on."),
+  task_id: optional(Id, "The task to comment on."),
+};
+const oneOfBoth = Schema.makeFilter(
+  (input: { readonly project_id?: string; readonly task_id?: string }) =>
+    (input.project_id === undefined) !== (input.task_id === undefined) ||
+    "give exactly one of task_id and project_id"
+);
+
 export const createComment = defineFunction({
   description:
-    "Adds a comment to one task or one project of a Todoist account. Give exactly one of task_id and project_id.",
+    "Adds a comment to one task or one project of a Todoist account. Give exactly one of task_id and project_id. It refuses a shared project and its tasks: todoist::comments::create-shared is for those.",
   error: Failure,
   id: "todoist::comments::create",
-  input: Schema.Struct({
-    account,
-    content: Schema.NonEmptyString,
-    project_id: optional(Id, "The project to comment on."),
-    task_id: optional(Id, "The task to comment on."),
-  }),
+  input: Schema.Struct(newComment).check(oneOfBoth),
+  onBehalf: "nobody_else",
   output: Comment,
 });
+
+// The same changes where others see them. Each is a function of its own, since an approval gate
+// knows which function is called and not with what. The person reads the title or the name the call
+// gives, so the worker checks it against Todoist before it changes anything.
+const Shared = Schema.Union([Failure, NeedsPersonApproval]);
+const title = Schema.NonEmptyString.annotate({
+  description:
+    "The task's title as todoist::tasks::get gives it, for the person approving the call. Another title is refused.",
+});
+const projectName = Schema.NonEmptyString.annotate({
+  description:
+    "The project's name as todoist::projects::get gives it, for the person approving the call. Another name is refused.",
+});
+const SharedById = Schema.Struct({
+  account,
+  id: Id,
+  project_name: projectName,
+  title,
+});
+
+const CREATE_SHARED = { id: "todoist::tasks::create-shared" };
+export const createSharedTask = defineFunction({
+  ...CREATE_SHARED,
+  approvalDescribe: describeId(CREATE_SHARED),
+  description:
+    "Creates a task in a shared project of a Todoist account, where others see it. It runs only after the person approves exactly this call.",
+  error: Shared,
+  input: Schema.Struct({
+    ...newTask,
+    project_id: Id.annotate({ description: "The project to put it in." }),
+    project_name: projectName,
+  }),
+  onBehalf: "sends",
+  output: Task,
+});
+export const describeCreateShared = describeContract(createSharedTask);
+
+const UPDATE_SHARED = { id: "todoist::tasks::update-shared" };
+export const updateSharedTask = defineFunction({
+  ...UPDATE_SHARED,
+  approvalDescribe: describeId(UPDATE_SHARED),
+  description:
+    "Changes fields of one task in a shared project of a Todoist account, where others see it. Fields left out stay as they are. It runs only after the person approves exactly this call.",
+  error: Shared,
+  input: Schema.Struct({
+    ...taskChanges,
+    project_name: projectName,
+    title,
+  }),
+  onBehalf: "sends",
+  output: Task,
+});
+export const describeUpdateShared = describeContract(updateSharedTask);
+
+const CLOSE_SHARED = { id: "todoist::tasks::close-shared" };
+export const closeSharedTask = defineFunction({
+  ...CLOSE_SHARED,
+  approvalDescribe: describeId(CLOSE_SHARED),
+  description:
+    "Completes one task in a shared project of a Todoist account, where others see it. A recurring task moves to its next date instead. It runs only after the person approves exactly this call.",
+  error: Shared,
+  input: SharedById,
+  onBehalf: "sends",
+  output: Done,
+});
+export const describeCloseShared = describeContract(closeSharedTask);
+
+const REOPEN_SHARED = { id: "todoist::tasks::reopen-shared" };
+export const reopenSharedTask = defineFunction({
+  ...REOPEN_SHARED,
+  approvalDescribe: describeId(REOPEN_SHARED),
+  description:
+    "Reopens a completed task in a shared project of a Todoist account, where others see it. It runs only after the person approves exactly this call.",
+  error: Shared,
+  input: SharedById,
+  onBehalf: "sends",
+  output: Done,
+});
+export const describeReopenShared = describeContract(reopenSharedTask);
+
+const COMMENT_SHARED = { id: "todoist::comments::create-shared" };
+export const createSharedComment = defineFunction({
+  ...COMMENT_SHARED,
+  approvalDescribe: describeId(COMMENT_SHARED),
+  description:
+    "Adds a comment to a shared project of a Todoist account or to a task in one, where others see it. Give exactly one of task_id and project_id. It runs only after the person approves exactly this call.",
+  error: Shared,
+  input: Schema.Struct({
+    ...newComment,
+    project_name: projectName,
+    title: optional(
+      Schema.NonEmptyString,
+      "With task_id: the task's title as todoist::tasks::get gives it, for the person approving the call. Another title is refused."
+    ),
+  }).check(
+    oneOfBoth,
+    Schema.makeFilter(
+      (input: { readonly task_id?: string; readonly title?: string }) =>
+        (input.task_id === undefined) === (input.title === undefined) ||
+        "give title with task_id, and only then"
+    )
+  ),
+  onBehalf: "sends",
+  output: Comment,
+});
+export const describeCommentShared = describeContract(createSharedComment);
 
 /** `todoist::on-task-changed`: one task created, changed, completed or deleted. Ids only. */
 export const TaskChange = Schema.Struct({

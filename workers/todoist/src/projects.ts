@@ -15,6 +15,7 @@ import {
   Project,
   Section,
 } from "./contracts.ts";
+import { notShared } from "./places.ts";
 import { todoist } from "./service.ts";
 
 export const listProjectsLive = implement(
@@ -104,15 +105,24 @@ export const listCommentsLive = implement(
       )
 );
 
-export const createCommentLive = implement(
-  createComment,
-  ({ account, ...fields }) =>
-    todoist
-      .send({
-        account,
-        body: given(fields),
-        method: "POST",
-        path: "/api/v1/comments",
-      })
-      .pipe(todoist.as(Comment))
+/** A comment as Todoist takes it, wherever it goes; see tasks.ts for who may call it. */
+export const comment = ({
+  account,
+  ...fields
+}: typeof createComment.input.Type) =>
+  todoist
+    .send({
+      account,
+      body: given(fields),
+      method: "POST",
+      path: "/api/v1/comments",
+    })
+    .pipe(todoist.as(Comment));
+
+export const createCommentLive = implement(createComment, (input) =>
+  notShared(
+    input.account,
+    { project_id: input.project_id, task_id: input.task_id },
+    "todoist::comments::create-shared"
+  ).pipe(Effect.andThen(comment(input)))
 );

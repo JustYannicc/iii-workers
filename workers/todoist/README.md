@@ -45,7 +45,9 @@ iii call connect::accounts::sign-in service=todoist account=work   # the link to
 
 ## Functions
 
-Every function takes `account`, the name of a connected Todoist account, and uses the default account without it. Reads are marked `readOnly` on their contracts and listed in `iii-permissions.yaml`; everything else writes to the person's Todoist and needs approval.
+Every function takes `account`, the name of a connected Todoist account, and uses the default account without it. Reads are marked `readOnly` on their contracts and listed in `iii-permissions.yaml`; everything else writes to the person's Todoist.
+
+What others would see is a function of its own. Creating, changing, completing, reopening and commenting look first whose project it is, and refuse a shared one (and a team's or a public one, and any Todoist says too little about) with `ServiceRefused`, status 403, having done nothing. The `-shared` function beside each does it there, once per call the person approved: they read the project's name and the task's title, which the call gives and the worker checks against Todoist before it changes anything. A new task that names no place goes to the Inbox, which is looked at the same way.
 
 | Function | Does |
 | --- | --- |
@@ -55,11 +57,13 @@ Every function takes `account`, the name of a connected Todoist account, and use
 | `todoist::tasks::create` | Add a task |
 | `todoist::tasks::update` | Change a task's fields |
 | `todoist::tasks::close`, `todoist::tasks::reopen` | Complete a task, or undo that |
-| `todoist::tasks::delete` | Remove a task for good |
+| `todoist::tasks::create-shared`, `::update-shared`, `::close-shared`, `::reopen-shared` | The same in a shared project, each call approved by the person |
+| `todoist::tasks::delete` | Remove a task for good, in any project: a deployment that lets agents change tasks without asking should still ask before this |
 | `todoist::projects::list`, `todoist::projects::get` | Projects |
 | `todoist::sections::list` | Sections, of one project or all |
 | `todoist::labels::list` | Personal labels |
 | `todoist::comments::list`, `todoist::comments::create` | Comments on a task or a project |
+| `todoist::comments::create-shared` | Comment on a shared project or a task in one, approved by the person |
 
 ```sh
 pnpm --filter connect dev
@@ -110,7 +114,8 @@ What a subscriber may rely on:
 | `AccountNotFound` | No Todoist account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked or can no longer be renewed | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Todoist or connect could not be reached; the sign-in is kept | Try again later |
-| `ServiceRefused` | Todoist answered with an error, such as 404 for an unknown task | Read its `reason` |
+| `ServiceRefused` | Todoist answered with an error, such as 404 for an unknown task; or the project is shared (403), or the title or name given is not Todoist's (409), and nothing was done | Read its `reason` |
+| `NeedsPersonApproval` | A `-shared` function was called without the person's approval of exactly that call | Ask them |
 | `UnexpectedAnswer` | Todoist answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Writing the next service
@@ -129,6 +134,8 @@ What a subscriber may rely on:
 | `src/contracts.ts` | The functions' contracts |
 | `src/shapes.ts` | What Todoist answers: a task, a project, a section, a label, a comment, a page |
 | `src/tasks.ts`, `src/projects.ts` | The handlers: tasks; projects, sections, labels and comments |
+| `src/places.ts` | Whose project a change lands in, and the refusal of a shared one |
+| `src/shared.ts` | The changes others see, and the line the person approving one reads |
 | `src/events.ts` | `todoist::on-task-changed` and the sync poll behind it |
 | `src/settings.ts` | The event's settings: how often, which account |
 | `live/` | The event's proof on a scratch engine: a stand-in for connect and Todoist, a subscriber that knows only the event, and restarts of each side and of the engine |

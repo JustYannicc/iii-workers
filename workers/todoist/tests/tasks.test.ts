@@ -3,26 +3,22 @@
 import assert from "node:assert/strict";
 
 import { refusedWith, withConnect as connectStandIn } from "connect/testing";
-import type { Answer } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  closeTask,
   createTask,
   deleteTask,
   getTask,
   listTasks,
-  reopenTask,
   ServiceRefused,
 } from "../src/contracts.ts";
 import {
-  closeTaskLive,
   createTaskLive,
   deleteTaskLive,
   getTaskLive,
   listTasksLive,
-  reopenTaskLive,
 } from "../src/tasks.ts";
 
 const TASK = {
@@ -42,16 +38,9 @@ const TASK = {
   user_id: "not part of the contract",
 };
 
-const withConnect = (answer: Answer) =>
+const withConnect = (answer: Answer | ((sent: Sent) => Answer)) =>
   connectStandIn(
-    serve(
-      listTasksLive,
-      createTaskLive,
-      getTaskLive,
-      closeTaskLive,
-      reopenTaskLive,
-      deleteTaskLive
-    ),
+    serve(listTasksLive, createTaskLive, getTaskLive, deleteTaskLive),
     answer
   );
 
@@ -94,18 +83,36 @@ test("a filter goes to Todoist's filter endpoint, and no account means the defau
 });
 
 test("creating a task sends only the fields that were given", async () => {
-  const { run, sent } = withConnect({ body: TASK, status: 200 });
+  const { run, sent } = withConnect(({ method }) => ({
+    body:
+      method === "POST"
+        ? TASK
+        : {
+            access: { visibility: "restricted" },
+            id: "p1",
+            inbox_project: false,
+            is_shared: false,
+            name: "Home",
+          },
+    status: 200,
+  }));
   await run(
-    call(createTask, { content: "Water the plants", due_string: "tomorrow" })
+    call(createTask, {
+      content: "Water the plants",
+      due_string: "tomorrow",
+      project_id: "p1",
+    })
   );
-  assert.deepEqual(sent, [
-    {
-      body: { content: "Water the plants", due_string: "tomorrow" },
-      method: "POST",
-      path: "/api/v1/tasks",
-      service: "todoist",
+  assert.deepEqual(sent.at(-1), {
+    body: {
+      content: "Water the plants",
+      due_string: "tomorrow",
+      project_id: "p1",
     },
-  ]);
+    method: "POST",
+    path: "/api/v1/tasks",
+    service: "todoist",
+  });
 });
 
 test("an answer Todoist refuses reaches the caller as a typed failure with its status", async () => {
@@ -132,19 +139,13 @@ test("an id that is not an id never becomes part of the address", async () => {
   assert.deepEqual(sent, []);
 });
 
-for (const [name, contract, method, path] of [
-  ["closing", closeTask, "POST", "/api/v1/tasks/t1/close"],
-  ["reopening", reopenTask, "POST", "/api/v1/tasks/t1/reopen"],
-  ["deleting", deleteTask, "DELETE", "/api/v1/tasks/t1"],
-] as const) {
-  test(`${name} a task sends ${method} ${path} and hands its id back`, async () => {
-    const { run, sent } = withConnect({ body: null, status: 204 });
-    const result = await run(call(contract, { id: "t1" }));
-    assert.ok(result._tag === "Success", JSON.stringify(result));
-    assert.deepEqual(result.success, { id: "t1" });
-    assert.deepEqual(
-      sent.map((one) => [one.method, one.path]),
-      [[method, path]]
-    );
-  });
-}
+test("deleting a task sends one request and hands its id back", async () => {
+  const { run, sent } = withConnect({ body: null, status: 204 });
+  const result = await run(call(deleteTask, { id: "t1" }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { id: "t1" });
+  assert.deepEqual(
+    sent.map((one) => [one.method, one.path]),
+    [["DELETE", "/api/v1/tasks/t1"]]
+  );
+});

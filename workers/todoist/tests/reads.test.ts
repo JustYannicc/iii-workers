@@ -187,15 +187,22 @@ test("exactly the functions that change nothing are read-only, and only those ar
       typeof value.id === "string" &&
       value.id.startsWith("todoist::") &&
       // An event is called only by this worker; agents observe it, never call it.
-      !("private" in value && value.private === true)
+      !("private" in value && value.private === true) &&
+      // What the person approving a call reads, for the gate alone.
+      !value.id.endsWith("::describe")
   );
   const writes = new Set([
     "todoist::comments::create",
+    "todoist::comments::create-shared",
     "todoist::tasks::close",
+    "todoist::tasks::close-shared",
     "todoist::tasks::create",
+    "todoist::tasks::create-shared",
     "todoist::tasks::delete",
     "todoist::tasks::reopen",
+    "todoist::tasks::reopen-shared",
     "todoist::tasks::update",
+    "todoist::tasks::update-shared",
   ]);
   const permissions = await readFile(
     new URL("../iii-permissions.yaml", import.meta.url),
@@ -207,7 +214,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
       (line) => /^ {2}- (?<id>todoist::\S+)$/u.exec(line)?.groups?.id ?? []
     );
   const reads = contracts.filter((contract) => !writes.has(contract.id));
-  assert.equal(contracts.length, 14);
+  assert.equal(contracts.length, 19);
   for (const contract of contracts) {
     assert.equal(
       contract.readOnly === true,
