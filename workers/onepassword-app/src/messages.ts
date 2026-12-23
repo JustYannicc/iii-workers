@@ -20,13 +20,13 @@ const Release = Schema.Struct({
   parts: AskedParts,
 });
 
-export const AskSchema = Schema.Union([Find, Release]);
+const AskSchema = Schema.Union([Find, Release]);
 export type Ask = typeof AskSchema.Type;
 export type ReleaseAsk = typeof Release.Type;
 
 const isProblem = (text: string): text is Problem => text in PROBLEMS;
 
-export const ReplySchema = Schema.Union([
+const ReplySchema = Schema.Union([
   Listed,
   Schema.Struct({
     /** What 1Password said when it did not open. Said before anything of the account was read. */
@@ -36,3 +36,12 @@ export const ReplySchema = Schema.Union([
   Schema.Struct({ released: Released }),
 ]);
 export type Reply = typeof ReplySchema.Type;
+
+/** A question with its number, so that an answer that comes late is never taken for the next one's. */
+export const Asked = Schema.Struct({ ask: AskSchema, number: Schema.Int });
+
+export const Answered = Schema.Struct({
+  number: Schema.Int,
+  /** Missing in the word that the person has unlocked 1Password, which comes before the answer. */
+  reply: Schema.optionalKey(ReplySchema),
+});

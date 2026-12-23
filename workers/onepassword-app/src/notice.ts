@@ -13,6 +13,9 @@ const SCRIPT = `on run argv
   display dialog "iii is signing you in to " & item 1 of argv & "." & return & return & "Unlock 1Password to see your logins for it. If you did not just ask for this, press Stop." with title "iii" buttons {"Stop"} giving up after 75
 end run`;
 
+/** `--`: a host may start with a dash, and is no option. */
+export const noticeArguments = (site: string) => ["-e", SCRIPT, "--", site];
+
 export const showNotice: ShowNotice = (site, onStop) => {
   if (process.platform !== "darwin") {
     return {
@@ -21,7 +24,7 @@ export const showNotice: ShowNotice = (site, onStop) => {
       },
     };
   }
-  const shown = spawn("/usr/bin/osascript", ["-e", SCRIPT, site], {
+  const shown = spawn("/usr/bin/osascript", noticeArguments(site), {
     stdio: ["ignore", "pipe", "ignore"],
   });
   let said = "";

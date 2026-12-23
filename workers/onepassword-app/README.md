@@ -50,7 +50,7 @@ Entry `onepassword-app`, or `<namespace>-onepassword-app` under Compose. A chang
 2. The person chooses **Show my 1Password logins**. A new process starts and signs in through the 1Password app, which asks the person to unlock it. On a Mac, a small window beside that prompt says which website it is for, and has a **Stop** button.
 3. The logins whose item names the site are listed, from every vault of the account: titles and usernames.
 4. The person picks one, and the browser fetches the parts its form asks for (`release`): username, password, the current one-time code.
-5. The process is ended once everything the login holds was handed over, when another sign-in starts, or 3 minutes after it was unlocked at the latest.
+5. The process is ended once everything the login holds was handed over, when another sign-in starts, or 3 minutes after it was unlocked at the latest. It also ends when 1Password is locked again meanwhile: only the person's own click ever makes 1Password ask them.
 
 **1Password unlocks a process, not a login.** For as long as that process lives it could read the whole account; this worker's code is what keeps it to the logins of one page. That is why each sign-in has a process of its own, and why it ends so soon. 1Password's prompt names the program, not the website: never approve one you did not just ask for.
 

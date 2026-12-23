@@ -6,7 +6,7 @@ export const PROBLEMS = {
   ],
   app_missing: [
     "APP_MISSING",
-    "1Password is not installed on that computer. Type the login yourself.",
+    "iii could not reach the 1Password app on that computer. Type the login yourself.",
   ],
   caller_unknown: [
     "CALLER_LOOKUP_FAILED",
