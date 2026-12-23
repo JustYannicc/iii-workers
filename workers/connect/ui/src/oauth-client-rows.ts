@@ -83,20 +83,22 @@ export const appOf = (
     }
     // An issuer shared by several API sites has no site on its client row.
     const usable = item.state === "set";
-    return [
-      {
-        accounts: item.accounts_bound,
-        firstSignIns: item.first_sign_ins,
-        clientId: item.client_id,
-        isDefault: usable && item.default,
-        name: item.name,
-        redirects: { ...appRedirects(item, from), ...site },
-        ref: item.client_ref,
-        secretSet: item.secret_set,
-        site: item.site,
-        usable,
-      },
-    ];
+    const client: Mutable<OAuthApp> = {
+      accounts: item.accounts_bound,
+      firstSignIns: item.first_sign_ins,
+      clientId: item.client_id,
+      isDefault: usable && item.default,
+      name: item.name,
+      redirects: { ...appRedirects(item, from), ...site },
+      ref: item.client_ref,
+      secretSet: item.secret_set,
+      site: item.site,
+      usable,
+    };
+    if (usable && item.registered_redirect_uri === item.redirect_uri) {
+      client.knowsAddress = true;
+    }
+    return [client];
   });
   const result: Mutable<SuiteApps> = { providerTab: true };
   if (clients.length > 0) {
@@ -108,6 +110,9 @@ export const appOf = (
   };
   if (siteFrom !== undefined) {
     setup.siteFrom = siteFrom;
+  }
+  if (first.site_options !== undefined) {
+    setup.siteOptions = first.site_options;
   }
   if (entry.state === "needed") {
     result.needsApp = setup;

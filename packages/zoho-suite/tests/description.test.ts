@@ -22,6 +22,13 @@ test("connect takes a Zoho product's description", () => {
   // The row's name and the field's: no suite, and no list of addresses in a label.
   assert.equal(people.suite?.name, "Zoho People");
   assert.equal(people.site?.name, "Your Zoho data centre");
+  assert.deepEqual(
+    people.site.options?.map(({ value }) => value),
+    DATA_CENTRES
+  );
+  assert.ok(
+    people.site.options?.some(({ label }) => label === "Europe (zoho.eu)")
+  );
   assert.equal(
     people.connecting?.app_from?.url,
     "https://api-console.zoho.com/"
