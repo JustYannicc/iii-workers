@@ -40,6 +40,10 @@ export interface Manage {
     services: readonly string[]
   ) => void;
   readonly remove: (suite: SuiteRow, row: AccountRow) => void;
+  /** The person says the open website sign-in is done; settles when connect has answered. */
+  readonly finishSignIn: (suite: SuiteRow, row: AccountRow) => Promise<void>;
+  /** Shows a tab of iii's browser beside the page; none on a console without panels. */
+  readonly openTab?: ((tab: string) => void) | undefined;
   /** Checks a web account's unconfirmed sign-in again; settles when connect has answered. */
   readonly checkAgain: (suite: SuiteRow, row: AccountRow) => Promise<void>;
   readonly discard: (suite: SuiteRow, row: AccountRow) => Promise<void>;

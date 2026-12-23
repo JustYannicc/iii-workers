@@ -31,6 +31,7 @@ import {
   OAuthClientPicker,
   useClientChoice,
 } from "./oauth-client-picker.tsx";
+import { OpenSignIn } from "./open-sign-in.tsx";
 import { AccountSignIn, NewTab } from "./sign-in-buttons.tsx";
 import type { AccountRow, Action, SignInInput, SuiteRow } from "./suites.ts";
 
@@ -129,6 +130,9 @@ const AccountActions = ({
           suite={suite}
           title={title}
         />
+      )}
+      {row.openSignIn !== undefined && (
+        <OpenSignIn manage={manage} row={row} suite={suite} />
       )}
       {row.unconfirmed === undefined ? (
         signIn
@@ -241,6 +245,12 @@ export const AccountItem = ({
         {declaredAccountLine(suite, row) !== undefined && (
           <p className={`text-sm text-pretty ${statusToneClasses.bad}`}>
             {declaredAccountLine(suite, row)}
+          </p>
+        )}
+        {row.openSignIn !== undefined && (
+          <p className={QUIET}>
+            Sign in to {suite.name} in the tab iii opened, then press I&apos;m
+            signed in.
           </p>
         )}
         {row.pendingCheck !== undefined && (

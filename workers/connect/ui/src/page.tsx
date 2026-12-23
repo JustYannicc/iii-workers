@@ -54,7 +54,7 @@ import type { ConsoleUi } from "./register.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
 import { catalogue } from "./service-list.ts";
 import { Services } from "./services.tsx";
-import { consoleOf } from "./sign-in-tab.ts";
+import { BROWSER_PAGE, consoleOf } from "./sign-in-tab.ts";
 import type { Panels } from "./sign-in-tab.ts";
 import {
   announcement as said,
@@ -469,6 +469,7 @@ export const AccountsPage = ({
       )
     : AsyncResult.getOrElse(checkedSites, () => new Map());
   const pressContinue = useAtomSet(continueSignIn);
+  const finish = useAtomSet(continueSignIn, { mode: "promise" });
   const announcement = useAtomValue(said);
   const start = useAtomSet(startSignIn);
   // Asked before any click, so a click that cannot go to iii's browser opens its tab at once.
@@ -615,6 +616,24 @@ export const AccountsPage = ({
       remove: (suite, row) => {
         remove({ account: row.account, suite, who: accountTitle(row).title });
       },
+      finishSignIn: async (suite, row) => {
+        if (row.openSignIn !== undefined) {
+          await finish({
+            account: row.account,
+            service: row.openSignIn.service,
+            suite,
+          });
+        }
+      },
+      openTab:
+        panels === undefined
+          ? undefined
+          : (tab) => {
+              panels.open({
+                context: { sessionId: tab },
+                pageId: BROWSER_PAGE,
+              });
+            },
       checkAgain: async (suite, row) => {
         const at = unconfirmedAt(suite, row);
         if (at !== undefined) {
@@ -636,8 +655,10 @@ export const AccountsPage = ({
       bringIn,
       check,
       drop,
+      finish,
       label,
       leaveOut,
+      panels,
       remove,
       rename,
       setDefault,

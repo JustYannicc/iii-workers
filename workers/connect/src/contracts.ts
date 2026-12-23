@@ -2138,9 +2138,27 @@ export const listServices = defineFunction({
   readOnly: true,
 });
 
+/** A website sign-in that waits for the person in a tab of iii's browser. */
+export const OpenSignIn = Schema.Struct({
+  tab: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "The tab in iii's browser, for the page to open it.",
+    })
+  ),
+  until: Schema.optionalKey(
+    Schema.String.annotate({ description: "When it stops waiting." })
+  ),
+});
+
 /** An account in a list, with whether the suite's fixed-name copies hold its credential. */
 const ServiceAccountRow = Schema.Struct({
   ...Account.fields,
+  signing_in: Schema.optionalKey(
+    OpenSignIn.annotate({
+      description:
+        "For connect's own page: a website sign-in of this account is open and waits for the person to say they are signed in.",
+    })
+  ),
   delivers: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
