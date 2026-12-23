@@ -137,7 +137,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [plex](workers/plex) | A person's own Plex Media Server and Plex account, with On Deck, the watchlist, history, progress and plays as they happen. |
 | [sbb](workers/sbb) | A person's own SBB account, from tickets and travelcards to buying a ticket and EasyRide, behind the routes that reach it. |
 | [simplelogin](workers/simplelogin) | SimpleLogin email aliases as functions, including an alias for a website in one call, for any SimpleLogin account connected through the connect worker. |
-| [spotify](workers/spotify) | Spotify search, playlists and playback control as functions, for any Spotify account connected through connect. |
+| [spotify](workers/spotify) | Spotify search, library, playlists, listening and playback control as functions, for any Spotify account connected through connect. |
 | [todoist](workers/todoist) | Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through the connect worker. |
 | [trello](workers/trello) | Trello boards, lists and cards as functions, for any Trello account connected through Connect. |
 | [twitch](workers/twitch) | Followed channels, who is live, new broadcasts, clips and sending chat from a person's own Twitch account, behind the watching layer. |
