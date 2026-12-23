@@ -18,7 +18,7 @@ import {
   takeSecret,
   useSecretField,
 } from "./secret-field.ts";
-import { fieldName } from "./site.ts";
+import { fieldName, hostGiven, keyPageAt } from "./site.ts";
 import type { Mutable, SuiteRow } from "./suites.ts";
 
 /** What the key form hands the page: the key as pasted, and the site and fields when it asks for them. */
@@ -108,7 +108,7 @@ export const KeyForm = ({
       );
       return;
     }
-    const given = site.trim().toLowerCase();
+    const given = hostGiven(site);
     const client = labels === undefined ? "" : user.trim();
     const missing = !replacing && client === "" ? labels?.user : undefined;
     const why = whyNotFields(suite, given, missing ?? empty?.label);
@@ -210,7 +210,7 @@ export const KeyForm = ({
             type="password"
           />
           <GetIt
-            from={suite.keyHere?.keyFrom}
+            from={keyPageAt(suite.keyHere?.keyFrom, site)}
             what={labels === undefined ? "the key" : "the client credentials"}
           />
         </div>

@@ -11,6 +11,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
+import { service as gitlab } from "../../../gitlab/src/service.ts";
 import { sample } from "../../ui/fixtures/sample.ts";
 import type {
   AppControls,
@@ -153,6 +154,35 @@ test("a missing Grafana address asks for it without sending the key", () => {
     container.querySelector('[role="alert"]')?.textContent,
     "Give your Grafana address."
   );
+});
+
+test("GitLab's form links to the token page of the address given, name and rights filled in", () => {
+  const { connecting } = gitlab.service;
+  assert.ok(connecting?.key_from && gitlab.service.site);
+  const { container, key, linked, submit } = render(undefined, {
+    ...notes,
+    keyHere: {
+      keyFrom: connecting.key_from,
+      service: "gitlab",
+      site: gitlab.service.site.name,
+    },
+    name: "GitLab",
+  });
+  assert.equal(container.querySelector("a"), null);
+  const site = container.querySelector<HTMLInputElement>('input[id$="-site"]');
+  assert.ok(site);
+  act(() => {
+    type(site, "https://code.example.com/groups/tools");
+  });
+  assert.equal(
+    container.querySelector("a")?.href,
+    "https://code.example.com/-/user_settings/personal_access_tokens?name=iii&scopes=api"
+  );
+  act(() => {
+    type(key, MARKER);
+  });
+  submit();
+  assert.deepEqual(linked, [{ key: MARKER, site: "code.example.com" }]);
 });
 
 test("a sent key is handed on once, blanked in the same tick, and no fiber holds it", () => {

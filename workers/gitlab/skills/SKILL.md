@@ -6,9 +6,9 @@ description: >-
 
 # gitlab
 
-This worker turns GitLab into functions, as iii's `github` worker does for GitHub, with the same shape of names: `gitlab::mr::*` where `github` has `pr`, `gitlab::pipeline::*` and `gitlab::job::*` where it has `run`. Each function acts as one GitLab account that a person connected by signing in through `connect`; the worker itself holds no token. Every GitLab instance is its own address, so one person may have an account on gitlab.com and another on their employer's GitLab, each with its own name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker turns GitLab into functions, as iii's `github` worker does for GitHub, with the same shape of names: `gitlab::mr::*` where `github` has `pr`, `gitlab::pipeline::*` and `gitlab::job::*` where it has `run`. Each function acts as one GitLab account that a person connected through `connect`; the worker itself holds no token. Every GitLab instance is its own address, so one person may have an account on gitlab.com and another on their employer's GitLab, each with its own name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
 
-It needs `connect` running on the same engine, with an OAuth app set up there for each GitLab instance, and at least one connected account.
+It needs `connect` running on the same engine, with at least one connected account.
 
 ## When to Use
 

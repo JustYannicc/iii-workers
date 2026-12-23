@@ -10,11 +10,16 @@ import type { Said } from "./said.ts";
 /** Words that hold an address: a scheme, or anything the page would turn into a link. */
 const HOLDS_ADDRESS = /:\/\/|www\./iu;
 
+/** A page on the account's own address: that address is the whole host. */
+const SITE_HOST = /^https:\/\/\{site\}(?=\/)/u;
+
 /** Why one `GetIt` cannot be taken, if it cannot. */
 const whyNotGetIt = (
   /** Which part it is, in connect's words: never a field's own name. */
   at: Said,
-  given: { readonly how?: string; readonly url?: string }
+  given: { readonly how?: string; readonly url?: string },
+  /** The key's page of a service whose accounts each have an address, where the page may be. */
+  onSite = false
 ): Said | undefined => {
   if (given.how === undefined && given.url === undefined) {
     return say("connecting.where", { at });
@@ -25,11 +30,15 @@ const whyNotGetIt = (
   if (given.url === undefined) {
     return undefined;
   }
-  const url = URL.canParse(given.url) ? new URL(given.url) : undefined;
+  const page = onSite
+    ? given.url.replace(SITE_HOST, "https://example.com")
+    : given.url;
+  const url = URL.canParse(page) ? new URL(page) : undefined;
   return url === undefined ||
     url.protocol !== "https:" ||
     url.username !== "" ||
-    url.password !== ""
+    url.password !== "" ||
+    page.includes("{")
     ? say("connecting.url-https", { at })
     : undefined;
 };
@@ -86,7 +95,14 @@ export const whyNotConnecting = (service: Service): Said | undefined => {
     ),
   ] as const;
   for (const [at, from] of places) {
-    const why = from === undefined ? undefined : whyNotGetIt(at, from);
+    const why =
+      from === undefined
+        ? undefined
+        : whyNotGetIt(
+            at,
+            from,
+            from === connecting.key_from && service.site?.kind === "host"
+          );
     if (why !== undefined) {
       return why;
     }

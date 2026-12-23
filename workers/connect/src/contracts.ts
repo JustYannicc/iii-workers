@@ -151,7 +151,10 @@ export const Connecting = Schema.Struct({
     })
   ),
   key_from: Schema.optionalKey(
-    GetIt.annotate({ description: "For a key: where it is made." })
+    GetIt.annotate({
+      description:
+        "For a key: where it is made. When each account gives its host (site.kind host), url may start with https://{site}/, a page on that account's own address.",
+    })
   ),
   not_yet: Schema.optionalKey(
     ConnectingText(

@@ -1,4 +1,4 @@
-// How GitLab signs people in and where its API lives: everything connect needs to offer
+// Whose token is used at GitLab and where its API lives: everything connect needs to offer
 // "Connect GitLab". Every GitLab instance is its own site: gitlab.com, or one a company runs.
 import { defineService, given } from "connect/service";
 import { Effect } from "effect";
@@ -112,39 +112,32 @@ export const WITHHELD = [
 
 export const pagingHeaders = ["x-next-page", "x-per-page"];
 
-/** How GitLab signs in, where its API lives, and what connect withholds from its answers. */
+/** How GitLab is reached, where its API lives, and what connect withholds from its answers. */
 export const service = defineService({
   api: {
     base_url: "https://{site}",
     pass_headers: pagingHeaders,
     withhold: WITHHELD,
   },
+  // A personal access token, sent as a bearer token. GitLab gives an app that registers itself only
+  // the mcp scope, which does not reach the REST API, so signing in there would take an OAuth app
+  // that somebody registers on every instance first. A token takes one form, filled in by the link.
   auth: {
-    // The same two addresses on every GitLab since OAuth came to it, so no discovery is needed
-    // and an older instance without RFC 8414 metadata signs in the same way.
-    authorization_endpoint: "https://{site}/oauth/authorize",
-    // A self-registered app gets only the mcp scope, which does not reach the REST API, so the
-    // instance's admin, or anyone on gitlab.com, registers an app once and the operator sets it
-    // for that site.
-    client: { type: "operator" },
-    issuer: "https://{site}",
-    // Each renewal returns a new refresh token, and the old one stops working.
-    rotating_refresh_tokens: true,
-    // api: everything the person can do, reads and writes. Adding a scope later means every
-    // connected account signs in again.
-    scopes: ["api"],
-    token_endpoint: "https://{site}/oauth/token",
-    type: "oauth2",
+    in: "header",
+    name: "Authorization",
+    prefix: "Bearer ",
+    type: "api_key",
   },
-  // Where whoever runs the engine registers the app and where an account's address is found, for
-  // connect's Connections page.
+  // The form on the account's own GitLab, with its name and scopes filled in. api is everything the
+  // person can do, Git over HTTPS included. GitLab's form suggests an early end, and takes at most a
+  // year unless the instance says otherwise.
   connecting: {
-    app_from: {
-      how: "On the GitLab you sign in to: your avatar, Edit profile, Access, Applications, Add new application, with the address shown here as Redirect URI, Confidential ticked, and the api scope.",
-      url: "https://docs.gitlab.com/integration/oauth_provider/",
+    key_from: {
+      how: "Name and rights are filled in there. Set the expiry date as late as GitLab lets you, create the token and paste it here.",
+      url: "https://{site}/-/user_settings/personal_access_tokens?name=iii&scopes=api",
     },
     site_from: {
-      how: "gitlab.com, or the address of your own GitLab without the https part.",
+      how: "gitlab.com, or the address of your company's GitLab.",
     },
   },
   identity: { id: "id", name: "username", path: `${API}/user` },
