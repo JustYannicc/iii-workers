@@ -64,8 +64,8 @@ Compose uses `default-messages-bridges` in its `default` namespace, or `<namespa
 | `stepWaitSeconds` | `20` | How long one sign-in step waits for the bridge before answering what is shown now again |
 | `ownSignInHours` | `24` | How long a sign-in sent from the person's own browser waits to be used before it is deleted (1–168 hours). |
 | `handOverHours` | `24` | How long to retry browser sign-in cleanup after a restart (5–168 hours). |
-| `sweepMinutes` | `30` | How often sign-ins nobody finished in time are let go of (ending what each started, by its id) and the sweep finds logins no account keeps, which it never logs out; it also runs when the worker starts |
-| `reportMinutes` | `60` | How often connect is told again how each kept account's login is, beside telling it at once when that changes |
+| `sweepMinutes` | `30` | How often sign-ins nobody finished in time are let go of (ending what each started, by its id) and the sweep finds logins no account keeps, which it never logs out; it also runs when the worker starts. More than 60 counts as 60 |
+| `reportMinutes` | `60` | How often connect is told again how each kept account's login is, beside telling it at once when that changes. More than 90 counts as 90: told on a sweep, an account is never without word for the three hours after which connect's page says it couldn't be checked |
 | `logoutSeconds` | `10` | How long a logout at a bridge (`forget`, or ending a login a sign-in left) waits for its answer; one that takes longer is not a sign-out, and the account stays kept for a retry |
 | `foundSeconds` | `5` | How long finding the logins no account keeps waits for each bridge's list; a slower bridge is named in `unchecked`, so the account check always answers |
 

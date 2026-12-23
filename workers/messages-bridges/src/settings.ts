@@ -15,6 +15,15 @@ const between = (
     .annotate({ description, title })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(usual)));
 
+/**
+ * The most minutes these two intervals count for, whatever they are set to. Connect's page calls an
+ * account unchecked three hours after it was last told of it, and it is told on a sweep: the
+ * longest of both together stays under that. A longer one is taken and counts as this, since a
+ * setting refused would take every other saved setting with it.
+ */
+export const MOST_REPORT_MINUTES = 90;
+export const MOST_SWEEP_MINUTES = 60;
+
 export const settings = defineSettings({
   description:
     "What messages-bridges passes on, how long it waits for the networks' connections, and how large a file it hands over.",
@@ -91,7 +100,7 @@ export const settings = defineSettings({
       1440,
       60,
       "Tell connect again (minutes)",
-      "How often connect is told again how each kept account's login is, beside telling it at once when that changes. Nothing is told for a bridge that does not answer."
+      `How often connect is told again how each kept account's login is, beside telling it at once when that changes. Nothing is told for a bridge that does not answer. More than ${MOST_REPORT_MINUTES} counts as ${MOST_REPORT_MINUTES}: after three hours without word, connect's page says that the account couldn't be checked.`
     ),
     retrySeconds: between(
       1,
@@ -112,7 +121,7 @@ export const settings = defineSettings({
       1440,
       30,
       "Sweep for found logins (minutes)",
-      "How often sign-ins nobody finished in time are let go of, ending what each started by its id, and logins no account keeps are found, to be listed, never logged out. It also runs when the worker starts."
+      `How often sign-ins nobody finished in time are let go of, ending what each started by its id, and logins no account keeps are found, to be listed, never logged out. Connect is told of each account then, so more than ${MOST_SWEEP_MINUTES} counts as ${MOST_SWEEP_MINUTES}. It also runs when the worker starts.`
     ),
     syncSeconds: between(
       1,
