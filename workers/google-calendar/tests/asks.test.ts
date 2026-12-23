@@ -49,6 +49,7 @@ import type { Route } from "./approvals.ts";
 import { at } from "./harness.ts";
 import {
   CALENDAR,
+  GARDEN_ID,
   GONE_DATE,
   INVITED,
   MET,
@@ -57,12 +58,13 @@ import {
   PUBLIC,
   SERIES,
   SHARED,
+  TEAM_ID,
   there,
 } from "./there.ts";
 
 const team = {
   account: "work",
-  calendar_id: "team@example.org",
+  calendar_id: TEAM_ID,
   calendar_name: "Team",
 };
 const met = {
@@ -116,7 +118,7 @@ const asking = <I, O, E extends Error & { readonly _tag: string }>(
   read: async () => await lineOf(describe, input),
 });
 
-const TEAM = "/calendar/v3/calendars/team%40example.org";
+const TEAM = `/calendar/v3/calendars/${encodeURIComponent(TEAM_ID)}`;
 const PRIMARY = "/calendar/v3/calendars/primary";
 
 const cases: readonly Case[] = [
@@ -164,19 +166,20 @@ const cases: readonly Case[] = [
     describeMoveAny,
     {
       ...met,
-      destination: "garden@example.org",
+      destination: GARDEN_ID,
       destination_name: "Team",
+      has_label_now: false,
       public_destination: false,
       send_updates: "none",
     },
     there({ event: MET }),
     `POST ${TEAM}/events/e1/move`,
-    'Move the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests, to the calendar "Team", whose people then see it. No mails, but guests see it. As account "work"'
+    'Move the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests, to the calendar "Team". Those who see only the first LOSE sight of it, those of the second then see it. No mails, but guests see it. As account "work"'
   ),
   asking(
     duplicateAnyEvent,
     describeDuplicateAny,
-    { ...met, ...when, public_destination: false },
+    { ...met, ...when, public_destination: false, public_details: false },
     there({ event: MET }),
     `POST ${TEAM}/events`,
     'Copy the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests, into the same calendar, 2026-12-10 11:00 to 12:00, INVITING them. Google mails guests not on Google Calendar. As account "work"'
@@ -187,7 +190,7 @@ const cases: readonly Case[] = [
     { ...invited, comment: "Will be late", response: "accepted" },
     there({ event: INVITED }),
     `PATCH ${TEAM}/events/e1`,
-    'Answer YES to the event "Plants" by "bo@example.com", 2026-12-09 10:00 UTC-6, calendar "Team", with its 1 guest, with the note "Will be late". The organizer is told. As account "work"'
+    'Answer YES to the event "Plants" by "bo@example.com", 2026-12-09 10:00 UTC-6, calendar "Team", with its 1 guest, with the note "Will be late". The organizer is told. Google mails only guests not on Google Calendar. As account "work"'
   ),
   asking(
     quickAdd,
@@ -195,7 +198,7 @@ const cases: readonly Case[] = [
     { ...team, public_calendar: false, text: "Lunch with Bo tomorrow 12:30" },
     there(),
     `POST ${TEAM}/events/quickAdd`,
-    'Make an event from "Lunch with Bo tomorrow 12:30", calendar "Team". Google INVITES whoever it reads as a guest. As account "work"'
+    'Make an event from "Lunch with Bo tomorrow 12:30", calendar "Team". Google INVITES whoever it reads as a guest. Google mails only guests not on Google Calendar. As account "work"'
   ),
   asking(
     createOutOfOffice,
@@ -246,7 +249,7 @@ const cases: readonly Case[] = [
     },
     there({ answers: CALENDAR }),
     `PATCH ${TEAM}`,
-    'Change the calendar "Team", for everyone who has it: call it "Ours", TAKE the label "Client" off every event, change its labels. As account "work"'
+    'Change the calendar "Team", for everyone who has it: call it "Ours", TAKE the label "Client" off every event, then 1 label, "#00ff00". As account "work"'
   ),
   asking(
     deleteCalendar,
@@ -270,7 +273,7 @@ const cases: readonly Case[] = [
     { ...team, new_owner: "bo@example.com", owner_now: "ada@example.com" },
     there(),
     `POST ${TEAM}/transferOwnership`,
-    'Give the calendar "Team" of "ada@example.com" to "bo@example.com", who then owns it. As account "work"'
+    'Give the calendar "Team", owned by "ada@example.com", to "bo@example.com", who then owns it. As account "work"'
   ),
   asking(
     shareCalendar,
@@ -297,7 +300,7 @@ const cases: readonly Case[] = [
     },
     there({ answers: SHARED[1] ?? null }),
     `PATCH ${TEAM}/acl/user%3Abo%40example.com`,
-    'Change what "bo@example.com" may do with the calendar "Team", from "read its events" to "change all of it and share it". As account "work"'
+    'Change what "bo@example.com" may do with the calendar "Team", from "read its events" to "change all of it and share it". Google mails nobody. As account "work"'
   ),
   asking(
     deleteRule,

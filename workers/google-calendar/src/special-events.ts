@@ -4,13 +4,13 @@
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { implementDescription, requirePersonApproval } from "person-approval";
+import { requirePersonApproval } from "person-approval";
 
 import { leftTo } from "./asks.ts";
 import { BadTimes } from "./common.ts";
 import { eventsAt, GoogleEvent, PRIMARY, toEvent } from "./google.ts";
 import { service } from "./service.ts";
-import { isPublicAs, notPublic } from "./sharing.ts";
+import { isPublicAs, neverAnothersOwn, notPublic } from "./sharing.ts";
 import {
   createBirthday,
   createDecliningFocusTime,
@@ -26,8 +26,8 @@ import {
   outOfOfficeLine,
   workingLocationLine,
 } from "./special-lines.ts";
+import { describing, takesAll } from "./takes.ts";
 import { kindOf, timesOf } from "./times.ts";
-import { lineFor } from "./words.ts";
 
 const DECLINE = {
   all: "declineAllConflictingInvitations",
@@ -86,6 +86,7 @@ const create = (
 export const createOutOfOfficeLive = implement(createOutOfOffice, (input) =>
   Effect.gen(function* away() {
     yield* requirePersonApproval(createOutOfOffice);
+    yield* takesAll(createOutOfOffice, input);
     yield* isPublicAs(input.account, PRIMARY, input.public_calendar);
     return yield* create(input, "outOfOffice", {
       outOfOfficeProperties: declining(input),
@@ -105,18 +106,18 @@ const focus = (
     summary: input.summary ?? "Focus time",
   });
 
-export const createFocusTimeLive = implement(
-  createFocusTime,
-  ({ auto_decline = "none", ...input }) =>
-    Effect.gen(function* focusing() {
-      yield* leftTo(
-        createDecliningFocusTime,
-        "declines",
-        auto_decline !== "none"
-      );
-      yield* notPublic(input.account, PRIMARY, createDecliningFocusTime);
-      return yield* focus({ ...input, auto_decline });
-    })
+export const createFocusTimeLive = implement(createFocusTime, (asked) =>
+  Effect.gen(function* focusing() {
+    yield* takesAll(createFocusTime, asked);
+    const { auto_decline = "none", decline_message, ...input } = asked;
+    yield* leftTo(
+      createDecliningFocusTime,
+      "declines",
+      auto_decline !== "none" || decline_message !== undefined
+    );
+    yield* notPublic(input.account, PRIMARY, createDecliningFocusTime);
+    return yield* focus({ ...input, auto_decline });
+  })
 );
 
 export const createDecliningFocusTimeLive = implement(
@@ -124,6 +125,7 @@ export const createDecliningFocusTimeLive = implement(
   (input) =>
     Effect.gen(function* focusing() {
       yield* requirePersonApproval(createDecliningFocusTime);
+      yield* takesAll(createDecliningFocusTime, input);
       yield* isPublicAs(input.account, PRIMARY, input.public_calendar);
       return yield* focus(input);
     })
@@ -146,8 +148,10 @@ const placeOf = (input: typeof setWorkingLocation.input.Type) => {
 
 export const createBirthdayLive = implement(createBirthday, (input) =>
   Effect.gen(function* birthday() {
+    yield* takesAll(createBirthday, input);
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
+    yield* neverAnothersOwn(input.account, calendarId);
     const next = new Date(Date.parse(`${input.date}T00:00:00Z`) + 86_400_000)
       .toISOString()
       .slice(0, 10);
@@ -188,6 +192,7 @@ export const createBirthdayLive = implement(createBirthday, (input) =>
 export const setWorkingLocationLive = implement(setWorkingLocation, (input) =>
   Effect.gen(function* working() {
     yield* requirePersonApproval(setWorkingLocation);
+    yield* takesAll(setWorkingLocation, input);
     yield* isPublicAs(input.account, PRIMARY, input.public_calendar);
     return yield* create(input, "workingLocation", {
       // Google shows a working location to everyone and never as busy.
@@ -198,18 +203,15 @@ export const setWorkingLocationLive = implement(setWorkingLocation, (input) =>
   })
 );
 
-export const describeOutOfOfficeLive = implementDescription(
+export const describeOutOfOfficeLive = describing(
   describeOutOfOffice,
-  (input: typeof createOutOfOffice.input.Type) =>
-    lineFor(outOfOfficeLine(input))
+  outOfOfficeLine
 );
-export const describeDecliningFocusTimeLive = implementDescription(
+export const describeDecliningFocusTimeLive = describing(
   describeDecliningFocusTime,
-  (input: typeof createDecliningFocusTime.input.Type) =>
-    lineFor(decliningFocusLine(input))
+  decliningFocusLine
 );
-export const describeWorkingLocationLive = implementDescription(
+export const describeWorkingLocationLive = describing(
   describeWorkingLocation,
-  (input: typeof setWorkingLocation.input.Type) =>
-    lineFor(workingLocationLine(input))
+  workingLocationLine
 );

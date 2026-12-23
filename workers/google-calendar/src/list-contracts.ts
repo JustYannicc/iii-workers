@@ -5,7 +5,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import { HANDS_BACK } from "./asks.ts";
 import { ListEntry, Notification, Reminder } from "./calendar-shapes.ts";
-import { account, calendarId, Failure } from "./common.ts";
+import { account, calendarId, Failure, WriteFailure } from "./common.ts";
 import { CalendarId } from "./shapes.ts";
 
 const which = CalendarId.annotate({
@@ -61,7 +61,7 @@ export const addListEntry = defineFunction({
   ...writes,
   description:
     "Adds a calendar the account may see already, such as a colleague's or a shared one, to its list in Google Calendar. It asks nobody for access: a calendar that is not shared with the account fails.",
-  error: Failure,
+  error: WriteFailure,
   id: "google-calendar::calendar-list::add",
   input: Schema.Struct({ account, calendar_id: which, ...look }),
   onBehalf: "nobody_else",
@@ -71,7 +71,7 @@ export const addListEntry = defineFunction({
 export const updateListEntry = defineFunction({
   ...writes,
   description: `Changes how a calendar shows in the account's list, for this account alone: shown, hidden, its colour or name, its default reminders and what Google emails the account about; only the fields given change. ${HANDS_BACK}`,
-  error: Failure,
+  error: WriteFailure,
   id: "google-calendar::calendar-list::update",
   input: Schema.Struct({ account, calendar_id: which, ...look }),
   onBehalf: "nobody_else",
@@ -98,7 +98,7 @@ export const removeListEntry = defineFunction({
   ...writes,
   description:
     "Takes a calendar someone else owns off the account's list, as Google Calendar's Unsubscribe does. The calendar stays, but the account may not find it again unless its owner shares it anew: google-calendar::calendar-list::update with hidden puts it out of sight instead, which can be undone.",
-  error: Failure,
+  error: WriteFailure,
   id: "google-calendar::calendar-list::remove",
   input: Schema.Struct({ account, calendar_id: which }),
   output: Removed,

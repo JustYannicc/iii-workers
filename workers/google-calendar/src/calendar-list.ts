@@ -14,6 +14,7 @@ import {
   updateListEntry,
 } from "./list-contracts.ts";
 import { service } from "./service.ts";
+import { takesAll } from "./takes.ts";
 import { when } from "./when.ts";
 
 const entryAt = (id: string): At => ({
@@ -99,7 +100,8 @@ const replaced = (
 };
 
 export const addListEntryLive = implement(addListEntry, (input) =>
-  logged("list-add").pipe(
+  takesAll(addListEntry, input).pipe(
+    Effect.andThen(logged("list-add")),
     Effect.andThen(
       service.send({
         account: input.account,
@@ -117,6 +119,7 @@ export const addListEntryLive = implement(addListEntry, (input) =>
 
 export const updateListEntryLive = implement(updateListEntry, (input) =>
   Effect.gen(function* update() {
+    yield* takesAll(updateListEntry, input);
     yield* logged("list-update");
     const { account, calendar_id } = input;
     const now = yield* readEntry(account, calendar_id);
@@ -135,7 +138,8 @@ export const updateListEntryLive = implement(updateListEntry, (input) =>
 );
 
 export const removeListEntryLive = implement(removeListEntry, (input) =>
-  logged("list-remove").pipe(
+  takesAll(removeListEntry, input).pipe(
+    Effect.andThen(logged("list-remove")),
     Effect.andThen(
       service.send({
         account: input.account,

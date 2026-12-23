@@ -21,11 +21,14 @@ import {
 export {
   AlreadyThere,
   BadTimes,
+  CannotTellUid,
   EventCancelled,
   Failure,
+  FieldNotTaken,
   NeedsAnotherRoute,
   NotInvited,
   ServiceRefused,
+  SomebodyElsesOwn,
   UnexpectedAnswer,
 } from "./common.ts";
 export {

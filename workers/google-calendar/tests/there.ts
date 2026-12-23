@@ -62,9 +62,16 @@ export const MINE_ALONE = [rule("user", "owner", "ada@example.com")];
 export const SHARED = [...MINE_ALONE, rule("user", "reader", "bo@example.com")];
 export const PUBLIC = [...MINE_ALONE, rule("default", "freeBusyReader")];
 
+// check-public: allow-next-line a made-up calendar, at the address Google gives such calendars
+export const TEAM_ID = "c_team1@group.calendar.google.com";
+// check-public: allow-next-line a made-up calendar, at the address Google gives such calendars
+export const GARDEN_ID = "c_garden1@group.calendar.google.com";
+/** Somebody else's own calendar, which has their address. */
+export const BOS = "bo@example.com";
+
 export const CALENDAR = {
   dataOwner: "ada@example.com",
-  id: "team@example.org",
+  id: TEAM_ID,
   labelProperties: {
     eventLabels: [
       { backgroundColor: "#ff0000", id: "l1", name: "Client" },
@@ -74,6 +81,9 @@ export const CALENDAR = {
   summary: "Team",
   timeZone: "America/Chicago",
 } satisfies Fields;
+
+/** The account's own calendar, which has its address. */
+const PRIMARY = { ...CALENDAR, id: "ada@example.com" } satisfies Fields;
 
 interface World {
   /** What Google answers a change with; the event unless given. */
@@ -117,5 +127,10 @@ export const there =
         timeZone: "America/Chicago",
       };
     }
-    return path.includes("/events/") ? event : calendar;
+    if (path.includes("/events/")) {
+      return event;
+    }
+    return path.endsWith("/calendars/primary")
+      ? { ...calendar, id: PRIMARY.id }
+      : calendar;
   };

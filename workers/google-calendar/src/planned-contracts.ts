@@ -170,7 +170,7 @@ export const createAppointmentSchedule = defineFunction({
 export const updateSetting = defineFunction({
   ...writes,
   ...notOffered(
-    "Changes one of the account's Google Calendar settings, such as weekStart or format24HourTime. Working hours, a calendar's notifications and its default reminders change now: google-calendar::calendars::update and google-calendar::calendar-list::update."
+    "Changes one of the account's Google Calendar settings, such as weekStart or format24HourTime. Working hours, a calendar's notifications and its default reminders change now: google-calendar::calendars::update-any for the working hours, which asks the person, and google-calendar::calendar-list::update for the others."
   ),
   id: "google-calendar::settings::update",
   input: Schema.Struct({

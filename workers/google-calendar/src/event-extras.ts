@@ -59,15 +59,37 @@ export const invited = {
   ),
 };
 
-/** The same fields where guests are not taken, so that naming some is refused and never dropped. */
-export const notInvited = (asking: string) => {
-  const refused = Schema.optionalKey(
+const refused = (asking: string) =>
+  Schema.optionalKey(
     Schema.Array(Email).annotate({
       description: `Not taken here: ${asking} does guests.`,
     })
   );
-  return { attendees: refused, optional_attendees: refused };
-};
+
+/** A new event's guests where they are not taken, so that naming some says which function does. */
+export const notInvited = (asking: string) => ({
+  attendees: refused(asking),
+  optional_attendees: refused(asking),
+});
+
+/** The same for a change, in every field that could name them. */
+export const guestsElsewhere = (asking: string) => ({
+  ...notInvited(asking),
+  add_guests: refused(asking),
+  add_optional_guests: refused(asking),
+  make_optional: refused(asking),
+  make_required: refused(asking),
+  remove_guests: refused(asking),
+});
+
+/** Whether the call names anyone to invite. */
+export const namesGuests = (input: {
+  readonly attendees?: readonly string[];
+  readonly optional_attendees?: readonly string[];
+}) =>
+  [input.attendees, input.optional_attendees].some(
+    (each) => (each ?? []).length > 0
+  );
 
 interface Extras {
   readonly attachments?: readonly { file_url: string; title?: string }[];

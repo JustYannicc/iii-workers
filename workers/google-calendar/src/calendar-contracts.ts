@@ -22,7 +22,7 @@ import {
   updateCalendarLine,
 } from "./calendar-lines.ts";
 import { CalendarInfo, WorkingHours } from "./calendar-shapes.ts";
-import { account, calendarId, Failure } from "./common.ts";
+import { account, calendarId, Failure, WriteFailure } from "./common.ts";
 import { CalendarId, Email, TimeZone } from "./shapes.ts";
 
 const which = CalendarId.annotate({
@@ -52,7 +52,7 @@ export const createCalendar = defineFunction({
   ...writes,
   description:
     "Makes a new secondary calendar owned by the account, and adds it to its list.",
-  error: Failure,
+  error: WriteFailure,
   id: "google-calendar::calendars::create",
   input: Schema.Struct({ account, summary: Schema.String, ...about }),
   onBehalf: "nobody_else",
@@ -82,7 +82,7 @@ const changeable = {
 
 export const updateCalendar = defineFunction({
   ...writes,
-  description: `Changes a calendar for everyone who has it: its name, description, place, time zone or event labels. Only the fields given change. ${HANDS_BACK} Leaving out a label, working hours, and a calendar everyone on the internet can see fail with AsksFirst, changing nothing: google-calendar::calendars::update-any does those, once the person approved it.`,
+  description: `Changes a calendar for everyone who has it: its name, description, place, time zone or event labels. Only the fields given change. ${HANDS_BACK} Leaving out a label, or any labels when Google does not say which it has, working hours, somebody else's own calendar, and one everyone on the internet can see fail with AsksFirst, changing nothing: google-calendar::calendars::update-any does those, once the person approved it.`,
   error: RunFailure,
   id: "google-calendar::calendars::update",
   input: Schema.Struct({
@@ -128,9 +128,9 @@ const UpdateInput = Schema.Struct({
   calendar_id: which,
   calendar_name: nameNow,
   ...changeable,
-  labels_gone: Schema.Array(Schema.String).annotate({
+  labels_gone: Schema.NullOr(Schema.Array(Schema.String)).annotate({
     description:
-      "The names of the labels event_labels leaves out, a label's colour when it has no name; [] for none. The person reads them when approving, and nothing changes when they are others.",
+      "The names of the labels event_labels leaves out, a label's colour when it has no name; [] for none, and when event_labels is not given; null when google-calendar::calendars::get gives labels_known false. The person reads them when approving, and nothing changes when they are others.",
   }),
   public_calendar: publicCalendar,
   working_hours: Schema.optionalKey(
@@ -144,7 +144,7 @@ export const updateAnyCalendar = defineFunction({
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
-  description: `Changes a calendar where google-calendar::calendars::update refuses: takes labels off it and off every event that has them, sets the account's working hours, or changes one everyone on the internet can see. ${ASKS}`,
+  description: `Changes a calendar where google-calendar::calendars::update refuses: takes labels off it and off every event that has them, sets the account's working hours, or changes somebody else's own calendar or one everyone on the internet can see. ${ASKS}`,
   error: SendFailure,
   input: UpdateInput.check(
     showsWhole(updateCalendarLine),

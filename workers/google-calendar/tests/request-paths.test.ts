@@ -91,7 +91,8 @@ const served = Layer.mergeAll(
 
 // A person's address, a group calendar's id and a holiday calendar's id, as Google names them.
 const MINE = "a.b+c@example.com";
-const GROUP = "c_q3+plan@example.org";
+// check-public: allow-next-line a made-up calendar, at the address Google gives such calendars
+const GROUP = "c_q3+plan@group.calendar.google.com";
 const HOLIDAY = "en.usa#holiday@example.net";
 // connect/service's Id: letters, digits, _ and -.
 const EVENT = "evt_1-a";
@@ -99,8 +100,11 @@ const RULE = "user:a.b+c@example.com";
 
 const V3 = "/calendar/v3";
 const MINE_AT = `${V3}/calendars/a.b%2Bc%40example.com`;
-const GROUP_AT = `${V3}/calendars/c_q3%2Bplan%40example.org`;
+const GROUP_AT = `${V3}/calendars/${encodeURIComponent(GROUP)}`;
 const HOLIDAY_AT = `${V3}/calendars/en.usa%23holiday%40example.net`;
+
+/** The look at which address is the account's own. */
+const OWNER = `GET ${V3}/calendars/primary`;
 
 const START = "2026-12-09T10:00:00Z";
 const END = "2026-12-09T11:00:00Z";
@@ -138,6 +142,9 @@ const google = (): Answer => ({
   },
   status: 200,
 });
+
+/** The account's own calendar, which has its address. */
+const mine: Answer = { body: { id: MINE, summary: "Team" }, status: 200 };
 
 /** The same, each calendar shared with nobody. */
 const alone = (sent: Sent): Answer =>
@@ -210,7 +217,7 @@ const cases: readonly Case[] = [
       start: START,
       summary: "Q3 plan/draft",
     }),
-    [`GET ${MINE_AT}/${ACL}`, `POST ${MINE_AT}/events`],
+    [OWNER, `GET ${MINE_AT}/${ACL}`, `POST ${MINE_AT}/events`],
   ],
   [
     "creating an event at local times, in the calendar's zone",
@@ -223,6 +230,7 @@ const cases: readonly Case[] = [
     }),
     [
       `GET ${V3}/users/me/calendarList/a.b%2Bc%40example.com?fields=timeZone`,
+      OWNER,
       `GET ${MINE_AT}/${ACL}`,
       `POST ${MINE_AT}/events`,
     ],
@@ -253,6 +261,7 @@ const cases: readonly Case[] = [
       summary: "Q3 plan/draft",
     }),
     [
+      OWNER,
       `GET ${MINE_AT}/events/evt_1-a`,
       `GET ${MINE_AT}/${ACL}`,
       `PATCH ${MINE_AT}/events/evt_1-a?sendUpdates=none`,
@@ -282,6 +291,7 @@ const cases: readonly Case[] = [
       summary: "Q3 plan/draft",
     }),
     [
+      OWNER,
       `GET ${MINE_AT}/events/evt_1-a`,
       `GET ${MINE_AT}/events?iCalUID=a.b%2Bc%40example.com&maxResults=250&showDeleted=true`,
       `GET ${MINE_AT}/${ACL}`,
@@ -312,6 +322,7 @@ const cases: readonly Case[] = [
       summary: "Q3 plan/draft",
     }),
     [
+      OWNER,
       `GET ${MINE_AT}/${ACL}`,
       `GET ${MINE_AT}/events?iCalUID=a.b%2Bc%40example.com&showDeleted=true`,
       `POST ${MINE_AT}/events/import`,
@@ -323,7 +334,7 @@ const cases: readonly Case[] = [
     [
       `GET ${MINE_AT}`,
       `GET ${MINE_AT}/events/evt_1-a`,
-      `PATCH ${MINE_AT}/events/evt_1-a`,
+      `PATCH ${MINE_AT}/events/evt_1-a?sendUpdates=externalOnly`,
     ],
   ],
 
@@ -331,6 +342,7 @@ const cases: readonly Case[] = [
     "deleting an event",
     call(deleteEvent, { account: "work", calendar_id: MINE, id: EVENT }),
     [
+      OWNER,
       `GET ${MINE_AT}/events/evt_1-a`,
       `DELETE ${MINE_AT}/events/evt_1-a?sendUpdates=none`,
     ],
@@ -359,8 +371,10 @@ const cases: readonly Case[] = [
     }),
     [
       `GET ${MINE_AT}/events/evt_1-a`,
+      OWNER,
+      `GET ${MINE_AT}/${ACL}`,
       `GET ${GROUP_AT}/${ACL}`,
-      `POST ${MINE_AT}/events/evt_1-a/move?destination=c_q3%2Bplan%40example.org&sendUpdates=none`,
+      `POST ${MINE_AT}/events/evt_1-a/move?destination=${encodeURIComponent(GROUP)}&sendUpdates=none`,
     ],
     alone,
   ],
@@ -368,6 +382,7 @@ const cases: readonly Case[] = [
     "moving an event to a group calendar",
     once(moveAnyEvent, {
       ...asRead,
+      has_label_now: false,
       calendar_id: MINE,
       destination: GROUP,
       destination_name: "Team",
@@ -378,7 +393,7 @@ const cases: readonly Case[] = [
       `GET ${GROUP_AT}`,
       `GET ${MINE_AT}/events/evt_1-a`,
       `GET ${GROUP_AT}/${ACL}`,
-      `POST ${MINE_AT}/events/evt_1-a/move?destination=c_q3%2Bplan%40example.org&sendUpdates=externalOnly`,
+      `POST ${MINE_AT}/events/evt_1-a/move?destination=${encodeURIComponent(GROUP)}&sendUpdates=externalOnly`,
     ],
   ],
 
@@ -393,7 +408,7 @@ const cases: readonly Case[] = [
     [
       `GET ${MINE_AT}`,
       `GET ${MINE_AT}/${ACL}`,
-      `POST ${MINE_AT}/events/quickAdd?text=Q3+plan%2Fdraft+with+a.b%2Bc%40example.com`,
+      `POST ${MINE_AT}/events/quickAdd?sendUpdates=externalOnly&text=Q3+plan%2Fdraft+with+a.b%2Bc%40example.com`,
     ],
   ],
 
@@ -420,6 +435,7 @@ const cases: readonly Case[] = [
       destination: GROUP,
       destination_name: "Team",
       public_destination: false,
+      public_details: false,
     }),
     [
       `GET ${MINE_AT}`,
@@ -442,6 +458,7 @@ const cases: readonly Case[] = [
       ),
     }),
     [
+      OWNER,
       `GET ${MINE_AT}/${ACL}`,
       `GET ${MINE_AT}/events?iCalUID=u1%40example.com&showDeleted=true`,
       `POST ${MINE_AT}/events/import`,
@@ -459,6 +476,7 @@ const cases: readonly Case[] = [
       ),
     }),
     [
+      OWNER,
       `GET ${MINE_AT}/${ACL}`,
       `GET ${V3}/users/me/calendarList/a.b%2Bc%40example.com?fields=timeZone`,
       `GET ${MINE_AT}/events?iCalUID=u1%40example.com&showDeleted=true`,
@@ -526,7 +544,7 @@ const cases: readonly Case[] = [
       date: "2026-12-09",
       summary: "Ada's birthday",
     }),
-    [`POST ${MINE_AT}/events`],
+    [OWNER, `POST ${MINE_AT}/events`],
   ],
   [
     "the first poll of a watched calendar",
@@ -681,7 +699,12 @@ const cases: readonly Case[] = [
 
 for (const [name, effect, expected, answer = google] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = withConnect(served, answer, FROM_HARNESS);
+    const { run, sent } = withConnect(
+      served,
+      (asked) =>
+        asked.path === `${V3}/calendars/primary` ? mine : answer(asked),
+      FROM_HARNESS
+    );
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
   });

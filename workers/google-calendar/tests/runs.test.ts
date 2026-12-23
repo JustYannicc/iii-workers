@@ -24,6 +24,7 @@ import { at, functions, google, withConnect } from "./harness.ts";
 import {
   BO,
   CALENDAR,
+  GARDEN_ID,
   GONE_DATE,
   INVITED,
   MET,
@@ -33,14 +34,14 @@ import {
   PUBLIC,
   SERIES,
   SHARED,
+  TEAM_ID,
   there,
 } from "./there.ts";
 
 const when = { end: "2026-12-09T11:00:00Z", start: "2026-12-09T10:00:00Z" };
 const plain = { ...when, summary: "Plants" };
-const DESTINATION = "garden@example.org";
-// check-public: allow-next-line a made-up calendar, at the address Google gives such calendars
-const OWN_OTHER = "c_garden1@group.calendar.google.com";
+const DESTINATION = GARDEN_ID;
+const OWN_OTHER = TEAM_ID;
 
 /** A call that was left to one that asks: which, why, and that nothing was changed. */
 const left = async (ran: ReturnType<typeof runs>) => {
@@ -182,7 +183,7 @@ const cases: readonly (readonly [
       await runs(
         updateEvent,
         { id: "e1", visibility: "private" },
-        there({ event: MOVED_DATE })
+        there({ event: MOVED_DATE, rules: MINE_ALONE })
       ),
     "events::update-any series",
   ],
@@ -384,7 +385,7 @@ const cases: readonly (readonly [
     async () =>
       await runs(
         updateCalendar,
-        { calendar_id: "team@example.org", event_labels: [] },
+        { calendar_id: TEAM_ID, event_labels: [] },
         there()
       ),
     "calendars::update-any labels",
@@ -395,7 +396,7 @@ const cases: readonly (readonly [
       await runs(
         updateCalendar,
         {
-          calendar_id: "team@example.org",
+          calendar_id: TEAM_ID,
           working_hours: { enabled: false, times: [] },
         },
         there()
@@ -407,7 +408,7 @@ const cases: readonly (readonly [
     async () =>
       await runs(
         updateCalendar,
-        { calendar_id: "team@example.org", summary: "x" },
+        { calendar_id: TEAM_ID, summary: "x" },
         there({ rules: PUBLIC })
       ),
     "calendars::update-any public_calendar",
@@ -423,7 +424,7 @@ for (const [name, ran, expected] of cases) {
 test("the failure says how many guests there are, and nobody's address, title or calendar", async () => {
   const { failure } = await runs(
     updateEvent,
-    { calendar_id: "team@example.org", id: "e1", summary: "New title" },
+    { calendar_id: TEAM_ID, id: "e1", summary: "New title" },
     there({ event: MET })
   );
   assert.ok(failure instanceof AsksFirst);
@@ -482,7 +483,7 @@ test("an event nobody else is on is changed in a shared calendar, and hands back
       location: "Garden",
       reminders: null,
       summary: "Pots",
-      visibility: "private",
+      visibility: "default",
       ...when,
     },
     there({ event, rules: SHARED })
@@ -572,18 +573,29 @@ test("an event that is deleted already is neither changed, moved nor deleted", a
 });
 
 test("an event moves between calendars nobody else has access to", async () => {
+  const answer = there({ event: { ...OWN, eventLabelId: "l1" } });
+  // A calendar beside the account's own can name itself.
+  const itself = {
+    id: "x",
+    role: "owner",
+    scope: { type: "user", value: OWN_OTHER },
+  };
   const { changes, result } = await runs(
     moveEvent,
     { destination: OWN_OTHER, id: "e1" },
-    there({
-      rules: [
-        ...MINE_ALONE,
-        // A calendar beside the account's own can name itself.
-        { id: "x", role: "owner", scope: { type: "user", value: OWN_OTHER } },
-      ],
-    })
+    (asked) => {
+      if (!asked.path.endsWith("/acl")) {
+        return answer(asked);
+      }
+      return {
+        items: asked.path.includes("primary")
+          ? MINE_ALONE
+          : [...MINE_ALONE, itself],
+      };
+    }
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, { label_id: "l1" });
   assert.deepEqual(changes[0]?.query, {
     destination: OWN_OTHER,
     sendUpdates: "none",
@@ -662,7 +674,7 @@ test("a calendar's name and a new label change, and hand back what they replaced
   const { changes, result } = await runs(
     updateCalendar,
     {
-      calendar_id: "team@example.org",
+      calendar_id: TEAM_ID,
       event_labels: [...labels, { color: "#0000ff", name: "New" }],
       location: "Chicago",
       summary: "Ours",
@@ -683,13 +695,13 @@ test("a calendar's look in the list hands back the one it replaced", async () =>
     accessRole: "reader",
     backgroundColor: "#9fe1e7",
     foregroundColor: "#000000",
-    id: "team@example.org",
+    id: TEAM_ID,
     summary: "Team",
   };
   const { result } = await runs(
     updateListEntry,
     {
-      calendar_id: "team@example.org",
+      calendar_id: TEAM_ID,
       color: "#ff0000",
       hidden: true,
       summary_override: "Ours",

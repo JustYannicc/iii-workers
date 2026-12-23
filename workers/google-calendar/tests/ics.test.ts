@@ -193,6 +193,7 @@ test("a copy of an event keeps what it is and gets its own times and a new Meet 
     organizer_now: null,
     public_destination: false,
     repeats_now: false,
+    public_details: false,
     start: "2026-12-10T10:00:00Z",
     start_now: "2026-12-09T10:00:00Z",
     summary_now: "Review",

@@ -224,12 +224,18 @@ const DECLINES: ReadonlyMap<string, "all" | "new"> = new Map([
   ["declineOnlyNewConflictingInvitations", "new"],
 ]);
 
-/** Which invitations at its time the event declines; a mode Google adds later reads as all. */
+/** The kinds of event that can decline invitations. */
+const CAN_DECLINE = new Set(["focusTime", "outOfOffice"]);
+
+/**
+ * Which invitations at its time the event declines. A mode Google adds later reads as all, and so
+ * does an event that can decline and does not say: Google does not document leaving that out.
+ */
 export const declinesOf = (event: GoogleEvent) => {
   const mode =
     event.outOfOfficeProperties?.autoDeclineMode ??
     event.focusTimeProperties?.autoDeclineMode ??
-    "declineNone";
+    (CAN_DECLINE.has(event.eventType ?? "default") ? "unsaid" : "declineNone");
   return mode === "declineNone" ? "none" : (DECLINES.get(mode) ?? "all");
 };
 

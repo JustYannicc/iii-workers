@@ -1,14 +1,18 @@
-// Who can see a calendar, from its sharing rules, and that a call names the calendar the person
-// read about. The rules name people, groups, domains and everyone; who is in a group, who holds the
-// calendar's secret address and an organization's admins they do not say.
+// Whose a calendar is and who can see it, from its address and its sharing rules, and that a call
+// names the calendar the person read about. The rules name people, groups, domains and everyone; who
+// is in a group, who holds the calendar's secret address and an organization's admins they do not
+// say.
 import { Effect } from "effect";
 
 import { heldTo, leftTo } from "./asks.ts";
+import type { AsksFirst } from "./asks.ts";
+import { SomebodyElsesOwn } from "./common.ts";
 import { GoogleCalendar, RuleList } from "./google-resources.ts";
 import type { GoogleRule } from "./google-resources.ts";
 import { PRIMARY, V3 } from "./google.ts";
 import type { At } from "./google.ts";
 import { service } from "./service.ts";
+import { isMade } from "./whose.ts";
 
 export const aclAt = (calendarId: string | undefined, ruleId?: string): At => ({
   params: { calendarId: calendarId ?? PRIMARY, ruleId },
@@ -20,6 +24,11 @@ export const calendarAt = (id: string): At => ({
   path: `${V3}/calendars/{id}`,
 });
 
+export const readCalendar = (account: string | undefined, id: string) =>
+  service
+    .send({ account, method: "GET", ...calendarAt(id) })
+    .pipe(service.as(GoogleCalendar));
+
 type Rule = typeof GoogleRule.Type;
 
 // A calendar takes up to 6,000 rules, and a page holds 250
@@ -30,7 +39,10 @@ const MOST_PAGES = 24;
 /** What Google answers an account that may not read the rules: only a writer or an owner may. */
 const NOT_ALLOWED = 403;
 
-/** Every rule that gives access to the calendar, or null when Google does not let them be read. */
+/**
+ * Every rule that gives access to the calendar, or null when Google does not let them be read or
+ * answers a page without its list, which it does not document leaving out.
+ */
 const rulesOf = (account: string | undefined, calendarId: string) =>
   Effect.gen(function* rules() {
     const found: Rule[] = [];
@@ -44,7 +56,10 @@ const rulesOf = (account: string | undefined, calendarId: string) =>
           query: { maxResults: PAGE, pageToken },
         })
         .pipe(service.as(RuleList));
-      found.push(...(list.items ?? []));
+      if (list.items === undefined) {
+        return null;
+      }
+      found.push(...list.items);
       pageToken = list.nextPageToken;
       if (pageToken === undefined) {
         return found.filter(({ role }) => role !== "none");
@@ -68,8 +83,42 @@ const isPublic = (account: string | undefined, calendarId: string) =>
     )
   );
 
-/** Where the addresses of calendars beside people's own are: a primary one has its person's. */
-const OF_NOBODY = "@group.calendar.google.com";
+/**
+ * Whether the calendar may be somebody else's own: neither one made beside people's own nor the
+ * account's. A room's, a feed's and a holiday calendar's address counts too, since nobody can tell
+ * from it whose day it is. An event's organizer.self says only that the calendar organizes it.
+ */
+const isAnothersOwn = (account: string | undefined, calendarId: string) =>
+  calendarId === PRIMARY || isMade(calendarId)
+    ? Effect.succeed(false)
+    : readCalendar(account, PRIMARY).pipe(
+        Effect.map(({ id }) => id.toLowerCase() !== calendarId.toLowerCase())
+      );
+
+/** Leaves a write to `asking` when the calendar is somebody else's own. */
+export const notAnothersOwn = Effect.fnUntraced(function* notAnothersOwn(
+  account: string | undefined,
+  calendarId: string,
+  asking: { readonly id: string }
+) {
+  yield* leftTo(
+    asking,
+    "anothers_own",
+    yield* isAnothersOwn(account, calendarId)
+  );
+});
+
+/** Refuses a write that no function does in somebody else's own calendar. */
+export const neverAnothersOwn = Effect.fnUntraced(function* neverAnothersOwn(
+  account: string | undefined,
+  calendarId: string
+) {
+  if (yield* isAnothersOwn(account, calendarId)) {
+    return yield* new SomebodyElsesOwn({
+      function_id: "google-calendar::events::create-any",
+    });
+  }
+});
 
 /**
  * Whether nobody but the account was given access: one person has it, and since the account could
@@ -80,8 +129,7 @@ const isTheirsAlone = (account: string | undefined, calendarId: string) =>
   rulesOf(account, calendarId).pipe(
     Effect.map((rules) => {
       const given = (rules ?? []).filter(
-        ({ scope }) =>
-          scope.value !== calendarId || !calendarId.endsWith(OF_NOBODY)
+        ({ scope }) => scope.value !== calendarId || !isMade(calendarId)
       );
       return given.length === 1 && given[0]?.scope.type === "user";
     })
@@ -100,17 +148,14 @@ export const notPublic = Effect.fnUntraced(function* notPublic(
   );
 });
 
-/** Leaves a write to `asking` when somebody else has access to where it would put the event. */
-export const notToOthers = Effect.fnUntraced(function* notToOthers(
+/** Leaves a write to `asking`, for `reason`, when somebody else has access to the calendar. */
+export const onlyTheirs = Effect.fnUntraced(function* onlyTheirs(
   account: string | undefined,
-  destination: string,
-  asking: { readonly id: string }
+  calendarId: string,
+  asking: { readonly id: string },
+  reason: AsksFirst["reason"] = "other_calendar"
 ) {
-  yield* leftTo(
-    asking,
-    "other_calendar",
-    !(yield* isTheirsAlone(account, destination))
-  );
+  yield* leftTo(asking, reason, !(yield* isTheirsAlone(account, calendarId)));
 });
 
 /** Fails with NotWhatWasApproved unless the calendar is public as the call says. */
@@ -125,11 +170,6 @@ export const isPublicAs = Effect.fnUntraced(function* isPublicAs(
     (yield* isPublic(account, calendarId)) === said
   );
 });
-
-export const readCalendar = (account: string | undefined, id: string) =>
-  service
-    .send({ account, method: "GET", ...calendarAt(id) })
-    .pipe(service.as(GoogleCalendar));
 
 /** The calendar, once it is called as the call says; fails with NotWhatWasApproved otherwise. */
 export const isCalled = (
