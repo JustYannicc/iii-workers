@@ -19,8 +19,14 @@ import { service as trello } from "../../../trello/src/service.ts";
 import { service as twitch } from "../../../twitch/src/service.ts";
 import { service as zendesk } from "../../../zendesk/src/service.ts";
 import { service as zoho } from "../../../zoho-people/src/service.ts";
-import { saveAccount, suiteName, suiteOf } from "../../src/accounts.ts";
+import {
+  saveAccount,
+  services,
+  suiteName,
+  suiteOf,
+} from "../../src/accounts.ts";
 import type { Service } from "../../src/contracts.ts";
+import { addClientLive } from "../../src/oauth-client-functions.ts";
 import { listClientsLive } from "../../src/oauth-client-list.ts";
 import { current, draw, target } from "./oauth-page.ts";
 
@@ -104,7 +110,11 @@ const add = async (
     document.body.textContent
   );
   // A suite of several services asks next which ones to sign in to.
-  if (document.querySelector('[role="dialog"] form') !== null) {
+  assert.equal(
+    document.querySelector('[role="dialog"] form') !== null,
+    save === "Save and continue"
+  );
+  if (save === "Save and continue") {
     await click(document, "Cancel");
   }
 };
@@ -402,4 +412,91 @@ test("a tab opened for a sign-in that cannot start is closed, and the app stays 
   });
   assert.match(container.textContent, /The app is saved\. Now sign in/u);
   assert.equal(button(container, "Connect Spotify").disabled, false);
+});
+
+test("a save that fails closes the tab it opened, and starts nothing", async () => {
+  const { container, tabs } = await draw(zoho.service);
+  await setUp(container, "localhost");
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      tabs.map(({ closed, sent }) => ({ closed, sent })),
+      [{ closed: true, sent: [] }]
+    );
+  });
+  assert.match(container.textContent, /Needs an app/u);
+});
+
+/** Miro after its sign-in moved: an account, and an app that belongs to the address before. */
+const moved = async () => {
+  const page = await draw(miro.service);
+  await setUp(page.container);
+  const { auth } = miro.service;
+  assert.ok(auth.type === "oauth2");
+  const stored = await page.run(
+    Effect.gen(function* movesAway() {
+      const [app] = (yield* listClientsLive.handler({})).clients;
+      assert.ok(app?.client_ref !== undefined && app.client_id !== undefined);
+      yield* saveAccount({
+        service: "miro",
+        account: "work",
+        client_ref: app.client_ref,
+        client_id: app.client_id,
+        identity: { id: "a", name: "Ada" },
+        connected_at: "2026-03-01T09:00:00Z",
+        scopes: [],
+        status: "connected",
+        on: { miro: miro.service.api.base_url },
+      });
+      yield* services.set("miro", {
+        ...miro.service,
+        auth: {
+          ...auth,
+          issuer: "https://new.example.com",
+          token_endpoint: "https://new.example.com/token",
+        },
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(stored), String(stored));
+  await act(async () => {
+    await page.host.fire("connect::services::register");
+    await page.host.fire("connect::accounts::on-changed");
+  });
+  return page;
+};
+
+test("a row with an account only saves a new app, under a name of its own, and signs nobody in", async () => {
+  const { container, tabs } = await moved();
+  const before = tabs.length;
+  await click(container, "Set up the app");
+  const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');
+  assert.ok(form);
+  // The app of the earlier address still has the service's name.
+  act(() => {
+    type(form, "name", "Miro new");
+    type(form, "client", "new-id");
+  });
+  await click(form, "Add client");
+  assert.ok(container.textContent.includes("new-id"));
+  assert.equal(tabs.length, before);
+});
+
+test("an app given in another tab closes the form here and asks nothing", async () => {
+  const { container, host, run } = await draw(gmail.service, [drive.service]);
+  await click(container, "Set up the app");
+  assert.ok(document.querySelector('[role="dialog"] form'));
+  const elsewhere = await run(
+    addClientLive.handler({
+      client_id: "other",
+      name: "Other",
+      suite: "google",
+    })
+  );
+  assert.ok(Exit.isSuccess(elsewhere), String(elsewhere));
+  await act(async () => {
+    await host.fire("connect::services::register");
+  });
+  await vi.waitFor(() => {
+    assert.equal(document.querySelector('[role="dialog"] form'), null);
+  });
 });
