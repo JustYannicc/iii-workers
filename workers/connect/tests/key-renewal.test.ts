@@ -314,6 +314,9 @@ test("a key in its last month is renewed for as long again, and works on without
   assert.equal(shown?.status, "connected");
   assert.equal(shown?.ends?.soon, false);
   assert.equal(shown?.ends?.at, `${dayIn(365)}T00:00:00.000Z`);
+  // The service has answered to the new key itself.
+  assert.equal(shown.proof, "proved");
+  assert.equal(shown.proved_at, new Date(NOW).toISOString());
   await check();
   assert.equal(renewals.length, 1);
   assert.ok(!lines.some((line) => /k-[12]/u.test(line)));
@@ -474,6 +477,23 @@ test("a new key the store does not take is kept and written later, and nobody is
   assert.equal(after?.status, "connected");
   assert.equal(after.last_error, undefined);
   assert.deepEqual(forge.renewals, ["k-1"]);
+});
+
+test("a new key counts as working only once the service has answered to it, at that time", async () => {
+  const forge = await world();
+  forge.state.silentAfter = true;
+  await forge.check();
+  assert.equal(forge.held(), "k-2");
+  const between = await forge.listed();
+  assert.equal(between?.status, "connected");
+  assert.equal(between.trouble, "key_replacing");
+  forge.state.silent = false;
+  forge.state.now = NOW + 3_600_000;
+  await forge.restart();
+  const after = await forge.listed();
+  assert.equal(after?.proof, "proved");
+  assert.equal(after.proved_at, new Date(forge.state.now).toISOString());
+  assert.equal(after.trouble, undefined);
 });
 
 /** A renewal whose new key the store refuses, while the old one is dead. */
