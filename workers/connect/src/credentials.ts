@@ -161,7 +161,9 @@ export interface CredentialsShape {
    */
   readonly trial: (
     service: Service,
-    record: AccountRecord
+    record: AccountRecord,
+    /** For a client of its own: ask the service now, never answer with a token held already. */
+    fresh?: boolean
   ) => Effect.Effect<
     Redacted.Redacted,
     SignInRequired | ServiceUnavailable,
@@ -599,7 +601,8 @@ const credentialsOnly: Layer.Layer<
       service: Service,
       record: AccountRecord,
       rejected: Redacted.Redacted | undefined,
-      quiet: boolean
+      quiet: boolean,
+      fresh?: boolean
     ) {
       const fail = Effect.fnUntraced(function* fail(reason: Said) {
         const url = quiet
@@ -673,7 +676,8 @@ const credentialsOnly: Layer.Layer<
           record,
           parts.user,
           value.value,
-          rejected
+          rejected,
+          fresh === true
         ).pipe(
           // Both are connect's own failures (oauth.ts), in its words.
           Effect.catchTag("OAuthRejected", (failure) =>
@@ -714,7 +718,8 @@ const credentialsOnly: Layer.Layer<
       record: AccountRecord,
       clientId: string,
       clientSecret: Redacted.Redacted,
-      rejected: Redacted.Redacted | undefined
+      rejected: Redacted.Redacted | undefined,
+      fresh: boolean
     ) => {
       // One token per account, for the endpoint and secret it was asked with: a changed secret or
       // address asks again, and no account is handed another's.
@@ -728,6 +733,7 @@ const credentialsOnly: Layer.Layer<
         const at = yield* Clock.currentTimeMillis;
         const known = machines.get(name);
         const stale =
+          fresh ||
           known === undefined ||
           known.until <= at ||
           (rejected !== undefined &&
@@ -1572,7 +1578,7 @@ const credentialsOnly: Layer.Layer<
         Effect.map((found) => found.flatMap((each) => Option.toArray(each))),
         Effect.mapError(unavailable("connect"))
       ),
-      trial: (service, record) =>
+      trial: (service, record, fresh) =>
         signsIn(service)
           ? renew(service, record, undefined, record).pipe(
               Semaphore.withPermits(
@@ -1580,7 +1586,7 @@ const credentialsOnly: Layer.Layer<
                 1
               )
             )
-          : key(service, record, undefined, true),
+          : key(service, record, undefined, true, fresh),
       token: Effect.fnUntraced(function* token(
         service,
         record,

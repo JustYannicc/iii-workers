@@ -80,7 +80,9 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
 ) {
   // Both failures are connect's own (credentials.ts), said again from the phrase they carry; the
   // key's reference is never said, since a failure names no secret's name.
-  const key = yield* (yield* Credentials).trial(service, trial).pipe(
+  // Asked of the service now: a token held from before would pass another client's id, or a client
+  // revoked since.
+  const key = yield* (yield* Credentials).trial(service, trial, true).pipe(
     Effect.catchTag("SignInRequired", (failure) => {
       const said = fromSaid(failure);
       return Effect.fail(
