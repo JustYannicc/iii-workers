@@ -6,6 +6,7 @@ import { mcpAccountsList, STOCK_READ_TIMEOUT_MS } from "./contracts.ts";
 import type {
   McpAccess,
   McpAccountState,
+  McpProof,
   McpRemovalStep,
 } from "./contracts.ts";
 import {
@@ -19,6 +20,7 @@ import type {
   KeptMcpAccountRecord,
   McpService,
 } from "./mcp-account-records.ts";
+import { mcpChecks, proofFields, whyAt, whyByHand } from "./mcp-checks.ts";
 import type { guardAnswer, Managed } from "./mcp-client-calls.ts";
 import { accessForPage, revisionOf } from "./mcp-grant-state.ts";
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
@@ -27,7 +29,7 @@ import { labelOf, ofService, stateOf } from "./mcp-names.ts";
 import { templateProblem } from "./mcp-oauth.ts";
 
 /** One account as the page draws it. */
-interface Shown {
+interface Shown extends Partial<typeof McpProof.Type> {
   readonly access?: typeof McpAccess.Type;
   readonly label: string;
   readonly title?: string;
@@ -142,7 +144,11 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
       reach,
       manual,
       conflicts,
+      since,
     } = yield* inventory;
+    const checks = new Map(
+      (yield* mcpChecks.list).map((check) => [check.server, check] as const)
+    );
     const rows = [];
     const blocked = [];
     for (const service of declared) {
@@ -162,7 +168,15 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
       ).map((row): Shown =>
         conflicts.has(row.server)
           ? { ...row, by: "conflict", state: "unknown" }
-          : row
+          : {
+              ...row,
+              ...(row.by === "connect" &&
+                proofFields(
+                  checks.get(row.server),
+                  { since: since.get(row.server), state: row.state },
+                  whyAt(service)
+                )),
+            }
       );
       // Bound the entire batch. Slow binding reads must leave sign-in and Stop available.
       const checked = yield* Effect.forEach(
@@ -213,7 +227,14 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
           ? ("ready" as const)
           : ("cant_check" as const),
       manual: [...manual.values()]
-        .map(({ row }) => row)
+        .map(({ row }) => ({
+          ...row,
+          ...proofFields(
+            checks.get(row.server),
+            { since: since.get(row.server), state: row.state },
+            whyByHand
+          ),
+        }))
         .toSorted((a, b) => a.server.localeCompare(b.server)),
     };
   })

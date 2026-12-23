@@ -37,6 +37,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::mcp-grants::stop` — Connections page only. Ends agent access without signing the person out.
 - `connect::mcp-grants::list` — Only mcp-access can read grants. Agents use `mcp-access::read` for permitted reads.
 - `connect::mcp-accounts::list` — Connections page only. Shows authenticated HTTP entries from mcp-client and accounts of declared MCP services.
+- `connect::mcp-accounts::check` — Connections page only. Asks an MCP account's server for its list of tools now; no tool is called.
 - `connect::mcp-accounts::manage` — Connections page only. Direct the person there to sign in, retry or sign out. Server approval and credential settings stay in mcp-client.
 - `connect::mcp-accounts::add` — Connections page only. Takes `service` and `label`. If the guard rule or managed functions are missing, the operator must enable them.
 - `connect::mcp-accounts::sign-in-again` — Connections page only. Starts OAuth for the selected `service` and `label`.

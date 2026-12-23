@@ -113,6 +113,7 @@ import {
   mcpAccountsSignInLive,
   mcpAccountsSignOutLive,
 } from "./mcp-accounts.ts";
+import { checkMcpAccounts, mcpAccountsCheckLive } from "./mcp-checks.ts";
 import { mcpServersChanged } from "./mcp-client-calls.ts";
 import {
   mcpClientsListLive,
@@ -300,6 +301,7 @@ const functions = serve(
   mcpGrantsListLive,
   mcpAccountsListLive,
   mcpAccountsManageLive,
+  mcpAccountsCheckLive,
   mcpAccountsAddLive,
   mcpAccountsSignInLive,
   mcpAccountsSignOutLive,
@@ -477,6 +479,7 @@ const recovery = Layer.effectDiscard(
   Effect.gen(function* recovery() {
     yield* retryMissedChecks.pipe(Effect.forkScoped);
     yield* checkAsConnected.pipe(Effect.forkScoped);
+    yield* checkMcpAccounts.pipe(Effect.forkScoped);
     const store = yield* TokenStore;
     yield* store.changes.pipe(
       Stream.tap(forgetKeyLimits),
