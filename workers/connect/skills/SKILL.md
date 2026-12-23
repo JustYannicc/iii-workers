@@ -60,7 +60,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::device-state` — only the registering worker can follow its service's device sign-in
 - `connect::accounts::device` — not for agents (refuses every caller but the service's own worker): the device an Amazon sign-in registered as (customer id, device type, serial), which an Audible download's voucher is sealed for. Never a token or key.
 - `connect::accounts::set-default` — only the Connections page may call it: choose the account calls use when they name none. It is the first one connected until this is called.
-- `connect::accounts::rename` — only the Connections page may call it: give an account another name; calls have to use the new one.
+- `connect::accounts::rename` — only the Connections page may call it: give an account another name; calls have to use the new one. An account signed in on a website keeps the name calls use and only shows the new one (`title`).
 - `connect::accounts::label` — only the Connections page may call it: set an account's labels, such as personal or work, replacing the ones it had.
 - `connect::accounts::leave-out` — only the Connections page may call it: keep which of a suite's services the person leaves out for an account; it turns nothing on or off.
 - `connect::inputs::set` and `connect::inputs::remove` — only the Connections page may call them: give, replace or forget one of an account's inputs, the secrets a service's requests may carry ({"$input": name} in a request's body). A `RequestRefused` that says something only the person can give is missing means one of these: tell the person to open Connections, where the account now asks for it, then call the function again.

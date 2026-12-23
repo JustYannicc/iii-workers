@@ -9,6 +9,8 @@ export const webSessionCustodyPhrases = {
     "only the workers this engine names as keepers keep web sessions",
   "web-session-custody.removed-meanwhile":
     "it was removed while it was being made. Try again.",
+  "web-session-custody.name-taken":
+    "another account is shown under that name. Choose another one.",
   "web-session-custody.unreadable":
     "Connect could not read the account. Its session was left alone.",
   "web-session-custody.leftover-not-deleted":

@@ -25,6 +25,7 @@ import {
   storedAccount,
   suiteOf,
   takeAccountIf,
+  accountsOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { webForget } from "./callees.ts";
@@ -100,6 +101,17 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
         created: false,
         kept: Option.none<AccountRecord>(),
         why: say("web-session-custody.unreadable"),
+      };
+    }
+    const titled = (yield* accountsOf(suite)).some(
+      ({ title }) => title === account
+    );
+    if (titled) {
+      // The person calls another account that: approvals would name the wrong one.
+      return {
+        created: false,
+        kept: Option.none<AccountRecord>(),
+        why: say("web-session-custody.name-taken"),
       };
     }
     const members = webMembers(yield* services.list, site);
