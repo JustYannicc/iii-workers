@@ -1180,6 +1180,12 @@ test("a deletion for good names what goes, and commits only when the page reads 
         notApproved: yield* forgetRun(naming, "bob", { seen: "Ada" }),
         // A preview that names nothing that goes, or names it as something published.
         unnamed: yield* forgetRun([go, fill, bare, commit], "bob", approved),
+        // Only spaces, or only an id, tell the person nothing about what goes.
+        blank: yield* forgetRun(naming, "  ", { ...approved, name: "  " }),
+        bareId: yield* forgetRun(naming, "800001", {
+          ...approved,
+          name: "800001",
+        }),
         published: yield* forgetRun([go, fill, reads, commit], "bob", approved),
         // Nobody sees a deletion, so no audience goes with it.
         audience: yield* forgetRun(
@@ -1195,6 +1201,8 @@ test("a deletion for good names what goes, and commits only when the page reads 
   assert.deepEqual(result.success, {
     approved: "ok",
     audience: "NotAllowed",
+    bareId: "NotAllowed",
+    blank: "NotAllowed",
     notApproved: "NotAllowed",
     otherThing: "NotAsAgreed",
     published: "NotAllowed",

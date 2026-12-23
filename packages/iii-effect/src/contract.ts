@@ -134,15 +134,16 @@ export interface FunctionSpec<I, O, E> {
  * `spends` their money, `sends` something to someone else as them, `acts_physically` in the
  * world (a lock, a heater, a garage door), `deletes_for_good`: it reaches nobody else, but the
  * person cannot get back what it takes (no bin, archive or version history gives it back whole;
- * also when it cannot tell), `sends_to_person`, to the person themselves at the account's own
- * address, or `nobody_else`: it changes the person's own things or shared ones in a way that can be
- * taken back, or the worker's own state, costs nothing, reaches nobody and shows nobody anything new
- * (`sends` when it cannot tell). The first four run only on a person's approval of exactly that
- * call (`requirePersonApproval`); `sends_to_person` takes its recipient
- * from the account (`thePerson`), never from an argument. `administers` is a write no single
- * approval bounds: running arbitrary code with an account's rights, replacing a whole system's
- * setup, changing who else may use it. It is never reachable through an agent, and for now it
- * always refuses (`refuses`).
+ * also when it cannot tell), or it swaps a whole collection for another, which always asks, also
+ * where the service keeps the old one for a while; `sends_to_person`, to the person themselves at
+ * the account's own address, or `nobody_else`: it changes the person's own things or shared ones in
+ * a way that can be taken back, or the worker's own state, costs nothing, reaches nobody and shows
+ * nobody anything new (`sends` when it cannot tell). The first four run only on a person's approval
+ * of exactly that call (`requirePersonApproval`); `sends_to_person` takes its recipient from the
+ * account (`thePerson`), never from an argument. `administers` is a write no single approval
+ * bounds: running arbitrary code with an account's rights, replacing a whole system's setup,
+ * changing who else may use it. It is never reachable through an agent, and for now it always
+ * refuses (`refuses`).
  */
 export type OnBehalf =
   | "spends"
@@ -453,7 +454,8 @@ export const defineFunction = <I, O, E = never>(spec: {
   readonly approvalDescribe?: string | undefined;
   /**
    * What it does in a person's name: `spends` money, `sends` to someone else, `acts_physically`,
-   * `deletes_for_good` (the person cannot get back what it takes; also when it cannot tell),
+   * `deletes_for_good` (the person cannot get back what it takes, also when it cannot tell, or it
+   * swaps a whole collection),
    * `administers` (what no single approval bounds; never through an agent, refuses for now),
    * `sends_to_person`, or `nobody_else` (it changes only the person's own things, the worker's own
    * state, or something shared in a way that can be taken back, costs nothing, reaches nobody and
@@ -464,7 +466,8 @@ export const defineFunction = <I, O, E = never>(spec: {
   /**
    * For a `"nobody_else"` write that deletes, removes or replaces by its name: in one sentence, why
    * nothing is lost for good ("it stays in the library", "the service gives it back for 30 days").
-   * `pnpm check:worker` asks for it; a write that has no such sentence is `"deletes_for_good"`.
+   * `pnpm check:worker` asks for it; a write that has no such sentence, or that swaps a whole
+   * collection, is `"deletes_for_good"`.
    */
   readonly keeps?: string | undefined;
   /**
