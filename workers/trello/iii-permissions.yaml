@@ -1,8 +1,13 @@
 # Agent permissions for the trello worker. First match wins.
 #
-# Reading a person's boards, lists and cards changes nothing, so an agent may do it without
-# approval. Everything that writes to Trello (create or update a card, comment) is left out and
-# needs approval: it acts in the person's name where everyone on the board sees it.
+# Reading a person's boards, lists, cards and notifications changes nothing, so an agent may do it
+# without approval. Everything that writes to Trello is left out and needs approval: it acts in the
+# person's name where everyone on the board sees it.
+#
+# Every write but cards::create, cards::update and comments::create also refuses unless the person
+# approved exactly that call (package person-approval): keep those in approval-gate's always_ask,
+# where no mode or grant lifts it. The ::describe functions are what the person reads there; they
+# change nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -14,3 +19,32 @@ rules:
   - trello::lists::list
   - trello::cards::list
   - trello::cards::get
+  - trello::checklists::list
+  - trello::comments::list
+  - trello::labels::list
+  - trello::attachments::list
+  - trello::board-members::list
+  - trello::workspaces::list
+  - trello::search::find
+  - trello::notifications::list
+  - trello::boards::create::describe
+  - trello::boards::update::describe
+  - trello::boards::delete::describe
+  - trello::board-members::invite::describe
+  - trello::board-members::remove::describe
+  - trello::lists::create::describe
+  - trello::lists::update::describe
+  - trello::cards::copy::describe
+  - trello::cards::delete::describe
+  - trello::checklists::create::describe
+  - trello::checklists::delete::describe
+  - trello::check-items::create::describe
+  - trello::check-items::update::describe
+  - trello::check-items::delete::describe
+  - trello::comments::update::describe
+  - trello::comments::delete::describe
+  - trello::labels::create::describe
+  - trello::labels::update::describe
+  - trello::labels::delete::describe
+  - trello::attachments::create::describe
+  - trello::attachments::delete::describe

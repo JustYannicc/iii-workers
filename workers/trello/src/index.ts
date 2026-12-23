@@ -4,7 +4,11 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { attachmentsLive } from "./attachments.ts";
+import { boardChangesLive } from "./board-changes.ts";
+import { boardMembersLive } from "./board-members.ts";
 import { getMemberLive, listBoardsLive, listListsLive } from "./boards.ts";
+import { cardChangesLive } from "./card-changes.ts";
 import {
   createCardLive,
   createCommentLive,
@@ -12,12 +16,17 @@ import {
   listCardsLive,
   updateCardLive,
 } from "./cards.ts";
+import { checklistsLive } from "./checklists.ts";
+import { commentsLive } from "./comments.ts";
+import { findingLive } from "./find.ts";
+import { labelsLive } from "./labels.ts";
+import { listChangesLive } from "./list-changes.ts";
 import { service } from "./service.ts";
 
 const worker = layer({
   connections: manifest.connections,
   description:
-    "Trello boards, lists and cards as functions, for any Trello account connected through Connect.",
+    "Trello boards, lists, cards and what is on them as functions, for any Trello account connected through Connect.",
   name: manifest.name,
   version: manifest.version,
 });
@@ -30,7 +39,16 @@ const functions = serve(
   getCardLive,
   createCardLive,
   updateCardLive,
-  createCommentLive
+  createCommentLive,
+  ...boardChangesLive,
+  ...boardMembersLive,
+  ...listChangesLive,
+  ...cardChangesLive,
+  ...checklistsLive,
+  ...commentsLive,
+  ...labelsLive,
+  ...attachmentsLive,
+  ...findingLive
 );
 
 // The functions, and the description connect needs, registered when the worker starts.

@@ -742,7 +742,6 @@
     "workers/migros/src/route.ts": 2,
     "workers/miro/tests/functions.test.ts": 1,
     "workers/swiss-open-data/src/source.ts": 2,
-    "workers/trello/src/contracts.ts": 2,
     "workers/web-sessions/src/browser.ts": 2,
     "workers/web-sessions/src/pace.ts": 2,
     "workers/web-sessions/src/store.ts": 2

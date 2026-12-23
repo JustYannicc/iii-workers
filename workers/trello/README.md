@@ -1,6 +1,6 @@
 # trello
 
-Trello's boards, lists and cards as functions on the engine, for any Trello account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+Trello's boards, lists, cards and what is on them as functions on the engine, for any Trello account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no token and has no settings. It tells connect how Trello signs people in and where its API is, and sends every request through `connect::request`, which adds the account's token.
 
@@ -49,6 +49,8 @@ Trello also has older ways in, which this worker does not use: an API key with a
 
 Every function takes `account`, the name of a connected Trello account, and uses the default account without it. Ids are Trello's own; a board or card also takes its short link, the code in its address.
 
+Others on a board see what changes there, so the functions marked **asks** are sends (`onBehalf: "sends"`): each runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. An id says nothing to a person, so each of those calls also carries what the thing is called now (`board_name`, `card_name`, `name_now`, or how a comment begins, `starts_with`). The person reads it, and the worker checks it against Trello before it changes anything. Put these functions in approval-gate's `always_ask`.
+
 | Function | Does |
 | --- | --- |
 | `trello::members::get` | Who the account is, or another member by id or username |
@@ -59,6 +61,38 @@ Every function takes `account`, the name of a connected Trello account, and uses
 | `trello::cards::create` | A new card in a list |
 | `trello::cards::update` | Change a card: title, description, due date, labels, members; move it to another list; archive it |
 | `trello::comments::create` | A comment on a card |
+| `trello::comments::list` | A card's comments, and who wrote them |
+| `trello::comments::update` | Reword one of the person's comments (**asks**) |
+| `trello::comments::delete` | Remove a comment for good (**asks**) |
+| `trello::cards::copy` | Copy a card into a list, with everything on it or only some (**asks**) |
+| `trello::cards::delete` | Remove a card for good (**asks**) |
+| `trello::checklists::list` | A card's checklists, their items and which are ticked |
+| `trello::checklists::create` | Add an empty checklist to a card (**asks**) |
+| `trello::checklists::delete` | Remove a checklist for good, with its items (**asks**) |
+| `trello::check-items::create` | Add an item to a checklist (**asks**) |
+| `trello::check-items::update` | Tick, untick, reword or move an item (**asks**) |
+| `trello::check-items::delete` | Remove an item for good (**asks**) |
+| `trello::attachments::list` | A card's files and links |
+| `trello::attachments::create` | Attach a link to a card (**asks**) |
+| `trello::attachments::delete` | Remove a file or link for good (**asks**) |
+| `trello::lists::create` | Add a list to a board (**asks**) |
+| `trello::lists::update` | Rename a list, archive it, bring it back, or move it, to another board too (**asks**) |
+| `trello::labels::list` | A board's labels |
+| `trello::labels::create`, `trello::labels::update` | Make a label, or change its name or color (**asks**) |
+| `trello::labels::delete` | Remove a label for good, from every card too (**asks**) |
+| `trello::boards::create` | Make a board (**asks**) |
+| `trello::boards::update` | Rename a board, describe it, archive it, bring it back, change who sees it, or move it to another Workspace (**asks**) |
+| `trello::boards::delete` | Remove a board for good, with its lists and cards (**asks**) |
+| `trello::board-members::list` | Who is on a board, and as what |
+| `trello::board-members::invite` | Invite someone to a board, by email or username (**asks**) |
+| `trello::board-members::remove` | Take someone off a board (**asks**) |
+| `trello::workspaces::list` | The Workspaces the account is in |
+| `trello::search::find` | Search cards and boards |
+| `trello::notifications::list` | What Trello told the account about |
+
+These need a right connect has asked Trello for only since this worker had them, so an account connected before may have to sign in again: `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::workspaces::list`, and naming a Workspace on `trello::boards::create` or `trello::boards::update`.
+
+Not here: deleting a list, which Trello has no way to do (archive it), uploading a file, custom fields, reactions, stickers, stars and watching, marking notifications as read, and changing a Workspace or who is in it.
 
 ```sh
 pnpm --filter connect dev
@@ -75,17 +109,22 @@ pnpm call trello::cards::list '{"board_id":"…"}'
 | `SignInRequired` | The sign-in ended: the person removed the app, or the refresh token ran out | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Trello or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Trello answered with an error, such as a card that does not exist | Read its `reason` |
+| `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
+| `NotWhatWasApproved` | The id names something else than the person read when approving; nothing was changed | Read it again and ask with the name it has now |
 | `UnexpectedAnswer` | Trello answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Permissions
 
-The five reads change nothing, so agents may call them without approval, and they say so to MCP hosts (`readOnly`). `trello::cards::create`, `trello::cards::update` and `trello::comments::create` write in the person's name where others on the board see it: they need approval ([`iii-permissions.yaml`](iii-permissions.yaml)). Deleting a card is not offered; archiving is, through `trello::cards::update`.
+The reads change nothing, so agents may call them without approval, and they say so to MCP hosts (`readOnly`). `trello::cards::create`, `trello::cards::update` and `trello::comments::create` write in the person's name where others on the board see it: they need approval ([`iii-permissions.yaml`](iii-permissions.yaml)). Every other write needs the person's approval of exactly that call.
 
 ## Files
 
 | File | For |
 | --- | --- |
 | `src/service.ts` | How Trello signs in, where its API is, whose a sign-in is |
-| `src/contracts.ts` | The functions' contracts and the shapes of a member, board, list, card and comment |
-| `src/boards.ts`, `src/cards.ts` | The handlers |
+| `src/contracts.ts` | The functions' contracts, those in the `*-contracts.ts` files, one per thing, included |
+| `src/fields.ts`, `src/shapes.ts` | The fields and failures the contracts share; what Trello answers |
+| `src/boards.ts`, `src/cards.ts` | The handlers of the first reads and of creating, changing and commenting on cards |
+| `src/board-changes.ts`, `src/board-members.ts`, `src/list-changes.ts`, `src/card-changes.ts`, `src/checklists.ts`, `src/comments.ts`, `src/labels.ts`, `src/attachments.ts`, `src/find.ts` | The other handlers |
+| `src/approved.ts` | Checking that an approved call's id names what the person read, and the words they read |
 | `tests/` | The handlers against a stand-in for connect |

@@ -1,0 +1,88 @@
+// The comments on a card: read, reworded and deleted, both changes on the person's approval of
+// exactly that call (`onBehalf: "sends"`). Trello lets a person reword only their own.
+import { Id } from "connect/service";
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
+
+import {
+  account,
+  ASKS,
+  Done,
+  Failure,
+  onCard,
+  optional,
+  SendFailure,
+} from "./fields.ts";
+import { By, Comment } from "./shapes.ts";
+
+/** How much of a comment tells the person which one it is. */
+const ENOUGH = 200;
+
+const onComment = {
+  account,
+  card_id: onCard.card_id,
+  id: Id.annotate({ description: "The comment, from trello::comments::list." }),
+  starts_with: Schema.NonEmptyString.check(Schema.isMaxLength(ENOUGH)).annotate(
+    {
+      description:
+        "How the comment begins now, all of it when it is short: up to 200 characters. The person reads it when approving, and nothing changes when the comment begins otherwise.",
+    }
+  ),
+};
+
+export const listComments = defineFunction({
+  description:
+    "Reads the comments on a Trello card, the newest first, 50 to a page.",
+  error: Failure,
+  id: "trello::comments::list",
+  input: Schema.Struct({
+    account,
+    card_id: onCard.card_id,
+    page: optional(
+      Schema.Int.check(Schema.isBetween({ maximum: 19, minimum: 0 })),
+      "Which page, from 0; a page with fewer than 50 comments is the last."
+    ),
+  }),
+  output: Schema.Struct({
+    comments: Schema.Array(
+      Schema.Struct({
+        ...Comment.fields,
+        by: optional(
+          By,
+          "Who wrote it; left out when their account is no longer there."
+        ),
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
+export const updateComment = defineFunction({
+  approvalDescribe: describeId({ id: "trello::comments::update" }),
+  description: `Replaces the text of one of the person's comments on a Trello card. ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
+  error: SendFailure,
+  id: "trello::comments::update",
+  input: Schema.Struct({
+    ...onComment,
+    text: Schema.NonEmptyString.annotate({
+      description: "The comment's whole new text, Markdown.",
+    }),
+  }),
+  onBehalf: "sends",
+  output: Comment,
+});
+
+export const deleteComment = defineFunction({
+  approvalDescribe: describeId({ id: "trello::comments::delete" }),
+  description: `Deletes a comment on a Trello card for good, for everyone on the board. It runs only after the person approves exactly this call.`,
+  error: SendFailure,
+  id: "trello::comments::delete",
+  input: Schema.Struct(onComment),
+  onBehalf: "sends",
+  output: Done,
+});
+
+/** What the person approving each reads; approval-gate calls them. They change nothing. */
+export const describeUpdateComment = describeContract(updateComment);
+export const describeDeleteComment = describeContract(deleteComment);

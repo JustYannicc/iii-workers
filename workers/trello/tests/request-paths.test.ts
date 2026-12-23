@@ -19,10 +19,17 @@ import {
   createComment,
   getCard,
   getMember,
+  listAttachments,
+  listBoardMembers,
   listCards,
+  listChecklists,
+  listComments,
+  listLabels,
   listLists,
   updateCard,
 } from "../src/contracts.ts";
+import { changes } from "./changes.ts";
+import { ok, standIn } from "./fixtures.ts";
 
 const functions = serve(
   getMemberLive,
@@ -103,5 +110,54 @@ for (const [name, effect, expected] of cases) {
     const { run, sent } = withConnect(functions, { body: {}, status: 200 });
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
+  });
+}
+
+const reads: readonly Case[] = [
+  [
+    "a card's checklists",
+    call(listChecklists, { card_id: CARD }),
+    [
+      "GET /1/cards/Card_1-a/checklists?checkItem_fields=due%2Cname%2Cstate&fields=name",
+    ],
+  ],
+  [
+    "a card's comments, the second page",
+    call(listComments, { card_id: CARD, page: 1 }),
+    [
+      "GET /1/cards/Card_1-a/actions?fields=data%2Cdate&filter=commentCard&memberCreator_fields=fullName%2Cusername&page=1",
+    ],
+  ],
+  [
+    "a card's attachments",
+    call(listAttachments, { card_id: CARD }),
+    ["GET /1/cards/Card_1-a/attachments?fields=date%2CisUpload%2Cname%2Curl"],
+  ],
+  [
+    "a board's labels",
+    call(listLabels, { board_id: BOARD }),
+    ["GET /1/boards/AbCd_12-x/labels?fields=color%2Cname&limit=1000"],
+  ],
+  [
+    "a board's members",
+    call(listBoardMembers, { board_id: BOARD }),
+    [
+      "GET /1/boards/AbCd_12-x/memberships?member=true&member_fields=fullName%2Cusername",
+    ],
+  ],
+];
+
+for (const [name, effect, expected] of reads) {
+  test(`${name}: ${expected.join(", ")}`, async () => {
+    const { run, sent } = standIn(ok([]));
+    await run(effect);
+    assert.deepEqual(sent.map(wentTo), expected);
+  });
+}
+
+for (const one of changes) {
+  test(`${one.id} sends ${one.expected.paths.join(", ")}`, async () => {
+    const { sent } = await one.approved();
+    assert.deepEqual(sent.map(wentTo), one.expected.paths);
   });
 }
