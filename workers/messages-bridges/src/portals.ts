@@ -14,6 +14,7 @@ import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
 import type { Joined, RoomEvent } from "./matrix.ts";
 import { networkOf } from "./networks/index.ts";
+import { ENDS } from "./sign-in-words.ts";
 
 /** The state events a portal's bridge info comes in: bridgev2's, and older bridges'. */
 export const BRIDGE_INFO = new Set(["m.bridge", "uk.half-shot.bridge"]);
@@ -78,7 +79,43 @@ export const everyLogin = Effect.gen(function* listing() {
   return { answered, unanswered };
 });
 
-/** A login as an account of the model. */
+/**
+ * Whether a login needs a new sign-in. `held`: its network holds the account back (locked,
+ * suspended, a check to do in its own app). The bridge says bad credentials then too, but a new
+ * sign-in would not help, and one too many is what gets an account limited. It mostly passes by
+ * itself; a real sign-out behind it shows once the bridge has started again.
+ */
+export const signInAt = (
+  network: string,
+  login: BridgeLogin | undefined
+): "good" | "needed" | "held" => {
+  if (login === undefined) {
+    return "needed";
+  }
+  if (statusOf(login.state?.state_event) !== "needs_person") {
+    return "good";
+  }
+  const error = login.state?.error;
+  return error !== undefined && networkOf(network).heldBack.has(error)
+    ? "held"
+    : "needed";
+};
+
+/**
+ * What a status read may tell connect of a login: it works (connected, nothing less), it needs a
+ * new sign-in, or neither can be said (on its way, a fault the bridge cannot name, held back).
+ */
+export const healthOf = (
+  network: string,
+  login: BridgeLogin | undefined
+): "works" | "sign_in_again" | "unsaid" => {
+  if (login?.state?.state_event === "CONNECTED") {
+    return "works";
+  }
+  return signInAt(network, login) === "needed" ? "sign_in_again" : "unsaid";
+};
+
+/** A login as an account of the model. One held back needs the person too: in the network's app. */
 export const accountOf = (network: string, login: BridgeLogin): Account => {
   const status = statusOf(login.state?.state_event);
   const reason = login.state?.reason;
@@ -90,6 +127,9 @@ export const accountOf = (network: string, login: BridgeLogin): Account => {
   };
   if (status !== "connected" && reason !== undefined) {
     account.note = `the ${network} bridge says ${reason}`;
+  }
+  if (signInAt(network, login) === "held") {
+    account.note = ENDS.heldBack(networkOf(network).label);
   }
   // The person's own number or handle, as the bridge names the login: what the hub's approval line
   // says a write is sent from.

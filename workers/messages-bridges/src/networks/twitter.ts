@@ -44,6 +44,9 @@ export const twitter: NetworkModule = {
     "typing",
     "update",
   ]),
+  // v0.2612.0 pkg/connector/client.go:985-997: suspended, not active, locked for a while, or a check
+  // to do at X. It comes as BAD_CREDENTIALS, and the bridge mostly tries again by itself.
+  heldBack: new Set(["twitter-account-restricted"]),
   label: "X",
   // The bridge names a login by its screen name, without the @ (login.go L1645, L1654).
   nameOf: ({ name }) => {

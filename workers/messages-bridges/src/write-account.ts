@@ -7,10 +7,18 @@ import { Refused } from "messages/backend";
 import { loginsOf } from "./bridges.ts";
 import { BACKEND } from "./http.ts";
 import { bridgeOf } from "./machine.ts";
-import { accountOf, accountParts, networkName, portalInfo } from "./portals.ts";
+import { networkOf } from "./networks/index.ts";
+import {
+  accountOf,
+  accountParts,
+  networkName,
+  portalInfo,
+  signInAt,
+} from "./portals.ts";
 import { eligibleOwner, note, snapshot } from "./shared.ts";
 import { dispatch, signingIn } from "./sign-in-registry.ts";
 import { keptLogins } from "./sign-in-state.ts";
+import { ENDS } from "./sign-in-words.ts";
 
 interface Target {
   readonly chat: string;
@@ -61,6 +69,14 @@ export const writeAs = <A, E, R>(
         }
         const listed = yield* loginsOf(bridge);
         const current = listed.find((each) => each.id === login);
+        if (signInAt(network, current) === "held") {
+          // The homeserver would take the message and the bridge never send it on, which the send's
+          // own answer does not say.
+          return yield* new Refused({
+            backend: BACKEND,
+            reason: ENDS.heldBack(networkOf(network).label),
+          });
+        }
         if (
           current === undefined ||
           accountOf(network, current).status === "needs_person" ||

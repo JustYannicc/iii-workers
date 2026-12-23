@@ -90,8 +90,11 @@ interface PairingFailure {
 export const bridge = (secret: string) => {
   const recorded: Recorded[] = [];
   const processes = new Map<string, Process>();
-  const logins: { id: string; name: string; state: { state_event: string } }[] =
-    [];
+  const logins: {
+    id: string;
+    name: string;
+    state: { error?: string; state_event: string };
+  }[] = [];
   const script = new Map<"first", (process: string) => Json>();
   let counter = 0;
 

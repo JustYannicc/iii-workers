@@ -3,7 +3,8 @@
 // the session itself stays in the bridge's database. A live login is never replaced, and a login a
 // sign-in started and abandoned is ended by its id in that flow (sign-in.ts). A network keeps as
 // many accounts here as connect names, each its own login: a sign-in for a name whose login is
-// live is refused before it reaches the bridge; a name whose login needs the person signs in again,
+// live, or held back by its network, is refused before it reaches the bridge; a name whose login
+// needs a new sign-in signs in again,
 // and done replaces exactly what the name had as the sign-in started; a login another name already
 // keeps (the same phone signed in under a second name) is refused at done and left as it is, never
 // logged out; a second login while some of the network's chats name no account is refused
@@ -27,7 +28,7 @@ import { cancelLogin, loginsOf, logout } from "./bridges.ts";
 import type { BridgeLogin } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
-import { accountId, accountOf } from "./portals.ts";
+import { accountId, signInAt } from "./portals.ts";
 import { withoutReceiver, wouldShareRooms } from "./receivers.ts";
 import { settings } from "./settings.ts";
 import { bindOwner, matchesOwner } from "./unbound.ts";
@@ -87,6 +88,17 @@ const keptUnder = (row: Row) =>
 export const recordAtStart = (row: Row) =>
   keptUnder(row).pipe(Effect.map(({ kept }) => kept));
 
+/** Whether the bridge has a login that needs no new sign-in: good, or held back by its network. */
+const isLive = (
+  bridge: Bridge,
+  logins: readonly BridgeLogin[],
+  login: string
+) =>
+  signInAt(
+    bridge.network,
+    logins.find((each) => each.id === login)
+  ) !== "needed";
+
 /** The bridge's logins, or why it did not say. */
 const loginsAt = (bridge: Bridge) =>
   loginsOf(bridge).pipe(
@@ -95,32 +107,24 @@ const loginsAt = (bridge: Bridge) =>
     )
   );
 
-/** Whether a login the bridge lists is live: anything but needing the person. */
-const isLive = (
-  bridge: Bridge,
-  logins: readonly BridgeLogin[],
-  login: string
-) => {
-  const found = logins.find((each) => each.id === login);
-  return (
-    found !== undefined &&
-    accountOf(bridge.network, found).status !== "needs_person"
-  );
-};
-
 /**
- * Whether the login a name keeps is live: the bridge reports it connected or on its way (anything
- * but needing the person), so a sign-in for that name would replace a working session. One the
- * bridge no longer has, or that needs the person, may be replaced. Read from the bridge's own
- * report of its logins, which starts nothing there.
+ * How the login a name keeps is, or none kept: good (connected or on its way), so a sign-in for
+ * that name would replace a working session; held back by its network, where a new one does not
+ * help; or needed, one the bridge no longer has or that is signed out, which may be replaced. Read
+ * from the bridge's own report of its logins, which starts nothing there.
  */
-export const liveLoginOf = (bridge: Bridge, row: Row) =>
+export const keptSignInOf = (bridge: Bridge, row: Row) =>
   Effect.gen(function* reading() {
     const { kept } = yield* keptUnder(row);
     if (Option.isNone(kept)) {
-      return false;
+      return "needed";
     }
-    return isLive(bridge, yield* loginsAt(bridge), kept.value.login);
+    const { login } = kept.value;
+    const logins = yield* loginsAt(bridge);
+    return signInAt(
+      bridge.network,
+      logins.find((each) => each.id === login)
+    );
   });
 
 /**
@@ -361,7 +365,13 @@ export type Keeping =
     }
   | {
       readonly kept: false;
-      readonly why: "changed" | "live" | "not_split" | "history" | "ended";
+      readonly why:
+        | "changed"
+        | "live"
+        | "held"
+        | "not_split"
+        | "history"
+        | "ended";
     };
 
 /**
@@ -371,7 +381,7 @@ export type Keeping =
  * must still be what it was when the sign-in started (`atStart`), and the write is a compare-and-set
  * on exactly that, so a login kept meanwhile (a second sign-in of the same name finishing first) is
  * never replaced.
- * A login being replaced must still need the person. A login beside another at the bridge while
+ * A login being replaced must still need a new sign-in. A login beside another at the bridge while
  * some of the network's chats name no account is not kept (`not_split`, receivers.ts), asked here
  * again since another sign-in may have been kept since this one started. A replaced login is
  * logged out first only while no other sign-in is at the bridge (`alone`) and no other name keeps
@@ -438,8 +448,16 @@ export const keepAccount = (
     }
     if (Option.isSome(replaced)) {
       // It may have come back since the sign-in started: a live login is never replaced.
-      if (isLive(bridge, listed, replaced.value.login)) {
-        return { kept: false, why: "live" } satisfies Keeping;
+      const { login: old } = replaced.value;
+      const signIn = signInAt(
+        bridge.network,
+        listed.find((each) => each.id === old)
+      );
+      if (signIn !== "needed") {
+        return {
+          kept: false,
+          why: signIn === "held" ? "held" : "live",
+        } satisfies Keeping;
       }
       yield* bindOwner(bridge.network, replaced.value.login).pipe(
         Effect.mapError(notAnswering)

@@ -25,6 +25,8 @@ export const Login = Schema.Struct({
   ),
   state: Schema.optionalKey(
     Schema.Struct({
+      /** The bridge's own code for what is wrong (mautrix-go bridgev2/status, `BridgeState.Error`). */
+      error: Schema.optionalKey(Schema.String),
       reason: Schema.optionalKey(Schema.String),
       state_event: Schema.optionalKey(Schema.String),
     })

@@ -37,7 +37,7 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 ## Functions
 
 - `messages::backends::list` — which backends run and the networks they reach, and whether the message history is available
-- `messages::accounts::list` — every account and whether it works; a `needs_person` one needs the owner to sign in again in the backend's app
+- `messages::accounts::list` — every account and whether it works; a `needs_person` one needs its owner: tell them its `note`; if that names no step, they sign in again
 - `messages::chats::list` — chats newest first; `account`, `inbox`, `unread_only`, `kind`, `query`, `cursor` to page
 - `messages::chats::get` — one chat with participants and read state, and `shown`: the `to`, `network`, `from` and `recipients` every write in it passes
 - `messages::chats::start` — open a direct chat by `person` id, phone, email or username, optionally with `text`; names `network`
