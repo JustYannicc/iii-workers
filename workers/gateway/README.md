@@ -7,7 +7,7 @@ Personal mode is the default. Leave `GATEWAY_MODE` unset or set it to `personal`
 In personal mode the model front door sits in front of [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI).
 
 - **The front door** listens on an address of its own and relays model traffic to the proxy, its bodies byte for byte: the model routes (`/v1/…`, `/v1beta/…`), including HTTP streams and, for uncapped keys, WebSockets. Nothing else the proxy serves is relayed. iii's `llm-router` providers, coding tools and other programs call it as they would call the proxy, so nothing on the engine signs in to a subscription itself. The door records each HTTP request and each upstream Responses turn as a call of `gateway::turn`, with the caller, model, outcome, timings and tokens, never the text.
-- **Reads** of the proxy's management API: the subscription accounts it holds, how much of every account's limits is used and when they reset, the models it serves, and the requests each account served. GET only; nothing here can change a proxy.
+- **Reads** of the proxy's management API: the subscription accounts it holds, how much of every account's limits is used and when they reset, the models it serves, and the requests each account served. These send GET only and cannot change a proxy.
 
 - **Balancing** proposes shares of new conversations across each vendor's accounts based on what each has left and when it resets. The Models page shows the proposed shares and the current proxy weights. [Balancing](#balancing)
 
@@ -165,6 +165,8 @@ Each group tracks the first eight directories with qualifying settlements in its
 | `gateway::usage::read` | `{ "instance"?: string }` | per account: requests succeeded and failed since the proxy started, and per 10 minutes for the last 200 minutes | any read failure |
 | `gateway::accounts::set-enabled` | `{ "index": string, "enabled": boolean, "instance"?: string }` | `{ index, enabled }` | a read failure, `AccountNotFound` |
 | `gateway::accounts::remove` | `{ "index": string, "instance"?: string }` | `{ index, removed }` | a read failure, `AccountNotFound` |
+| `gateway::resets::list` | `{ "index"?: string, "instance"?: string }` | per Claude and Codex account: `state: "read"` with `resets` (`left`, `batches` with `until`, `refills`, `blocked?`, `offer?`), `unanswered?` and, for one `index`, `limits?`; or `state: "unknown"` with `reason` | any read failure |
+| `gateway::resets::use` | `{ "account", "index", "offer", "instance"? }` | `{ provider, outcome, limits?, warning? }` | a read failure, `ResetRefused` |
 | `gateway::sign-in::start` | `{ "provider": "claude" \| "codex" \| "xai" \| "antigravity" \| "kimi" \| "devin" \| "meta", "instance"?: string }` | `{ provider, state, url, flow, userCode? }`: `flow` is `redirect` or `device` | a read failure, `SignInRefused` |
 | `gateway::sign-in::finish` | `{ "provider", "state", "redirectUrl", "instance"? }` | `{ status: wait \| ok \| error, error? }` | a read failure, `SignInRefused` |
 | `gateway::sign-in::status` | `{ "state", "instance"? }` | `{ status, error? }` | any read failure |
@@ -181,7 +183,7 @@ Each group tracks the first eight directories with qualifying settlements in its
 
 ## The accounts page
 
-The worker puts a page into iii's console, **Models**, the way a stock worker does: `ui/` is built with `@iii-dev/console-ui` (`node ui/build.mjs`; `pnpm pack-worker` runs it), and an internal function of the worker serves `ui/dist` to the console through `ade::ui::asset`. It shows account health, current limits, proposed shares and proxy weights, and has controls for turning accounts on or off, removing them and signing them in. With a CPA Manager Plus history source, Models shows recorded requests, tokens, estimated API cost, hourly patterns, recent failures and usage by lab, model and account. Its usage projections use recorded activity. The personal overview shows the average weekly share left across each provider’s serving accounts, with the oldest reading time. A missing reading or reset time leaves the needle off. **View accounts** opens the provider’s accounts.
+The worker puts a page into iii's console, **Models**, the way a stock worker does: `ui/` is built with `@iii-dev/console-ui` (`node ui/build.mjs`; `pnpm pack-worker` runs it), and an internal function of the worker serves `ui/dist` to the console through `ade::ui::asset`. It shows account health, current limits, proposed shares and proxy weights, and has controls for turning accounts on or off, removing them, signing them in and [using a limit reset](#limit-resets). With a CPA Manager Plus history source, Models shows recorded requests, tokens, estimated API cost, hourly patterns, recent failures and usage by lab, model and account. Its usage projections use recorded activity. The personal overview shows the average weekly share left across each provider’s serving accounts, with the oldest reading time. A missing reading or reset time leaves the needle off. **View accounts** opens the provider’s accounts.
 
 On a personal Gateway, **Weekly quota remaining** shows the average share of the week left across serving accounts, with each account counting equally. Green means above the reserve, orange means at or below it, and red means empty. Each tick into red represents one more account in the [weekly shortfall estimate](#weekly-shortfall). The needle stops at the fourth tick for larger estimates, with an arrow and the full count. Without an estimate, an empty dial has no ticks and the needle stops at the edge of red. A grey dial has no complete reading.
 
@@ -216,6 +218,41 @@ The percentage averages the subscriptions with readings, counting each equally. 
 `signals` keeps every limit header as recorded, except Claude's `*-Usage-Scope`, which identifies rather than measures. `modelLimits` holds the same per model. An account that has served nothing since the proxy started has no figures; the worker never sends a request to get some.
 
 Claude subscription answers carry the weekly window (`7d`) and the overall status, and on some models a further weekly window such as `7d_oi`; a `5h` window is read when the vendor sends one. Codex answers carry `x-codex-primary-used-percent`, `-window-minutes`, `-reset-at` and `-reset-after-seconds`, and the same for `secondary`; which window is the week is told by its minutes (10080), not its name, and a plan with one window reports the other as 0 minutes. Codex also sends credits (`x-codex-credits-*`) and its active limit, kept in `signals`.
+
+### Limit resets
+
+Claude and Codex give accounts limit resets: each refills a limit at once, may end on a date and cannot be undone. On a personal Gateway each Claude and Codex account on **Models** shows how many it has, until when, and what they refill. **Use one** uses the one of that line that ends first.
+
+**What it says.** `None` means the vendor was asked and there are none. `Unknown` always comes with the reason. A reset that cannot be used now says why (paused, not started, cooling down, only once a limit is reached) and has no button.
+
+**What a reset refills.** Claude's grants are read from `gives_back_weekly` (a Fable reset), `type` (`session`, `weekly`, `full`) and `clears` (`five_hour`, `seven_day`). When those say nothing known or contradict each other, the page says "not stated by Claude". OpenAI names no limit for a Codex credit, so the page says that and quotes OpenAI's own sentence when there is one. Neither vendor documents these endpoints. The requests follow [T3 Code](https://github.com/pingdotgg/t3code).
+
+**When it reads.** The vendors are asked when the page opens, on **Read resets again**, and after an account is signed in, turned on or off, or a reset is used. No timer asks them. It costs two requests per Claude account and one per Codex account, through the proxy's `api-call` with the account's own sign-in. The addresses are fixed in the code. The proxy does not list which organization a Claude account belongs to, so the account's own profile says it; without it the resets are unknown.
+
+**The question.** **Use one** first reads that account again and then asks. The question names the account, what is refilled, how much of each affected limit is used now, when it refills by itself, that it cannot be undone, and how many of that kind are left afterwards. A figure the vendor does not give is called unknown. A question left open for more than two minutes is read and asked again.
+
+**At the press** the Gateway reads the account once more and sends nothing when:
+
+- another account is behind the index, or the account is gone or turned off (a ChatGPT workspace seat counts as an account of its own);
+- anything in the offer changed: the count, the date, what it refills, or any press since the question;
+- another use of the account is still open.
+
+It then records the press in iii's state (scope `gateway.resets`) by compare-and-set and sends it, once. Two tabs, a double press or a second Gateway on the engine cannot both send.
+
+| `outcome` | Meaning |
+| --- | --- |
+| `reset` | Used. The Gateway clears the proxy's pause for the account (`warning: "cooldown_not_cleared"` when that fails) and reads the limits again. |
+| `already_used` | The vendor says this one was used before. |
+| `not_needed`, `not_offered`, `cooldown`, `signed_out`, `not_allowed`, `rate_limited`, `not_sent` | Nothing was used. |
+| `no_answer` | Sent, and nobody knows whether it was used: a timeout, a restart, or an answer that settles nothing. |
+
+**After `no_answer`** nothing is sent again by itself. The account is held for three minutes, longer than the proxy waits for a vendor. After that a new reading brings the button back and the row keeps saying that an earlier use got no answer. If the vendor still lists the same reset with the same count, the next press carries the same request id, so a vendor that honours the id can tell it is the same use. Neither vendor promises that.
+
+**Who can use one.** Only a person on the page. Both functions say `callers: "app"`, so an agent's session, `mcp-apps`, a schedule and any other worker are refused; what that check cannot stop is in iii-effect's [Who may call it](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect/README.md#who-may-call-it). `iii-permissions.yaml` and agent-guard's default list deny them to agents too. A deployment with iii's `approval-gate` adds `gateway::resets::*` to the gate's `never` list, which no mode or grant lifts.
+
+**Personal mode only.** A managed Gateway does not register the functions: there Watch's grant coordination owns resets. There is no list of allowed accounts to fill in, since a personal Gateway manages only the accounts its owner signed in to its proxy. Do not sign an account that a team pool coordinates in to a personal proxy as well: neither side sees the other's uses.
+
+**What is kept.** The state holds hashes of the account and the reset, a random request id, a time and whether an answer came. Logs, events and traces get the vendor, what was refilled and the outcome, never an account, a label, an email address or an id.
 
 ### Account privacy
 
