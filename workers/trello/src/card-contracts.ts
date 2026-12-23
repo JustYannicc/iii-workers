@@ -1,4 +1,4 @@
-// A card copied or deleted, on the person's approval of exactly that call (`onBehalf: "sends"`).
+// A card copied, taken to another board, given members or deleted, on the person's approval of exactly that call (`onBehalf: "sends"`).
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -15,6 +15,14 @@ import {
   seenBy,
 } from "./fields.ts";
 import { Card } from "./shapes.ts";
+
+/** The list a card goes to, by the names the person reads, and who sees its board. */
+const toList = {
+  ...seenBy,
+  to_board_name: nameNow("list's board"),
+  to_list_id: Id.annotate({ description: "The list it goes to." }),
+  to_list_name: nameNow("list"),
+};
 
 export const copyCard = defineFunction({
   approvalDescribe: describeId({ id: "trello::cards::copy" }),
@@ -45,10 +53,33 @@ export const copyCard = defineFunction({
       description:
         "Whether the list is on another board than the card, whose members then see the copy. The person reads it when approving, and nothing is copied when it is otherwise.",
     }),
-    to_board_name: nameNow("list's board"),
-    ...seenBy,
-    to_list_id: Id.annotate({ description: "The list the copy goes in." }),
-    to_list_name: nameNow("list"),
+    ...toList,
+  }),
+  onBehalf: "sends",
+  output: Card,
+});
+
+export const moveCard = defineFunction({
+  approvalDescribe: describeId({ id: "trello::cards::move" }),
+  description: `Moves a Trello card, with everything on it, to a list of another board, whose members then see it. ${ASKS} Within its board, trello::cards::update moves it without asking.`,
+  error: ChangeFailure,
+  id: "trello::cards::move",
+  input: Schema.Struct({ ...onCard, ...toList, pos: position }),
+  onBehalf: "sends",
+  output: Card,
+});
+
+export const setCardMembers = defineFunction({
+  approvalDescribe: describeId({ id: "trello::cards::set-members" }),
+  description: `Puts exactly these members of the board on a Trello card; whoever else is on it is taken off. Trello tells them. ${ASKS}`,
+  error: ChangeFailure,
+  id: "trello::cards::set-members",
+  input: Schema.Struct({
+    ...onCard,
+    usernames: Schema.Array(Id).annotate({
+      description:
+        "Everyone who is on the card from then on, by the username trello::board-members::list gives, never an id; empty for nobody.",
+    }),
   }),
   onBehalf: "sends",
   output: Card,
@@ -67,4 +98,6 @@ export const deleteCard = defineFunction({
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
 export const describeCopyCard = describeContract(copyCard);
+export const describeMoveCard = describeContract(moveCard);
+export const describeSetCardMembers = describeContract(setCardMembers);
 export const describeDeleteCard = describeContract(deleteCard);

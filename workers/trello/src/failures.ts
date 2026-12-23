@@ -5,6 +5,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
 
+import { AsksFirst } from "./asks-first.ts";
 import { service } from "./service.ts";
 
 const What = Schema.Literals([
@@ -22,6 +23,7 @@ const What = Schema.Literals([
 
 /** Why a thing is not the one a call names. */
 const WHY = {
+  not_on_board: "is not on the board, so it cannot be given anything there",
   not_found:
     "was not found where this call says it is. For a comment, only the newest 1000 on the card are read",
   other_audience:
@@ -41,12 +43,13 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
     id: Schema.String,
     reason: Schema.Literals([
       "not_found",
+      "not_on_board",
       "other_audience",
       "other_board",
       "reads_otherwise",
     ]).annotate({
       description:
-        "reads_otherwise: its words are not the ones given. other_board: it is on another board than the call says. other_audience: the board is seen by others than to_public_board and to_workspace_board say. not_found: it is not on the card given, or not among the comments read.",
+        "reads_otherwise: its words are not the ones given. other_board: it is on another board than the call says. other_audience: the board is seen by others than to_public_board and to_workspace_board say. not_found: it is not on the card given, or not among the comments read. not_on_board: the member is not one of the board's.",
     }),
     what: What,
   }
@@ -110,11 +113,17 @@ export class NoWorkspace extends Schema.TaggedError<NoWorkspace>()(
   { board_id: Id }
 ) {
   override get message() {
-    return `Nothing was changed: the board ${this.board_id} is in no Workspace, so it cannot be seen by its whole Workspace. Give workspace_id and workspace_name too.`;
+    return `Nothing was changed: the board ${this.board_id} is in no Workspace, so it cannot be seen by its whole Workspace. trello::boards::move puts it in one.`;
   }
 }
 
-/** What a function that others may see the effect of can fail with. */
+/** What a change that runs without asking can fail with, its answer held to what was asked. */
+export const RunFailure = Schema.Union([service.Failure, NotAsAsked]);
+
+/** The same for one that leaves some of it to a function that asks. */
+export const RunsOrAsks = Schema.Union([RunFailure, AsksFirst]);
+
+/** What a function that asks the person can fail with. */
 export const SendFailure = Schema.Union([
   service.Failure,
   NeedsPersonApproval,

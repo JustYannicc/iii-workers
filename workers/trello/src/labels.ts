@@ -1,5 +1,5 @@
-// The labels of a board. Every change waits for the person's approval, then checks the board or
-// label is the one they read about: a label by its name and color, since the name may be empty.
+// The labels of a board. Deleting one waits for the person's approval, then checks the label is the
+// one they read about, by its name and color, since the name may be empty.
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
@@ -10,15 +10,13 @@ import {
   asAsked,
   heldTo,
   isBoard,
-  listing,
   quoted,
+  readBoard,
 } from "./approved.ts";
 import {
   createLabel,
   deleteLabel,
-  describeCreateLabel,
   describeDeleteLabel,
-  describeUpdateLabel,
   fieldsOf,
   Label,
   listLabels,
@@ -75,15 +73,10 @@ const isLabel = Effect.fnUntraced(function* isLabel(label: {
 
 export const createLabelLive = implement(
   createLabel,
-  ({ account, board_id, board_name, color, name }) =>
+  ({ account, board_id, color, name }) =>
     Effect.gen(function* creating() {
-      yield* requirePersonApproval(createLabel);
       yield* note({ board_id });
-      const { id: idBoard } = yield* isBoard({
-        account,
-        id: board_id,
-        name: board_name,
-      });
+      const { id: idBoard } = yield* readBoard(account, board_id);
       const made = yield* service
         .send({
           account,
@@ -107,21 +100,19 @@ export const createLabelLive = implement(
 
 export const updateLabelLive = implement(
   updateLabel,
-  ({ color, name, ...label }) =>
+  ({ account, color, id, name }) =>
     Effect.gen(function* updating() {
-      yield* requirePersonApproval(updateLabel);
-      yield* note({ label_id: label.id });
-      yield* isLabel(label);
+      yield* note({ label_id: id });
       const changed = yield* service
         .send({
-          account: label.account,
+          account,
           body: given({ color, name }),
           method: "PUT",
-          params: { label: label.id },
+          params: { label: id },
           path: "/1/labels/{label}",
         })
         .pipe(service.as(Label));
-      yield* asAsked("label", label.id, {
+      yield* asAsked("label", id, {
         color: [color, changed.color],
         name: [name, changed.name],
       });
@@ -144,36 +135,6 @@ export const deleteLabelLive = implement(deleteLabel, (label) =>
   })
 );
 
-export const describeCreateLabelLive = implementDescription(
-  describeCreateLabel,
-  ({
-    account,
-    board_id,
-    board_name,
-    color,
-    name,
-  }: typeof createLabel.input.Type) =>
-    `Make ${labelled(color, name)} on the Trello board ${quoted(board_name)} (${board_id}), as ${asAccount(account)}`
-);
-
-export const describeUpdateLabelLive = implementDescription(
-  describeUpdateLabel,
-  ({
-    account,
-    board_name,
-    color,
-    color_now,
-    id,
-    name,
-    name_now,
-  }: typeof updateLabel.input.Type) =>
-    `Change ${labelled(color_now, name_now)} (${id}) of the Trello board ${quoted(board_name)}, as ${asAccount(account)}, on every card that has it: ${listing(
-      name !== undefined && `rename it to ${quoted(name)}`,
-      color !== undefined &&
-        (color === null ? "take its color away" : `color it ${color}`)
-    )}`
-);
-
 export const describeDeleteLabelLive = implementDescription(
   describeDeleteLabel,
   ({
@@ -191,7 +152,5 @@ export const labelsLive = [
   createLabelLive,
   updateLabelLive,
   deleteLabelLive,
-  describeCreateLabelLive,
-  describeUpdateLabelLive,
   describeDeleteLabelLive,
 ] as const;

@@ -7,15 +7,16 @@ import manifest from "../package.json" with { type: "json" };
 import { attachmentsLive } from "./attachments.ts";
 import { boardChangesLive } from "./board-changes.ts";
 import { boardMembersLive } from "./board-members.ts";
+import { boardSharingLive } from "./board-sharing.ts";
 import { getMemberLive, listBoardsLive, listListsLive } from "./boards.ts";
 import { cardChangesLive } from "./card-changes.ts";
 import {
   createCardLive,
-  createCommentLive,
   getCardLive,
   listCardsLive,
   updateCardLive,
 } from "./cards.ts";
+import { checkItemsLive } from "./check-items.ts";
 import { checklistsLive } from "./checklists.ts";
 import { commentsLive } from "./comments.ts";
 import { findingLive } from "./find.ts";
@@ -39,12 +40,13 @@ const functions = serve(
   getCardLive,
   createCardLive,
   updateCardLive,
-  createCommentLive,
   ...boardChangesLive,
   ...boardMembersLive,
+  ...boardSharingLive,
   ...listChangesLive,
   ...cardChangesLive,
   ...checklistsLive,
+  ...checkItemsLive,
   ...commentsLive,
   ...labelsLive,
   ...attachmentsLive,

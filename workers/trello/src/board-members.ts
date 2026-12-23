@@ -1,12 +1,11 @@
 // Who is on a board: read, invited and taken off, both changes once the person approved it and the
 // board is the one they read about.
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, heldTo, isBoard, quoted } from "./approved.ts";
+import { asAccount, isBoard, quoted } from "./approved.ts";
 import {
-  By,
   describeInvite,
   describeRemoveBoardMember,
   invite,
@@ -15,48 +14,7 @@ import {
 } from "./contracts.ts";
 import { AlreadyOnBoard, NotAsAsked } from "./failures.ts";
 import { note, requireScope, service } from "./service.ts";
-
-const Membership = Schema.Struct({
-  member: By,
-  memberType: Schema.String,
-  unconfirmed: Schema.optionalKey(Schema.Boolean),
-});
-
-/** Who is on a board, and as what. */
-const membersOf = (account: string | undefined, board: string) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      params: { board },
-      path: "/1/boards/{board}/memberships",
-      query: { member: true, member_fields: "fullName,username" },
-    })
-    .pipe(service.as(Schema.Array(Membership)));
-
-/** The member a username names. Trello also answers an id there, whose username is another. */
-const memberCalled = Effect.fnUntraced(function* memberCalled(
-  account: string | undefined,
-  username: string
-) {
-  const found = yield* service
-    .send({
-      account,
-      method: "GET",
-      params: { member: username },
-      path: "/1/members/{member}",
-      query: { fields: "username" },
-    })
-    .pipe(
-      service.as(Schema.Struct({ id: Schema.String, username: Schema.String }))
-    );
-  yield* heldTo(
-    "member",
-    username,
-    found.username.toLowerCase() === username.toLowerCase()
-  );
-  return found.id;
-});
+import { memberCalled, membersOf } from "./who.ts";
 
 export const inviteLive = implement(
   invite,

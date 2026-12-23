@@ -38,8 +38,8 @@ const Board = Schema.Struct({
   idOrganization: Schema.NullOr(Schema.String),
 });
 
-/** Hands on the board's own id, which some requests want in place of a short link, and its Workspace. */
-export const isBoard = ({ account, id, name }: Approved) =>
+/** The board's own id, which some requests want in place of a short link, its name and Workspace. */
+export const readBoard = (account: string | undefined, id: string) =>
   service
     .send({
       account,
@@ -48,10 +48,13 @@ export const isBoard = ({ account, id, name }: Approved) =>
       path: "/1/boards/{board}",
       query: { fields: "idOrganization,name" },
     })
-    .pipe(
-      service.as(Board),
-      Effect.tap((found) => heldTo("board", id, found.name === name))
-    );
+    .pipe(service.as(Board));
+
+/** The same, once it is the board the call names. */
+export const isBoard = ({ account, id, name }: Approved) =>
+  readBoard(account, id).pipe(
+    Effect.tap((found) => heldTo("board", id, found.name === name))
+  );
 
 const OnBoard = Schema.Struct({
   id: Schema.String,
@@ -104,23 +107,9 @@ export const isCard = Effect.fnUntraced(function* isCard(card: OnCard) {
   return found;
 });
 
-/** Who sees the board something goes to, as the call says it and the person reads it. */
-interface Audience {
-  readonly to_public_board: boolean;
-  readonly to_workspace_board: boolean;
-}
-
-/**
- * Fails with NotWhatWasApproved unless the board is seen by whom the call says: anyone, its whole
- * Workspace, or, with neither, its members alone. Trello's reference calls the last private in one
- * place and board in another; a level it does not name refuses, whatever the call says.
- */
-export const isSeenBy = Effect.fnUntraced(function* isSeenBy(
-  account: string | undefined,
-  board: string,
-  { to_public_board, to_workspace_board }: Audience
-) {
-  const { prefs } = yield* service
+/** Who sees a board, in Trello's word; its reference calls its members alone private or board. */
+export const seenByNow = (account: string | undefined, board: string) =>
+  service
     .send({
       account,
       method: "GET",
@@ -133,9 +122,27 @@ export const isSeenBy = Effect.fnUntraced(function* isSeenBy(
         Schema.Struct({
           prefs: Schema.Struct({ permissionLevel: Schema.String }),
         })
-      )
+      ),
+      Effect.map(({ prefs }) => prefs.permissionLevel)
     );
-  const level = prefs.permissionLevel;
+
+/** Who sees the board something goes to, as the call says it and the person reads it. */
+interface Audience {
+  readonly to_public_board: boolean;
+  readonly to_workspace_board: boolean;
+}
+
+/**
+ * Fails with NotWhatWasApproved unless the board is seen by whom the call says: anyone, its whole
+ * Workspace, or, with neither, its members alone. A level Trello's reference does not name refuses,
+ * whatever the call says.
+ */
+export const isSeenBy = Effect.fnUntraced(function* isSeenBy(
+  account: string | undefined,
+  board: string,
+  { to_public_board, to_workspace_board }: Audience
+) {
+  const level = yield* seenByNow(account, board);
   const known = ["public", "org", "private", "board"].includes(level);
   yield* heldTo(
     "board",
@@ -180,11 +187,12 @@ export const isChecklist = Effect.fnUntraced(function* isChecklist(
   yield* heldTo("checklist", id, found?.name === name);
 });
 
+/** Hands on its card. */
 export const isCheckItem = Effect.fnUntraced(function* isCheckItem(
   item: OnCard & { readonly id: string; readonly name: string }
 ) {
   const { account, card_id, id, name } = item;
-  yield* isCard(item);
+  const card = yield* isCard(item);
   const found = yield* service
     .send({
       account,
@@ -195,6 +203,7 @@ export const isCheckItem = Effect.fnUntraced(function* isCheckItem(
     })
     .pipe(service.as(Named));
   yield* heldTo("checklist item", id, found.name === name);
+  return card;
 });
 
 export const isAttachment = Effect.fnUntraced(function* isAttachment(

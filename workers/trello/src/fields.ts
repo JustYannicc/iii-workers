@@ -29,6 +29,12 @@ export const onCard = {
   card_name: nameNow("card"),
 };
 
+/** A due date, or none. */
+export const due = optional(
+  Schema.NullOr(Schema.String),
+  "When it is due, as an ISO 8601 time such as 2026-12-24T17:00:00Z; null clears it."
+);
+
 /** The board a call acts on: its id or short link, and its name now. */
 export const onBoard = {
   account,
@@ -64,8 +70,7 @@ export const changesSomething = <A extends object>(
   );
 
 /** What every function that waits for the person says of it. */
-export const ASKS =
-  "Others on the board see it, so it runs only after the person approves exactly this call.";
+export const ASKS = "It runs only after the person approves exactly this call.";
 
 /** What one that needs a right connect did not ask for from the start says of it. */
 export const LATER_RIGHT =

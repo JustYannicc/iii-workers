@@ -11,7 +11,10 @@ import { GateStandIn } from "person-approval/testing";
 import { attachmentsLive } from "../src/attachments.ts";
 import { boardChangesLive } from "../src/board-changes.ts";
 import { boardMembersLive } from "../src/board-members.ts";
+import { boardSharingLive } from "../src/board-sharing.ts";
 import { cardChangesLive } from "../src/card-changes.ts";
+import { createCardLive, updateCardLive } from "../src/cards.ts";
+import { checkItemsLive } from "../src/check-items.ts";
 import { checklistsLive } from "../src/checklists.ts";
 import { commentsLive } from "../src/comments.ts";
 import { findingLive } from "../src/find.ts";
@@ -212,11 +215,15 @@ export const ok = (body: Json): Answer => ({ body, status: 200 });
 export const NOTHING = ok({ _value: null, limits: {} });
 
 export const functions = serve(
+  createCardLive,
+  updateCardLive,
   ...boardChangesLive,
   ...boardMembersLive,
+  ...boardSharingLive,
   ...listChangesLive,
   ...cardChangesLive,
   ...checklistsLive,
+  ...checkItemsLive,
   ...commentsLive,
   ...labelsLive,
   ...attachmentsLive,
@@ -230,13 +237,16 @@ export const FIRST_SCOPES = auth.type === "oauth2" ? auth.scopes : [];
 const GRANTED =
   auth.type === "oauth2" ? [...auth.scopes, ...(auth.more_scopes ?? [])] : [];
 
-/** The worker with Trello answering as `answer` says. */
+/** The worker with Trello answering as `answer` says; the account is Bentley's there. */
 export const standIn = (
   answer: Answer | ((sent: Sent) => Answer),
   scopes: readonly string[] = GRANTED
 ) =>
   withConnect(functions, answer, {
-    account: { scopes: [...scopes] },
+    account: {
+      identity: { id: WHO.id, name: WHO.username },
+      scopes: [...scopes],
+    },
     caller: { worker: "harness" },
     service: service.service,
   });

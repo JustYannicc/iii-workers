@@ -294,13 +294,36 @@ test("exactly the functions that change nothing are read-only, and only those ar
     );
   const reads = contracts.filter(({ readOnly }) => readOnly === true);
   assert.deepEqual(open.toSorted(), reads.map(({ id }) => id).toSorted());
-  // The three writes from before every write said in whose name it acts.
-  const unmarked = contracts.filter(
-    ({ onBehalf, readOnly }) => readOnly !== true && onBehalf !== "sends"
+  const asking = contracts.flatMap(({ id, onBehalf }) =>
+    onBehalf === "sends" ? [id] : []
   );
-  assert.deepEqual(unmarked.map(({ id }) => id).toSorted(), [
-    "trello::cards::create",
-    "trello::cards::update",
+  assert.deepEqual(asking.toSorted(), [
+    "trello::attachments::create",
+    "trello::attachments::delete",
+    "trello::board-members::invite",
+    "trello::board-members::remove",
+    "trello::boards::delete",
+    "trello::boards::move",
+    "trello::boards::open-up",
+    "trello::boards::reopen",
+    "trello::cards::copy",
+    "trello::cards::delete",
+    "trello::cards::move",
+    "trello::cards::set-members",
+    "trello::check-items::delete",
+    "trello::check-items::update-telling",
+    "trello::checklists::delete",
     "trello::comments::create",
+    "trello::comments::delete",
+    "trello::comments::update",
+    "trello::labels::delete",
+    "trello::lists::move",
   ]);
+  // Every other write can be taken back and shows nobody anything new.
+  assert.ok(
+    contracts.every(
+      ({ onBehalf, readOnly }) =>
+        readOnly === true || onBehalf === "sends" || onBehalf === "nobody_else"
+    )
+  );
 });
