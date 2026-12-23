@@ -12,6 +12,7 @@ import { GateStandIn } from "person-approval/testing";
 
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
+import { playlistAnswer } from "./fixtures.ts";
 
 type Json = typeof Schema.Json.Type;
 
@@ -25,11 +26,10 @@ export const SESSION = "s_1";
 const ok = (body: Json): Answer => ({ body, status: 200 });
 /** What Spotify answers a change with. */
 const NOTHING = ok(null);
-/** A playlist, and the same id naming another. */
-const there = ok({ name: "Pitbull" });
-const otherwise = ok({ name: "Something else" });
+/** A playlist as Spotify answers it, and the same id naming another. */
+const there = playlistAnswer("37i9dQZF1DXcBWIGoYBM5M");
 
-const standIn = (answer: Answer | ((sent: Sent) => Answer)) =>
+export const standIn = (answer: Answer | ((sent: Sent) => Answer)) =>
   withConnect(Layer.mergeAll(functions, serve(gate.consume)), answer, {
     caller: { worker: "harness" },
     service: service.service,
@@ -75,6 +75,9 @@ const nameOf = (failure: { readonly _tag: string }) =>
     : failure._tag;
 
 export const change = <I, O, E extends { readonly _tag: string }>(spec: {
+  /** What Spotify says of the playlist's access before the change, and after it. */
+  readonly after: Record<string, boolean>;
+  readonly before: Record<string, boolean>;
   readonly contract: FunctionSpec<I, O, E>;
   readonly describe: FunctionSpec<
     { readonly arguments: I },
@@ -85,7 +88,18 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
   readonly input: I;
   readonly name: string;
 }): Change => {
-  const { contract, describe, expected, input, name } = spec;
+  const { after, before, contract, describe, expected, input, name } = spec;
+  const named = { ...there, name: "Pitbull" };
+  /** Spotify before the change, and once it is sent. */
+  const spotify = () => {
+    let changed = false;
+    return (sent: Sent) => {
+      changed ||= !reads(sent);
+      return reads(sent)
+        ? ok({ ...named, ...(changed ? after : before) })
+        : NOTHING;
+    };
+  };
   const allow = () => {
     gate.clear();
     gate.allow(contract, input, SESSION);
@@ -98,7 +112,7 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
   return {
     approved: async () => {
       allow();
-      const worker = standIn((sent) => (reads(sent) ? there : NOTHING));
+      const worker = standIn(spotify());
       const result = await worker.run(call(contract, input, fromSession));
       assert.ok(result._tag === "Success", JSON.stringify(result));
       const failure = nameOf(await failing(worker));
@@ -107,12 +121,14 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
     denied: async () => {
       gate.clear();
       gate.decide("person_denies", SESSION, contract.id, input);
-      const worker = standIn(there);
+      const worker = standIn(spotify());
       return { failure: nameOf(await failing(worker)), sent: worker.sent };
     },
     elsewhere: async () => {
       allow();
-      const worker = standIn((sent) => (reads(sent) ? otherwise : NOTHING));
+      const worker = standIn((sent) =>
+        reads(sent) ? ok({ ...there, ...before }) : NOTHING
+      );
       const failure = await failing(worker);
       assert.ok(failure instanceof Error);
       return {
@@ -134,7 +150,7 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
       allow();
       const worker = standIn((sent) =>
         reads(sent)
-          ? there
+          ? ok({ ...named, ...before })
           : { body: { error: "words of the service" }, status: 403 }
       );
       const failure = await failing(worker);

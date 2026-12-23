@@ -4,7 +4,7 @@ import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { opensToNobody } from "./asks-first.ts";
+import { accessOf, AsksFirst, fieldsOf, SET_ACCESS } from "./access.ts";
 import {
   addPlaylistItems,
   createPlaylist,
@@ -19,6 +19,7 @@ import {
   Snapshot,
   updatePlaylist,
 } from "./contracts.ts";
+import { OtherAccess } from "./other-access.ts";
 import { service } from "./service.ts";
 import {
   Album,
@@ -33,6 +34,7 @@ import {
   TRACKS_AND_EPISODES,
   uriOf,
 } from "./shapes.ts";
+import type { Playlist } from "./shapes.ts";
 
 /** A playlist, by its id. */
 const playlist = (id: string) => ({
@@ -113,18 +115,71 @@ export const listPlaylistsLive = implement(
     })
 );
 
-export const getPlaylistLive = implement(getPlaylist, ({ account, id }) =>
+export const readPlaylist = (account: string | undefined, id: string) =>
   service
     .send({ account, method: "GET", ...playlist(id) })
-    .pipe(service.as(PlaylistAnswer), Effect.map(playlistOf))
+    .pipe(service.as(PlaylistAnswer), Effect.map(playlistOf));
+
+export const getPlaylistLive = implement(getPlaylist, ({ account, id }) =>
+  readPlaylist(account, id)
 );
+
+/** Changes a playlist's details. Spotify answers with nothing. */
+export const sendPlaylistChange = (
+  account: string | undefined,
+  id: string,
+  changes: {
+    readonly collaborative?: boolean;
+    readonly description?: string;
+    readonly name?: string;
+    readonly public?: boolean;
+  }
+) =>
+  service
+    .send({
+      account,
+      body: given(changes),
+      method: "PUT",
+      ...playlist(id),
+    })
+    .pipe(Effect.as({ id }));
+
+const isOpen = (made: Playlist) =>
+  ["public", "collaborative"].includes(accessOf(made));
+
+/** Closes a new playlist Spotify left open, and looks whether that held; fails when it did not. */
+const closeAgain = Effect.fnUntraced(function* closeAgain(
+  account: string | undefined,
+  made: Playlist
+) {
+  const { id } = made;
+  const log = yield* EvlogLogger;
+  log.set({ spotify: { left_open: accessOf(made) } });
+  const now = yield* sendPlaylistChange(account, id, fieldsOf("private")).pipe(
+    Effect.andThen(readPlaylist(account, id)),
+    Effect.tapError(({ _tag }) =>
+      Effect.sync(() => {
+        log.set({ spotify: { closing: _tag } });
+      })
+    ),
+    // It exists whatever went wrong, so the failure says that, and what was last known of it.
+    Effect.orElseSucceed(() => made)
+  );
+  const access = accessOf(now);
+  if (access !== "private") {
+    yield* new OtherAccess({ access, id, made: true });
+  }
+  return now;
+});
 
 export const createPlaylistLive = implement(
   createPlaylist,
   ({ account, ...fields }) =>
     Effect.gen(function* createPlaylistHandler() {
       const log = yield* EvlogLogger;
-      yield* opensToNobody(fields);
+      if (fields.public === true || fields.collaborative === true) {
+        yield* new AsksFirst({ function_id: SET_ACCESS });
+      }
       const created = yield* service
         .send({
           account,
@@ -135,32 +190,19 @@ export const createPlaylistLive = implement(
         })
         .pipe(service.as(PlaylistAnswer), Effect.map(playlistOf));
       log.set({ spotify: { playlist: created.id } });
-      return created;
+      return isOpen(created) ? yield* closeAgain(account, created) : created;
     })
 );
 
-/** Changes a playlist's details. Spotify answers with nothing. */
-export const sendPlaylistChange = (
-  account: string | undefined,
-  id: string,
-  changes: Omit<typeof updatePlaylist.input.Type, "account" | "id">
-) =>
-  service
-    .send({
-      account,
-      body: given(changes),
-      method: "PUT",
-      params: { playlist: id },
-      path: "/v1/playlists/{playlist}",
-    })
-    .pipe(Effect.as({ id }));
-
 export const updatePlaylistLive = implement(
   updatePlaylist,
-  ({ account, id, ...changes }) =>
-    opensToNobody(changes, { id }).pipe(
-      Effect.andThen(sendPlaylistChange(account, id, changes))
-    )
+  ({ account, collaborative, id, public: shown, ...words }) =>
+    Effect.gen(function* updating() {
+      if (collaborative !== undefined || shown !== undefined) {
+        yield* new AsksFirst({ function_id: SET_ACCESS, id });
+      }
+      return yield* sendPlaylistChange(account, id, words);
+    })
 );
 
 export const removePlaylistLive = implement(removePlaylist, ({ account, id }) =>
