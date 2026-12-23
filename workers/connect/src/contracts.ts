@@ -5221,15 +5221,32 @@ export const stepsStep = defineFunction({
 });
 
 /**
- * `connect::steps::on-workers-changed`: connect's observer of the engine's worker changes. It
- * changes nothing; the Connections page observes its calls and reads its rows again, so a row whose
- * worker went stops offering a sign-in at once. The page carries only connect's own ids.
+ * `connect::steps::on-engine-workers-changed`: connect's observer of the engine's worker changes,
+ * which tell of every connection. Connect looks at the workers itself after it (worker-changes.ts).
+ */
+export const engineWorkersChanged = defineFunction({
+  description:
+    "Told by the engine that a connection came or went, a command line's or a page's among them; connect then looks which workers run. Not for agents.",
+  id: "connect::steps::on-engine-workers-changed",
+  // An observer's target: default listings leave it out.
+  internal: true,
+  // Nothing of the change is read: it only says the workers may have changed.
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+  readOnly: true,
+});
+
+/**
+ * `connect::steps::on-workers-changed`: connect raises it when a worker came, went or started
+ * again (worker-changes.ts). It changes nothing; the Connections page observes its calls and reads
+ * its rows again, so a row whose worker went soon stops offering a sign-in. The page carries only
+ * connect's own ids.
  */
 export const stepsWorkersChanged = defineFunction({
   description:
-    "Told by connect's observer of the engine's worker changes that a worker connected or went; changes nothing. The Connections page observes it to read its rows again. Not for agents.",
+    "Told by connect that a worker connected or went; changes nothing. The Connections page observes it to read its rows again. Not for agents.",
   id: "connect::steps::on-workers-changed",
-  // An observer's target: default listings leave it out.
+  // For connect's own page: default listings leave it out.
   internal: true,
   // Nothing of the change is read: it only says the rows may have changed.
   input: Schema.Struct({}),

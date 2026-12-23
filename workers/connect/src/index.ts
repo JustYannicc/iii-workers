@@ -34,9 +34,9 @@ import { consolesChecked } from "./consoles.ts";
 import {
   accountChanged,
   checkAccounts,
+  engineWorkersChanged,
   keeperSettingsChanged,
   mcpAccountsChanged,
-  stepsWorkersChanged,
   webAccountChanged,
 } from "./contracts.ts";
 import { credentialsLive } from "./credentials.ts";
@@ -186,6 +186,10 @@ import {
   webSignInLive,
 } from "./web-sign-in.ts";
 import { webCheckLive, webDiscardLive } from "./web-unconfirmed.ts";
+import {
+  engineWorkersChangedLive,
+  workerChangesLayer,
+} from "./worker-changes.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -349,6 +353,7 @@ const functions = serve(
   stepsForgetLive,
   stepsRenameLive,
   stepsWorkersChangedLive,
+  engineWorkersChangedLive,
   implement(mcpAccountsChanged, () => Effect.succeed({})),
   declaredStatusLive,
   replaceConsentLive
@@ -410,11 +415,11 @@ const observers = Layer.effectDiscard(
       Effect.delay("5 seconds"),
       Effect.forkScoped
     );
-    // A worker connected or went: the page reads its rows of sign-ins workers drive again. Waits
-    // on a fiber of its own, as the engine answers it when it can.
+    // A connection came or went: connect looks which workers run, and tells the page of a change.
+    // Waits on a fiber of its own, as the engine answers it when it can.
     yield* observe(
       { function_id: "engine::on-workers-changed" },
-      stepsWorkersChanged
+      engineWorkersChanged
     ).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("the engine's worker changes are not observed", cause)
@@ -503,6 +508,7 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
       operatorLayer(),
       stepSignInsLayer,
       sharedAnswersLayer,
+      workerChangesLayer,
       stockConnectionsLayer,
       tailscaleConfigurationLayer,
       declaredAttemptsLive,
