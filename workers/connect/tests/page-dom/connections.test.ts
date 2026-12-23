@@ -121,7 +121,7 @@ test("Connections lists Gateway once and leaves key creation to Coding agents", 
     1
   );
   assert.equal(
-    container.textContent.match(/Set the key in Gateway settings/gu)?.length,
+    container.textContent.match(/Its key is in Gateway's settings/gu)?.length,
     1
   );
   assert.equal(

@@ -1093,7 +1093,7 @@ test("a sign-in whose link cannot open, or whose tab the browser refuses, says a
   await startTodoist(linked, browser());
   assert.deepEqual(linked.get(problems), {
     todoist:
-      "connect gave a sign-in link that is not an address. Check public_url in connect's settings.",
+      "The sign-in link is broken, so it can't be opened. Try again; if it stays like this, the server's public address is wrong.",
   });
   assert.ok(!registryReaches(linked, PLANTED), "an atom holds the link");
 

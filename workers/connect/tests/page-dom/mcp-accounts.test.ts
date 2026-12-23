@@ -707,7 +707,7 @@ test.each([
     "add",
     "Available",
     "invalid link",
-    "connect gave a sign-in link that is not an address. Check public_url in connect's settings.",
+    "The sign-in link is broken, so it can't be opened. Try again; if it stays like this, the server's public address is wrong.",
   ],
   [
     "sign-in-again",
@@ -1054,7 +1054,7 @@ test("a provider link the browser cannot use closes the tab without navigating",
     authorize_url: "http://mcp.example.com/authorize",
   }));
   await page.choose(WORK, "Sign in again");
-  assert.match(await alertOf(page), /not https/u);
+  assert.match(await alertOf(page), /isn't an https address/u);
   assert.ok(page.tab.isClosed());
   assert.deepEqual(page.tab.sent, []);
 });

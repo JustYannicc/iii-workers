@@ -22,9 +22,24 @@ const needLine = (
   if (need === "account") {
     return `${name} is installed. Its app must provide account authorization before you can sign in here.`;
   }
+  // Only the worker sees its keys, so the row says where they are, not that one is missing.
   return "env" in need.key
-    ? "Its key is set on the machine it runs on."
-    : `Set the key in ${name} settings.`;
+    ? "Its key is on the server. This page can't see whether it is set."
+    : `Its key is in ${name}'s settings. This page can't see whether it is set.`;
+};
+
+/** What the row tells: a key on the server goes unsaid beside one the person sets in the settings. */
+const shownNeeds = ({ needs }: Installation): Installation["needs"] => {
+  const keys = needs.filter(
+    (need) => need !== "account" && need !== "sign_in_by_hand"
+  );
+  if (!keys.some((need) => "setting" in need.key)) {
+    return needs;
+  }
+  const onServer = new Set<Installation["needs"][number]>(
+    keys.filter((need) => "env" in need.key)
+  );
+  return needs.filter((need) => !onServer.has(need));
 };
 
 const appLook = ({ needs, status }: Installation): Look => {
@@ -46,7 +61,7 @@ const appLook = ({ needs, status }: Installation): Look => {
     return { label: "Sign-in unavailable", status: "disconnected" };
   }
   return {
-    label: needs.length === 0 ? "No connection needed" : "Needs a key",
+    label: needs.length === 0 ? "No connection needed" : "Not checked",
     status: "disconnected",
   };
 };
@@ -111,7 +126,7 @@ const CheckAvailability = ({ label }: { label: string | undefined }) => {
 export const AppConnection = ({ app }: { app: Installation }) => {
   const name = installationName(app);
   const look = appLook(app);
-  const lines = new Set(app.needs.map((need) => needLine(need, name)));
+  const lines = new Set(shownNeeds(app).map((need) => needLine(need, name)));
   if (app.needs.includes("sign_in_by_hand")) {
     lines.delete(needLine("account", name));
   }
