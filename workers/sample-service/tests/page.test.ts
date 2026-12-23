@@ -72,7 +72,7 @@ test("the page links to an https sign-in, and says why it will not open a plain 
     "console.example.com"
   );
   assert.ok(refused !== null && "why" in refused);
-  assert.match(refused.why, /not https/u);
+  assert.match(refused.why, /isn't an https address/u);
   assert.equal(
     signInOf(new Error("anything else"), "console.example.com"),
     null

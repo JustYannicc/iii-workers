@@ -23,7 +23,7 @@ test("the app's check and settings destination take precedence over requirements
   });
   assert.match(page.body.textContent, /Connected/u);
   assert.match(page.body.textContent, /Your vault is available/u);
-  assert.doesNotMatch(page.body.textContent, /Needs a key|ACCESS/u);
+  assert.doesNotMatch(page.body.textContent, /Not checked|ACCESS/u);
   assert.equal(
     page.querySelector('a[href^="#/configuration"]')?.getAttribute("href"),
     "#/configuration/workers/my%2Fvault/vault%20name"
@@ -50,13 +50,26 @@ test("installed apps show what they need without naming the setting or machine v
       { key: { env: "HISTORY_KEY", why: "On the machine" } },
     ],
   });
-  assert.match(page.body.textContent, /Needs a key/u);
-  assert.match(page.body.textContent, /machine it runs on/u);
+  assert.match(page.body.textContent, /Not checked/u);
+  assert.match(page.body.textContent, /Its key is in Gateway's settings/u);
+  assert.doesNotMatch(page.body.textContent, /on the server|Needs a key/u);
   assert.equal(
     page.querySelector("a")?.getAttribute("href"),
     "#/configuration/workers/gateway"
   );
   assert.doesNotMatch(page.body.textContent, /managementKey|HISTORY_KEY/u);
+  // Nothing else on this row says that a key on the server may be what is missing.
+  assert.match(
+    draw({
+      worker: "messages-bridges",
+      needs: [
+        "account",
+        "sign_in_by_hand",
+        { key: { env: "BRIDGES_KEY", why: "On the machine" } },
+      ],
+    }).body.textContent,
+    /Sign in by hand.*Its key is on the server/u
+  );
   assert.match(
     draw({ worker: "migros", needs: ["sign_in_by_hand"] }).body.textContent,
     /Sign in by hand/u
