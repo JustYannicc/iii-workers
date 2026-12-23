@@ -16,7 +16,8 @@ type Attempt = typeof accountAttempt.output.Type;
 
 const AUTHORIZE = "https://mcp.example.com/authorize?server=cloudflare-work";
 const ATTEMPT = "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11";
-const AGAIN = "Sign in again to work";
+const WORK = "work at Cloudflare";
+const AGAIN = `Sign in again to ${WORK}`;
 
 const row = (state: McpAccountRow["state"]): McpAccountRow => ({
   by: "connect",
@@ -86,8 +87,26 @@ const mounted = async (
   });
   const page = await mountConnections(client, { panels: true, context });
   await vi.waitFor(() => {
-    page.button(AGAIN);
+    page.button(`More for ${WORK}`);
   });
+  const choose = async (account: string, name: string) => {
+    await page.press(`More for ${account}`);
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((each) => each.textContent === name);
+    assert.ok(item, name);
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+  };
+  /** Sign in again, from its button or, for a working account, from the menu. */
+  const again = async () => {
+    const shown = [...page.container.querySelectorAll("button")].some(
+      (each) => each.getAttribute("aria-label") === AGAIN
+    );
+    await (shown ? page.press(AGAIN) : choose(WORK, "Sign in again"));
+  };
   const text = () => page.container.textContent;
   const alert = () =>
     page.container.querySelector('[role="alert"]')?.textContent;
@@ -107,16 +126,16 @@ const mounted = async (
     });
   };
   const start = async () => {
-    await page.press(AGAIN);
+    await again();
     await vi.waitFor(() => {
       assert.match(text(), /Finish signing in to work in the new tab\./u);
     });
   };
-  return { ...page, alert, end, listed, start, text };
+  return { ...page, again, alert, choose, end, listed, start, text };
 };
 
-const failed = (key: string): Attempt => ({
-  account: "work",
+const failed = (key: string, account = "work"): Attempt => ({
+  account,
   reason: { key, text: "planted-words" },
   service: "cloudflare",
   state: "failed",
@@ -164,7 +183,7 @@ for (const [key, words] of [
     });
     assert.doesNotMatch(page.text(), /Finish signing in|planted-words/u);
     // The next click starts afresh.
-    await page.press(AGAIN);
+    await page.again();
     assert.equal(page.alert(), undefined);
   });
 }
@@ -192,7 +211,7 @@ test("what a sign-in said goes with the next click on the row, Sign out too", as
   await vi.waitFor(() => {
     assert.match(page.alert() ?? "", /declined/u);
   });
-  await page.press("Sign out of work");
+  await page.choose(WORK, "Sign out");
   await vi.waitFor(() => {
     assert.match(page.text(), /Signed out of work\./u);
   });
@@ -224,12 +243,12 @@ test("a console opened by the sign-in's tab says at the service how it ended", a
 test("signing an account out ends the wait for its sign-in, and no other account's", async () => {
   const page = await mounted("sign_in_again");
   await page.start();
-  await page.press("Sign out of work-two");
+  await page.choose("work-two at Cloudflare", "Sign out");
   await vi.waitFor(() => {
     assert.match(page.text(), /Signed out of work-two\./u);
   });
   assert.match(page.text(), /Finish signing in to work in/u);
-  await page.press("Sign out of work");
+  await page.choose(WORK, "Sign out");
   await vi.waitFor(() => {
     assert.match(page.text(), /Signed out of work\./u);
   });
@@ -239,21 +258,9 @@ test("signing an account out ends the wait for its sign-in, and no other account
 test("a refused Add leaves another account's sign-in waiting", async () => {
   const page = await mounted("sign_in_again");
   await page.start();
-  const input = page.container.querySelector<HTMLInputElement>(
-    "form input:not([type=search])"
-  );
-  assert.ok(input);
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value"
-    )?.set?.call(input, "home");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    await Promise.resolve();
-  });
-  await page.press("Add account");
+  await page.press("Add another Cloudflare account");
   await vi.waitFor(() => {
-    assert.match(page.alert() ?? "", /That name is taken/u);
+    assert.match(page.alert() ?? "", /couldn't be added just now/u);
   });
   assert.match(page.text(), /Finish signing in to work in/u);
 });
@@ -268,5 +275,114 @@ test("not confirmed yet goes once the list shows the account connected", async (
   await page.listed("connected");
   await vi.waitFor(() => {
     assert.equal(page.alert(), undefined);
+  });
+});
+
+/** The page over one account nobody named, whose sign-in ended while the list is still read. */
+const answering = async () => {
+  const reply = answers([]);
+  const ended = Promise.withResolvers<Attempt>();
+  const reread = Promise.withResolvers<null>();
+  let over = false;
+  let state: McpAccountRow["state"] | undefined;
+  const client = fakeConsole(async (id, payload) => {
+    if (id === "connect::services::list") {
+      return { services: [service("cloudflare", "Cloudflare", "mcp_client")] };
+    }
+    if (id === "connect::accounts::attempt") {
+      return await ended.promise;
+    }
+    if (id === "connect::mcp-accounts::add") {
+      state = "sign_in_again";
+      return { attempt: ATTEMPT, authorize_url: AUTHORIZE, label: "main" };
+    }
+    if (id === "connect::mcp-accounts::list") {
+      if (over) {
+        await reread.promise;
+      }
+      const main = {
+        by: "connect",
+        label: "main",
+        server: "cloudflare-main",
+        state,
+      };
+      return {
+        services: [
+          {
+            accounts: state === undefined ? [] : [main],
+            guard: "ready",
+            guard_glob: "mcp::cloudflare-*::*",
+            mcp_client: "ready",
+            service: "cloudflare",
+          },
+        ],
+      };
+    }
+    return reply(id, payload);
+  });
+  const page = await mountConnections(client, { panels: true });
+  const text = () => page.container.textContent;
+  await vi.waitFor(() => {
+    assert.equal(page.button("Connect Cloudflare").disabled, false);
+  });
+  await page.press("Connect Cloudflare");
+  await vi.waitFor(() => {
+    assert.match(text(), /Finish signing in to Cloudflare in the new tab\./u);
+    assert.match(
+      text(),
+      /CloudflareWaiting for you.*CloudflareWaiting for you/u
+    );
+  });
+  return {
+    ...page,
+    /** The tab came back; the list is asked again and does not answer yet. */
+    end: async (answer: Attempt) => {
+      over = true;
+      await act(async () => {
+        ended.resolve(answer);
+        await ended.promise;
+      });
+    },
+    listed: async (next: McpAccountRow["state"]) => {
+      state = next;
+      await act(async () => {
+        reread.resolve(null);
+        await reread.promise;
+      });
+    },
+    text,
+  };
+};
+
+test("right after a sign-in the row says Checking… until the list has answered, then Connected", async () => {
+  const page = await answering();
+  await page.end({ account: "main", service: "cloudflare", state: "done" });
+  await vi.waitFor(() => {
+    assert.match(page.text(), /CloudflareChecking….*CloudflareChecking…/u);
+  });
+  assert.doesNotMatch(page.text(), /Not connected|Needs sign-in/u);
+  await page.listed("connected");
+  await vi.waitFor(() => {
+    assert.match(page.text(), /CloudflareConnected.*CloudflareConnected/u);
+    assert.match(
+      [...page.said.values()].join("\n"),
+      /^Cloudflare is connected\.$/mu
+    );
+  });
+  assert.doesNotMatch(page.text(), /Checking…|\bmain\b/u);
+});
+
+test("a sign-in that failed names the account as its row does, never by its label", async () => {
+  const page = await answering();
+  await page.end(failed("sign-in.declined", "main"));
+  await page.listed("sign_in_again");
+  await vi.waitFor(() => {
+    assert.equal(
+      page.container
+        .querySelector('[role="alert"]')
+        ?.textContent.startsWith("Access to Cloudflare was declined."),
+      true
+    );
+    assert.match(page.text(), /CloudflareNeeds sign-in/u);
   });
 });

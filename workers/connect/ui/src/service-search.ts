@@ -1,4 +1,5 @@
 // Match only names the person sees. Keep the whole row, including every way to sign in.
+import { mcpTitles } from "../../src/mcp-titles.ts";
 import { accountTitle } from "./look.ts";
 import type { ServiceRow } from "./service-list.ts";
 import { stepAccountTitle } from "./steps.ts";
@@ -44,8 +45,9 @@ export const searchServices = (
       row.mcp.some(
         (service) =>
           matches(service.name) ||
-          service.row?.accounts.some((account) => matches(account.label)) ===
-            true
+          [
+            ...mcpTitles(service.name, service.row?.accounts ?? []).values(),
+          ].some(matches)
       )
   );
 };

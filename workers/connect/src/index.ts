@@ -112,6 +112,7 @@ import {
   mcpGrantsListLive,
 } from "./mcp-grants.ts";
 import { mcpAccountsManageLive } from "./mcp-manual.ts";
+import { mcpAccountsRenameLive } from "./mcp-rename.ts";
 import {
   addClientLive,
   keepClientSecretLive,
@@ -281,6 +282,7 @@ const functions = serve(
   mcpAccountsAddLive,
   mcpAccountsSignInLive,
   mcpAccountsSignOutLive,
+  mcpAccountsRenameLive,
   mcpAccountsRemoveLive,
   keeperStatusLive,
   keeperSettingsChangedLive,

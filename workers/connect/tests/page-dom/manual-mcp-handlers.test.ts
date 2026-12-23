@@ -169,7 +169,7 @@ test("a server challenge goes straight to native consent and a vault account rec
   assert.equal(page.list()?.children.length, 2);
   assert.match(
     page.list()?.textContent ?? "",
-    /Open MCP client to change settings for notes-work/u
+    /Change the settings for notes-work on this console's MCP page/u
   );
   assert.equal(
     page.list()?.querySelector('[aria-label="Open settings for notes-work"]'),
@@ -229,7 +229,7 @@ test("a changed server refuses the displayed action before the native client run
     }),
   ];
   await page.press("Connect notes-home");
-  await page.check(/Needs approval.*This server changed/u);
+  await page.check(/Needs approval.*This connection changed/u);
   assert.equal(page.tabs[0]?.closed, true);
   assert.deepEqual(world.native.writes, []);
   assert.equal(world.calls.includes("mcp-client::servers::approve"), false);
@@ -241,7 +241,7 @@ test("a legacy console and client give one usable route to settings", async () =
   ]);
   const page = await render(world);
   await page.check(
-    /Update MCP client.*Open MCP client to change settings for notes-legacy/u
+    /can't be managed here yet.*Change the settings for notes-legacy on this console's MCP page/u
   );
   assert.doesNotMatch(page.list()?.textContent ?? "", /In Settings, select/u);
   assert.equal(page.list()?.querySelector("button"), null);

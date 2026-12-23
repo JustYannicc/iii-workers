@@ -26,6 +26,8 @@ export const KeptMcpAccount = Schema.Struct({
   removing: Schema.optionalKey(McpRemovalStep),
   server: Schema.String,
   service: Schema.String,
+  // What the person called it with Rename. A new sign-in or entry keeps it.
+  title: Schema.optionalKey(Schema.String),
   url: Schema.String,
   written_at: Schema.String,
 });

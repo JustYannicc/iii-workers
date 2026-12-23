@@ -51,6 +51,7 @@ import {
   mcpAccountsList,
   mcpAccountsManage,
   mcpAccountsRemove,
+  mcpAccountsRename,
   mcpAccountsSignIn,
   mcpAccountsSignOut,
   mcpClientsRevoke,
@@ -109,7 +110,14 @@ import {
   vaultStatus,
 } from "./keeper.ts";
 import { EXTRAS, rowTitle } from "./look.ts";
-import { finishedSignIn, manualRefusal, refusalWords } from "./mcp-accounts.ts";
+import {
+  connectedWords,
+  endedWords,
+  finishedSignIn,
+  manualRefusal,
+  refusalWords,
+  titleOf,
+} from "./mcp-accounts.ts";
 import type { Installation } from "./page-lists.ts";
 import {
   accountsForPage,
@@ -805,6 +813,20 @@ const mcpFinished = ({ mcp }: Waiting) =>
     )
   );
 
+/** What the row calls the account an MCP sign-in was for, once the list has answered. */
+const mcpTitle = (
+  { name, suite }: Waiting,
+  account: string | undefined,
+  rows: typeof mcpAccountsList.output.Type | undefined
+) =>
+  account === undefined
+    ? name
+    : titleOf(
+        name,
+        rows?.services.find(({ service }) => service === suite)?.accounts ?? [],
+        account
+      );
+
 /** How ending a suite's attempt in iii's browser reads and writes atoms: a registry, or an atom's get. */
 interface Reach {
   readonly read: <A>(atom: Atom.Atom<A>) => A;
@@ -956,6 +978,12 @@ const followAttempt = Atom.family((attempt: string) =>
         const answer = yield* untilEnded(attempt, (available) => {
           get.set(fallback, !available);
         });
+        const mcpRows =
+          wait.mcp === undefined
+            ? undefined
+            : Option.getOrUndefined(
+                yield* get.resultOnce(mcpAccountRows).pipe(Effect.option)
+              );
         // The same attempt, not the same entry: Continue marks the entry as being checked.
         const current = get
           .once(currentWaits)
@@ -993,17 +1021,19 @@ const followAttempt = Atom.family((attempt: string) =>
           if (current.inBrowser !== undefined) {
             get.set(waitState, { type: "continued", wait: current });
           }
+          const endedAs = (key: string, account: string | undefined) =>
+            current.mcp === undefined
+              ? attemptWords(
+                  key,
+                  name,
+                  account ?? whichIn(get.once(snapshot), suite, current.account)
+                )
+              : endedWords(key, name, mcpTitle(current, account, mcpRows));
           const message =
             answer.reason.key === "sign-in.redirect-mismatch" &&
             answer.redirect_uri !== undefined
               ? `${name} refused the redirect URI. Check the allowed addresses for this client. This sign-in sent ${answer.redirect_uri}`
-              : attemptWords(
-                  answer.reason.key,
-                  name,
-                  // Connect names it for an MCP server's account, which the lists here do not have.
-                  answer.account ??
-                    whichIn(get.once(snapshot), suite, current.account)
-                );
+              : endedAs(answer.reason.key, answer.account);
           get.set(problems, { ...get.once(problems), [suite]: message });
           if (get.once(hereTabs)[suite] !== undefined) {
             get.set(hereFallback, { ...get.once(hereFallback), [suite]: true });
@@ -1018,16 +1048,16 @@ const followAttempt = Atom.family((attempt: string) =>
           if (wait.registration !== undefined) {
             rememberConfirmation(wait.registration);
           }
-          const who =
-            wait.mcp === undefined
-              ? whoIn(get.once(snapshot), suite, answer.account)
-              : answer.account;
+          const who = whoIn(get.once(snapshot), suite, answer.account);
+          const suiteConnected = `${who === undefined ? name : `${name}: ${who}`} is connected.`;
           get.refresh(snapshot);
           get.set(
             announcement,
             nextAnnouncement(
               get.once(announcement),
-              `${who === undefined ? name : `${name}: ${who}`} is connected.`
+              wait.mcp === undefined
+                ? suiteConnected
+                : connectedWords(name, mcpTitle(wait, answer.account, mcpRows))
             )
           );
         }
@@ -2536,20 +2566,27 @@ export const manageMcpAccount = Atom.family((server: string) =>
   )
 );
 
-/** Adds an MCP account (connect::mcp-accounts::add): the address where the person signs it in. */
-export const addMcpAccount = consoleRuntime.fn<McpStart>()((asked) =>
-  mcpClicked(asked.service).pipe(
-    Effect.andThen(
-      mcpCall(call(mcpAccountsAdd, asked, { timeout: WRITE_TIMEOUT }))
+/**
+ * Adds an MCP account (connect::mcp-accounts::add): the address where the person signs it in. One
+ * atom per service, so starting one service's sign-in does not stop another's.
+ */
+export const addMcpAccount = Atom.family((_service: string) =>
+  consoleRuntime.fn<McpStart>()((asked) =>
+    mcpClicked(asked.service).pipe(
+      Effect.andThen(
+        mcpCall(call(mcpAccountsAdd, asked, { timeout: WRITE_TIMEOUT }))
+      )
     )
   )
 );
 
-/** Signs an MCP account in again: the address where the person does. */
-export const signInMcpAccount = consoleRuntime.fn<McpStart>()((asked) =>
-  mcpClicked(asked.service).pipe(
-    Effect.andThen(
-      mcpCall(call(mcpAccountsSignIn, asked, { timeout: WRITE_TIMEOUT }))
+/** Signs an MCP account in again: the address where the person does. One atom per service too. */
+export const signInMcpAccount = Atom.family((_service: string) =>
+  consoleRuntime.fn<McpStart>()((asked) =>
+    mcpClicked(asked.service).pipe(
+      Effect.andThen(
+        mcpCall(call(mcpAccountsSignIn, asked, { timeout: WRITE_TIMEOUT }))
+      )
     )
   )
 );
@@ -2561,6 +2598,17 @@ export const signOutMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
       mcpCall(call(mcpAccountsSignOut, asked, { timeout: WRITE_TIMEOUT }))
     ),
     Effect.tap(() => mcpLeft(asked))
+  )
+);
+
+/** Gives an MCP account the name the page shows for it. */
+export const renameMcpAccount = consoleRuntime.fn<
+  typeof mcpAccountsRename.input.Type
+>()((asked) =>
+  mcpClicked(asked.service).pipe(
+    Effect.andThen(
+      mcpCall(call(mcpAccountsRename, asked, { timeout: WRITE_TIMEOUT }))
+    )
   )
 );
 

@@ -156,7 +156,7 @@ const useMcpInventory = () => {
     inventory,
     mcpFailed,
     refreshMcp,
-    checkingMcp: mcp.waiting,
+    checkingMcp: mcp.waiting || AsyncResult.isInitial(mcp),
     mcpProblems,
   };
 };
@@ -376,6 +376,7 @@ const Body = ({
           renderMcp={(service, onMcpStart) =>
             service.manual === undefined ? (
               <McpAccountsCard
+                checking={checkingMcp}
                 key={service.id}
                 onStart={onMcpStart}
                 confirm={confirm}
