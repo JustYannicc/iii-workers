@@ -813,6 +813,28 @@ const mcpFinished = ({ mcp }: Waiting) =>
     )
   );
 
+/**
+ * The account whose MCP sign-in could not be confirmed, by service: its entry's full name. The row
+ * takes back what it said once the list shows that very account connected.
+ */
+export const mcpUnconfirmed = Atom.make<Readonly<Record<string, string>>>(
+  {}
+).pipe(Atom.keepAlive);
+
+/** Which account an ended MCP sign-in left unconfirmed: none after any other ending. */
+const unconfirmedAfter = (
+  before: Readonly<Record<string, string>>,
+  suite: string,
+  answer: Effect.Success<ReturnType<typeof untilEnded>>
+) => {
+  const { [suite]: _before, ...others } = before;
+  return answer.state === "failed" &&
+    answer.reason.key === "sign-in.unconfirmed" &&
+    answer.account !== undefined
+    ? { ...others, [suite]: serverName(suite, answer.account) }
+    : others;
+};
+
 /** What the row calls the account an MCP sign-in was for, once the list has answered. */
 const mcpTitle = (
   { name, suite }: Waiting,
@@ -990,6 +1012,12 @@ const followAttempt = Atom.family((attempt: string) =>
           .waiting.find((entry) => entry.attempt === attempt);
         if (current === undefined) {
           return;
+        }
+        if (current.mcp !== undefined) {
+          get.set(
+            mcpUnconfirmed,
+            unconfirmedAfter(get.once(mcpUnconfirmed), suite, answer)
+          );
         }
         if (answer.state === "gone") {
           yield* forgotten(
