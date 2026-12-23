@@ -101,6 +101,29 @@ test("an account is named where its service has several, or the person named it"
   ]);
 });
 
+test("two accounts never read the same, nor a service twice in one name", () => {
+  const ada = account({ needsPerson: true, title: "Ada" });
+  assert.deepEqual(
+    endsLines([ada, { ...ada, account: "work" }], now).map(({ who }) => who),
+    ["Spotify (Ada, main)", "Spotify (Ada, work)"]
+  );
+  const second = { ...ada, account: "account-2", title: "Spotify 2" };
+  assert.deepEqual(
+    endsLines([account({}), second], now).map(({ who }) => who),
+    ["Spotify 2"]
+  );
+  assert.deepEqual(
+    endsLines([{ ...ada, named: true, title: "" }], now).map(({ who }) => who),
+    ["Spotify"]
+  );
+});
+
+test("an end that is over, or is no date, is not said", () => {
+  for (const at of ["2027-03-01T00:00:00.000Z", "2027-99-99"]) {
+    assert.deepEqual(said([account({ ends: { ...ends, at } })]), []);
+  }
+});
+
 test("nothing is asked of an account that works on, or whose sign-in is open", () => {
   assert.deepEqual(
     said([

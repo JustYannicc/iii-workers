@@ -544,10 +544,13 @@ const credentialsOnly: Layer.Layer<
       return (
         (yield* CheckingAccount) &&
         grant.refresh_token !== undefined &&
-        // Refused already: asked again only once the access token is out.
-        record.renewal_refused !== true &&
         (yield* Clock.currentTimeMillis) -
-          Date.parse(record.renewed_at ?? record.connected_at) >=
+          Date.parse(
+            // One refused is asked again a week later: the refusal may not have been for good.
+            record.renewal_refused_at ??
+              record.renewed_at ??
+              record.connected_at
+          ) >=
           REST_MS
       );
     });
@@ -1029,19 +1032,22 @@ const credentialsOnly: Layer.Layer<
         yield* Effect.logWarning(
           `the ${record.service} sign-in${named(record, exact)} was not renewed early: ${why}`
         );
-        remembered.set(name, grant.value);
         if (refused) {
-          // The end of the token in use here: a newer one may have been lost with a restart.
+          // The end said is this token's, so it is kept through a restart: until now it may have
+          // been in memory only.
+          yield* persist(name, grant.value, exact);
+          const refusedAt = yield* Clock.currentTimeMillis;
           yield* updateAccount(record, (account) =>
             mayWrite(account, record, exact) && account.status === "connected"
               ? {
                   ...Struct.omit(account, ["expires_at"]),
                   ...expiry(grant.value),
-                  renewal_refused: true as const,
+                  renewal_refused_at: new Date(refusedAt).toISOString(),
                 }
               : account
           );
         }
+        remembered.set(name, grant.value);
       });
       const { refresh_token: refreshToken } = grant.value;
       if (refreshToken === undefined) {
@@ -1198,7 +1204,7 @@ const credentialsOnly: Layer.Layer<
             "last_error",
             "refresh_ends_at",
             "refresh_rolls",
-            "renewal_refused",
+            "renewal_refused_at",
           ]),
           ...expiry(renewed),
           ...refreshEnd(account, renewed.refresh_ends_at, !replaced),

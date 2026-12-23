@@ -96,7 +96,7 @@ export const accountEnds = (
     | "connected_at"
     | "expires_at"
     | "refresh_ends_at"
-    | "renewal_refused"
+    | "renewal_refused_at"
     | "status"
   >,
   /** The services the account has on. */
@@ -109,7 +109,7 @@ export const accountEnds = (
   const began = Date.parse(record.began_at ?? record.connected_at);
   const said = [
     record.refresh_ends_at,
-    record.renewal_refused === true ? record.expires_at : undefined,
+    record.renewal_refused_at === undefined ? undefined : record.expires_at,
   ].flatMap((at) =>
     at === undefined ? [] : [{ at: Date.parse(at), latest: false }]
   );

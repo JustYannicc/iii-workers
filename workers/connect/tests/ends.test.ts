@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Exit, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { implement, serve } from "iii-effect";
+import { CallFailed, implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import {
@@ -139,10 +139,23 @@ const desk = named("desk", "Desk");
 
 /** Whether the message arrives, surely does not, or arrives while its answer is lost. */
 interface Reach {
-  answer: "sent" | "nowhere" | "too_fast" | "lost";
+  answer:
+    | "sent"
+    | "nowhere"
+    | "too_fast"
+    | "no_messages"
+    | "lost"
+    | "lost_deeper";
   /** Connect cannot read or write what was told. */
   notesFail: boolean;
 }
+
+const missing = (functionId: string) =>
+  new CallFailed({
+    code: "function_not_found",
+    functionId,
+    message: "not found",
+  });
 
 const ofNotes = inScope("connect.told");
 
@@ -159,7 +172,13 @@ const told = () => {
         if (reach.answer === "too_fast") {
           return yield* Effect.fail({ _tag: "TooFast" } as const);
         }
+        if (reach.answer === "no_messages") {
+          return yield* missing("messages::notes::send");
+        }
         said.push({ body, title });
+        if (reach.answer === "lost_deeper") {
+          return yield* missing("messages-bridges::later");
+        }
         // It arrived, and the answer that says so did not.
         return reach.answer === "lost"
           ? yield* Effect.die(new Error("the answer was lost"))
@@ -203,6 +222,8 @@ test("the person is told once, in one message, and again only after it worked", 
       reach.answer = "nowhere";
       assert.equal(yield* look, 0);
       reach.answer = "too_fast";
+      assert.equal(yield* look, 0);
+      reach.answer = "no_messages";
       assert.equal(yield* look, 0);
       reach.answer = "sent";
       assert.equal(yield* look, 1);
@@ -334,9 +355,9 @@ const signedOut = Effect.gen(function* signingOut() {
   yield* needsSignIn(record, "Desk", say("credentials.stopped-working"));
 });
 
-test("a message whose answer was lost is sent once more a day later, and never again", async () => {
+const losesAnswers = async (answer: Reach["answer"]) => {
   const { look, reach, run, said } = told();
-  reach.answer = "lost";
+  reach.answer = answer;
   const exit = await run(
     Effect.gen(function* losing() {
       yield* signedOut;
@@ -355,6 +376,11 @@ test("a message whose answer was lost is sent once more a day later, and never a
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+};
+
+test("a message whose answer was lost is sent once more a day later, and never again", async () => {
+  await losesAnswers("lost");
+  await losesAnswers("lost_deeper");
 });
 
 test("two looks at once send one message", async () => {
@@ -483,7 +509,7 @@ test("an early renewal that reaches nobody changes nothing", async () => {
   assert.equal(row.ends, undefined);
 });
 
-test("the end told is that of the token still held, not of one lost in a restart", async () => {
+test("the end told is that of the token connect holds, whatever a restart loses", async () => {
   provider.lifetime = 30 * 86_400;
   provider.rotates = false;
   onTestFinished(() => {
@@ -520,6 +546,60 @@ test("the end told is that of the token still held, not of one lost in a restart
     checkAll(true).pipe(Effect.andThen(accountsIncludingSteps(desk.id)))
   );
   assert.equal(row?.ends?.at, day(30));
+  // Taken again a week after the refusal, so it ends no more.
+  provider.refusesRenewals = false;
+  const both = async (days: number) =>
+    await at(
+      days,
+      checkAll(true).pipe(Effect.andThen(accountsIncludingSteps(desk.id)))
+    );
+  const [soon] = await both(22);
+  assert.equal(soon?.ends?.at, day(30));
+  const [again] = await both(23);
+  assert.equal(again?.status, "connected");
+  assert.equal(again.ends, undefined);
+});
+
+test("a token whose renewal was refused is kept through a restart, with the end that was told", async () => {
+  provider.lifetime = 30 * 86_400;
+  provider.rotates = false;
+  onTestFinished(() => {
+    provider.lifetime = 3600;
+    provider.rotates = true;
+    provider.refusesRenewals = false;
+  });
+  const world = makeWorld();
+  const kept = {
+    ...desk,
+    auth: { ...desk.auth, rotating_refresh_tokens: false },
+  };
+  const first = open(world);
+  const refused = await first.run(
+    Effect.gen(function* refusing() {
+      yield* TestClock.setTime(START);
+      yield* connect(provider, "main", kept);
+      yield* TestClock.adjust("8 days");
+      yield* checkAll(true);
+      provider.refusesRenewals = true;
+      yield* TestClock.adjust("8 days");
+      yield* checkAll(true);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  await first.close();
+  assert.ok(Exit.isSuccess(refused), String(refused));
+  const second = open(world);
+  onTestFinished(second.close);
+  const later = await second.run(
+    Effect.gen(function* restarted() {
+      yield* TestClock.setTime(START + 31 * DAY);
+      yield* checkAll(true);
+      return yield* accountsIncludingSteps(desk.id);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(later), String(later));
+  const [row] = later.value;
+  assert.equal(row?.status, "connected");
+  assert.equal(row.ends?.at, day(38));
 });
 
 test("an account whose OAuth app is gone works until its token runs out", async () => {
