@@ -1,0 +1,17 @@
+iii: v1
+name: t3-code
+language: javascript
+description: Reads T3 Code's projects and threads and starts threads in it, for any caller in iii.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - t3-code
+  - agents
+  - coding
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.29.0"
+dependencies:
+  secrets: "latest"
