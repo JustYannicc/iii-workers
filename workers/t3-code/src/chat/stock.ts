@@ -93,7 +93,8 @@ export const openCard = defineFunction({
     session_id: Schema.String,
     turn_id: Schema.String,
   }),
-  output: Schema.Struct({ question_id: Schema.String }),
+  // The card as the chat draws it, handed on as it is.
+  output: Schema.Json,
 });
 
 export const withdrawCard = defineFunction({

@@ -1,5 +1,7 @@
 // How a part of a T3 thread reads in iii's chat. Tool calls take the form the harness writes its
 // own in, so the console draws them as it draws iii's.
+import type { Schema } from "effect";
+
 import {
   AGENT,
   entryFromChat,
@@ -16,6 +18,7 @@ export interface Entry {
 }
 
 const CLIPPED = 4000;
+const ASK = "harness::ask";
 
 const clip = (words: string) =>
   words.length > CLIPPED ? `${words.slice(0, CLIPPED)}\n…` : words;
@@ -140,6 +143,50 @@ const toolEntries = (item: Item, tool: Tool, at: number): readonly Entry[] => {
   };
   return [call, result];
 };
+
+/**
+ * A question card in the conversation. iii's chat draws it from a `harness::ask` call and the
+ * result `card`, what the harness answered when it was opened, under the entry id it expects.
+ */
+export const cardEntries = (
+  given: {
+    readonly card: Schema.Json;
+    readonly id: string;
+    readonly questions: Schema.Json;
+    readonly turnId: string;
+  },
+  timestamp: number
+): readonly Entry[] => [
+  {
+    id: entryOf(given.id, "ask"),
+    message: {
+      ...answer(
+        [
+          {
+            arguments: { questions: given.questions },
+            function_id: ASK,
+            id: given.id,
+            type: "function_call",
+          },
+        ],
+        timestamp
+      ),
+      stop_reason: "function_call",
+    },
+  },
+  {
+    id: `e_${given.turnId}_${given.id}`,
+    message: {
+      content: says("Waits for an answer, here or in T3 Code."),
+      details: given.card,
+      function_call_id: given.id,
+      function_id: ASK,
+      is_error: false,
+      role: "function_result",
+      timestamp,
+    },
+  },
+];
 
 const TICKED = new Map([
   ["completed", "[x]"],

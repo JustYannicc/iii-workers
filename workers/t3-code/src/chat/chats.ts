@@ -198,7 +198,8 @@ export const chatsLayer = Layer.effect(
         Stream.runForEach((list) =>
           Effect.gen(function* onceCalm() {
             const threads = yield* wanted(list);
-            yield* lookAt(threads, link);
+            // The last used one last, so it stands on top of iii's list.
+            yield* lookAt(threads.toReversed(), link);
             yield* tidy(threads);
           })
         )

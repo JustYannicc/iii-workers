@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Effect, Layer, Redacted } from "effect";
 import type { Schema, Scope } from "effect";
 import { call, serve, testLayer, waitFor } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { memoryState } from "iii-effect/state";
 import { test } from "vitest";
 
@@ -20,6 +21,7 @@ import {
   answerCard,
   cancelTurn,
   chatDeleted,
+  describeAgent,
   steerTurn,
   takeTurn,
 } from "../src/chat/contracts.ts";
@@ -166,6 +168,19 @@ const worker = (
     // Calls made inside an invocation name this worker: the harness, as on an engine.
     Layer.provideMerge(testLayer({ caller: { worker: name }, name, state }))
   );
+
+/** Until T3's list has come: before that a message is answered with why it was not sent. */
+const ready = Effect.gen(function* untilReady() {
+  const context = yield* Effect.context<IIIWorker>();
+  yield* waitFor(
+    "T3's list",
+    call(describeAgent, {}).pipe(
+      Effect.map(({ state }) => state === "ready"),
+      Effect.orElseSucceed(() => false),
+      Effect.provide(context)
+    )
+  );
+});
 
 const run = async <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
   await Effect.runPromise(Effect.scoped(effect));
@@ -324,7 +339,7 @@ test("a chat begun in iii becomes a thread, and its message does not come back a
         token: () => "good",
       });
       yield* Effect.gen(function* talking() {
-        yield* waitFor("the connection", () => t3.asked.length > 0);
+        yield* ready;
         const { entryId } = yield* stock.write("s_1", "Hello", 1);
         yield* waitFor("the thread to be followed", () =>
           t3.asked.some(({ tag }) => tag === "orchestration.subscribeThread")
@@ -393,6 +408,14 @@ test("a question can be answered on either side, and stop stops the run and hold
         const cards = () => [...(stock.sessions.get(session)?.cards ?? [])];
         yield* waitFor("the card", () => cards().length === 1);
         const question_id = cards()[0]?.[0] ?? "";
+        // What the console draws the card from.
+        yield* waitFor("the card in the conversation", () =>
+          [...(stock.sessions.get(session)?.entries.values() ?? [])].some(
+            ({ details, function_id: called }) =>
+              called === "harness::ask" &&
+              JSON.stringify(details).includes("awaiting_answer")
+          )
+        );
         const turn_id = stock.sessions.get(session)?.turn?.id ?? "";
         const given = yield* call(answerCard, {
           answers: [{ choice: "Blue", header: "Colour" }],
@@ -448,7 +471,7 @@ test("nobody but the harness may speak for the person", async () => {
         token: () => "good",
       });
       yield* Effect.gen(function* others() {
-        yield* waitFor("the connection", () => t3.asked.length > 0);
+        yield* ready;
         const turn = { session_id: "s_1", turn_id: "t_1" };
         const message = {
           content: [{ text: "yes", type: "text" }],

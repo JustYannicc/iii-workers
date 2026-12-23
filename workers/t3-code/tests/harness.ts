@@ -186,7 +186,7 @@ export const harness = () => {
     implement(openCard, ({ question_id, session_id }) =>
       Effect.sync(() => {
         sessionOf(session_id).cards.set(question_id, "open");
-        return { question_id };
+        return { question_id, status: "awaiting_answer" };
       })
     ),
     implement(withdrawCard, ({ question_id, session_id }) =>

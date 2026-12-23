@@ -11,7 +11,7 @@ import type { CallFailed, IIIWorker } from "iii-effect";
 import { idFor } from "../ids.ts";
 import type { T3Link } from "../t3/link.ts";
 import { cardFor, isAsking, isOpen } from "./cards.ts";
-import { entriesFor, notice } from "./entries.ts";
+import { cardEntries, entriesFor, notice } from "./entries.ts";
 import type { Entry } from "./entries.ts";
 import {
   AGENT,
@@ -271,6 +271,42 @@ const endTurn = (chat: Chat, turn: Turn, run: Run | undefined): Work<void> =>
     });
   });
 
+/** Shows T3's question as a card, or says that only T3 can show it. */
+const showCard = (
+  chat: Chat,
+  turn: Turn,
+  item: Parameters<typeof cardFor>[0],
+  id: string
+): Work<void> =>
+  Effect.gen(function* showing() {
+    const now = yield* Clock.currentTimeMillis;
+    const questions = cardFor(item);
+    if (questions === undefined) {
+      yield* write(chat, {
+        id: entryOf(item.id),
+        message: notice(
+          "The agent asks something that can only be answered in T3 Code.",
+          now
+        ),
+      });
+      return;
+    }
+    const card = yield* call(openCard, {
+      question_id: id,
+      request: { questions },
+      session_id: chat.sessionId,
+      turn_id: turn.id,
+    });
+    yield* Effect.forEach(
+      cardEntries({ card, id, questions, turnId: turn.id }, now),
+      (entry) => write(chat, entry),
+      { discard: true }
+    );
+  });
+
+/** The harness refused: the turn is over, or the card was answered this very moment. */
+const isSettled = ({ code }: CallFailed) => code === "invocation_failed";
+
 /** Opens a card for what T3 asks, and takes back the ones answered there. */
 const keepCards = (chat: Chat, view: ThreadView): Work<void> =>
   Effect.gen(function* keeping() {
@@ -281,29 +317,11 @@ const keepCards = (chat: Chat, view: ThreadView): Work<void> =>
       const card = chat.cards.get(item.requestId);
       const { turn } = chat;
       if (isOpen(item) && card === undefined && turn !== undefined) {
-        const questions = cardFor(item);
         const id = cardOf(`${turn.id}:${item.requestId}`);
         chat.cards.set(item.requestId, id);
-        yield* questions === undefined
-          ? write(chat, {
-              id: entryOf(item.id),
-              message: notice(
-                "The agent asks something that can only be answered in T3 Code.",
-                yield* Clock.currentTimeMillis
-              ),
-            })
-          : call(openCard, {
-              question_id: id,
-              request: { questions },
-              session_id: chat.sessionId,
-              turn_id: turn.id,
-            }).pipe(
-              // Its turn is over, or a person has just answered it: nothing left to ask.
-              Effect.catchIf(
-                ({ code }) => code === "invocation_failed",
-                () => Effect.void
-              )
-            );
+        yield* showCard(chat, turn, item, id).pipe(
+          Effect.catchIf(isSettled, () => Effect.void)
+        );
       }
       if (!isOpen(item) && card !== undefined) {
         chat.cards.delete(item.requestId);
@@ -311,13 +329,7 @@ const keepCards = (chat: Chat, view: ThreadView): Work<void> =>
           question_id: card,
           reason: "answered_in_terminal",
           session_id: chat.sessionId,
-        }).pipe(
-          // Answered in the console: the harness has closed it itself.
-          Effect.catchIf(
-            ({ code }) => code === "invocation_failed",
-            () => Effect.void
-          )
-        );
+        }).pipe(Effect.catchIf(isSettled, () => Effect.void));
       }
     }
   });
