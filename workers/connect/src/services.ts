@@ -16,6 +16,7 @@ import {
 } from "./accounts.ts";
 import { publicHost, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
+import { callbackUri } from "./callback.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
   isAmazon,
@@ -46,10 +47,12 @@ import {
 } from "./declared-rows.ts";
 import { groupsIn } from "./discovered-bounds.ts";
 import { serviceRejected } from "./failures.ts";
+import { askedScopes } from "./grant.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { whyNotKept } from "./kept-declared.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { whyNotMediaOrigins } from "./media.ts";
+import { newAppUrl } from "./new-app-link.ts";
 import { Operator } from "./operator.ts";
 import { noteRegistration, refusedForPage } from "./refused-registrations.ts";
 import { registering } from "./registering.ts";
@@ -950,18 +953,54 @@ const declaredOf = <A>(row: A | undefined): { declared?: A } =>
   row === undefined ? {} : { declared: row };
 
 /**
+ * With the address of a new app's page finished: its suite has one app, so it is made with the
+ * scopes of every service of the suite.
+ */
+const appFromShown = (
+  service: Service,
+  { app_from: from, ...rest }: NonNullable<Service["connecting"]>,
+  known: readonly Service[],
+  base: string
+) => {
+  if (from === undefined) {
+    return rest;
+  }
+  const { new_app: link, ...place } = from;
+  if (link === undefined || service.auth.type !== "oauth2") {
+    return { ...rest, app_from: place };
+  }
+  const scopes = known
+    .filter((other) => suiteOf(other) === suiteOf(service))
+    .flatMap(({ auth }) => (auth.type === "oauth2" ? askedScopes(auth) : []));
+  return {
+    ...rest,
+    app_from: {
+      ...place,
+      new_url: newAppUrl(link, {
+        redirectUri: callbackUri(base),
+        scopes: [...new Set(scopes)],
+        separator: service.auth.scope_separator ?? " ",
+      }),
+    },
+  };
+};
+
+/**
  * What the page tells a person about connecting a service, with `part_of` kept only when that
  * service is the same worker's: another worker cannot draw its service on someone else's row.
  */
 const connectingOf = (
-  { connecting, id }: Service,
-  owners: ReadonlyMap<string, string>
+  service: Service,
+  owners: ReadonlyMap<string, string>,
+  known: readonly Service[],
+  base: string
 ) => {
-  if (connecting === undefined) {
+  if (service.connecting === undefined) {
     return {};
   }
+  const connecting = appFromShown(service, service.connecting, known, base);
   const { part_of: parent, ...rest } = connecting;
-  const owner = owners.get(id);
+  const owner = owners.get(service.id);
   const sameWorker =
     parent !== undefined && owner !== undefined && owners.get(parent) === owner;
   return { connecting: sameWorker ? connecting : rest };
@@ -1077,7 +1116,7 @@ export const listServicesLive = implement(listServices, () =>
           ...inputsOf(service),
           // A declared row names no worker: not its owner, nor the one that reads its key.
           ...keyOf(service, named.get(service.id)),
-          ...connectingOf(service, owners),
+          ...connectingOf(service, owners, known, base),
           ...ownedBy(service, named),
           ...declaredOf(declaredRows.get(service.id)),
           ...savedKeyOf(service.id, saved),
