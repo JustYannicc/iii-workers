@@ -270,18 +270,23 @@ const saidOnRow = (suite: SuiteRow, problem: string) =>
   );
 
 /**
- * The rows while a sign-in is being checked: none of them starts another, which would end it. The
- * account it is open for goes on saying so.
+ * The rows while the sign-in of `account` is being checked: none of them starts another, which
+ * would end it. The account it is open for goes on saying so, and can still start it over.
  */
-const settling = (suite: SuiteRow): SuiteRow => ({
+const settling = (suite: SuiteRow, account: string | undefined): SuiteRow => ({
   ...suite,
   accounts: suite.accounts.map(({ unconfirmed: _kept, openSignIn, ...row }) => {
     const still = { ...row, again: undefined, turnOn: [] };
     if (openSignIn === undefined) {
       return still;
     }
-    const { over: _over, ...open } = openSignIn;
-    return { ...still, openSignIn: { ...open, checking: true as const } };
+    return {
+      ...still,
+      openSignIn:
+        row.account === account
+          ? { ...openSignIn, checking: true as const }
+          : openSignIn,
+    };
   }),
 });
 
@@ -329,6 +334,7 @@ const consentLine = (first: ReturnType<typeof firstConsent>) =>
 const SuiteAccounts = ({
   another,
   asked,
+  checkedAccount,
   checking,
   code,
   openTab,
@@ -354,6 +360,8 @@ const SuiteAccounts = ({
   asked: AskedSignIn;
   offered: AskedSignIn;
   checking: boolean;
+  /** The account whose sign-in is being checked. */
+  checkedAccount: string | undefined;
   code: RowCode;
   openTab: () => Opener;
   give: Give;
@@ -375,7 +383,7 @@ const SuiteAccounts = ({
   // While the tab still waits, the row offers its Continue, never another sign-in in its place.
   const reopen =
     waiting && onContinue !== undefined ? undefined : reopenFor(suite, undo);
-  const shown = checking ? settling(suite) : suite;
+  const shown = checking ? settling(suite, checkedAccount) : suite;
   // The account's own row says that its website sign-in is open, and what to do.
   const onRow = suite.accounts.some((row) => row.openSignIn !== undefined);
   const progress = !onRow && (waiting || reopen !== undefined);
@@ -477,6 +485,7 @@ export const SuiteView = ({
   onStopWaiting,
   onContinue,
   checking = false,
+  checkedAccount,
 }: {
   suite: SuiteRow;
   secondary?: boolean;
@@ -502,6 +511,8 @@ export const SuiteView = ({
   onContinue?: (() => void) | undefined;
   /** Whether that sign-in is being checked, after Continue was pressed. */
   checking?: boolean;
+  /** The account whose sign-in is being checked. */
+  checkedAccount?: string | undefined;
 }) => {
   const choices = useWebChoices(suite);
   const [settingUp, setSettingUp] = useState(false);
@@ -613,6 +624,7 @@ export const SuiteView = ({
       <SuiteAccounts
         another={offersAnother(suite, choices.paired)}
         asked={asked}
+        checkedAccount={checkedAccount}
         checking={checking}
         code={code}
         openTab={openTab}
