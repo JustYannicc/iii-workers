@@ -269,6 +269,46 @@ test("pnpm land queues a head older than the by-hand job, which the train's own 
   assert.equal(github.comments.length, 1);
 });
 
+/** What `pnpm land` says of a pull request on `lower`, given the ones GitHub lists for that branch. */
+const refusal = (below: readonly object[]): string => {
+  const github = pullOnGitHub("b".repeat(40));
+  const { io } = github.writer("writer");
+  const code = main(["7"], {
+    ...io,
+    run: (command, args) => {
+      if (args.includes("--head")) {
+        assert.equal(args[args.indexOf("--head") + 1], "lower");
+        return JSON.stringify(below);
+      }
+      const said = io.run(command, args);
+      return args.join(" ").includes("--json baseRefName")
+        ? said.replace("{", '{"baseRefName":"lower",')
+        : said;
+    },
+  });
+  assert.equal(code, 1);
+  assert.equal(github.comments.length, 0);
+  assert.equal(github.labels.size, 0);
+  return github.errors.join("\n");
+};
+
+test("pnpm land names the pull request that has to land before one opened on its branch", () => {
+  const lower = { isCrossRepository: false, number: 6 };
+  assert.match(
+    refusal([{ ...lower, state: "OPEN" }]),
+    /#6, which has to land first: pnpm land 6\..*then run pnpm land 7 again/u
+  );
+  assert.match(
+    refusal([{ ...lower, state: "MERGED" }]),
+    /#6, which has landed: .*--base main/u
+  );
+  // A fork's branch of the same name is not the one it is opened on.
+  assert.match(
+    refusal([{ isCrossRepository: true, number: 6, state: "OPEN" }]),
+    /which no open pull request is on/u
+  );
+});
+
 // Reproduction: `pnpm land --cancel` took the label off after posting its verdict. Writer A
 // cancels, writer B queues the same head again, and A's removal, delayed, lands last: every later
 // pick passed over a current approval, and no verdict said why. Whatever A's terminal still has in

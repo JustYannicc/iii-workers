@@ -338,20 +338,27 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
     joined.includes("actions/workflows/ci.yml/dispatches")
   ) {
     limited();
-  } else if (args[0] === "pr" && joined.includes("baseRefName,headRefOid,state")) {
-    success(JSON.stringify({ baseRefName: "main", headRefOid: process.env.FAKE_HEAD, state: "OPEN" }));
+  } else if (joined.includes("repos/owner/repo/pulls/7 --jq")) {
+    success(JSON.stringify({ baseRefName: "main", headRefName: "topic", headRefOid: process.env.FAKE_HEAD, headRepository: "owner/repo", stack: process.env.FAKE_GH_MODE === "finish-stacked" ? 5 : null, state: "open" }));
+  } else if (joined.includes("pulls?state=open&base=topic")) {
+    success(process.env.FAKE_GH_MODE === "finish-stacked" ? "8\n" : "");
   } else if (joined.includes("git/ref/heads/main")) {
     success(process.env.FAKE_BASE);
   } else if (joined.includes("git/commits/" + process.env.FAKE_MERGE_SHA)) {
     success(process.env.FAKE_GH_MODE === "finish-unmatched-comment-again-read" ? "f".repeat(40) : process.env.FAKE_MERGE_TREE);
   } else if (joined.includes("pulls/7/merge")) {
-    if (process.env.FAKE_GH_MODE === "finish-merge-ci-limit") {
+    const log = fs.readFileSync(process.env.FAKE_GH_LOG, "utf8");
+    if (process.env.FAKE_GH_MODE === "finish-stacked" && !log.includes("stacks/5/unstack")) {
+      process.stderr.write("gh: Merging stacked PRs via this endpoint is not supported. (HTTP 403)\n");
+      process.exitCode = 1;
+    } else if (process.env.FAKE_GH_MODE === "finish-merge-ci-limit") {
       unavailable();
     } else if (
       [
         "finish-again-read",
         "finish-again-dispatch",
         "finish-comment-zero",
+        "finish-stacked",
         "finish-success",
         "finish-tree-zero",
         "finish-unmatched-comment-again-read",
@@ -442,6 +449,7 @@ type Scenario =
   | "finish-again-dispatch"
   | "finish-comment-zero"
   | "finish-tree-zero"
+  | "finish-stacked"
   | "finish-unmatched-comment-again-read"
   | "finish-success";
 
@@ -910,6 +918,7 @@ const scenarioSetups: readonly ScenarioSetup[] = [
     mode: "finish-comment-zero",
   },
   { name: "finish-success", step: "finish", mode: "finish-success" },
+  { name: "finish-stacked", step: "finish", mode: "finish-stacked" },
   { name: "finish-tree-zero", step: "finish", mode: "finish-tree-zero" },
 ];
 
@@ -1659,7 +1668,7 @@ test("a one pull request finish measures its complete API path", () => {
     .trim()
     .split("\n")
     .map(parseArguments);
-  assert.equal(calls.length, 10);
+  assert.equal(calls.length, 11);
   assert.equal(
     calls.some((args) =>
       args.some((argument) => argument.includes("pulls/7/merge"))
@@ -1672,4 +1681,26 @@ test("a one pull request finish measures its complete API path", () => {
     ),
     true
   );
+});
+
+test("finish dissolves a stack made since the pick, merges the proved head, and gives what was above main", () => {
+  const { directory, run } = scenario("finish-stacked");
+  assert.equal(run.status, 0, run.stderr);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map((line) => parseArguments(line).join(" "));
+  const at = (part: string): number =>
+    calls.findIndex((call) => call.includes(part));
+  assert.ok(at("stacks/5/unstack") !== -1);
+  assert.ok(at("stacks/5/unstack") < at("pulls/7/merge"));
+  assert.ok((calls[at("pulls/7/merge")] ?? "").includes(`sha=${HEAD}`));
+  assert.ok(at("issues/7/comments -f body=Landed as") !== -1);
+  assert.ok(at("PATCH repos/owner/repo/pulls/8 -f base=main") !== -1);
+  assert.ok(
+    (calls[at("issues/8/comments")] ?? "").includes(
+      `git rebase --onto origin/main ${HEAD}`
+    )
+  );
+  assert.ok(at("issues/8/comments") < at("issues?labels=land"));
 });
