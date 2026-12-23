@@ -4,7 +4,7 @@ import { test } from "vitest";
 
 import { sample } from "../ui/fixtures/sample.ts";
 import { nextStep } from "../ui/src/next-step.ts";
-import { whyNotSite } from "../ui/src/site.ts";
+import { keyPageAt, whyNotSite } from "../ui/src/site.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 
 const gitlab = {
@@ -119,4 +119,30 @@ test("the sign-in and key prompts read naturally for every site label", () => {
       `No key linked yet. Give ${label} and the Notes key.`
     );
   }
+});
+
+test("the key's page is on the address that was typed or pasted, and nowhere until it is one", () => {
+  const from = { how: "Make one.", url: "https://{site}/keys?name=iii" };
+  for (const site of [
+    " GitLab.com ",
+    "https://gitlab.com/dashboard/projects",
+  ]) {
+    assert.deepEqual(keyPageAt(from, site), {
+      how: "Make one.",
+      url: "https://gitlab.com/keys?name=iii",
+    });
+  }
+  for (const site of [
+    "",
+    "gitlab",
+    "me@gitlab",
+    "gitlab.com:444",
+    "127.0.0.1",
+    "ftp://gitlab.com",
+    "gitlab.com?x=y.example.com",
+  ]) {
+    assert.deepEqual(keyPageAt(from, site), { how: "Make one." }, site);
+  }
+  const fixed = { url: "https://example.com/keys" };
+  assert.equal(keyPageAt(fixed, "gitlab.com"), fixed);
 });

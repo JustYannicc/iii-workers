@@ -102,6 +102,53 @@ test("a source that is no https page, words holding an address, a field not aske
   assert.match(await refused({ part_of: "keyed" }), /another service/u);
 });
 
+test("a key's page may be on the address each account gives, as its whole host and nowhere else", async () => {
+  const run = world();
+  const answers = async (
+    url: string,
+    kind: "host" | "label" = "host",
+    part: "app_from" | "key_from" | "site_from" = "key_from"
+  ) => {
+    const exit = await run(
+      registerServiceLive
+        .handler({
+          ...keyed,
+          api: {
+            base_url: `https://{site}${kind === "label" ? ".example.com" : ""}`,
+          },
+          connecting: { [part]: { url } },
+          site: {
+            example: kind === "label" ? "team" : "code.example.com",
+            kind,
+            name: "Address",
+          },
+        })
+        .pipe(asWorker("keyed"), Effect.exit)
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    return Exit.isSuccess(exit.value) ? "taken" : String(exit.value.cause);
+  };
+  assert.equal(await answers("https://{site}/keys?name=iii"), "taken");
+  const wrong = [
+    "http://{site}/keys",
+    "https://{site}",
+    "https://{site}.example.com/keys",
+    "https://keys.{site}/",
+    "https://me@{site}/keys",
+    "https://keyed.example.com/{site}/keys",
+    "https://{site}/{site}",
+  ];
+  const said = await Promise.all(wrong.map(async (url) => await answers(url)));
+  for (const [index, why] of said.entries()) {
+    assert.match(why, /https page/u, wrong[index]);
+  }
+  assert.match(await answers("https://{site}/keys", "label"), /https page/u);
+  assert.match(
+    await answers("https://{site}/keys", "host", "site_from"),
+    /https page/u
+  );
+});
+
 test("a service is drawn on another's row only when both are one worker's", async () => {
   const run = world();
   const web: Service = {

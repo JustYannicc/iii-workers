@@ -36,17 +36,15 @@ Compose uses `default-gitlab` in its `default` namespace, or `<namespace>-gitlab
 { "id": "default-gitlab", "value": { "logLines": 500 } }
 ```
 
-### Set up an OAuth app, once per GitLab instance
-
-Every GitLab instance is its own sign-in server, and GitLab gives an app that registers itself only the `mcp` scope, which does not reach the REST API. So whoever runs the engine registers an app once per instance:
-
-1. On the instance, open **Admin → Applications** (an instance admin) or **Preferences → Applications** (any user, for an app of their own); on gitlab.com, **Preferences → Applications**.
-2. Give the redirect URI that `connect::clients::list` shows for GitLab (`<public_url>/connect/callback`), tick **Confidential** and the scope **api**, and save.
-3. Give connect the app on the Connections page in iii's console: **Set up the app**, the instance's address, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
-
 ### Connect an account
 
-Open the Connections page in iii's console, give the account a name and the GitLab address (`gitlab.com`, or the company's), press **Connect GitLab**, and agree on GitLab's page. An agent can hand over the same thing as a link with `connect::accounts::sign-in` `{"service":"gitlab","account":"work","site":"gitlab.example.com"}`. GitLab replaces the refresh token at every renewal; connect keeps up by itself. An older GitLab without OAuth discovery signs in too: the worker names `/oauth/authorize` and `/oauth/token` itself.
+Open the Connections page in iii's console and choose GitLab:
+
+1. Give the address: `gitlab.com`, or your company's GitLab.
+2. Open the link under the key. It leads to that GitLab's own page for access tokens, with the name and the scope `api` filled in. Set the expiry date as late as GitLab lets you, and create the token.
+3. Paste it and press **Connect**. Connect checks it with GitLab and names the account for you.
+
+`api` is everything you can do on that GitLab, reads, writes and Git over HTTPS. Connect an account on each GitLab you use; nobody has to register an OAuth app. A token ends on its expiry date, after a year at most unless the instance allows more; Connections then asks for a new one.
 
 ## Functions
 
@@ -112,7 +110,7 @@ Merge request and commit diffs keep the Git file modes before and after the chan
 | --- | --- |
 | `gitlab::user::password` | Changes the password |
 | `gitlab::user::two-factor` | Turns two-factor sign-in on or off, shows recovery codes |
-| `gitlab::user::sign-in` | Signs in, links or unlinks a single sign-on identity; connecting the account here is connect's sign-in |
+| `gitlab::user::sign-in` | Signs in, links or unlinks a single sign-on identity; connecting the account here is done on connect's page |
 
 ## What never comes back
 
@@ -141,7 +139,7 @@ GraphQL can rename any field, so no field list holds there. `gitlab::api` parses
 | Failure | Means | What helps |
 | --- | --- | --- |
 | `AccountNotFound` | No GitLab account is connected, or none has that name | A person opens its `sign_in_url` |
-| `SignInRequired` | GitLab ended the sign-in, or the app was removed | A person opens its `sign_in_url` |
+| `SignInRequired` | GitLab no longer takes the token: it expired or was revoked | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | GitLab or connect could not be reached | Try again later |
 | `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found` | Read its `reason` |
 | `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |

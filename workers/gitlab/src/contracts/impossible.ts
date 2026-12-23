@@ -77,7 +77,7 @@ export const signIn = impossible(
   "Signs in to GitLab as the account, or links or unlinks a single sign-on identity.",
   {
     capability: "Signing in and single sign-on",
-    reason: `${IN_GITLAB} Connecting the account to this engine is connect's sign-in, which the person does once.`,
+    reason: `${IN_GITLAB} Connecting the account to this engine is done on connect's page, once, by the person.`,
   },
   (parts) =>
     defineFunction({
