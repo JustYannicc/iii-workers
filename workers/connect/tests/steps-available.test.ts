@@ -20,6 +20,7 @@ test("a worker that serves no answer, or says yes, leaves its row startable", as
   const steps = opened();
   const unasked = await rowNow(steps);
   assert.equal(unasked?.unavailable, undefined);
+  await steps.restart();
   steps.worker.availability = "yes";
   const yes = await rowNow(steps);
   assert.equal(yes?.unavailable, undefined);
@@ -58,9 +59,13 @@ test("what a removal does beyond the machine is passed on when plain, whether a 
   steps.worker.availability = "yes";
   const startable = await rowNow(steps);
   assert.equal(startable?.removing, removing);
+  // Connect holds an answer for a while; one that starts again asks anew.
+  await steps.restart();
   steps.worker.availability = { why: "Not here." };
   const blocked = await rowNow(steps);
+  assert.equal(blocked?.unavailable, "Not here.");
   assert.equal(blocked?.removing, removing);
+  await steps.restart();
   steps.worker.removing = `the bridge ends the ${OWN_WORDS} flow`;
   const unsaid = await rowNow(steps);
   assert.equal(unsaid?.removing, undefined);
