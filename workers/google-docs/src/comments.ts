@@ -5,6 +5,11 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import {
   account,
@@ -271,6 +276,75 @@ export const deleteReply = defineFunction({
 const suggestionId = Schema.String.annotate({
   description: "From google-docs::suggestions::list.",
 });
+
+const CREATE_SUGGESTION = "google-docs::suggestions::create";
+
+/**
+ * What can be suggested: the requests this worker's own content and formatting edits send. Not a
+ * comment, an assignee or a person's chip, which reach people by themselves, nor deciding on what
+ * others suggested.
+ */
+export const SUGGESTED = [
+  "createFootnote",
+  "createParagraphBullets",
+  "deleteContentRange",
+  "deleteParagraphBullets",
+  "deleteTableColumn",
+  "deleteTableRow",
+  "insertDate",
+  "insertDropdown",
+  "insertInlineImage",
+  "insertPageBreak",
+  "insertRichLink",
+  "insertSectionBreak",
+  "insertTable",
+  "insertTableColumn",
+  "insertTableRow",
+  "insertText",
+  "mergeTableCells",
+  "pinTableHeaderRows",
+  "replaceAllText",
+  "replaceNamedRangeContent",
+  "unmergeTableCells",
+  "updateDropdownProperties",
+  "updateParagraphStyle",
+  "updateTableCellStyle",
+  "updateTableRowStyle",
+  "updateTextStyle",
+] as const;
+const suggested: ReadonlySet<string> = new Set(SUGGESTED);
+
+const SuggestedRequest = Schema.Record(Schema.String, Schema.Json).check(
+  Schema.makeFilter((request) => {
+    const kinds = Object.keys(request);
+    return (
+      (kinds.length === 1 && kinds.every((kind) => suggested.has(kind))) ||
+      `each request has one key, one of ${SUGGESTED.join(", ")}`
+    );
+  })
+);
+
+/** The edits of a suggestion as Google spells them, as google-docs::documents::batch-update takes. */
+export const createSuggestion = defineFunction({
+  approvalDescribe: describeId({ id: CREATE_SUGGESTION }),
+  description:
+    "Proposes edits to a Google Doc as suggestions, as in Suggesting mode, for its editors to accept or reject; all or none. Google may email the document's owner, so it runs only after the person approves exactly this call. Requests are Google's own, such as { insertText: { text, location: { index } } }. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
+  error: Schema.Union([Failure, NeedsPersonApproval]),
+  id: CREATE_SUGGESTION,
+  input: Schema.Struct({
+    ...thread,
+    requests: Schema.Array(SuggestedRequest)
+      .check(Schema.isMinLength(1))
+      .annotate({
+        description: `Google's requests, each with one key, one of ${SUGGESTED.join(", ")}.`,
+      }),
+  }),
+  onBehalf: "sends",
+  output: Edited,
+});
+
+/** What the person approving a suggestion reads. It changes nothing. */
+export const describeSuggestion = describeContract(createSuggestion);
 
 export const acceptSuggestion = defineFunction({
   ...writes,

@@ -2,12 +2,15 @@ import { given } from "connect/service";
 // The handlers of comments and suggestions. Reading them is documents.get with comments included;
 // changing them is one batchUpdate request each. The wide event gets counts, never what anyone
 // wrote or who they are.
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { edit, one, rangeOf, replied } from "./batch.ts";
 import {
   acceptSuggestion,
+  createSuggestion,
+  describeSuggestion,
   createComment,
   deleteComment,
   deleteReply,
@@ -250,6 +253,71 @@ export const deleteReplyLive = implement(deleteReply, (input) =>
   })
 );
 
+export const createSuggestionLive = implement(createSuggestion, (input) =>
+  Effect.gen(function* propose() {
+    yield* requirePersonApproval(createSuggestion);
+    const { edited } = yield* edit(
+      { ...input, mode: "suggest" },
+      input.requests
+    );
+    return edited;
+  })
+);
+
+/** The most characters of one text the approval's line shows; the card beside it has the call. */
+const EXCERPT = 40;
+const Worded = Schema.Struct({
+  containsText: Schema.optionalKey(
+    Schema.Struct({ text: Schema.optionalKey(Schema.String) })
+  ),
+  replaceText: Schema.optionalKey(Schema.String),
+  richLinkProperties: Schema.optionalKey(
+    Schema.Struct({ uri: Schema.optionalKey(Schema.String) })
+  ),
+  text: Schema.optionalKey(Schema.String),
+  uri: Schema.optionalKey(Schema.String),
+});
+const decodeWorded = Schema.decodeUnknownOption(Worded);
+
+const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/** The start of a text in quotes, cut between characters and escaped, so it ends where it ends. */
+const quoted = (words: string) => {
+  // Longer than any excerpt, so a long text is not taken apart to its end.
+  const parts = Array.from(
+    characters.segment(words.slice(0, EXCERPT * 50)),
+    ({ segment }) => segment
+  );
+  const start = parts.slice(0, EXCERPT).join("");
+  return JSON.stringify(start.length < words.length ? `${start}…` : start);
+};
+
+/** A request as its kind, with what it looks for, writes or links to: insertText "Hello". */
+const inWords = (request: Readonly<Record<string, Schema.Json>>) =>
+  Object.entries(request)
+    .map(([kind, asked]) => {
+      const given_ = Option.getOrElse(
+        decodeWorded(asked),
+        (): typeof Worded.Type => ({})
+      );
+      const words = [
+        given_.containsText?.text,
+        given_.replaceText,
+        given_.text,
+        given_.uri,
+        given_.richLinkProperties?.uri,
+      ].flatMap((each) => (each === undefined ? [] : [quoted(each)]));
+      return [kind, words.join(" → ")].filter((each) => each !== "").join(" ");
+    })
+    .join("+");
+
+// What matters most comes first: the gate cuts a long line at its end.
+export const describeSuggestionLive = implementDescription(
+  describeSuggestion,
+  ({ account, document_id, requests }: typeof createSuggestion.input.Type) =>
+    `Suggest edits in the Google Doc ${document_id}, from ${account === undefined ? "the default account" : `account ${account}`} (Google may email its owner): ${requests.map(inWords).join(", ")}`
+);
+
 export const acceptSuggestionLive = implement(acceptSuggestion, (input) =>
   one(input, { acceptSuggestion: { suggestionId: input.suggestion_id } })
 );
@@ -270,6 +338,8 @@ export const commentHandlers = [
   updateCommentLive,
   deleteCommentLive,
   deleteReplyLive,
+  createSuggestionLive,
+  describeSuggestionLive,
   acceptSuggestionLive,
   rejectSuggestionLive,
   deleteSuggestionLive,

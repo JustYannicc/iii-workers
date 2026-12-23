@@ -3,23 +3,40 @@
 import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
-import { call } from "iii-effect";
+import { Layer, Schema } from "effect";
+import { call, defineFunction, serve } from "iii-effect";
+import { GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
   acceptSuggestion,
+  appendText,
+  batchUpdate,
   createComment,
+  createSuggestion,
   deleteComment,
   deleteReply,
   deleteSuggestion,
-  insertText,
+  deleteTab,
+  describeSuggestion,
   listComments,
   listSuggestions,
+  NeedsPersonApproval,
   rejectSuggestion,
   replyComment,
   updateComment,
 } from "../src/contracts.ts";
+import { allHandlers } from "../src/functions.ts";
 import { functions, once } from "./fixture.ts";
+
+/** The same function called without its input's types, as an agent calls it. */
+const untyped = ({ id }: { readonly id: string }) =>
+  defineFunction({
+    description: "As the engine passes it on.",
+    id,
+    input: Schema.Unknown,
+    output: Schema.Unknown,
+  });
 
 const post = (id: string, content: string, extra: object = {}) => ({
   author: { displayName: "Ada", me: false },
@@ -228,24 +245,147 @@ test("suggestions are accepted, rejected or withdrawn by id", async () => {
   }
 });
 
-test("an edit made as a suggestion asks Google for SUGGEST and answers the suggestions it made", async () => {
-  const { run, sent } = withConnect(functions(), {
-    body: {
-      documentId: "doc1",
-      replies: [{}],
-      suggestionResponses: [{ createdSuggestionIds: ["suggest.2"] }],
-      writeControl: { requiredRevisionId: "rev2" },
+const gate = new GateStandIn();
+const fromSession = { metadata: { __harness_session: "s_1" } };
+const SUGGESTED = {
+  document_id: "doc1",
+  requests: [{ insertText: { location: { index: 1 }, text: "x" } }],
+};
+/** The worker beside approval-gate's receipts, called as the agent harness releases a held call. */
+const approving = () =>
+  withConnect(
+    Layer.mergeAll(functions(), serve(gate.consume)),
+    {
+      body: {
+        documentId: "doc1",
+        replies: [{}],
+        suggestionResponses: [{ createdSuggestionIds: ["suggest.2"] }],
+        writeControl: { requiredRevisionId: "rev2" },
+      },
+      status: 200,
     },
-    status: 200,
-  });
-  const result = await run(
-    call(insertText, {
-      document_id: "doc1",
-      index: 1,
-      suggest: true,
-      text: "x",
+    { caller: { worker: "harness" } }
+  );
+
+test("a suggestion the person did not approve reaches nobody", async () => {
+  gate.clear();
+  const { run, sent } = approving();
+  const result = await run(call(createSuggestion, SUGGESTED, fromSession));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NeedsPersonApproval
+  );
+  assert.deepEqual(sent, []);
+});
+
+const schemaText = (schema: Schema.Top) =>
+  JSON.stringify(Schema.toJsonSchemaDocument(schema));
+/** The input and answer of every function served, as its JSON schemas say them. */
+const served = allHandlers.map(({ spec }) => ({
+  answer: schemaText(spec.output),
+  id: spec.id,
+  input: schemaText(spec.input),
+  reads: spec.readOnly === true,
+}));
+
+/** One makes a document of its own, and the others refuse every call. */
+const CHANGE_NO_DOCUMENT: ReadonlySet<string> = new Set([
+  "google-docs::documents::create",
+  "google-docs::tabs::duplicate",
+  "google-docs::versions::restore",
+]);
+
+test("no edit drops a request to be a suggestion: each says that it takes only false", () => {
+  // An edit answers the document's new revision; the threads have functions of their own.
+  const edits = served.filter(
+    ({ answer, id, reads }) =>
+      !reads &&
+      answer.includes('"revision_id"') &&
+      !/::(?:comments|suggestions|reactions)::/u.test(id) &&
+      !CHANGE_NO_DOCUMENT.has(id)
+  );
+  assert.ok(edits.length > 40, `${edits.length} edits`);
+  const loose = edits.filter(
+    ({ input }) =>
+      !/"suggest":\{[^}]*"(?:const":false|enum":\[false\])/u.test(input)
+  );
+  assert.deepEqual(
+    loose.map(({ id }) => id),
+    []
+  );
+});
+
+test("an edit asked to be a suggestion is refused, never made as an edit", async () => {
+  const { run, sent } = approving();
+  const asked = [
+    { id: appendText.id, input: { text: "x" } },
+    { id: deleteTab.id, input: { tab_id: "t.1" } },
+    { id: batchUpdate.id, input: { requests: [{ insertText: {} }] } },
+  ];
+  for (const { id, input } of asked) {
+    // As a caller that does not know better sends it.
+    const input_ = { document_id: "doc1", ...input, suggest: true };
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const result = await run(call(untyped({ id }), input_));
+    assert.equal(result._tag, "Failure", id);
+    assert.equal(sent.length, 0, id);
+  }
+});
+
+test("a suggestion takes edits alone: nothing that comments, assigns or decides", async () => {
+  gate.clear();
+  const { run, sent } = approving();
+  for (const request of [
+    { insertComment: { assigneeEmailAddress: "eve@example.com" } },
+    { deleteComment: { commentId: "c1" } },
+    { insertPerson: { personProperties: { email: "eve@example.com" } } },
+    { acceptSuggestion: { suggestionId: "s1" } },
+    { deleteTab: { tabId: "t.1" }, insertText: { text: "x" } },
+    {},
+  ]) {
+    const asked = { document_id: "doc1", requests: [request] };
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const result = await run(call(createSuggestion, asked, fromSession));
+    assert.ok(
+      result._tag === "Failure" &&
+        !(result.failure instanceof NeedsPersonApproval),
+      JSON.stringify(request)
+    );
+  }
+  assert.deepEqual(sent, []);
+});
+
+test("the person approving a suggestion reads what it writes", async () => {
+  const { run } = approving();
+  const line = await run(
+    call(describeSuggestion, {
+      arguments: {
+        document_id: "doc1",
+        requests: [
+          { insertText: { location: { index: 1 }, text: 'Hel"lo' } },
+          { deleteContentRange: { range: { endIndex: 9, startIndex: 4 } } },
+          { replaceAllText: { containsText: { text: "a" }, replaceText: "b" } },
+          {
+            insertRichLink: {
+              richLinkProperties: { uri: "https://example.com" },
+            },
+          },
+          { insertText: { text: "🌱".repeat(50) } },
+        ],
+      },
     })
   );
+  assert.ok(line._tag === "Success");
+  assert.deepEqual(line.success, {
+    summary: `Suggest edits in the Google Doc doc1, from the default account (Google may email its owner): insertText "Hel\\"lo", deleteContentRange, replaceAllText "a" → "b", insertRichLink "https://example.com", insertText "${"🌱".repeat(40)}…"`,
+  });
+});
+
+test("an approved suggestion asks Google for SUGGEST and answers the suggestions it made", async () => {
+  gate.clear();
+  gate.allow(createSuggestion, SUGGESTED, "s_1");
+  const { run, sent } = approving();
+  const result = await run(call(createSuggestion, SUGGESTED, fromSession));
+  assert.equal(sent.length, 1);
   assert.deepEqual(sent[0]?.body, {
     requests: [{ insertText: { location: { index: 1 }, text: "x" } }],
     writeControl: { writeMode: "SUGGEST" },

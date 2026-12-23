@@ -81,7 +81,7 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | --- | --- |
 | `google-drive::files::create` | An empty folder, Google Doc, Sheet, Slides or Drawing, or a shortcut to a file (`target_id`), in a folder or My Drive. |
 | `google-drive::files::update` | Rename, describe, star, color a folder, move between folders, trash or untrash, lock against edits, let editors share or not, let viewers download, print and copy or not |
-| `google-drive::files::copy` | A copy, under a new name or in another folder |
+| `google-drive::files::copy` | A copy, under a new name or in another folder that is [not shared](#shared-folders) |
 | `google-drive::files::delete` | Delete for good, skipping the trash (`update` with `trashed` can be undone) |
 | `google-drive::files::empty-trash` | Empty the trash of My Drive or a shared drive, for good |
 | `google-drive::files::generate-ids` | Ids to give files on a later create or copy |
@@ -93,9 +93,15 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | Function | Does |
 | --- | --- |
 | `google-drive::files::download` | A file as it is, by id or link; a Google Doc as PDF or Word, a Sheet as Excel or PDF, Slides as PDF or PowerPoint, a Drawing as PDF or PNG. Forms, Sites and folders fail with `NotDownloadable`. With `range` (`offset`, `length`), only those bytes of a file stored in Drive, with `part` saying where they are, so a file of any size is read in parts |
-| `google-drive::files::upload` | A new file into a folder or My Drive, optionally made a Google Doc, Sheet or Slides; or, with `replace_id`, a new version of a file. One multipart request, so a file never exists without its name |
+| `google-drive::files::upload` | A new file into My Drive or a folder that is [not shared](#shared-folders), optionally made a Google Doc, Sheet or Slides; or, with `replace_id`, a new version of a file. One multipart request, so a file never exists without its name |
 | `google-drive::revisions::download` | An earlier version of a file with bytes |
 | `google-drive::revisions::restore` | Make an earlier version current, by uploading it again as the newest; a Google Doc, Sheet or Slides refuses with `NotOffered` and its route |
+
+### Shared folders
+
+What is put into a folder goes to everyone the folder is shared with. So `google-drive::files::upload` and `google-drive::files::copy` first ask Drive about the folder and refuse one that is shared, is in a shared drive, or that Drive says nothing of, with `ServiceRefused` (403) and before anything is made. A Google Form is refused too, unless `google-forms` asks: Google doesn't say whether the copy of a published form starts out public. A copy without `parent_id` goes next to its original, so that folder is looked at, and named to Drive, so the copy lands there. A new file or copy is also kept from an organisation's default of showing new files to everyone in it (`ignoreDefaultVisibility`). To put something into a shared folder, put it in My Drive (`root`) and move it with `google-drive::files::update`, a function a deployment can hold for the person. Between the look and the write somebody could still share the folder.
+
+`google-docs`, `google-sheets`, `google-slides` and `google-forms` copy and import through these two, so the same holds there. A `replace_id` gives an existing file a new version where it is, for everyone who can open that file already, its public link included; Drive keeps the version before. That is an edit of the file, as writing into a shared document is, so it is not refused.
 
 **Sharing**
 

@@ -86,11 +86,10 @@ const cases: readonly Case[] = [
     ["POST /v1/documents/1Doc_a-B:batchUpdate"],
   ],
   [
-    "inserting text as a suggestion",
+    "inserting text",
     call(insertText, {
       document_id: ID,
       index: 1,
-      suggest: true,
       text: "Q3 plan/draft",
     }),
     ["POST /v1/documents/1Doc_a-B:batchUpdate"],

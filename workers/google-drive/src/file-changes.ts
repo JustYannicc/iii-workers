@@ -1,7 +1,7 @@
-import { given } from "connect/service";
+import { given, ServiceRefused } from "connect/service";
 // Making, changing and removing files, and the labels on them. Every request is JSON: no bytes.
 import { Effect, Schema } from "effect";
-import { implement } from "iii-effect";
+import { callerIs, implement } from "iii-effect";
 
 import {
   copyFile,
@@ -21,7 +21,10 @@ import {
   DETAIL_FIELDS,
   detailed,
   DriveFileDetails,
+  fileAt,
   note,
+  notShared,
+  ONLY_MINE,
   User,
 } from "./drive.ts";
 
@@ -110,21 +113,48 @@ export const updateFileLive = implement(updateFile, (input) =>
   )
 );
 
+const FORM = "application/vnd.google-apps.form";
+const isForms = (worker: string) => worker === "google-forms";
+
+/** What a file is, and the folders it is in as far as the account sees them. */
+const Original = Schema.Struct({
+  mimeType: Schema.String,
+  parents: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/copy
 export const copyFileLive = implement(copyFile, (input) =>
-  ask(DriveFileDetails, {
-    account: input.account,
-    body: given({
-      name: input.name,
-      parents: input.parent_id === undefined ? undefined : [input.parent_id],
-    }),
-    method: "POST",
-    ...at("files/{id}/copy", { id: input.id }),
-    query: ALL_DRIVES,
-  }).pipe(
-    Effect.tap((copy) => note({ file: { copy_id: copy.id, id: input.id } })),
-    Effect.map(detailed)
-  )
+  Effect.gen(function* copy() {
+    // Without a folder the copy goes next to the original, or to My Drive where the account cannot
+    // see that folder. It is always named, so the copy lands in the folder that was looked at.
+    const original = yield* ask(Original, {
+      account: input.account,
+      method: "GET",
+      ...fileAt(input.id),
+      query: { fields: "mimeType,parents", supportsAllDrives: true },
+    });
+    // Google does not say whether the copy of a published form starts out taking answers, so forms
+    // are copied by the one function a deployment decides on for that.
+    if (original.mimeType === FORM && !(yield* callerIs(isForms))) {
+      return yield* new ServiceRefused({
+        reason:
+          "the file is a Google Form, whose copy may be public, and nothing was done: google-forms::forms::copy copies it",
+        service: "Google Drive",
+        status: 403,
+      });
+    }
+    const folder = input.parent_id ?? original.parents?.[0] ?? "root";
+    yield* notShared(input.account, folder);
+    const made = yield* ask(DriveFileDetails, {
+      account: input.account,
+      body: given({ name: input.name, parents: [folder] }),
+      method: "POST",
+      ...at("files/{id}/copy", { id: input.id }),
+      query: { ...ALL_DRIVES, ...ONLY_MINE },
+    });
+    yield* note({ file: { copy_id: made.id, id: input.id } });
+    return detailed(made);
+  })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/delete

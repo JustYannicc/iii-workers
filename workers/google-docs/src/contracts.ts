@@ -13,8 +13,10 @@ import {
   editedFields,
   Failure,
   requiredRevisionId,
+  suggest,
 } from "./fields.ts";
 
+export { NeedsPersonApproval } from "person-approval/contract";
 export {
   Edited,
   Failure,
@@ -36,6 +38,8 @@ export {
 } from "./chips.ts";
 export {
   acceptSuggestion,
+  createSuggestion,
+  describeSuggestion,
   createComment,
   deleteComment,
   deleteReply,
@@ -181,6 +185,7 @@ export const batchUpdate = defineFunction({
     requests: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)).check(
       Schema.isMinLength(1)
     ),
+    suggest,
   }),
   output: Schema.Struct({
     ...editedFields,

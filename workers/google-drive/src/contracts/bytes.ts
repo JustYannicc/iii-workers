@@ -79,7 +79,7 @@ export const downloadFile = defineFunction({
 export const uploadFile = defineFunction({
   ...writes,
   description:
-    "Uploads a file into a Google Drive account, in My Drive or a folder, optionally converting it to a Google Doc, Sheet or Slides; or, with replace_id, uploads a new version of an existing file where it is. One multipart request, which Google means for files of 5 MB or less; resumable upload, for larger files, is not used.",
+    "Uploads a file into a Google Drive account, in My Drive or a folder that is not shared, optionally converting it to a Google Doc, Sheet or Slides; or, with replace_id, uploads a new version of an existing file where it is. A shared folder is refused: upload here, then move the file with google-drive::files::update. One multipart request, which Google means for files of 5 MB or less; resumable upload, for larger files, is not used.",
   error: Failure,
   id: "google-drive::files::upload",
   input: Schema.Struct({
@@ -108,7 +108,7 @@ export const uploadFile = defineFunction({
     parent_id: Schema.optionalKey(
       Id.annotate({
         description:
-          "For a new file: the folder to put it in; My Drive unless given. Not with replace_id: move a file with google-drive::files::update.",
+          "For a new file: the folder to put it in, one that is not shared; My Drive unless given. Not with replace_id: move a file with google-drive::files::update.",
       })
     ),
     replace_id: Schema.optionalKey(
