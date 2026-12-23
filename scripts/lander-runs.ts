@@ -101,7 +101,11 @@ const parseLandingNote = (message: string): LandingNote | undefined => {
   }
 };
 
-/** How many of the latest Land runs are read back for the last finish that settled. */
+/**
+ * How many of the latest Land runs with a finish job are read back for the last one that settled. A
+ * run that was cancelled while it waited has none: on a busy day dozens of those lie between two
+ * trains, so they don't count.
+ */
 const RUNS_READ_BACK = 30;
 
 /** Landing comments that could not be posted are retried for this many hours. */
@@ -370,15 +374,18 @@ const previousOf = async (
     checkRun: RunCheck
   ) => Promise<(typeof AnnotationSchema.Type)[]>
 ): Promise<PreviousTrain> => {
-  const inspect = async (index: number): Promise<PreviousTrain> => {
+  const inspect = async (
+    index: number,
+    readBack: number
+  ): Promise<PreviousTrain> => {
     const each = runs[index];
-    if (index >= RUNS_READ_BACK || each === undefined) {
+    if (readBack >= RUNS_READ_BACK || each === undefined) {
       // No finish settled in the runs read back: whether the last train had an unknown prefix is
       // not known, so the next train is of one.
       return previousTrain(undefined);
     }
     if (each.runStartedAt === null || each.checkSuiteId === null) {
-      return await inspect(index + 1);
+      return await inspect(index + 1, readBack);
     }
     // A rerun may add a later finish check run; use that attempt's result for the next train.
     const checks = await checkRunsOf(each.checkSuiteId);
@@ -390,14 +397,17 @@ const previousOf = async (
         );
         return startOrder || right.id - left.id;
       });
-    if (finish === undefined || !finishSettled(finish.conclusion)) {
-      return await inspect(index + 1);
+    if (finish === undefined) {
+      return await inspect(index + 1, readBack);
+    }
+    if (!finishSettled(finish.conclusion)) {
+      return await inspect(index + 1, readBack + 1);
     }
     const annotations =
       finish.annotationsCount > 0 ? await annotationsOf(finish) : [];
     return previousTrain(annotations.map((note) => note.title));
   };
-  return await inspect(0);
+  return await inspect(0, 0);
 };
 
 /**

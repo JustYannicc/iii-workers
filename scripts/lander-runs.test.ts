@@ -165,6 +165,32 @@ test("thirty cancelled runs with no annotations take thirty one API reads", asyn
   );
 });
 
+test("runs cancelled while they waited don't hide the last train that settled", async () => {
+  const waited = Array.from({ length: 47 }, (_, index) =>
+    run(200 - index, 300 - index, "cancelled")
+  );
+  const runs = [...waited, run(100, 201, "success")];
+  const io = ioWithBatch((args) => {
+    const path = args.find((argument) => argument.includes("/")) ?? "";
+    if (path.includes("actions/workflows/land.yml/runs?")) {
+      return runs.join("\n");
+    }
+    if (path.includes("check-suites/201/")) {
+      return checkRun(502, "finish", "success", 0);
+    }
+    if (path.includes("check-suites/")) {
+      return "";
+    }
+    assert.fail(`unexpected API request: ${args.join(" ")}`);
+  });
+
+  const earlier = await withRepository(
+    async () => await earlierRuns("77", io, runWindow)
+  );
+  assert.ok(earlier);
+  assert.equal(earlier.previous, "default");
+});
+
 test("verdict annotations are read only from runs created after the oldest live queue comment", async () => {
   const landing = {
     base: "b".repeat(40),
