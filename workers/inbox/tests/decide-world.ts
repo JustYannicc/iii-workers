@@ -18,11 +18,14 @@ import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { CallFailed, implement, serve, testLayer } from "iii-effect";
 import { argumentsDigest, canonicalJson } from "person-approval/canonical";
 
+import { listAlways, sessionTitle } from "../src/decide/always.ts";
+import type { Always } from "../src/decide/always.ts";
 import {
   challenge,
   listPending,
   readHeld,
   resolve,
+  takeBack,
 } from "../src/decide/gate.ts";
 import type { HeldCall } from "../src/decide/gate.ts";
 import { makeListener } from "../src/decide/listener.ts";
@@ -87,6 +90,12 @@ const MAGIC = Buffer.from("SSHSIG");
 interface GateState {
   /** The calls it holds now. */
   calls: readonly HeldCall[];
+  /** What it lets through for the rest of a chat. */
+  always: readonly Omit<Always, "chat">[];
+  /** Whether this page's Allow may cover the function's later calls. */
+  mayAlways?: boolean;
+  /** Functions that do not answer. */
+  readonly silent: Set<string>;
   /** How many it lists at a time; all of them when undefined. */
   pageSize?: number;
   /** Nothing answers, as while it restarts. */
@@ -106,7 +115,13 @@ interface GateState {
 export const decideWorld = async (first: HeldCall = held) => {
   const { privateKey } = generateKeyPairSync("ed25519");
   const publicKey = createPublicKey(privateKey);
-  const gate: GateState = { calls: [first], released: [], told: [] };
+  const gate: GateState = {
+    always: [],
+    calls: [first],
+    released: [],
+    silent: new Set(),
+    told: [],
+  };
   const open = new Map<string, string>();
   let issued = 0;
   const isSigned = (signature: string, message: string) => {
@@ -153,16 +168,24 @@ export const decideWorld = async (first: HeldCall = held) => {
           return null;
         }
         const found = gate.calls.find((each) => each.function_call_id === id);
-        return found === undefined ? null : { pending: found };
+        return found === undefined
+          ? null
+          : {
+              pending: found,
+              ...(gate.mayAlways === true && { may_approve_always: true }),
+            };
       })
     ),
     implement(challenge, ({ function_id: asked, request: decision }) =>
       Effect.sync(() => {
         issued += 1;
         const nonce = `nonce-${issued}`;
-        const now = gate.calls.find(
-          (each) => each.function_call_id === decision.function_call_id
-        );
+        const now =
+          "function_call_id" in decision
+            ? gate.calls.find(
+                (each) => each.function_call_id === decision.function_call_id
+              )
+            : undefined;
         const message = canonicalJson({
           decision: asked,
           // As the gate: nothing at all once it holds no such call.
@@ -210,12 +233,49 @@ export const decideWorld = async (first: HeldCall = held) => {
         if (decision.decision === "allow") {
           gate.released.push(now.function_call_id);
         }
+        const isAlways =
+          decision.approve_always === true && gate.mayAlways === true;
+        if (isAlways) {
+          gate.always = [
+            {
+              function_id: now.function_id,
+              granted_at: Date.now(),
+              session_id: now.session_id,
+            },
+          ];
+        }
         await gate.answersAfter;
         return {
           outcome: next.length === 0 ? "settled" : "waiting",
           resolved: true,
+          ...(isAlways && { approved_always: true }),
         };
       })
+    ),
+    implement(listAlways, () =>
+      Effect.sync(() => ({ granted: [...gate.always] }))
+    ),
+    implement(takeBack, ({ nonce, signature, ...named }) =>
+      Effect.sync(() => {
+        const message = open.get(nonce);
+        open.delete(nonce);
+        const left = gate.always.filter(
+          (each) =>
+            message === undefined ||
+            !isSigned(signature, message) ||
+            each.session_id !== named.session_id ||
+            each.function_id !== named.function_id ||
+            each.namespace !== named.namespace
+        );
+        const revoked = left.length < gate.always.length;
+        gate.always = left;
+        return { revoked };
+      })
+    ),
+    implement(sessionTitle, ({ session_id: session }) =>
+      Effect.succeed(
+        session === "s_1" ? { meta: { title: "Plan <the> week" } } : null
+      )
     )
   );
   const scope = Effect.runSync(Scope.make());
@@ -225,7 +285,7 @@ export const decideWorld = async (first: HeldCall = held) => {
         Layer.provideMerge(
           testLayer({
             intercept: ({ functionId }, proceed) => {
-              if (gate.down === true) {
+              if (gate.down === true || gate.silent.has(functionId)) {
                 return Effect.fail(
                   new CallFailed({
                     code: "function_not_found",
@@ -335,6 +395,14 @@ export const decideWorld = async (first: HeldCall = held) => {
       rmSync(folder, { force: true, recursive: true });
     },
     gate,
+    /** Posts a "Take back", as the list's button does. */
+    takeBack: async (id: string, headers: OutgoingHttpHeaders = fromBoth) =>
+      await send(
+        "POST",
+        "/decide/always",
+        headers,
+        new URLSearchParams({ always: id }).toString()
+      ),
     open: async (asked = link) => await send("GET", asked, fromPhone),
     send,
   };

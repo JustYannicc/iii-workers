@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+
+import { onTestFinished, test } from "vitest";
+
+import { ago } from "../src/decide/always-page.ts";
+import type { HeldCall } from "../src/decide/gate.ts";
+import {
+  decideWorld,
+  fromPage,
+  fromPhone,
+  held,
+  tokenOf,
+} from "./decide-world.ts";
+
+const world = async (first?: HeldCall) => {
+  const made = await decideWorld(first);
+  onTestFinished(made.close);
+  made.gate.mayAlways = true;
+  return made;
+};
+const ALWAYS = 'value="always"';
+const idsOf = (html: string) =>
+  [...html.matchAll(/name="always" value="(?<id>[\da-f]{32})"/gu)].map(
+    ({ groups }) => groups?.id ?? ""
+  );
+const granted = {
+  function_id: "chat::send",
+  granted_at: 1000,
+  session_id: "s_1",
+};
+
+test("one answer allows the call and the function's later ones in its chat, and says before what that covers", async () => {
+  const { answer, gate, open } = await world();
+  const shown = await open();
+  const said = shown.html.indexOf(
+    "every later call of chat::send in this chat then runs without asking"
+  );
+  assert.ok(said > 0 && said < shown.html.indexOf(ALWAYS));
+  assert.match(shown.html, /sends, buys or deletes something/u);
+  assert.match(shown.html, /until you take it back or the approval gate/u);
+  const done = await answer(tokenOf(shown.html), "always");
+  assert.match(done.html, /This one call was released/u);
+  assert.match(done.html, /Later calls of this function in this chat run/u);
+  assert.deepEqual(gate.released, ["c_1"]);
+  assert.equal(gate.always.length, 1);
+});
+
+test("Allow once never asks for more, and an older page's wider answer reaches nothing new", async () => {
+  const { answer, gate, open } = await world();
+  const once = await open();
+  const older = await open();
+  await answer(tokenOf(once.html), "allow");
+  assert.deepEqual(gate.always, []);
+  gate.calls = [{ ...held, pending_at: 2000 }];
+  const late = await answer(tokenOf(older.html), "always");
+  assert.match(late.html, /that answer decided nothing/u);
+  assert.deepEqual(gate.told, ["allow"]);
+  assert.deepEqual(gate.always, []);
+});
+
+test("the wider answer is offered only where the gate takes it and all of the call is shown", async () => {
+  const plain = await world();
+  plain.gate.mayAlways = false;
+  const hidden = await world({
+    ...held,
+    arguments: { note: "password: hunter2hunter2" },
+  });
+  await Promise.all(
+    [plain, hidden].map(async ({ answer, gate, open }) => {
+      const shown = await open();
+      assert.ok(!shown.html.includes(ALWAYS));
+      const forced = await answer(tokenOf(shown.html), "always");
+      assert.equal(forced.status, 403);
+      assert.deepEqual(gate.told, []);
+    })
+  );
+});
+
+test("when the wider answer did not take, the page does not say that it did", async () => {
+  for (const [ends, says, words] of [
+    ["lost", undefined, /isn(?:'|&#39;)t known either/u],
+    ["refused", undefined, /ran nothing/u],
+    [undefined, "settled", /Later calls of this function still ask/u],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- each case has a listener of its own.
+    const { answer, gate, open } = await world();
+    if (ends !== undefined) {
+      gate.ends = ends;
+    }
+    if (says !== undefined) {
+      gate.says = says;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const shown = await open();
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const told = await answer(tokenOf(shown.html), "always");
+    assert.match(told.html, words);
+    assert.ok(!told.html.includes("in this chat run without asking"));
+  }
+});
+
+test("the list names chat, function and how long ago, and Take back ends exactly that one", async () => {
+  const { gate, open, takeBack } = await world();
+  const other = {
+    ...granted,
+    granted_at: Date.now(),
+    namespace: "laptop",
+    session_id: "s_2",
+  };
+  gate.calls = [];
+  gate.always = [granted, other];
+  const listed = await open("/decide");
+  for (const text of [
+    "Nothing is waiting",
+    "Runs without asking",
+    "chat::send",
+    "Plan &lt;the&gt; week",
+    "days ago",
+    "A chat without a name",
+    "allowed just now",
+    "runs in laptop",
+    "the approval gate restarts",
+  ]) {
+    assert.ok(listed.html.includes(text), text);
+  }
+  assert.ok(!listed.html.includes("s_1"));
+  const [first = "", second = ""] = idsOf(listed.html);
+  assert.notEqual(first, second);
+  const ended = await takeBack(first);
+  assert.match(ended.html, /asks you again/u);
+  assert.deepEqual(gate.always, [other]);
+  // A second tap changes nothing and says so.
+  const again = await takeBack(first);
+  assert.match(again.html, /over already/u);
+  assert.deepEqual(gate.always, [other]);
+  await takeBack(second);
+  const none = await open("/decide");
+  assert.ok(!none.html.includes("Runs without asking"));
+});
+
+test("only this page's own button takes an approval back", async () => {
+  const { gate, open, send, takeBack } = await world();
+  gate.always = [granted];
+  const listed = await open("/decide");
+  const [id = ""] = idsOf(listed.html);
+  const elsewhere = await takeBack(id, {
+    ...fromPhone,
+    ...fromPage,
+    origin: "https://page.example.org",
+  });
+  assert.equal(elsewhere.status, 403);
+  const stranger = await takeBack(id, fromPage);
+  assert.equal(stranger.status, 403);
+  const unnamed = await takeBack("");
+  assert.equal(unnamed.status, 403);
+  const read = await send("GET", "/decide/always", fromPhone);
+  assert.equal(read.status, 404);
+  assert.deepEqual(gate.always, [granted]);
+});
+
+test("what can't be read or ended is said, and what waits is still there", async () => {
+  const { gate, open, takeBack } = await world();
+  gate.always = [granted];
+  const listed = await open("/decide");
+  const [id = ""] = idsOf(listed.html);
+  gate.silent.add("session::get");
+  const unnamed = await open("/decide");
+  assert.ok(unnamed.html.includes("A chat without a name"));
+  gate.silent.add("approval::revoke-approve-always");
+  const kept = await takeBack(id);
+  assert.match(kept.html, /may still run without asking/u);
+  gate.silent.add("approval::list-approve-always");
+  const unread = await open("/decide");
+  assert.equal(unread.status, 200);
+  assert.ok(unread.html.includes("Send a message to #team"));
+  assert.match(unread.html, /Can(?:'|&#39;)t be read right now/u);
+});
+
+test("how long ago is told in its largest whole unit", () => {
+  const minute = 60_000;
+  for (const [passed, words] of [
+    [-5, "just now"],
+    [minute - 1, "just now"],
+    [minute, "1 minute ago"],
+    [59 * minute, "59 minutes ago"],
+    [60 * minute, "1 hour ago"],
+    [47 * 60 * minute, "1 day ago"],
+    [48 * 60 * minute, "2 days ago"],
+  ] as const) {
+    assert.equal(ago(0, passed), words);
+  }
+});

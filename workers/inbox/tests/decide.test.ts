@@ -87,7 +87,7 @@ test("two taps on Allow run the call once and both say so", async () => {
 
 test("a page answers for ten minutes, and one it no longer knows claims nothing about an earlier answer", async () => {
   const tickets = new Tickets();
-  const token = tickets.issue({ held, mayAllow: true }, 0);
+  const token = tickets.issue({ held, mayAllow: true, mayAlways: false }, 0);
   assert.ok(tickets.shownAs(token, LASTS_MS - 1) !== undefined);
   assert.equal(tickets.shownAs(token, LASTS_MS), undefined);
   const { answer, gate } = await world();
@@ -360,7 +360,7 @@ test("what is hidden, cut, rounded or unconfirmed takes Allow away, and a posted
     // oxlint-disable-next-line no-await-in-loop -- as above.
     const shown = await open();
     assert.ok(!shown.html.includes(ALLOW), name);
-    assert.ok(shown.html.includes("only deny it here"), name);
+    assert.ok(shown.html.includes("It can only be denied."), name);
     assert.ok(!shown.html.includes(secret), name);
     // oxlint-disable-next-line no-await-in-loop -- as above.
     const forced = await answer(tokenOf(shown.html), "allow");

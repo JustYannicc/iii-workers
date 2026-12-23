@@ -1,6 +1,5 @@
 // approval-gate's functions this page calls, and a decision signed with this worker's own key. The
 // gate knows the key from its start, so holding the name `inbox` is not enough to decide.
-import { createHash, createPublicKey, sign } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 
 import { Effect, Option, Predicate, Schema } from "effect";
@@ -9,6 +8,7 @@ import { argumentsDigest, canonicalJson } from "person-approval/canonical";
 
 import { InboxError } from "../contracts.ts";
 import { heldId } from "./place.ts";
+import { sshSignature } from "./signature.ts";
 
 const optionalString = Schema.optionalKey(Schema.String);
 
@@ -66,10 +66,18 @@ export const readHeld = defineFunction({
     nonce: Schema.String,
     signature: Schema.String,
   }),
-  output: Schema.NullOr(Schema.Struct({ pending: Held })),
+  output: Schema.NullOr(
+    Schema.Struct({
+      /** Whether this page's Allow may also cover the function for the rest of the chat. */
+      may_approve_always: Schema.optionalKey(Schema.Boolean),
+      pending: Held,
+    })
+  ),
 });
 
 const DecisionSchema = Schema.Struct({
+  /** With an allow: later calls of the same function in the same session go through too. */
+  approve_always: Schema.optionalKey(Schema.Literal(true)),
   decision: Schema.Literals(["allow", "deny"]),
   expected: Schema.Struct({
     arguments_digest: optionalString,
@@ -84,12 +92,19 @@ export type Decision = typeof DecisionSchema.Type;
 
 const RESOLVE = "approval::resolve";
 
+const TakeBackSchema = Schema.Struct({
+  function_id: Schema.String,
+  namespace: optionalString,
+  session_id: Schema.String,
+});
+const TAKE_BACK = "approval::revoke-approve-always";
+
 export const challenge = defineFunction({
   description: "Asks for the message to sign for one decision.",
   id: "approval::challenge",
   input: Schema.Struct({
-    function_id: Schema.Literals([RESOLVE, READ]),
-    request: Schema.Union([DecisionSchema, ReadSchema]),
+    function_id: Schema.Literals([RESOLVE, READ, TAKE_BACK]),
+    request: Schema.Union([DecisionSchema, ReadSchema, TakeBackSchema]),
   }),
   output: Schema.Struct({ message: Schema.String, nonce: Schema.String }),
 });
@@ -103,11 +118,25 @@ export const resolve = defineFunction({
     signature: Schema.String,
   }),
   output: Schema.Struct({
+    /** Whether the gate lets later calls through, as the answer asked. */
+    approved_always: Schema.optionalKey(Schema.Boolean),
     floor_refusal: optionalString,
     /** An open list: a value this page does not know means it is not known what happened. */
     outcome: optionalString,
     resolved: Schema.Boolean,
   }),
+});
+
+export const takeBack = defineFunction({
+  description:
+    "Ends an approval of one function for the rest of a session, so its next call asks again.",
+  id: TAKE_BACK,
+  input: Schema.Struct({
+    ...TakeBackSchema.fields,
+    nonce: Schema.String,
+    signature: Schema.String,
+  }),
+  output: Schema.Struct({ revoked: Schema.Boolean }),
 });
 
 const MOST_LISTED = 200;
@@ -129,14 +158,14 @@ export const heldCalls = Effect.gen(function* listHeld() {
   return all;
 });
 
+/** What the person can answer: `always` allows this call and the function's later ones in its chat. */
+export type Answer = "allow" | "always" | "deny";
+
 /** The decision on exactly the call `held` describes: the digest is of the arguments as read here. */
-export const decisionOn = (
-  held: HeldCall,
-  decision: Decision["decision"]
-): Decision => {
+export const decisionOn = (held: HeldCall, answer: Answer): Decision => {
   const { kind, pending_at } = held;
   const base = {
-    decision,
+    decision: answer === "deny" ? ("deny" as const) : ("allow" as const),
     expected:
       held.arguments === undefined
         ? { kind, pending_at }
@@ -147,6 +176,7 @@ export const decisionOn = (
           },
     function_call_id: held.function_call_id,
     session_id: held.session_id,
+    ...(answer === "always" && { approve_always: true as const }),
   };
   return held.namespace === undefined
     ? base
@@ -175,68 +205,6 @@ export const isSameRequest = (shown: HeldCall, now: HeldCall) => {
   return asked(shown) === asked(now);
 };
 
-// --- An OpenSSH signature (PROTOCOL.sshsig), as `ssh-keygen -Y sign -n approval` makes it.
-const NAMESPACE = "approval";
-const HASH = "sha512";
-const KEY_TYPE = "ssh-ed25519";
-const PEM_LINE = 70;
-
-const field = (value: Buffer | string) => {
-  const bytes = Buffer.from(value);
-  const size = Buffer.alloc(4);
-  size.writeUInt32BE(bytes.length);
-  return Buffer.concat([size, bytes]);
-};
-
-const Jwk = Schema.Struct({ x: Schema.String });
-
-/** The public key in OpenSSH's own encoding. */
-const publicBlob = (key: KeyObject) => {
-  const { x } = Schema.decodeUnknownSync(Jwk)(
-    createPublicKey(key).export({ format: "jwk" })
-  );
-  return Buffer.concat([field(KEY_TYPE), field(Buffer.from(x, "base64url"))]);
-};
-
-/** The public key as one OpenSSH line, what the gate is started with. */
-export const publicLine = (key: KeyObject) =>
-  `${KEY_TYPE} ${publicBlob(key).toString("base64")}`;
-
-export const sshSignature = (key: KeyObject, message: string) => {
-  const digest = createHash(HASH).update(message, "utf-8").digest();
-  const signed = Buffer.concat([
-    Buffer.from("SSHSIG"),
-    field(NAMESPACE),
-    field(""),
-    field(HASH),
-    field(digest),
-  ]);
-  const signature = Buffer.concat([
-    field(KEY_TYPE),
-    field(sign(null, signed, key)),
-  ]);
-  const version = Buffer.alloc(4);
-  version.writeUInt32BE(1);
-  const blob = Buffer.concat([
-    Buffer.from("SSHSIG"),
-    version,
-    field(publicBlob(key)),
-    field(NAMESPACE),
-    field(""),
-    field(HASH),
-    field(signature),
-  ]).toString("base64");
-  const lines = blob.match(new RegExp(`.{1,${PEM_LINE}}`, "gu")) ?? [];
-  return [
-    // check-public: allow-next-line the fixed first line of an OpenSSH signature, not a host
-    "-----BEGIN SSH SIGNATURE-----",
-    ...lines,
-    // check-public: allow-next-line the fixed last line of an OpenSSH signature, not a host
-    "-----END SSH SIGNATURE-----",
-    "",
-  ].join("\n");
-};
-
 const Message = Schema.fromJsonString(
   Schema.Struct({
     decision: Schema.String,
@@ -253,27 +221,34 @@ type Asked =
   | {
       readonly function_id: typeof READ;
       readonly request: typeof ReadSchema.Type;
+    }
+  | {
+      readonly function_id: typeof TAKE_BACK;
+      readonly request: typeof TakeBackSchema.Type;
     };
+
+/** The request as the gate must repeat it in the text to sign. */
+const wantedOf = (asked: Asked) => {
+  if (asked.function_id === RESOLVE) {
+    return Schema.encodeSync(DecisionSchema)(asked.request);
+  }
+  return asked.function_id === READ
+    ? Schema.encodeSync(ReadSchema)(asked.request)
+    : Schema.encodeSync(TakeBackSchema)(asked.request);
+};
 
 /** Whether the text to sign is this request, on this call, and nothing else. */
 const isFor = (
   { decision, held, nonce: named, request }: typeof Message.Type,
   nonce: string,
   asked: Asked
-) => {
-  const wanted =
-    asked.function_id === RESOLVE
-      ? Schema.encodeSync(DecisionSchema)(asked.request)
-      : Schema.encodeSync(ReadSchema)(asked.request);
-  return (
-    decision === asked.function_id &&
-    named === nonce &&
-    canonicalJson(request) === canonicalJson(wanted) &&
-    (asked.function_id === READ ||
-      asked.request.decision === "deny" ||
-      held?.arguments_digest === asked.request.expected.arguments_digest)
-  );
-};
+) =>
+  decision === asked.function_id &&
+  named === nonce &&
+  canonicalJson(request) === canonicalJson(wantedOf(asked)) &&
+  (asked.function_id !== RESOLVE ||
+    asked.request.decision === "deny" ||
+    held?.arguments_digest === asked.request.expected.arguments_digest);
 
 /**
  * This worker's signature for one request, over the gate's single-use challenge. For a decision the
@@ -294,6 +269,12 @@ const signedFor = (key: KeyObject, asked: Asked) =>
       : ("refused" as const);
   });
 
+/** A held call read whole, and whether an Allow may cover the function's later calls in its chat. */
+export interface Found {
+  readonly held: HeldCall;
+  readonly mayAlways: boolean;
+}
+
 /** The held call a link names, whole. None when nothing waits under that name any more. */
 export const heldNamed = (key: KeyObject, id: string) =>
   Effect.gen(function* findHeld() {
@@ -301,7 +282,7 @@ export const heldNamed = (key: KeyObject, id: string) =>
       (held) => heldId(held.session_id, held.function_call_id) === id
     );
     if (found === undefined) {
-      return Option.none<HeldCall>();
+      return Option.none<Found>();
     }
     const request = {
       full_arguments: true,
@@ -313,7 +294,14 @@ export const heldNamed = (key: KeyObject, id: string) =>
       return yield* new InboxError({ reason: "unavailable" });
     }
     const whole = yield* call(readHeld, { ...request, ...signed });
-    return Option.fromNullishOr(whole?.pending);
+    return Option.fromNullishOr(whole).pipe(
+      Option.map(
+        ({ may_approve_always: mayAlways = false, pending }): Found => ({
+          held: pending,
+          mayAlways,
+        })
+      )
+    );
   });
 
 /**
@@ -327,6 +315,13 @@ export type Outcome =
   | "settled"
   | "unknown"
   | "waiting";
+
+/** An outcome, and whether later calls of the function in that chat go through from now on. */
+export interface Told {
+  readonly always: boolean;
+  readonly outcome: Outcome;
+}
+const only = (outcome: Outcome): Told => ({ always: false, outcome });
 
 /** Longer than the gate waits for the harness, so its own answer comes first. */
 const RESOLVE_TIMEOUT = "45 seconds";
@@ -350,22 +345,40 @@ export const decide = (key: KeyObject, decision: Decision) =>
       request: decision,
     }).pipe(Effect.orElseSucceed(() => "refused" as const));
     if (Predicate.isString(signed)) {
-      return signed;
+      return only(signed);
     }
     return yield* call(
       resolve,
       { ...decision, ...signed },
       { timeout: RESOLVE_TIMEOUT }
     ).pipe(
-      Effect.map(({ outcome }): Outcome =>
-        isKnown(outcome) ? outcome : "unknown"
-      ),
+      Effect.map(({ approved_always: always = false, outcome }): Told => ({
+        always,
+        outcome: isKnown(outcome) ? outcome : "unknown",
+      })),
       Effect.catch((error) =>
-        Effect.succeed<Outcome>(
-          error instanceof CallFailed && isRefusal(error.message)
-            ? "refused"
-            : "unknown"
+        Effect.succeed(
+          only(
+            error instanceof CallFailed && isRefusal(error.message)
+              ? "refused"
+              : "unknown"
+          )
         )
       )
     );
   });
+
+/** Ends one approval for the rest of a chat. True once the gate said that it no longer counts. */
+export const endAlways = (
+  key: KeyObject,
+  request: typeof TakeBackSchema.Type
+) =>
+  Effect.gen(function* sendTakeBack() {
+    const signed = yield* signedFor(key, { function_id: TAKE_BACK, request });
+    if (Predicate.isString(signed)) {
+      return false;
+    }
+    // Not there any more is as good: either way the next call asks.
+    yield* call(takeBack, { ...request, ...signed });
+    return true;
+  }).pipe(Effect.orElseSucceed(() => false));

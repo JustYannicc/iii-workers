@@ -39,6 +39,8 @@ export const PageOrigin = Context.Reference<Option.Option<string>>(
 );
 
 export const DECIDE_PATH = "/decide";
+/** Where a "Take back" is posted. */
+export const ALWAYS_PATH = `${DECIDE_PATH}/always`;
 const HELD_ID_CHARS = 32;
 
 /** A held call's name in a link: it opens the page and says nothing about the call. */
