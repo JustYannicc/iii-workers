@@ -113,10 +113,16 @@ export const reportHealthOf = (seen: readonly SeenLogins[]) =>
             ).pipe(
               saidOnce("messages-bridges account report", { say: "kind" })
             );
-            if (told.get(key) !== last) {
-              // A sign-in or another read said something while this was on its way. Which of the two
-              // connect took last is unknown: the next look tells it afresh.
-              told.delete(key);
+            const current = told.get(key);
+            if (current !== last) {
+              // A sign-in or another read said something else while this was on its way. Which of the
+              // two connect took last is unknown: the next look tells it afresh.
+              if (
+                current !== undefined &&
+                (current.ok !== ok || (current.warned === true) !== warned)
+              ) {
+                told.delete(key);
+              }
             } else if (Option.isSome(sent)) {
               told.set(key, { at: asked, ok, warned });
             }

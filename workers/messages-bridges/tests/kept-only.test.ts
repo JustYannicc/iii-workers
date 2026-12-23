@@ -482,6 +482,24 @@ test("a sign-in that finishes while an old report is on its way is told again at
   );
 });
 
+test("two reads that tell the same at once are no reason to tell it again", async () => {
+  const w = await withFoundLogin();
+  await w.keep("main");
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  w.reportWait.until = promise;
+  const both = Promise.all([w.run(reportHealth), w.run(reportHealth)]);
+  await vi.waitFor(
+    () => {
+      assert.equal(w.reports.length, 2);
+    },
+    { timeout: 10_000 }
+  );
+  resolve(undefined);
+  await both;
+  await statusRead(w);
+  assert.equal(w.reports.length, 2);
+});
+
 test("every function that names an account refuses a found login's as one never given out", async () => {
   const w = await withFoundLogin();
   const account = `whatsapp:${LOGIN}`;
