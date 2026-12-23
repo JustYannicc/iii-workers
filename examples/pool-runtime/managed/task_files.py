@@ -18,8 +18,8 @@ WORKERS = ("pools", "access", "watch", "ledger")
 UID = {"engine": 10001, "proxy": 10008, "pools": 10002,
        "access": 10001, "ledger": 10001, "watch": 10001}
 STATE = "/run/pool/state"
-# The two managers, Access API and SCIM, and optional Gateway share one namespace.
-RESERVED_PORTS = "8317,39869,39871-39872,39874"
+# The three managers, Access API and SCIM, and optional Gateway share one namespace.
+RESERVED_PORTS = "8317,39869,39871-39872,39874-39875"
 RESERVATION = "net.ipv4.ip_local_reserved_ports"
 MANAGER = "ws://127.0.0.1:39869"
 SOCKET_ENTRY = ["python3", "-IBS", "/opt/pool/run_socket.py"]
@@ -329,15 +329,15 @@ def check_worker_modes(services):
             raise FailureModeError(role)
 
 
-def check_plan(plan, additions, task, release_backend=None, *, supervised_front=False):
-    require(type(supervised_front) is bool)
+def check_plan(plan, additions, task, release_backend=None, *, supervised_front=False, console=False):
+    require(type(supervised_front) is bool and type(console) is bool)
     check_worker_modes(additions)
     check_worker_modes(plan["services"])
     check_children(additions, release_backend)
     backend = plan["services"]["pools"]["environment"]["POOL_SECRETS_BACKEND"]
     require(release_backend is None or backend == release_backend)
     check_children(plan["services"], backend)
-    validate(plan, supervised_front=supervised_front)
+    validate(plan, supervised_front=supervised_front, console=console)
     check_storage(plan, task)
     services = plan["services"]
     require(set(services) == {*UID, "gateway"})

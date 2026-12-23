@@ -45,6 +45,11 @@ export {
   usageSeries,
 } from "./history-contract.ts";
 export { Limits } from "./limits-contract.ts";
+export {
+  consoleAdmit,
+  ConsoleRefused,
+  consoleRegister,
+} from "./managed/console-contract.ts";
 export { poolMode } from "./pool-contracts.ts";
 export {
   TeamNotConfigured,

@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from managed import supervision, trace_admission
+from managed import console_port, supervision, trace_admission
 from managed.check_layout import BindLayoutError, LayoutError, SocketMonitor, volume_holders
 from managed.failure_modes import check_children, label
 from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES, SERVICE_EXITS
@@ -78,7 +78,7 @@ def command(*args, env=None, timeout=5, stopping=None):
 class DockerTask:
     def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
                  release_backend=None, trace_policy=None):
-        self.supervised_front = False
+        self.supervised_front = self.console = False
         self.gateway = self.gateway_plan = None
         self.trace_policy = trace_policy
         self.expected_observability = None
@@ -183,7 +183,7 @@ class DockerTask:
             plan = json.loads(self.dc("config", "--format", "json", timeout=COMPOSE_CONFIG_SECONDS))
             step, cause = "service identities, mounts and socket layout", "service_layout_invalid"
             self.backend = check_plan(plan, additions, self.task, self.release_backend,
-                                      supervised_front=self.supervised_front)
+                                      supervised_front=self.supervised_front, console=self.console)
             if self.supervised_front:
                 self.gateway_plan = plan["services"]["gateway"]
             env = plan["services"]["pools"]["environment"]
@@ -334,7 +334,9 @@ class DockerTask:
         if not isinstance(rows, list):
             self.fail("service_state_unverified", "engine")
             return set()
-        connected = [row for row in rows if row["status"] == "connected"]
+        # Console sessions choose their own names, in their own namespace. None of them is a pool worker.
+        connected = [row for row in rows if row["status"] == "connected"
+                     and row.get("namespace") != console_port.NAMESPACE]
         if self.gateway is not None:
             registrations = [row for row in connected if row["name"] == "gateway"]
             self.gateway.observe(registrations)

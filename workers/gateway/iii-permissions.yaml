@@ -7,6 +7,8 @@ rules:
   - "!gateway::settings-content"
   - "!gateway::settings-status"
   - "!gateway::pool::mode"
+  - "!gateway::console::admit"
+  - "!gateway::console::register"
   - "!gateway::team::health"
   - "!gateway::team::claude-weeks"
   - "!gateway::team::planning-status"

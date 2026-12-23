@@ -25,7 +25,7 @@ class Supervision(unittest.TestCase):
         self.ident = "a" * 64
         self.plan = rendered_plan(True)["services"]["gateway"]
         self.plan.update(cpus=1, mem_limit="536870912")
-        self.driver = SimpleNamespace(started=self.started, project="managed-example", host={},
+        self.driver = SimpleNamespace(started=self.started, project="managed-example", host={}, console=False,
                                       socket_monitor=SimpleNamespace(gateway=None),
                                       gateway_plan=self.plan, verified_exit=docker_task.DockerTask.verified_exit)
         self.ops = container.GatewayContainer(self.driver)

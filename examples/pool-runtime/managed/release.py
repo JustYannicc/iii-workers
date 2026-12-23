@@ -24,6 +24,7 @@ HOST_FILES = ("restart.py", "restart_files.py", "restart_loop.py", "restart_stop
               "supervision.py", "serving.py", "host_control.py", "host_schema.py", "host_store.py", "host_signals.py", "host_task.py",
               "launch.py", "installed.py", "docker_task.py", "task_files.py", "failure_modes.py",
               "trace_policy.py", "trace_admission.py",
+              "console_port.py",
               "front_control.py",
               "front_dispatch.py",
               "front_history.py",

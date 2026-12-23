@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 POOL_RUNTIME = HERE.parent
 sys.path.insert(0, str(POOL_RUNTIME))
 import assemble
+from managed import console_port
 from managed.failure_modes import check_bindings
 from offline_stock import locked_packages, seed
 
@@ -128,6 +129,7 @@ def _compose(backend: str, vault: str | None) -> str:
         "      host: 127.0.0.1\n"
         "      port: 39874\n"
         f"      idle_timeout_ms: {DEFAULT_IDLE_TIMEOUT_MS}\n"
+        f"{console_port.manager()}"
         "    configuration:\n"
         "      adapter:\n"
         "        name: fs\n"

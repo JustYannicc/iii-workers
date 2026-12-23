@@ -17,6 +17,7 @@ import { capacityStoreLayer } from "./capacity-store.ts";
 import { destinationsCheckLayer } from "./destinations.ts";
 import { DialReadings } from "./dial-readings.ts";
 import { frontDoorLayer } from "./front-door.ts";
+import { consoleChecks } from "./managed/console.ts";
 import { managedDoor } from "./managed/door.ts";
 import { managedShutdown } from "./managed/drain.ts";
 import { startup } from "./managed/transport.ts";
@@ -51,7 +52,13 @@ if (isMainThread) {
     config.page === "team"
       ? managedDoor(
           config,
-          Layer.merge(serve(...managedFunctions()), page)
+          Layer.merge(
+            serve(
+              ...managedFunctions(),
+              ...(config.console ? consoleChecks : [])
+            ),
+            page
+          )
         ).pipe(Layer.provide(managedPool))
       : Layer.mergeAll(
           destinationsCheckLayer,

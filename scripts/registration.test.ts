@@ -115,3 +115,16 @@ test("Watch registers settings and sampling only when monitoring is configured",
     assert.ok(monitoring.includes(hook), hook);
   }
 });
+
+test("Gateway registers the console port's checks only when started for a console", async () => {
+  const dir = path.resolve("workers/gateway");
+  const ordinary = await expectedRegistrations("gateway", dir, {});
+  const managed = await expectedRegistrations("gateway", dir, {
+    GATEWAY_MANAGED_CONSOLE: "1",
+  });
+  const checks = ["gateway::console::admit", "gateway::console::register"];
+  assert.deepEqual(
+    managed.filter((id) => !ordinary.includes(id)),
+    checks
+  );
+});

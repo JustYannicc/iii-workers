@@ -4,7 +4,7 @@ The release is one archive with a SHA-256 digest. It contains the host commands,
 
 Use **canonical absolute paths** for every file and directory you supply. Use the real directory names throughout, without symlinks or `..`. Check the physical path with `realpath` on each existing input and on the parent of each new destination. A preflight refusal names the affected role, such as the input directory, task parent, Watch alias, sampler login or expected inventory.
 
-The installed launcher reserves the two worker managers (39869 and 39874), Access API and SCIM (39871 and 39872), and optional Gateway (8317) with `net.ipv4.ip_local_reserved_ports` in the engine container's network namespace. This prevents earlier outbound connections from taking a listener's port. Docker must apply the setting before the engine starts. The supervisor checks the merged plan and the running namespace before starting peers. If verification fails, check Docker's support for namespaced sysctls. Keep any additional configured listeners, including the egress SOCKS port, outside the automatic client port range. Explicit binds remain possible. See [startup diagnostics](supervisor.md) for exit reasons and recovery.
+The installed launcher reserves the three worker managers (39869, 39874 and 39875), Access API and SCIM (39871 and 39872), and optional Gateway (8317) with `net.ipv4.ip_local_reserved_ports` in the engine container's network namespace. This prevents earlier outbound connections from taking a listener's port. Docker must apply the setting before the engine starts. The supervisor checks the merged plan and the running namespace before starting peers. If verification fails, check Docker's support for namespaced sysctls. Keep any additional configured listeners, including the egress SOCKS port, outside the automatic client port range. Explicit binds remain possible. See [startup diagnostics](supervisor.md) for exit reasons and recovery.
 
 The supervisor sets `III_EFFECT_FAILURE_WIRE_MODE=redacted` for Pools, Access, Ledger, Watch, Events (including its recorder) and the OnePassword backend when selected. The frozen engine project maps separate inputs to Events and OnePassword. Other backend workers must establish their own failure policy. This keeps free text out of thrown failures, which the SDK can record on execution spans even with trace payloads disabled. It does not filter fields a worker explicitly logs. The first release establishes this format for later readers. No disclosure has been demonstrated.
 
@@ -148,6 +148,23 @@ The engine gives a reconnecting Gateway a new worker ID. Check for `reconnecting
 A terminal Gateway fault closes that front and records the first alarm. It does not spend a launch or restart a healthy writer. On withdrawal the supervisor signals Gateway, escalates to KILL after five seconds and verifies exit, removal and socket detachment before cleanup. If cleanup is unverified, preserve the project and [reconcile the blocked host](supervisor.md#5-reconcile-a-blocked-host). Check for surviving processes even if the supervisor itself has died. Each replacement uses a fresh Gateway and socket volume. Expect a gap. To return to six services, stop cleanly and omit the profile on the next start.
 
 On a planned stop, verify that a handed-off HTTP request awaiting headers and an upgrade awaiting its 101 both receive a 502 with `x-should-retry: false`. A reset fails this check. An already open WebSocket can only be cut. Never automatically replay a turn after a lost response or a possibly completed write.
+
+### Publish the console port
+
+The engine has a third worker manager on port 39875 for iii's console. Unlike the other two it has an access list. It listens on task loopback and refuses every connection. Add `--console` beside `--profile supervised-front` on `start` or `upgrade` to publish it at `127.0.0.1:18375` on the host. Every generation of that supervisor uses the same address, so an open console reconnects after an automatic replacement. The option applies to one start. Without the supervised profile the launcher refuses it before touching the host.
+
+This publishes a port only. The release installs no console. Connect one with `III_URL=ws://127.0.0.1:18375` and `III_NAMESPACE=console`. In that namespace a caller names the pool's functions with the `default` namespace. Gateway does not offer its Models page to a console there.
+
+A session may call the eight team panel reads, `gateway::pool::mode`, `engine::functions::list` and `engine::workers::list`, observe the panel reads that allow it and `engine::on-workers-changed`, and use the console's own functions (`ade::*`, `iii::console::*` and each tab's handlers) in its own namespace. The engine refuses calls to and observation of everything else, including secrets, the vault backend, configuration, Compose, state, Pools, Watch, Ledger, Access, logs and traces. Settings pages in the console therefore fail.
+
+Gateway decides who connects and what a session registers. **Without a running Gateway nobody gets in.** A session already open then loses the panels and can register nothing new. Every session is confined to the `console` namespace. The engine itself keeps it off the names and function ids of the pool's workers, even while one restarts. A connection that carries a browser `Origin` is refused, so a website cannot use the port directly.
+
+**The port has no sign-in.** Any process on the host can connect, and so can a container on the project bridge. A script running in the console page has the same access as the page. iii 0.28.0 cannot prevent the following.
+
+- A session can send telemetry frames. It can add false log records, metrics and spans under any service name, and push real records out of the engine's memory. Events accepts only signed audit deliveries. Do not treat engine logs as evidence while the port is published.
+- A session sees the name, namespace, process ID and version of every connected worker, and can watch workers announce themselves. It cannot see their functions.
+- There is no rate limit. A session can load the engine, Gateway and Watch, and with them model traffic. To cut it off, stop cleanly and start without `--console`.
+- Sessions share the `console` namespace. One can call another tab's handlers or take the console's own name while the console is down.
 
 ### Turn on minute sampling
 

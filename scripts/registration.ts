@@ -28,7 +28,12 @@ export const expectedRegistrations = async (
     name === "watch"
       ? monitoring
       : existsSync(path.join(dir, "src/settings.ts"));
-  const contracts = await namedContracts(dir);
+  const named = await namedContracts(dir);
+  // Gateway answers for the pool's console port only when it is started for one.
+  const contracts =
+    name === "gateway" && env.GATEWAY_MANAGED_CONSOLE !== "1"
+      ? named.filter(({ spec }) => !spec.id.startsWith("gateway::console::"))
+      : named;
   return [
     ...contracts.map(({ spec }) => spec.id),
     ...generatedRegistrations(name, dir, contracts),
