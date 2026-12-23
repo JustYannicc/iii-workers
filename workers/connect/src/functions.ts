@@ -250,13 +250,13 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
   Effect.gen(function* checkAccountsHandler() {
     const log = yield* EvlogLogger;
     yield* sweepRefusals;
-    yield* sweepLeaving;
     const result = yield* checkAll(input.force === true);
     // Stock workers read their credential themselves: keep each delivered one current.
     yield* deliverAll();
     // The copies whoever runs the engine declared: kept current, or taken back.
     yield* syncDeclared();
     yield* syncWebSessions;
+    yield* sweepLeaving;
     const known = yield* services.list;
     const steps = yield* stepServices.list;
     const told = yield* tellPerson((id) => {
@@ -377,7 +377,7 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     // Then the record: an account without a saved sign-in asks for a new one, while a saved
     // sign-in without an account would be a token nothing lists. A key connect kept from a paste
     // goes with it, and is marked first; one the person keeps in the store stays there.
-    yield* markLeaving(record.secret);
+    const keyGoes = yield* markLeaving(record.secret);
     yield* deleteAccount(record, (yield* defaultCopies(suite)).length > 0);
     // A keeper that asked for the session between the two (a sign-in saving just then) made it
     // again. One asking from now on finds no record, and deletes what it wrote itself. A delete
@@ -401,7 +401,9 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     yield* forgetInputs(record);
     yield* moveTold(suite, record.account);
     const ended =
-      record.secret === undefined ? undefined : yield* endKey(record.secret);
+      record.secret === undefined
+        ? undefined
+        : yield* endKey(record.secret, keyGoes);
     if (ended !== undefined) {
       log.set({ connect: { key: ended } });
     }

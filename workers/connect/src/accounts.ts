@@ -792,6 +792,9 @@ export const accountOrder = (
   b: Pick<Account, "service" | "account">
 ) => keyOf(a.service, a.account).localeCompare(keyOf(b.service, b.account));
 
+/** Every account, or none when one of them does not read: an account that is missing may be there. */
+export const everyAccount = accounts.whole;
+
 /** The accounts of one suite, or of all. */
 export const accountsOf = Effect.fnUntraced(function* accountsOf(
   service?: string

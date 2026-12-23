@@ -3,21 +3,29 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { call, CurrentInvocation } from "iii-effect";
+import { stateList, stateSet, stateSwap, stateTake } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
+import { accountsOf } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
-import { checkAccountsLive, removeAccountLive } from "../src/functions.ts";
-import { markLeaving } from "../src/kept-keys.ts";
+import {
+  checkAccountsLive,
+  removeAccountLive,
+  renameAccountLive,
+} from "../src/functions.ts";
+import { markLeaving, sweepLeaving } from "../src/kept-keys.ts";
 import { bindings, bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { asAccount, makeWorld, open } from "./harness.ts";
+import type { Intercept } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
 provider.keys.set("k-ada", { email: "ada@example.com", id: "u-ada" });
+provider.keys.set("k-ada-two", { email: "ada@example.com", id: "u-ada" });
 provider.keys.set("k-grace", { email: "grace@example.com", id: "u-grace" });
 
 const notes: Service = {
@@ -46,8 +54,8 @@ type Env =
     ? R
     : never;
 
-const world = async () => {
-  const made = makeWorld();
+const world = async (intercept?: Intercept) => {
+  const made = makeWorld({}, intercept);
   const opened = open(made);
   onTestFinished(opened.close);
   const run = async <A, E>(effect: Effect.Effect<A, E, Env>) => {
@@ -152,4 +160,217 @@ test("a key that is gone from the store already counts as deleted", async () => 
   made.refuseRemoves.add(name);
   assert.equal(await remove(account), "deleted");
   assert.deepEqual(await records(), []);
+});
+
+/** Whether a call to the state worker is about this scope. */
+const about = (asked: Parameters<Intercept>[0], scope: string) =>
+  JSON.stringify(asked).includes(`"${scope}"`);
+
+/** Whether a call writes a record, rather than reading or taking it. */
+const writesAccount = (asked: Parameters<Intercept>[0]) =>
+  asked.functionId === stateSwap.id || asked.functionId === stateSet.id;
+
+const replace = (account: string, key: string) =>
+  linkNewKeyLive.handler({ account, key, service: "notes" });
+
+test("a connect that stops right after the account went deletes its key at the next check", async () => {
+  let stops = false;
+  const { made, paste, run } = await world((asked, proceed) =>
+    stops &&
+    asked.functionId === stateTake.id &&
+    about(asked, "connect.accounts")
+      ? proceed.pipe(Effect.andThen(Effect.die(new Error("stopped"))))
+      : proceed
+  );
+  const { account, name } = await paste("k-ada");
+  stops = true;
+  const stopped = await run(
+    Effect.exit(removeAccountLive.handler({ account, service: "notes" }))
+  );
+  assert.ok(Exit.isFailure(stopped));
+  assert.deepEqual(made.records("connect.accounts"), []);
+  assert.equal(made.secrets.get(name), "k-ada");
+  stops = false;
+  await run(checkAccountsLive.handler({}));
+  assert.equal(made.secrets.has(name), false);
+});
+
+test("Replace key holds even when the old key's end fails, and a later check ends it", async () => {
+  let away = false;
+  const { made, paste, records, run } = await world((asked, proceed) =>
+    away && asked.functionId === stateSwap.id && about(asked, "leaving")
+      ? Effect.die(new Error("state away"))
+      : proceed
+  );
+  const { account, name } = await paste("k-ada");
+  made.refuseRemoves.add(name);
+  await run(replace(account, "k-ada-two"));
+  assert.equal(made.secrets.get(name), "k-ada");
+  made.refuseRemoves.clear();
+  await run(checkAccountsLive.handler({}));
+  assert.deepEqual([...made.secrets.values()], ["k-ada-two"]);
+  // With no mark to be had the account still gets its key; the old one stays, and the log says so.
+  away = true;
+  await run(replace(account, "k-ada"));
+  assert.deepEqual([...made.secrets.values()].toSorted(), [
+    "k-ada",
+    "k-ada-two",
+  ]);
+  const held = await records();
+  assert.equal(held.length, 2);
+});
+
+test("a key that replaces nothing leaves the one before, unmarked", async () => {
+  const { made, paste, records, run } = await world();
+  const { account, name } = await paste("k-ada");
+  const refused = await run(Effect.exit(replace(account, "k-grace")));
+  assert.ok(Exit.isFailure(refused), "it is another person's");
+  assert.deepEqual([...made.secrets.keys()], [name]);
+  const [record] = await records();
+  assert.equal(record?.leaving, undefined);
+});
+
+test("a key another worker may read stays", async () => {
+  const { made, paste, records, remove, run } = await world();
+  const { account, name } = await paste("k-ada");
+  made.readersOf.set(name, ["reports"]);
+  assert.equal(await remove(account), "kept");
+  await run(checkAccountsLive.handler({}));
+  assert.equal(made.secrets.get(name), "k-ada");
+  const [record] = await records();
+  assert.equal(record?.leaving, undefined);
+});
+
+test("no key is deleted while an account's record does not read: it could hold it", async () => {
+  const { made, paste, remove, run } = await world();
+  const { account, name } = await paste("k-ada");
+  const at = { key: "notes|newer", scope: "connect.accounts" };
+  await run(call(stateSet, { ...at, value: { written_by: "a newer one" } }));
+  assert.equal(await remove(account), "later");
+  await run(checkAccountsLive.handler({}));
+  assert.equal(made.secrets.get(name), "k-ada");
+  await run(call(stateTake, at));
+  await run(checkAccountsLive.handler({}));
+  assert.equal(made.secrets.has(name), false);
+});
+
+test("Remove and Replace key at once leave no key behind, whichever comes first", async () => {
+  for (const first of ["remove", "replace"]) {
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    const { made, paste, run } = await world();
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    const { account } = await paste("k-ada");
+    const wait = first === "remove" ? "10 millis" : "0 millis";
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    await run(
+      Effect.all(
+        [
+          Effect.exit(replace(account, "k-ada-two").pipe(Effect.delay(wait))),
+          removeAccountLive.handler({ account, service: "notes" }),
+        ],
+        { concurrency: "unbounded" }
+      )
+    );
+    assert.deepEqual([...made.secrets.keys()], [], first);
+  }
+});
+
+test("an account renamed while its key is replaced holds a key that is there", async () => {
+  // The new key's account is written slowly: time enough for a rename that does not wait.
+  let slow = false;
+  const { made, paste, run } = await world((asked, proceed) =>
+    slow && about(asked, "connect.accounts") && writesAccount(asked)
+      ? Effect.sleep("150 millis").pipe(Effect.andThen(proceed))
+      : proceed
+  );
+  const { account } = await paste("k-ada");
+  slow = true;
+  await run(
+    Effect.all(
+      [
+        replace(account, "k-ada-two"),
+        renameAccountLive
+          .handler({ account, service: "notes", to: "work" })
+          .pipe(Effect.delay("50 millis")),
+      ],
+      { concurrency: "unbounded" }
+    )
+  );
+  const [record, ...others] = await run(accountsOf("notes"));
+  assert.equal(record?.account, "work");
+  assert.deepEqual(others, []);
+  assert.deepEqual(
+    [...made.secrets.keys()].map((name) => `secret://${name}`),
+    [record?.secret]
+  );
+});
+
+test("a check in the middle of a removal waits, so a key that is to go keeps its mark", async () => {
+  let slow = false;
+  const { made, paste, run } = await world((asked, proceed) =>
+    slow &&
+    about(asked, "connect.accounts") &&
+    asked.functionId === stateTake.id
+      ? Effect.sleep("150 millis").pipe(Effect.andThen(proceed))
+      : proceed
+  );
+  const { account, name } = await paste("k-ada");
+  made.refuseRemoves.add(name);
+  slow = true;
+  const [gone] = await run(
+    Effect.all(
+      [
+        removeAccountLive.handler({ account, service: "notes" }),
+        sweepLeaving.pipe(Effect.delay("50 millis")),
+      ],
+      { concurrency: "unbounded" }
+    )
+  );
+  assert.equal(gone.key, "later");
+  made.refuseRemoves.clear();
+  await run(sweepLeaving);
+  assert.equal(made.secrets.has(name), false);
+});
+
+test("a key of the person's that is not in the store any more is not said to stay", async () => {
+  const { made, remove, run } = await world();
+  made.secrets.set("MINE", "k-ada");
+  await run(bindKey("MINE", "notes", undefined, destinationsOf(notes)));
+  await run(
+    linkKeyLive.handler({
+      account: "ada",
+      secret: "secret://MINE",
+      service: "notes",
+    })
+  );
+  made.secrets.delete("MINE");
+  assert.equal(await remove("ada"), "deleted");
+});
+
+test("an app's client secret and a name still being stored are never marked", async () => {
+  const { run } = await world();
+  const others = [
+    { kept: true, purpose: "client", service: "notes" },
+    { kept: true, pending: true, service: "notes" },
+  ] as const;
+  for (const [at, binding] of others.entries()) {
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    await run(bindings.set(`OTHER_${at}`, binding));
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    assert.equal(await run(markLeaving(`secret://OTHER_${at}`)), false);
+  }
+});
+
+test("keys that cannot be looked for never stop the check of the accounts", async () => {
+  let away = false;
+  const { paste, run } = await world((asked, proceed) =>
+    away &&
+    asked.functionId === stateList.id &&
+    about(asked, "connect.key-bindings")
+      ? Effect.die(new Error("state away"))
+      : proceed
+  );
+  await paste("k-ada");
+  away = true;
+  await run(checkAccountsLive.handler({}));
 });

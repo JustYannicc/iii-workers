@@ -115,7 +115,7 @@ export const removalWords = (suite: SuiteRow): string => {
     return `This ends the sign-in at ${suite.name} and deletes the account here. Everything that uses ${suite.name} through this server stops, coding agents included.`;
   }
   if (suite.takes === "key" || suite.declared !== undefined) {
-    return `This deletes the account and, if it was pasted on this page, its key here. The key stays valid at ${suite.name} until you revoke it there.`;
+    return `This deletes the account and, unless something else may use it, its key here. The key stays valid at ${suite.name} until you revoke it there.`;
   }
   if (suite.takes === "web") {
     return `This removes the account and its saved session here. It doesn't sign you out at ${suite.name}.`;
