@@ -12,7 +12,7 @@ const Fields = Schema.Struct({
         "The name a person sees on a service's consent page when connect registers an app there itself.",
       title: "App name on consent pages",
     }),
-    "Signalbox"
+    "iii"
   ),
   check_every_hours: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
