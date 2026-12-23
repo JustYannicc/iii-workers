@@ -590,7 +590,9 @@ test("a web account keeps its name, and only the site's own worker adds a servic
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.equal(failure(exit.value.renamed)._tag, "NotRenamed");
+  // Shown as job from now on; its session, and what calls it, keep work.
+  assert.ok(Exit.isSuccess(exit.value.renamed));
+  assert.equal(exit.value.renamed.value.account, "work");
   assert.match(
     failure(exit.value.elsewhere).message,
     /a service of a site has the site's name as its id, or as its suite/u
@@ -2090,3 +2092,36 @@ for (const connected of [false, true]) {
     assert.deepEqual(result.value, { events: ["connected"], chosen: "work" });
   });
 }
+
+test("a website account is renamed in what is shown alone, and two never show the same name", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* renames() {
+      yield* services.set(network.id, network);
+      yield* keep("main");
+      yield* keep("main-2");
+      const renamed = yield* renameAccountLive.handler({
+        account: "main-2",
+        service: network.id,
+        to: "work",
+      });
+      assert.equal(renamed.account, "main-2");
+      const taken = yield* Effect.flip(
+        renameAccountLive.handler({
+          account: "main",
+          service: network.id,
+          to: "work",
+        })
+      );
+      assert.equal(taken._tag, "NameTaken");
+      const { accounts } = yield* listAccountsLive.handler({});
+      return accounts.map((row) => [row.account, row.display_name]);
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, [
+    ["main", "Network"],
+    ["main-2", "work"],
+  ]);
+});

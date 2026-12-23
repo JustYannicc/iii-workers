@@ -107,7 +107,7 @@ import {
   reportsVault,
   vaultStatus,
 } from "./keeper.ts";
-import { EXTRAS } from "./look.ts";
+import { EXTRAS, rowTitle } from "./look.ts";
 import { finishedSignIn, manualRefusal, refusalWords } from "./mcp-accounts.ts";
 import type { Installation } from "./page-lists.ts";
 import {
@@ -972,7 +972,14 @@ const followAttempt = Atom.family((attempt: string) =>
             answer.reason.key === "sign-in.redirect-mismatch" &&
             answer.redirect_uri !== undefined
               ? `${name} refused the redirect URI. Check the allowed addresses for this client. This sign-in sent ${answer.redirect_uri}`
-              : attemptWords(answer.reason.key, name, answer.account);
+              : attemptWords(
+                  answer.reason.key,
+                  name,
+                  answer.account === undefined
+                    ? undefined
+                    : (whoIn(get.once(snapshot), suite, answer.account) ??
+                        answer.account)
+                );
           get.set(problems, { ...get.once(problems), [suite]: message });
           if (get.once(hereTabs)[suite] !== undefined) {
             get.set(hereFallback, { ...get.once(hereFallback), [suite]: true });
@@ -1352,6 +1359,7 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
           ? {
               confirm,
               suite: suite.id,
+              who: rowTitle(suite, clicked.input.account),
               ask: async (input) =>
                 await Effect.runPromiseWith(engine)(
                   inWords(

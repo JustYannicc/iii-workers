@@ -14,7 +14,7 @@ import { ExtraInputs } from "./account-inputs.tsx";
 import { AccountOptions } from "./account-options.tsx";
 import type { Give, Start } from "./actions.ts";
 import { lostBySwitch } from "./declared.ts";
-import { accountAt, removalWords, renameStart } from "./look.ts";
+import { accountAt, accountTitle, removalWords, renameStart } from "./look.ts";
 import { OneLine } from "./one-line.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
 import type { ImportGiven } from "./state.ts";
@@ -58,7 +58,11 @@ const whyNotRename = (suite: SuiteRow, from: string, to: string) => {
   if (isOwnLabel(to)) {
     return "Pick a name that tells it apart, such as work or personal.";
   }
-  return suite.accounts.some((row) => row.account === to)
+  return suite.accounts.some(
+    (row) =>
+      row.account !== from &&
+      (row.account === to || accountTitle(row).title === to)
+  )
     ? `${suite.name} has an account called ${to} already.`
     : null;
 };
