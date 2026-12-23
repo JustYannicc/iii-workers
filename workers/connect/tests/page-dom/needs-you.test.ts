@@ -356,10 +356,51 @@ test("the name goes to the account's row, from another tab and with a search typ
   assert.equal(field.value, "");
   assert.equal(document.activeElement?.tagName, "LI");
   assert.match(document.activeElement?.textContent ?? "", /^Music C/u);
-  // Pressed again from elsewhere, it goes there again.
-  await page.press(page.inBlock("Music B (home)"));
-  assert.match(document.activeElement?.textContent ?? "", /^Music B/u);
+  // Pressed again from elsewhere, it goes there again, once a double press is over.
+  await vi.waitFor(async () => {
+    await page.press(page.inBlock("Music B (home)"));
+    assert.match(document.activeElement?.textContent ?? "", /^Music B/u);
+  });
 });
+
+test.each([
+  {
+    kind: "a sign-in its worker takes the person through",
+    world: {
+      accounts: [home("music", endsSoon)],
+      services: music,
+      steps: [phone("needs_sign_in")],
+    },
+  },
+  {
+    kind: "a website",
+    world: {
+      accounts: [home("network"), home("music", endsSoon)],
+      services: [...site, ...music],
+    },
+  },
+])(
+  "the second click of a double press starts nothing, wherever it lands: $kind",
+  async ({ world }) => {
+    const page = await mounted(world);
+    await page.listed(2);
+    await page.press(page.inBlock("Sign in again"));
+    await page.listed(1);
+    const [start] = page.begun();
+    assert.ok(start);
+    // The next account's line is where the first was, and any row may be under the pointer.
+    await page.press(page.inBlock("Sign in again"));
+    await page.press(page.button("More for home at Music"));
+    assert.deepEqual(page.begun(), [start]);
+    assert.equal(page.tabs.length, 0);
+    assert.equal(document.querySelector('[role="menu"]'), null);
+    // A press of its own counts again.
+    await vi.waitFor(async () => {
+      await page.press(page.inBlock("Sign in again"));
+      assert.equal(page.begun().length, 2);
+    });
+  }
+);
 
 test("five lines are shown, and the rest are under Needs attention", async () => {
   const page = await mounted(six);
@@ -368,6 +409,29 @@ test("five lines are shown, and the rest are under Needs attention", async () =>
   await page.press(page.inBlock("1 more"));
   assert.equal(page.tab(), "Needs attention6");
   assert.equal(searchList(page.container).list()?.children.length, 6);
+  // The focus goes along, which says the tab out loud.
+  assert.equal(document.activeElement?.getAttribute("role"), "tab");
+  assert.equal(document.activeElement?.textContent, "Needs attention6");
+});
+
+test("Needs attention first puts an account that ends soon first too", async () => {
+  localStorage.setItem("connect.services-sort", "attention");
+  onTestFinished(() => {
+    localStorage.clear();
+  });
+  const page = await mounted({
+    accounts: [
+      home("music", { status: "connected" }),
+      home("search", { status: "connected" }),
+      home("network", endsSoon),
+    ],
+    services: [...music, ...search, ...site],
+  });
+  await page.listed(1);
+  assert.match(
+    searchList(page.container).list()?.children[0]?.textContent ?? "",
+    /^Network/u
+  );
 });
 
 test("nothing is drawn while all is well, nor for what signing in cannot help", async () => {
@@ -416,7 +480,7 @@ test("an account whose sign-in is open is left out, and its neighbour is not", a
   ]);
 });
 
-test("an account behind another way to connect is listed and leads to its service", async () => {
+test("an account behind another way to connect is listed, and is in sight where that leads", async () => {
   const page = await mounted({
     accounts: [home("network-feed")],
     services: [
@@ -429,7 +493,16 @@ test("an account behind another way to connect is listed and leads to its servic
   });
   await page.listed(1);
   await page.press(page.inBlock("Network feed (home)"));
-  assert.match(document.activeElement?.textContent ?? "", /^Network/u);
+  const row = document.activeElement;
+  assert.match(row?.textContent ?? "", /^Network/u);
+  const ways = page.button("Other ways to connect Network");
+  assert.equal(ways.getAttribute("aria-expanded"), "true");
+  assert.equal(row?.contains(page.button("Rename home at Network feed")), true);
+  // It can be closed again, and stays closed.
+  await vi.waitFor(async () => {
+    await page.press(ways);
+    assert.equal(ways.getAttribute("aria-expanded"), "false");
+  });
 });
 
 test("the list waits for every account, then shows once, and asks for nothing the page did not", async () => {

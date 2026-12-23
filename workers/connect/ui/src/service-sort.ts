@@ -42,13 +42,15 @@ export interface Places {
 /**
  * Where each row belongs: a row keeps the place it had when the person chose this order, tab or
  * search, so one they are signing in on never moves away under them. The same object as `before`
- * when nothing is new.
+ * when nothing is new. With Needs attention first, those `asks` names are put first too: an account
+ * that ends soon needs its person as one that stopped working does.
  */
 export const placesOf = (
   rows: readonly ServiceRow[],
   sort: Sort,
   chosen: string,
-  before?: Places
+  before?: Places,
+  asks: (row: ServiceRow) => boolean = () => false
 ): Places => {
   const kept = before?.chosen === chosen ? before : undefined;
   if (kept !== undefined && rows.every((row) => kept.first.has(row.name))) {
@@ -58,7 +60,13 @@ export const placesOf = (
   return {
     chosen,
     first: new Map([
-      ...rows.map((row) => [row.name, now.has(row)] as const),
+      ...rows.map(
+        (row) =>
+          [
+            row.name,
+            now.has(row) || (sort === "attention" && asks(row)),
+          ] as const
+      ),
       ...(kept?.first ?? []),
     ]),
   };

@@ -34,6 +34,7 @@ import type { StepRow } from "./steps.ts";
 import type { ServiceEntry, SuiteRow } from "./suites.ts";
 import { countsOf, servicesLine, tabsOf } from "./tally.ts";
 import { UnservedRow } from "./unserved.tsx";
+import { WantedContext } from "./wanted.ts";
 
 const TABS: readonly { readonly value: Tab; readonly label: string }[] = [
   { label: "All", value: "all" },
@@ -126,13 +127,11 @@ const reveal = (element: HTMLLIElement, focused: () => void) => {
 /** The tabs' rows, with every row the list above them names under Needs attention too. */
 const withAsking = (
   under: ReturnType<typeof tabsOf>,
-  asking: ReadonlySet<string>
+  asks: (row: ServiceRow) => boolean
 ) => ({
   ...under,
   attention: under.all.filter(
-    (row) =>
-      under.attention.includes(row) ||
-      [...asking].some((service) => holdsService(row, service))
+    (row) => under.attention.includes(row) || asks(row)
   ),
 });
 
@@ -195,6 +194,8 @@ export const Services = ({
   const wantedRow =
     wanted && rows.find((row) => holdsService(row, wanted.service));
   const card = useId();
+  // Counts the presses that lead to the list itself, on the Needs attention tab.
+  const [toList, setToList] = useState(0);
   const openTab = (next: Tab) => {
     setKeep(new Map());
     setLastMcpStart(undefined);
@@ -216,10 +217,7 @@ export const Services = ({
     handleMore: () => {
       openTab("attention");
       setSearch("");
-      const list = document.querySelector(`#${card}`);
-      if (list !== null) {
-        bring(list, "start");
-      }
+      setToList((times) => times + 1);
     },
     show,
   };
@@ -259,6 +257,20 @@ export const Services = ({
       wanted.next?.();
     });
   }, [wanted, wantedRow]);
+  // Once the tab is drawn: before, the page may be too short to scroll that far.
+  useEffect(() => {
+    const list = document.querySelector(`#${card}`);
+    if (toList === 0 || list === null) {
+      return;
+    }
+    const chosen = list.querySelector<HTMLElement>(
+      '[role="tab"][aria-selected="true"]'
+    );
+    chosen?.focus({ preventScroll: true });
+    bring(list, "start");
+  }, [card, toList]);
+  const asks = (row: ServiceRow) =>
+    [...asking].some((service) => holdsService(row, service));
   const renderRow = (row: SuiteRow, index: number): ReactNode =>
     render(
       row,
@@ -275,7 +287,8 @@ export const Services = ({
     rows,
     sort,
     JSON.stringify([sort, tab, search, settled]),
-    held
+    held,
+    asks
   );
   if (places !== held) {
     setHeld(places);
@@ -290,7 +303,7 @@ export const Services = ({
         )
       )
     ),
-    asking
+    asks
   );
   const counts = countsOf(under);
   // A blocked start can move its row out of the current tab. Keep the reason here,
@@ -309,7 +322,7 @@ export const Services = ({
             entry.id === lastMcpStart.id && entry.takes === "mcp_client"
         );
   return (
-    <>
+    <WantedContext value={wanted?.service}>
       {renderNeeds?.(reach)}
       <Card id={card}>
         <CardHeader>
@@ -434,6 +447,6 @@ export const Services = ({
           </Tabs>
         </CardContent>
       </Card>
-    </>
+    </WantedContext>
   );
 };
