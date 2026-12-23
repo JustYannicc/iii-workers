@@ -15,10 +15,13 @@ import { actsFor, namedContracts } from "./worker-contracts.ts";
 /** A backend write behind the messages hub, as the layer's factory defines it. */
 const backend = (fields: Partial<ActsFor> = {}): ActsFor => ({
   approvedBy: "messages::send",
+  calledBy: undefined,
+  callers: undefined,
   describes: false,
   errors: "{}",
   event: false,
   id: "messages-bridges::send",
+  keeps: undefined,
   name: "send",
   onBehalf: "sends",
   readOnly: false,
@@ -29,6 +32,9 @@ const backend = (fields: Partial<ActsFor> = {}): ActsFor => ({
 /** The hub function, which asks the person. */
 const hubFn = (fields: Partial<ActsFor> = {}): ActsFor => ({
   approvedBy: undefined,
+  calledBy: undefined,
+  callers: undefined,
+  keeps: undefined,
   describes: true,
   errors: '{"_tag":{"const":"NeedsPersonApproval"}}',
   event: false,
@@ -56,6 +62,7 @@ const FROM_HUB = served(
 );
 
 const context = (fields: Partial<Context> = {}): Context => ({
+  barred: () => false,
   callees: new Map(),
   exposed: () => false,
   hub: (id) =>
@@ -221,7 +228,7 @@ test("approvedBy beside the person's approval, or on any mark but a send, spend 
     assert.deepEqual(
       onBehalfProblems([backend({ onBehalf })], FROM_HUB, context()),
       [
-        `messages-bridges::send is approvedBy messages::send, but is marked "${onBehalf}"; only a send, spend or physical act is approved at a hub. Fix: drop approvedBy`,
+        `messages-bridges::send is approvedBy messages::send, but is marked "${onBehalf}"; only a send, spend, physical act or deletion for good is approved at a hub. Fix: drop approvedBy`,
       ]
     );
   }

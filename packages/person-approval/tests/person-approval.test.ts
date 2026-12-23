@@ -417,3 +417,39 @@ test("a handler that names another function's contract fails, and spends nothing
   assert.ok(result._tag === "Failure", JSON.stringify(result));
   assert.equal(gate.size, 1);
 });
+
+test("the refusal says what a function does in the person's name", async () => {
+  const says = {
+    acts_physically: /acts in the physical world on a person's behalf/u,
+    deletes_for_good: /deletes something of a person's for good/u,
+    sends: /sends on a person's behalf/u,
+    spends: /spends on a person's behalf/u,
+  } as const;
+  const messages = await Promise.all(
+    (["acts_physically", "deletes_for_good", "sends", "spends"] as const).map(
+      async (onBehalf) => {
+        const asks = defineFunction({ ...order, onBehalf });
+        const result = await Effect.runPromise(
+          call(asks, { item: "tea", quantity: 1 }).pipe(
+            Effect.result,
+            Effect.provide(
+              serve(
+                implement(asks, () =>
+                  requirePersonApproval(asks).pipe(Effect.as({ placed: true }))
+                )
+              ).pipe(Layer.provideMerge(testLayer()))
+            )
+          )
+        );
+        assert.ok(
+          result._tag === "Failure" &&
+            result.failure instanceof NeedsPersonApproval
+        );
+        return [onBehalf, result.failure.message] as const;
+      }
+    )
+  );
+  for (const [onBehalf, message] of messages) {
+    assert.match(message, says[onBehalf]);
+  }
+});

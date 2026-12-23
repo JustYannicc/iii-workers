@@ -50,7 +50,8 @@ check as it is. It still points at a placeholder API. To make it ${name}, change
                           whose name with onBehalf ("nobody_else" when it changes only the
                           person's own things, the worker's own state, or something shared in a
                           way that can be taken back, costs nothing, reaches nobody and shows
-                          nobody anything new; "sends" when it cannot tell)
+                          nobody anything new; "sends" when it cannot tell;
+                          "deletes_for_good" when the person cannot get back what it takes)
   src/functions.ts        their handlers, one connect request each
   ui/                     its page in iii's console: ui/src/state.ts (atoms over the contracts),
                           ui/src/page.tsx (Dashboard Blocks from console-blocks, in iii's

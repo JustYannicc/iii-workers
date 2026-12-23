@@ -102,7 +102,13 @@ export const viewMetadata = (
   // A flow's declaration, so a listing shows which worker serves a flow, and its stages.
   const flowing =
     spec.flow === undefined ? approved : { ...approved, flow: spec.flow };
-  return Object.keys(flowing).length === 0 ? undefined : flowing;
+  // A deletion no agent can call says who does: agent-guard refuses it to agents by this, and a
+  // listing tells it from one the gate has to ask about.
+  const known =
+    spec.calledBy === undefined
+      ? flowing
+      : { ...flowing, called_by: spec.calledBy };
+  return Object.keys(known).length === 0 ? undefined : known;
 };
 
 // `pnpm pack-worker` replaces this name with the worker's views, read from `views/` at build.

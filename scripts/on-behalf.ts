@@ -5,7 +5,7 @@
 // says which, `nobody_else` included; the writes on main before that rule are held by the ratchet
 // in on-behalf-ratchet.ts. Pure, so the rules are tested without a worker on disk; check-worker.ts
 // reads the workers.
-import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
+import type { Callers, OnBehalf } from "../packages/iii-effect/src/contract.ts";
 import { approvedByProblems } from "./approved-by.ts";
 import { codeOnly, escape, QUALIFIED } from "./code-text.ts";
 import { beforeApproval, handlersOf } from "./handler-source.ts";
@@ -35,25 +35,34 @@ export interface ActsFor {
   readonly errors: string;
   /** The hub function that asks the person for it, for a backend only its hub calls (`approvedBy`). */
   readonly approvedBy: string | undefined;
+  /** Who calls a deletion no agent can call, which then asks nobody (`calledBy`). */
+  readonly calledBy: string | undefined;
+  /** Who may call it, as `serve` holds it (`callers`). */
+  readonly callers: Callers | undefined;
+  /** Why nothing is lost for good, for a write that sounds like a deletion (`keeps`). */
+  readonly keeps: string | undefined;
 }
 
 /**
  * What the rules read beyond one worker's source: the hub a backend names (`approvedBy`), as
  * check-worker.ts finds it in the repository; whether the worker's iii-permissions.yaml offers a
- * function to agents; and the marks of the contracts its source imports, by the name it calls them
- * under (`notesSend`, or `notes.send` for a namespace import).
+ * function to agents, and whether agents are kept from it (agent-guard's default deny list and a
+ * deny of the worker's own); and the marks of the contracts its source imports, by the name it
+ * calls them under (`notesSend`, or `notes.send` for a namespace import).
  */
 export interface Context {
   readonly hub: (
     id: string
   ) => { readonly fn: ActsFor; readonly source: string } | undefined;
   readonly exposed: (id: string) => boolean;
+  readonly barred: (id: string) => boolean;
   readonly callees: ReadonlyMap<string, OnBehalf | undefined>;
 }
 
 /** Nothing known beyond the source: no hub is found and every function is offered to agents. */
 const NO_HUBS = new Map<string, { fn: ActsFor; source: string }>();
 const UNKNOWN: Context = {
+  barred: () => false,
   callees: new Map(),
   exposed: () => true,
   hub: (id) => NO_HUBS.get(id),
@@ -73,6 +82,7 @@ const ASKS = new Set<OnBehalf | undefined>([
   "spends",
   "sends",
   "acts_physically",
+  "deletes_for_good",
 ]);
 
 /**
@@ -81,7 +91,10 @@ const ASKS = new Set<OnBehalf | undefined>([
  */
 const KEEPS_APPROVAL = new Set<OnBehalf | undefined>([...ASKS, "administers"]);
 
-/** The marks that take a write off the baseline without a declared exit: it says it sends, spends or acts. */
+/**
+ * The marks that take a write off the baseline without a declared exit: it says it sends, spends,
+ * acts or deletes for good.
+ */
 export const SAYS_IT_ACTS = new Set<OnBehalf | undefined>([
   ...KEEPS_APPROVAL,
   "sends_to_person",
@@ -124,11 +137,12 @@ const administersProblems = (
 ];
 
 /**
- * A spend, send or physical act asks first: in every handler `implement(<name>, …)` defines, the
- * approval (`requirePersonApproval(<name>)` or a quote store's `spend(<name>, …)`) comes before
- * anything that reaches anyone. Before it, a handler may only take and write the wide-event logger,
- * log through Effect, bind consts from the input and decode the input (`beforeApproval`). It reads
- * the handler's own text, so what a helper does out of sight is not seen.
+ * A spend, send, physical act or deletion for good asks first: in every handler
+ * `implement(<name>, …)` defines, the approval (`requirePersonApproval(<name>)` or a quote store's
+ * `spend(<name>, …)`) comes before anything that reaches anyone. Before it, a handler may only take
+ * and write the wide-event logger, log through Effect, bind consts from the input and decode the
+ * input (`beforeApproval`). It reads the handler's own text, so what a helper does out of sight is
+ * not seen.
  */
 const approvalProblems = (fn: ActsFor, source: string): string[] => {
   if (fn.refuses !== undefined) {
@@ -168,6 +182,29 @@ const approvalProblems = (fn: ActsFor, source: string): string[] => {
     ];
   });
 };
+
+/**
+ * A deletion no agent can call (`calledBy`) asks nobody, so what keeps agents from it is checked:
+ * `serve` refuses them (`callers: "app"`), or agent-guard does on the engine.
+ */
+const calledByProblems = (
+  fn: ActsFor,
+  source: string,
+  approves: boolean,
+  context: Context
+): string[] => [
+  ...(approves
+    ? [
+        `${fn.id} says calledBy, that no agent calls it, and asks for a person's approval, which only an agent's call can carry, so every call of it is refused. Fix: drop calledBy where an agent may ask for it, or drop the approval`,
+      ]
+    : []),
+  ...(fn.callers === "app" || context.barred(fn.id)
+    ? []
+    : [
+        `${fn.id} says calledBy, that no agent calls it, but nothing keeps agents from it. Fix: callers: "app" when only the worker and its console page call it; else "${fn.id}" in DEFAULT_DENY (workers/agent-guard/src/settings.ts) and "!${fn.id}" in iii-permissions.yaml above every rule that would match it, each with a comment saying why; or drop calledBy and ask the person (person-approval)`,
+      ]),
+  ...refusingProblems(fn, source, approves),
+];
 
 /** A backend write only its hub calls, judged with the hub `approvedBy` names. */
 const backendProblems = (
@@ -209,8 +246,11 @@ export const onBehalfProblems = (
       return ASKS.has(fn.onBehalf)
         ? backendProblems({ ...fn, approvedBy }, source, context)
         : [
-            `${fn.id} is approvedBy ${approvedBy}, but is marked ${JSON.stringify(fn.onBehalf)}; only a send, spend or physical act is approved at a hub. Fix: drop approvedBy`,
+            `${fn.id} is approvedBy ${approvedBy}, but is marked ${JSON.stringify(fn.onBehalf)}; only a send, spend, physical act or deletion for good is approved at a hub. Fix: drop approvedBy`,
           ];
+    }
+    if (fn.calledBy !== undefined) {
+      return calledByProblems(fn, source, approves, context);
     }
     if (ASKS.has(fn.onBehalf)) {
       return [
@@ -228,7 +268,7 @@ export const onBehalfProblems = (
         ...refusingProblems(fn, source, approves),
         ...(approves
           ? [
-              `${fn.id} asks for a person's approval but is not marked "spends", "sends" or "acts_physically". Fix: that mark in its contract`,
+              `${fn.id} asks for a person's approval but is not marked "spends", "sends", "acts_physically" or "deletes_for_good". Fix: that mark in its contract`,
             ]
           : []),
       ];
@@ -244,7 +284,7 @@ export const onBehalfProblems = (
     }
     return approves
       ? [
-          `${fn.id} asks for a person's approval but is not marked "spends", "sends" or "acts_physically". Fix: that mark in its contract`,
+          `${fn.id} asks for a person's approval but is not marked "spends", "sends", "acts_physically" or "deletes_for_good". Fix: that mark in its contract`,
         ]
       : [];
   });

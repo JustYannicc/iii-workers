@@ -10,6 +10,9 @@ const ID = "cloud::script::run";
 
 const administers: ActsFor = {
   approvedBy: undefined,
+  calledBy: undefined,
+  callers: undefined,
+  keeps: undefined,
   describes: true,
   errors: '{"_tag":{"const":"NeedsPersonApproval"}}',
   event: false,
