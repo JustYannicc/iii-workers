@@ -14,7 +14,9 @@ test("agent permissions name every personal and team gateway function", async ()
   // The bundle check reads all exported contracts, including the team panels,
   // and adds the functions generated for connections, settings and the page.
   const dir = path.resolve(import.meta.dirname, "..");
-  const ids = await expectedRegistrations("gateway", dir);
+  const ids = await expectedRegistrations("gateway", dir, {
+    GATEWAY_MANAGED_CONSOLE: "1",
+  });
   const policy: unknown = parse(
     await readFile(path.join(dir, "iii-permissions.yaml"), "utf-8")
   );

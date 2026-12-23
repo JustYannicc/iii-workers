@@ -209,7 +209,7 @@ class ManagedHostProbes(unittest.TestCase):
             self.assertEqual(self.driver.started, {"engine": ident})
             self.assertNotIn(ident, stderr.getvalue())
             inspect.assert_called_once_with("exec", ident, "cat", "/proc/sys/net/ipv4/ip_local_reserved_ports")
-            inspect.return_value = b"8317,39869,39871-39872,39874"
+            inspect.return_value = b"8317,39869,39871-39872,39874-39875"
             self.driver.start("engine")
 
     def test_service_exit_diagnostics_require_verified_service_specific_evidence(self):

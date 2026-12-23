@@ -318,7 +318,7 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
         plan = render(self.engine, {name: RUNTIME for name in NAMES})
         self.assertEqual({name: service["sysctls"] for name, service in plan["services"].items()
                           if "sysctls" in service}, {
-            "engine": {"net.ipv4.ip_local_reserved_ports": "8317,39869,39871-39872,39874"},
+            "engine": {"net.ipv4.ip_local_reserved_ports": "8317,39869,39871-39872,39874-39875"},
         })
 
     def test_require_limits_and_private_restored_engine_inputs(self):

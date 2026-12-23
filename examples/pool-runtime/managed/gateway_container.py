@@ -9,6 +9,7 @@ import subprocess
 from threading import Event
 import time
 
+from managed import console_port
 from managed.check_layout import volume_holders
 from managed.docker_task import EXIT_STATE, command
 from managed.front_peer import require
@@ -19,8 +20,8 @@ from supervise import unique_fields
 PROJECT = "com.docker.compose.project"
 SERVICE = "com.docker.compose.service"
 PUBLISH = {"8317/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18317"}]}
-PANELS = {"gateway::team::" + name for name in (
-    "pool", "health", "gauges", "live-limits", "claude-weeks", "tools", "usage", "forecast", "planning-status")}
+CONSOLE = {f"{console_port.PORT}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(console_port.HOST_PORT)}]}
+PANELS = {"gateway::team::" + name for name in console_port.PANELS}
 ID = re.compile("[0-9a-f]{64}")
 
 
@@ -55,6 +56,8 @@ class GatewayContainer:
                 and all(ID.fullmatch(value) for value in self.core.values()))
         self.engine = self.core["engine"]
         self.plan = driver.gateway_plan
+        self.console = driver.console
+        self.publish = {**PUBLISH, **CONSOLE} if self.console else PUBLISH
         self.volume = driver.project + "_managed-socket"
         self.cancelled = Event()
         self.fault = Event()
@@ -107,10 +110,9 @@ class GatewayContainer:
         self.members(end, self.ident)
         row, engine = json.loads(self.read(end, "inspect", self.ident, self.engine))
         require(engine["Id"] == self.engine and engine["State"]["Running"]
-                and engine["HostConfig"]["PortBindings"] == PUBLISH
-                and engine["NetworkSettings"]["Ports"].get("8317/tcp") == PUBLISH["8317/tcp"]
-                and not any(value for key, value in engine["NetworkSettings"]["Ports"].items()
-                            if key != "8317/tcp"))
+                and engine["HostConfig"]["PortBindings"] == self.publish
+                and {key: value for key, value in engine["NetworkSettings"]["Ports"].items() if value}
+                == self.publish)
         config, host = row["Config"], row["HostConfig"]
         require(row["Id"] == self.ident and row["Image"] == self.image and config["Image"] == self.plan["image"]
                 and config["Labels"][PROJECT] == self.driver.project and config["Labels"][SERVICE] == "gateway"
@@ -136,6 +138,8 @@ class GatewayContainer:
         return True
 
     def registrations(self, end):
+        if self.console:
+            return console_port.gateway_rows(partial(self.call, end))
         rows = self.call(end, "engine::workers::list")["workers"]
         gateways = [row for row in rows if row["name"] == "gateway" and row["status"] == "connected"]
         require(len(gateways) <= 1)
@@ -178,9 +182,14 @@ class GatewayContainer:
         candidate = rows[0]["id"]
         if self.worker_id and candidate != self.worker_id:
             self.rechecking(candidate)
-        functions = self.call(end, "engine::functions::list", "include_internal=true",
-                              "prefix=gateway::team::")["functions"]
-        owned = {row["function_id"] for row in functions if row.get("worker_name") == "gateway"}
+        if self.console:
+            found = console_port.owners(partial(self.call, end), PANELS)
+            require(found is not None)
+            owned = {name for name, worker in found.items() if worker == "gateway"}
+        else:
+            functions = self.call(end, "engine::functions::list", "include_internal=true",
+                                  "prefix=gateway::team::")["functions"]
+            owned = {row["function_id"] for row in functions if row.get("worker_name") == "gateway"}
         entry = self.call(end, "configuration::get", "--json", '{"id":"gateway","raw":true}')
         require(entry["id"] == "gateway")
         value = entry["value"]
