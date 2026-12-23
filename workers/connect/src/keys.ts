@@ -257,6 +257,13 @@ const fieldsOf = Effect.fnUntraced(function* fieldsOf(
   return { fields };
 });
 
+/**
+ * For a client (client_credentials): the service gave it a token as it was linked, or the link was
+ * refused. So it has worked once, unlike a key nobody can ask about.
+ */
+const workedAtLink = (service: Service, at: string) =>
+  service.auth.type === "client_credentials" ? { key_worked_at: at } : {};
+
 /** Link the key the secret store holds under `secret` as an account of the service's suite. */
 /** How a link names the account: as asked (the default), or for whom the service says the key is. */
 interface LinkOptions {
@@ -557,7 +564,12 @@ export const link = (
     };
     const identity = yield* whoseKey(service, trial);
     const placed = yield* placeAccount(
-      { ...trial, checked_at: at, identity },
+      {
+        ...trial,
+        checked_at: at,
+        identity,
+        ...workedAtLink(service, at),
+      },
       { byIdentity, existing, given, secret: input.secret, site, suite }
     );
     // From now on the key goes only to these services, at this site and these origins. A key this
