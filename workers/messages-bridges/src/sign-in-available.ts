@@ -1,7 +1,8 @@
 // Readiness for Connect's sign-in row. A bridge that does not list its sign-in methods
 // within 1.5 seconds is unavailable. For a browser sign-in, a missing hand-over function,
-// disconnected browser or unusable site also blocks the start. Only these extra checks
-// leave availability unchanged on timeout. All reads stay on this machine.
+// disconnected browser or unusable site also blocks the start, unless a sign-in from the
+// person's own browser waits (sign-in-waiting.ts), which needs none of them. Only these extra
+// checks leave availability unchanged on timeout. All reads stay on this machine.
 import { fromConnect } from "connect/worker-steps";
 import { Effect, Option, Schema } from "effect";
 import { call, implement } from "iii-effect";
@@ -14,6 +15,7 @@ import { Machine } from "./machine.ts";
 import { networkOf } from "./networks/index.ts";
 import type { BrowserSignIn } from "./networks/network.ts";
 import { note } from "./shared.ts";
+import { isWaiting } from "./sign-in-waiting.ts";
 import { CANNOT_START, ENDS } from "./sign-in-words.ts";
 import { bridgeForRow } from "./sign-in.ts";
 
@@ -138,7 +140,7 @@ export const availableLive = implement(available, ({ service }) =>
     }
     const network = networkOf(bridge.network);
     const { browserSignIn } = network;
-    const [answers, browser] = yield* Effect.all(
+    const [answers, browser, own] = yield* Effect.all(
       [
         // Any answer but a list of its ways to sign in, in time, is a bridge that cannot sign in now.
         flowsOf(bridge, BRIDGE_SECONDS).pipe(
@@ -149,10 +151,16 @@ export const availableLive = implement(available, ({ service }) =>
         browserSignIn === undefined
           ? Effect.succeed(undefined)
           : browserCannot(browserSignIn),
+        browserSignIn === undefined
+          ? Effect.succeed(false)
+          : bounded(isWaiting(bridge.network)).pipe(
+              Effect.map(Option.getOrElse(() => false))
+            ),
       ],
       { concurrency: "unbounded" }
     );
-    const cannot: Cannot | undefined = answers ? browser : "bridge";
+    const inTheWay = own ? undefined : browser;
+    const cannot: Cannot | undefined = answers ? inTheWay : "bridge";
     yield* note({
       available: cannot === undefined,
       cannot,

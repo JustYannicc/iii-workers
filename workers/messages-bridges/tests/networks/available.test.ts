@@ -26,6 +26,7 @@ import {
   functionsList,
   workersList,
 } from "../../src/sign-in-available.ts";
+import { secretGet } from "../../src/sign-in-waiting.ts";
 
 const SECRET = "bridge-secret-never-logged";
 const X = "messages-bridges-twitter";
@@ -108,6 +109,8 @@ interface World {
   readonly handOver: boolean;
   readonly browser: "connected" | "available" | "gone";
   readonly site: typeof canSignIn.output.Type | "unknown";
+  /** Who may read a sign-in from the person's own browser that waits; none waits when left out. */
+  readonly ownReaders?: readonly string[];
 }
 
 const everythingThere: World = {
@@ -119,7 +122,10 @@ const everythingThere: World = {
 
 /** Asks, as connect does, whether a row's sign-in can start in `world`. */
 const ask = async (world: Partial<World>, service = X, network = "twitter") => {
-  const { bridge, browser, handOver, site } = { ...everythingThere, ...world };
+  const { bridge, browser, handOver, ownReaders, site } = {
+    ...everythingThere,
+    ...world,
+  };
   const url = await bridgeAt(bridge);
   const functions = [
     fn("web-sessions::hand-over::status", "web-sessions"),
@@ -138,6 +144,12 @@ const ask = async (world: Partial<World>, service = X, network = "twitter") => {
       site === "unknown"
         ? Effect.fail(new UnknownSite({ site: id }))
         : Effect.succeed(site)
+    ),
+    // A name iii's secrets does not hold answers null (secrets 0.2.4 on a scratch engine).
+    implement(secretGet, () =>
+      Effect.succeed(
+        ownReaders === undefined ? null : { consumers: ownReaders }
+      )
     ),
     implement(resolve, ({ ref }) =>
       Effect.succeed({ name: ref, value: ref === "secret://X" ? SECRET : "" })
@@ -230,6 +242,25 @@ for (const [world, words] of [
     assert.equal(why(answer), words);
   });
 }
+
+const noBrowser = {
+  browser: "gone",
+  handOver: false,
+  site: "unknown",
+} as const;
+
+test("a sign-in from the person's own browser can start without iii's, but not without the bridge", async () => {
+  const waiting = { ...noBrowser, ownReaders: ["messages-bridges"] };
+  const started = await ask(waiting);
+  assert.deepEqual(started.answer, { available: true });
+  const { answer } = await ask({ ...waiting, bridge: "refuses" });
+  assert.match(why(answer), /try again in a moment/u);
+});
+
+test("a waiting sign-in this worker may not read is none", async () => {
+  const { answer } = await ask({ ...noBrowser, ownReaders: ["another"] });
+  assert.ok(!answer.available);
+});
 
 test("a bridge that never answers is told as unavailable well within connect's 3 seconds", async () => {
   const { answer, took } = await ask({ bridge: "never_answers" });
