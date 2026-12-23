@@ -49,7 +49,7 @@ Google allows 300 requests a minute per person by default, and 2.5 a second (150
 
 ### Connecting
 
-Google Health is several services in connect, with a grant of their own that Google gives in the same press as the rest of Google. `google-health` reads the everyday data and each additional service is opt-in. In the list a person connects from, each of them is ticked, to untick what the account does not need. Connect turns a service on only when all its scopes were granted, so every box on Google's page for it has to stay ticked, and an account is read without ever granting an ECG or a cycle. Scopes below are under `https://www.googleapis.com/auth/googlehealth.`:
+Google Health is several services in connect, with a grant of their own that Google gives in the same press as the rest of Google. `google-health` reads the everyday data and each additional service is opt-in. In the list a person connects from, each of them is ticked, to untick what the account does not need. Connect turns a service on only when all its `.readonly` scopes were granted (and nutrition's one scope), so an account is read without ever granting an ECG or a cycle. Scopes below are under `https://www.googleapis.com/auth/googlehealth.`:
 
 | Service (shown as) | Scopes | Functions |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ Google Health is several services in connect, with a grant of their own that Goo
 | `google-health-mind` (… (mind and symptoms)) | `mindfulness` and `logged_symptoms`, each `.readonly` and `.writeonly` | `data-points::list` of `moods`, `symptoms` and `mindfulness-session` |
 | `google-health-profile` (… (profile)) | `profile.readonly`, `profile.writeonly` | `profile::get` |
 
-The `.writeonly` scopes are asked for with the reads, so nobody signs in again once logging works. Today the ten logs and `google-health::settings::set` refuse, and this worker writes nothing.
+The `.writeonly` scopes are asked for with the reads, so nobody signs in again once logging works; leaving one unticked on Google's page changes nothing else. Today the ten logs and `google-health::settings::set` refuse, and this worker writes nothing.
 
 **Google Health has a grant of its own** because it has been reported to answer 403 `DISALLOWED_OAUTH_SCOPES` to a token that also carries another Google API's scopes. One press on **Connections** gets both.
 

@@ -583,6 +583,8 @@ export const suites = {
     readonly name: string;
     readonly base_url: string;
     readonly scopes: readonly string[];
+    /** Asked for too, and done without where the person leaves them unticked on Google's page. */
+    readonly more_scopes?: readonly string[];
     /** What it is for, in a few words, for the page's list of services. */
     readonly about?: string;
     /** Which accounts can use it, when not all can. */
@@ -620,6 +622,9 @@ export const suites = {
       issuer: "https://accounts.google.com",
       // What Google needs to say who signed in, then the service's own.
       scopes: [...GOOGLE_IDENTITY_SCOPES, ...service.scopes],
+      ...(service.more_scopes === undefined
+        ? {}
+        : { more_scopes: service.more_scopes }),
       token_endpoint: "https://oauth2.googleapis.com/token",
       type: "oauth2",
     },

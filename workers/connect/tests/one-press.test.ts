@@ -255,6 +255,30 @@ test("a refused page takes nothing back, and the press goes on to the next", asy
   );
 });
 
+test("a later page asks for what its service can do without too, and goes on without it", async () => {
+  await world()(
+    Effect.gen(function* optional() {
+      const sleep = member("google-health", "sleep");
+      assert.ok(sleep.auth.type === "oauth2");
+      yield* services.set("sleep", {
+        ...sleep,
+        auth: { ...sleep.auth, more_scopes: ["sleep.write"] },
+      });
+      provider.withhold = ["sleep.write"];
+      const { pages } = yield* press({
+        service: "mail",
+        services: ["mail", "sleep"],
+      });
+      assert.deepEqual(pages[1]?.scopes, [
+        "openid",
+        "sleep.read",
+        "sleep.write",
+      ]);
+      assert.deepEqual(yield* onIn("google-health"), ["sleep"]);
+    })
+  );
+});
+
 test("another person on a later page connects nothing there", async () => {
   await world()(
     Effect.gen(function* other() {
