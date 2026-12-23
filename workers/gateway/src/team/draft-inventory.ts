@@ -75,6 +75,8 @@ const accountDraft = (
     ...(slot.provider === "claude" && {
       claudeWindows: row.windows.map((w) => w.bucket.slice(bucket.length + 1)),
     }),
+    ...(slot.provider === "codex" &&
+      row.noSession === true && { codexWindows: ["secondary"] }),
   };
 };
 
@@ -153,7 +155,7 @@ export const draftInventory = async (
     sources: value.accounts.map((a, i) =>
       "unsupported" in a
         ? `accounts[${i}] config: account, provider, service, inactive. Proxy: models, restricted, unsupported.`
-        : `accounts[${i}] config: account, provider, service, inactive. Proxy: models, restricted, bucket${a.service ? ". Service policy: shared" : ", shared"}${a.claudeWindows ? ", claudeWindows" : ""}.`
+        : `accounts[${i}] config: account, provider, service, inactive. Proxy: models, restricted, bucket${a.service ? ". Service policy: shared" : ", shared"}${a.claudeWindows ? ", claudeWindows" : ""}${a.codexWindows ? ", codexWindows" : ""}.`
     ),
   };
 };
