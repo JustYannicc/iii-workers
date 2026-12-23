@@ -310,7 +310,12 @@ test("starts a thread with the chosen agent, and the same request again is the s
           assert.deepEqual(launched[0], launched[1]);
           assert.partialDeepStrictEqual(launched[0], {
             generateTitle: true,
-            initialMessage: { attachments: [], text: request.message },
+            initialMessage: {
+              attachments: [],
+              text: `${request.message}
+
+(Started from iii by somebody.)`,
+            },
             modelSelection: { instanceId: "codex", model: "from-settings" },
             projectId: "p-demo",
             title: "Fix the build",
