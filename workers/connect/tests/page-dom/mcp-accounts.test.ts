@@ -500,7 +500,7 @@ test("Rename sends the account's label and the name typed, and refuses one anoth
   await settled(() => {
     assert.match(
       page.container.textContent,
-      /Cloudflare is now called Office\./u
+      /The account is now called Office\./u
     );
   });
   assert.deepEqual(page.calls, [
@@ -901,7 +901,14 @@ test.each(["missing", "unknown"] as const)(
   "guard status %s blocks sign-in but leaves sign-out and removal available",
   async (guard) => {
     const page = draw({ ...ROW, guard }, () => ({}));
-    assert.equal(page.button("Add another Cloudflare account").disabled, true);
+    if (guard === "missing") {
+      assert.equal(page.offers("Add another Cloudflare account"), false);
+    } else {
+      assert.equal(
+        page.button("Add another Cloudflare account").disabled,
+        true
+      );
+    }
     await onlyCleanup(page);
   }
 );
@@ -940,7 +947,12 @@ test.each([
     assert.ok(text.includes(status), text);
     assert.ok(text.includes(sentence), text);
     assert.doesNotMatch(text, INNER);
-    assert.equal(page.button("Connect Cloudflare").disabled, true);
+    // No button that cannot work: an inert one only while it may still be fine.
+    if (status === "Can't check") {
+      assert.equal(page.button("Connect Cloudflare").disabled, true);
+    } else {
+      assert.equal(page.container.querySelector("button"), null);
+    }
   }
 );
 
