@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 
-import { Effect, Layer, Schema } from "effect";
+import { Clock, Duration, Effect, Layer, Schema } from "effect";
 import type { Scope } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
@@ -311,6 +311,38 @@ test("without its folder the door waits, and opens once the folder is there", as
       yield* waitFor("the socket", () => existsSync(socket));
       const { status } = yield* ask(socket, { path: "/v1/hello" });
       assert.equal(status, 200);
+    })
+  );
+});
+
+test("however often the door is tried, one timer counts what came in", async () => {
+  await withDoor(DOOR_CALLS, (first) =>
+    Effect.gen(function* trying() {
+      const socket = path.join(path.dirname(first), "never", "iii.sock");
+      const again = Duration.millis(5);
+      const every = Duration.hours(1);
+      const waits: number[] = [];
+      const clock = yield* Clock.Clock;
+      const noting: Clock.Clock = {
+        currentTimeMillis: clock.currentTimeMillis,
+        currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+        currentTimeNanos: clock.currentTimeNanos,
+        currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+        monotonicTimeNanos: clock.monotonicTimeNanos,
+        monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+        sleep: (duration) => {
+          waits.push(Duration.toMillis(duration));
+          return clock.sleep(duration);
+        },
+      };
+      const waitsOf = (duration: Duration.Duration) =>
+        waits.filter((one) => one === Duration.toMillis(duration)).length;
+      yield* openDoor(socket, DOOR_CALLS, { again, every }).pipe(
+        Effect.provideService(Clock.Clock, noting),
+        Effect.forkScoped
+      );
+      yield* waitFor("five tries", () => waitsOf(again) >= 5);
+      assert.equal(waitsOf(every), 1);
     })
   );
 });

@@ -129,10 +129,9 @@ const keepCount = (every: Duration.Input) =>
 const listen = (
   socket: string,
   calls: readonly DoorCall[],
-  every: Duration.Input
+  count: (what: string) => void
 ) =>
   Effect.gen(function* opening() {
-    const count = yield* keepCount(every);
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
     const server = createServer(
       { maxHeaderSize: 16_384, requestTimeout: 30_000 },
@@ -218,7 +217,12 @@ export const openDoor = (
   calls: readonly DoorCall[] = DOOR_CALLS,
   { again = AGAIN, every = EVERY }: Pace = {}
 ) =>
-  listen(socket, calls, every).pipe(
-    sayingChanges("the way in from T3 Code"),
-    Effect.retry(Schedule.spaced(again))
+  // The count is made once, outside of what is tried again: its timer lives as long as the scope.
+  keepCount(every).pipe(
+    Effect.flatMap((count) =>
+      listen(socket, calls, count).pipe(
+        sayingChanges("the way in from T3 Code"),
+        Effect.retry(Schedule.spaced(again))
+      )
+    )
   );
