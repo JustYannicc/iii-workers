@@ -13,7 +13,7 @@ import { mountConnections, searchList } from "./connections-page.ts";
 const site = "network";
 const key = { account: "home", service: site };
 const NOTE =
-  "We couldn't confirm the sign-in. You don't have to sign in again.";
+  "We couldn't confirm the sign-in. If you finished it, press Check again; you don't have to sign in again. If you didn't, press Sign in again.";
 
 type Reply = object | Promise<object>;
 
@@ -188,7 +188,7 @@ test("while the sign-in is being checked the row says so and offers no other sig
   await vi.waitFor(() => {
     assert.match(
       text(),
-      /Still checking your sign-in\. One moment\. If the Browser panel asks you again, press Continue\./u
+      /Still checking your sign-in\. One moment\. If the Browser panel still asks you for something, do that first\./u
     );
   });
   assert.doesNotMatch(

@@ -45,27 +45,77 @@ test("a check that finds neither sign keeps the whole sign-in and connects nothi
   assert.deepEqual(kept.session.hosts, [app, app]);
 });
 
-for (const [shows, why] of [
-  ["form", "signed_out"],
-  ["visitor", "signed_out"],
-  ["captcha", "captcha"],
-  ["code", "second_factor"],
-  ["identity", "confirm_identity"],
+for (const [shows, why, asks] of [
+  ["form", "sign_in_incomplete", /^You're not signed in to Shop yet\./u],
+  ["visitor", "sign_in_incomplete", /^You're not signed in to Shop yet\./u],
+  ["captcha", "captcha", /still asks you for something/u],
+  ["code", "second_factor", /^You're not signed in to Shop yet\./u],
+  ["identity", "confirm_identity", /still asks you for something/u],
 ] as const) {
-  test(`a page showing ${shows} is a real no and nothing is kept`, async () => {
+  test(`Continue on a page showing ${shows} ends nothing, and the tab connects once they are signed in`, async () => {
+    const w = world();
+    w.site.shows = SHOWS[shows];
+    const result = await w.h.run(
+      Effect.gen(function* early() {
+        yield* w.registered;
+        yield* w.passing("the tab", call(signIn, who));
+        yield* w.press(1);
+        yield* w.askedTimes(2);
+        const during = yield* w.row;
+        w.site.shows = SHOWS.member;
+        yield* w.press(2);
+        return { during, after: yield* w.settled };
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.during?.state, "signing_in");
+    assert.match(w.asked[1] ?? "", asks);
+    assert.equal(result.success.after?.state, "connected");
+    assert.equal(w.h.browser.opened.count, 1);
+    assert.equal(w.h.unconfirmed.size, 0);
+  });
+
+  test(`a tab still showing ${shows} when its time is up is a real no and nothing is kept`, async () => {
     const w = world();
     w.site.shows = SHOWS[shows];
     const result = await w.h.run(
       Effect.gen(function* refuse() {
         yield* w.registered;
-        return yield* w.signedInOnce();
+        yield* w.passing("the tab", call(signIn, who));
+        yield* w.press(1);
+        yield* w.press(2, false);
+        return yield* w.settled;
       })
     );
     assert.ok(result._tag === "Success", JSON.stringify(result));
-    assert.equal(result.success.account?.why, why);
+    assert.equal(result.success?.why, why);
     assert.equal(w.h.unconfirmed.size, 0);
   });
 }
+
+test("Continue in the middle of signing in leaves the page as it is, and the second one asks the site", async () => {
+  const w = world();
+  w.site.shows = SHOWS.form;
+  const visits = () => w.sent.filter(({ path }) => path === "/account").length;
+  const result = await w.h.run(
+    Effect.gen(function* twice() {
+      yield* w.registered;
+      yield* w.passing("the tab", call(signIn, who));
+      const loaded = w.sent.length;
+      yield* w.press(1);
+      yield* w.askedTimes(2);
+      assert.equal(w.sent.length, loaded);
+      yield* w.press(2);
+      yield* w.askedTimes(3);
+      assert.equal(visits(), 1);
+      // Asked, and nobody is signed in: the tab is back on the page to sign in on.
+      assert.equal(w.sent.at(-1)?.path, "/login");
+      yield* w.press(3, false);
+      yield* w.settled;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+});
 
 for (const [what, answer] of [
   ["refuses the check", () => new Response("No", { status: 403 })],
@@ -219,7 +269,7 @@ for (const [what, second, why, kept] of [
   [
     "seen on both visits is one",
     async () => await Promise.resolve(SHOWS.visitor),
-    "signed_out",
+    "sign_in_incomplete",
     0,
   ],
 ] as const) {
@@ -363,7 +413,7 @@ test("a page that was not ready is asked about again, and the second Continue co
   assert.equal(result.success.between?.state, "signing_in");
   assert.equal(
     w.asked[1],
-    "The page wasn't ready yet. Wait until it has loaded, then press Continue."
+    "The page wasn't ready yet. Wait until it has loaded, then press the button again."
   );
   assert.equal(result.success.after?.state, "connected");
   assert.equal(w.h.kept.get(key)?.storage[app]?.token, "token-first");

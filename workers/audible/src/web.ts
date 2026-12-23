@@ -117,6 +117,8 @@ const everyMarketplace = (): Site => ({
     ...MARKETPLACES.filter((m) => m !== "us").map((m) => WEBSITES[m].audible),
     ...MARKETPLACES.map((m) => WEBSITES[m].amazon),
   ],
+  // A visitor is sent on from there to their own Amazon's form.
+  sign_in_start: { path: websiteBase.signed_in.path },
   sign_in_at: Object.fromEntries(
     MARKETPLACES.map((m) => [WEBSITES[m].audible, WEBSITES[m].amazon])
   ),

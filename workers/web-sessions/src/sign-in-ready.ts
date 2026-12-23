@@ -27,6 +27,35 @@ interface Wait {
 }
 const waiting = new Map<string, Wait>();
 
+/** The person's sign-in each account has now, until its tab is closed. */
+const tabs = new Map<string, Deferred.Deferred<"closed">>();
+
+/**
+ * Runs a person's sign-in once the one it replaces has closed its tab. iii's browser shuts down
+ * with its last tab, and refuses a tab opened at that moment.
+ */
+export const afterLastTab = <A, E, R>(
+  { account, site }: Account,
+  self: Effect.Effect<A, E, R>
+) =>
+  Effect.gen(function* afterLast() {
+    const key = `${site}/${account}`;
+    const last = tabs.get(key);
+    const mine = yield* Deferred.make<"closed">();
+    tabs.set(key, mine);
+    const closed = Effect.suspend(() => {
+      if (tabs.get(key) === mine) {
+        tabs.delete(key);
+      }
+      return Deferred.succeed(mine, "closed");
+    });
+    return yield* (
+      last === undefined
+        ? Effect.void
+        : Deferred.await(last).pipe(Effect.timeoutOption("10 seconds"))
+    ).pipe(Effect.andThen(self), Effect.ensuring(closed));
+  });
+
 /** Called under the account lock after replacing or removing the record. */
 export const retireWait = (
   before: Option.Option<Account>,

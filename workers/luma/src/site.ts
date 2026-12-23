@@ -39,8 +39,14 @@ export const luma = defineSite({
   origins: [site.origin],
   // An event or calendar link (/event/evt-…, /calendar/cal-…) redirects to its page (/<slug>).
   pages: ["/*", "/event/*", "/calendar/*", "/check-in/*", "/home"],
+  // The home page's own link to it lies under the banner of the person's tab.
+  sign_in_start: { path: "/signin" },
   // Signed out, /home offers "Sign In"; signed in it shows the person's events and their menu.
-  signed_in: { css: "a[href='/settings'], a[href^='/user/']", path: "/home" },
+  signed_in: {
+    css: "a[href='/settings'], a[href^='/user/']",
+    path: "/home",
+    signed_out: "a[href^='/signin']",
+  },
   trouble: {
     // Stripe's 3-D Secure frame, and its "confirm in your app" step.
     payment_confirmation: [
