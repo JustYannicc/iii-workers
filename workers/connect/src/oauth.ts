@@ -59,6 +59,8 @@ export class OAuthNotSetUp extends Schema.TaggedError<OAuthNotSetUp>()(
 export interface Tokens {
   /** Only the filtered identity. Absent on an optional omission, null when validation failed. */
   readonly identity?: { readonly id: string; readonly name: string } | null;
+  /** Scopes the ID token shows were granted, whether or not the answer's `scopes` list them. */
+  readonly shown?: readonly string[];
   readonly accessToken: Redacted.Redacted;
   readonly refreshToken: Option.Option<Redacted.Redacted>;
   /** Seconds the access token lasts, when the server says. */
@@ -389,8 +391,15 @@ const tokenAnswer =
     return new Response(text, answered);
   };
 
-/** The scopes an ID token connect accepted stands for (OIDC Core 5.4). */
-const ID_TOKEN_SCOPES = ["openid", "email"];
+/** The scopes an accepted ID token shows were granted, by what it carries (OIDC Core 5.4). */
+const shownBy = (
+  asked: NonNullable<Service["identity"]>,
+  found: NonNullable<Tokens["identity"]>
+): readonly string[] =>
+  // A token without the claim named the account by its id instead.
+  asked.name === "email" && found.name !== found.id
+    ? ["openid", "email"]
+    : ["openid"];
 
 /** A reader per request. Only the filtered identity leaves the token exchange. */
 const tokenTransport = (
@@ -447,11 +456,7 @@ const tokenTransport = (
         : {
             ...tokens,
             identity: found,
-            // The ID token proves its own scopes, whether or not the answer lists them. What a
-            // sign-in did not ask for is cut away after (askedOnly).
-            scopes: tokens.scopes.pipe(
-              Option.map((said) => [...said, ...ID_TOKEN_SCOPES])
-            ),
+            shown: shownBy(identity, found),
           };
     },
   };
