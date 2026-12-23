@@ -2,15 +2,17 @@
 // they are in, a newer sign-in replaces this one, the tab is closed, or the time is up.
 import { Clock, Deferred, Effect } from "effect";
 
-import type { Tab } from "./browser.ts";
+import type { BrowserFailed, Tab } from "./browser.ts";
+import { lookedAgain } from "./turned-away.ts";
 
 /** What the button says, where the browser lets a caller name it. */
 const LABEL = "I'm signed in";
-/** Any shorter wait that ended without the person is the end of the sign-in. */
-const LONG_MS = 60_000;
+/** A wait that ended sooner than any browser's own limit is the end of the sign-in. */
+const SHORT_MS = 5000;
 
-/** Whether the tab is still there to look at. */
-export const isOpen = (tab: Tab) => tab.probe({}).pipe(Effect.isSuccess);
+/** Whether the tab is still there: a page on the move cuts one look off, a closed tab every one. */
+export const isOpen = (tab: Tab) =>
+  lookedAgain(tab.probe({})).pipe(Effect.isSuccess);
 
 /**
  * The button as the browser answers it, or, when it was pressed from outside the tab and the
@@ -50,9 +52,12 @@ export const pressable = (tab: Tab) =>
     };
   });
 
-export const waitForEnd = <E, R>(
+export const waitForEnd = <R>(
   tab: Tab,
-  handoff: (words: string, left: number) => Effect.Effect<boolean, E, R>,
+  handoff: (
+    words: string,
+    left: number
+  ) => Effect.Effect<boolean, BrowserFailed, R>,
   others: Effect.Effect<"noticed" | "replaced">,
   deadline: number
 ) =>
@@ -60,9 +65,13 @@ export const waitForEnd = <E, R>(
     for (;;) {
       const from = yield* Clock.currentTimeMillis;
       const end = yield* handoff(words, deadline - from).pipe(
+        // A browser that did not take the hand-off is asked again while the tab is there.
+        Effect.catchTag("BrowserFailed", () =>
+          Effect.sleep("2 seconds").pipe(Effect.as("refused" as const))
+        ),
         Effect.raceFirst(others)
       );
-      if (end !== false) {
+      if (end !== false && end !== "refused") {
         return end === true ? "pressed" : end;
       }
       if (!(yield* isOpen(tab))) {
@@ -70,7 +79,7 @@ export const waitForEnd = <E, R>(
       }
       // The browser ends every wait at a limit of its own, which can be shorter than ours.
       const at = yield* Clock.currentTimeMillis;
-      if (at - from < LONG_MS || at >= deadline) {
+      if (at >= deadline || (end === false && at - from < SHORT_MS)) {
         return "over";
       }
     }

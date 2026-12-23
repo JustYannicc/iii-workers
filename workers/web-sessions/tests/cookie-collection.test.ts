@@ -132,7 +132,7 @@ const collect = async (
         assert.match(started.how, /up to 1 minute/u);
         assert.equal(
           handoff,
-          `Sign in to Shop here, as the account "personal". iii notices when you're in. If nothing happens, press the button.`
+          `Sign in to Shop here, as the account "personal". iii notices when you're in. If nothing happens, press the button. Leave this tab open until Connections says Connected.`
         );
       });
       yield* finish;

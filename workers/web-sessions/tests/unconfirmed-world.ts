@@ -136,11 +136,20 @@ export const world = (minutes = 15) => {
         : undefined,
     send: page,
   });
-  browser.person = async (_tab, words) => {
+  browser.person = async (tab, words) => {
     const pressed = Promise.withResolvers<boolean>();
     presses.push(pressed);
     asked.push(words);
-    return await pressed.promise;
+    const yes = await pressed.promise;
+    // Somebody who is in stands on the shop as they press, no longer on its sign-in page.
+    const isIn = [SHOWS.member, SHOWS.unsure].includes(site.shows);
+    if (yes && isIn) {
+      const { path } = await Effect.runPromise(tab.probe({}));
+      if (path === "/login") {
+        await Effect.runPromise(tab.go(`${app}/`));
+      }
+    }
+    return yes;
   };
   const h = harness({
     browser,

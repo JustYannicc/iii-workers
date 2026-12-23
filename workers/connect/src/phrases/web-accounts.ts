@@ -43,7 +43,6 @@ export const webAccountsPhrases = {
     "The site asks for a second step, such as a code.",
   "web-accounts.reason.sign-in-failed":
     "The site did not confirm sign-in. Check the Browser for another step and try again.",
-  "web-accounts.reason.signed-out":
-    "The site returned to sign-in. Finish signing in there.",
+  "web-accounts.reason.signed-out": "The site signed you out. Sign in again.",
   "web-accounts.reason.other": "The site needs you to sign in again.",
 } as const satisfies Phrases<"web-accounts">;

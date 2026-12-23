@@ -7,7 +7,7 @@ import { holdsKey } from "./auth.ts";
 import type { Tab } from "./browser.ts";
 import { noteCapture, readHere, visitOthers } from "./capture.ts";
 import type { Site, TooFast } from "./contracts.ts";
-import { familyOf } from "./origin.ts";
+import { familyOf, isOwn } from "./origin.ts";
 import type { Pace } from "./pace.ts";
 import { hostsOf } from "./rules.ts";
 import { addedOnto, empty } from "./saved.ts";
@@ -17,17 +17,6 @@ interface OwnPage {
   readonly here: string;
   readonly held: Saved;
 }
-
-const hostOf = (origin: string) =>
-  URL.parse(origin)?.host.replace(/^www\./u, "");
-
-/**
- * The app's own page is on the site's first origin, with or without www. Another origin of the
- * site can be its sign-in provider, and reading that says nothing of the app.
- */
-const isOwn = (site: Site, origin: string) =>
-  site.origins.includes(origin) &&
-  hostOf(origin) === hostOf(site.origins[0] ?? "");
 
 /** Whether every storage key the site's headers come from has a value, on the origins asked about. */
 const holdsKeys = (

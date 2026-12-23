@@ -247,7 +247,7 @@ export const Site = Schema.Struct({
   ends_by_hand: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "The person has more to do in the tab once they are signed in, such as choosing a profile: only their button ends the sign-in, never web-sessions by itself",
+        "The person has more to do in the tab once they are signed in, such as choosing a profile: web-sessions never ends the sign-in by itself, and waits for their button or for the tab to be closed",
     })
   ),
   // No contract bump: a web-sessions that ignores it opens the site's home, as before.

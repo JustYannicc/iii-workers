@@ -67,15 +67,16 @@ const CACHE_BYTES = 8192;
 const CREDENTIAL = /auth|credential|csrf|jwt|oidc|session|token|user/iu;
 
 /**
- * What goes first when not everything fits: large caches, then the rest of an unconfirmed sign-in,
- * then the rest of the account's own session, and last what is named like a credential.
+ * What goes first when not everything fits: all of an unconfirmed sign-in before anything of the
+ * account's own session, which works. Of each, large caches first and what is named like a
+ * credential last.
  */
 const rank = ({ key, of, size }: Entry) => {
-  const named = CREDENTIAL.test(key);
-  if (!named && size > CACHE_BYTES) {
-    return 0;
+  const own = of === "session" ? 3 : 0;
+  if (CREDENTIAL.test(key)) {
+    return own + 2;
   }
-  return (of === "unconfirmed" ? 1 : 3) + (named ? 1 : 0);
+  return size > CACHE_BYTES ? own : own + 1;
 };
 
 const savedOf = (held: Held, of: Entry["of"]) =>

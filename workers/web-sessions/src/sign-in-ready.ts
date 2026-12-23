@@ -38,6 +38,15 @@ const waiting = new Map<string, Wait>();
 export const openTabOf = ({ attempt }: Account) =>
   attempt === undefined ? undefined : waiting.get(attempt)?.open;
 
+/** The tab is gone, while the site is still asked whether the sign-in worked. */
+export const tabIsGone = ({ attempt }: Account) =>
+  Effect.sync(() => {
+    const wait = attempt === undefined ? undefined : waiting.get(attempt);
+    if (attempt !== undefined && wait !== undefined) {
+      waiting.set(attempt, { ...wait, open: undefined });
+    }
+  });
+
 /** The person's sign-in each account has now, until its tab is closed. */
 const tabs = new Map<string, Deferred.Deferred<"closed">>();
 

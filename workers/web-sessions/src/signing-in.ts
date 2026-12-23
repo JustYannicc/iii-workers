@@ -1,22 +1,14 @@
 // Whether the page a person is on is still part of signing in. iii never moves such a page.
 import { Effect } from "effect";
-import { constUndefined } from "effect/Function";
 
 import type { Probe, Tab } from "./browser.ts";
 import type { Site } from "./contracts.ts";
+import { isOwn, speaksFor } from "./origin.ts";
 import { checksFor, classify } from "./session.ts";
 import { asksOf, checksOf, lookedAgain } from "./turned-away.ts";
 
 const redirectsOf = (site: Site) =>
   "endpoint" in site.signed_in ? site.signed_in.redirects : undefined;
-
-/** The pages the site stops a person at while they sign in, whatever those show. */
-const stopsAt = (site: Site, path: string) => {
-  const redirects = redirectsOf(site);
-  return [...(redirects?.challenge ?? []), ...(redirects?.consent ?? [])].some(
-    (place) => path === place || path.startsWith(`${place}/`)
-  );
-};
 
 /** The pages the site signs a person in on, or stops them at on the way. */
 export const onTheWay = (site: Site, path: string) => {
@@ -49,32 +41,47 @@ export const signingInChecks = (site: Site) => ({
 });
 
 /**
- * Whether the person is still signing in on the page seen: it asks for a name, a password or a
- * code, shows a security check or a visitor's sign, or is one the site has for that. Away from the
- * site's first origin any field to type in is enough. Not when the site shows them signed in there:
- * an account's own page can ask for a new password.
+ * Whether the person is still signing in on the page seen: any page that is not the app's own (a
+ * provider can wait for an approval on a phone and ask for nothing), and of the app's own one that
+ * asks for a name, a password or a code, shows a security check or a visitor's sign, or is there
+ * for signing in. Not where the site shows them signed in: an account's page can ask for a new
+ * password.
  */
 const signingInOn = (site: Site, { matched, origin, path }: Probe) => {
-  if (site.origins.includes(origin) && matched.includes("signed_in")) {
+  if (speaksFor(site, origin) && matched.includes("signed_in")) {
     return false;
   }
   const what = classify(matched);
   return (
+    !isOwn(site, origin) ||
     matched.includes("asks") ||
+    matched.includes("asks_name") ||
     matched.includes("signed_out") ||
     (what !== "fine" && what !== "signed_out") ||
-    (origin === site.origins[0]
-      ? stopsAt(site, path)
-      : matched.includes("asks_name") || matched.includes("asks_text"))
+    onTheWay(site, path)
   );
 };
 
-/** Where they are still signing in, or nothing: not known to be so when it cannot be seen. */
+/**
+ * What page they are still signing in on, by its address and what it asks for, since every step
+ * can have the same address; nothing when they are not. A page that cannot be seen counts as one:
+ * a wrong guess costs one more press, a wrong move the sign-in.
+ */
 export const stillSigningIn = (tab: Tab, site: Site) =>
   tab.probe(signingInChecks(site)).pipe(
     Effect.map((seen) =>
-      signingInOn(site, seen) ? `${seen.origin}${seen.path}` : undefined
+      signingInOn(site, seen)
+        ? {
+            /** It asks for something typed: nobody is in there, whatever they press. */
+            asks: ["asks", "asks_name"].some((one) =>
+              seen.matched.includes(one)
+            ),
+            page: [seen.origin, seen.path, ...seen.matched.toSorted()].join(
+              " "
+            ),
+          }
+        : undefined
     ),
     lookedAgain,
-    Effect.orElseSucceed(constUndefined)
+    Effect.orElseSucceed(() => ({ asks: false, page: "unseen" }))
   );
