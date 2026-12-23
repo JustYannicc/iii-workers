@@ -24,7 +24,7 @@ import {
   stepRows,
 } from "./steps-state.ts";
 import type { Drive } from "./steps-state.ts";
-import { accountCalled, IDLE } from "./steps.ts";
+import { accountCalled, IDLE, removalSays } from "./steps.ts";
 import type { StepActions, StepRow } from "./steps.ts";
 
 /** The rows as last read, and why the last read failed. */
@@ -113,7 +113,7 @@ export const StepRowView = ({
         const asking = async () => {
           const sure = await confirm({
             confirmLabel: "Remove",
-            description: `${row.name} signs ${who} out on this machine, and iii stops using it.`,
+            description: removalSays(row.name, row.removing, who),
             title: `Remove ${who}?`,
             tone: "danger",
           });
@@ -147,6 +147,7 @@ export const StepRowView = ({
       row.accounts,
       row.id,
       row.name,
+      row.removing,
     ]
   );
   const mine = useMemo(() => ofRow(problems, row.id), [problems, row.id]);

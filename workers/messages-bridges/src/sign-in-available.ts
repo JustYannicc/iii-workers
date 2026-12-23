@@ -166,10 +166,13 @@ export const availableLive = implement(available, ({ service }) =>
       cannot,
       network: bridge.network,
     });
+    const removing =
+      network.removing === undefined ? {} : { removing: network.removing };
     return cannot === undefined
-      ? ({ available: true } as const)
+      ? ({ available: true, ...removing } as const)
       : ({
           available: false,
+          ...removing,
           why: CANNOT_START[cannot](network.label),
         } as const);
   })
