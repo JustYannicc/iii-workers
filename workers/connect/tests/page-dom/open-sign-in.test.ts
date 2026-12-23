@@ -13,7 +13,7 @@ import { mountConnections, searchList } from "./connections-page.ts";
 const site = "network";
 
 /** Connections opened afresh while the account's sign-in is open; `open` false once it ended. */
-const opened = async (tab?: string) => {
+const opened = async (tab?: string, checking = false) => {
   const world = { open: true, status: "needs_sign_in" };
   const reply = answers([]);
   const finished: unknown[] = [];
@@ -41,6 +41,9 @@ const opened = async (tab?: string) => {
     }
     if (id === "connect::accounts::web-continue") {
       finished.push(payload);
+      if (checking) {
+        return { checking: true, continued: false };
+      }
       world.open = false;
       world.status = "connected";
       return { continued: true };
@@ -81,4 +84,26 @@ test("without a known tab the row still lets the person say they are signed in",
   const { text } = await opened();
   assert.match(text(), /I'm signed in/u);
   assert.doesNotMatch(text(), /Open the tab/u);
+});
+
+test("while the site is still being asked the row goes on saying the sign-in is open", async () => {
+  const { finished, page, text } = await opened("tab-1", true);
+  await page.press("I'm signed in: Network at Network");
+  await page.press("I'm signed in: Network at Network");
+  assert.equal(finished.length, 2);
+  assert.match(text(), /Waiting for you to sign in/u);
+  assert.match(text(), /Open the tab/u);
+  assert.doesNotMatch(text(), /Needs sign-in|Stop waiting/u);
+});
+
+test("a sign-in whose tab no longer works can be started over from the account's menu", async () => {
+  const { page } = await opened("tab-1");
+  await page.press("More for Network at Network");
+  const items = new Set(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+      (item) => item.textContent
+    )
+  );
+  assert.ok(items.has("Start the sign-in over"));
+  assert.ok(!items.has("Reconnect"));
 });
