@@ -30,12 +30,15 @@ export const whileSaving = <A, E, R>(
     );
   });
 
-/** The account is connected already, whatever becomes of its default or the news of it. */
-export const savedAfterwards = <A, E, R>(news: Effect.Effect<A, E, R>) =>
+/** The account is connected already, whatever becomes of its default, a note on it or the news. */
+export const savedAfterwards = <A, E, R>(
+  news: Effect.Effect<A, E, R>,
+  lost = "set as the default or announced"
+) =>
   news.pipe(
     Effect.catchDefect((defect) =>
       Effect.logWarning(
-        `a sign-in was saved, but not set as the default or announced: ${failureKind(Cause.fail(defect))}`
+        `a sign-in was saved, but not ${lost}: ${failureKind(Cause.fail(defect))}`
       )
     )
   );
@@ -44,6 +47,6 @@ export const savedAfterwards = <A, E, R>(news: Effect.Effect<A, E, R>) =>
 export const crashedAsNotSaved = (notSaved: SignInFailed) =>
   Effect.catchDefect((defect) =>
     Effect.logError(
-      `a sign-in by code crashed while it was saved: ${failureKind(Cause.fail(defect))}`
+      `a sign-in crashed while it was saved: ${failureKind(Cause.fail(defect))}`
     ).pipe(Effect.andThen(Effect.fail(notSaved)))
   );

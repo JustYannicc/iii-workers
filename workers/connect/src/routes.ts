@@ -833,6 +833,42 @@ const broughtBack = Effect.fnUntraced(function* broughtBack(
   return kept.is;
 });
 
+/**
+ * What follows a saved account, and its page. The account is connected whatever becomes of either,
+ * so a state worker that went away meanwhile leaves a page that says just that.
+ */
+const savedPage = Effect.fnUntraced(function* savedPage({
+  record,
+  service,
+  withheld,
+}: Finished) {
+  yield* deliverAll().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("a finished sign-in's keys were not delivered", cause)
+    )
+  );
+  return yield* publicAccount(record).pipe(
+    Effect.map((account) =>
+      pages.connectedPage(
+        suiteName(service),
+        // Kept for a while under the attempt's id, which a link carries: not who signed in.
+        { ...account, identity_unknown: true },
+        withheld
+      )
+    ),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("a connected account could not be shown", cause).pipe(
+        Effect.as(
+          pages.donePage(
+            `${suiteName(service)} is connected`,
+            "Connections shows the account."
+          )
+        )
+      )
+    )
+  );
+});
+
 export const callbackPageLive = implement(
   callbackPage,
   ({ headers, query_params }) =>
@@ -941,17 +977,9 @@ export const callbackPageLive = implement(
           )
         );
       }
-      const { record, service, withheld } = finished.success;
-      yield* deliverAll().pipe(Effect.ignore);
+      const { record, service } = finished.success;
       log.set({ connect: { account: record.account, service: service.id } });
-      return yield* shown(
-        pages.connectedPage(
-          suiteName(service),
-          // Kept for a while under the attempt's id, which a link carries: not who signed in.
-          { ...(yield* publicAccount(record)), identity_unknown: true },
-          withheld
-        )
-      );
+      return yield* shown(yield* savedPage(finished.success));
     })
 );
 

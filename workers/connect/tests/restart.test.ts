@@ -382,6 +382,83 @@ test("a used sign-in that could not be removed is taken by nobody else, and goes
   assert.equal(world.records("connect.sign-ins").length, 1);
 });
 
+test("a state worker that hangs holds up neither a start nor an answer for long", async () => {
+  let hangs = false;
+  const world = makeWorld({}, ({ payload }, proceed) =>
+    hangs && inScope("connect.sign-ins")(payload) ? Effect.never : proceed
+  );
+  const after = from(world);
+  await after(setUp);
+  hangs = true;
+  const spent = await after(
+    Effect.gen(function* signsIn() {
+      const began = yield* Clock.currentTimeMillis;
+      const { url } = yield* asTimePasses(press());
+      const started = yield* Clock.currentTimeMillis;
+      yield* asTimePasses(answer(url).send);
+      const answered = yield* Clock.currentTimeMillis;
+      assert.deepEqual(yield* connected, ["google/main connected"]);
+      return { answer: answered - started, start: started - began };
+    })
+  );
+  assert.ok(spent.start <= 6000, `the start took ${spent.start} ms`);
+  assert.ok(spent.answer <= 15_000, `the answer took ${spent.answer} ms`);
+});
+
+test("one finished without a restart is used up too, though it could not be removed", async () => {
+  let stuck = false;
+  const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+    stuck && functionId === stateTake.id && inScope("connect.sign-ins")(payload)
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  const after = from(world);
+  const send = await after(
+    Effect.gen(function* finishes() {
+      yield* setUp;
+      const { url } = yield* press();
+      stuck = true;
+      const once = answer(url).send;
+      yield* asTimePasses(once);
+      return once;
+    })
+  );
+  const asked = provider.tokenRequests;
+  await after(ends(send));
+  assert.equal(provider.tokenRequests, asked);
+  assert.deepEqual(await after(connected), ["google/main connected"]);
+});
+
+test("a state worker that is away for the second page ends the press with the first", async () => {
+  let away = false;
+  const world = makeWorld({ consoles }, ({ payload }, proceed) =>
+    away && inScope("connect.accounts")(payload)
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  const after = from(world);
+  await after(
+    Effect.gen(function* secondPage() {
+      yield* setUp;
+      const { attempt, url } = yield* press([sleep.id]);
+      const step = yield* asTimePasses(
+        answer(url).send.pipe(Effect.flatMap(landed))
+      );
+      const next = step.headers.refresh?.split("; url=")[1] ?? "";
+      away = true;
+      const page = yield* ends(answer(next).send);
+      away = false;
+      assert.equal(
+        page.headers.location,
+        `${CONSOLE}/#/connect-accounts/${mail.id}/${attempt}`
+      );
+      const status = yield* accountAttemptLive.handler({ attempt });
+      assert.equal(status.state, "done");
+      assert.deepEqual(yield* connected, ["google/main connected"]);
+    })
+  );
+});
+
 test("a state worker that cannot say a sign-in is used up finishes none, and one forgotten stays so", async () => {
   let down = false;
   const world = makeWorld({}, ({ functionId, payload }, proceed) =>

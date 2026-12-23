@@ -186,6 +186,9 @@ const unseal = (own: Redacted.Redacted, state: string, sealed: string) =>
 /** How long after its time a sign-in is still known, to say that it ran out and offer it again. */
 export const LATE_MS = 60 * 60_000;
 
+/** How long one call of the state worker may take here: nobody waits long for a precaution. */
+const STATE_WITHIN = "2 seconds";
+
 /** Keeping one is a precaution: a state worker that fails costs a restart's worth, not the sign-in. */
 const orSaid =
   (what: string) =>
@@ -213,7 +216,10 @@ export const keepSignIn = (
       sealed: seal(own, state, encode(signIn)),
       until: expiresAt + LATE_MS,
     });
-  }).pipe(orSaid("a sign-in under way was not kept: a restart would lose it"));
+  }).pipe(
+    Effect.timeout(STATE_WITHIN),
+    orSaid("a sign-in under way was not kept: a restart would lose it")
+  );
 
 /** Asked again a little later when the state worker did not answer. */
 const again = { schedule: Schedule.exponential("200 millis"), times: 2 };
@@ -222,12 +228,16 @@ export const forgetSignIn = (state: string) =>
   store
     .remove(nameOf(state))
     .pipe(
+      Effect.timeout(STATE_WITHIN),
       Effect.sandbox,
       Effect.retry(again),
       orSaid("a sign-in that ended was not taken out of the store")
     );
 
-/** Takes a sign-in out before its answer is used: false when another took it, or none can say. */
+/**
+ * Uses a kept sign-in up before its answer is: `no` when another did, or nothing is kept, and
+ * `no_answer` when the state worker cannot say.
+ */
 export const useUp = (state: string) =>
   store
     .modify(nameOf(state), (kept) =>
@@ -236,11 +246,24 @@ export const useUp = (state: string) =>
         : Option.some({ ...kept, sealed: "", used: true as const })
     )
     .pipe(
-      Effect.map(Option.isSome),
-      Effect.tap((mine) => (mine ? forgetSignIn(state) : Effect.void)),
+      Effect.timeout(STATE_WITHIN),
+      Effect.map((marked) =>
+        Option.isSome(marked) ? ("yes" as const) : ("no" as const)
+      ),
+      // Marked, it is nobody's any more: one try to remove it, and the next start takes the rest.
+      Effect.tap((mine) =>
+        mine === "yes"
+          ? store
+              .remove(nameOf(state))
+              .pipe(
+                Effect.timeout(STATE_WITHIN),
+                orSaid("a used sign-in is not out of the store yet")
+              )
+          : Effect.void
+      ),
       Effect.catchCause((cause) =>
         Effect.logWarning("a kept sign-in could not be used up", cause).pipe(
-          Effect.as(false)
+          Effect.as("no_answer" as const)
         )
       )
     );
@@ -252,7 +275,9 @@ export const keptSignIn = (
   now: number
 ) =>
   Effect.gen(function* readKept() {
-    const kept = yield* store.get(nameOf(state));
+    const kept = yield* store
+      .get(nameOf(state))
+      .pipe(Effect.timeout(STATE_WITHIN));
     if (Option.isNone(kept) || kept.value.used === true) {
       return Option.none<KeptSignIn>();
     }
@@ -297,5 +322,6 @@ export const tidySignIns = (now: number) =>
         { discard: true }
       )
     ),
+    Effect.timeout(STATE_WITHIN),
     orSaid("sign-ins nobody came back for stay in the store")
   );
