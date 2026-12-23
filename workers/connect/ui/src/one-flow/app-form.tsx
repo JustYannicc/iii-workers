@@ -126,14 +126,31 @@ const ALLOW_IT =
 const FILLED_IN =
   "The name, the rights and the redirect address are filled in already.";
 
+/**
+ * What the link leads to. Only a service that names a form for new apps names, beside it, where the
+ * person's own are: elsewhere the one page it names may be a guide, on which nobody finds an app.
+ */
+const linkWords = (
+  { appFrom, name }: Service,
+  editing: App | undefined
+): string => {
+  if (editing === undefined) {
+    return `Make the app at ${name}`;
+  }
+  return appFrom?.newUrl === undefined
+    ? "Where to get the app"
+    : `Find your app at ${name}`;
+};
+
 /** Where the app is made, and the address it has to allow. */
 const Making = ({
   editing,
-  service: { appFrom, name, redirect },
+  service,
 }: {
   readonly editing: App | undefined;
   readonly service: Service;
 }) => {
+  const { appFrom, name, redirect } = service;
   if (editing?.outdated === true) {
     return (
       <p className="text-muted-foreground text-pretty">
@@ -155,10 +172,7 @@ const Making = ({
   }
   return (
     <>
-      <GetIt
-        from={from}
-        words={`${making ? "Make" : "Open"} the app at ${name}`}
-      />
+      <GetIt from={from} words={linkWords(service, editing)} />
       {redirect !== undefined && (
         <Redirect
           address={redirect}
