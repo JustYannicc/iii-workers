@@ -215,6 +215,7 @@ export const AccountItem = ({
         <AccountClient row={row} suite={suite} />
         {site !== undefined && (
           <OAuthClientPicker
+            account={row.account}
             onChange={choice.handleChange}
             site={site}
             suite={suite}

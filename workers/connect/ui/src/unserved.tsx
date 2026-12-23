@@ -10,7 +10,8 @@ import { QUIET } from "./look.ts";
 import { removeDescription } from "./state.ts";
 import type { Unserved } from "./suites.ts";
 
-const descriptionName = (row: Unserved) => `${row.name} (${row.id})`;
+/** Its id tells it from a service of the same name that is there. */
+const listed = (row: Unserved) => `${row.name} (${row.id})`;
 
 const Removal = createContext<{
   ask: (row: Unserved) => Promise<void>;
@@ -25,11 +26,10 @@ export const UnservedRow = ({ row }: { row: Unserved }) => {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-3">
       <span className={QUIET}>
-        Inactive listing for {descriptionName(row)}. No running app offers this
-        sign-in.
+        {listed(row)} isn&apos;t available right now.
       </span>
       <Button
-        aria-label={`Remove inactive listing for ${descriptionName(row)}`}
+        aria-label={`Remove ${listed(row)} from the list`}
         disabled={removal.waiting}
         onClick={() => {
           void removal.ask(row);
@@ -60,12 +60,12 @@ export const DescriptionRemoval = ({
         const sure = await confirm({
           confirmLabel: "Remove",
           description:
-            "Accounts stay. Any credentials this service delivered are taken back.",
-          title: `Remove the inactive listing for ${descriptionName(row)}?`,
+            "Its accounts stay. Any credentials it handed to other parts of iii are taken back, and you allow that again if it returns.",
+          title: `Remove ${listed(row)} from the list?`,
           tone: "danger",
         });
         if (sure) {
-          setName(descriptionName(row));
+          setName(listed(row));
           remove({ service: row.id });
         }
       },
@@ -78,9 +78,7 @@ export const DescriptionRemoval = ({
       {name !== undefined &&
         !result.waiting &&
         AsyncResult.isSuccess(result) && (
-          <output className={QUIET}>
-            Removed the inactive listing for {name}.
-          </output>
+          <output className={QUIET}>Removed {name} from the list.</output>
         )}
       {name !== undefined &&
         !result.waiting &&

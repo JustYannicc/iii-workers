@@ -162,6 +162,12 @@ test("an account whose client disappeared can explicitly pick the only remaining
 test("the picker and account show the site, and a choice cannot follow a change of site", () => {
   const east = {
     ...app("first", "Personal", ["work"]),
+    isDefault: true,
+    site: "east.example.com",
+  };
+  const other = {
+    ...app("third", "Spare", []),
+    isDefault: false,
     site: "east.example.com",
   };
   const west = {
@@ -170,7 +176,10 @@ test("the picker and account show the site, and a choice cannot follow a change 
     clientId: east.clientId,
     isDefault: true,
   };
-  const row = { ...suite([east, west]), asksSite: { name: "Your site" } };
+  const row = {
+    ...suite([east, other, west]),
+    asksSite: { name: "Your site" },
+  };
   const picker = (site: string) =>
     renderToStaticMarkup(
       createElement(OAuthClientPicker, {
@@ -184,8 +193,8 @@ test("the picker and account show the site, and a choice cannot follow a change 
   assert.equal(picker("unknown.example.com"), "");
   assert.match(picker(east.site), /Personal · default/u);
   assert.match(picker(east.site), /east\.example\.com/u);
-  assert.doesNotMatch(picker(west.site), /Personal|east\.example\.com/u);
-  assert.match(picker(west.site), /Automatic/u);
+  // One app there, the one a sign-in uses anyway: nothing to pick.
+  assert.equal(picker(west.site), "");
   assert.equal(usableClientChoice(row, east.ref, west.site), undefined);
   assert.equal(
     usableClientChoice(row, east.ref, " EAST.example.com "),
@@ -195,6 +204,29 @@ test("the picker and account show the site, and a choice cannot follow a change 
     createElement(AccountClient, { row: account, suite: row })
   );
   assert.match(bound, /east\.example\.com/u);
+});
+
+test("an account's row names its app and offers another only where there is one", () => {
+  const drawn = (...clients: Parameters<typeof suite>[0]) =>
+    renderToStaticMarkup(
+      createElement(
+        "div",
+        null,
+        createElement(AccountClient, { row: account, suite: suite(clients) }),
+        createElement(OAuthClientPicker, {
+          account: account.account,
+          onChange: () => assert.fail("rendering does not select a client"),
+          site: "east.example.com",
+          suite: suite(clients),
+          value: undefined,
+        })
+      )
+    );
+  const own = app("first", "Personal", [account.account]);
+  assert.equal(drawn(own), "<div></div>");
+  assert.match(drawn(own, app("second", "Other", [])), /OAuth app.*Automatic/u);
+  // Its old app is gone: the one left has to be picked.
+  assert.match(drawn(app("second", "Other", [])), /Automatic/u);
 });
 
 test("after a move Automatic sends no old ref and the account still names its previous client", () => {

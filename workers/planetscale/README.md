@@ -39,7 +39,7 @@ An app that registered itself gets passwords, new databases, deploy requests to 
 
 ### Optional operator app
 
-If automatic registration fails, check whether your version of Connections lets you add an optional app before creating one. The **Needs an app** form only appears for services that require an app. PlanetScale uses dynamic registration by default, so that form stays hidden.
+If automatic registration fails, check whether your version of Connections lets you add an optional app before creating one. The **Set up the app** form only appears for services that require an app. PlanetScale uses dynamic registration by default, so that form stays hidden.
 
 To use your own app, follow [PlanetScale's OAuth guide](https://planetscale.com/docs/api/reference/oauth) under **Settings → OAuth applications** in your organization. Register `<public_url>/connect/callback` on the same domain as the app and tick every user and organization scope, since a sign-in asks for all of them. An app that has only the six reads needs the others ticked before its next sign-in. Connect needs the app's client ID and client secret. PlanetScale shows the secret only once.
 
