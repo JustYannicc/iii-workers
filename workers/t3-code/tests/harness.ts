@@ -34,6 +34,8 @@ interface Picked {
 const USUAL: Picked = { model: "m", provider: "codex" };
 
 interface Session {
+  /** The agent iii runs the chat with. */
+  agent: string;
   draft: string;
   cards: Map<string, string>;
   entries: Map<string, Message>;
@@ -59,6 +61,7 @@ export const harness = () => {
       return known;
     }
     const made: Session = {
+      agent: "t3-code",
       cards: new Map(),
       draft: "",
       entries: new Map(),
@@ -120,11 +123,12 @@ export const harness = () => {
   };
 
   const live = [
-    implement(ensureChat, ({ metadata, session_id, title }) =>
+    implement(ensureChat, ({ harness: agent, metadata, session_id, title }) =>
       Effect.sync(() => {
         const created = !sessions.has(session_id);
         const session = sessionOf(session_id);
         if (created) {
+          session.agent = agent;
           session.title = title;
           session.metadata = { ...metadata };
         }
@@ -142,6 +146,7 @@ export const harness = () => {
           : {
               meta: {
                 draft: session.draft,
+                harness: session.agent,
                 metadata: session.metadata,
                 title: session.title,
               },

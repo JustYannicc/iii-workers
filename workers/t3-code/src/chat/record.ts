@@ -10,16 +10,17 @@ const SCOPE = "t3-code-chats";
 
 /**
  * `away`: this worker took its copy out of the list itself, and makes it again when it is needed.
+ * `begun`: a person began it in iii, and T3 may not have its thread yet.
  * `kept`: a person has made the copy their own, so it is never taken out.
  */
-const fate = Schema.Literals(["away", "deleted", "kept", "shown"]);
+const fate = Schema.Literals(["away", "begun", "deleted", "kept", "shown"]);
 export type Fate = typeof fate.Type;
 
 const readFate = Schema.decodeUnknownOption(fate);
 
 /** Whether a chat of this fate stands in iii's list, unless a person deleted it. */
 export const isThere = (now: Fate | undefined) =>
-  now === "kept" || now === "shown";
+  now === "begun" || now === "kept" || now === "shown";
 
 /** What became of this chat; undefined for one this worker never made. */
 export const fateOf = (sessionId: string) =>

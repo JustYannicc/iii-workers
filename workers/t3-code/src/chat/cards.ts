@@ -12,6 +12,7 @@ type Asking = Extract<
 const MOST_QUESTIONS = 4;
 const MOST_CHOICES = 4;
 const LONGEST_CHOICE = 80;
+const LONGEST_QUESTION = 4000;
 
 const ALLOW = "Allow";
 const REFUSE = "Don't allow";
@@ -25,8 +26,13 @@ const fits = (one: Question) =>
   choices(one).size === one.options.length &&
   one.header.trim() !== "" &&
   one.question.trim() !== "" &&
+  one.header.length <= LONGEST_CHOICE &&
+  one.question.length <= LONGEST_QUESTION &&
   one.options.every(
-    ({ label }) => label.trim() !== "" && label.length <= LONGEST_CHOICE
+    ({ description, label }) =>
+      label.trim() !== "" &&
+      label.length <= LONGEST_CHOICE &&
+      (description ?? "").length <= LONGEST_QUESTION
   );
 
 /** Whether T3 waits for a person here. */
@@ -44,8 +50,12 @@ export const cardFor = (item: Asking): readonly CardQuestion[] | undefined => {
         header: "Permission",
         multi_select: false,
         options: [{ label: ALLOW }, { label: REFUSE }],
-        question:
-          item.prompt ?? item.reason ?? item.title ?? "May the agent go on?",
+        question: (
+          item.prompt ??
+          item.reason ??
+          item.title ??
+          "May the agent go on?"
+        ).slice(0, LONGEST_QUESTION),
       },
     ];
   }

@@ -4,7 +4,7 @@
 // iii shows a chat as working only while the harness has a turn for it. So every run of T3 gets a
 // turn: the one a person began in the console, or one this worker asks for.
 import { Clock, Effect } from "effect";
-import { call } from "iii-effect";
+import { call, sayOnChange } from "iii-effect";
 
 import type { T3Link } from "../t3/link.ts";
 import { closeAllCards, closeCards, openCards } from "./asking.ts";
@@ -27,6 +27,7 @@ import {
   goingOnKey,
   messageKey,
 } from "./ids.ts";
+import { isOurs } from "./ours.ts";
 import { prepare, readTurn } from "./prepare.ts";
 import { dropStop } from "./record.ts";
 import { report, send, turnStatus } from "./stock.ts";
@@ -123,6 +124,10 @@ const endTurn = (chat: Chat, turn: Turn, run: Run | undefined): Work<void> =>
 /** T3 no longer has the thread: whatever the chat waited for does not come. */
 export const endGone = (chat: Chat): Work<void> =>
   Effect.gen(function* endsGone() {
+    if (!chat.deleted && !(yield* isOurs(chat))) {
+      chat.view = undefined;
+      return;
+    }
     if (chat.turn === undefined && !chat.deleted) {
       // After a restart only the harness knows that the chat still waits.
       yield* readTurn(chat);
@@ -148,6 +153,15 @@ export const endGone = (chat: Chat): Work<void> =>
 /** Brings the chat to what `view` says. */
 export const sync = (chat: Chat, view: ThreadView, link: T3Link): Work<void> =>
   Effect.gen(function* syncing() {
+    if (!chat.deleted && !(yield* isOurs(chat))) {
+      chat.view = undefined;
+      // Said once: whoever names threads so could fill the log as well.
+      yield* sayOnChange(
+        "showing a thread of T3 Code",
+        "it is named like a chat that is not its own, and is left out"
+      );
+      return;
+    }
     chat.view = view;
     const isThere = yield* prepare(chat, view);
     if (view.isDeleted) {

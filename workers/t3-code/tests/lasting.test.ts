@@ -196,9 +196,14 @@ test("a new thread counts as started though iii could not note it", async () => 
         answer: answering([], () => null),
         token: () => "good",
       });
+      let written = 0;
       const failing: typeof state = (id, payload) => {
         if (id === stateSet.id) {
-          throw new Error("the state is away");
+          written += 1;
+          // The first note, that the chat is T3's, is needed before anything starts.
+          if (written > 1) {
+            throw new Error("the state is away");
+          }
         }
         return state(id, payload);
       };
@@ -370,7 +375,9 @@ test("a chat begun in iii ends after a restart when its thread was deleted meanw
         token: () => "good",
       });
       const isRunning = () => statusIn(stock, session) === "running";
-      yield* waitFor("the turn", isRunning).pipe(
+      yield* ready.pipe(
+        Effect.andThen(stock.write("s_1", "Fix it", 1)),
+        Effect.andThen(waitFor("the turn", isRunning)),
         Effect.provide(worker(t3.url, stock, state))
       );
       isThere = false;

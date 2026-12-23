@@ -171,6 +171,8 @@ export const chatAbout = defineFunction({
         draft_attachments: Schema.optionalKey(
           Schema.NullOr(Schema.Array(Schema.Unknown))
         ),
+        // The agent that runs the chat.
+        harness: Schema.optionalKey(Schema.NullOr(Schema.String)),
         metadata,
         title: Schema.String,
       }),

@@ -23,8 +23,18 @@ export interface Entry {
 const CLIPPED = 4000;
 const ASK = "harness::ask";
 
-const clip = (words: string) =>
-  words.length > CLIPPED ? `${words.slice(0, CLIPPED)}\n…` : words;
+/** T3's words come from its machine, where every agent can make them as long as it likes. */
+const LONGEST = 100_000;
+const SHORT = 200;
+
+const cut = (most: number) => (words: string) =>
+  words.length > most ? `${words.slice(0, most)}\n…` : words;
+const clip = cut(CLIPPED);
+const whole = cut(LONGEST);
+
+/** One line, such as a title or a file's name. */
+export const line = (words: string) =>
+  words.length > SHORT ? `${words.slice(0, SHORT - 1)}…` : words;
 
 export const says = (text: string): readonly Content[] => [
   { text, type: "text" },
@@ -66,39 +76,39 @@ type Of<Type extends Item["type"]> = Extract<Item, { readonly type: Type }>;
 /** How each kind of work reads as a tool call; the other kinds of item are none. */
 const TOOLS = {
   command_execution: (item: Of<"command_execution">): Tool => ({
-    about: item.description ?? item.title ?? "Run a command",
+    about: line(item.description ?? item.title ?? "Run a command"),
     name: "Shell",
     payload: { command: clip(item.input) },
     result: item.exitCode === undefined ? "" : `Exit code ${item.exitCode}`,
   }),
   dynamic_tool: (item: Of<"dynamic_tool">): Tool => ({
-    about: item.title ?? item.toolName ?? "Use a tool",
-    name: item.toolName ?? "Tool",
+    about: line(item.title ?? item.toolName ?? "Use a tool"),
+    name: line(item.toolName ?? "Tool"),
     payload: { input: clip(JSON.stringify(item.input)) },
     result: "",
   }),
   file_change: (item: Of<"file_change">): Tool => ({
-    about: `${item.operation ?? "change"} ${item.fileName}`,
+    about: line(`${item.operation ?? "change"} ${item.fileName}`),
     name: "Edit",
-    payload: { file: item.fileName },
+    payload: { file: clip(item.fileName) },
     result: "",
   }),
   file_search: (item: Of<"file_search">): Tool => ({
-    about: item.pattern ?? item.title ?? "Search files",
+    about: line(item.pattern ?? item.title ?? "Search files"),
     name: "Search",
-    payload: { pattern: item.pattern ?? "" },
+    payload: { pattern: clip(item.pattern ?? "") },
     result: "",
   }),
   subagent: (item: Of<"subagent">): Tool => ({
-    about: item.title ?? "Sub-agent",
+    about: line(item.title ?? "Sub-agent"),
     name: "Agent",
     payload: { prompt: clip(item.prompt) },
     result: clip(item.result ?? ""),
   }),
   web_search: (item: Of<"web_search">): Tool => {
-    const searched = (item.patterns ?? []).join(", ");
+    const searched = clip((item.patterns ?? []).join(", "));
     return {
-      about: searched || "Search the web",
+      about: line(searched) || "Search the web",
       name: "WebSearch",
       payload: { query: searched },
       result: "",
@@ -172,7 +182,7 @@ const written = (
       id: own ?? entryOfKey(messageKey(item.messageId)),
       message:
         own !== undefined || isPersons(item)
-          ? { content: says(item.text), role: "user", timestamp: at }
+          ? { content: says(whole(item.text)), role: "user", timestamp: at }
           : notice(clip(item.text), at),
     },
   ];
@@ -190,29 +200,33 @@ const partsOf = (item: Item): readonly Entry[] => {
     case "assistant_message": {
       return item.text === ""
         ? []
-        : one(answer(says(item.text), at, item.streaming));
+        : one(answer(says(whole(item.text)), at, item.streaming));
     }
     case "reasoning": {
       return item.text === ""
         ? []
         : one(
-            answer([{ text: item.text, type: "thinking" }], at, item.streaming)
+            answer(
+              [{ text: whole(item.text), type: "thinking" }],
+              at,
+              item.streaming
+            )
           );
     }
     case "proposed_plan": {
-      return one(answer(says(item.markdown), at, item.streaming));
+      return one(answer(says(whole(item.markdown)), at, item.streaming));
     }
     case "todo_list": {
       const steps = item.steps.map(
         (step) => `- ${TICKED.get(step.status) ?? "[ ]"} ${step.text}`
       );
-      return one(answer(says(steps.join("\n")), at));
+      return one(answer(says(whole(steps.join("\n"))), at));
     }
     case "system_notice": {
-      return one(notice(item.message, at));
+      return one(notice(clip(item.message), at));
     }
     case "error": {
-      return one(notice(item.failure.message, at));
+      return one(notice(clip(item.failure.message), at));
     }
     case "command_execution": {
       if (item.providerTurnId === null) {
@@ -264,9 +278,26 @@ const saidBy =
         }
       : entry;
 
+/**
+ * iii's console draws a message as Markdown and fetches its pictures by itself, from any address the
+ * person's browser reaches. With a space after the mark a picture of T3's is a link, which only a
+ * click follows; code reads the same with it.
+ */
+const withoutPictures = ({ id, message }: Entry): Entry => ({
+  id,
+  message: {
+    ...message,
+    content: message.content.map((part) =>
+      part.text === undefined
+        ? part
+        : { ...part, text: part.text.replaceAll("![", "! [") }
+    ),
+  },
+});
+
 /** What the chat shows for `item`, said by `model`; nothing for what only T3 can show. */
 export const entriesFor = (item: Item, model?: ModelChoice): readonly Entry[] =>
-  partsOf(item).map(saidBy(model));
+  partsOf(item).map((entry) => withoutPictures(saidBy(model)(entry)));
 
 /**
  * A question card in the conversation. iii's chat draws it from a `harness::ask` call and the

@@ -123,6 +123,9 @@ const endOf =
       onSome: failed(call),
     });
 
+/** The largest single message taken from T3: far above its snapshots, which it keeps near 1 MB. */
+const LARGEST = 33_554_432;
+
 // `ws` ends a handshake T3 answered with a status as an error event with this message.
 const REFUSED_STATUS = /^Unexpected server response: (?:401|403)$/u;
 
@@ -146,9 +149,17 @@ export const openLink = (address: string, token: Redacted.Redacted) =>
     }
     const opened = yield* Deferred.make<true, T3Away>();
     const lost = yield* Deferred.make<true>();
-    const socket = Socket.layerWebSocket(address, {
-      headers: { authorization: `Bearer ${secret}` },
-    }).pipe(Layer.provide(NodeWS.layerWebSocketConstructor));
+    const socket = Socket.layerWebSocket(address).pipe(
+      Layer.provide(
+        Layer.succeed(Socket.WebSocketConstructor)(
+          (url) =>
+            new NodeWS.WebSocket(url, {
+              headers: { authorization: `Bearer ${secret}` },
+              maxPayload: LARGEST,
+            })
+        )
+      )
+    );
     const protocol = RpcClient.layerProtocolSocket({
       onTransientError: (error) =>
         Deferred.fail(

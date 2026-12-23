@@ -161,6 +161,8 @@ const thread = Schema.Struct({
   title: Schema.String,
 });
 
+const LONGEST_TITLE = 200;
+
 const change = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("snapshot"),
@@ -228,7 +230,7 @@ export const applyChange = (
       runs: new Map(runs.map((one) => [one.id, one])),
       // The last session is the one that answers now.
       steers: steersIn(providerSessions.at(-1), false),
-      title: about.title,
+      title: about.title.slice(0, LONGEST_TITLE),
     };
   }
   if (view === undefined || !("event" in read)) {
@@ -260,7 +262,7 @@ export const applyChange = (
         ...view,
         isDeleted: (deletedAt ?? null) !== null,
         model: modelSelection ?? view.model,
-        title,
+        title: title.slice(0, LONGEST_TITLE),
       }),
     });
   }

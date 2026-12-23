@@ -90,6 +90,8 @@ export interface Chat {
   told?: Told;
   turn?: Turn | undefined;
   view?: ThreadView | undefined;
+  /** How much was written into it, in characters. */
+  written: number;
 }
 
 export const newChat = (threadId: string): Chat => ({
@@ -101,6 +103,7 @@ export const newChat = (threadId: string): Chat => ({
   sessionId: sessionOf(threadId),
   settled: new Set(),
   threadId,
+  written: 0,
 });
 
 export type Work<A> = Effect.Effect<A, CallFailed, IIIWorker>;
@@ -131,14 +134,60 @@ export const entriesIn = (sessionId: string) =>
     return found;
   });
 
+/** Writes a line about the chat itself, whether or not the chat was read. */
+export const remark = (chat: Chat, id: string, words: string): Work<void> =>
+  Effect.gen(function* remarking() {
+    yield* call(append, {
+      entry_id: id,
+      message: notice(words, yield* Clock.currentTimeMillis),
+      session_id: chat.sessionId,
+      ...(chat.turn === undefined
+        ? undefined
+        : { origin: { turn_id: chat.turn.id } }),
+    });
+    chat.shown?.set(id, "");
+  });
+
+/** The most this worker writes into one chat, in characters, each new state of a message counted. */
+const MOST = 50_000_000;
+/** What an entry costs beside its words. */
+const ENTRY = 500;
+export const costOf = (now: string) => now.length + ENTRY;
+
+/** From this length on, a message that is still being written is shown in steps of a twentieth. */
+const LONG = 4000;
+const STEP = 1.05;
+
+const isSmallStep = (before: string | undefined, now: string) =>
+  before !== undefined &&
+  now.length > LONG &&
+  now.length > before.length &&
+  now.length < before.length * STEP;
+
 export const write = (chat: Chat, { id, message }: Entry): Work<void> =>
   Effect.gen(function* writing() {
     const { shown } = chat;
     const now = looks(message);
     const before = shown?.get(id);
-    if (shown === undefined || before === now) {
+    if (
+      shown === undefined ||
+      before === now ||
+      (message.streaming === true && isSmallStep(before, now))
+    ) {
       return;
     }
+    if (chat.written >= MOST) {
+      const full = entryOf(chat.threadId, "full");
+      if (!shown.has(full)) {
+        yield* remark(
+          chat,
+          full,
+          "This thread is too long to be shown here any further. Go on with it in T3 Code."
+        );
+      }
+      return;
+    }
+    chat.written += costOf(now);
     if (before === undefined) {
       yield* call(append, {
         entry_id: id,
@@ -159,20 +208,6 @@ export const write = (chat: Chat, { id, message }: Entry): Work<void> =>
       });
     }
     shown.set(id, now);
-  });
-
-/** Writes a line about the chat itself, whether or not the chat was read. */
-export const remark = (chat: Chat, id: string, words: string): Work<void> =>
-  Effect.gen(function* remarking() {
-    yield* call(append, {
-      entry_id: id,
-      message: notice(words, yield* Clock.currentTimeMillis),
-      session_id: chat.sessionId,
-      ...(chat.turn === undefined
-        ? undefined
-        : { origin: { turn_id: chat.turn.id } }),
-    });
-    chat.shown?.set(id, "");
   });
 
 /** The entry of a message written in iii is in the chat, or the harness is about to write it. */

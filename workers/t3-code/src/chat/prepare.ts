@@ -3,7 +3,7 @@
 import { Clock, Effect } from "effect";
 import { call } from "iii-effect";
 
-import { entriesIn, looks } from "./chat.ts";
+import { costOf, entriesIn, looks } from "./chat.ts";
 import type { Chat, Work } from "./chat.ts";
 import { AGENT, isCopy } from "./ids.ts";
 import { fateOf, isThere, keepFate, stopOf } from "./record.ts";
@@ -110,13 +110,17 @@ export const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
         yield* call(deleteChat, { session_id: chat.sessionId });
         return false;
       }
-      if (!isThere(fate)) {
+      if (fate !== "kept" && fate !== "shown") {
         yield* keepFate(chat.sessionId, "shown");
       }
       chat.told = toldIn(meta.metadata);
       yield* readTurn(chat);
       const entries = created ? [] : yield* entriesIn(chat.sessionId);
       chat.drawn = new WeakSet();
+      chat.written = 0;
+      for (const { message } of entries) {
+        chat.written += message === undefined ? 0 : costOf(looks(message));
+      }
       chat.shown = new Map(
         entries.map(({ entry_id: id, message }) => [
           id,

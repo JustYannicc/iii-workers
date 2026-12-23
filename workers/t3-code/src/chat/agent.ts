@@ -310,7 +310,13 @@ const bringToThread = (chat: Chat, turn: Turn, entryId: string) =>
     chat.turn = { entryId, id: turn.turn_id };
     hasEntry(chat, entryId);
     const isListed = list.threads.has(chat.threadId);
-    if (isListed || (yield* fateOf(chat.sessionId)) !== undefined) {
+    const fate = yield* fateOf(chat.sessionId);
+    if (fate === undefined) {
+      // The harness says that this chat is T3 Code's. Written down before T3 hears of it: without
+      // this nothing T3 says is ever written into the chat (`ours.ts`).
+      yield* keepFate(chat.sessionId, "begun");
+    }
+    if (isListed || (fate !== undefined && fate !== "begun")) {
       const changed = yield* changedModel(chat, list, turn);
       if (!isListed) {
         // The chat is known and its thread is not in T3's list: a person archived it there.
