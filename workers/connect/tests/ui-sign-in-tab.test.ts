@@ -124,14 +124,14 @@ test("loopback links are refused only for a console on another machine", () => {
   const loopback = "http://127.0.0.1:3111/connect/start?service=todoist";
   const remote = whyNotOpen(loopback, "console.example.com");
   assert.ok("why" in remote);
-  assert.match(remote.why, /Set public_url/u);
+  assert.match(remote.why, /only works on the server itself/u);
   assert.deepEqual(whyNotOpen(loopback, "127.0.0.1"), { href: loopback });
   const plain = whyNotOpen(
     "http://engine.example.com:3111/connect/start?service=todoist",
     "console.example.com"
   );
   assert.ok("why" in plain);
-  assert.match(plain.why, /not https/u);
+  assert.match(plain.why, /isn't an https address/u);
 });
 
 test("why a link cannot open is a fixed sentence: it never quotes the link or its host", () => {

@@ -12,7 +12,7 @@ export const signInAddress = (
 ): URL | { readonly why: string } => {
   if (!URL.canParse(url)) {
     return {
-      why: "connect gave a sign-in link that is not an address. Check public_url in connect's settings.",
+      why: "The sign-in link is broken, so it can't be opened. Try again; if it stays like this, the server's public address is wrong.",
     };
   }
   const parsed = new URL(url);
@@ -23,12 +23,12 @@ export const signInAddress = (
     !(parsed.protocol === "http:" && loopback)
   ) {
     return {
-      why: "connect gave a sign-in link that is not https. Set public_url in connect's settings to the https address a browser reaches the engine's http worker at.",
+      why: "The sign-in can't open: services only accept one over https, and this server's public address isn't an https address.",
     };
   }
   if (loopback && consoleHost !== undefined && !LOOPBACK.has(consoleHost)) {
     return {
-      why: "connect's sign-in links point at the engine's own machine, which this browser cannot reach. Set public_url in connect's settings to the address a browser reaches the engine's http worker at.",
+      why: "The sign-in can't open in this browser: its address only works on the server itself. The server needs a public address first.",
     };
   }
   return parsed;
