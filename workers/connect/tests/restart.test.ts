@@ -384,23 +384,35 @@ test("a used sign-in that could not be removed is taken by nobody else, and goes
 
 test("a state worker that hangs holds up neither a start nor an answer for long", async () => {
   let hangs = false;
+  // Only what the calls hung: the clock goes on too while the provider answers in real time, however
+  // long a busy machine takes for that.
+  let hung = 0;
+  const hang = Effect.gen(function* hang() {
+    const began = yield* Clock.currentTimeMillis;
+    return yield* Effect.never.pipe(
+      Effect.ensuring(
+        Effect.gen(function* over() {
+          hung += (yield* Clock.currentTimeMillis) - began;
+        })
+      )
+    );
+  });
   const world = makeWorld({}, ({ payload }, proceed) =>
-    hangs && inScope("connect.sign-ins")(payload) ? Effect.never : proceed
+    hangs && inScope("connect.sign-ins")(payload) ? hang : proceed
   );
   const after = from(world);
   await after(setUp);
   hangs = true;
   const spent = await after(
     Effect.gen(function* signsIn() {
-      const began = yield* Clock.currentTimeMillis;
       const { url } = yield* asTimePasses(press());
-      const started = yield* Clock.currentTimeMillis;
+      const start = hung;
       yield* asTimePasses(answer(url).send);
-      const answered = yield* Clock.currentTimeMillis;
       assert.deepEqual(yield* connected, ["google/main connected"]);
-      return { answer: answered - started, start: started - began };
+      return { answer: hung - start, start };
     })
   );
+  assert.ok(spent.start > 0 && spent.answer > 0, "neither met the hang");
   assert.ok(spent.start <= 6000, `the start took ${spent.start} ms`);
   assert.ok(spent.answer <= 15_000, `the answer took ${spent.answer} ms`);
 });
