@@ -93,8 +93,10 @@ export const makeT3 = <R>({ address, token }: T3Place<R>) =>
             const link = yield* openLink(at, secret);
             const since = yield* now;
             const keepList = link.list.pipe(
+              // Nothing is known before T3's own snapshot.
+              Stream.dropWhile(({ kind }) => kind !== "whole"),
               Stream.scan(() => EMPTY_LIST, applyItem),
-              // `scan` starts with the empty list, before T3 said anything.
+              // `scan` starts with the empty list.
               Stream.drop(1),
               Stream.runForEach((list) =>
                 Effect.gen(function* took() {
@@ -115,7 +117,8 @@ export const makeT3 = <R>({ address, token }: T3Place<R>) =>
         ).pipe(
           Effect.catchTags({
             T3Away: (failure) => Effect.succeed(failure),
-            T3Refused: () => Effect.succeed(new T3Away({ reason: "refused" })),
+            // T3 took the token and then could not go on: it says so by itself, no person can help.
+            T3Refused: () => Effect.succeed(new T3Away({ reason: "failing" })),
           })
         );
         const before = yield* SubscriptionRef.get(state);
@@ -133,9 +136,12 @@ export const makeT3 = <R>({ address, token }: T3Place<R>) =>
       yield* Effect.gen(function* keep() {
         let wait = FIRST_WAIT;
         while (true) {
-          const worked = yield* once(address);
+          // A connection that worked starts the waits over.
+          if (yield* once(address)) {
+            wait = FIRST_WAIT;
+          }
           yield* Effect.sleep(wait);
-          wait = worked ? FIRST_WAIT : Math.min(wait * 2, LONGEST_WAIT);
+          wait = Math.min(wait * 2, LONGEST_WAIT);
         }
       }).pipe(Effect.forkScoped);
     }
