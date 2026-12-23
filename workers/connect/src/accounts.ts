@@ -646,6 +646,15 @@ export const membersOf = Effect.fnUntraced(function* membersOf(suite: string) {
     .toSorted((a, b) => a.id.localeCompare(b.id));
 });
 
+/** membersOfApp, among services already read. */
+export const appMembers = (suite: string, all: readonly Service[]) => {
+  const sorted = all
+    .filter((service) => appSuite(suiteOf(service)) === suite)
+    .toSorted((a, b) => a.id.localeCompare(b.id));
+  const own = sorted.filter((service) => suiteOf(service) === suite);
+  return own.length > 0 ? own : sorted;
+};
+
 /**
  * The services an OAuth app is set for under a suite's name: the suite's own, or, while none of them
  * runs, those of the suites kept apart that sign in through it.
@@ -653,12 +662,7 @@ export const membersOf = Effect.fnUntraced(function* membersOf(suite: string) {
 export const membersOfApp = Effect.fnUntraced(function* membersOfApp(
   suite: string
 ) {
-  const own = yield* membersOf(suite);
-  return own.length > 0
-    ? own
-    : (yield* services.list)
-        .filter((service) => appSuite(suiteOf(service)) === suite)
-        .toSorted((a, b) => a.id.localeCompare(b.id));
+  return appMembers(suite, yield* services.list);
 });
 
 /**
@@ -673,10 +677,21 @@ export const findSuite = Effect.fnUntraced(function* findSuite(
   if (Option.isSome(named)) {
     return { service: named.value, suite: suiteOf(named.value) };
   }
-  const members = yield* membersOfApp(id);
+  const members = yield* membersOf(id);
   const preferred = prefer === undefined ? undefined : members.find(prefer);
   const service = preferred ?? members[0] ?? (yield* findService(id));
   return { service, suite: suiteOf(service) };
+});
+
+/** The suite whose OAuth apps an id means, and a service that signs in through them (membersOfApp). */
+export const findAppSuite = Effect.fnUntraced(function* findAppSuite(
+  id: string
+) {
+  const [first] = Option.isSome(yield* services.get(id))
+    ? []
+    : yield* membersOfApp(id);
+  const service = first ?? (yield* findSuite(id)).service;
+  return { service, suite: appSuite(suiteOf(service)) };
 });
 
 /** How a service is connected: through its own sign-in page, or with a key. */

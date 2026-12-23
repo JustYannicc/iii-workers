@@ -6,6 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import {
   accountsOf,
+  appMembers,
   membersOfApp,
   publicUrl,
   services,
@@ -179,15 +180,14 @@ const clientRows = Effect.fnUntraced(function* clientRows() {
   );
   const redirect = yield* redirects;
   const place = yield* ownPlace;
+  const offered = (yield* services.list).filter(isOAuth);
   const rows = yield* Effect.forEach(
     // A suite kept apart has no apps of its own: they are listed under the suite they are set for,
     // with the services of the ones kept apart only while that suite has none here.
-    Map.groupBy((yield* services.list).filter(isOAuth), (service) =>
-      appSuite(suiteOf(service))
-    ).keys(),
+    new Set(offered.map((service) => appSuite(suiteOf(service)))),
     (suite) =>
       Effect.gen(function* appRows() {
-        const members = (yield* membersOfApp(suite)).filter(isOAuth);
+        const members = appMembers(suite, offered).filter(isOAuth);
         const [first] = members;
         return suiteRows(
           members,

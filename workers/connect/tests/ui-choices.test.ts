@@ -6,6 +6,7 @@ import { test } from "vitest";
 import { sample } from "../ui/fixtures/sample.ts";
 import {
   addLabel,
+  cannotLine,
   chosenInput,
   limitLines,
   likelyRefused,
@@ -146,6 +147,26 @@ test("what the provider withheld is said with what to do, and stays offered", ()
   );
   const none = google([account()]);
   assert.equal(withheldLine(none, rowOf(none)), undefined);
+});
+
+test("what an account can never use is said one way only, and not at all once the person left it out", () => {
+  const who = ["ada", "gmail.com"].join("@");
+  assert.ok(main);
+  const drawn = (choice: Partial<Account>) => {
+    const suite = google(
+      [account({ identity: { ...main.identity, name: who }, ...choice })],
+      SERVICES.map((each) =>
+        each.id === "google-admin" ? { ...each, not_for: ["gmail.com"] } : each
+      )
+    );
+    return [suite, rowOf(suite)] as const;
+  };
+  const withheld = drawn({ withheld: ["google-admin"] });
+  assert.equal(withheldLine(...withheld), undefined);
+  assert.match(cannotLine(...withheld) ?? "", /^Google Admin can't be used/u);
+  const left = drawn({ left_out: ["google-admin"] });
+  assert.equal(cannotLine(...left), undefined);
+  assert.ok(!missingFrom(...left).some(({ id }) => id === "google-admin"));
 });
 
 test("a long list of names is cut to the first ones and how many more", () => {

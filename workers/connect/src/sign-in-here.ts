@@ -239,19 +239,33 @@ export const signInTabsLayer = (
       let before: PanelBefore;
       let finished = false;
       let closing = 0;
-      const tidy = (at: number) => {
-        // The browser closed these itself (their ttl is the sign-in's expiry).
-        for (const [state, held] of pending) {
-          if (held.until <= at) {
+      const stop = (tab: string) =>
+        call(browserStop, { session_id: tab }).pipe(
+          Effect.tapError(() =>
+            Effect.logWarning("a sign-in's tab was not closed")
+          ),
+          // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
+          Effect.ignore,
+          Effect.provideContext(env)
+        );
+      // A tab has the time of every page of its press: one whose sign-in ran out on an earlier page
+      // is of no use any more, and nothing else would close it when the person tries again.
+      const tidy = Effect.gen(function* tidy() {
+        const at = yield* Clock.currentTimeMillis;
+        for (const [state, { tab, until }] of pending) {
+          if (until <= at) {
             pending.delete(state);
+            if (tab !== undefined) {
+              yield* stop(tab).pipe(Effect.forkIn(scope));
+            }
           }
         }
-      };
+      });
       const leavePanel = Effect.gen(function* leave() {
         if (!finished) {
           return;
         }
-        tidy(yield* Clock.currentTimeMillis);
+        yield* tidy;
         // The browser's list says which sign-ins still have a tab there. One whose tab is not known
         // yet is about to: it keeps the panel.
         const opens = [...pending.values()].some(
@@ -276,15 +290,6 @@ export const signInTabsLayer = (
           Effect.asVoid
         );
       };
-      const stop = (tab: string) =>
-        call(browserStop, { session_id: tab }).pipe(
-          Effect.tapError(() =>
-            Effect.logWarning("a sign-in's tab was not closed")
-          ),
-          // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
-          Effect.ignore,
-          Effect.provideContext(env)
-        );
       const close = (tab: string, afterMs: number) =>
         leaving(Effect.sleep(afterMs).pipe(Effect.andThen(stop(tab))));
       // The panel is left to the sign-ins still under way, the one that took its place among them.
@@ -359,7 +364,7 @@ export const signInTabsLayer = (
           }),
         opening: (state, until, of, panel) =>
           Effect.gen(function* opening() {
-            tidy(yield* Clock.currentTimeMillis);
+            yield* tidy;
             if (pending.size === 0 && closing === 0) {
               before = panel;
               finished = false;
