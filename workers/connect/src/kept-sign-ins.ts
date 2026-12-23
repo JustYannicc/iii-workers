@@ -25,24 +25,26 @@ const Kept = Schema.Struct({
   account: Schema.String,
   attempt: Schema.String,
   clientId: Schema.String,
-  clientRef: Schema.optionalKey(Schema.String),
-  /** The listed console it was started in. */
-  console: Schema.optionalKey(Schema.String),
+  clientRef: Schema.optional(Schema.String),
   expiresAt: Schema.Finite,
   /** The service whose row follows it: another than `service` on a later page of a press. */
   follows: Schema.String,
-  /** Started in iii's browser: only the tab opened for it finishes it. */
-  here: Schema.optionalKey(
-    Schema.Struct({
-      account: Schema.String,
-      suite: Schema.String,
-      tab: Schema.optionalKey(Schema.String),
-    })
-  ),
   later: Schema.Array(Services),
-  leftOut: Schema.optionalKey(Schema.Array(Schema.String)),
+  leftOut: Schema.optional(Schema.Array(Schema.String)),
   named: Schema.Boolean,
   onPage: Schema.Boolean,
+  origin: Schema.Struct({
+    /** The listed console it was started in. */
+    console: Schema.optionalKey(Schema.String),
+    /** Started in iii's browser: only the tab opened for it finishes it. */
+    here: Schema.optionalKey(
+      Schema.Struct({
+        account: Schema.String,
+        suite: Schema.String,
+        tab: Schema.optionalKey(Schema.String),
+      })
+    ),
+  }),
   page: Schema.String,
   redirectUri: Schema.String,
   renew: Schema.Boolean,
@@ -50,16 +52,16 @@ const Kept = Schema.Struct({
   scopes: Schema.Array(Schema.String),
   service: Service,
   services: Services,
-  site: Schema.optionalKey(Schema.String),
+  site: Schema.optional(Schema.String),
   /** What the same press came to on the pages before this one. */
-  sofar: Schema.optionalKey(
+  sofar: Schema.optional(
     Schema.Struct({
       record: AccountRecord,
       service: Service,
       withheld: Schema.Array(Schema.String),
     })
   ),
-  startedOn: Schema.optionalKey(Schema.String),
+  startedOn: Schema.optional(Schema.String),
   verifier: Schema.String,
 });
 export type KeptSignIn = typeof Kept.Type;

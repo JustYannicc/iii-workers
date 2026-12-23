@@ -227,33 +227,10 @@ const renewedBy = (
 });
 
 /** A sign-in as it is kept: everything of it but who follows it. */
-const toKeep = ({
-  clientRef,
-  leftOut,
-  origin,
-  progress,
-  site,
-  sofar,
-  startedOn,
-  ...rest
-}: Attempt): KeptSignIn => ({
+const toKeep = ({ progress, ...rest }: Attempt): KeptSignIn => ({
   ...rest,
-  ...origin,
   attempt: progress.id,
   follows: progress.service,
-  ...(clientRef === undefined ? {} : { clientRef }),
-  ...(leftOut === undefined ? {} : { leftOut }),
-  ...(site === undefined ? {} : { site }),
-  ...(startedOn === undefined ? {} : { startedOn }),
-  ...(sofar === undefined
-    ? {}
-    : {
-        sofar: {
-          record: sofar.record,
-          service: sofar.service,
-          withheld: sofar.withheld,
-        },
-      }),
 });
 
 const allOAuth = (all: readonly Service[]) => all.filter(isOAuth);
@@ -263,8 +240,6 @@ const fromKept = (
   {
     attempt: _id,
     follows: _row,
-    console,
-    here,
     later,
     service,
     services: asked,
@@ -281,10 +256,6 @@ const fromKept = (
         startedOn: undefined,
         ...rest,
         later: later.map(allOAuth),
-        origin: {
-          ...(console === undefined ? {} : { console }),
-          ...(here === undefined ? {} : { here }),
-        },
         progress,
         service,
         services: allOAuth(asked),
@@ -1492,13 +1463,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           Math.max(kept.expiresAt, at + STARTS_WITHIN_MS),
           kept.attempt
         );
-        yield* states.cameFrom(progress.id, kept.console);
+        yield* states.cameFrom(progress.id, kept.origin.console);
         const attempt = fromKept(kept, progress);
         if (attempt === undefined) {
           return;
         }
-        if (kept.here !== undefined) {
-          yield* place(kept.here, kept.expiresAt);
+        if (kept.origin.here !== undefined) {
+          yield* place(kept.origin.here, kept.expiresAt);
         }
         attempts.set(state, attempt);
         return kept.service.id;
