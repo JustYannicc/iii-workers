@@ -9,7 +9,7 @@ export const settings = defineSettings({
     questionMessages: Schema.Boolean.annotate({
       title: "Messages about questions",
       description:
-        "Sends a message when an agent or an automation asks a question. Off: questions wait in Inbox without one. Requests for approval always send one.",
+        "Sends a message when an agent or an automation asks a question. Off: questions wait in Inbox without one. Requests for approval always send one, and so does an item whose details Inbox cannot read, since it may be one.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   }),
 });
