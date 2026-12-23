@@ -34,6 +34,24 @@ export const settings = defineSettings({
       title: "Model for new threads",
       description: "The model that agent uses, as T3 Code names it.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+    agent_threads_running: Schema.Int.check(
+      Schema.isBetween({ minimum: 0, maximum: 50 })
+    )
+      .annotate({
+        title: "Threads iii's agents may run at once",
+        description:
+          "How many threads that iii's agents started may be at work at the same time. 0 stops them from starting any.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
+    agent_threads_daily: Schema.Int.check(
+      Schema.isBetween({ minimum: 0, maximum: 500 })
+    )
+      .annotate({
+        title: "Threads iii's agents may start in 24 hours",
+        description:
+          "Threads you start yourself, and those of schedules and other workers, are not counted.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
     shown_threads: Schema.Int.check(
       Schema.isBetween({ minimum: 0, maximum: 150 })
     )

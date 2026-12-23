@@ -42,6 +42,10 @@ export const item = Schema.Union([
     ...base,
     createdBy: Schema.String,
     messageId: Schema.String,
+    /** Set on a message a schedule of T3's wrote; T3 still calls its author the user. */
+    scheduledTaskId: text,
+    /** Set on a message another thread's agent wrote. */
+    senderThreadId: text,
     text: Schema.String,
     type: Schema.Literal("user_message"),
   }),

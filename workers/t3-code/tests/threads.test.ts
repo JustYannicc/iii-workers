@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { Effect, Layer, Redacted } from "effect";
 import type { Scope } from "effect";
 import type { WideEvent } from "evlog";
-import { call, serve, testLayer, waitFor } from "iii-effect";
+import { call, implement, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
+import { chatTitle } from "../src/chat/stock.ts";
 import {
   NoModelChosen,
   NoSuchProject,
@@ -17,6 +18,7 @@ import {
   T3Refused,
   T3Unanswered,
   threads,
+  TooManyThreads,
 } from "../src/contracts.ts";
 import { settings } from "../src/settings.ts";
 import { socketAddress } from "../src/t3/address.ts";
@@ -28,7 +30,7 @@ import {
   threadsLive,
 } from "../src/threads.ts";
 import { project, snapshot, standIn, thread, usual } from "./stand-in.ts";
-import type { Asked } from "./stand-in.ts";
+import type { Answer, Asked } from "./stand-in.ts";
 
 const projectNamed = (id: string, title: string) => ({
   ...project,
@@ -55,6 +57,11 @@ const until = <E>(what: string, check: Effect.Effect<boolean, E, IIIWorker>) =>
     )
   );
 
+/** A chat of iii's, by its title. */
+const titleLive = implement(chatTitle, () =>
+  Effect.succeed({ meta: { title: "Plan the week" } })
+);
+
 const failing = (input: typeof start.input.Type) =>
   Effect.flip(call(start, input));
 
@@ -63,7 +70,8 @@ const against =
   (
     url: string | undefined,
     token: () => string,
-    chosen?: { readonly model: string; readonly provider: string }
+    chosen?: { readonly model: string; readonly provider: string },
+    caller?: string
   ) =>
   <A, E>(
     effect: (
@@ -73,7 +81,7 @@ const against =
     const events: WideEvent[] = [];
     return effect(events).pipe(
       Effect.provide(
-        serve(statusLive, projectsLive, threadsLive, startLive).pipe(
+        serve(statusLive, projectsLive, threadsLive, startLive, titleLive).pipe(
           Layer.provide(
             t3Layer({
               address: socketAddress(url),
@@ -82,6 +90,8 @@ const against =
           ),
           Layer.provide(
             settings.of({
+              agent_threads_daily: 3,
+              agent_threads_running: 2,
               model: chosen?.model ?? "",
               project: "",
               shown_days: 7,
@@ -92,6 +102,7 @@ const against =
           ),
           Layer.provideMerge(
             testLayer({
+              caller: { worker: caller ?? "somebody" },
               name: "t3-code",
               onEvent: (event) => {
                 events.push(event);
@@ -533,6 +544,121 @@ test("a token without T3's scope for reading needs a person, as a refused one do
             Effect.map((answer) => answer.reason === "refused")
           )
         )
+      );
+    })
+  );
+});
+
+/** An agent's request from one chat, as iii's harness marks it. */
+const begin = (message: string) =>
+  call(
+    start,
+    { message, project: "p-demo", request_id: message },
+    { metadata: { __harness_session: "s_plan" } }
+  );
+
+/** T3 that takes every thread and has it at work until `done` names it. */
+const busy = (done: ReadonlySet<string>) => {
+  const taken: string[] = [];
+  const rows = () =>
+    taken.map((id) => ({
+      ...thread,
+      activeRunId: done.has(id) ? null : "run-1",
+      id,
+    }));
+  const answer: Answer = (asked) => {
+    if (isList(asked)) {
+      return { stream: [snapshot([project], rows())] };
+    }
+    const id =
+      /"threadId":"(?<id>[^"]+)"/u.exec(JSON.stringify(asked.payload))?.groups
+        ?.id ?? "";
+    const isKnown = taken.includes(id);
+    if (!isKnown) {
+      taken.push(id);
+    }
+    return { value: { resumed: isKnown, threadId: id } };
+  };
+  return { answer, rows, taken };
+};
+
+test("iii's agents have a number of threads, and each says which chat it came from", async () => {
+  await run(
+    Effect.gen(function* counting() {
+      const done = new Set<string>();
+      const t3Threads = busy(done);
+      const t3 = yield* standIn({
+        answer: t3Threads.answer,
+        token: () => "good",
+      });
+      const chosen = { model: "m", provider: "codex" };
+      yield* against(
+        t3.url,
+        () => "good",
+        chosen,
+        "harness"
+      )(() =>
+        Effect.gen(function* asking() {
+          yield* until("the connection", connected);
+          const first = yield* begin("one");
+          assert.partialDeepStrictEqual(t3.asked.at(-1)?.payload, {
+            initialMessage: {
+              text: "one\n\n(Started from iii by an agent, in the chat “Plan the week”.)",
+            },
+          });
+          yield* begin("two");
+          const third = yield* Effect.flip(begin("three"));
+          assert.ok(third instanceof TooManyThreads);
+          assert.equal(third.of, "running");
+          // The first request again finds its thread, whatever the number says.
+          assert.deepEqual(yield* begin("one"), {
+            already_started: true,
+            thread_id: first.thread_id,
+          });
+          // Two are done, so a third may start; it is the last one of the day.
+          for (const id of t3Threads.taken) {
+            done.add(id);
+          }
+          for (const row of t3Threads.rows()) {
+            t3.send({
+              kind: "thread.updated",
+              location: "active",
+              sequence: 70,
+              thread: row,
+            });
+          }
+          yield* until(
+            "both to be done",
+            call(threads, {}).pipe(
+              Effect.map((answer) => answer.threads.length === 2)
+            )
+          );
+          yield* until("a third one", begin("three").pipe(Effect.as(true)));
+          const fourth = yield* Effect.flip(begin("four"));
+          assert.ok(fourth instanceof TooManyThreads);
+          assert.equal(t3Threads.taken.length, 3);
+          assert.equal(t3Threads.taken[0], first.thread_id);
+        })
+      );
+      // Another worker, such as one that watches the mail, is not held to the number.
+      yield* against(
+        t3.url,
+        () => "good",
+        chosen,
+        "events"
+      )(() =>
+        Effect.gen(function* asking() {
+          yield* until("the connection", connected);
+          for (const message of ["a", "b", "c", "d"]) {
+            yield* call(start, { message, project: "p-demo" });
+          }
+          assert.equal(t3Threads.taken.length, 7);
+          assert.ok(
+            JSON.stringify(t3.asked.at(-1)?.payload).includes(
+              "(Started from iii by events.)"
+            )
+          );
+        })
       );
     })
   );

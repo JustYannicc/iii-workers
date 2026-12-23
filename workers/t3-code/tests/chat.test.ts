@@ -157,6 +157,8 @@ const worker = (
     ),
     Layer.provide(
       settings.of({
+        agent_threads_daily: 20,
+        agent_threads_running: 5,
         model: "",
         project: "",
         provider: "",

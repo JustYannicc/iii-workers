@@ -135,6 +135,15 @@ export const listChats = defineFunction({
   }),
 });
 
+export const chatTitle = defineFunction({
+  description: "One chat's metadata.",
+  id: "session::get",
+  input: Schema.Struct({ session_id: Schema.String }),
+  output: Schema.NullOr(
+    Schema.Struct({ meta: Schema.Struct({ title: Schema.String }) })
+  ),
+});
+
 export const setMeta = defineFunction({
   description: "Changes a chat's title.",
   id: "session::set-meta",

@@ -45,6 +45,8 @@ A new token counts at the next connection, without a restart: within 15 seconds 
 | --- | --- | --- |
 | `token` | `secret://T3_CODE_TOKEN` | The secret holding the token T3 Code issued |
 | `project` | empty | The project of a chat begun in the console when its folder is not a project's: name, folder or id. Not needed while there is only one |
+| `agent_threads_running` | `5` | How many threads started by iii's agents may be at work at once |
+| `agent_threads_daily` | `20` | How many iii's agents may start in 24 hours. A person's own threads, and those of schedules and other workers, are not counted |
 | `shown_threads` | `40` | How many of the latest threads stand among iii's chats |
 | `shown_days` | `7` | Threads nobody used for longer stay in T3 Code only |
 | `provider` | empty | The agent of a new thread when neither the caller nor the project names one, by the id of its entry in T3 Code, such as `codex` |
@@ -78,7 +80,7 @@ A message an agent, a schedule or T3 Code itself wrote is shown as a note, never
 - `t3-code::threads::list`: its threads that are not archived, the last changed first. What T3 Code shows inside another thread is left out: a sub-agent's thread, a side chat, a workflow's step.
 - `t3-code::threads::start`: a new thread with its first message. It answers as soon as T3 Code has taken the thread, not when the agent is done. With the same `request_id`, project and message again it answers the same thread and starts nothing.
 
-A new thread runs with full access, as T3 Code starts its own: the agent may do in the project what the person may, any command included. So no rule lets an agent in iii call `threads::start` by itself: list it in the approval gate's `always_ask`.
+A new thread runs with full access, as T3 Code starts its own: the agent may do in the project what the person may, any command included. iii's own agents may start threads too, up to the two numbers in the settings; one more fails with `TooManyThreads` and says which number. The first message ends with a line that names who started the thread: the agent's chat, or the worker.
 
 ## What T3 Code refuses
 

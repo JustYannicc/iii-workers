@@ -1,9 +1,9 @@
 // What the worker offers: ids, typed input and output, typed failures. A worker that calls them
 // imports this file (`import { start } from "t3-code/contracts"`).
 import * as Schema from "effect/Schema";
-import { defineFunction } from "iii-effect/contract";
+import { CallFailed, defineFunction } from "iii-effect/contract";
 
-import { NoModelChosen, NoSuchProject } from "./failures.ts";
+import { NoModelChosen, NoSuchProject, TooManyThreads } from "./failures.ts";
 import { awayReason, T3Away, T3Refused, T3Unanswered } from "./t3/failures.ts";
 
 export {
@@ -15,7 +15,12 @@ export {
   steerTurn,
   takeTurn,
 } from "./chat/contracts.ts";
-export { NoModelChosen, NoSuchProject, NotFromHarness } from "./failures.ts";
+export {
+  NoModelChosen,
+  NoSuchProject,
+  NotFromHarness,
+  TooManyThreads,
+} from "./failures.ts";
 export { T3Away, T3Refused, T3Unanswered } from "./t3/failures.ts";
 
 export const status = defineFunction({
@@ -102,6 +107,8 @@ export const start = defineFunction({
     T3Unanswered,
     NoSuchProject,
     NoModelChosen,
+    TooManyThreads,
+    CallFailed,
   ]),
   id: "t3-code::threads::start",
   input: Schema.Struct({

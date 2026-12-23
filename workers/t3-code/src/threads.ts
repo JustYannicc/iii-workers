@@ -8,6 +8,7 @@ import { projects, start, status, T3Unanswered, threads } from "./contracts.ts";
 import { NoModelChosen, NoSuchProject } from "./failures.ts";
 import { idFor } from "./ids.ts";
 import { settings } from "./settings.ts";
+import { asker, counted, signature } from "./started.ts";
 import { BROKE } from "./t3/link.ts";
 import { isListed, openProjects } from "./t3/list.ts";
 import type { T3List } from "./t3/list.ts";
@@ -131,7 +132,8 @@ export const startLive = implement(start, (input) =>
   Effect.gen(function* startHandler() {
     const log = yield* EvlogLogger;
     const t3 = yield* T3;
-    const project = yield* findProject(yield* t3.list, input.project);
+    const list = yield* t3.list;
+    const project = yield* findProject(list, input.project);
     const model = yield* chooseModel(project, input);
     log.set({
       t3: {
@@ -145,21 +147,24 @@ export const startLive = implement(start, (input) =>
     // The project and the message are part of it: two callers may count their requests alike.
     const same = [request, project.id, input.message];
     const link = yield* t3.link;
-    const started = yield* link
+    const threadId = idFor("start-thread", ...same);
+    const by = yield* asker;
+    const from = yield* signature(by);
+    const launch = link
       .launch({
         commandId: idFor("start", ...same),
         generateTitle: input.title === undefined,
         initialMessage: {
           attachments: [],
           messageId: idFor("start-message", ...same),
-          text: input.message,
+          text: `${input.message}${from}`,
         },
         interactionMode: "default",
         modelSelection: model,
         projectId: project.id,
         // As T3 starts its own: the agent may do what the person may.
         runtimeMode: "full-access",
-        threadId: idFor("start-thread", ...same),
+        threadId,
         title: input.title ?? titleFrom(input.message),
         workspaceStrategy:
           input.worktree === undefined
@@ -172,9 +177,16 @@ export const startLive = implement(start, (input) =>
           failure._tag === "T3Away" || failure.refusal === BROKE
             ? new T3Unanswered({ request_id: request })
             : failure
-        )
+        ),
+        Effect.map((taken) => ({
+          already_started: taken.resumed,
+          thread_id: taken.threadId,
+        }))
       );
-    log.set({ t3: { resumed: started.resumed, thread: started.threadId } });
-    return { already_started: started.resumed, thread_id: started.threadId };
+    const started = yield* by.isAgent
+      ? counted(list, threadId, launch)
+      : launch;
+    log.set({ t3: { agent: by.isAgent, thread: started.thread_id } });
+    return started;
   })
 );

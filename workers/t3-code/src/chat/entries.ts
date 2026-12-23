@@ -208,7 +208,9 @@ const written = (
     {
       id: entryOfKey(messageKey(item.messageId)),
       message:
-        item.createdBy === "user"
+        item.createdBy === "user" &&
+        item.scheduledTaskId === undefined &&
+        item.senderThreadId === undefined
           ? { content: says(item.text), role: "user", timestamp: at }
           : notice(clip(item.text), at),
     },

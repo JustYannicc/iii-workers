@@ -29,3 +29,15 @@ export class NotFromHarness extends Schema.TaggedError<NotFromHarness>()(
   "NotFromHarness",
   {}
 ) {}
+
+/** iii's agents have as many threads as they may. A person and iii's schedules are not counted. */
+export class TooManyThreads extends Schema.TaggedError<TooManyThreads>()(
+  "TooManyThreads",
+  { limit: Schema.Int, of: Schema.Literals(["running", "today"]) }
+) {
+  override get message() {
+    return this.of === "running"
+      ? `iii's agents already have ${this.limit} threads at work in T3 Code. Wait until one is done.`
+      : `iii's agents have started ${this.limit} threads in T3 Code in the last 24 hours, as many as they may.`;
+  }
+}
