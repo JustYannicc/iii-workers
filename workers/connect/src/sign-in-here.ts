@@ -592,12 +592,16 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       yield* panelBefore
     );
     const at = yield* Clock.currentTimeMillis;
+    // The one tab goes through every page of the press, each with its own time.
+    const wholePress = Math.max(
+      1,
+      Math.ceil(started.expiresAt - at) * started.pages
+    );
     const opened = yield* call(browserStart, {
       allow: [allowedPath(base.value)],
       incognito: input.private === true,
       preview: true,
-      // The one tab goes through every page of the press, each with its own time.
-      ttl_ms: Math.max(1, Math.ceil(started.expiresAt - at) * started.pages),
+      ttl_ms: wholePress,
       url: started.url,
     }).pipe(
       Effect.option,
@@ -640,7 +644,7 @@ export const signInHereLive = implement(signInHereFn, (input) =>
     return {
       account,
       attempt: started.attempt,
-      expires_at: new Date(started.expiresAt).toISOString(),
+      expires_at: new Date(at + wholePress).toISOString(),
       outcome: "opened" as const,
       tab,
     };

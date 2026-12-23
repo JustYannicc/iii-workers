@@ -525,6 +525,39 @@ test("what a later page came to is noted on the account of the press, never on a
   );
 });
 
+test("a later page that gave nothing is announced once more, so every open page reads it", async () => {
+  const made = makeWorld();
+  await world(made)(
+    Effect.gen(function* announced() {
+      const signIns = yield* SignIns;
+      const [mail] = ALL;
+      assert.ok(mail !== undefined);
+      const started = yield* signIns.start(mail, "main", ["mail", "projects"]);
+      const { next } = yield* signIns.finish(provider.consent(started.url));
+      assert.ok(next !== undefined);
+      const before = made.events.length;
+      yield* signIns.finish({ error: "access_denied", state: next.state });
+      assert.deepEqual(
+        made.events
+          .slice(before)
+          .map(({ message, service }) => [service, message]),
+        [["google", "google (main) is connected, without projects."]]
+      );
+      // One that gave everything is announced by itself alone.
+      const count = made.events.length;
+      yield* press({
+        account: "main",
+        service: "mail",
+        services: ["projects", "sleep"],
+      });
+      assert.deepEqual(
+        made.events.slice(count).map(({ service }) => service),
+        ["google-cloud", "google-health"]
+      );
+    })
+  );
+});
+
 test("a name a person chose, taken by someone else in another suite, gets a number", async () => {
   await world()(
     Effect.gen(function* chosen() {

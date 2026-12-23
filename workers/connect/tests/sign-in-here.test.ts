@@ -459,6 +459,9 @@ test("one tab goes through every page of a press, says between them what comes n
       // The tab has the time of both pages.
       const lifetime = seen.started[0]?.ttl_ms ?? 0;
       assert.ok(lifetime > 15 * 60_000 && lifetime <= 20 * 60_000);
+      // And so long the row waits for it.
+      const waits = Date.parse(opened.expires_at) - Date.now();
+      assert.ok(waits > 15 * 60_000 && waits <= 20 * 60_000);
       const first = provider.consent(seen.started[0]?.url ?? "");
       // The same answer twice at once, as a reload sends it: one finishes, the other waits.
       const [between, twice] = yield* Effect.all(

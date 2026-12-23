@@ -1476,7 +1476,23 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           until: attempt.expiresAt,
         });
         if (result.next === undefined) {
-          yield* attempt.progress.done(result.record.account);
+          const { record, service, withheld } = result;
+          // What a later page did not give was noted after the account was announced: said again, so
+          // every open page reads it.
+          if (
+            withheld.length > 0 &&
+            (sofar !== undefined || attempt.later.length > 0)
+          ) {
+            yield* savedAfterwards(
+              announceConnected(
+                suiteName(service),
+                record,
+                yield* now,
+                `, without ${withheld.join(", ")}`
+              )
+            );
+          }
+          yield* attempt.progress.done(record.account);
         }
         return result;
       });
