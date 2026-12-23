@@ -1,0 +1,142 @@
+// One change others may see, as the tests put it through its paces: without the person's approval,
+// approved for something else than the id names, refused by the service, and approved. The table in
+// changes.ts holds one per function.
+import assert from "node:assert/strict";
+
+import { refusedWith, withConnect } from "connect/testing";
+import type { Answer, Refusal, Sent } from "connect/testing";
+import { Layer, Schema } from "effect";
+import { call, serve } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { GateStandIn } from "person-approval/testing";
+
+import { functions } from "../src/functions.ts";
+import { service } from "../src/service.ts";
+
+type Json = typeof Schema.Json.Type;
+
+/** approval-gate with receipts, standing in: only a person's allow of a call lets it run. */
+export const gate = new GateStandIn();
+
+/** The call as the agent harness makes it for a session, once the gate released it. */
+export const fromSession = { metadata: { __harness_session: "s_1" } };
+export const SESSION = "s_1";
+
+const ok = (body: Json): Answer => ({ body, status: 200 });
+/** What Spotify answers a change with. */
+const NOTHING = ok(null);
+/** The artist of Spotify's own example, and the same id naming someone else. */
+const there = ok({
+  id: "0TnOYISbd1XYRBk9myaseg",
+  name: "Pitbull",
+  type: "artist",
+});
+const otherwise = ok({ name: "Someone else" });
+
+const standIn = (answer: Answer | ((sent: Sent) => Answer)) =>
+  withConnect(Layer.mergeAll(functions, serve(gate.consume)), answer, {
+    caller: { worker: "harness" },
+    service: service.service,
+  });
+
+/** What a run of the change came to: why it failed, if it did, and what was sent. */
+interface Ran {
+  readonly failure: string;
+  readonly sent: readonly Sent[];
+}
+
+export interface Change {
+  readonly id: string;
+  readonly expected: {
+    readonly answer: Json;
+    /** What the person approving it reads. */
+    readonly line: string;
+    /** Every request, in order, as wentTo writes it. */
+    readonly paths: readonly string[];
+    /** The body of the change itself. */
+    readonly body?: Json;
+  };
+  /** The call the person said no to. */
+  readonly denied: () => Promise<Ran>;
+  /** The call approved, while the id names something else than the person read. */
+  readonly elsewhere: () => Promise<Ran>;
+  /** The call approved, and the change itself refused with words of the service's own. */
+  readonly refused: () => Promise<Refusal | undefined>;
+  /** The call approved, then made again: its answer, and why the second did not run. */
+  readonly approved: () => Promise<Ran & { readonly answer: Json }>;
+  readonly line: () => Promise<string>;
+}
+
+const reads = ({ method }: Sent) => method === "GET";
+const toJson = Schema.decodeUnknownSync(Schema.Json);
+const Reason = Schema.Struct({ reason: Schema.String });
+const isReason = Schema.is(Reason);
+
+/** A NeedsPersonApproval's reason, else the failure's name. */
+const nameOf = (failure: { readonly _tag: string }) =>
+  failure._tag === "NeedsPersonApproval" && isReason(failure)
+    ? failure.reason
+    : failure._tag;
+
+export const change = <I, O, E extends { readonly _tag: string }>(spec: {
+  readonly contract: FunctionSpec<I, O, E>;
+  readonly describe: FunctionSpec<
+    { readonly arguments: I },
+    { readonly summary: string },
+    never
+  >;
+  readonly expected: Change["expected"];
+  readonly input: I;
+}): Change => {
+  const { contract, describe, expected, input } = spec;
+  const allow = () => {
+    gate.clear();
+    gate.allow(contract, input, SESSION);
+  };
+  const failing = async (worker: ReturnType<typeof standIn>) => {
+    const result = await worker.run(call(contract, input, fromSession));
+    assert.ok(result._tag === "Failure", `${contract.id} went through`);
+    return result.failure;
+  };
+  return {
+    approved: async () => {
+      allow();
+      const worker = standIn((sent) => (reads(sent) ? there : NOTHING));
+      const result = await worker.run(call(contract, input, fromSession));
+      assert.ok(result._tag === "Success", JSON.stringify(result));
+      const failure = nameOf(await failing(worker));
+      return { answer: toJson(result.success), failure, sent: worker.sent };
+    },
+    denied: async () => {
+      gate.clear();
+      gate.decide("person_denies", SESSION, contract.id, input);
+      const worker = standIn(there);
+      return { failure: nameOf(await failing(worker)), sent: worker.sent };
+    },
+    elsewhere: async () => {
+      allow();
+      const worker = standIn((sent) => (reads(sent) ? otherwise : NOTHING));
+      return { failure: nameOf(await failing(worker)), sent: worker.sent };
+    },
+    expected,
+    id: contract.id,
+    line: async () => {
+      const result = await standIn(NOTHING).run(
+        call(describe, { arguments: input })
+      );
+      assert.ok(result._tag === "Success");
+      return result.success.summary;
+    },
+    refused: async () => {
+      allow();
+      const worker = standIn((sent) =>
+        reads(sent)
+          ? there
+          : { body: { error: "words of the service" }, status: 403 }
+      );
+      const failure = await failing(worker);
+      assert.ok(!JSON.stringify(failure).includes("words of the service"));
+      return refusedWith(failure);
+    },
+  };
+};

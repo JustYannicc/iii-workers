@@ -1,7 +1,7 @@
 iii: v1
 name: spotify
 language: javascript
-description: Spotify search, playlists and playback control as functions, for any Spotify account connected through connect.
+description: Spotify search, library, playlists, listening and playback control as functions, for any Spotify account connected through connect.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

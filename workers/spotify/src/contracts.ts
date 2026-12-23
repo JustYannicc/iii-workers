@@ -3,7 +3,8 @@
 // `account`, the name of a connected Spotify account; without it the default account is used.
 // Functions that change nothing say so (`readOnly`); the rest act in the person's name.
 // This file has the catalog and the playlists; playback.contracts.ts has devices, playback and
-// the queue.
+// the queue, saved.contracts.ts the library, listening.contracts.ts what the person listens to,
+// and approved.contracts.ts what others can see, which waits for the person.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -25,6 +26,31 @@ import {
 } from "./shapes.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { NeedsPersonApproval } from "person-approval/contract";
+export {
+  describeFollowArtist,
+  describeUnfollowArtist,
+  describeUpdatePlaylist,
+  followArtist,
+  NotWhatWasApproved,
+  unfollowArtist,
+  updatePlaylist,
+} from "./approved.contracts.ts";
+export {
+  listFollowedArtists,
+  listRecentlyPlayed,
+  listTopArtists,
+  listTopTracks,
+} from "./listening.contracts.ts";
+export {
+  checkLibrary,
+  listSavedAlbums,
+  listSavedEpisodes,
+  listSavedShows,
+  listSavedTracks,
+  removeFromLibrary,
+  saveToLibrary,
+} from "./saved.contracts.ts";
 export {
   Accepted,
   addToQueue,
@@ -38,6 +64,7 @@ export {
   previous,
   Repeat,
   repeat,
+  seek,
   shuffle,
   transfer,
   volume,
@@ -52,6 +79,7 @@ export {
   PlaylistItem,
   ContextRef,
   PlayableRef,
+  Show,
   SpotifyId,
   Track,
 } from "./shapes.ts";

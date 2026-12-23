@@ -100,3 +100,17 @@ export const device = {
   type: "Speaker",
   volume_percent: 40,
 };
+
+/** A show as Spotify's reference has it (ShowBase), cut down as the rest. */
+export const show = {
+  description: "A show.",
+  explicit: false,
+  id: "s1",
+  is_externally_hosted: false,
+  languages: ["en"],
+  media_type: "audio",
+  name: "A Show",
+  total_episodes: 12,
+  type: "show",
+  uri: "spotify:show:s1",
+};

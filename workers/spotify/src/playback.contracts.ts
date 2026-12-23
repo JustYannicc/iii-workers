@@ -146,6 +146,23 @@ export const previous = defineFunction({
   output: Accepted,
 });
 
+export const seek = defineFunction({
+  description:
+    "Jumps to a place in the track or episode that plays. Past its end, Spotify goes on to the next one.",
+  error: Failure,
+  id: "spotify::playback::seek",
+  input: Schema.Struct({
+    account,
+    device_id: deviceId,
+    position_ms: NonNegativeInt.annotate({
+      description:
+        "Where to, in milliseconds from its start. To skip ahead or back, add to or take from progress_ms of spotify::playback::get.",
+    }),
+  }),
+  onBehalf: "nobody_else",
+  output: Accepted,
+});
+
 export const shuffle = defineFunction({
   description: "Turns shuffle on or off.",
   error: Failure,

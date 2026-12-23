@@ -1,0 +1,156 @@
+// The person's library: saving to it, removing from it, and reading what is in it. Nobody else
+// sees it, so the changes are the person's own (`onBehalf: "nobody_else"`). Since February 2026
+// Spotify has one path for saving and removing anything (PUT and DELETE /me/library).
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+
+import { LATER_RIGHT, service } from "./service.ts";
+import {
+  Album,
+  Episode,
+  limitUpTo,
+  NextOffset,
+  offset,
+  SavableRef,
+  SaveCheckRef,
+  Show,
+  Track,
+} from "./shapes.ts";
+
+const { account, Failure } = service;
+
+/** Most things Spotify takes in one change to the library, or one question about it. */
+const MOST = 40;
+
+const uris = (description: string) =>
+  Schema.Array(SavableRef)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(MOST))
+    .annotate({ description });
+
+const Changed = Schema.Struct({
+  uris: Schema.Array(Schema.String).annotate({
+    description: "What was asked for, each as its URI.",
+  }),
+});
+
+export const saveToLibrary = defineFunction({
+  description:
+    "Saves tracks, albums, shows or episodes to a Spotify account's library: Liked Songs for a track. Saving what is already there changes nothing.",
+  error: Failure,
+  id: "spotify::library::save",
+  input: Schema.Struct({
+    account,
+    uris: uris("What to save: up to 40 tracks, albums, shows or episodes."),
+  }),
+  onBehalf: "nobody_else",
+  output: Changed,
+});
+
+export const removeFromLibrary = defineFunction({
+  description:
+    "Takes tracks, albums, shows or episodes out of a Spotify account's library. They can be saved again.",
+  error: Failure,
+  id: "spotify::library::remove",
+  input: Schema.Struct({
+    account,
+    uris: uris("What to remove: up to 40 tracks, albums, shows or episodes."),
+  }),
+  onBehalf: "nobody_else",
+  output: Changed,
+});
+
+export const checkLibrary = defineFunction({
+  description: `Says which tracks, albums, shows, episodes or playlists are in a Spotify account's library, and which artists it follows. ${LATER_RIGHT}`,
+  error: Failure,
+  id: "spotify::library::check",
+  input: Schema.Struct({
+    account,
+    uris: Schema.Array(SaveCheckRef)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(MOST))
+      .annotate({ description: "What to ask about: up to 40 things." }),
+  }),
+  output: Schema.Struct({
+    items: Schema.Array(
+      Schema.Struct({
+        saved: Schema.Boolean.annotate({
+          description: "Whether it is saved; for an artist, followed.",
+        }),
+        uri: Schema.String,
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
+const input = Schema.Struct({ account, limit: limitUpTo(50, 20), offset });
+
+const added_at = Schema.String.annotate({
+  description: "When the person saved it (RFC 3339).",
+});
+
+/** One page of saved things, the last saved first. */
+const pageWith = <F extends Schema.Struct.Fields>(fields: F) => ({
+  ...fields,
+  next_offset: NextOffset,
+  total: Schema.Int,
+});
+
+export const listSavedTracks = defineFunction({
+  description: `Lists the tracks a Spotify account saved, its Liked Songs. ${LATER_RIGHT}`,
+  error: Failure,
+  id: "spotify::saved-tracks::list",
+  input,
+  output: Schema.Struct(
+    pageWith({
+      tracks: Schema.Array(Schema.Struct({ added_at, track: Track })),
+    })
+  ),
+  readOnly: true,
+});
+
+export const listSavedAlbums = defineFunction({
+  description: `Lists the albums a Spotify account saved. ${LATER_RIGHT}`,
+  error: Failure,
+  id: "spotify::saved-albums::list",
+  input,
+  output: Schema.Struct(
+    pageWith({
+      albums: Schema.Array(
+        Schema.Struct({
+          added_at,
+          album: Schema.Struct({
+            ...Album.fields,
+            artists: Track.fields.artists,
+          }),
+        })
+      ),
+    })
+  ),
+  readOnly: true,
+});
+
+export const listSavedShows = defineFunction({
+  description: `Lists the podcasts and other shows a Spotify account saved. ${LATER_RIGHT}`,
+  error: Failure,
+  id: "spotify::saved-shows::list",
+  input,
+  output: Schema.Struct(
+    pageWith({
+      shows: Schema.Array(Schema.Struct({ added_at, show: Show })),
+    })
+  ),
+  readOnly: true,
+});
+
+export const listSavedEpisodes = defineFunction({
+  description: `Lists the podcast episodes a Spotify account saved. ${LATER_RIGHT}`,
+  error: Failure,
+  id: "spotify::saved-episodes::list",
+  input,
+  output: Schema.Struct(
+    pageWith({
+      episodes: Schema.Array(Schema.Struct({ added_at, episode: Episode })),
+    })
+  ),
+  readOnly: true,
+});

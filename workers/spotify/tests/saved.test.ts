@@ -1,0 +1,410 @@
+// The library and what the person listens to, with a stand-in for connect. The answers are shaped as
+// Spotify's description of its Web API for personal apps gives them
+// (https://developer.spotify.com/reference/web-api/open-api-schema-personal.yaml). No engine, no
+// connect, no Spotify.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+import { refusedWith, withConnect } from "connect/testing";
+import { call } from "iii-effect";
+import { test } from "vitest";
+
+import {
+  checkLibrary,
+  listFollowedArtists,
+  listRecentlyPlayed,
+  listSavedAlbums,
+  listSavedEpisodes,
+  listSavedShows,
+  listSavedTracks,
+  listTopArtists,
+  listTopTracks,
+  removeFromLibrary,
+  saveToLibrary,
+  seek,
+} from "../src/contracts.ts";
+import { functions } from "../src/functions.ts";
+import { album, artist, episode, page, show, track } from "./fixtures.ts";
+
+const ADDED = "2026-12-01T10:00:00Z";
+const ARTIST = { id: "a1", name: "Some Artist", uri: "spotify:artist:a1" };
+const ALBUM = {
+  id: "al1",
+  name: "Some Album",
+  release_date: "1997-05-21",
+  uri: "spotify:album:al1",
+};
+/** A track as the worker hands it on. */
+const TRACK = {
+  album: ALBUM,
+  artists: [ARTIST],
+  duration_ms: 200_000,
+  explicit: false,
+  id: "t1",
+  name: "Track t1",
+  type: "track",
+  uri: "spotify:track:t1",
+};
+
+test("saving takes links and URIs, and sends them on Spotify's one path for the library", async () => {
+  const { run, sent } = withConnect(functions, { body: null, status: 200 });
+  const result = await run(
+    call(saveToLibrary, {
+      account: "personal",
+      uris: [
+        "https://open.spotify.com/intl-de/track/t1?si=abc",
+        "spotify:album:al1",
+        "spotify:show:s1",
+        "spotify:episode:e1",
+      ],
+    })
+  );
+  assert.deepEqual(sent, [
+    {
+      account: "personal",
+      method: "PUT",
+      path: "/v1/me/library",
+      query: {
+        uris: "spotify:track:t1,spotify:album:al1,spotify:show:s1,spotify:episode:e1",
+      },
+      service: "spotify",
+    },
+  ]);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    uris: [
+      "spotify:track:t1",
+      "spotify:album:al1",
+      "spotify:show:s1",
+      "spotify:episode:e1",
+    ],
+  });
+});
+
+test("removing sends the same, as a deletion", async () => {
+  const { run, sent } = withConnect(functions, { body: null, status: 200 });
+  const result = await run(
+    call(removeFromLibrary, { uris: ["spotify:track:t1"] })
+  );
+  assert.deepEqual(sent, [
+    {
+      method: "DELETE",
+      path: "/v1/me/library",
+      query: { uris: "spotify:track:t1" },
+      service: "spotify",
+    },
+  ]);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { uris: ["spotify:track:t1"] });
+});
+
+test("an artist or a playlist is never saved without the person, and no more than 40 things at once", async () => {
+  const { run, sent } = withConnect(functions, { body: null, status: 200 });
+  const results = [
+    await run(call(saveToLibrary, { uris: ["spotify:artist:a1"] })),
+    await run(call(removeFromLibrary, { uris: ["spotify:playlist:p1"] })),
+    await run(call(saveToLibrary, { uris: ["spotify:user:someone"] })),
+    await run(call(saveToLibrary, { uris: [] })),
+    await run(
+      call(saveToLibrary, {
+        uris: Array.from({ length: 41 }, (_, at) => `spotify:track:t${at}`),
+      })
+    ),
+  ];
+  assert.ok(results.every(({ _tag }) => _tag === "Failure"));
+  assert.deepEqual(sent, []);
+});
+
+test("what is saved comes back beside each thing asked about", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: [true, false],
+    status: 200,
+  });
+  const result = await run(
+    call(checkLibrary, { uris: ["spotify:track:t1", "spotify:artist:a1"] })
+  );
+  assert.equal(sent[0]?.path, "/v1/me/library/contains");
+  assert.deepEqual(sent[0]?.query, {
+    uris: "spotify:track:t1,spotify:artist:a1",
+  });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    items: [
+      { saved: true, uri: "spotify:track:t1" },
+      { saved: false, uri: "spotify:artist:a1" },
+    ],
+  });
+});
+
+test("an answer that does not say it for each thing is not taken for one that does", async () => {
+  const { run } = withConnect(functions, { body: [true], status: 200 });
+  const result = await run(
+    call(checkLibrary, { uris: ["spotify:track:t1", "spotify:track:t2"] })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "UnexpectedAnswer");
+});
+
+test("saved tracks come with when they were saved, one Spotify lost left out", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: page(
+      [
+        { added_at: ADDED, track: track("t1") },
+        { added_at: ADDED, track: null },
+      ],
+      {
+        next: "https://api.spotify.com/v1/me/tracks?offset=12",
+        offset: 10,
+        total: 30,
+      }
+    ),
+    status: 200,
+  });
+  const result = await run(call(listSavedTracks, { limit: 2, offset: 10 }));
+  assert.equal(sent[0]?.path, "/v1/me/tracks");
+  assert.deepEqual(sent[0]?.query, { limit: "2", offset: "10" });
+  assert.ok(result._tag === "Success");
+  // The next page starts after both entries, the lost one too.
+  assert.deepEqual(result.success, {
+    next_offset: 12,
+    total: 30,
+    tracks: [{ added_at: ADDED, track: TRACK }],
+  });
+});
+
+test("saved albums, shows and episodes keep the contract's fields", async () => {
+  const albums = withConnect(functions, {
+    body: page([{ added_at: ADDED, album: { ...album, label: "Some Label" } }]),
+    status: 200,
+  });
+  const listedAlbums = await albums.run(call(listSavedAlbums, {}));
+  assert.equal(albums.sent[0]?.path, "/v1/me/albums");
+  assert.ok(listedAlbums._tag === "Success");
+  assert.deepEqual(listedAlbums.success, {
+    albums: [{ added_at: ADDED, album: { ...ALBUM, artists: [ARTIST] } }],
+    next_offset: null,
+    total: 1,
+  });
+
+  const shows = withConnect(functions, {
+    body: page([{ added_at: ADDED, show }]),
+    status: 200,
+  });
+  const listedShows = await shows.run(call(listSavedShows, {}));
+  assert.equal(shows.sent[0]?.path, "/v1/me/shows");
+  assert.ok(listedShows._tag === "Success");
+  assert.deepEqual(listedShows.success, {
+    next_offset: null,
+    shows: [
+      {
+        added_at: ADDED,
+        show: {
+          id: "s1",
+          name: "A Show",
+          total_episodes: 12,
+          uri: "spotify:show:s1",
+        },
+      },
+    ],
+    total: 1,
+  });
+
+  const episodes = withConnect(functions, {
+    body: page([{ added_at: ADDED, episode }]),
+    status: 200,
+  });
+  const listedEpisodes = await episodes.run(call(listSavedEpisodes, {}));
+  assert.equal(episodes.sent[0]?.path, "/v1/me/episodes");
+  assert.ok(listedEpisodes._tag === "Success");
+  assert.deepEqual(listedEpisodes.success, {
+    episodes: [
+      {
+        added_at: ADDED,
+        episode: {
+          duration_ms: 1_800_000,
+          id: "e1",
+          name: "Episode One",
+          release_date: "2026-11-30",
+          show: { id: "s1", name: "A Show" },
+          type: "episode",
+          uri: "spotify:episode:e1",
+        },
+      },
+    ],
+    next_offset: null,
+    total: 1,
+  });
+});
+
+test("followed artists go on from the last one, until Spotify names none", async () => {
+  const { run, sent } = withConnect(functions, ({ query }) => ({
+    body: {
+      artists: {
+        cursors: { after: query?.after === undefined ? "a1" : null },
+        href: "https://api.spotify.com/x",
+        items: [artist],
+        limit: 1,
+        next: null,
+        total: 2,
+      },
+    },
+    status: 200,
+  }));
+  const first = await run(call(listFollowedArtists, { limit: 1 }));
+  const last = await run(call(listFollowedArtists, { after: "a1", limit: 1 }));
+  assert.equal(sent[0]?.path, "/v1/me/following");
+  assert.deepEqual(
+    sent.map(({ query }) => query),
+    [
+      { limit: "1", type: "artist" },
+      { after: "a1", limit: "1", type: "artist" },
+    ]
+  );
+  assert.ok(first._tag === "Success" && last._tag === "Success");
+  assert.deepEqual(first.success, { artists: [ARTIST], next_after: "a1" });
+  assert.equal(last.success.next_after, null);
+});
+
+test("what was played last says when and from where, and how to read further back", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: {
+      cursors: { after: "1764583200000", before: "1764579600000" },
+      href: "https://api.spotify.com/x",
+      items: [
+        {
+          context: { type: "album", uri: "spotify:album:al1" },
+          played_at: "2025-12-01T10:00:00.000Z",
+          track: track("t1"),
+        },
+        {
+          context: null,
+          played_at: "2025-12-01T09:00:00.000Z",
+          track: track("t1"),
+        },
+      ],
+      limit: 2,
+      next: "https://api.spotify.com/v1/me/player/recently-played?before=1764579600000",
+    },
+    status: 200,
+  });
+  const result = await run(
+    call(listRecentlyPlayed, { before: 1_764_590_000_000, limit: 2 })
+  );
+  assert.equal(sent[0]?.path, "/v1/me/player/recently-played");
+  assert.deepEqual(sent[0]?.query, { before: "1764590000000", limit: "2" });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    next_before: 1_764_579_600_000,
+    played: [
+      {
+        context_uri: "spotify:album:al1",
+        played_at: "2025-12-01T10:00:00.000Z",
+        track: TRACK,
+      },
+      {
+        context_uri: null,
+        played_at: "2025-12-01T09:00:00.000Z",
+        track: TRACK,
+      },
+    ],
+  });
+  const both = await run(call(listRecentlyPlayed, { after: 1, before: 2 }));
+  assert.ok(both._tag === "Failure");
+  assert.equal(sent.length, 1);
+});
+
+test("nothing played further back has no cursor to read on from", async () => {
+  const { run } = withConnect(functions, {
+    body: { cursors: null, items: [], limit: 20, next: null },
+    status: 200,
+  });
+  const result = await run(call(listRecentlyPlayed, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { next_before: null, played: [] });
+});
+
+test("what is played most is asked for in Spotify's words for how long", async () => {
+  const tracks = withConnect(functions, {
+    body: page([track("t1")]),
+    status: 200,
+  });
+  const topTracks = await tracks.run(call(listTopTracks, {}));
+  await tracks.run(call(listTopTracks, { limit: 5, over: "four_weeks" }));
+  assert.equal(tracks.sent[0]?.path, "/v1/me/top/tracks");
+  assert.deepEqual(
+    tracks.sent.map(({ query }) => query),
+    [{ time_range: "medium_term" }, { limit: "5", time_range: "short_term" }]
+  );
+  assert.ok(topTracks._tag === "Success");
+  assert.deepEqual(topTracks.success, {
+    next_offset: null,
+    total: 1,
+    tracks: [TRACK],
+  });
+
+  const artists = withConnect(functions, { body: page([artist]), status: 200 });
+  const topArtists = await artists.run(call(listTopArtists, { over: "year" }));
+  assert.equal(artists.sent[0]?.path, "/v1/me/top/artists");
+  assert.deepEqual(artists.sent[0]?.query, { time_range: "long_term" });
+  assert.ok(topArtists._tag === "Success");
+  assert.deepEqual(topArtists.success, {
+    artists: [ARTIST],
+    next_offset: null,
+    total: 1,
+  });
+});
+
+test("seeking sends the place in milliseconds, on the device given", async () => {
+  const { run, sent } = withConnect(functions, { body: null, status: 204 });
+  const result = await run(
+    call(seek, { device_id: "d1", position_ms: 25_000 })
+  );
+  assert.deepEqual(sent, [
+    {
+      method: "PUT",
+      path: "/v1/me/player/seek",
+      query: { device_id: "d1", position_ms: "25000" },
+      service: "spotify",
+    },
+  ]);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { accepted: true });
+});
+
+test("a right the sign-in does not have reaches the caller as Spotify's status, without its words", async () => {
+  const { run } = withConnect(functions, {
+    body: { error: { message: "Insufficient client scope", status: 403 } },
+    status: 403,
+  });
+  const read = await run(call(listSavedTracks, {}));
+  const write = await run(call(saveToLibrary, { uris: ["spotify:track:t1"] }));
+  assert.ok(read._tag === "Failure" && write._tag === "Failure");
+  assert.deepEqual(refusedWith(read.failure), { code: "other", status: 403 });
+  assert.deepEqual(refusedWith(write.failure), { code: "other", status: 403 });
+  assert.ok(!JSON.stringify(read.failure).includes("Insufficient"));
+});
+
+test("exactly the functions that change nothing are read-only, and only those are open to agents", async () => {
+  const exported: readonly unknown[] = Object.values(
+    await import("../src/contracts.ts")
+  );
+  const contracts = exported.filter(
+    (value): value is { id: string; readOnly?: boolean } =>
+      typeof value === "object" &&
+      value !== null &&
+      "id" in value &&
+      typeof value.id === "string" &&
+      value.id.startsWith("spotify::")
+  );
+  const permissions = await readFile(
+    new URL("../iii-permissions.yaml", import.meta.url),
+    "utf-8"
+  );
+  const open = permissions
+    .split("\n")
+    .flatMap(
+      (line) => /^ {2}- (?<id>spotify::\S+)$/u.exec(line)?.groups?.id ?? []
+    );
+  const reads = contracts.filter(({ readOnly }) => readOnly === true);
+  assert.deepEqual(open.toSorted(), reads.map(({ id }) => id).toSorted());
+});
