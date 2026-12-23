@@ -16,20 +16,18 @@ const { account, Failure } = service;
 
 /**
  * A call the person approved names something other than what its id points to: the artist or
- * playlist is called otherwise than the person was shown. Nothing was changed.
+ * playlist is called otherwise than the person was shown. Nothing was changed. It never says the
+ * name: that is the person's, a failure ends up in traces, and the caller has it.
  */
 export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
   "NotWhatWasApproved",
   {
-    approved: Schema.String.annotate({
-      description: "The name the person read when approving.",
-    }),
     id: Schema.String,
     what: Schema.Literals(["artist", "playlist"]),
   }
 ) {
   override get message() {
-    return `The ${this.what} ${this.id} is not called ${JSON.stringify(this.approved)}, which the person approved: nothing was changed. Read it again and ask with the name it has now.`;
+    return `The ${this.what} ${this.id} is called otherwise than this call says, which is what the person approved: nothing was changed. Read it again and ask with the name it has now.`;
   }
 }
 
