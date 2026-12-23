@@ -1184,7 +1184,7 @@ test("the page explains what to do at a checkpoint, consent screen or unexpected
   assert.match(reasonOf("confirm_identity").text, /security check/u);
   assert.match(reasonOf("consent").text, /consent/u);
   assert.match(reasonOf("unexpected_redirect").text, /another page/u);
-  assert.match(reasonOf("signed_out").text, /sign-in/u);
+  assert.match(reasonOf("signed_out").text, /signed you out.*Sign in again/u);
 });
 
 for (const failed of [true, false]) {
