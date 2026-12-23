@@ -1,0 +1,15 @@
+# Agent permissions for the onepassword-app worker. First match wins.
+#
+# No agent may call anything here: both functions serve the sign-in picker a person uses in iii's
+# browser, and refuse every caller but the browser worker anyway.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!onepassword-app::on-config-change"
+  # A person's website logins, for the browser worker's own sign-in picker.
+  - "!onepassword-app::logins::find"
+  - "!onepassword-app::logins::release"

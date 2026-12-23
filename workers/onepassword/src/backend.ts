@@ -7,6 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { Callers } from "./callers.ts";
 import type { ErrorReply, StatusReason } from "./contracts.ts";
 import { get, put, remove, status } from "./contracts.ts";
+import { TAG } from "./item.ts";
 import { Refused, refusedBy, saidOf } from "./refusals.ts";
 import type { Problem } from "./refusals.ts";
 import { settings } from "./settings.ts";
@@ -25,9 +26,6 @@ export const probeItems = new Set<string>();
 
 /** The probe name of the round trip that is running, if one is. */
 export const probeNames = new Set<string>();
-
-/** The tag on every item this worker creates; it reads, replaces and deletes only those. */
-export const TAG = "iii-secret";
 
 /** The only worker these functions answer, in this worker's namespace. */
 export const SECRETS_WORKER = "secrets";

@@ -2,7 +2,7 @@
 
 Keeps the values of iii's [`secrets`](https://github.com/iii-hq/workers/tree/main/secrets) worker in 1Password. With `secrets` set to use it as its backend, each new vault secret's value becomes one item in a 1Password vault, reached as a service account or through a [1Password Connect server](#through-a-connect-server); `secrets` keeps the record (name, consumers, fingerprint) and this worker's reference to the item. Only the worker named `secrets` in its own namespace may call the three storage functions.
 
-It can also offer a person's website logins, from a vault of their own, to a `browser` worker that has a sign-in picker: see [Website logins](#website-logins).
+It can also offer a person's website logins, from a vault of their own, to a `browser` worker that has a sign-in picker: see [Website logins](#website-logins). To use the logins where they are, private vault included, see [`onepassword-app`](https://github.com/JustYannicc/iii-workers/tree/main/workers/onepassword-app).
 
 ## Install
 
@@ -125,7 +125,7 @@ A `browser` worker with a `login_provider` setting can suggest a login at a sign
 - As a service account, 1Password's own setting for each website applies: "anywhere on website" covers its other hosts too, by the [Public Suffix List](https://publicsuffix.org), and "never" keeps the item off that host, whatever its other websites say.
 - A Connect server does not report that setting, so every website is matched exactly, **and one set to "never" is still offered on its own site**. Leave such an item out of the vault.
 
-**Signed in with another account.** 1Password's "sign in with" link cannot be read through a Connect server or the SDK. For an item without a password, a line of its notes such as `Google, sam@example.com` or `Sign in with GitHub: @sam` is passed on as `sign_in_with`, to show as a reminder. Only the provider and an account written as an email address, an `@name` or words such as `this account` are passed on. The rest of a note never leaves this worker.
+**Signed in with another account.** An item without a password is offered too, with empty `parts`: it is an account signed in with another one. 1Password's "sign in with" link cannot be read through a Connect server or the SDK, so for an item without a password, a line of its notes such as `Google, sam@example.com` or `Sign in with GitHub: @sam` is passed on as `sign_in_with`, to show as a reminder. Only the provider and an account written as an email address, an `@name` or words such as `this account` are passed on. The rest of a note never leaves this worker.
 
 Each look at a sign-in form lists the vault and opens the items that fit, at most 20. As a service account, those requests count against the same daily limit as the secrets; through a Connect server they are free. They wait in a queue of their own, so they never hold up a secret.
 

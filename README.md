@@ -62,6 +62,7 @@ Layers and tools beside iii's own workers.
 | [notify](workers/notify) | Tells the person something on a chat they already read, with a title, a body, how urgent it is, a link and actions. |
 | [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
 | [onepassword](workers/onepassword) | Keeps the values of iii's secrets worker as 1Password items, as its vault backend. |
+| [onepassword-app](workers/onepassword-app) | Offers the person's website logins from the 1Password app on their own computer to iii's browser, unlocked by them for each sign-in. |
 | [package-updates](workers/package-updates) | Explains pending registry and engine updates from a deployment's update report. |
 | [photos](workers/photos) | One photo library for every caller, whatever library is behind it. |
 | [pools](workers/pools) | Serves team model traffic for Account Pools on a private socket, behind the ordinary Gateway. |

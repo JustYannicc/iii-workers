@@ -12,9 +12,9 @@ import { onTestFinished, test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { loginsLayer } from "../src/access.ts";
-import { TAG } from "../src/backend.ts";
 import { callersLayer } from "../src/callers.ts";
 import { findLogins, releaseLogin } from "../src/contracts.ts";
+import { TAG } from "../src/item.ts";
 import { findLoginsLive, releaseLoginLive } from "../src/logins.ts";
 import { settings } from "../src/settings.ts";
 
@@ -213,6 +213,8 @@ test("a page is offered the logins that name its site, without a value, and the 
         sign_in_with: { account: "sam@example.com", provider: "Google" },
         title: "Shop with Google",
       },
+      // No password and no word of another account: still an account of theirs here.
+      { id: "empty", parts: [], title: "Empty" },
     ],
   });
   // Only what fits the page was opened.
