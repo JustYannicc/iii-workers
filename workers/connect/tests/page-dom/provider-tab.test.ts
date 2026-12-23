@@ -187,6 +187,7 @@ const click = async (
             putAwayInputs: () => assert.fail("nothing is put away"),
             removeApp: unexpected,
             saveApp: unexpected,
+            saveAppAndSignIn: unexpected,
           },
           manage: {
             bringIn: unexpected,

@@ -44,6 +44,7 @@ const Confirmation = ({ children }: { children: ReactNode }) => {
 
 export default function setup(host: Parameters<typeof registerPages>[0]) {
   registerPages(host, {
+    consoleAddress: () => consoleOf(window.location),
     openTab: openedNow,
     Confirmation,
     LiveRegion,

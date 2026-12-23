@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
 import { act } from "react";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { service as confluence } from "../../../confluence/src/service.ts";
 import { service as gitlab } from "../../../gitlab/src/service.ts";
@@ -81,22 +81,32 @@ const add = async (
   await click(container, label);
   const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');
   assert.ok(form);
+  // A service's first app needs no name to tell it from another.
+  const first = form.querySelector('input[id$="-name"]') === null;
   await checkRegistration(form);
   for (const instruction of instructions) {
     assert.ok(form.textContent.includes(instruction));
   }
   act(() => {
-    type(form, "name", name);
+    if (!first) {
+      type(form, "name", name);
+    }
     type(form, "client", `${name}-id`);
     if (site !== undefined) {
       type(form, "site", site);
     }
   });
-  await click(form, "Add client");
+  const save = form.querySelector("button[type=submit]")?.textContent;
+  assert.ok(save !== undefined);
+  await click(form, save);
   assert.ok(
     container.textContent.includes(`${name}-id`),
     document.body.textContent
   );
+  // A suite of several services asks next which ones to sign in to.
+  if (document.querySelector('[role="dialog"] form') !== null) {
+    await click(document, "Cancel");
+  }
 };
 const choose = async (
   container: HTMLElement,
@@ -128,7 +138,7 @@ const choose = async (
   ];
   assert.deepEqual(
     options.map((item) => item.textContent),
-    ["Automatic", "Work · default", "Home"]
+    ["Automatic", `${suiteName(service)} · default`, "Home"]
   );
   const home = options.at(-1);
   assert.ok(home);
@@ -186,7 +196,7 @@ for (const { service, more, site } of providers) {
       button(container, "Edit Personal").closest("li")?.textContent ?? "",
       /default/iu
     );
-    await click(container, "Remove Work");
+    await click(container, `Remove ${suiteName(service)}`);
     assert.ok(container.textContent.includes("Work-id"));
     await click(container, "Remove client");
     assert.ok(!container.textContent.includes("Work-id"));
@@ -254,11 +264,11 @@ test("changing the default protects an existing account's binding through the fu
     /Default/u
   );
   assert.match(
-    button(container, "Edit Work").closest("li")?.textContent ?? "",
+    button(container, "Edit Google").closest("li")?.textContent ?? "",
     /Used by main/u
   );
-  assert.equal(container.querySelector('[aria-label="Remove Work"]'), null);
-  await click(container, "Edit Work");
+  assert.equal(container.querySelector('[aria-label="Remove Google"]'), null);
+  await click(container, "Edit Google");
   assert.equal(
     document.querySelector<HTMLInputElement>('form input[id$="-client"]')
       ?.disabled,
@@ -271,7 +281,7 @@ test("each site keeps its own default and choices", async () => {
   await add(container, "Set up the app", "Work", "east");
   await add(container, "Add another client", "Home", "east");
   await add(container, "Add another client", "West", "west");
-  for (const name of ["Work", "West"]) {
+  for (const name of ["Zendesk", "West"]) {
     assert.match(
       button(container, `Edit ${name}`).closest("li")?.textContent ?? "",
       /Site default/u
@@ -292,7 +302,7 @@ test("without a planned address the sign-in button is available immediately", as
 test("optional app setup leaves automatic registration available after removal", async () => {
   const { container } = await draw(planetscale.service);
   await add(container, "Add client", "Work");
-  await click(container, "Remove Work");
+  await click(container, "Remove PlanetScale");
   await click(container, "Remove client");
   assert.equal(button(container, "Add client").disabled, false);
   assert.ok(
@@ -313,4 +323,83 @@ test("an app added during a move shows the address sent now, and the new one aft
   await act(move);
   assert.equal(button(container, "Connect Google").disabled, false);
   assert.deepEqual(addresses(), [["Redirect address to add", target]]);
+});
+
+/** Fills a service's first app in and presses the form's one button. */
+const setUp = async (container: HTMLElement, site?: string) => {
+  await click(container, "Set up the app");
+  const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');
+  assert.ok(form);
+  act(() => {
+    type(form, "client", "own-id");
+    if (site !== undefined) {
+      type(form, "site", site);
+    }
+  });
+  await click(form, "Save and sign in");
+};
+
+/** Where a tab went, once connect has answered. */
+const addressOf = async (
+  tab: { readonly sent: readonly string[] } | undefined
+) =>
+  await vi.waitFor(() => {
+    const [address] = tab?.sent ?? [];
+    assert.ok(address !== undefined, "the tab went to the provider");
+    return new URL(address);
+  });
+
+for (const { service, site, host } of [
+  { service: zoho.service, site: "zoho.eu", host: "accounts.zoho.eu" },
+  { service: gitlab.service, site: "gitlab.com", host: "gitlab.com" },
+  { service: miro.service, site: undefined, host: "miro.com" },
+]) {
+  test(`one press saves ${suiteName(service)}'s app and signs in, asking nothing twice`, async () => {
+    const { container, prompts, tabs } = await draw(service);
+    await setUp(container, site);
+    assert.equal(tabs.length, 1);
+    const consent = await addressOf(tabs[0]);
+    assert.equal(consent.host, host);
+    assert.equal(consent.searchParams.get("client_id"), "own-id");
+    assert.equal(consent.searchParams.get("redirect_uri"), current);
+    assert.equal(tabs[0]?.opener, null);
+    assert.equal(tabs[0].closed, false);
+    assert.deepEqual(prompts, []);
+    // The app is no account: it stays behind the line that says how signing in is set up.
+    const app = button(container, `Edit ${suiteName(service)}`);
+    assert.ok(app.closest("[hidden]") !== null);
+  });
+
+  test(`an app of ${suiteName(service)} saved before needs one press more, and no address again`, async () => {
+    const { container, prompts, tabs } = await draw(service);
+    await setUp(container, site);
+    await click(
+      container,
+      `Stop waiting for the ${suiteName(service)} sign-in`
+    );
+    const at = site === undefined ? "" : ` at ${site}`;
+    assert.ok(
+      container.textContent.includes(`The app is saved. Now sign in${at}`),
+      container.textContent
+    );
+    await click(container, `Connect ${suiteName(service)}`);
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.equal(tabs.length, 2);
+    const consent = await addressOf(tabs[1]);
+    assert.equal(consent.host, host);
+    assert.deepEqual(prompts, []);
+  });
+}
+
+test("a tab opened for a sign-in that cannot start is closed, and the app stays saved", async () => {
+  const { container, tabs } = await draw(spotify.service);
+  await setUp(container);
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      tabs.map(({ closed, sent }) => ({ closed, sent })),
+      [{ closed: true, sent: [] }]
+    );
+  });
+  assert.match(container.textContent, /The app is saved\. Now sign in/u);
+  assert.equal(button(container, "Connect Spotify").disabled, false);
 });

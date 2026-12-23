@@ -39,7 +39,13 @@ import type { RowCode } from "./sign-in-buttons.tsx";
 import type { Opener } from "./sign-in-tab.ts";
 import { askedLast } from "./state.ts";
 import { SuiteLogo } from "./suite-logo.tsx";
-import { anotherLabel, clientsAt } from "./suites.ts";
+import {
+  anotherLabel,
+  appKnowsAddress,
+  clientsAt,
+  firstSignIn,
+  givenSite,
+} from "./suites.ts";
 import type { Action, SuiteRow } from "./suites.ts";
 import { useWebChoices, WebChoices } from "./web-choices.tsx";
 
@@ -100,8 +106,8 @@ const FirstActions = ({
       <KeyAdder give={give} label="first" problem={problem} suite={suite} />
     );
   }
-  // A sign-in whose address is each account's own asks for it before it starts.
-  if (suite.asksSite !== undefined) {
+  // A sign-in whose address is each account's own asks for it, unless its app says it.
+  if (suite.asksSite !== undefined && givenSite(suite) === undefined) {
     return <SiteSignIn first onStart={onStart} suite={suite} />;
   }
   if (suite.choices !== undefined) {
@@ -114,11 +120,11 @@ const FirstActions = ({
   return (
     <Button
       onClick={() => {
-        onStart(suite, suite.connect);
+        onStart(suite, firstSignIn(suite));
       }}
       size="sm"
     >
-      <NewTab action={suite.connect} suite={suite} />
+      <NewTab action={firstSignIn(suite)} suite={suite} />
       {suite.signInWith === undefined
         ? `Connect ${suite.name}`
         : `Sign in with ${suite.signInWith}`}
@@ -193,8 +199,8 @@ const Alternatives = ({
     first &&
     // The checklist has its own private-tab button.
     suite.choices === undefined &&
-    suite.asksSite === undefined &&
-    goesHere(readiness, suite, suite.connect, "private");
+    (suite.asksSite === undefined || givenSite(suite) !== undefined) &&
+    goesHere(readiness, suite, firstSignIn(suite), "private");
   if (suite.otherWays === undefined && !paste && !bringIn && !privately) {
     return null;
   }
@@ -205,7 +211,7 @@ const Alternatives = ({
       )}
       {privately && (
         <PrivateTab
-          action={suite.connect}
+          action={firstSignIn(suite)}
           label={`Connect ${suite.name} in a private tab`}
           onStart={start}
           suite={suite}
@@ -530,12 +536,17 @@ export const SuiteView = ({
     !goesHere(readiness, suite, suite.connect, "here")
   );
   const start: Start = (row, action, way = "here") => {
-    const chosen = choice.take(
+    const picked = choice.take(
       row,
       first !== undefined && action === suite.connect
         ? { ...action, first }
         : action
     );
+    const chosen: Action =
+      row.id === suite.id &&
+      appKnowsAddress(suite, picked, picked.input.client_ref)
+        ? { ...picked, confirmed: true }
+        : picked;
     void startReplacing(
       row,
       chosen,
@@ -556,6 +567,10 @@ export const SuiteView = ({
   // The app was given (here or in another tab): the sheet is done, and stays shut if it is needed again.
   if (settingUp && suite.needsApp === undefined) {
     setSettingUp(false);
+    // A suite of several services asks which ones before it signs in.
+    if (suite.choices !== undefined) {
+      setChoosing({ base: {} });
+    }
   }
   // Why its sign-in opens in a new tab, said quietly under the row; and after one in iii's browser
   // failed, the same in a new tab instead.
@@ -658,7 +673,9 @@ export const SuiteView = ({
         <AppSheet
           onOpenChange={setSettingUp}
           onSave={async (app) => {
-            await give.saveApp(suite, app);
+            await (suite.choices === undefined
+              ? give.saveAppAndSignIn(suite, app)
+              : give.saveApp(suite, app));
           }}
           open={settingUp}
           pending={give.pending(appSend(suite))}

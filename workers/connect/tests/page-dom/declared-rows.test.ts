@@ -295,6 +295,9 @@ const drawAdder = (suite: SuiteRow, label: KeyAdderLabel, account?: string) => {
     saveApp: async () => {
       await Promise.resolve();
     },
+    saveAppAndSignIn: async () => {
+      await Promise.resolve();
+    },
   };
   const container = document.createElement("div");
   document.body.append(container);

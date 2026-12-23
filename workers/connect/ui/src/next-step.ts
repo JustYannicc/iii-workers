@@ -3,6 +3,7 @@
 import { heldDeclared } from "./declared.ts";
 import { done, uncheckedLine } from "./look.ts";
 import { fieldName } from "./site.ts";
+import { givenSite } from "./suites.ts";
 import type { SuiteRow } from "./suites.ts";
 
 /** What a suite says it needs next, in one sentence, or nothing while it works as it is. */
@@ -34,6 +35,18 @@ export const nextStep = (suite: SuiteRow): string | null => {
   return firstStep(suite);
 };
 
+/** Where a first sign-in goes, as the row says it: the site, or the provider's host. */
+const signInPlace = (suite: SuiteRow): string => {
+  const app = suite.clients?.find((client) => client.isDefault);
+  const address = app?.firstSignIns?.[0]?.address;
+  const place =
+    givenSite(suite) ??
+    (address !== undefined && URL.canParse(address)
+      ? new URL(address).host
+      : undefined);
+  return place === undefined ? "" : ` at ${place}`;
+};
+
 const firstStep = (suite: SuiteRow): string => {
   if (suite.keyHere?.saved === true) {
     return `You saved your ${suite.name} key here before. Connect it, or paste a new one.`;
@@ -59,6 +72,9 @@ const firstStep = (suite: SuiteRow): string => {
     return suite.declared === undefined
       ? `No key linked yet. Give the ${suite.name} API key.`
       : `No key linked yet. Give the ${suite.name} key.`;
+  }
+  if (suite.clients?.some((client) => client.usable) === true) {
+    return `The app is saved. Now sign in${signInPlace(suite)}.`;
   }
   return suite.takes === "key"
     ? "No key linked yet. Give the key to connect it."
