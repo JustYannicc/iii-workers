@@ -42,6 +42,7 @@ export const startup = (env: NodeJS.ProcessEnv, host = system) => {
   const expectUid = id(env.GATEWAY_MANAGED_PEER_UID);
   const expectGid = id(env.GATEWAY_MANAGED_PEER_GID);
   const destinations = env.GATEWAY_INSTANCES;
+  const console = env.GATEWAY_MANAGED_CONSOLE;
   if (
     path === undefined ||
     !Path.isAbsolute(path) ||
@@ -53,6 +54,7 @@ export const startup = (env: NodeJS.ProcessEnv, host = system) => {
     host.uid() !== localUid ||
     host.effectiveUid() !== localUid ||
     host.gid() !== expectGid ||
+    (console !== undefined && console !== "1") ||
     (destinations !== undefined &&
       (destinationsProblem(destinations) !== null ||
         decodeDestinations(destinations).size !== 0))
@@ -62,5 +64,10 @@ export const startup = (env: NodeJS.ProcessEnv, host = system) => {
   host.check();
   const connect: Connect = async () =>
     await connectManaged({ path, localUid, expectUid, expectGid });
-  return { page: "team", connect, peer: peerPolicy(env) } as const;
+  return {
+    page: "team",
+    connect,
+    console: console === "1",
+    peer: peerPolicy(env),
+  } as const;
 };

@@ -310,7 +310,7 @@ def sampling_options(parser):
                       help="start sampling on a replacement with a reviewed declaration")
 
 
-def main(argv=None, *, backend=None, trace_policy=None, supervised_front=False):
+def main(argv=None, *, backend=None, trace_policy=None, supervised_front=False, console=False):
     import argparse
     import os
     from managed.docker_task import DockerTask
@@ -337,6 +337,7 @@ def main(argv=None, *, backend=None, trace_policy=None, supervised_front=False):
     except (KeyError, ValueError, OSError):
         sys.exit("Check the base file and POOLS_IMAGE.")
     driver.supervised_front = supervised_front
+    driver.console = console
     driver.probe_stop = stopping
     try:
         if not all(host_control.outside_control(path) for path in

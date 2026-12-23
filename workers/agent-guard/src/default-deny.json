@@ -604,6 +604,10 @@
     "why": "The Models page checks whether to show the personal or team view."
   },
   {
+    "glob": "gateway::console::*",
+    "why": "The engine asks these before it admits a console session to the pool."
+  },
+  {
     "glob": "gateway::team::planning-status",
     "why": "Only the administrator dashboard reads planning time and history warnings."
   },

@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from managed import supervision, trace_admission
+from managed import console_port, supervision, trace_admission
 from managed.check_layout import BindLayoutError, LayoutError, SocketMonitor, volume_holders
 from managed.failure_modes import check_children, label
 from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES, SERVICE_EXITS
@@ -78,7 +78,7 @@ def command(*args, env=None, timeout=5, stopping=None):
 class DockerTask:
     def __init__(self, base, inputs, task, pool, drain_ms, sampling=False, snapshot_only=False, *,
                  release_backend=None, trace_policy=None):
-        self.supervised_front = False
+        self.supervised_front = self.console = False
         self.gateway = self.gateway_plan = None
         self.trace_policy = trace_policy
         self.expected_observability = None
@@ -183,7 +183,7 @@ class DockerTask:
             plan = json.loads(self.dc("config", "--format", "json", timeout=COMPOSE_CONFIG_SECONDS))
             step, cause = "service identities, mounts and socket layout", "service_layout_invalid"
             self.backend = check_plan(plan, additions, self.task, self.release_backend,
-                                      supervised_front=self.supervised_front)
+                                      supervised_front=self.supervised_front, console=self.console)
             if self.supervised_front:
                 self.gateway_plan = plan["services"]["gateway"]
             env = plan["services"]["pools"]["environment"]
@@ -310,11 +310,14 @@ class DockerTask:
             self.writer_evidence.observe()
         return True
 
+    def read(self, function, *args):
+        raw = self.docker("exec", self.started["engine"], "iii", "--no-update-check",
+                          "call", function, *args, "--engine", MANAGER, "--no-follow")
+        return json.loads(raw, object_pairs_hook=unique_fields)
+
     def call(self, function, *args):
         try:
-            raw = self.docker("exec", self.started["engine"], "iii", "--no-update-check",
-                              "call", function, *args, "--engine", MANAGER, "--no-follow")
-            result = json.loads(raw, object_pairs_hook=unique_fields)
+            result = self.read(function, *args)
             if isinstance(result, dict):
                 return result
         except subprocess.TimeoutExpired:
@@ -330,6 +333,8 @@ class DockerTask:
         return self.call(name + "::status")
 
     def workers(self):
+        if self.console:
+            return self.pool_workers()
         rows = self.call("engine::workers::list").get("workers")
         if not isinstance(rows, list):
             self.fail("service_state_unverified", "engine")
@@ -339,6 +344,27 @@ class DockerTask:
             registrations = [row for row in connected if row["name"] == "gateway"]
             self.gateway.observe(registrations)
         return {row["name"] for row in connected}
+
+    def pool_workers(self):
+        """The same answer beside a published console port, from the pool's own namespace alone."""
+        served = console_port.worker_functions(WORKERS, self.backend)
+        found = console_port.owners(self.call, served)
+        if found is None:
+            self.fail("service_state_unverified", "engine")
+            return set()
+        names = {name for function, name in served.items() if found.get(function) == name}
+        if self.gateway is not None:
+            rows = self.gateway_registration() if "gateway" in names else []
+            if rows is not None:
+                self.gateway.observe(rows)
+        return names
+
+    def gateway_registration(self):
+        try:
+            return console_port.gateway_rows(self.read)
+        except (subprocess.SubprocessError, ValueError, KeyError):
+            # A failed reading says nothing about Gateway, and its supervisor makes its own.
+            return None
 
     def expected(self):
         return {"state", "cron", "secrets", "tailscale", "events", self.backend}
@@ -368,11 +394,15 @@ class DockerTask:
         return True
 
     def watch_registered(self):
-        listing = self.call("engine::functions::list", "include_internal=true", "prefix=watch::")
+        if self.console:
+            found = console_port.owners(self.call, ("watch::status", "watch::failure-detail")) or {}
+            owned = [name for name, worker in found.items() if worker == "watch"]
+        else:
+            listing = self.call("engine::functions::list", "include_internal=true", "prefix=watch::")
+            owned = [row.get("function_id") for row in listing.get("functions", [])
+                     if row.get("worker_name") == "watch"]
         if self.failure_cause:
             return False
-        owned = [row.get("function_id") for row in listing.get("functions", [])
-                 if row.get("worker_name") == "watch"]
         if "watch::status" not in owned:
             self.fail("registration_missing", "watch")
             return False
@@ -400,7 +430,8 @@ class DockerTask:
         if not self.registered():
             return False
         # Watch keeps its own status probe during serving. Check the other
-        # workers together only here, before the first admission.
+        # workers together only here, before the first admission. Gateway is not running yet, so the
+        # console port has admitted nobody.
         roles = tuple(role for role in WORKERS if role != "watch") + ("events", "events-recorder")
         if self.backend == "onepassword":
             roles += ("onepassword",)
