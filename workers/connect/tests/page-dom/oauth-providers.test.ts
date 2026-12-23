@@ -423,7 +423,7 @@ test("a save that fails closes the tab it opened, and starts nothing", async () 
       [{ closed: true, sent: [] }]
     );
   });
-  assert.match(container.textContent, /Needs an app/u);
+  assert.equal(button(container, "Set up the app").disabled, false);
 });
 
 /** Miro after its sign-in moved: an account, and an app that belongs to the address before. */
