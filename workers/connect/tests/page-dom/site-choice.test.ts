@@ -48,6 +48,7 @@ const mount = (options?: readonly Choice[]) => {
       "value"
     );
     await act(async () => {
+      field.focus();
       field.click();
       await Promise.resolve();
     });
@@ -65,6 +66,10 @@ test("a choice, by its name, sends its value and shows its name", async () => {
   assert.equal(field.getAttribute("role"), "combobox");
   await type("switzerland (eu-central-2)");
   assert.equal(sent.at(-1), "eu-central-2");
+  await act(async () => {
+    field.blur();
+    await Promise.resolve();
+  });
   assert.equal(field.value, "Switzerland (eu-central-2)");
 });
 
@@ -72,13 +77,15 @@ test("the region itself, typed, and one the list does not have are sent as they 
   const { field, sent, type } = mount(AWS_REGIONS);
   await type("us-east-1");
   assert.equal(sent.at(-1), "us-east-1");
-  await type("mx-central-1");
+  // Still as typed, so it can be corrected; its name comes on leaving the field.
+  assert.equal(field.value, "us-east-1");
+  await type("xx-north-9");
   await act(async () => {
     field.blur();
     await Promise.resolve();
   });
-  assert.equal(sent.at(-1), "mx-central-1");
-  assert.equal(field.value, "mx-central-1");
+  assert.equal(sent.at(-1), "xx-north-9");
+  assert.equal(field.value, "xx-north-9");
 });
 
 test("without a list it is a plain text field", async () => {
