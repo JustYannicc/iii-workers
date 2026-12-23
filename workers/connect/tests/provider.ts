@@ -155,7 +155,9 @@ export const startProvider = async (): Promise<Provider> => {
     { person: Provider["person"]; scope: string }
   >();
   const tokens = new Map<string, Provider["person"]>();
+  const refusal: Pick<Provider, "onRefusal"> = { onRefusal: undefined };
   const state = {
+    ...refusal,
     accessToken: undefined as string | undefined,
     apiCalls: [] as string[],
     asked: [] as string[],
@@ -204,7 +206,6 @@ export const startProvider = async (): Promise<Provider> => {
     tokenExtra: {},
     tokenStatus: 200,
     onRefresh: undefined as (() => void) | undefined,
-    onRefusal: undefined as (() => void) | undefined,
   };
   // Refresh tokens that were replaced, with the answer their replacement got. For a minute a
   // spent one gets that access token again, without a refresh token; after that it is a replay.

@@ -116,6 +116,7 @@ const KeyPart = ({
   const action = reconnectPlace(suite, row).byKey ? "reconnect" : "replace";
   return (
     <KeySheet
+      site={row.keySite}
       onLink={async (key) => {
         await pasteKey(
           suite,
