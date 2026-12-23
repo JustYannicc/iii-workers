@@ -1020,6 +1020,16 @@ const followAttempt = Atom.family((attempt: string) =>
         get.mount(fallback);
         const answer = yield* untilEnded(attempt, (available) => {
           get.set(fallback, !available);
+          if (available) {
+            // Still waiting after its account connected: that was not what ended it.
+            const connected = get.once(connectedMeanwhile);
+            if (connected.includes(attempt)) {
+              get.set(
+                connectedMeanwhile,
+                connected.filter((each) => each !== attempt)
+              );
+            }
+          }
         });
         // The same attempt, not the same entry: Continue marks the entry as being checked.
         const current = get

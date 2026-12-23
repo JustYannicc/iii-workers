@@ -9,7 +9,14 @@ import assert from "node:assert/strict";
 
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { CurrentInvocation, implement, serve, waitFor } from "iii-effect";
+import type { WideEvent } from "evlog";
+import {
+  CurrentInvocation,
+  eventText,
+  implement,
+  serve,
+  waitFor,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 import { test } from "vitest";
@@ -27,7 +34,7 @@ import {
   workspaceList,
   workspaceOpen,
 } from "../src/callees.ts";
-import { attemptEnded, signInEnded } from "../src/contracts.ts";
+import { attemptEnded, signInEnded, signInHereFn } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import { registerDeclared, replaceConsentLive } from "../src/declared.ts";
@@ -747,6 +754,12 @@ test("a start that is given up answers a waiting callback at once and forgets th
       yield* Fiber.interrupt(opening);
       const answered = yield* Fiber.join(coming);
       const unknown = yield* cameBack({ ...back, state: "not-a-sign-in" });
+      // The tab the browser opens after all closes as soon as it says so.
+      yield* Deferred.succeed(answerWhen, true);
+      yield* waitFor("the late tab to close", () => seen.stopped.length > 0, {
+        within: "5 seconds",
+      });
+      assert.deepEqual(seen.stopped, ["tab-1"]);
       return { answered, unknown };
     }).pipe(Effect.provide(browserAs(seen)))
   );
@@ -1743,6 +1756,43 @@ test("a replaced sign-in's tab closes though the browser does not list its tabs 
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
+/** What was logged while tabs were closed, after the calls they follow were answered. */
+const closingSaid = (events: readonly WideEvent[]) =>
+  eventText(
+    events.filter(({ action }) => action === `${signInHereFn.id}#close-tab`)
+  );
+
+test("a replaced sign-in's tab that could not be found is said in the log", async () => {
+  const seen = browser();
+  const events: WideEvent[] = [];
+  const { close, run } = open(
+    makeWorld({
+      ...CONFIGURED,
+      onEvent: (event) => {
+        events.push(event);
+      },
+    })
+  );
+  const exit = await run(
+    Effect.gen(function* unseen() {
+      yield* services.set(tasks.id, tasks);
+      const input = { account: "work", service: tasks.id };
+      yield* signInHereLive.handler(input);
+      seen.failsToList = 3;
+      yield* signInHereLive.handler(input);
+      yield* waitFor(
+        "it to be said",
+        () => closingSaid(events).includes("tab was left open"),
+        { within: "10 seconds" }
+      );
+      assert.deepEqual(seen.stopped, []);
+      assert.ok(!closingSaid(events).includes(PLANTED));
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
 test("a sign-in the person declines ends no other one of its account", async () => {
   const seen = browser();
   const { close, run } = open(makeWorld(CONFIGURED));
@@ -1826,6 +1876,52 @@ test("a renewal started while another of its account is saved goes on, and can f
       yield* expectWaiting(newer.attempt, tasks.id);
       yield* cameBack(consentOf(seen, 2), "tab-3");
       yield* expectEnded(newer.attempt, tasks.id, { account: "work" });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("one overtaken by a sign-in to another address of the service says so, and is not joined to it", async () => {
+  const elsewhere = await startProvider();
+  const portOf = (of: typeof provider) => new URL(of.service.api.base_url).port;
+  const address = "http://localhost:{site}";
+  const desk = {
+    ...tasks,
+    api: { base_url: address },
+    auth: { ...tasks.auth, issuer: address },
+    id: "desk",
+    name: "Desk",
+    site: { example: portOf(provider), kind: "label", name: "Port" },
+  } as const;
+  const seen = browser();
+  const { intercept, release, saving } = heldSave();
+  const { close, run } = open(makeWorld(CONFIGURED, intercept));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* atTwoAddresses() {
+      yield* services.set(desk.id, desk);
+      const input = { account: "work", service: desk.id };
+      yield* signInHereLive.handler({ ...input, site: portOf(provider) });
+      const saved = yield* cameBack(consentOf(seen, 0), "tab-1").pipe(
+        Effect.forkChild
+      );
+      yield* Deferred.await(saving);
+      const other = yield* signInHereLive.handler({
+        ...input,
+        site: portOf(elsewhere),
+      });
+      assert.ok(other.outcome === "opened");
+      yield* Deferred.succeed(release, true);
+      yield* Fiber.join(saved);
+      const status = yield* accountAttemptLive.handler({
+        attempt: other.attempt,
+      });
+      assert.ok(status.state === "failed", JSON.stringify(status));
+      assert.equal(status.reason.key, "sign-in.other-site");
+      yield* waitFor("both tabs to close", () => seen.stopped.length === 2, {
+        within: "5 seconds",
+      });
     }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();

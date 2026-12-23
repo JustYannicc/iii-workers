@@ -111,6 +111,17 @@ const renewalGone = (attempt: Attempt, existing: AccountRecord | undefined) =>
     attempt.services.map((member) => member.id)
   );
 
+/** What `record`, made by another sign-in, lacks of what this one was to connect, if anything. */
+const lacks = (attempt: Attempt, record: AccountRecord) => {
+  if (record.site !== attempt.site) {
+    return say("sign-in.other-site");
+  }
+  const on = onOf(record);
+  return attempt.services.every(({ id }) => Object.hasOwn(on, id))
+    ? undefined
+    : say("sign-in.overtaken", { suite: suiteNameOf(attempt.service) });
+};
+
 /** Whether a sign-in adds to an account whose own sign-in still works, and so stands without it. */
 const addsTo = (
   attempt: Attempt,
@@ -785,14 +796,10 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               return false;
             }
             attempts.delete(state);
-            const on = onOf(record);
-            yield* attempt.services.every(({ id }) => Object.hasOwn(on, id))
+            const why = lacks(attempt, record);
+            yield* why === undefined
               ? states.join(attempt.progress.id, by)
-              : attempt.progress.failed(
-                  say("sign-in.overtaken", {
-                    suite: suiteNameOf(attempt.service),
-                  })
-                );
+              : attempt.progress.failed(why);
             return true;
           }),
         attemptOf: (state = "") =>

@@ -261,6 +261,30 @@ test("an account that connected before the page read that a newer sign-in took o
   assert.equal(registry.get(problems).todoist, undefined);
 });
 
+test("one that still waited after its account connected is told when a later one takes its place", async () => {
+  const waiting = { service: "todoist", state: "waiting" } as const;
+  let answer: Answer = waiting;
+  const registry = await comesBack(
+    () => answer,
+    "work",
+    async (console) => {
+      const reads = () =>
+        console.calls.filter(
+          ({ functionId }) => functionId === "connect::accounts::attempt"
+        ).length;
+      const before = reads();
+      await console.fire(accountChanged.id, connected("work"));
+      await Effect.runPromise(
+        waitFor("it to be read again", () => reads() > before, {
+          within: "5 seconds",
+        })
+      );
+      answer = replaced;
+    }
+  );
+  assert.match(registry.get(problems).todoist ?? "", /took this one's place/u);
+});
+
 test("a sign-in that connected leaves no problem on its row", async () => {
   const registry = await comesBack(() => ({
     account: "main",

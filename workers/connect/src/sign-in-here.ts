@@ -16,7 +16,7 @@ import {
   Option,
   Schedule,
 } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { asUnit, call, EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import {
@@ -149,6 +149,7 @@ const whyNotHere = Effect.fnUntraced(function* whyNotHere(
  * while the browser does not say.
  */
 const connectsTab = Effect.fnUntraced(function* connectsTab(tab: string) {
+  // Swallowed on purpose: none is the answer, and whoever asks again says what it gave up.
   const listed = yield* call(browserSessions, {}).pipe(Effect.option);
   return listed.pipe(
     Option.map(({ sessions }) =>
@@ -191,6 +192,13 @@ interface Pending {
   readonly until: number;
   readonly arrived: Deferred.Deferred<string | undefined>;
 }
+
+const stop = (tab: string) =>
+  call(browserStop, { session_id: tab }).pipe(
+    Effect.tapError(() => Effect.logWarning("a sign-in's tab was not closed")),
+    // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
+    Effect.ignore
+  );
 
 interface Tabs {
   /**
@@ -266,6 +274,12 @@ export const signInTabsLayer = (
     Effect.gen(function* signInTabs() {
       const scope = yield* Effect.scope;
       const env = yield* Effect.context<IIIWorker>();
+      // What closes a tab outlives the call it follows: a wide event of its own keeps its words.
+      const background = <A, E>(self: Effect.Effect<A, E, IIIWorker>) =>
+        self.pipe(
+          asUnit(`${signInHereFn.id}#close-tab`, {}),
+          Effect.provideContext(env)
+        );
       const pending = new Map<string, Pending>();
       // The Browser panel is shared by the sign-ins under way: what was open before the first of
       // them, and whether one finished and left it to the others. One nobody finishes leaves the
@@ -292,11 +306,11 @@ export const signInTabsLayer = (
           ({ tab }) => tab === undefined
         );
         yield* leaveBrowserPanel(opens ? undefined : before);
-      }).pipe(Effect.provideContext(env));
+      });
       // Counted while it runs: a panel still closing is not one the person had open.
-      const leaving = <A, E, R>(
-        first: Effect.Effect<A, E, R>,
-        then: Effect.Effect<void> = leavePanel
+      const leaving = (
+        first: Effect.Effect<void, never, IIIWorker>,
+        then: Effect.Effect<void, never, IIIWorker> = leavePanel
       ) => {
         closing += 1;
         return first.pipe(
@@ -306,19 +320,11 @@ export const signInTabsLayer = (
               closing -= 1;
             })
           ),
+          background,
           Effect.forkIn(scope),
           Effect.asVoid
         );
       };
-      const stop = (tab: string) =>
-        call(browserStop, { session_id: tab }).pipe(
-          Effect.tapError(() =>
-            Effect.logWarning("a sign-in's tab was not closed")
-          ),
-          // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
-          Effect.ignore,
-          Effect.provideContext(env)
-        );
       const close = (tab: string, afterMs: number) =>
         leaving(Effect.sleep(afterMs).pipe(Effect.andThen(stop(tab))));
       // The panel is left to the sign-ins still under way, the one that took its place among them.
@@ -340,8 +346,7 @@ export const signInTabsLayer = (
                   ),
                 onSome: (own) => (own ? stop(tab) : Effect.void),
               })
-            ),
-            Effect.provideContext(env)
+            )
           ),
           Effect.suspend(() => (pending.size === 0 ? leavePanel : Effect.void))
         );
@@ -374,6 +379,7 @@ export const signInTabsLayer = (
                   onSome: ({ session_id: tab }) => stop(tab),
                 })
               ),
+              background,
               Effect.forkIn(scope)
             );
             const answer = yield* Fiber.join(asked).pipe(
