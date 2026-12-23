@@ -263,7 +263,9 @@ const reopenFor = (suite: SuiteRow, undo: Action | undefined) =>
 const saidOnRow = (suite: SuiteRow, problem: string) =>
   suite.accounts.some(
     (row) =>
-      (row.unconfirmed !== undefined && row.note === problem) ||
+      (row.unconfirmed !== undefined &&
+        row.note !== undefined &&
+        problem.endsWith(row.note)) ||
       (row.needsPerson && saysOldWorks(problem))
   );
 
