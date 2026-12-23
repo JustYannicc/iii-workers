@@ -5,11 +5,11 @@ import { registerSettings } from "iii-effect-ui/settings";
 import { Summary } from "./src/page.tsx";
 
 export default function setup(host: Host) {
-  registerSettings(
-    host,
-    "package-updates",
-    <ConsolePage host={host}>
-      <Summary />
-    </ConsolePage>
-  );
+  registerSettings(host, "package-updates", {
+    children: (
+      <ConsolePage host={host}>
+        <Summary />
+      </ConsolePage>
+    ),
+  });
 }

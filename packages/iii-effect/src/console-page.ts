@@ -5,6 +5,7 @@
 import { readFile } from "node:fs/promises";
 
 import { Effect, Layer, Schema } from "effect";
+import { logoOf } from "service-logos";
 
 import { observe } from "./call.ts";
 import { defineFunction } from "./contract.ts";
@@ -70,7 +71,9 @@ const formSource = async (worker: string, form?: URL) => {
     return await readFile(form, "utf-8");
   }
   const script = await (import.meta.settingsScript ?? developmentForm());
-  return `${script}\nexport default host => registerSettings(host, ${JSON.stringify(worker)});`;
+  // The worker's own mark and no other: the catalogue is four fifths of the form's size.
+  const own = JSON.stringify({ logo: logoOf(worker) });
+  return `${script}\nexport default host => registerSettings(host, ${JSON.stringify(worker)}, ${own});`;
 };
 
 export const settingsForm = (worker: string, form?: URL) => {

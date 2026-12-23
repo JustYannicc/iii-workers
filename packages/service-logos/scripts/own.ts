@@ -1,6 +1,8 @@
 // The icons of this repository's own workers that sit on the Connections page with no vendor
-// behind them, and the plug ServiceLogo draws until a service's icon is there. Drawn here on the 24-unit grid, one plain shape each. Black, so ServiceLogo draws
-// them in the page's text colour.
+// behind them, and the plug ServiceLogo draws until a service's icon is there (src/plug.ts).
+// Drawn here on the 24-unit grid, one plain shape each. Black, so ServiceLogo draws them in the
+// page's text colour.
+import { PLUG } from "../src/plug.ts";
 import type { SimpleIcon } from "./render.ts";
 
 export const ownIcons: readonly SimpleIcon[] = [
@@ -19,11 +21,5 @@ export const ownIcons: readonly SimpleIcon[] = [
     slug: "own-messages",
     title: "Messages Bridges",
   },
-  {
-    // A plug.
-    hex: "000000",
-    path: "M7.5 2h2v5h5V2h2v5H19v4a7 7 0 0 1-6 6.93V22h-2v-4.07A7 7 0 0 1 5 11V7h2.5Z",
-    slug: "own-service",
-    title: "Service",
-  },
+  { ...PLUG, slug: "own-service" },
 ];

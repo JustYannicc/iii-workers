@@ -4,7 +4,7 @@ A worker's page in iii's console, written in Effect. The page sits in iii's own 
 
 ## Opening Connections from settings
 
-The shared settings form registers with the console through `registerSettings(host, worker)`. **Open Connections** calls `host.panels.open({ pageId: "connect-accounts", context: { worker } })`. The workspace opens or reuses the Connections pane behind Settings. The form keeps the draft intact and tells the person to close Settings to see Connections. The console handles unsaved changes. Once the pane is interactive, Connect selects All, scrolls to the service and focuses its row once per request. A console without the panels API shows a hint to open Connections manually.
+The shared settings form registers with the console through `registerSettings(host, worker, { logo })`. The worker passes its own mark (`logoOf` from `service-logos`), so the form never carries the whole catalogue. **Open Connections** calls `host.panels.open({ pageId: "connect-accounts", context: { worker } })`. The workspace opens or reuses the Connections pane behind Settings. The form keeps the draft intact and tells the person to close Settings to see Connections. The console handles unsaved changes. Once the pane is interactive, Connect selects All, scrolls to the service and focuses its row once per request. A console without the panels API shows a hint to open Connections manually.
 
 ## A page in four files
 
