@@ -62,7 +62,9 @@ const endings = Layer.effectDiscard(
 // Closed unless the machine names a socket for it.
 const doorSocket = process.env.T3_CODE_DOOR ?? "";
 const door =
-  doorSocket === "" ? Layer.empty : Layer.effectDiscard(openDoor(doorSocket));
+  doorSocket === ""
+    ? Layer.empty
+    : Layer.effectDiscard(openDoor(doorSocket).pipe(Effect.forkScoped));
 
 runMain(
   Layer.mergeAll(

@@ -5,9 +5,10 @@ import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schedule, Schema } from "effect";
+import type { Duration } from "effect";
 import { withLogger } from "evlog/effect";
-import { EvlogLogger } from "iii-effect";
+import { EvlogLogger, sayingChanges } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { DOOR_CALLS, DoorRefused } from "./calls.ts";
@@ -97,11 +98,16 @@ const send = (response: ServerResponse, status: number, body: string) => {
   }
 };
 
-/** Serves the list on `socket` until the scope closes. */
-export const openDoor = (
-  socket: string,
-  calls: readonly DoorCall[] = DOOR_CALLS
-) =>
+class DoorShut extends Schema.TaggedError<DoorShut>()("DoorShut", {
+  /** The system's own word, such as `ENOENT`. */
+  code: Schema.String,
+}) {
+  override get message() {
+    return `its socket cannot be made (${this.code}); is its folder there, and this worker's?`;
+  }
+}
+
+const listen = (socket: string, calls: readonly DoorCall[]) =>
   Effect.gen(function* opening() {
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
     const server = createServer(
@@ -134,14 +140,26 @@ export const openDoor = (
       }
     );
     yield* Effect.acquireRelease(
-      Effect.promise(async () => {
-        // Left by a run that was killed. Anything else at this path stops the worker.
-        if (lstatSync(socket, { throwIfNoEntry: false })?.isSocket() === true) {
-          unlinkSync(socket);
-        }
-        server.listen(socket);
-        await once(server, "listening");
-        chmodSync(socket, SOCKET_MODE);
+      Effect.tryPromise({
+        catch: (failure) =>
+          new DoorShut({
+            code:
+              Predicate.hasProperty(failure, "code") &&
+              Predicate.isString(failure.code)
+                ? failure.code
+                : "unknown",
+          }),
+        try: async () => {
+          // Left by a run that was killed. Anything else at this path keeps the door shut.
+          if (
+            lstatSync(socket, { throwIfNoEntry: false })?.isSocket() === true
+          ) {
+            unlinkSync(socket);
+          }
+          server.listen(socket);
+          await once(server, "listening");
+          chmodSync(socket, SOCKET_MODE);
+        },
       }),
       () =>
         Effect.promise(async () => {
@@ -151,3 +169,20 @@ export const openDoor = (
         })
     );
   });
+
+/** How soon the door is tried again while its folder is not there. */
+const AGAIN = "15 seconds";
+
+/**
+ * Serves the list on `socket` until the scope closes. While the socket cannot be made, as when
+ * T3 Code's machine is not set up yet, the rest of the worker goes on and this is tried again.
+ */
+export const openDoor = (
+  socket: string,
+  calls: readonly DoorCall[] = DOOR_CALLS,
+  again: Duration.Input = AGAIN
+) =>
+  listen(socket, calls).pipe(
+    sayingChanges("the way in from T3 Code"),
+    Effect.retry(Schedule.spaced(again))
+  );

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { IncomingMessage, request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,7 +9,7 @@ import { text } from "node:stream/consumers";
 import { Effect, Layer, Schema } from "effect";
 import type { Scope } from "effect";
 import type { WideEvent } from "evlog";
-import { call, serve, testLayer } from "iii-effect";
+import { call, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
@@ -202,6 +202,22 @@ test("a chat T3 Code wrote in says so for good, and so does a thread's own copy"
       assert.deepEqual(yield* origin(sessionOf("mcp:thread")), {
         from_t3: true,
       });
+    })
+  );
+});
+
+test("without its folder the door waits, and opens once the folder is there", async () => {
+  await withDoor(DOOR_CALLS, (first) =>
+    Effect.gen(function* waiting() {
+      const folder = path.join(path.dirname(first), "later");
+      const socket = path.join(folder, "iii.sock");
+      yield* openDoor(socket, DOOR_CALLS, "20 millis").pipe(Effect.forkScoped);
+      yield* Effect.sync(() => {
+        mkdirSync(folder);
+      });
+      yield* waitFor("the socket", () => existsSync(socket));
+      const { status } = yield* ask(socket, { path: "/v1/hello" });
+      assert.equal(status, 200);
     })
   );
 });

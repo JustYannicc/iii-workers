@@ -57,7 +57,7 @@ Where the token goes is the machine's to say, never a setting:
 | Environment | What it is |
 | --- | --- |
 | `T3_CODE_URL` | T3 Code's address over http or https, such as `http://127.0.0.1:3773`, or `unix:/path/to.sock` for a Unix socket (letters, digits, `.`, `_`, `-` and `/`). Unset, the worker runs without T3 Code and says `off` |
-| `T3_CODE_DOOR` | The Unix socket on which T3 Code's machine may call this worker. Unset, there is none. Its folder decides who gets in: the socket is open to this worker's user and its group |
+| `T3_CODE_DOOR` | The Unix socket on which T3 Code's machine may call this worker. Unset, there is none. Its folder decides who gets in: the socket is open to this worker's user and its group. While the folder is not there, the rest of the worker goes on and this is tried again every 15 seconds |
 
 ## In iii's console
 
