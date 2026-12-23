@@ -209,6 +209,8 @@ test("what can't be read or ended is said, and what waits is still there", async
   assert.equal(idsOf(onlyAlways.html).length, 1);
   gate.silent.delete("approval::list-pending");
   gate.silent.add("approval::list-approve-always");
+  const unknown = await takeBack(id);
+  assert.match(unknown.html, /may still run without asking/u);
   const unread = await open("/decide");
   assert.equal(unread.status, 200);
   assert.ok(unread.html.includes("Send a message to #team"));

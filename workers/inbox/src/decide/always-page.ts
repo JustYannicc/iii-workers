@@ -64,7 +64,7 @@ export const alwaysSection = (
 
 const back = `<p><a href="${DECIDE_PATH}">Back to the list</a></p>`;
 
-/** The function's next call asks: nothing else lets it through in that chat. */
+/** No approval for the chat is left. That the next call asks holds for a function in the gate's always_ask. */
 export const alwaysEnded = (functionId: string) =>
   page(
     200,
