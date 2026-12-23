@@ -173,7 +173,9 @@ test("the mounted list drops a stopped provider and shows it again on restart", 
   await act(async () => {
     await client.fire(stepsWorkersChanged.id, {});
   });
-  assert.ok(row() === undefined);
+  await vi.waitFor(() => {
+    assert.ok(row() === undefined);
+  });
   workers.push(app);
   await act(async () => {
     await client.fire(stepsWorkersChanged.id, {});
@@ -265,7 +267,9 @@ test.each([true, false])(
     await act(async () => {
       await client.fire("connect::keeper::on-settings-changed", {});
     });
-    assert.match(row()?.textContent ?? "", /Needs attention/u);
+    await vi.waitFor(() => {
+      assert.match(row()?.textContent ?? "", /Needs attention/u);
+    });
     assert.doesNotMatch(row()?.textContent ?? "", /Connected/u);
   }
 );

@@ -1196,20 +1196,20 @@ test("the visible list follows mcp-client restarts and still refreshes on OAuth 
     await check(false);
   });
   assert.equal(document.hidden, false);
-  const changed = async (mcp_client: McpRow["mcp_client"]) => {
+  const changed = async (mcp_client: McpRow["mcp_client"], ms: number) => {
     row = { ...ROW, mcp_client };
     await act(async () => {
       await page.client.fire(stepsWorkersChanged.id, {});
-      // A second change within a second is read when that second is over.
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(ms);
     });
   };
-  await changed("cant_check");
+  await changed("cant_check", 0);
   await settled(async () => {
     await check(true);
     assert.match(page.container.textContent, /Can't check this right now/u);
   });
-  await changed("ready");
+  // The second change within a second is read when that second is over.
+  await changed("ready", 1000);
   await settled(async () => {
     await check(false);
   });
@@ -1227,7 +1227,8 @@ test("the visible list follows mcp-client restarts and still refreshes on OAuth 
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
     document.dispatchEvent(new Event("visibilitychange"));
-    await Promise.resolve();
+    // The list was read a moment ago: a return within that second is read when it is over.
+    await vi.advanceTimersByTimeAsync(1000);
   });
   await settled(() => {
     assert.match(page.container.textContent, /workNeeds sign-in/u);
