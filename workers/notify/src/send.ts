@@ -3,10 +3,11 @@
 // messages hub's environment, that holds nobody but the account when it is sent). It reaches only
 // the person, so it asks nobody first.
 import { Effect } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { CurrentInvocation, call, EvlogLogger, implement } from "iii-effect";
 import { notesSend } from "messages/contracts";
 
 import { NowhereToTell, notify } from "./contracts.ts";
+import { enqueue } from "./outbox.ts";
 
 const MARK = { low: "", normal: "", urgent: "‼️ " } as const;
 
@@ -30,6 +31,12 @@ export const notifyLive = implement(notify, (input) =>
         urgency: input.urgency ?? "normal",
       },
     });
+    if (process.env.NOTIFY_BACKEND === "ntfy") {
+      return yield* enqueue(
+        (yield* CurrentInvocation)?.caller?.worker ?? "",
+        input
+      );
+    }
     return yield* call(notesSend, { text: textOf(input) }).pipe(
       Effect.catchTag("NoOwnChat", (failure) =>
         Effect.fail(new NowhereToTell({ reason: failure.reason }))

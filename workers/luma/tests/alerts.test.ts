@@ -278,7 +278,10 @@ test("only public facts and a validated event link leave the worker", async () =
         )
     )
   );
+  const deliveryId = notices[0]?.deliveryId;
+  assert.ok(deliveryId !== undefined && /^[a-f0-9]{64}$/u.test(deliveryId));
   assert.deepEqual(notices[0], {
+    deliveryId,
     title: "Luma · Practical AI",
     body: `${event.start_at} · Hall`,
     link: "https://luma.com/event/evt-X",
@@ -291,7 +294,7 @@ test("only public facts and a validated event link leave the worker", async () =
   );
 });
 
-test.each(["nowhere", "not_found"] as const)(
+test.each(["nowhere", "not_found", "invalid"] as const)(
   "notify answering that nothing was delivered (%s) gives the slot back and says why",
   async (refusal) => {
     const { mode, run, notices, history, events } = worker({
@@ -306,9 +309,11 @@ test.each(["nowhere", "not_found"] as const)(
     assert.match(said, /"outcome":"undelivered"/u);
     assert.match(
       said,
-      refusal === "nowhere"
-        ? /NowhereToTell/u
-        : /CallFailed:function_not_found/u
+      {
+        nowhere: /NowhereToTell/u,
+        invalid: /NotificationLinkRefused/u,
+        not_found: /CallFailed:function_not_found/u,
+      }[refusal]
     );
     assert.doesNotMatch(said, /no own chat|not installed/u);
     mode.refuse = undefined;

@@ -26,6 +26,9 @@ export const FolderSize = Schema.Struct({
 export type Total = typeof FolderSize.Type;
 export const RecordSchema = Schema.Struct({
   samples: Schema.Array(Sample),
+  notice: Schema.optionalKey(
+    Schema.Struct({ level: Schema.String, id: Schema.String })
+  ),
   scannedAt: Schema.optionalKey(Schema.Int),
   pendingSizes: Schema.optionalKey(Schema.NullOr(Schema.Array(FolderSize))),
   baseline: Schema.Array(FolderSize),

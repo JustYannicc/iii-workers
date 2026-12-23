@@ -15,6 +15,8 @@ One function to tell the person something. It arrives as a message in a chat nam
 
 ## Boundaries
 
+- On the device route only approved workers may submit notices. Reuse the same `deliveryId` for the same notice. Never resubmit an unknown outcome or turn a refusal into a chat send. Only Inbox may add a decision link. Do not supply actions.
+
 - It reaches only the person. To write to anyone else, use `messages::send`.
 - `NowhereToTell` means no chat named as the person's own holds only them when it is sent (or none is named): nothing was sent; say so; do not retry.
 - Keep it short: a title of a few words, a body of a sentence or two. Put details behind the `link`.
@@ -23,3 +25,7 @@ One function to tell the person something. It arrives as a message in a chat nam
 ## Functions
 
 - `notify::send` — `title`, `body`, `urgency` (low, normal, urgent), `link`, `actions` (label and link each)
+
+- `notify::status` — operator counts for pending, unknown and expired device notifications.
+- `notify::delivery` — look up your own receipt by deliveryId. Only the producer may decide if an open item merits one reminder.
+- `notify::withdraw` — Inbox alone can ask the device to dismiss its own settled notice. It cannot decide the request.

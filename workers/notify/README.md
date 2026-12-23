@@ -27,7 +27,19 @@ iii call notify::send title='Approval waiting' body='A payment of 20 francs wait
 
 ## Configuration
 
-No settings of its own. `messages::notes::send` delivers to the first chat named in `MESSAGES_OWN_CHATS` of the [`messages` hub](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages#configuration) that holds only the person when it is sent: one place, set by whoever runs the engine, never by a setting any caller could change.
+Chat is the default. `messages::notes::send` delivers to the first chat named in `MESSAGES_OWN_CHATS` of the [`messages` hub](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages#configuration) that holds only the person when it is sent: one place, set by whoever runs the engine, never by a setting any caller could change.
+
+## Private device alerts
+
+Set `NOTIFY_BACKEND=ntfy` only when every installed producer supplies a stable `deliveryId`. Device delivery replaces chat. Reserve one private topic for the recipient and require authenticated worker registration. Only Inbox, disk-warning, Luma and certificate-renewal may submit device notices. The sender cannot choose a destination. Only Inbox may supply a decision URL from the configured HTTPS origin `INBOX_DECIDE_URL`. Device notices have no actions.
+
+The operator supplies a private local publisher. Set `NOTIFY_NTFY_SOCKET` to its Unix stream socket and `NOTIFY_NTFY_GENERATION_FILE` to a file with 32 lowercase hex characters renewed whenever the relay starts. Both paths may start with `%t/` for the user runtime directory. Restrict access to the trusted service account. The publisher holds the write-only credential and sends only to its fixed topic. The phone has read access only.
+
+Each connection carries one newline-terminated JSON object with `title`, `message`, numeric `priority` and optional `click`. Answer with one JSON line, either `{"kind":"accepted","receipt":"0123456789ab"}` using the relay's message ID or `{"kind":"refused"}` only when nothing was sent. Every other answer or lost response means delivery is unknown.
+
+A durable reservation prevents duplicate dispatch across restarts. Service acceptance does not confirm the phone rang. Only definite refusals are eligible for retry. Cron retries ordinary notices for up to a day. Inbox alone may retry its refused notices after checking they still wait. A crash during dispatch can lose a notice. Unconfirmed attempts are never sent again automatically. `notify::status` counts unknown attempts for two days from the first attempt, expired notices for a day after expiry and Inbox refusals for a day after the last retry time. Disappearing from the display never authorizes a resend. Receipts have no automatic expiry. Monitor state growth and keep the state store private.
+
+For a settled item Inbox can ask for withdrawal by delivery ID. The publisher receives `{"withdraw":"<receipt>"}` and sends a native ntfy delete event for that sequence. The original remains in the cache until it expires. A device may still sound before it receives the deletion. Opening a decision link must never decide anything.
 
 ## How it stays the person's
 
@@ -35,9 +47,12 @@ No settings of its own. `messages::notes::send` delivers to the first chat named
 
 ## Functions
 
-| Function       | For                       |
-| -------------- | ------------------------- |
+| Function | For |
+| --- | --- |
 | `notify::send` | Tell the person something |
+| `notify::status` | Read aggregate delivery trouble without revealing notices |
+| `notify::delivery` | Check the calling worker’s own receipt after a relay restart |
+| `notify::withdraw` | Ask the device to dismiss a settled Inbox notice |
 
 ## Permissions
 

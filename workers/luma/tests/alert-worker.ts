@@ -14,7 +14,11 @@ import {
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
-import { notify, NowhereToTell } from "notify/contracts";
+import {
+  notify,
+  NowhereToTell,
+  NotificationLinkRefused,
+} from "notify/contracts";
 
 import { alert, onChange } from "../src/contracts.ts";
 import type { Change, Seen } from "../src/contracts.ts";
@@ -76,7 +80,7 @@ interface Mode {
   durable: boolean;
   loseReply: boolean;
   /** notify answers that it delivered nothing: no own chat, or not installed. */
-  refuse: "nowhere" | "not_found" | undefined;
+  refuse: "invalid" | "nowhere" | "not_found" | undefined;
   afterRead: () => Effect.Effect<void>;
   afterSwap: () => void;
 }
@@ -107,6 +111,9 @@ export const worker = (alerts: Partial<Alerts> = enabled) => {
   };
   const standIn = serve(
     implement(notify, (input) => {
+      if (mode.refuse === "invalid") {
+        return Effect.fail(new NotificationLinkRefused({}));
+      }
       if (mode.refuse === "nowhere") {
         return Effect.fail(new NowhereToTell({ reason: "no own chat" }));
       }
