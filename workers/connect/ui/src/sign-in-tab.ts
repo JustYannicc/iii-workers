@@ -23,7 +23,33 @@ export interface Opener {
   readonly host: string;
   /** The console's own address, where the sign-in's tab goes back to when connect lists it. */
   readonly console?: string;
+  /** Closes a tab opened ahead of the sign-in, when none came to use it. */
+  readonly release?: () => void;
 }
+
+/**
+ * A tab opened in the click, before the sign-in it is for can be asked for: an app is saved first,
+ * and a browser opens no tab once that has answered. `open` hands it out once.
+ */
+export const openedAhead = (browser: Opener): Opener => {
+  const tab = browser.open("", "_blank");
+  if (tab !== null) {
+    tab.opener = null;
+  }
+  let used = false;
+  return {
+    ...browser,
+    open: () => {
+      used = true;
+      return tab;
+    },
+    release: () => {
+      if (!used) {
+        tab?.close();
+      }
+    },
+  };
+};
 
 /** The address of the console a page runs in: no query, no hash. */
 export const consoleOf = ({

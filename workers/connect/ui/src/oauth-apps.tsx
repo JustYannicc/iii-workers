@@ -154,7 +154,7 @@ const ClientManager = ({
             OAuth app for new sign-ins.
           </span>
         ) : (
-          <span className="text-sm font-medium">OAuth clients</span>
+          <span className="text-sm font-medium">Apps used to sign in</span>
         )}
         {suite.newApp !== undefined && (
           <Button
@@ -241,12 +241,12 @@ const Clients = (props: Props) => {
 };
 
 /**
- * A suite's OAuth clients and redirect addresses: open while there is something to set up or an
- * account needs a sign-in, folded behind one line once every account works. Folded, they stay drawn
- * and hidden, so a form open over the page is not lost when an account's state changes meanwhile.
+ * A suite's OAuth clients and redirect addresses: open while an app is still needed, folded behind
+ * one line once one is saved, so an app never reads as an account. Folded, they stay drawn and
+ * hidden, so a form open over the page is not lost when the suite's state changes meanwhile.
  */
 export const OAuthApps = (props: Props) => {
-  const { suite } = props;
+  const { problem, suite } = props;
   const [open, setOpen] = useState(false);
   const id = useId();
   const hasSetup =
@@ -256,10 +256,12 @@ export const OAuthApps = (props: Props) => {
   if (!hasSetup) {
     return <RedirectRow suite={suite} Copy={KIT_CONTROLS.Copy} />;
   }
+  // A refused sign-in is often the app's: how it is set up is then shown beside why.
   const folds =
     suite.needsApp === undefined &&
-    done(suite) &&
-    !suite.accounts.some((row) => row.needsPerson);
+    problem === null &&
+    (suite.clients?.[0] !== undefined ||
+      (done(suite) && !suite.accounts.some((row) => row.needsPerson)));
   return (
     <>
       {folds && (

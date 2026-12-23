@@ -13,6 +13,8 @@ export type ConsoleUi = Pick<
   "LiveRegion" | "PageHeader" | "PageMain" | "PageShell"
 > & {
   readonly openTab: OpenTab;
+  /** This console's own address, where a sign-in's tab goes back to. It opens nothing. */
+  readonly consoleAddress: () => string;
   readonly Confirmation: ComponentType<{ children: ReactNode }>;
 };
 

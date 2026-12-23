@@ -41,6 +41,8 @@ export interface Give {
   /** Each send settles when connect has answered, so the form that sent it can wait for it. */
   readonly removeApp: (suite: SuiteRow, ref: string) => Promise<void>;
   readonly saveApp: (suite: SuiteRow, app: AppInput) => Promise<void>;
+  /** The same for a suite's first app, and its first sign-in at once, from the same click. */
+  readonly saveAppAndSignIn: (suite: SuiteRow, app: AppInput) => Promise<void>;
   readonly linkKey: (suite: SuiteRow, key: KeyInput) => Promise<void>;
   /**
    * A consent to replace the key kept where one account's declared copy goes, asked of connect

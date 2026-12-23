@@ -74,6 +74,7 @@ const ClientRow = () => {
     putAwayInputs: () => assert.fail("nothing is put away"),
     removeApp: unused,
     saveApp: unused,
+    saveAppAndSignIn: unused,
   };
   return createElement(ConnectionRow, {
     actions: createElement(KeyAdderView, {
