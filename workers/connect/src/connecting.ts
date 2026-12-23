@@ -3,6 +3,7 @@
 // Checked at registration: an address is an https page with no user in it, words are words with no
 // address in them, and a field named is one the key asks for.
 import type { Service } from "./contracts.ts";
+import { newAppProblem } from "./new-app-link.ts";
 import { say } from "./said.ts";
 import type { Said } from "./said.ts";
 
@@ -31,6 +32,24 @@ const whyNotGetIt = (
     url.password !== ""
     ? say("connecting.url-https", { at })
     : undefined;
+};
+
+/** Why a prefilled page for a new app cannot be taken, if it cannot. */
+const whyNotNewApp = ({ connecting }: Service): Said | undefined => {
+  const given = connecting?.app_from?.new_app;
+  if (given === undefined) {
+    return undefined;
+  }
+  const problem = newAppProblem(given);
+  if (problem === "address") {
+    return say("connecting.new-app-address");
+  }
+  if (problem === "long") {
+    return say("connecting.new-app-long");
+  }
+  return problem === "placeholder"
+    ? say("connecting.new-app-placeholder")
+    : whyNotGetIt(say("connecting.at.new-app"), given);
 };
 
 /** Why a service's `connecting` cannot be taken, if it cannot. */
@@ -72,5 +91,5 @@ export const whyNotConnecting = (service: Service): Said | undefined => {
       return why;
     }
   }
-  return undefined;
+  return whyNotNewApp(service);
 };

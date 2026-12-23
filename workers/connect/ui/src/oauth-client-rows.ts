@@ -9,6 +9,8 @@ import type {
   SuiteRow,
 } from "./suites.ts";
 
+type AppFrom = GetItRow & { readonly new_url?: string };
+
 /**
  * Where a suite's app is registered, only when every service that says says the same: a suite of
  * several workers (Google) shows no link one of them alone chose.
@@ -16,7 +18,7 @@ import type {
 const agreedFrom = (
   own: readonly ServiceEntry[],
   field: "app_from" | "site_from"
-): GetItRow | undefined => {
+): AppFrom | undefined => {
   const said = own.flatMap(({ connecting }) =>
     connecting?.[field] === undefined ? [] : [connecting[field]]
   );
@@ -27,18 +29,29 @@ const agreedFrom = (
     : undefined;
 };
 
+/** Where a new app is made: the service's own form, filled in, when it can be opened so. */
+const newAppFrom = (from: AppFrom | undefined): GetItRow | undefined => {
+  if (from?.new_url === undefined) {
+    return from;
+  }
+  const { new_url: url, ...rest } = from;
+  return { ...rest, url };
+};
+
 const appLink = (from: GetItRow | undefined): GetItRow | undefined =>
   from?.url === undefined ? undefined : { url: from.url };
 
 /** Where to add the callbacks, for both a new app and one already given. */
 const appRedirects = (
   client: ClientEntry,
-  setup: GetItRow | undefined,
+  setup: AppFrom | undefined,
   registering = false
 ): AppRedirects => {
   // Registration steps can ask for a fresh secret. An existing app only needs its callback edited.
   const from =
-    !registering && client.suite !== "google" ? appLink(setup) : setup;
+    !registering && client.suite !== "google"
+      ? appLink(setup)
+      : newAppFrom(setup);
   const app: Mutable<AppRedirects> = { redirect: client.redirect_uri };
   if (
     client.suite === "google" &&
