@@ -116,7 +116,7 @@ export const createOwnAttachmentLive = implement(createOwnAttachment, (link) =>
     // Trello's reference calls a board its members alone see private in one place, board in another.
     const isPrivate = level === "private" || level === "board";
     if (!isPrivate || !(yield* isAloneOn(account, board))) {
-      yield* new AsksFirst({
+      return yield* new AsksFirst({
         function_id: createAttachment.id,
         id: card_id,
         reason: "shared_board",

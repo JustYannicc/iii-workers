@@ -90,7 +90,7 @@ export const updateListLive = implement(
     Effect.gen(function* updating() {
       yield* note({ list_id: id });
       if (to_board_id !== undefined) {
-        yield* new AsksFirst({
+        return yield* new AsksFirst({
           function_id: moveList.id,
           id,
           reason: "other_board",

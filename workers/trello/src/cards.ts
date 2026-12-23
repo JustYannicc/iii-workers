@@ -127,7 +127,7 @@ export const createCardLive = implement(
     Effect.gen(function* creating() {
       yield* note({ list_id: fields.list_id });
       if (member_ids.length > 0) {
-        yield* membersAsk();
+        return yield* membersAsk();
       }
       const made = yield* service
         .send({
@@ -150,14 +150,14 @@ export const updateCardLive = implement(
       // Which fields changed, never what they were changed to.
       yield* note({ card_id: id, changed: Object.keys(body).join(",") });
       if (member_ids !== undefined) {
-        yield* membersAsk({ id });
+        return yield* membersAsk({ id });
       }
       if (
         fields.list_id !== undefined &&
         (yield* boardOfList(account, fields.list_id)) !==
           (yield* boardOfCard(account, id))
       ) {
-        yield* new AsksFirst({
+        return yield* new AsksFirst({
           function_id: moveCard.id,
           id,
           reason: "other_board",
