@@ -17,6 +17,7 @@ T3 Code runs coding agents in a person's projects, one thread per task. This wor
 
 - `t3-code::threads::start` answers once T3 Code has taken the thread. The agent works on after that; look at the thread's `status` later instead of waiting.
 - Give a `request_id` of your own when you start a thread. If your call times out, send the same one again: it answers the thread it started.
+- An agent's `t3-code::threads::start` waits for a person's yes. Say in the message what the thread is to do and why: its beginning is what they read.
 - `TooManyThreads`: agents have as many threads as they may. Wait for one to finish, or tell the person; do not try again in a loop.
 - `T3Unanswered`: the thread may have started. Send the same call again with the `request_id` the failure names; without it a second agent starts.
 - `NoSuchProject` with `found` above 0 means several projects share the name: use a `project_id` from `t3-code::projects::list`.
