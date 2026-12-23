@@ -207,6 +207,7 @@ const ClientManager = ({
           }
           client={client}
           firstClient={suite.givenApp === undefined}
+          onlyClient={first === undefined}
           controls={KIT_CONTROLS}
           idleMs={idleFor(pane)}
           name={suite.name}

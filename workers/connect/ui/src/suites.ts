@@ -682,6 +682,16 @@ export const givenSite = (suite: SuiteRow): string | undefined => {
   return another === undefined ? only?.site : undefined;
 };
 
+/**
+ * Whether saving an app is a suite's very start, so its first sign-in follows from the same press.
+ * With an account, an older app or a key kept for a declared service there is something to ask
+ * first: which account, an address that moved, or a key to replace.
+ */
+export const startsWithApp = (suite: SuiteRow): boolean =>
+  suite.accounts.length === 0 &&
+  suite.clients === undefined &&
+  suite.declared === undefined;
+
 /** The sign-in of a suite's first account, at the site its app was given for. */
 export const firstSignIn = (suite: SuiteRow): Action => {
   const site = givenSite(suite);
@@ -704,6 +714,8 @@ export const appKnowsAddress = (
   );
   return (
     suite.accounts.length === 0 &&
+    // Its key may be one to replace, asked first: the provider's question then opens the tab.
+    suite.declared === undefined &&
     app !== undefined &&
     app.redirects.recorded === app.redirects.redirect
   );
