@@ -147,6 +147,28 @@ test("an answer that comes after a restart connects the account, and the tab goe
   );
 });
 
+test("a page that stayed open goes on asking how it stands: waiting, then ran out", async () => {
+  const world = makeWorld({ consoles });
+  const after = from(world);
+  const { attempt, url } = await after(Effect.andThen(setUp, press()));
+  const status = accountAttemptLive.handler({ attempt });
+  assert.deepEqual(await after(status, 60_000), {
+    service: mail.id,
+    state: "waiting",
+  });
+  const late = await after(status, 11 * 60_000);
+  assert.ok(late.state === "failed");
+  assert.equal(late.reason.key, "sign-in.expired");
+  // Used up, it is not said to wait any more.
+  await after(answer(url).send);
+  const gone = { service: "", state: "gone" };
+  assert.deepEqual(await after(status), gone);
+  assert.deepEqual(
+    await after(accountAttemptLive.handler({ attempt: "unknown" })),
+    gone
+  );
+});
+
 test("a sign-in is used once: its answer again after another restart changes nothing", async () => {
   const world = makeWorld({ consoles });
   const after = from(world);
@@ -224,11 +246,11 @@ test("one that ran out says so and is one press from starting again", async () =
 test("what is kept tells nobody who reads it the sign-in, and goes when nobody comes back", async () => {
   const world = makeWorld();
   const after = from(world);
-  const { url } = await after(Effect.andThen(setUp, press()));
+  const { attempt, url } = await after(Effect.andThen(setUp, press()));
   const kept = JSON.stringify(world.records("connect.sign-ins"));
   const state = new URL(url).searchParams.get("state") ?? "";
   assert.ok(state.length > 20);
-  for (const secret of [state, "verifier", "the-app", "google", "main"]) {
+  for (const secret of [state, attempt, "verifier", "the-app", "google"]) {
     assert.ok(!kept.includes(secret), secret);
   }
   await after(press(), 2 * 60 * 60_000);

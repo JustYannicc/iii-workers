@@ -7,6 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { accountAttempt } from "./contracts.ts";
 import type { SignInFailed } from "./contracts.ts";
 import { fromSaid } from "./failures.ts";
+import { keptAttempt } from "./kept-sign-ins.ts";
 import type { PageResponse } from "./pages.ts";
 import { say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -523,9 +524,22 @@ export const followStart = <A, R>(
     );
   });
 
+/** How a sign-in stands that began before connect restarted, until its answer brings it back. */
+const beforeRestart = Effect.fnUntraced(function* beforeRestart(id: string) {
+  const at = yield* Clock.currentTimeMillis;
+  return Option.match(yield* keptAttempt(id), {
+    onNone: (): Status => ({ service: "", state: "gone" }),
+    onSome: ({ expiresAt, follows }): Status =>
+      expiresAt > at
+        ? { service: follows, state: "waiting" }
+        : failure(follows, say("sign-in.expired")),
+  });
+});
+
 export const accountAttemptLive = implement(accountAttempt, ({ attempt }) =>
   Effect.gen(function* readAttempt() {
-    const status = yield* (yield* Attempts).read(attempt);
+    const held = yield* (yield* Attempts).read(attempt);
+    const status = held.state === "gone" ? yield* beforeRestart(attempt) : held;
     (yield* EvlogLogger).set({
       connect: { service: status.service, state: status.state },
     });
