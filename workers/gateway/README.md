@@ -253,7 +253,7 @@ It then records the press in iii's state (scope `gateway.resets`) by compare-and
 
 **Personal mode only.** A managed Gateway does not register the functions: there Watch's grant coordination owns resets. There is no list of allowed accounts to fill in, since a personal Gateway manages only the accounts its owner signed in to its proxy. Do not sign an account that a team pool coordinates in to a personal proxy as well: neither side sees the other's uses.
 
-**What is kept.** The state holds, per account, the number of presses and, for each one nobody answered, a hash of the reset, a random request id and a time; the account itself is a hash. Logs, events and traces get the vendor, what was refilled and the outcome, never an account, a label, an email address or an id.
+**What is kept.** The state holds, per account, the number of presses and, for each one nobody answered, a hash of the reset, a random request id and a time; the account itself is a hash. The Gateway's logs, events and traces get the vendor, what was refilled and the outcome, never an account, a label, an email address or an id. iii's state worker traces what it stores, so those hashes, the request id and the time are in its spans.
 
 ### Account privacy
 
