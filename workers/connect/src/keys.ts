@@ -58,6 +58,7 @@ import {
   savedKeyName,
   takenTogether,
 } from "./key-bindings.ts";
+import { noteKeyEnd } from "./key-end.ts";
 import { clientSecrets } from "./oauth-clients.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
 import { ownPlace } from "./place.ts";
@@ -637,10 +638,22 @@ const declaredLinkRefused = Effect.fnUntraced(function* declaredLinkRefused(
   }
 });
 
+/** Asks when the key an account was just given ends, once nothing holds the account any more. */
+const endOf = Effect.fnUntraced(function* endOf(id: string, account: string) {
+  const service = yield* findForStart(id);
+  const record = yield* findAccount(suiteOf(service), account).pipe(
+    Effect.option
+  );
+  if (Option.isSome(record)) {
+    yield* noteKeyEnd(atSite(service, record.value.site), record.value);
+  }
+});
+
 export const linkKeyLive = implement(linkKey, (input) =>
   findForStart(input.service).pipe(
     Effect.andThen(() => declaredLinkRefused(input.service, input.secret)),
     Effect.andThen(() => link(input, { onPage: true })),
+    Effect.tap((account) => endOf(input.service, account.account)),
     Effect.tap((account) => reconcileReviews(account.service)),
     Effect.tap(() => deliverAll().pipe(Effect.ignore))
   )
@@ -880,6 +893,7 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
       return yield* keptElsewhere();
     }
     const account = yield* pasteNew(service, input);
+    yield* endOf(service.id, account.account);
     if (declared?.handover === undefined) {
       return account;
     }

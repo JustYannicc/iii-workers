@@ -123,6 +123,8 @@ export const service = defineService({
   // the mcp scope, which does not reach the REST API, so signing in there would take an OAuth app
   // that somebody registers on every instance first. A token takes one form, filled in by the link.
   auth: {
+    // GitLab says it of the token that asks: a day, at whose first moment (UTC) it stops.
+    ends: { field: "expires_at", path: "/api/v4/personal_access_tokens/self" },
     in: "header",
     name: "Authorization",
     prefix: "Bearer ",

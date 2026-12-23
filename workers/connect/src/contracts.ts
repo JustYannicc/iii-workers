@@ -276,6 +276,12 @@ const ApiKey = Schema.Struct({
         "The service's own worker checks the key and reports it (connect::accounts::report), for a key no HTTP request can test: connect links it untested and shows the worker's report.",
     })
   ),
+  ends: Schema.optionalKey(
+    Schema.Struct({ field: Schema.String, path: Schema.String }).annotate({
+      description:
+        "Where the service says when this key ends, asked with the key itself: an API path to GET and the answer's top-level field holding a day or a time (ISO 8601), or null for a key without an end. The person is told in time.",
+    })
+  ),
   fields: Schema.optionalKey(
     Schema.Array(KeyField).annotate({
       description:

@@ -44,6 +44,7 @@ import { fromSaid } from "./failures.ts";
 import { PENDING_SETTLES_AFTER_MS } from "./grant.ts";
 import { withNamedPlaceholder } from "./identity-repair.ts";
 import { markIfOrphaned } from "./keep-renewal.ts";
+import { noteKeyEnd } from "./key-end.ts";
 import { beginObservation } from "./limits.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
 import {
@@ -179,6 +180,7 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     ]),
     checked_at: at,
   }));
+  yield* noteKeyEnd(service, record);
   return "connected";
 });
 

@@ -614,6 +614,18 @@ const whyNotTokenRefused = ({ api }: Service): Said | undefined => {
   return fieldOk && valuesOk ? undefined : say("services.token-refused");
 };
 
+/** Why `auth.ends` cannot be taken: a plain path under the API, and one plain field of its answer. */
+const whyNotKeyEnds = ({ auth }: Service): Said | undefined => {
+  if (auth.type !== "api_key" || auth.ends === undefined) {
+    return undefined;
+  }
+  const { field, path } = auth.ends;
+  return /^[A-Za-z0-9_-]{1,64}$/u.test(field) &&
+    /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._~-]+)+$/u.test(path)
+    ? undefined
+    : say("services.key-ends");
+};
+
 /** Why `api.secret_answers` cannot be taken: each entry a path that selects some endpoints. */
 const whyNotSecretAnswers = ({ api }: Service): Said | undefined =>
   areSecretEntries(api.secret_answers ?? [])
@@ -638,6 +650,7 @@ const whyNotParts = (service: Service): Said | undefined =>
   whyNotKeyFieldsOrConnecting(service) ??
   whyNotErrors(service) ??
   whyNotTokenRefused(service) ??
+  whyNotKeyEnds(service) ??
   whyNotWords(service);
 
 /** Why a service's description cannot be taken, if it cannot. */
