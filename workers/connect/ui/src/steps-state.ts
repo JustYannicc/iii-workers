@@ -16,10 +16,12 @@ import { call } from "iii-effect/client";
 
 import {
   accountChanged,
+  checksFinished,
   registerService,
   removeService,
   stepsCancel,
   stepsForget,
+  stepsCheck,
   stepsRename,
   stepsStep,
   stepsWorkersChanged,
@@ -64,7 +66,7 @@ const settled = consoleRuntime.atom((get) =>
   )
 );
 
-/** The services whose worker signs them in, read again whenever an account changes. */
+/** The services whose worker signs them in, read again whenever an account changes or was checked. */
 export const stepRows = live(
   (get) => {
     get.mount(settled);
@@ -76,6 +78,7 @@ export const stepRows = live(
   },
   [
     accountChanged,
+    checksFinished,
     registerService,
     removeService,
     stepsRename,
@@ -83,9 +86,16 @@ export const stepRows = live(
   ]
 );
 
-/** What a row is now, as far as why it stopped can still be true: its accounts and its worker's reach. */
+/**
+ * What a row is now, as far as why it stopped can still be true: its accounts and its worker's reach.
+ * When an account was last checked is no part of it: that alone changes nothing the row said.
+ */
 const rowState = (row: StepRow): string =>
-  JSON.stringify([row.reach, row.accounts_kept, row.accounts]);
+  JSON.stringify([
+    row.reach,
+    row.accounts_kept,
+    row.accounts.map(({ checked_at: _checked, ...account }) => account),
+  ]);
 
 /** Why removing an account did not go through, by `service/account`. */
 export const forgetProblems = Atom.make<Readonly<Record<string, string>>>(
@@ -441,6 +451,25 @@ export interface RenameAsked {
 /** The problems kept by `service/account`, without `key`'s. */
 const without = (problems: Readonly<Record<string, string>>, key: string) =>
   Object.fromEntries(Object.entries(problems).filter(([each]) => each !== key));
+
+/**
+ * Check now on an account its worker signed in: whether the worker answered; the row says the rest.
+ * One for each account, so two checks at once each have their own answer.
+ */
+export const checkStepAccount = Atom.family(
+  ({ account, service }: ForgetAsked) =>
+    consoleRuntime.fn<null>()(() =>
+      call(stepsCheck, { account, service }, { timeout: "45 seconds" }).pipe(
+        Effect.map(({ checked }) => checked),
+        Effect.orElseSucceed(() => false),
+        Effect.tap(
+          Effect.gen(function* read() {
+            (yield* AtomRegistry).refresh(stepRows);
+          })
+        )
+      )
+    )
+);
 
 export const renameStepAccount = consoleRuntime.fn<RenameAsked>()(
   ({ account, service, title }) =>

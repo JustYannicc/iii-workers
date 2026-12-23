@@ -549,3 +549,71 @@ test("a chosen numeric step title is kept in the row and its actions", () => {
   press("Rename 2026 at Chat");
   assert.equal(sheet().field.value, "2026");
 });
+
+test("an account its own part of the server signed in says when it was checked, with Check now as every row has", () => {
+  const { container } = draw(
+    {
+      ...ROW,
+      accounts: [
+        {
+          account: "main",
+          checked_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+          name: "+41 79 000 00 01",
+          status: "connected",
+        },
+      ],
+    },
+    IDLE
+  );
+  assert.match(
+    container.textContent,
+    /ConnectedRename.*Checked 5 minutes ago/u
+  );
+  assert.ok(
+    container.querySelector('[aria-label="Check +41 79 000 00 01 at Chat now"]')
+  );
+});
+
+/** The row of one connected account whose worker last reported so many minutes ago, if ever. */
+const reported = (minutes?: number) =>
+  draw(
+    {
+      ...ROW,
+      accounts: [
+        {
+          account: "main",
+          name: "+41 79 000 00 01",
+          status: "connected",
+          ...(minutes !== undefined && {
+            checked_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+          }),
+        },
+      ],
+    },
+    IDLE
+  ).text;
+
+test("a report older than three hours says it couldn't be checked, and the account stays connected", () => {
+  const recent = reported(175);
+  assert.match(recent, /Connected/u);
+  assert.match(recent, /Checked 2 hours ago/u);
+  assert.doesNotMatch(recent, /Couldn't/u);
+  for (const [minutes, ago] of [
+    [245, "4 hours ago"],
+    [3 * 24 * 60 + 5, "3 days ago"],
+  ] as const) {
+    const old = reported(minutes);
+    assert.match(old, /Connected/u);
+    assert.ok(
+      old.includes(`Couldn't check just now. Last checked ${ago}.`),
+      old
+    );
+    assert.doesNotMatch(old, /Needs/u);
+  }
+});
+
+test("an account its worker never reported on says nothing about when it was checked", () => {
+  const never = reported();
+  assert.match(never, /Connected/u);
+  assert.doesNotMatch(never, /Checked|checked|Couldn't/u);
+});

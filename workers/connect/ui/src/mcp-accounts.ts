@@ -140,7 +140,7 @@ const NOT_YET: Look = { label: "Not connectable yet", status: "disconnected" };
 const STATE_LOOKS: Readonly<Record<McpAccountState, Look>> = {
   config_error: NEEDS_ATTENTION,
   connected: { label: "Connected", status: "connected" },
-  connecting: { label: "Connecting…", status: "importing" },
+  connecting: CHECKING,
   disabled: { label: "Turned off", status: "paused" },
   not_listed: NEEDS_SIGN_IN,
   remove_and_add: NEEDS_ATTENTION,
@@ -246,6 +246,20 @@ export const waitingFor = (name: string, row: McpRow): string | null => {
     : `New ${name} sign-ins can't start here yet.`;
 };
 
+/** States that need nobody: it works, is being checked, or can't be told or reached just now. */
+const STANDS: ReadonlySet<McpAccountState> = new Set([
+  "connected",
+  "connecting",
+  "unavailable",
+  "unknown",
+]);
+
+/** Whether something of an account's is broken until somebody acts. */
+const broken = (account: McpAccountRow): boolean =>
+  !STANDS.has(account.state) ||
+  account.by === "conflict" ||
+  account.removal_incomplete !== undefined;
+
 /** The service's one status: a working account first, then what is under way, then what it needs. */
 export const serviceLook = (
   { notYet, row }: Pick<McpServiceShown, "notYet" | "row">,
@@ -267,6 +281,11 @@ export const serviceLook = (
     return UNCHECKED;
   }
   if (row.accounts.length > 0) {
+    if (!row.accounts.some(broken)) {
+      return row.accounts.some(({ state }) => state === "connecting")
+        ? CHECKING
+        : UNCHECKED;
+    }
     return row.accounts.some((account) => nextFor(account) === "sign_in")
       ? NEEDS_SIGN_IN
       : NEEDS_ATTENTION;
@@ -431,7 +450,7 @@ export const mcpUnder = (services: readonly McpServiceShown[], tab: Tab) => {
       }
       return (
         tab === "attention" &&
-        (manual.state !== "connected" ||
+        (!STANDS.has(manual.state) ||
           manual.blocked !== undefined ||
           !manual.approved ||
           manual.pending)
@@ -457,13 +476,7 @@ export const mcpUnder = (services: readonly McpServiceShown[], tab: Tab) => {
     return (
       row !== undefined &&
       row.accounts.length > 0 &&
-      (!connectable(row) ||
-        row.accounts.some(
-          (account) =>
-            account.state !== "connected" ||
-            account.by === "conflict" ||
-            account.removal_incomplete !== undefined
-        ))
+      (notHereYet(row) || row.accounts.some(broken))
     );
   });
 };

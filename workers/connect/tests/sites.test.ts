@@ -20,6 +20,7 @@ import {
   needsAttention,
   reconnectPlace,
   suiteLook,
+  noteOf,
 } from "../ui/src/look.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { makeWorld, open } from "./harness.ts";
@@ -353,7 +354,7 @@ test("a blocked site needs server attention on the Connections page until the ad
   assert.equal(accountLook(suite, row)?.label, "Needs attention");
   assert.equal(suiteLook(suite).label, "Needs attention");
   assert.match(
-    row.note ?? "",
+    noteOf(suite, row) ?? "",
     /server's address settings.*Desk.*Signing in again won't help/u
   );
   assert.deepEqual(reconnectPlace(suite, row), {

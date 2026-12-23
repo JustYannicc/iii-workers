@@ -20,7 +20,7 @@ import { declaredLines, startReplacing, waitsOnKey } from "./declared.ts";
 import { saysOldWorks } from "./failure-words.ts";
 import { ReadinessContext, goesHere, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
-import { QUIET, suiteLook } from "./look.ts";
+import { QUIET, noteOf, suiteLook } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { nextStep, rightsWords, rowOffers } from "./next-step.ts";
 import { OAuthApps } from "./oauth-apps.tsx";
@@ -268,13 +268,15 @@ const reopenFor = (suite: SuiteRow, undo: Action | undefined) =>
  * otherwise: that session has ended since.
  */
 const saidOnRow = (suite: SuiteRow, problem: string) =>
-  suite.accounts.some(
-    (row) =>
+  suite.accounts.some((row) => {
+    const note = noteOf(suite, row);
+    return (
       (row.unconfirmed !== undefined &&
-        row.note !== undefined &&
-        problem.endsWith(row.note)) ||
+        note !== undefined &&
+        problem.endsWith(note)) ||
       (row.needsPerson && saysOldWorks(problem))
-  );
+    );
+  });
 
 /**
  * The rows while the sign-in of `account` is being checked: none of them starts another, which
@@ -283,7 +285,12 @@ const saidOnRow = (suite: SuiteRow, problem: string) =>
 const settling = (suite: SuiteRow, account: string | undefined): SuiteRow => ({
   ...suite,
   accounts: suite.accounts.map(({ unconfirmed: _kept, openSignIn, ...row }) => {
-    const still = { ...row, again: undefined, turnOn: [] };
+    const still = {
+      ...row,
+      again: undefined,
+      settling: true as const,
+      turnOn: [],
+    };
     if (openSignIn === undefined) {
       return still;
     }

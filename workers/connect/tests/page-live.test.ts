@@ -14,6 +14,7 @@ import {
   accountChanged,
   addClient,
   attemptEnded,
+  checkAccount,
   checkAccounts,
   checksFinished,
   clientsChanged,
@@ -25,11 +26,14 @@ import {
   registerService,
   signIn,
   signInReadiness,
+  stepsCheck,
   stepsList,
   stepsWorkersChanged,
 } from "../src/contracts.ts";
 import {
+  announcement,
   canSignInHere,
+  checkNow,
   installed,
   mcpAccountRows,
   saveApp,
@@ -41,8 +45,9 @@ import {
   waitState,
   webReadiness,
 } from "../ui/src/state.ts";
-import { stepRows } from "../ui/src/steps-state.ts";
+import { checkStepAccount, stepRows } from "../ui/src/steps-state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
+import type { Account } from "../ui/src/suites.ts";
 import { answers, chat, keyAccount, service } from "./service-answers.ts";
 
 const SERVICES = 50;
@@ -76,6 +81,9 @@ const PAGE = [
 const START_LINK =
   "https://engine.example.com:3111/connect/start?service=service-2";
 
+/** When Check now is answered. */
+const CHECKED = "2026-03-01T09:30:00.000Z";
+
 /** While held, the lists do not answer. */
 interface Slow {
   held?: Promise<boolean>;
@@ -99,6 +107,10 @@ const clientOf = (suite: string) => ({
   state: "set",
   suite,
 });
+
+/** An account once Check now was answered; a connect from before proofs says nothing new of it. */
+const checkedAgain = (account: Account): Account =>
+  account.proof === undefined ? account : { ...account, proved_at: CHECKED };
 
 const open = async () => {
   vi.useFakeTimers();
@@ -192,6 +204,19 @@ const open = async () => {
       }
       case stepsList.id: {
         return { services: steps };
+      }
+      case checkAccount.id: {
+        const [checked] = accounts;
+        assert.ok(checked);
+        accounts[0] = checkedAgain(checked);
+        return accounts[0];
+      }
+      case stepsCheck.id: {
+        const [row] = steps;
+        const [first] = row?.accounts ?? [];
+        assert.ok(row && first);
+        row.accounts[0] = { ...first, checked_at: CHECKED };
+        return { checked: true };
       }
       default: {
         return await other(id, payload);
@@ -404,7 +429,7 @@ test.each(["elsewhere", "not_set_up"])(
   }
 );
 
-for (const { id } of [accountChanged, checkAccounts, checksFinished]) {
+for (const { id } of [accountChanged, checksFinished]) {
   test(`a website's sign-in that is off for another reason is asked about again after ${id}`, async () => {
     const page = await open();
     // Only a change of settings ends this one, so nothing asks on its own.
@@ -592,3 +617,120 @@ test("a saved app is read at once and its sign-in starts, even while a change wa
   assert.ok(AsyncResult.isSuccess(shownNow));
   assert.ok(shownNow.value.clients.some((app) => app.suite === suite.id));
 });
+
+test("a check anywhere is one read of the rows, and none follows from it", async () => {
+  const { calls, console } = await open();
+  await vi.advanceTimersByTimeAsync(5000);
+  const lists = {
+    "connect::accounts::list": 1,
+    [listClients.id]: 1,
+    [listServices.id]: 1,
+    [signInReadiness.id]: 2,
+  };
+  console.calls.length = 0;
+  await console.fire(checksFinished.id, {});
+  await vi.advanceTimersByTimeAsync(600_000);
+  assert.deepEqual(calls(), { ...lists, [stepsList.id]: 1 });
+  // A scheduled round tells of itself so; its own call is no second reason to read.
+  console.calls.length = 0;
+  await console.fire(checkAccounts.id, {});
+  await vi.advanceTimersByTimeAsync(600_000);
+  assert.deepEqual(calls(), {});
+});
+
+test("50 checks told within 15 seconds are read at most once a second", async () => {
+  const { calls, console } = await open();
+  await vi.advanceTimersByTimeAsync(5000);
+  console.calls.length = 0;
+  await burst(console, checksFinished.id, 50, 300);
+  await vi.advanceTimersByTimeAsync(60_000);
+  assert.equal(calls()["connect::accounts::list"], 16);
+  assert.equal(total(calls()), 16 * 6);
+});
+
+const CHECKS = {
+  "an account": {
+    asks: checkAccount.id,
+    list: "connect::accounts::list",
+    press: ({ registry }: Page) => {
+      const read = registry.get(snapshot);
+      assert.ok(AsyncResult.isSuccess(read));
+      const suite = suitesOf(
+        read.value.services,
+        read.value.accounts,
+        read.value.clients
+      ).find(({ id }) => id === "service-1");
+      assert.ok(suite);
+      const check = checkNow({ account: "main", service: suite.id });
+      registry.mount(check);
+      registry.set(check, { suite, who: "Main" });
+    },
+    shows: ({ registry }: Page) =>
+      JSON.stringify(registry.get(snapshot)).includes(CHECKED),
+    tells: checkAccount.id,
+  },
+  "an account its own worker signed in": {
+    asks: stepsCheck.id,
+    list: stepsList.id,
+    press: ({ registry }: Page) => {
+      const check = checkStepAccount({ account: "main", service: chat.id });
+      registry.mount(check);
+      registry.set(check, null);
+    },
+    shows: ({ registry }: Page) =>
+      JSON.stringify(registry.get(stepRows)).includes(CHECKED),
+    tells: checksFinished.id,
+  },
+} as const;
+
+for (const [kind, { asks, list, press, shows, tells }] of Object.entries(
+  CHECKS
+)) {
+  test(`Check now on ${kind} shows its answer at once, though a change waits and nothing is told`, async () => {
+    const page = await open();
+    // One change was read this second, so the next one waits.
+    await page.console.fire(tells, {});
+    await vi.advanceTimersByTimeAsync(0);
+    await page.console.fire(tells, {});
+    page.console.calls.length = 0;
+    assert.equal(shows(page), false);
+    press(page);
+    await vi.advanceTimersByTimeAsync(0);
+    // No time has passed.
+    assert.equal(shows(page), true);
+    assert.equal(page.calls()[asks], 1);
+    assert.equal(page.calls()[list], 1);
+    // The change that waited is read when its second is over, and that is all.
+    await page.console.fire(tells, {});
+    await vi.advanceTimersByTimeAsync(600_000);
+    assert.equal(page.calls()[list], 2);
+  });
+}
+
+test.each([
+  [{}, /works\.$/u],
+  [{ check_pending: true }, /couldn't be checked just now\.$/u],
+  [{ last_error: "It broke." }, /couldn't be checked just now\.$/u],
+] as const)(
+  "a check an older connect answers with no proof but %j says %s",
+  async (more, said) => {
+    const { accounts, registry } = await open();
+    const read = registry.get(snapshot);
+    assert.ok(AsyncResult.isSuccess(read));
+    const suite = suitesOf(
+      read.value.services,
+      read.value.accounts,
+      read.value.clients
+    ).find(({ id }) => id === "service-1");
+    const [current] = accounts;
+    assert.ok(suite && current);
+    const { proof: _proof, proved_at: _proved, ...old } = current;
+    accounts[0] = { ...old, ...more };
+    const check = checkNow({ account: "main", service: suite.id });
+    registry.mount(check);
+    registry.mount(announcement);
+    registry.set(check, { suite, who: "Main" });
+    await vi.advanceTimersByTimeAsync(0);
+    assert.match(registry.get(announcement)?.text ?? "", said);
+  }
+);

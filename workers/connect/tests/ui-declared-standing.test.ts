@@ -21,6 +21,8 @@ import {
 import type { Standing } from "../ui/src/declared.ts";
 import {
   accountLook,
+  canCheckNow,
+  checkLine,
   suiteLook,
   needsAttention,
   reconnectPlace,
@@ -49,6 +51,7 @@ const ACCOUNT: AccountRow = {
   labels: [],
   named: false,
   needsPerson: false,
+  proof: "proved",
   on: ["DNS"],
   turnOn: [],
   who: "example.com",
@@ -398,6 +401,7 @@ test("Replace key sends the key for its account, so connect keeps it there rathe
     labels: [],
     service: "dns",
     services: ["dns"],
+    proof: "proved",
     status: "connected",
   }));
   const registry = console.registry();
@@ -1071,6 +1075,13 @@ test("a row blames a stuck name exactly when it stands in this account's way, in
 });
 
 /** A row of one service whose copy follows its active account, home; work is signed in beside it. */
+/** An account its service has answered for. */
+const worked = (account: string) => ({
+  ...keyAccount("acme", account),
+  proof: "proved" as const,
+  services: ["acme"],
+});
+
 const oneService = (
   declared: NonNullable<ServiceEntry["declared"]>,
   home: {
@@ -1083,8 +1094,8 @@ const oneService = (
   const [suite] = suitesOf(
     [{ ...service("acme", "Acme", "sign_in"), declared, inputs }, ...others],
     [
-      { ...keyAccount("acme", "home"), services: ["acme"], ...home },
-      { ...keyAccount("acme", "work"), default: false, services: ["acme"] },
+      { ...worked("home"), ...home },
+      { ...worked("work"), default: false },
     ]
   );
   const work = suite?.accounts.find((each) => each.account === "work");
@@ -1152,4 +1163,36 @@ test("a row of one service reads as connected only while its active account is i
       .status,
     "connected"
   );
+});
+
+test("a key connect vouches for is done only once its service answered; kept, stopped and given rows stand as before", () => {
+  const unproved: AccountRow = { ...ACCOUNT, proof: "checking" };
+  for (const proof of ["checking", "unreachable", "none"] as const) {
+    const suite = row(KEY, [{ ...ACCOUNT, proof }]);
+    const under = (["connected", "attention", "available"] as const).filter(
+      (tab) => suitesUnder([suite], tab).length === 1
+    );
+    assert.deepEqual(under, [], proof);
+  }
+  assert.equal(declaredStanding(row(KEY, [unproved, ACCOUNT])), "done");
+  assert.equal(declaredStanding(row(KEPT, [unproved])), "done");
+  assert.equal(
+    declaredStanding(row({ ...KEY, owner: "not_running" }, [unproved])),
+    "done"
+  );
+});
+
+test("a row that says Can't check says nothing of a check, and offers none", () => {
+  for (const suite of [
+    row({ ...KEY, owner: "not_running" }, [ACCOUNT]),
+    row({ ...KEY, owner: "unknown" }, [ACCOUNT]),
+    row(KEY, [{ ...ACCOUNT, reviewUnknown: true }]),
+  ]) {
+    const [account] = suite.accounts;
+    assert.ok(account);
+    const checked = { ...account, provedAt: GIVEN_AT };
+    assert.equal(accountLook(suite, checked)?.label, "Can't check");
+    assert.equal(checkLine(suite, checked, Date.now()), undefined);
+    assert.equal(canCheckNow(suite, checked), false);
+  }
 });

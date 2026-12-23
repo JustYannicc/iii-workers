@@ -36,6 +36,7 @@ const home = (id: string, over: Partial<Account> = {}): Account => {
     ...account,
     identity: { id: "u1", name: "ada@example.com" },
     named: true,
+    proof: "proved",
     status: "needs_sign_in",
     ...over,
   };

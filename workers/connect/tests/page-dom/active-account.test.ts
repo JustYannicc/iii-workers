@@ -56,7 +56,8 @@ const Accounts = () => {
 
 const start = "https://engine.example.com/connect/start?service=tasks";
 const names = ["home", "work"];
-const listed = (chosen: string, pending = false) => ({
+/** `read` is a label the rows show, by which a test knows that this very answer is on the page. */
+const listed = (chosen: string, read: string, pending = false) => ({
   accounts: names.map((account) => ({
     account,
     connected_at: "2026-02-21T09:00:00Z",
@@ -64,7 +65,7 @@ const listed = (chosen: string, pending = false) => ({
     ...(account === chosen && !pending && { delivers: true }),
     ...(account === chosen && pending && { delivery_pending: true }),
     identity: { id: account, name: `${account}@example.com` },
-    labels: [],
+    labels: [read],
     display_name: account === "home" ? "Personal" : "Office",
     scopes: [],
     service: "tasks",
@@ -99,18 +100,28 @@ const row = (account: string) => {
   return item.textContent ?? "";
 };
 
+/** Waits until the page shows an answer: asked for is not yet drawn. A re-read may be a second away. */
+const showsAnswer = async (read: string) => {
+  await vi.waitFor(
+    () => {
+      assert.ok(row("Office").includes(read));
+    },
+    { timeout: 5000 }
+  );
+};
+
 const assertPending = () => {
   assert.ok(row("Office").includes("previous account may still be in use"));
   assert.ok(!row("Personal").includes("Active"));
   assert.ok(!row("Office").includes("Active"));
 };
 
-test("Make active waits for check-all to confirm the switch after a failed copy", async () => {
+test("Make active waits for a check to confirm the switch after a failed copy", async () => {
   const list = "connect::accounts::list";
   const choose = "connect::accounts::set-default";
   const choice = { service: "tasks", account: "work" };
   const answers = new Map<string, unknown>([
-    [list, listed("home")],
+    [list, listed("home", "first read")],
     ["connect::limits", { accounts: [] }],
     [choose, choice],
     ["connect::services::list", { services: [service] }],
@@ -136,6 +147,7 @@ test("Make active waits for check-all to confirm the switch after a failed copy"
     await Promise.resolve();
   });
 
+  await showsAnswer("first read");
   assert.ok(row("Personal").includes("Active"));
   assert.ok(!row("Office").includes("Active"));
   await act(async () => {
@@ -166,34 +178,23 @@ test("Make active waits for check-all to confirm the switch after a failed copy"
   assert.deepEqual(choices(), [choice]);
 
   // fire delivers the observer notification for the click, without issuing a second write.
-  answers.set(list, listed("work", true));
+  answers.set(list, listed("work", "after the click", true));
   await act(async () => {
     await host.fire(choose, choice);
   });
+  await showsAnswer("after the click");
   assertPending();
 
-  const check = async () => {
-    const before = host.calls.length;
+  const check = async (read: string, pending: boolean) => {
+    answers.set(list, listed("work", read, pending));
     await act(async () => {
-      await host.fire("connect::accounts::check-all", {});
+      await host.fire("connect::accounts::on-checks-finished", {});
     });
-    // A second change within a second is read when that second is over.
-    await vi.waitFor(
-      () => {
-        assert.ok(
-          host.calls.slice(before).some((call) => call.functionId === list)
-        );
-      },
-      { timeout: 5000 }
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await showsAnswer(read);
   };
-  await check();
+  await check("still copying", true);
   assertPending();
-  answers.set(list, listed("work"));
-  await check();
+  await check("copied", false);
   assert.ok(!row("Office").includes("previous account may still be in use"));
   assert.ok(!row("Personal").includes("Active"));
   assert.ok(row("Office").includes("Active"));

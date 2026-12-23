@@ -12,12 +12,18 @@ import { AskedInputs } from "./account-inputs.tsx";
 import { AccountLabels, AccountServices } from "./account-services.tsx";
 import type { Give, Start } from "./actions.ts";
 import { KeyAdder } from "./add-account.tsx";
-import { CheckAgain } from "./check-again.tsx";
+import { CheckAgain, LastChecked } from "./check-again.tsx";
 import { cannotLine, limitLines, ticksAgain, withheldLine } from "./choices.ts";
 import { AddMissing, OpenChecklist } from "./choose-services.tsx";
-import { dayOf, declaredAccountLine } from "./declared.ts";
+import { declaredAccountLine } from "./declared.ts";
 import { AccountLimits } from "./limits.tsx";
-import { QUIET, accountLook, accountTitle, reconnectPlace } from "./look.ts";
+import {
+  QUIET,
+  accountLook,
+  accountTitle,
+  noteOf,
+  reconnectPlace,
+} from "./look.ts";
 import { AccountMenu, RenameAccount } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
 import {
@@ -193,6 +199,7 @@ export const AccountItem = ({
   const { title, who } = accountTitle(row);
   const withheld = withheldLine(suite, row);
   const cannot = cannotLine(suite, row);
+  const note = noteOf(suite, row);
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 p-3">
       <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1.5">
@@ -260,16 +267,10 @@ export const AccountItem = ({
               : `Sign in to ${suite.name} in the tab iii opened. This page updates by itself once you're in. If it doesn't, press I'm signed in.`}
           </p>
         )}
-        {row.pendingCheck !== undefined && (
-          <p className={QUIET}>
-            {row.pendingCheck.checkedAt !== undefined &&
-              `Last checked on ${dayOf(row.pendingCheck.checkedAt)}. `}
-            Couldn&apos;t check just now. We&apos;ll try again shortly.
-          </p>
-        )}
-        {row.note !== undefined && (
+        <LastChecked row={row} suite={suite} />
+        {note !== undefined && (
           <p className={`text-sm text-pretty ${statusToneClasses.bad}`}>
-            {row.note}
+            {note}
           </p>
         )}
         <AskedInputs give={give} row={row} suite={suite} />

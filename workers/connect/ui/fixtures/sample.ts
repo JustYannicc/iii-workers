@@ -67,6 +67,8 @@ export const sample: Snapshot = {
       service: "google",
       services: ["gmail", "google-drive"],
       sign_in_url: `${BASE}/connect/start?service=gmail&account=main`,
+      proof: "proved",
+      proved_at: "2026-12-14T09:00:00Z",
       status: "connected",
     },
     {
@@ -80,6 +82,8 @@ export const sample: Snapshot = {
       service: "todoist",
       services: ["todoist"],
       sign_in_url: `${BASE}/connect/start?service=todoist&account=main`,
+      proof: "proved",
+      proved_at: "2026-12-14T09:00:00Z",
       status: "connected",
     },
     {
@@ -93,6 +97,8 @@ export const sample: Snapshot = {
       service: "retired",
       services: ["retired"],
       sign_in_url: `${BASE}/connect/start?service=retired&account=old`,
+      proof: "proved",
+      proved_at: "2026-12-14T09:00:00Z",
       status: "connected",
     },
   ],
