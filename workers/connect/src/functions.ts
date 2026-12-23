@@ -79,6 +79,7 @@ import { GitHubTokens } from "./github-tokens.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { beginObservation, observeAnswer } from "./limits.ts";
 import { whyNotMedia } from "./media.ts";
+import { tellPerson } from "./notices.ts";
 import { Operator } from "./operator.ts";
 import { ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
@@ -92,6 +93,7 @@ import { Roles, sendSigned } from "./signed.ts";
 import { atSite } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
 import { accountForRead, accountsIncludingSteps } from "./steps-accounts.ts";
+import { stepServices } from "./steps-records.ts";
 import { WORKER } from "./token-store.ts";
 import { webSites } from "./web-accounts.ts";
 import { changingAccount, requireUnlinked } from "./web-links.ts";
@@ -252,7 +254,21 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     // The copies whoever runs the engine declared: kept current, or taken back.
     yield* syncDeclared();
     yield* syncWebSessions;
-    log.set({ connect: result });
+    const known = yield* services.list;
+    const steps = yield* stepServices.list;
+    const told = yield* tellPerson((id) => {
+      const member = known.find((service) => suiteOf(service) === id);
+      return member === undefined
+        ? (steps.find((step) => step.id === id)?.name ?? id)
+        : suiteName(member);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("the person was not told this round", cause).pipe(
+          Effect.as(0)
+        )
+      )
+    );
+    log.set({ connect: { ...result, told } });
     return result;
   })
 );

@@ -301,6 +301,50 @@ test("a worker report renders its phrase without the login", async () => {
   assert.deepEqual(await get(steps, "b"), waiting);
 });
 
+test("a worker's warning that the service will end an account shows its first day in both lists until it is withdrawn", async () => {
+  const steps = stepsWorld({ caller: WORKER });
+  onTestFinished(steps.close);
+  const far = "2099-12-22T08:00:00.000Z";
+  const report = async (endsAt?: string) =>
+    success(
+      await steps.run(
+        call(reportAccount, {
+          account: "a",
+          ...(endsAt === undefined ? undefined : { ends_at: endsAt }),
+          ok: true,
+          service: SERVICE,
+        })
+      )
+    );
+  const shown = async () => {
+    const [row] = await listed(steps, { service: SERVICE });
+    return row?.ends;
+  };
+  success(
+    await steps.run(
+      stepAccounts.set(accountKey(SERVICE, "a"), {
+        account: "a",
+        connected_at: "2026-01-01T00:00:00.000Z",
+        identity: { id: "71", name: "71" },
+        service: SERVICE,
+        status: "connected",
+      })
+    )
+  );
+  const raised = steps.world.events.length;
+  await report(far);
+  // A bridge that restarted warns anew, two days from then: the day first said stands.
+  await report("2099-12-25T08:00:00.000Z");
+  const ends = { at: far, latest: false, open_app: true, soon: true };
+  assert.deepEqual(await shown(), ends);
+  const one = await get(steps, "a");
+  assert.deepEqual(one.ends, ends);
+  await report();
+  assert.equal(await shown(), undefined);
+  // It worked all along, so nobody is told its state changed.
+  assert.equal(steps.world.events.length, raised);
+});
+
 test("forget removes the account from both reads", async () => {
   const steps = opened();
   assert.ok("done" in (await signIn(steps)));

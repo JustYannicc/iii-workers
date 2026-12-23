@@ -43,6 +43,7 @@ import {
 } from "./contracts.ts";
 import type { AccountEvent } from "./contracts.ts";
 import { displayName, isNamed } from "./display-name.ts";
+import { accountEnds } from "./ends.ts";
 import { freeName, isOwnLabel } from "./own-label.ts";
 import { collection } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
@@ -110,7 +111,13 @@ const RecordFields = {
     "inputs_asked",
     "check_pending",
     "not_confirmed",
+    "ends",
   ]),
+  // When the person last signed in or gave the key, which no renewal moves: what a life counted in
+  // days counts from. An older connect ignores both, and drops them when it writes the record back.
+  began_at: Schema.optionalKey(Schema.String),
+  // When the refresh token stops, where the service says so in its token answer.
+  refresh_ends_at: Schema.optionalKey(Schema.String),
   // The inputs a request was refused for want of, each as service:name with the declared path that
   // request went to, until the person gives it or lets it go. An older connect ignores it, and
   // drops it when it writes the record back: the next refused request asks again.
@@ -1094,6 +1101,7 @@ export const noStoreLeft = (
  * among them: a renewal begun anywhere but connect's page leaves the account without it.
  */
 const RENEWAL_OWNS = [
+  "began_at",
   "begun_on_page",
   "checked_at",
   "client_id",
@@ -1102,6 +1110,7 @@ const RENEWAL_OWNS = [
   "grant_generation",
   "identity_hashed",
   "identity_origin",
+  "refresh_ends_at",
   "renewed_at",
   "signed_in_at",
 ] as const;
@@ -1126,6 +1135,7 @@ export const renewalInto = (
   renewed: Renewed
 ): AccountRecord => {
   const {
+    began_at: _began,
     begun_on_page: _mark,
     checked_at: _checked,
     check_retry: _retry,
@@ -1138,6 +1148,7 @@ export const renewalInto = (
     last_error: _lastError,
     left_out: _leftOut,
     reason: _reason,
+    refresh_ends_at: _refreshEnds,
     renewed_at: _renewed,
     signed_in_at: _signedIn,
     not_for_account: _notFor,
@@ -1732,7 +1743,8 @@ const shown = (
   place: Place,
   isDefault: boolean,
   registered: readonly Service[],
-  peers: readonly AccountRecord[]
+  peers: readonly AccountRecord[],
+  at: number
 ) => {
   const member = registered.find(
     (service) => suiteOf(service) === record.service
@@ -1767,12 +1779,22 @@ const shown = (
   const refusal = blockedSite(record, place, registered);
   // A pending tab says nothing about the account's last check.
   const status = refusal === undefined ? record.status : "needs_sign_in";
+  const ends = accountEnds(
+    { ...record, status },
+    registered.filter(
+      (service) =>
+        suiteOf(service) === record.service && turnedOn.includes(service.id)
+    ),
+    at
+  );
   const visible = {
     // Where a key or a session is kept is connect's to know: no answer names it.
     ...Struct.omit(record, [
       // A worker's own key for the account: connect::accounts::get and the kit answer it, never
       // a listing or the page.
       "account_id",
+      "began_at",
+      "refresh_ends_at",
       "web_app",
       "web_open",
       "web_pending",
@@ -1809,6 +1831,7 @@ const shown = (
     ...keyShown({ ...record, status }),
     ...askedShown(record, registered),
     ...unconfirmedShown(record),
+    ...(ends === undefined ? undefined : { ends }),
     status,
     default: isDefault,
     display_name: displayName(record, peers, suite, placeholder),
@@ -1839,7 +1862,8 @@ export const publicAccount = Effect.fnUntraced(function* publicAccount(
     yield* placeHere(base),
     Option.isSome(fallback) && fallback.value.account === record.account,
     registered,
-    records
+    records,
+    yield* Clock.currentTimeMillis
   );
 });
 
@@ -1854,6 +1878,7 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
     { concurrency: "unbounded" }
   );
   const place = yield* placeHere(base);
+  const at = yield* Clock.currentTimeMillis;
   return records.map((record) => {
     const mine = records.filter((other) => other.service === record.service);
     const others = otherAccounts?.get(record.service);
@@ -1869,7 +1894,8 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
       place,
       Option.isSome(fallback) && fallback.value.account === record.account,
       registered,
-      mine
+      mine,
+      at
     );
   });
 });

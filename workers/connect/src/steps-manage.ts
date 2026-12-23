@@ -3,7 +3,7 @@
 // signed it out. Each is idempotent: stopping one that is gone, or removing one that is gone,
 // answers so and changes nothing. An account stays while its worker cannot be told, so the page
 // never shows one as gone that may still be signed in on the machine, unless the person says so.
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -15,6 +15,7 @@ import {
   UnknownService,
 } from "./contracts.ts";
 import { titleOf } from "./display-name.ts";
+import { stepEnds } from "./ends.ts";
 import { fromSaying, say } from "./said.ts";
 import { SharedAnswers } from "./shared-answers.ts";
 import {
@@ -55,7 +56,8 @@ const listedOf = (
   record: StepAccount,
   reach: Reach,
   service: StepService,
-  peers: readonly StepAccount[]
+  peers: readonly StepAccount[],
+  at: number
 ): ListedAccount => {
   const shown: ListedAccount = {
     account: record.account,
@@ -66,6 +68,10 @@ const listedOf = (
   const title = titleOf(record);
   if (title !== undefined) {
     shown.title = title;
+  }
+  const ends = stepEnds(record, at);
+  if (ends !== undefined) {
+    shown.ends = ends;
   }
   if (
     record.status === "needs_sign_in" &&
@@ -128,6 +134,7 @@ const reachOf = (serves: boolean | undefined): Reach => {
 
 export const stepsListLive = implement(stepsList, () =>
   Effect.gen(function* listing() {
+    const at = yield* Clock.currentTimeMillis;
     const [known, accounts, serving] = yield* Effect.all(
       [stepServices.list, stepAccounts.list, servingSteps],
       { concurrency: "unbounded" }
@@ -159,7 +166,7 @@ export const stepsListLive = implement(stepsList, () =>
             const reach = reachOf(serves);
             const row: ListedRow = {
               accounts: own.map((record) =>
-                listedOf(record, reach, service, own)
+                listedOf(record, reach, service, own, at)
               ),
               accounts_kept: service.accounts ?? "several",
               id: service.id,

@@ -29,6 +29,8 @@ export type StepService = typeof StepServiceRecord.Type;
 const StepAccountRecord = Schema.Struct({
   account: Schema.String,
   connected_at: Schema.String,
+  /** When its worker says the service ends it unless the person opens the app on their phone. */
+  ends_at: Schema.optionalKey(Schema.String),
   identity: Schema.Struct({ id: Schema.String, name: Schema.String }),
   /** The person chose `account` when the sign-in started; a record written before it reads as not. */
   named: Schema.optionalKey(Schema.Boolean),

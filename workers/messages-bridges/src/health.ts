@@ -26,7 +26,10 @@ import { keptAccounts } from "./sign-in-state.ts";
  * what it told, or what a sign-in it finished made connect show (connected), and when. A change
  * from that is told at once.
  */
-const told = new Map<string, { readonly ok: boolean; readonly at: number }>();
+const told = new Map<
+  string,
+  { readonly ok: boolean; readonly at: number; readonly warned?: boolean }
+>();
 
 const keyOf = (bridge: Bridge, service: string, account: string) =>
   `${bridge.url} ${service}/${account}`;
@@ -58,6 +61,18 @@ export const shownNothing = (
     told.delete(keyOf(bridge, service, account));
   });
 
+/** How long WhatsApp keeps a linked device after the bridge's warning: it warns after 12 days
+ * without the phone, and WhatsApp unlinks after about 14
+ * (https://github.com/mautrix/whatsapp/blob/main/pkg/connector/phoneping.go). */
+const PHONE_WARNING_MS = 2 * 86_400_000;
+
+/** When the network ends a login unless the person opens its app on their phone, if it said so. */
+export const endsAtOf = (login: BridgeLogin | undefined) =>
+  login?.state?.error === "wa-phone-offline" &&
+  login.state.timestamp !== undefined
+    ? new Date(login.state.timestamp * 1000 + PHONE_WARNING_MS).toISOString()
+    : undefined;
+
 /** Each bridge's logins as a status read saw them. */
 type Seen = readonly {
   readonly bridge: Bridge;
@@ -83,19 +98,29 @@ export const reportHealthOf = (seen: Seen) =>
         if (each.kept.network === bridge.network) {
           const login = logins.find((one) => one.id === each.kept.login);
           const health = healthOf(bridge.network, login);
-          const ok = health === "works";
+          const endsAt =
+            health === "sign_in_again" ? undefined : endsAtOf(login);
+          const warned = endsAt !== undefined;
+          // The bridge gives this warning in place of "connected": the login still works.
+          const ok = health === "works" || warned;
           const key = keyOf(bridge, each.service, each.account);
           const last = told.get(key);
           const due =
-            health !== "unsaid" &&
+            (health !== "unsaid" || warned) &&
             (last === undefined ||
               last.ok !== ok ||
+              (last.warned === true) !== warned ||
               now - last.at >= reportMinutes * 60 * 1000);
           if (due) {
             const sent = yield* call(
               reportAccount,
               ok
-                ? { account: each.account, ok: true, service: each.service }
+                ? {
+                    account: each.account,
+                    ...(endsAt === undefined ? undefined : { ends_at: endsAt }),
+                    ok: true,
+                    service: each.service,
+                  }
                 : {
                     account: each.account,
                     kind: "sign_in_again",
@@ -106,7 +131,7 @@ export const reportHealthOf = (seen: Seen) =>
               saidOnce("messages-bridges account report", { say: "kind" })
             );
             if (Option.isSome(sent)) {
-              told.set(key, { at: now, ok });
+              told.set(key, { at: now, ok, warned });
             }
           }
         }

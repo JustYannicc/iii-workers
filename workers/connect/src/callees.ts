@@ -16,6 +16,18 @@ const LoginServer = Schema.Union([
   ManualServer,
 ]);
 
+/** iii-workers' notify: tells the person something, and reaches nobody but them. */
+export const notifyPerson = defineFunction({
+  description: "Tells the person something.",
+  id: "notify::send",
+  input: Schema.Struct({
+    body: Schema.String,
+    link: Schema.optionalKey(Schema.String),
+    title: Schema.String,
+  }),
+  output: Schema.Unknown,
+});
+
 export const mcpServersReconnect = defineFunction({
   description:
     "Retries an approved HTTP connection with the existing credentials.",

@@ -93,7 +93,7 @@ export const bridge = (secret: string) => {
   const logins: {
     id: string;
     name: string;
-    state: { error?: string; state_event: string };
+    state: { error?: string; state_event: string; timestamp?: number };
   }[] = [];
   const script = new Map<"first", (process: string) => Json>();
   let counter = 0;
@@ -300,7 +300,7 @@ export const bridge = (secret: string) => {
       id: each.id,
       name: each.name,
       profile: { phone: each.name },
-      state: { ...each.state, timestamp: 1_765_000_000, ttl: 3600 },
+      state: { timestamp: 1_765_000_000, ttl: 3600, ...each.state },
       state_event: each.state.state_event,
       state_ts: 1_765_000_000,
     })),

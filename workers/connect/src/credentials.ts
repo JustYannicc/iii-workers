@@ -108,6 +108,9 @@ import {
  * Whether a service replaces its refresh token at every renewal. Identity Center's and an Amazon
  * device's keep it.
  */
+/** The longest a refresh token rests before a scheduled check uses it. */
+const REST_MS = 7 * 86_400_000;
+
 const rotates = (service: SignedInService) =>
   service.auth.type === "oauth2" &&
   service.auth.rotating_refresh_tokens === true;
@@ -201,7 +204,7 @@ export interface CredentialsShape {
     }
   ) => Effect.Effect<
     {
-      readonly expiry: { readonly expires_at?: string };
+      readonly expiry: ReturnType<typeof expiry>;
       readonly written: Written | undefined;
     },
     ServiceUnavailable,
@@ -525,14 +528,36 @@ const credentialsOnly: Layer.Layer<
       Effect.forkScoped
     );
 
+    /**
+     * Whether a scheduled check renews a grant whose access token still works: its refresh token
+     * was not used for a week. Some services drop one that rests for a month (Zendesk's default),
+     * and an access token of thirty days, or of no stated end, would let it rest that long.
+     */
+    const rested = Effect.fnUntraced(function* rested(
+      grant: Grant,
+      record: AccountRecord
+    ) {
+      return (
+        (yield* CheckingAccount) &&
+        grant.refresh_token !== undefined &&
+        record.renewed_at !== undefined &&
+        (yield* Clock.currentTimeMillis) - Date.parse(record.renewed_at) >=
+          REST_MS
+      );
+    });
+
     const usable = Effect.fnUntraced(function* usable(
       grant: Grant,
-      rejected: Redacted.Redacted | undefined
+      rejected: Redacted.Redacted | undefined,
+      record: AccountRecord
     ) {
       if (
         rejected !== undefined &&
         Redacted.value(rejected) === grant.access_token
       ) {
+        return false;
+      }
+      if (yield* rested(grant, record)) {
         return false;
       }
       if (grant.expires_at === undefined) {
@@ -990,7 +1015,7 @@ const credentialsOnly: Layer.Layer<
         )
       );
       // Someone renewed it while this call waited for its turn, or the store was edited.
-      if (yield* usable(grant.value, rejected)) {
+      if (yield* usable(grant.value, rejected, current.value)) {
         remembered.set(name, grant.value);
         return Redacted.make(grant.value.access_token);
       }
@@ -1634,7 +1659,7 @@ const credentialsOnly: Layer.Layer<
           known !== undefined &&
           (exact === true ? provenGrant : ownGrant)(known, record) &&
           (yield* turnedOn(service, record)) &&
-          (yield* usable(known, rejected))
+          (yield* usable(known, rejected, record))
         ) {
           return Redacted.make(known.access_token);
         }

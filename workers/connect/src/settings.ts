@@ -38,6 +38,14 @@ const Fields = Schema.Struct({
     }),
     ""
   ),
+  tell_person: withDefault(
+    Schema.Boolean.annotate({
+      description:
+        "Send you a message, through iii's notify worker, when a connection ends soon or has stopped working and only you can renew it.",
+      title: "Tell me when a connection needs me",
+    }),
+    true
+  ),
   public_url: withDefault(
     Schema.String.annotate({
       description:
