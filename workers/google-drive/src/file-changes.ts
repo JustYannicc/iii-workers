@@ -1,4 +1,4 @@
-import { given, ServiceRefused } from "connect/service";
+import { given } from "connect/service";
 // Making, changing and removing files, and the labels on them. Every request is JSON: no bytes.
 import { Effect, Schema } from "effect";
 import { callerIs, implement } from "iii-effect";
@@ -22,9 +22,13 @@ import {
   detailed,
   DriveFileDetails,
   fileAt,
+  FORM,
   note,
   notShared,
   ONLY_MINE,
+  refuse,
+  SHORTCUT,
+  SPREADSHEET,
   User,
 } from "./drive.ts";
 
@@ -113,7 +117,19 @@ export const updateFileLive = implement(updateFile, (input) =>
   )
 );
 
-const FORM = "application/vnd.google-apps.form";
+/** Why the open function leaves a file of this type to one that asks, by its type. */
+const ASKS_FIRST = new Map([
+  // Only the form says which sheet its answers go to, so of a sheet it cannot be told.
+  // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Form.FIELDS.linked_sheet_id
+  [
+    SPREADSHEET,
+    "the file is a Google Sheet, whose copy brings a copy of the form it collects answers from, if it has one: use google-drive::files::copy-any, which needs the person's approval",
+  ],
+  [
+    SHORTCUT,
+    "the file is a shortcut, and what it points to may be any file: copy that one by its own id, the original's shortcut_to",
+  ],
+]);
 const isForms = (worker: string) => worker === "google-forms";
 
 /** What a file is, and the folders it is in as far as the account sees them. */
@@ -133,15 +149,17 @@ export const copyFileLive = implement(copyFile, (input) =>
       ...fileAt(input.id),
       query: { fields: "mimeType,parents", supportsAllDrives: true },
     });
-    // Google does not say whether the copy of a published form starts out taking answers, so forms
-    // are copied by the one function a deployment decides on for that.
+    // Google does not say whether the copy of a published form starts out taking answers. Only
+    // google-forms' own copy, which a deployment decides on for that, comes through here.
     if (original.mimeType === FORM && !(yield* callerIs(isForms))) {
-      return yield* new ServiceRefused({
-        reason:
-          "the file is a Google Form, whose copy may be public, and nothing was done: google-forms::forms::copy copies it",
-        service: "Google Drive",
-        status: 403,
-      });
+      return yield* refuse(
+        403,
+        "the file is a Google Form, whose copy may be public: use google-drive::files::copy-any, which needs the person's approval"
+      );
+    }
+    const asksFirst = ASKS_FIRST.get(original.mimeType);
+    if (asksFirst !== undefined) {
+      return yield* refuse(403, asksFirst);
     }
     const folder = input.parent_id ?? original.parents?.[0] ?? "root";
     yield* notShared(input.account, folder);

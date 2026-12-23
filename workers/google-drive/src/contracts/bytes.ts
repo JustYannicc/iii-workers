@@ -79,9 +79,10 @@ export const downloadFile = defineFunction({
 export const uploadFile = defineFunction({
   ...writes,
   description:
-    "Uploads a file into a Google Drive account, in My Drive or a folder that is not shared, optionally converting it to a Google Doc, Sheet or Slides; or, with replace_id, uploads a new version of an existing file where it is. A shared folder is refused: upload here, then move the file with google-drive::files::update. One multipart request, which Google means for files of 5 MB or less; resumable upload, for larger files, is not used.",
+    "Uploads a new file into a Google Drive account, in My Drive or a folder that is not shared, optionally converting it to a Google Doc, Sheet or Slides. Three things are refused, and each works by uploading the file as it is to My Drive and then calling a function that asks the person: a shared folder and a Google Sheet that may have functions in it (an Office file, or a table with a formula) with google-drive::files::copy-any, a new version of an existing file with google-drive::files::replace. One multipart request, which Google means for files of 5 MB or less; resumable upload, for larger files, is not used.",
   error: Failure,
   id: "google-drive::files::upload",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     base64: Base64,
@@ -99,33 +100,21 @@ export const uploadFile = defineFunction({
       })
     ),
     description: Schema.optionalKey(Schema.String),
-    name: Schema.optionalKey(
-      Schema.NonEmptyString.annotate({
-        description:
-          "Needed for a new file; a new version keeps its name unless given.",
-      })
-    ),
+    name: Schema.NonEmptyString,
     parent_id: Schema.optionalKey(
       Id.annotate({
         description:
-          "For a new file: the folder to put it in, one that is not shared; My Drive unless given. Not with replace_id: move a file with google-drive::files::update.",
+          "The folder to put it in, one that is not shared; My Drive unless given.",
       })
     ),
     replace_id: Schema.optionalKey(
-      FileId.annotate({ description: "Upload a new version of this file." })
+      // Left out, it would be dropped unread, and the call would make a second file.
+      FileId.annotate({
+        description:
+          "Always refused: google-drive::files::replace gives a file a new version.",
+      })
     ),
-  }).check(
-    Schema.makeFilter((upload) => {
-      if (upload.replace_id === undefined) {
-        return upload.name === undefined
-          ? "A new file needs a name."
-          : undefined;
-      }
-      return upload.parent_id === undefined
-        ? undefined
-        : "parent_id goes with a new file; a new version stays where its file is.";
-    })
-  ),
+  }),
   output: FileDetails,
 });
 

@@ -19,6 +19,7 @@ import {
   reassignApprovalLive,
   startApprovalLive,
 } from "./approvals.ts";
+import { askedHandlers } from "./asked.ts";
 import {
   downloadFileLive,
   downloadRevisionLive,
@@ -138,5 +139,6 @@ export const functions = serve(
   uploadFileLive,
   downloadRevisionLive,
   restoreRevisionLive,
+  ...askedHandlers,
   ...plannedFunctions
 );

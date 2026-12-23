@@ -108,9 +108,10 @@ export const updateFile = defineFunction({
 export const copyFile = defineFunction({
   ...writes,
   description:
-    "Copies a file of a Google Drive account, optionally under a new name or into another folder. The copy goes next to the original unless parent_id says where. A shared folder is refused: copy into another, such as root, then move the copy with google-drive::files::update. Folders cannot be copied, and a Google Form is copied by google-forms::forms::copy.",
+    "Copies a file of a Google Drive account, optionally under a new name or into another folder. The copy goes next to the original unless parent_id says where. A shared folder, a Google Sheet, a Google Form and a shortcut are refused: google-drive::files::copy-any copies the first three once the person approved it, and a shortcut's file is copied by its own id. Folders cannot be copied.",
   error: Failure,
   id: "google-drive::files::copy",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     id: FileId,

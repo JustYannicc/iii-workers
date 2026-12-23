@@ -142,11 +142,6 @@ test("a new file is the person's alone, whatever their organisation's default, a
     ["true", "true"]
   );
   assert.deepEqual(made[1]?.body, { parents: ["root"] });
-  // A new version keeps the visibility its file has.
-  await run(call(uploadFile, { ...upload, replace_id: "file1" }));
-  const version = sent.at(-1);
-  assert.equal(version?.method, "PATCH");
-  assert.equal(version?.query?.ignoreDefaultVisibility, undefined);
 });
 
 test("a Google Form is copied for google-forms alone, which a deployment decides on for forms", async () => {
