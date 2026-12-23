@@ -21,7 +21,7 @@ export const setPlaylistAccessLive = implement(
       yield* requirePersonApproval(setPlaylistAccess);
       const before = yield* readPlaylist(account, id);
       if (before.name !== name_now || accessOf(before) !== access_now) {
-        yield* new NotWhatWasApproved({ id });
+        return yield* new NotWhatWasApproved({ id });
       }
       // Spotify refuses to make a public playlist collaborative, or a collaborative one public: such a
       // one is made private first.
@@ -46,7 +46,7 @@ export const setPlaylistAccessLive = implement(
       // The change is out: not being able to look is no reason to send it again.
       const now = yield* accessAfter(account, id);
       if (now !== access) {
-        yield* new OtherAccess({ access: now, id, made: false });
+        return yield* new OtherAccess({ access: now, id, made: false });
       }
       return { access, id };
     })

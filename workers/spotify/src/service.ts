@@ -84,7 +84,7 @@ export const requireScope = Effect.fnUntraced(function* requireScope(
   const { account, scopes, sign_in_url } = yield* service.find(named);
   const missing = needed.filter((scope) => !scopes.includes(scope));
   if (missing.length > 0) {
-    yield* new SignInRequired({
+    return yield* new SignInRequired({
       account,
       reason: `the sign-in did not grant ${missing.join(" and ")}, which this needs; signing in again asks for it.`,
       service: service.id,
