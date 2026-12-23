@@ -114,6 +114,12 @@ export const appOf = (
   if (first.site_options !== undefined) {
     setup.siteOptions = first.site_options;
   }
+  if (first.site_kind !== undefined) {
+    setup.siteKind = first.site_kind;
+  }
+  if (first.site_example !== undefined) {
+    setup.siteExample = first.site_example;
+  }
   if (entry.state === "needed") {
     result.needsApp = setup;
   } else if (entry.state === "registers_itself") {

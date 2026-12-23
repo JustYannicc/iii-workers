@@ -314,6 +314,9 @@ export interface AppRedirects {
   readonly site?: string;
   /** The sites there are, when they are known: picked from a list. */
   readonly siteOptions?: ServiceEntry["site_options"];
+  /** What a site has to look like, checked before anything is sent. */
+  readonly siteKind?: ServiceEntry["site_kind"];
+  readonly siteExample?: string;
 }
 
 export interface OAuthApp {
