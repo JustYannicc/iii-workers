@@ -506,6 +506,21 @@ test("a reused app name gets a free website without taking the original link", a
   );
 });
 
+test("a website account shown under an app account's name leaves that one's website a free name", async () => {
+  await exercise(() =>
+    Effect.gen(function* titled() {
+      yield* webSignInLive.handler({ app_account: "main", service: site });
+      yield* renameAccountLive.handler({
+        account: "main",
+        service: site,
+        to: "work",
+      });
+      const start = yield* webSignInLive.handler(chosen);
+      assert.equal(start.account, "work-2");
+    })
+  );
+});
+
 test("an expired app sign-in keeps its link and allows website reconnect but no new pairing", async () => {
   await exercise(({ starts }) =>
     Effect.gen(function* expired() {
