@@ -138,10 +138,9 @@ export const useMcpActions = ({
       void removeAfterAsking(account);
     },
     rename: ({ label }, title) => {
-      const from = titled(label);
       void run(async () => {
         await rename({ label, service: id, title });
-        return `${from} is now called ${title}.`;
+        return `The account is now called ${title}.`;
       });
     },
     // One whose adding stopped halfway is finished first, under the label it has.
