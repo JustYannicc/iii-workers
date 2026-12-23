@@ -14,7 +14,7 @@ export const homeAssistant = defineService({
   // What the Connections page tells a person on this row.
   connecting: {
     key_from: {
-      how: "In Home Assistant, open your profile (bottom left), then Security, then Long-lived access tokens, Create token. Make it as a Home Assistant user who is not an administrator.",
+      how: "In Home Assistant, signed in as an administrator, open your profile (bottom left), then Security, then Long-lived access tokens, Create token. It lasts ten years.",
       url: "https://www.home-assistant.io/docs/authentication/",
     },
     site_from: {

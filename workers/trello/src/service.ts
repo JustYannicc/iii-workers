@@ -28,13 +28,18 @@ export const service = defineService({
     // Each renewal returns a new refresh token, and the old one may not be used again; an unused
     // one expires after 90 days.
     rotating_refresh_tokens: true,
-    // Enough to read the person, their boards, lists and cards, and to write cards and comments.
-    // offline_access is what makes Atlassian hand out a refresh token at all. Adding a scope later
+    // Everything Trello offers a person outside its Enterprise plan, so what they connect can do
+    // what they can. offline_access is what makes Atlassian hand out a refresh token at all. Adding a scope later
     // means every connected account signs in again.
     scopes: [
       "read:member:trello",
+      "write:member:trello",
       "read:board:trello",
       "write:board:trello",
+      "write:board:membership:trello",
+      "read:organization:trello",
+      "write:organization:trello",
+      "write:organization:membership:trello",
       "offline_access",
     ],
     type: "oauth2",
@@ -42,7 +47,7 @@ export const service = defineService({
   // Where whoever runs the engine registers the app, for connect's Connections page.
   connecting: {
     app_from: {
-      how: "Open or create an app, then its OAuth 2.0 tab: make the client confidential, add the address shown here as a callback, and allow read:member:trello, read:board:trello and write:board:trello.",
+      how: "Open or create an app, then its OAuth 2.0 tab: make the client confidential, add the address shown here as a callback, and tick every scope for boards, workspaces and members, read and write.",
       url: "https://trello.com/apps/admin",
     },
   },

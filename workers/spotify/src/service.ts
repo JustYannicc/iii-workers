@@ -11,8 +11,9 @@ export const spotify = {
     client: { type: "operator" },
     // Spotify publishes its endpoints (RFC 8414) and takes the client secret in the body.
     issuer: "https://accounts.spotify.com",
-    // Enough for the functions here and nothing else. Adding a scope later means every connected
-    // account signs in again. Spotify returns the refresh token it keeps, or a new one now and then;
+    // Everything Spotify gives a personal app over its Web API, so an account can do what its
+    // person can. Left out: user-read-email, which such an app never receives, and the scopes of
+    // Spotify's players and partners. Adding one later means every connected account signs in again. Spotify returns the refresh token it keeps, or a new one now and then;
     // connect saves whichever comes back.
     scopes: [
       // Who signed in (GET /v1/me).
@@ -23,10 +24,17 @@ export const spotify = {
       // Creating playlists, changing their items, removing them from the library.
       "playlist-modify-public",
       "playlist-modify-private",
-      // Spotify's API description asks for these two as well to remove anything from the library
-      // (DELETE /v1/me/library), a playlist included; the worker removes nothing else with them.
+      "ugc-image-upload",
+      // The library and the artists the person follows. Spotify's API description asks for both
+      // changes to remove anything from the library (DELETE /v1/me/library), a playlist included.
+      "user-library-read",
       "user-library-modify",
+      "user-follow-read",
       "user-follow-modify",
+      // What the person listened to, and where they stopped in an episode.
+      "user-top-read",
+      "user-read-recently-played",
+      "user-read-playback-position",
       // Devices, what plays, the queue; and changing any of it (Premium only, Spotify's rule).
       "user-read-playback-state",
       "user-read-currently-playing",

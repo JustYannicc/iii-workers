@@ -30,7 +30,7 @@ No settings: Trello accounts are connected through `connect`, with an OAuth app 
 
 Atlassian lets no app register itself, so whoever runs the engine sets one up:
 
-1. At `https://trello.com/apps/admin`, open an app (or create one), and its **OAuth 2.0** tab. Make the client **confidential**, add `<public_url>/connect/callback` as a callback URL (`connect::clients::list` shows the exact address), and allow at least the scopes `read:member:trello`, `read:board:trello` and `write:board:trello`. Save.
+1. At `https://trello.com/apps/admin`, open an app (or create one), and its **OAuth 2.0** tab. Make the client **confidential**, add `<public_url>/connect/callback` as a callback URL (`connect::clients::list` shows the exact address), and tick every scope for boards, workspaces and members, read and write: `read:member:trello`, `write:member:trello`, `read:board:trello`, `write:board:trello`, `write:board:membership:trello`, `read:organization:trello`, `write:organization:trello` and `write:organization:membership:trello`. Trello refuses a sign-in that asks for one the app has not ticked. Save. An account connected before a scope was added keeps the rights it had until it signs in again.
 2. Give connect the app on the Connections page in iii's console: under **Needs an app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
 An app that is a Power-Up gets workspace-restricted tokens: a person who wants boards of several Workspaces signs in once per Workspace. A client of an app that is not a Power-Up has no such limit.

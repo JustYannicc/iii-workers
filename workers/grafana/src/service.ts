@@ -20,7 +20,7 @@ export const grafana = defineService({
   // Where a person gets the token and the address, for connect's Connections page.
   connecting: {
     key_from: {
-      how: "In your Grafana: Administration, then Users and access, then Service accounts. Add one with the Viewer role, then Add service account token.",
+      how: "In your Grafana: Administration, then Users and access, then Service accounts. Add one with the Admin role, then Add service account token, with No expiration.",
       url: "https://grafana.com/docs/grafana/latest/administration/service-accounts/",
     },
     site_from: {
