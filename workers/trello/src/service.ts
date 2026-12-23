@@ -1,4 +1,4 @@
-import { defineService, given } from "connect/service";
+import { defineService, given, SignInRequired } from "connect/service";
 // How Trello signs people in and where its API lives: everything connect needs to offer
 // "Connect Trello". The functions in this worker only ever name the service and an account.
 import { Effect } from "effect";
@@ -57,4 +57,26 @@ export const service = defineService({
   id: "trello",
   identity: { id: "id", name: "username", path: "/1/members/me" },
   name: "Trello",
+});
+
+/** A right connect asks Trello for beside those every account has. */
+type LaterScope = "read:organization:trello" | "write:board:membership:trello";
+
+/**
+ * Fails before asking Trello when the account's sign-in lacks a right from more_scopes: only
+ * signing in again gives it.
+ */
+export const requireScope = Effect.fnUntraced(function* requireScope(
+  named: string | undefined,
+  scope: LaterScope
+) {
+  const { account, scopes, sign_in_url } = yield* service.find(named);
+  if (!scopes.includes(scope)) {
+    yield* new SignInRequired({
+      account,
+      reason: `the sign-in did not grant ${scope}, which this needs; signing in again asks for it.`,
+      service: service.id,
+      sign_in_url,
+    });
+  }
 });

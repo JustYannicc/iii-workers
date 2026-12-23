@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
+import { ChangeFailure } from "./failures.ts";
 import {
   account,
   ASKS,
@@ -12,14 +13,13 @@ import {
   onBoard,
   optional,
   position,
-  SendFailure,
 } from "./fields.ts";
 import { List } from "./shapes.ts";
 
 export const createList = defineFunction({
   approvalDescribe: describeId({ id: "trello::lists::create" }),
   description: `Adds a list (column) to a Trello board. ${ASKS}`,
-  error: SendFailure,
+  error: ChangeFailure,
   id: "trello::lists::create",
   input: Schema.Struct({
     ...onBoard,
@@ -33,10 +33,11 @@ export const createList = defineFunction({
 export const updateList = defineFunction({
   approvalDescribe: describeId({ id: "trello::lists::update" }),
   description: `Renames a list of a Trello board, archives it with its cards (closed: true) or brings it back, or moves it: to the first or last place, or to another board. Fields left out stay. ${ASKS}`,
-  error: SendFailure,
+  error: ChangeFailure,
   id: "trello::lists::update",
   input: Schema.Struct({
     account,
+    board_name: nameNow("list's board"),
     closed: optional(
       Schema.Boolean,
       "true archives the list, false brings it back."

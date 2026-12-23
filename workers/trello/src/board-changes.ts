@@ -7,6 +7,7 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   asAccount,
+  asAsked,
   isBoard,
   isWorkspace,
   listing,
@@ -22,17 +23,61 @@ import {
   listWorkspaces,
   updateBoard,
 } from "./contracts.ts";
-import { note, service } from "./service.ts";
+import { GuestsAffected, NoWorkspace } from "./failures.ts";
+import { note, requireScope, service } from "./service.ts";
 
 /** Checks the Workspace a call names, if it names one: the contract lets through both or neither. */
-const inWorkspace = (
+const inWorkspace = Effect.fnUntraced(function* inWorkspace(
   account: string | undefined,
   id: string | undefined,
   name: string | undefined
-) =>
-  id === undefined || name === undefined
-    ? Effect.succeed(id)
-    : isWorkspace({ account, id, name });
+) {
+  if (id === undefined || name === undefined) {
+    return id;
+  }
+  yield* requireScope(account, "read:organization:trello");
+  return yield* isWorkspace({ account, id, name });
+});
+
+const isArray = Schema.is(Schema.Array(Schema.Json));
+const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
+
+/**
+ * What Trello says of the guests a board would make billable. Its reference gives the request but
+ * not what the answer looks like, so only an answer whose every list is empty, with at least one
+ * there, counts as none; a list with something in it counts as guests, and anything else as an
+ * answer that cannot be told.
+ */
+const guestsIn = (answer: typeof Schema.Json.Type) => {
+  const lists = isObject(answer)
+    ? Object.values(answer).filter((value) => isArray(value))
+    : [answer].filter((value) => isArray(value));
+  if (lists.length === 0) {
+    return "cannot_tell";
+  }
+  return lists.some(({ length }) => length > 0) ? "guests_found" : "none";
+};
+
+/** Fails with GuestsAffected unless the board can go into the Workspace, or come back in it, without touching a guest. */
+const withoutGuests = Effect.fnUntraced(function* withoutGuests(
+  account: string | undefined,
+  board: string,
+  workspace: string
+) {
+  yield* requireScope(account, "read:organization:trello");
+  const guests = yield* service
+    .send({
+      account,
+      method: "GET",
+      params: { board, workspace },
+      path: "/1/organizations/{workspace}/newBillableGuests/{board}",
+    })
+    .pipe(service.as(Schema.Json), Effect.map(guestsIn));
+  yield* note({ guests });
+  if (guests !== "none") {
+    yield* new GuestsAffected({ board_id: board, reason: guests });
+  }
+});
 
 export const createBoardLive = implement(
   createBoard,
@@ -67,6 +112,10 @@ export const createBoardLive = implement(
         })
         .pipe(service.as(ChangedBoard));
       yield* note({ board_id: made.id });
+      yield* asAsked("board", made.id, {
+        name: [name, made.name],
+        workspace: [idOrganization, made.idOrganization],
+      });
       return made;
     })
 );
@@ -87,13 +136,25 @@ export const updateBoardLive = implement(
     Effect.gen(function* updating() {
       yield* requirePersonApproval(updateBoard);
       yield* note({ board_id });
-      yield* isBoard({ account, id: board_id, name: board_name });
+      const board = yield* isBoard({
+        account,
+        id: board_id,
+        name: board_name,
+      });
       const idOrganization = yield* inWorkspace(
         account,
         workspace_id,
         workspace_name
       );
-      return yield* service
+      const workspace = idOrganization ?? board.idOrganization ?? undefined;
+      if (workspace === undefined && visibility === "org") {
+        return yield* new NoWorkspace({ board_id });
+      }
+      const comesIn = idOrganization !== undefined || closed === false;
+      if (workspace !== undefined && comesIn) {
+        yield* withoutGuests(account, board.id, workspace);
+      }
+      const changed = yield* service
         .send({
           account,
           body: given({ closed, desc, idOrganization, name }),
@@ -103,6 +164,12 @@ export const updateBoardLive = implement(
           query: { "prefs/permissionLevel": visibility },
         })
         .pipe(service.as(ChangedBoard));
+      yield* asAsked("board", board_id, {
+        closed: [closed, changed.closed],
+        name: [name, changed.name],
+        workspace: [idOrganization, changed.idOrganization],
+      });
+      return changed;
     })
 );
 
@@ -112,6 +179,7 @@ export const deleteBoardLive = implement(
     Effect.gen(function* deleting() {
       yield* requirePersonApproval(deleteBoard);
       yield* note({ board_id });
+      yield* requireScope(account, "read:organization:trello");
       yield* isBoard({ account, id: board_id, name: board_name });
       yield* service.send({
         account,
@@ -130,22 +198,23 @@ const Workspace = Schema.Struct({
 });
 
 export const listWorkspacesLive = implement(listWorkspaces, ({ account }) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      path: "/1/members/me/organizations",
-      query: { fields: "displayName,url" },
-    })
-    .pipe(
-      service.as(Schema.Array(Workspace)),
-      Effect.map((workspaces) => ({ workspaces }))
-    )
+  requireScope(account, "read:organization:trello").pipe(
+    Effect.andThen(
+      service.send({
+        account,
+        method: "GET",
+        path: "/1/members/me/organizations",
+        query: { fields: "displayName,url" },
+      })
+    ),
+    service.as(Schema.Array(Workspace)),
+    Effect.map((workspaces) => ({ workspaces }))
+  )
 );
 
 const SEEN_BY = {
-  org: "seen by its whole Workspace",
-  private: "seen by its members",
+  org: "seen by everyone in its Workspace",
+  private: "private: only its members see it",
   public: "public, for anyone on the internet to see",
 } as const;
 
@@ -153,6 +222,7 @@ export const describeCreateBoardLive = implementDescription(
   describeCreateBoard,
   ({
     account,
+    default_lists = true,
     desc,
     name,
     visibility = "private",
@@ -162,6 +232,9 @@ export const describeCreateBoardLive = implementDescription(
       SEEN_BY[visibility],
       workspace_name !== undefined &&
         `in the Workspace ${quoted(workspace_name)}`,
+      default_lists
+        ? "with the lists To Do, Doing and Done"
+        : "without any list",
       desc !== undefined && `described as ${quoted(desc)}`
     )}`
 );
@@ -185,7 +258,7 @@ export const describeUpdateBoardLive = implementDescription(
       visibility !== undefined && `make it ${SEEN_BY[visibility]}`,
       workspace_name !== undefined &&
         `move it to the Workspace ${quoted(workspace_name)}`
-    )}`
+    )}${closed === false || workspace_name !== undefined ? ". This can make guests of the board cost the Workspace money, or take them off the board: it is done only if Trello says it touches none" : ""}`
 );
 
 export const describeDeleteBoardLive = implementDescription(

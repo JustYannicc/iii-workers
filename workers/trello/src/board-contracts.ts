@@ -7,6 +7,13 @@ import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
 import {
+  AlreadyOnBoard,
+  ChangeFailure,
+  GuestsAffected,
+  NoWorkspace,
+  SendFailure,
+} from "./failures.ts";
+import {
   account,
   ASKS,
   Done,
@@ -15,7 +22,6 @@ import {
   nameNow,
   onBoard,
   optional,
-  SendFailure,
 } from "./fields.ts";
 import { Board, By } from "./shapes.ts";
 
@@ -23,7 +29,7 @@ const MOST_TEXT = 16_384;
 
 /** Reading a Workspace's name takes a right connect did not ask for from the start. */
 const NAMING_WORKSPACE =
-  "To name a Workspace, an account connected before that right was asked for may have to sign in again.";
+  "To name a Workspace, an account connected before that right was asked for has to sign in again: SignInRequired carries the link.";
 
 /** A board as Trello answers a change to one: without when it was last used. */
 const { dateLastActivity: _lastUsed, ...kept } = Board.fields;
@@ -57,7 +63,7 @@ const bothOrNeither = <
 export const createBoard = defineFunction({
   approvalDescribe: describeId({ id: "trello::boards::create" }),
   description: `Makes a Trello board, seen by its members alone unless visibility says otherwise. Without a Workspace Trello picks one. Its Workspace can hear of it, so it runs only after the person approves exactly this call. ${NAMING_WORKSPACE}`,
-  error: SendFailure,
+  error: ChangeFailure,
   id: "trello::boards::create",
   input: Schema.Struct({
     account,
@@ -72,15 +78,22 @@ export const createBoard = defineFunction({
       "Who sees it: private (its members, unless given), org (its whole Workspace), or public (anyone on the internet)."
     ),
     ...inWorkspace,
-  }).check(bothOrNeither()),
+  }).check(
+    bothOrNeither(),
+    Schema.makeFilter(({ visibility, workspace_id }) =>
+      visibility === "org" && workspace_id === undefined
+        ? "a board its whole Workspace sees needs workspace_id and workspace_name"
+        : true
+    )
+  ),
   onBehalf: "sends",
   output: ChangedBoard,
 });
 
 export const updateBoard = defineFunction({
   approvalDescribe: describeId({ id: "trello::boards::update" }),
-  description: `Renames a Trello board, changes its description, archives it (closed: true) or brings it back, changes who sees it, or moves it to another Workspace; fields left out stay. ${ASKS} ${NAMING_WORKSPACE}`,
-  error: SendFailure,
+  description: `Renames a Trello board, changes its description, archives it (closed: true) or brings it back, changes who sees it, or moves it to another Workspace; fields left out stay. Bringing a board back or moving it can make its guests billable in the Workspace, or take them off the board, so it fails with GuestsAffected, changing nothing, unless Trello says there are none. ${ASKS} ${NAMING_WORKSPACE}`,
+  error: Schema.Union([ChangeFailure, GuestsAffected, NoWorkspace]),
   id: "trello::boards::update",
   input: Schema.Struct({
     ...onBoard,
@@ -119,6 +132,15 @@ export const deleteBoard = defineFunction({
   output: Done,
 });
 
+/** A username, which the person can read; Trello would also take an id, or me for the account. */
+const Username = Id.check(
+  Schema.makeFilter((username: string) =>
+    username.toLowerCase() === "me"
+      ? "give the person's username, not me"
+      : true
+  )
+);
+
 const Role = Schema.Literals(["admin", "normal", "observer"]);
 
 export const listBoardMembers = defineFunction({
@@ -148,8 +170,8 @@ export const listBoardMembers = defineFunction({
 
 export const invite = defineFunction({
   approvalDescribe: describeId({ id: "trello::board-members::invite" }),
-  description: `Invites someone to a Trello board, by email or by their Trello username: they are told, and can see the whole board. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
-  error: SendFailure,
+  description: `Invites someone to a Trello board, by email or by their Trello username: they are told, and can see the whole board. By username, someone who is on the board already is refused with AlreadyOnBoard; by email Trello gives no way to tell beforehand, so theirs would change to the role given. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
+  error: Schema.Union([ChangeFailure, AlreadyOnBoard]),
   id: "trello::board-members::invite",
   input: Schema.Struct({
     ...onBoard,
@@ -162,8 +184,8 @@ export const invite = defineFunction({
       "What they may do: normal (change cards, unless given), observer (look and comment) or admin (everything, other members included)."
     ),
     username: optional(
-      Id,
-      "Who to invite, by Trello username. Give this or email."
+      Username,
+      "Who to invite, by Trello username, never an id. Give this or email."
     ),
   }).check(
     Schema.makeFilter(({ email, username }) =>
@@ -175,6 +197,10 @@ export const invite = defineFunction({
   onBehalf: "sends",
   output: Schema.Struct({
     board_id: Id,
+    listed: Schema.Boolean.annotate({
+      description:
+        "Whether Trello now lists someone new on the board. false for an email of someone who was on it already, or whom Trello lists only later.",
+    }),
     role: Role,
   }),
 });
@@ -186,8 +212,9 @@ export const removeBoardMember = defineFunction({
   id: "trello::board-members::remove",
   input: Schema.Struct({
     ...onBoard,
-    username: Id.annotate({
-      description: "Who, by the username trello::board-members::list gives.",
+    username: Username.annotate({
+      description:
+        "Who, by the username trello::board-members::list gives, never an id.",
     }),
   }),
   onBehalf: "sends",

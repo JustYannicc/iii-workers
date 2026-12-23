@@ -67,21 +67,22 @@ import {
 } from "./fixtures.ts";
 
 const board = { account: "work", board_id: "dQHqCohZ", board_name: "Roadmap" };
-const card = { account: "work", card_id: "AbCd1234", card_name: CARD.name };
-const item = {
+const card = {
   account: "work",
+  board_name: "Roadmap",
   card_id: "AbCd1234",
-  id: CHECK_ITEM.id,
-  name_now: CHECK_ITEM.name,
+  card_name: CARD.name,
 };
+const item = { ...card, id: CHECK_ITEM.id, name_now: CHECK_ITEM.name };
 const comment = {
-  account: "work",
-  card_id: "AbCd1234",
+  ...card,
+  author: "Bentley Cook",
   id: COMMENT.id,
-  starts_with: "Can never go",
+  starts_with: "Can never go wrong with bowie",
 };
 const label = {
   account: "work",
+  board_name: "Roadmap",
   color_now: "yellow",
   id: LABEL.id,
   name_now: "Overdue",
@@ -101,7 +102,7 @@ export const changes: readonly Change[] = [
         name: "Roadmap",
         prefs_permissionLevel: "org",
       },
-      line: 'Make the Trello board "Roadmap", as account work, seen by its whole Workspace, in the Workspace "Organization Name", described as "Ours"',
+      line: 'Make the Trello board "Roadmap", as account work, seen by everyone in its Workspace, in the Workspace "Organization Name", without any list, described as "Ours"',
       paths: [
         "GET /1/organizations/5abbe4b7ddc1b351ef961419?fields=displayName",
         "POST /1/boards/",
@@ -124,9 +125,9 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { ...CHANGED_BOARD, closed: true, name: "Old roadmap" },
       body: { closed: true, name: "Old roadmap" },
-      line: 'Change the Trello board "Roadmap" (dQHqCohZ), as account work, for everyone on it: archive it, rename it to "Old roadmap", make it seen by its members',
+      line: 'Change the Trello board "Roadmap" (dQHqCohZ), as account work, for everyone on it: archive it, rename it to "Old roadmap", make it private: only its members see it',
       paths: [
-        "GET /1/boards/dQHqCohZ?fields=name",
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
         "PUT /1/boards/dQHqCohZ?prefs%2FpermissionLevel=private",
       ],
     },
@@ -146,7 +147,7 @@ export const changes: readonly Change[] = [
 
       line: 'Delete the Trello board "Roadmap" (dQHqCohZ) for good, as account work, with all its lists and cards, for everyone on it',
       paths: [
-        "GET /1/boards/dQHqCohZ?fields=name",
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
         "DELETE /1/boards/dQHqCohZ",
       ],
     },
@@ -157,12 +158,14 @@ export const changes: readonly Change[] = [
     contract: invite,
     describe: describeInvite,
     expected: {
-      answer: { board_id: "dQHqCohZ", role: "normal" },
+      answer: { board_id: "dQHqCohZ", listed: false, role: "normal" },
       body: { email: "someone@example.com", type: "normal" },
-      line: 'Invite someone@example.com to the Trello board "Roadmap" (dQHqCohZ), as account work, as a normal member; they are told and see the whole board',
+      line: 'Invite someone@example.com to the Trello board "Roadmap" (dQHqCohZ), as account work, as a normal member; they are told and see the whole board. If they are on it already, this changes what they may do there; if they are a guest on another board of its Workspace, Trello may charge the Workspace for them',
       paths: [
-        "GET /1/boards/dQHqCohZ?fields=name",
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
+        "GET /1/boards/dQHqCohZ/memberships?member=true&member_fields=fullName%2Cusername",
         "PUT /1/boards/dQHqCohZ/members",
+        "GET /1/boards/dQHqCohZ/memberships?member=true&member_fields=fullName%2Cusername",
       ],
     },
     input: { ...board, email: "someone@example.com" },
@@ -176,7 +179,7 @@ export const changes: readonly Change[] = [
 
       line: 'Take the Trello member bentleycook off the Trello board "Roadmap" (dQHqCohZ), as account work',
       paths: [
-        "GET /1/boards/dQHqCohZ?fields=name",
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
         "GET /1/members/bentleycook?fields=username",
         "DELETE /1/boards/dQHqCohZ/members/53baf533e697a982248cd73f",
       ],
@@ -190,8 +193,11 @@ export const changes: readonly Change[] = [
     expected: {
       answer: LIST,
       body: { idBoard: BOARD_ID, name: "To do", pos: "bottom" },
-      line: 'Add the list "To do" to the Trello board "Roadmap" (dQHqCohZ), as account work',
-      paths: ["GET /1/boards/dQHqCohZ?fields=name", "POST /1/lists"],
+      line: 'Add the list "To do" to the Trello board "Roadmap" (dQHqCohZ), last, as account work',
+      paths: [
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
+        "POST /1/lists",
+      ],
     },
     input: { ...board, name: "To do", pos: "bottom" },
   }),
@@ -202,15 +208,17 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { ...LIST, name: "Next" },
       body: { closed: false, idBoard: BOARD_ID, name: "Next", pos: "top" },
-      line: 'Change the Trello list "To do" (5abbe4b7ddc1b351ef961415), as account work, for everyone on the board: bring it back, rename it to "Next", move it with its cards to the board "Roadmap", put it first',
+      line: 'Change the Trello list "To do" (5abbe4b7ddc1b351ef961415) of the board "Roadmap", as account work, for everyone on the board: bring it back, rename it to "Next", move it with its cards to the board "Roadmap", for everyone there, put it first',
       paths: [
-        "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=name",
-        "GET /1/boards/dQHqCohZ?fields=name",
+        "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
         "PUT /1/lists/5abbe4b7ddc1b351ef961415",
       ],
     },
     input: {
       account: "work",
+      board_name: "Roadmap",
       closed: false,
       id: LIST_ID,
       name: "Next",
@@ -221,21 +229,23 @@ export const changes: readonly Change[] = [
     },
   }),
   change({
-    answers: ok(CARD),
+    answers: ok({ ...CARD, name: "Next report" }),
     contract: copyCard,
     describe: describeCopyCard,
     expected: {
-      answer: CARD_KEPT,
+      answer: { ...CARD_KEPT, name: "Next report" },
       body: {
         idCardSource: CARD.id,
         idList: LIST_ID,
         keepFromSource: "checklists,labels",
         name: "Next report",
+        pos: "top",
       },
-      line: 'Copy the Trello card "Quarterly report" (AbCd1234) into the list "To do" as "Next report", as account work, with checklists, labels',
+      line: 'Copy the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" into the list "To do" of the same board, as "Next report", first, with its checklists, labels, as account work',
       paths: [
-        "GET /1/cards/AbCd1234?fields=name",
-        "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=name",
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
+        "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
         "POST /1/cards",
       ],
     },
@@ -243,6 +253,9 @@ export const changes: readonly Change[] = [
       ...card,
       keep: ["checklists", "labels"],
       name: "Next report",
+      pos: "top",
+      to_another_board: false,
+      to_board_name: "Roadmap",
       to_list_id: LIST_ID,
       to_list_name: "To do",
     },
@@ -254,8 +267,11 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { id: "AbCd1234" },
 
-      line: 'Delete the Trello card "Quarterly report" (AbCd1234) for good, as account work, with its comments, checklists and attachments, for everyone on the board',
-      paths: ["GET /1/cards/AbCd1234?fields=name", "DELETE /1/cards/AbCd1234"],
+      line: 'Delete the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as account work, with its comments, checklists and attachments, for everyone on the board',
+      paths: [
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
+        "DELETE /1/cards/AbCd1234",
+      ],
     },
     input: card,
   }),
@@ -272,9 +288,9 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { checkItems: [], id: CHECKLIST.id, name: "Before Friday" },
       body: { name: "Before Friday" },
-      line: 'Add the checklist "Before Friday" to the Trello card "Quarterly report" (AbCd1234), as account work',
+      line: 'Add the checklist "Before Friday" to the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work',
       paths: [
-        "GET /1/cards/AbCd1234?fields=name",
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "POST /1/cards/AbCd1234/checklists",
       ],
     },
@@ -287,13 +303,14 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { id: CHECKLIST.id },
 
-      line: 'Delete the Trello checklist "Before Friday" (5dc9b507756e182c76007621) for good, as account work, with its items, for everyone on the board',
+      line: 'Delete the checklist "Before Friday" (5dc9b507756e182c76007621) of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as account work, with its items, for everyone on the board',
       paths: [
-        "GET /1/checklists/5dc9b507756e182c76007621?checkItems=none&fields=name",
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
+        "GET /1/cards/AbCd1234/checklists?checkItems=none&fields=name",
         "DELETE /1/checklists/5dc9b507756e182c76007621",
       ],
     },
-    input: { account: "work", id: CHECKLIST.id, name_now: "Before Friday" },
+    input: { ...card, id: CHECKLIST.id, name_now: "Before Friday" },
   }),
   change({
     answers: ok({ ...CHECK_ITEM_ANSWER, state: "complete" }),
@@ -301,19 +318,21 @@ export const changes: readonly Change[] = [
     describe: describeCreateCheckItem,
     expected: {
       answer: { ...CHECK_ITEM, state: "complete" },
-      body: { checked: true, name: "Ask Bentley" },
-      line: 'Add the ticked item "Ask Bentley" to the Trello checklist "Before Friday" (5dc9b507756e182c76007621), as account work',
+      body: { checked: true, name: "Ask Bentley", pos: "bottom" },
+      line: 'Add the ticked item "Ask Bentley" to the checklist "Before Friday" (5dc9b507756e182c76007621) of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", last, as account work',
       paths: [
-        "GET /1/checklists/5dc9b507756e182c76007621?checkItems=none&fields=name",
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
+        "GET /1/cards/AbCd1234/checklists?checkItems=none&fields=name",
         "POST /1/checklists/5dc9b507756e182c76007621/checkItems",
       ],
     },
     input: {
-      account: "work",
+      ...card,
       checked: true,
       checklist_id: CHECKLIST.id,
       checklist_name: "Before Friday",
       name: "Ask Bentley",
+      pos: "bottom",
     },
   }),
   change({
@@ -323,8 +342,9 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { ...CHECK_ITEM, state: "complete" },
       body: { state: "complete" },
-      line: 'Change the checklist item "Ask Bentley" of Trello card AbCd1234, as account work: tick it',
+      line: 'Change the checklist item "Ask Bentley" of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work: tick it',
       paths: [
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a?fields=name",
         "PUT /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a",
       ],
@@ -338,8 +358,9 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { id: CHECK_ITEM.id },
 
-      line: 'Delete the checklist item "Ask Bentley" of Trello card AbCd1234 for good, as account work, for everyone on the board',
+      line: 'Delete the checklist item "Ask Bentley" of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as account work, for everyone on the board',
       paths: [
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a?fields=name",
         "DELETE /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a",
       ],
@@ -353,9 +374,10 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { date: COMMENT.date, id: COMMENT.id, text: "Ship it" },
       body: { text: "Ship it" },
-      line: 'Change the comment that begins "Can never go" on Trello card AbCd1234, as account work, to say "Ship it", for everyone on the board',
+      line: 'Change the comment by "Bentley Cook", "Can never go wrong with bowie", on the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work, to say "Ship it", for everyone on the board',
       paths: [
-        "GET /1/cards/AbCd1234/actions?fields=data%2Cdate&filter=commentCard&limit=1000&memberCreator=false",
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
+        "GET /1/cards/AbCd1234/actions?fields=data%2Cdate&filter=commentCard&memberCreator_fields=fullName%2Cusername&page=0",
         "PUT /1/actions/5e669f1f8b9d5e2a4c4d1f10",
       ],
     },
@@ -368,9 +390,10 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { id: COMMENT.id },
 
-      line: 'Delete the comment that begins "Can never go" on Trello card AbCd1234 for good, as account work, for everyone on the board',
+      line: 'Delete the comment by "Bentley Cook", "Can never go wrong with bowie", on the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as account work, for everyone on the board',
       paths: [
-        "GET /1/cards/AbCd1234/actions?fields=data%2Cdate&filter=commentCard&limit=1000&memberCreator=false",
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
+        "GET /1/cards/AbCd1234/actions?fields=data%2Cdate&filter=commentCard&memberCreator_fields=fullName%2Cusername&page=0",
         "DELETE /1/actions/5e669f1f8b9d5e2a4c4d1f10",
       ],
     },
@@ -384,7 +407,10 @@ export const changes: readonly Change[] = [
       answer: LABEL,
       body: { color: "yellow", idBoard: BOARD_ID, name: "Overdue" },
       line: 'Make the yellow label "Overdue" on the Trello board "Roadmap" (dQHqCohZ), as account work',
-      paths: ["GET /1/boards/dQHqCohZ?fields=name", "POST /1/labels"],
+      paths: [
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
+        "POST /1/labels",
+      ],
     },
     input: { ...board, color: "yellow", name: "Overdue" },
   }),
@@ -395,9 +421,10 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { ...LABEL, color: null, name: "Late" },
       body: { color: null, name: "Late" },
-      line: 'Change the yellow label "Overdue" (5abbe4b7ddc1b351ef961431) of a Trello board, as account work, on every card that has it: rename it to "Late", take its color away',
+      line: 'Change the yellow label "Overdue" (5abbe4b7ddc1b351ef961431) of the Trello board "Roadmap", as account work, on every card that has it: rename it to "Late", take its color away',
       paths: [
-        "GET /1/labels/5abbe4b7ddc1b351ef961431?fields=color%2Cname",
+        "GET /1/labels/5abbe4b7ddc1b351ef961431?fields=color%2Cname%2CidBoard",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
         "PUT /1/labels/5abbe4b7ddc1b351ef961431",
       ],
     },
@@ -410,9 +437,10 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { id: LABEL.id },
 
-      line: 'Delete the yellow label "Overdue" (5abbe4b7ddc1b351ef961431) of a Trello board for good, as account work, and take it off every card',
+      line: 'Delete the yellow label "Overdue" (5abbe4b7ddc1b351ef961431) of the Trello board "Roadmap" for good, as account work, and take it off every card',
       paths: [
-        "GET /1/labels/5abbe4b7ddc1b351ef961431?fields=color%2Cname",
+        "GET /1/labels/5abbe4b7ddc1b351ef961431?fields=color%2Cname%2CidBoard",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
         "DELETE /1/labels/5abbe4b7ddc1b351ef961431",
       ],
     },
@@ -425,9 +453,9 @@ export const changes: readonly Change[] = [
     expected: {
       answer: ATTACHMENT,
       body: { name: ATTACHMENT.name, url: ATTACHMENT.url },
-      line: 'Attach the link https://admin.typeform.com/form/RzExEM/share#/link, called "Deprecation Extension Notice", to the Trello card "Quarterly report" (AbCd1234), as account work',
+      line: 'Attach the link https://admin.typeform.com/form/RzExEM/share#/link, called "Deprecation Extension Notice", to the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work',
       paths: [
-        "GET /1/cards/AbCd1234?fields=name",
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "POST /1/cards/AbCd1234/attachments",
       ],
     },
@@ -440,17 +468,13 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { id: ATTACHMENT.id },
 
-      line: 'Remove the attachment "Deprecation Extension Notice" from Trello card AbCd1234 for good, as account work, for everyone on the board',
+      line: 'Remove the attachment "Deprecation Extension Notice" from the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as account work, for everyone on the board',
       paths: [
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/cards/AbCd1234/attachments/5bc79d4206526d2279c1e6ea?fields=name",
         "DELETE /1/cards/AbCd1234/attachments/5bc79d4206526d2279c1e6ea",
       ],
     },
-    input: {
-      account: "work",
-      card_id: "AbCd1234",
-      id: ATTACHMENT.id,
-      name_now: ATTACHMENT.name,
-    },
+    input: { ...card, id: ATTACHMENT.id, name_now: ATTACHMENT.name },
   }),
 ];

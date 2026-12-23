@@ -1,13 +1,14 @@
 # Agent permissions for the trello worker. First match wins.
 #
 # Reading a person's boards, lists, cards and notifications changes nothing, so an agent may do it
-# without approval. Everything that writes to Trello is left out and needs approval: it acts in the
-# person's name where everyone on the board sees it.
+# without approval. No write is listed: each acts in the person's name where everyone on the board
+# sees it, and whether an agent's call of one waits for the person is then up to the deployment's
+# gate and its mode.
 #
-# Every write but cards::create, cards::update and comments::create also refuses unless the person
-# approved exactly that call (package person-approval): keep those in approval-gate's always_ask,
-# where no mode or grant lifts it. The ::describe functions are what the person reads there; they
-# change nothing.
+# The worker itself refuses every write without the person's approval of exactly that call (package
+# person-approval), but for trello::cards::create, trello::cards::update and
+# trello::comments::create. Keep the ones that refuse in approval-gate's always_ask, where no mode or
+# grant lifts it. The ::describe functions are what the person reads there; they change nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

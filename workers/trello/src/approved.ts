@@ -1,9 +1,10 @@
 // What every change goes through once the person approved it: that the id still names what they
-// read, and the words they read. An id says nothing to a person, so each call carries the name,
-// and nothing is changed when Trello calls it otherwise.
+// read, on the card and board they read, and the words they read. An id says nothing to a person,
+// and many things are called the same ("To do", "Checklist"), so a call carries the names of the
+// thing and of where it is, and nothing is changed when Trello has it otherwise.
 import { Effect, Schema } from "effect";
 
-import { NotWhatWasApproved } from "./fields.ts";
+import { NotAsAsked, NotWhatWasApproved } from "./failures.ts";
 import { service } from "./service.ts";
 
 type What = NotWhatWasApproved["what"];
@@ -15,92 +16,152 @@ interface Approved {
   readonly name: string;
 }
 
+/** Fails with NotWhatWasApproved unless `holds`. */
+export const heldTo = (
+  what: What,
+  id: string,
+  holds: boolean,
+  reason: NotWhatWasApproved["reason"] = "reads_otherwise"
+) =>
+  holds
+    ? Effect.void
+    : Effect.fail(new NotWhatWasApproved({ id, reason, what }));
+
+const Board = Schema.Struct({
+  id: Schema.String,
+  idOrganization: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  name: Schema.String,
+});
+
+/** Hands on the board's own id, which some requests want in place of a short link, and its Workspace. */
+export const isBoard = ({ account, id, name }: Approved) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      params: { board: id },
+      path: "/1/boards/{board}",
+      query: { fields: "idOrganization,name" },
+    })
+    .pipe(
+      service.as(Board),
+      Effect.tap((found) => heldTo("board", id, found.name === name))
+    );
+
+const OnBoard = Schema.Struct({
+  id: Schema.String,
+  idBoard: Schema.String,
+  name: Schema.String,
+});
+
+/** Hands on the list's board. */
+export const isList = Effect.fnUntraced(function* isList(
+  list: Approved & { readonly board_name: string }
+) {
+  const { account, board_name, id, name } = list;
+  const found = yield* service
+    .send({
+      account,
+      method: "GET",
+      params: { list: id },
+      path: "/1/lists/{list}",
+      query: { fields: "idBoard,name" },
+    })
+    .pipe(service.as(OnBoard));
+  yield* heldTo("list", id, found.name === name);
+  return yield* isBoard({ account, id: found.idBoard, name: board_name });
+});
+
+/** The card a call names, by what every such call carries. */
+interface OnCard {
+  readonly account?: string | undefined;
+  readonly board_name: string;
+  readonly card_id: string;
+  readonly card_name: string;
+}
+
+const CardThere = Schema.Struct({ board: Board, ...OnBoard.fields });
+
+/** Hands on the card's own id, which a copy wants in place of a short link, and its board's. */
+export const isCard = Effect.fnUntraced(function* isCard(card: OnCard) {
+  const { account, board_name, card_id, card_name } = card;
+  const found = yield* service
+    .send({
+      account,
+      method: "GET",
+      params: { card: card_id },
+      path: "/1/cards/{card}",
+      query: { board: true, board_fields: "name", fields: "idBoard,name" },
+    })
+    .pipe(service.as(CardThere));
+  yield* heldTo("card", card_id, found.name === card_name);
+  yield* heldTo("board", found.idBoard, found.board.name === board_name);
+  return found;
+});
+
 const Named = Schema.Struct({ id: Schema.String, name: Schema.String });
 
-/** Hands on Trello's own id for the thing, which some requests want in place of a short link. */
-const heldTo =
-  (what: What, { id, name }: Approved) =>
-  (found: typeof Named.Type) =>
-    found.name === name
-      ? Effect.succeed(found.id)
-      : Effect.fail(new NotWhatWasApproved({ id, what }));
-
-export const isBoard = (approved: Approved) =>
-  service
+/** The checklist is one of the card's, and called so. */
+export const isChecklist = Effect.fnUntraced(function* isChecklist(
+  checklist: OnCard & { readonly id: string; readonly name: string }
+) {
+  const { account, card_id, id, name } = checklist;
+  yield* isCard(checklist);
+  const ofCard = yield* service
     .send({
-      account: approved.account,
+      account,
       method: "GET",
-      params: { board: approved.id },
-      path: "/1/boards/{board}",
-      query: { fields: "name" },
-    })
-    .pipe(service.as(Named), Effect.flatMap(heldTo("board", approved)));
-
-export const isList = (approved: Approved) =>
-  service
-    .send({
-      account: approved.account,
-      method: "GET",
-      params: { list: approved.id },
-      path: "/1/lists/{list}",
-      query: { fields: "name" },
-    })
-    .pipe(service.as(Named), Effect.flatMap(heldTo("list", approved)));
-
-export const isCard = (approved: Approved) =>
-  service
-    .send({
-      account: approved.account,
-      method: "GET",
-      params: { card: approved.id },
-      path: "/1/cards/{card}",
-      query: { fields: "name" },
-    })
-    .pipe(service.as(Named), Effect.flatMap(heldTo("card", approved)));
-
-export const isChecklist = (approved: Approved) =>
-  service
-    .send({
-      account: approved.account,
-      method: "GET",
-      params: { checklist: approved.id },
-      path: "/1/checklists/{checklist}",
+      params: { card: card_id },
+      path: "/1/cards/{card}/checklists",
       query: { checkItems: "none", fields: "name" },
     })
-    .pipe(service.as(Named), Effect.flatMap(heldTo("checklist", approved)));
+    .pipe(service.as(Schema.Array(Named)));
+  const found = ofCard.find((one) => one.id === id);
+  yield* heldTo("checklist", id, found !== undefined, "not_found");
+  yield* heldTo("checklist", id, found?.name === name);
+});
 
-export const isCheckItem = (approved: Approved & { readonly card: string }) =>
-  service
+export const isCheckItem = Effect.fnUntraced(function* isCheckItem(
+  item: OnCard & { readonly id: string; readonly name: string }
+) {
+  const { account, card_id, id, name } = item;
+  yield* isCard(item);
+  const found = yield* service
     .send({
-      account: approved.account,
+      account,
       method: "GET",
-      params: { card: approved.card, item: approved.id },
+      params: { card: card_id, item: id },
       path: "/1/cards/{card}/checkItem/{item}",
       query: { fields: "name" },
     })
-    .pipe(
-      service.as(Named),
-      Effect.flatMap(heldTo("checklist item", approved))
-    );
+    .pipe(service.as(Named));
+  yield* heldTo("checklist item", id, found.name === name);
+});
 
-export const isAttachment = (approved: Approved & { readonly card: string }) =>
-  service
+export const isAttachment = Effect.fnUntraced(function* isAttachment(
+  attachment: OnCard & { readonly id: string; readonly name: string }
+) {
+  const { account, card_id, id, name } = attachment;
+  yield* isCard(attachment);
+  const found = yield* service
     .send({
-      account: approved.account,
+      account,
       method: "GET",
-      params: { attachment: approved.id, card: approved.card },
+      params: { attachment: id, card: card_id },
       path: "/1/cards/{card}/attachments/{attachment}",
       query: { fields: "name" },
     })
-    .pipe(service.as(Named), Effect.flatMap(heldTo("attachment", approved)));
+    .pipe(service.as(Named));
+  yield* heldTo("attachment", id, found.name === name);
+});
 
 /** A Workspace by the name people call it; Trello's own `name` for it is a short one. */
-export const isWorkspace = (approved: Approved) =>
+export const isWorkspace = ({ account, id, name }: Approved) =>
   service
     .send({
-      account: approved.account,
+      account,
       method: "GET",
-      params: { workspace: approved.id },
+      params: { workspace: id },
       path: "/1/organizations/{workspace}",
       query: { fields: "displayName" },
     })
@@ -108,9 +169,36 @@ export const isWorkspace = (approved: Approved) =>
       service.as(
         Schema.Struct({ displayName: Schema.String, id: Schema.String })
       ),
-      Effect.map(({ displayName, id }) => ({ id, name: displayName })),
-      Effect.flatMap(heldTo("workspace", approved))
+      Effect.tap((found) =>
+        heldTo("workspace", id, found.displayName === name)
+      ),
+      Effect.map((found) => found.id)
     );
+
+/** Something asked for beside what came back; a field nobody asked about is left out. */
+type Compared = Readonly<
+  Record<
+    string,
+    readonly [
+      asked: string | boolean | null | undefined,
+      got: string | boolean | null | undefined,
+    ]
+  >
+>;
+
+/** Text as Trello may hand it back: without the blanks around it. */
+const plain = (value: string | boolean | null | undefined) =>
+  String(value ?? "").trim();
+
+/** Fails with NotAsAsked when Trello answered a change with something else than was asked. */
+export const asAsked = (what: What, id: string, compared: Compared) => {
+  const fields = Object.entries(compared).flatMap(([field, [asked, got]]) =>
+    asked === undefined || plain(asked) === plain(got) ? [] : [field]
+  );
+  return fields.length === 0
+    ? Effect.void
+    : Effect.fail(new NotAsAsked({ fields, id, what }));
+};
 
 /** Words as they are: quoted, so a quote or a line break in them cannot be misread. */
 export const quoted = (text: string) => JSON.stringify(text);
@@ -119,6 +207,18 @@ export const quoted = (text: string) => JSON.stringify(text);
 export const asAccount = (account: string | undefined) =>
   account === undefined ? "the default account" : `account ${account}`;
 
+/** Which card a call acts on, as the person reads it: its title, its id and its board. */
+export const cardOf = ({ board_name, card_id, card_name }: OnCard) =>
+  `the Trello card ${quoted(card_name)} (${card_id}) on the board ${quoted(board_name)}`;
+
 /** What a call changes, as the person reads it, only what was given: `rename it to "Home"`. */
 export const listing = (...parts: readonly (string | false | undefined)[]) =>
   parts.filter((part) => part !== undefined && part !== false).join(", ");
+
+/** Where among its like a thing goes, when the call says: `, first`. */
+export const placed = (pos: "top" | "bottom" | undefined) => {
+  if (pos === undefined) {
+    return "";
+  }
+  return pos === "top" ? ", first" : ", last";
+};

@@ -4,7 +4,16 @@ import { Effect } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, isCard, isList, quoted } from "./approved.ts";
+import {
+  asAccount,
+  asAsked,
+  cardOf,
+  heldTo,
+  isCard,
+  isList,
+  placed,
+  quoted,
+} from "./approved.ts";
 import {
   Card,
   copyCard,
@@ -17,25 +26,33 @@ import { note, service } from "./service.ts";
 export const copyCardLive = implement(
   copyCard,
   ({
-    account,
-    card_id,
-    card_name,
     keep,
     name,
     pos,
+    to_another_board,
+    to_board_name,
     to_list_id,
     to_list_name,
+    ...card
   }) =>
     Effect.gen(function* copying() {
       yield* requirePersonApproval(copyCard);
       yield* note({ list_id: to_list_id });
+      const { account } = card;
       // Trello copies by its own id for the card, never by a short link.
-      const idCardSource = yield* isCard({
+      const { id: idCardSource, idBoard } = yield* isCard(card);
+      const target = yield* isList({
         account,
-        id: card_id,
-        name: card_name,
+        board_name: to_board_name,
+        id: to_list_id,
+        name: to_list_name,
       });
-      yield* isList({ account, id: to_list_id, name: to_list_name });
+      yield* heldTo(
+        "list",
+        to_list_id,
+        (target.id !== idBoard) === to_another_board,
+        "other_board"
+      );
       const made = yield* service
         .send({
           account,
@@ -51,44 +68,54 @@ export const copyCardLive = implement(
         })
         .pipe(service.as(Card));
       yield* note({ card_id: made.id });
+      yield* asAsked("card", made.id, {
+        list: [to_list_id, made.idList],
+        name: [name, made.name],
+      });
       return made;
     })
 );
 
-export const deleteCardLive = implement(
-  deleteCard,
-  ({ account, card_id, card_name }) =>
-    Effect.gen(function* deleting() {
-      yield* requirePersonApproval(deleteCard);
-      yield* note({ card_id });
-      yield* isCard({ account, id: card_id, name: card_name });
-      yield* service.send({
-        account,
-        method: "DELETE",
-        params: { card: card_id },
-        path: "/1/cards/{card}",
-      });
-      return { id: card_id };
-    })
+export const deleteCardLive = implement(deleteCard, (card) =>
+  Effect.gen(function* deleting() {
+    yield* requirePersonApproval(deleteCard);
+    yield* note({ card_id: card.card_id });
+    yield* isCard(card);
+    yield* service.send({
+      account: card.account,
+      method: "DELETE",
+      params: { card: card.card_id },
+      path: "/1/cards/{card}",
+    });
+    return { id: card.card_id };
+  })
 );
+
+/** What a copy takes along: comments and attachments too, unless the call says otherwise. */
+const taking = (keep: readonly string[] | undefined) =>
+  keep === undefined
+    ? "with everything on it, its comments and attachments too"
+    : `with its ${keep.join(", ")}`;
 
 export const describeCopyCardLive = implementDescription(
   describeCopyCard,
   ({
     account,
-    card_id,
-    card_name,
     keep,
     name,
+    pos,
+    to_another_board,
+    to_board_name,
     to_list_name,
+    ...card
   }: typeof copyCard.input.Type) =>
-    `Copy the Trello card ${quoted(card_name)} (${card_id}) into the list ${quoted(to_list_name)}${name === undefined ? "" : ` as ${quoted(name)}`}, as ${asAccount(account)}, with ${keep?.join(", ") ?? "everything on it"}`
+    `Copy ${cardOf(card)} into the list ${quoted(to_list_name)} ${to_another_board ? `of ANOTHER board, ${quoted(to_board_name)}, whose members then see it` : "of the same board"}${name === undefined ? "" : `, as ${quoted(name)}`}${placed(pos)}, ${taking(keep)}, as ${asAccount(account)}`
 );
 
 export const describeDeleteCardLive = implementDescription(
   describeDeleteCard,
-  ({ account, card_id, card_name }: typeof deleteCard.input.Type) =>
-    `Delete the Trello card ${quoted(card_name)} (${card_id}) for good, as ${asAccount(account)}, with its comments, checklists and attachments, for everyone on the board`
+  ({ account, ...card }: typeof deleteCard.input.Type) =>
+    `Delete ${cardOf(card)} for good, as ${asAccount(account)}, with its comments, checklists and attachments, for everyone on the board`
 );
 
 export const cardChangesLive = [

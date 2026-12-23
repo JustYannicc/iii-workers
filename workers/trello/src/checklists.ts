@@ -7,10 +7,13 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   asAccount,
+  asAsked,
+  cardOf,
   isCard,
   isCheckItem,
   isChecklist,
   listing,
+  placed,
   quoted,
 } from "./approved.ts";
 import {
@@ -58,34 +61,35 @@ const NewChecklist = Schema.Struct({
 
 export const createChecklistLive = implement(
   createChecklist,
-  ({ account, card_id, card_name, name, pos }) =>
+  ({ name, pos, ...card }) =>
     Effect.gen(function* creating() {
       yield* requirePersonApproval(createChecklist);
-      yield* note({ card_id });
-      yield* isCard({ account, id: card_id, name: card_name });
+      yield* note({ card_id: card.card_id });
+      yield* isCard(card);
       const made = yield* service
         .send({
-          account,
+          account: card.account,
           body: given({ name, pos }),
           method: "POST",
-          params: { card: card_id },
+          params: { card: card.card_id },
           path: "/1/cards/{card}/checklists",
         })
         .pipe(service.as(NewChecklist));
       yield* note({ checklist_id: made.id });
+      yield* asAsked("checklist", made.id, { name: [name, made.name] });
       return { ...made, checkItems: made.checkItems ?? [] };
     })
 );
 
 export const deleteChecklistLive = implement(
   deleteChecklist,
-  ({ account, id, name_now }) =>
+  ({ id, name_now, ...card }) =>
     Effect.gen(function* deleting() {
       yield* requirePersonApproval(deleteChecklist);
       yield* note({ checklist_id: id });
-      yield* isChecklist({ account, id, name: name_now });
+      yield* isChecklist({ ...card, id, name: name_now });
       yield* service.send({
-        account,
+        account: card.account,
         method: "DELETE",
         params: { checklist: id },
         path: "/1/checklists/{checklist}",
@@ -94,62 +98,69 @@ export const deleteChecklistLive = implement(
     })
 );
 
+/** Trello's word for a ticked item, or an unticked one. */
+const stateOf = (checked: boolean) => (checked ? "complete" : "incomplete");
+
 export const createCheckItemLive = implement(
   createCheckItem,
-  ({ account, checked, checklist_id, checklist_name, name, pos }) =>
+  ({ checked, checklist_id, checklist_name, name, pos, ...card }) =>
     Effect.gen(function* creating() {
       yield* requirePersonApproval(createCheckItem);
       yield* note({ checklist_id });
-      yield* isChecklist({ account, id: checklist_id, name: checklist_name });
-      return yield* service
+      yield* isChecklist({ ...card, id: checklist_id, name: checklist_name });
+      const made = yield* service
         .send({
-          account,
+          account: card.account,
           body: given({ checked, name, pos }),
           method: "POST",
           params: { checklist: checklist_id },
           path: "/1/checklists/{checklist}/checkItems",
         })
         .pipe(service.as(CheckItem));
+      yield* asAsked("checklist item", made.id, {
+        name: [name, made.name],
+        state: [stateOf(checked ?? false), made.state],
+      });
+      return made;
     })
 );
 
-/** Trello's word for a ticked item, or an unticked one. */
-const stateOf = (checked: boolean) => (checked ? "complete" : "incomplete");
-
 export const updateCheckItemLive = implement(
   updateCheckItem,
-  ({ account, card_id, checked, id, name, name_now, pos }) =>
+  ({ checked, id, name, name_now, pos, ...card }) =>
     Effect.gen(function* updating() {
       yield* requirePersonApproval(updateCheckItem);
-      yield* note({ card_id });
-      yield* isCheckItem({ account, card: card_id, id, name: name_now });
-      return yield* service
+      yield* note({ card_id: card.card_id });
+      yield* isCheckItem({ ...card, id, name: name_now });
+      const state = checked === undefined ? undefined : stateOf(checked);
+      const changed = yield* service
         .send({
-          account,
-          body: given({
-            name,
-            pos,
-            state: checked === undefined ? undefined : stateOf(checked),
-          }),
+          account: card.account,
+          body: given({ name, pos, state }),
           method: "PUT",
-          params: { card: card_id, item: id },
+          params: { card: card.card_id, item: id },
           path: "/1/cards/{card}/checkItem/{item}",
         })
         .pipe(service.as(CheckItem));
+      yield* asAsked("checklist item", id, {
+        name: [name, changed.name],
+        state: [state, changed.state],
+      });
+      return changed;
     })
 );
 
 export const deleteCheckItemLive = implement(
   deleteCheckItem,
-  ({ account, card_id, id, name_now }) =>
+  ({ id, name_now, ...card }) =>
     Effect.gen(function* deleting() {
       yield* requirePersonApproval(deleteCheckItem);
-      yield* note({ card_id });
-      yield* isCheckItem({ account, card: card_id, id, name: name_now });
+      yield* note({ card_id: card.card_id });
+      yield* isCheckItem({ ...card, id, name: name_now });
       yield* service.send({
-        account,
+        account: card.account,
         method: "DELETE",
-        params: { card: card_id, item: id },
+        params: { card: card.card_id, item: id },
         path: "/1/cards/{card}/checkItem/{item}",
       });
       return { id };
@@ -158,14 +169,14 @@ export const deleteCheckItemLive = implement(
 
 export const describeCreateChecklistLive = implementDescription(
   describeCreateChecklist,
-  ({ account, card_id, card_name, name }: typeof createChecklist.input.Type) =>
-    `Add the checklist ${quoted(name)} to the Trello card ${quoted(card_name)} (${card_id}), as ${asAccount(account)}`
+  ({ account, name, pos, ...card }: typeof createChecklist.input.Type) =>
+    `Add the checklist ${quoted(name)} to ${cardOf(card)}${placed(pos)}, as ${asAccount(account)}`
 );
 
 export const describeDeleteChecklistLive = implementDescription(
   describeDeleteChecklist,
-  ({ account, id, name_now }: typeof deleteChecklist.input.Type) =>
-    `Delete the Trello checklist ${quoted(name_now)} (${id}) for good, as ${asAccount(account)}, with its items, for everyone on the board`
+  ({ account, id, name_now, ...card }: typeof deleteChecklist.input.Type) =>
+    `Delete the checklist ${quoted(name_now)} (${id}) of ${cardOf(card)} for good, as ${asAccount(account)}, with its items, for everyone on the board`
 );
 
 export const describeCreateCheckItemLive = implementDescription(
@@ -176,21 +187,24 @@ export const describeCreateCheckItemLive = implementDescription(
     checklist_id,
     checklist_name,
     name,
+    pos,
+    ...card
   }: typeof createCheckItem.input.Type) =>
-    `Add the ${checked === true ? "ticked item" : "item"} ${quoted(name)} to the Trello checklist ${quoted(checklist_name)} (${checklist_id}), as ${asAccount(account)}`
+    `Add the ${checked === true ? "ticked item" : "item"} ${quoted(name)} to the checklist ${quoted(checklist_name)} (${checklist_id}) of ${cardOf(card)}${placed(pos)}, as ${asAccount(account)}`
 );
 
 export const describeUpdateCheckItemLive = implementDescription(
   describeUpdateCheckItem,
   ({
     account,
-    card_id,
     checked,
+    id: _id,
     name,
     name_now,
     pos,
+    ...card
   }: typeof updateCheckItem.input.Type) =>
-    `Change the checklist item ${quoted(name_now)} of Trello card ${card_id}, as ${asAccount(account)}: ${listing(
+    `Change the checklist item ${quoted(name_now)} of ${cardOf(card)}, as ${asAccount(account)}: ${listing(
       checked !== undefined && (checked ? "tick it" : "untick it"),
       name !== undefined && `reword it to ${quoted(name)}`,
       pos !== undefined && `put it ${pos === "top" ? "first" : "last"}`
@@ -199,8 +213,13 @@ export const describeUpdateCheckItemLive = implementDescription(
 
 export const describeDeleteCheckItemLive = implementDescription(
   describeDeleteCheckItem,
-  ({ account, card_id, name_now }: typeof deleteCheckItem.input.Type) =>
-    `Delete the checklist item ${quoted(name_now)} of Trello card ${card_id} for good, as ${asAccount(account)}, for everyone on the board`
+  ({
+    account,
+    id: _id,
+    name_now,
+    ...card
+  }: typeof deleteCheckItem.input.Type) =>
+    `Delete the checklist item ${quoted(name_now)} of ${cardOf(card)} for good, as ${asAccount(account)}, for everyone on the board`
 );
 
 export const checklistsLive = [

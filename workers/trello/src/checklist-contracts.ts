@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
+import { ChangeFailure, SendFailure } from "./failures.ts";
 import {
   account,
   ASKS,
@@ -15,16 +16,14 @@ import {
   onCard,
   optional,
   position,
-  SendFailure,
 } from "./fields.ts";
 import { Checklist, CheckItem } from "./shapes.ts";
 
 const text = Schema.NonEmptyString.check(Schema.isMaxLength(16_384));
 
-/** One item, by its card, its id and what it says now. */
+/** One item, by its card and board, its id and what it says now. */
 const onItem = {
-  account,
-  card_id: onCard.card_id,
+  ...onCard,
   id: Id.annotate({ description: "The item, from trello::checklists::list." }),
   name_now: nameNow("item"),
 };
@@ -42,7 +41,7 @@ export const listChecklists = defineFunction({
 export const createChecklist = defineFunction({
   approvalDescribe: describeId({ id: "trello::checklists::create" }),
   description: `Adds an empty checklist to a Trello card; trello::check-items::create fills it. ${ASKS}`,
-  error: SendFailure,
+  error: ChangeFailure,
   id: "trello::checklists::create",
   input: Schema.Struct({
     ...onCard,
@@ -59,7 +58,7 @@ export const deleteChecklist = defineFunction({
     "Deletes a checklist of a Trello card for good, with its items, for everyone on the board. It runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "trello::checklists::delete",
-  input: Schema.Struct({ account, id: Id, name_now: nameNow("checklist") }),
+  input: Schema.Struct({ ...onCard, id: Id, name_now: nameNow("checklist") }),
   onBehalf: "sends",
   output: Done,
 });
@@ -67,10 +66,10 @@ export const deleteChecklist = defineFunction({
 export const createCheckItem = defineFunction({
   approvalDescribe: describeId({ id: "trello::check-items::create" }),
   description: `Adds an item to a checklist of a Trello card. ${ASKS}`,
-  error: SendFailure,
+  error: ChangeFailure,
   id: "trello::check-items::create",
   input: Schema.Struct({
-    account,
+    ...onCard,
     checked: optional(Schema.Boolean, "Whether it starts ticked."),
     checklist_id: Id,
     checklist_name: nameNow("checklist"),
@@ -84,7 +83,7 @@ export const createCheckItem = defineFunction({
 export const updateCheckItem = defineFunction({
   approvalDescribe: describeId({ id: "trello::check-items::update" }),
   description: `Ticks an item of a Trello card's checklist, unticks it, or changes what it says or its place. ${ASKS}`,
-  error: SendFailure,
+  error: ChangeFailure,
   id: "trello::check-items::update",
   input: Schema.Struct({
     ...onItem,
