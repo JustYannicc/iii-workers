@@ -52,10 +52,8 @@ test("a suite with a working account is connected, whatever else it waits for", 
 });
 
 test("a suite with no working account shows what it waits for", () => {
-  assert.deepEqual(suiteLook(suite("zendesk")), {
-    label: "Needs an app",
-    status: "error",
-  });
+  // Its app is the first step of connecting it, not something wrong.
+  assert.deepEqual(suiteLook(suite("zendesk")), { status: "disconnected" });
   assert.deepEqual(suiteLook(suite("notes")), { status: "disconnected" });
   assert.deepEqual(
     suiteLook({ ...suite("zendesk"), notYet: "It waits for its API." }),
@@ -82,11 +80,16 @@ test("an account needing the person says so; one that works is connected", () =>
 });
 
 test("tabs hold what needs the person, what is connected and what can be connected now", () => {
-  assert.deepEqual(idsUnder(suites, "attention"), ["google", "zendesk"]);
+  assert.deepEqual(idsUnder(suites, "attention"), ["google"]);
   assert.deepEqual(idsUnder(suites, "connected"), ["google", "todoist"]);
   assert.deepEqual(idsUnder(suites, "available"), ["notes", "zendesk"]);
   const waiting: SuiteRow = { ...suite("notes"), notYet: "Not yet." };
   assert.deepEqual(idsUnder([waiting], "available"), []);
+  const lost: SuiteRow = {
+    ...suite("todoist"),
+    needsApp: { redirect: "https://engine.example.com/connect/callback" },
+  };
+  assert.equal(needsAttention(lost), true);
   assert.equal(needsAttention(waiting), false);
   assert.equal(needsAttention(suite("todoist")), false);
 });

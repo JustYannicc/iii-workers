@@ -42,7 +42,7 @@ Every GitLab instance is its own sign-in server, and GitLab gives an app that re
 
 1. On the instance, open **Admin → Applications** (an instance admin) or **Preferences → Applications** (any user, for an app of their own); on gitlab.com, **Preferences → Applications**.
 2. Give the redirect URI that `connect::clients::list` shows for GitLab (`<public_url>/connect/callback`), tick **Confidential** and the scope **api**, and save.
-3. Give connect the app on the Connections page in iii's console: under **Needs an app**, the instance's address, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
+3. Give connect the app on the Connections page in iii's console: **Set up the app**, the instance's address, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
 ### Connect an account
 

@@ -172,7 +172,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 
 node workers/zoho-people/live/fake-zoho.ts cert.pem key.pem &
 NODE_EXTRA_CA_CERTS=cert.pem node --env-file=.env --import ./scripts/engine-check.ts --import ./workers/zoho-people/live/hosts.ts workers/connect/src/index.ts &
 pnpm --filter zoho-people dev &
-# On the scratch engine console's Accounts page, under Zoho's Needs an app: site zoho.test,
+# On the scratch engine console's Accounts page, Zoho's Set up the app: site zoho.test,
 # client ID 1000.FAKECLIENT, secret fake-client-secret (connect::clients::set answers that page
 # alone).
 pnpm call connect::accounts::sign-in '{"service":"zoho-people","account":"work","site":"zoho.test"}'   # open the link
