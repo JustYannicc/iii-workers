@@ -449,7 +449,8 @@ export const replacedBy = (
   row: AccountRow | undefined,
   given: Given
 ): string | undefined => {
-  if (suite.declared === undefined) {
+  // A sign-in by code takes no consent, so it replaces no key: nothing says that it does.
+  if (suite.declared === undefined || suite.byCode === true) {
     return;
   }
   const { account, service } =

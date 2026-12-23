@@ -57,7 +57,9 @@ export interface Give {
     suite: SuiteRow,
     account: string | undefined,
     /** The service whose copy it is for: the one the paste or sign-in names. */
-    service: string
+    service: string,
+    /** Whether the person still waits for it: why connect gave none is said only then. */
+    isWanted: () => boolean
   ) => Promise<string | undefined>;
   /** For an account's row: connect's name for it is sent, its identity named. */
   readonly giveInput: (

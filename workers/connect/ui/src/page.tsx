@@ -15,7 +15,6 @@ import {
 import { Blocks } from "console-blocks/react";
 import { Button } from "console-blocks/ui/button";
 import { Card, CardContent } from "console-blocks/ui/card";
-import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   PageScroll,
@@ -638,7 +637,7 @@ export const AccountsPage = ({
   );
   const save = useAtomSet(saveApp, { mode: "promise" });
   const link = useAtomSet(linkKeyHere, { mode: "promise" });
-  const askConsent = useAtomSet(consentHere, { mode: "promise" });
+  const askConsent = useAtomSet(consentHere);
   const giveOne = useAtomSet(giveInput, { mode: "promise" });
   const putAway = useAtomSet(putAwayInputs);
   const give = useMemo<Give>(
@@ -646,14 +645,14 @@ export const AccountsPage = ({
       // A pasted key, an input's text or a file's bytes go in a holder the call empties, as
       // an app's secret does, so the atom keeps nothing of them.
       pending: (key) => sends.has(key),
-      consent: async (suite, account, service) =>
-        Option.getOrUndefined(
-          await askConsent(
-            account === undefined
-              ? { service, suite }
-              : { account, service, suite }
-          )
-        ),
+      consent: async (suite, account, service, isWanted) => {
+        const { promise, resolve } = Promise.withResolvers<
+          string | undefined
+        >();
+        const asked = { answer: resolve, isWanted, service, suite };
+        askConsent(account === undefined ? asked : { ...asked, account });
+        return await promise;
+      },
       // Each send runs once per key at a time on the page, whatever is drawn again meanwhile.
       linkKey: async (suite, { consent, ...given }) => {
         await sends.run(keySend(suite), async () => {

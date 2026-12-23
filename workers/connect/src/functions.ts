@@ -344,8 +344,14 @@ const removed = Effect.fnUntraced(function* removed(
   });
 });
 
-/** Removes an account, for whoever holds the lock of its suite already (changingAccount). */
-export const removeHeld = (input: typeof removeAccount.input.Type) =>
+/**
+ * Removes an account, for whoever holds the lock of its suite already (changingAccount). One that
+ * holds more locks than that takes back what was handed on itself, once it let go of them.
+ */
+export const removeHeld = (
+  input: typeof removeAccount.input.Type,
+  takesBack: typeof takeBackHandedOn | typeof Effect.void = takeBackHandedOn
+) =>
   Effect.gen(function* removing() {
     const log = yield* EvlogLogger;
     const { name, record, service, suite } = yield* resolveAccount(input);
@@ -418,7 +424,7 @@ export const removeHeld = (input: typeof removeAccount.input.Type) =>
     if (ended !== undefined) {
       log.set({ connect: { key: ended } });
     }
-    yield* takeBackHandedOn;
+    yield* takesBack;
     yield* tokenGoes;
     yield* tokens.soon;
     // web-sessions forgets the session connect deleted.
