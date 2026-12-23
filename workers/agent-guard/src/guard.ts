@@ -138,7 +138,8 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
         });
         return { decision: "deny" as const, reason: elsewhere };
       }
-      // A function classified `asks` goes on only while the gate holds it for the person.
+      // A function classified `asks` goes on only while the gate holds it for the person, or while
+      // they approved it for this chat.
       const held =
         verdict.decision === "continue" && verdict.asks
           ? yield* gateHolds(

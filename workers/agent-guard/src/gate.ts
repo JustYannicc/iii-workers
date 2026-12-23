@@ -1,5 +1,6 @@
 // approval-gate, as the guard needs it: a function classified `asks` goes on to the gate only while
-// the gate would hold it for the person, since the gate in mode full lets through anything else.
+// the gate would hold it for the person, or while they approved it for that chat, since the gate in
+// mode full lets through anything else.
 // The guard asks the gate's own probe (approval::evaluate) at each such call, so what decides is
 // the configuration the gate runs, not what is stored: a stored floor the gate refused to load
 // holds nothing. Classifying `asks` writes the gate's stored always_ask, which the gate reloads.
@@ -85,6 +86,23 @@ const Rules = Schema.Struct({
   ),
 });
 const decodeRules = Schema.decodeUnknownOption(Rules);
+
+/** What the person decided for one session, as the gate keeps it. */
+const sessionSettings = defineFunction({
+  description: "approval-gate's settings for a session.",
+  id: "approval::get-settings",
+  input: Schema.Struct({ session_id: Schema.String }),
+  output: Schema.Struct({
+    settings: Schema.Struct({
+      approved_always: Schema.Array(
+        Schema.Struct({
+          function_id: Schema.String,
+          namespace: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        })
+      ),
+    }),
+  }),
+});
 
 /** The session the page's question is asked for: a fresh one, on the gate's defaults. */
 export const PAGE_SESSION = "agent-guard-page";
@@ -226,12 +244,41 @@ const probeOf = (
 };
 
 /**
- * Whether the gate holds every call of this function for the person in `session`. Two answers
- * must agree: the gate's probe, as it runs now, says it would hold the call; and its floor puts
- * the function in always_ask, which no allow rule lifts (the probe sees no arguments, so an allow
- * rule constrained on them could let the real call through where the probe held it). An allow, a
- * deny, no gate or no answer: not held, so the guard refuses the call. `floor` is the gate's stored
- * floor, read at each call unless the caller asks about many functions and hands over one read.
+ * Whether the person chose "Approve always" for exactly this function in this session, where the
+ * call runs. Only a decider writes that grant. One stored without a namespace covers only a call
+ * that goes where a call naming none goes, as in the gate. A gate that does not say so has none,
+ * and the page's own session is no chat anybody approved something for.
+ */
+const approvedAlways = (functionId: string, where: Where, session: string) => {
+  if (session === PAGE_SESSION) {
+    return Effect.succeed(false);
+  }
+  return call(
+    sessionSettings,
+    { session_id: session },
+    { timeout: Duration.seconds(2) }
+  ).pipe(
+    Effect.map(({ settings }) => {
+      const runsIn = where.namespace ?? where.implicit;
+      return settings.approved_always.some(
+        (grant) =>
+          grant.function_id === functionId &&
+          runsIn !== undefined &&
+          (grant.namespace ?? where.implicit) === runsIn
+      );
+    }),
+    Effect.orElseSucceed(() => false)
+  );
+};
+
+/**
+ * Whether a call of this function goes on only by the person's yes in `session`. The gate's floor
+ * must put it in always_ask, which no allow rule lifts (the probe sees no arguments, so an allow
+ * rule constrained on them could let the real call through where the probe held it), and its
+ * probe, as it runs now, must say either that it would hold the call, or that it would allow it
+ * while the person chose "Approve always" for it in this session. An allow for any other reason,
+ * a deny, no gate or no answer: the guard refuses the call. `floor` is the gate's stored floor,
+ * read at each call unless the caller asks about many functions and hands over one read.
  */
 export const gateHolds = (
   functionId: string,
@@ -243,7 +290,13 @@ export const gateHolds = (
     [
       call(evaluate, probeOf(functionId, where, session), {
         timeout: Duration.seconds(2),
-      }).pipe(Effect.map(({ verdict }) => verdict === "needs_approval")),
+      }).pipe(
+        Effect.flatMap(({ verdict }) =>
+          verdict === "allow"
+            ? approvedAlways(functionId, where, session)
+            : Effect.succeed(verdict === "needs_approval")
+        )
+      ),
       floor,
     ],
     { concurrency: 2 }
