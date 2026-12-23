@@ -34,6 +34,7 @@ It needs `connect` running on the same engine and a Google account with Google D
 - `google-docs::documents::get` answers the body's elements, named ranges, header, footer and footnote ids and the page setup, not lists or inline objects.
 - Functions that fail with `NotOffered` do nothing; do not retry them.
 - Tabs, named ranges, column widths and deleting headers and footers cannot be suggested. No edit takes `suggest: true`: it is refused, never made as an edit.
+- While people are asked to approve the file (`google-drive::approvals::list`), an edit takes back the approvals already given, unless the request was started otherwise. Tell the person before editing such a document.
 
 ## Functions
 
