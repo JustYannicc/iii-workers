@@ -40,6 +40,8 @@ export interface Provider {
   tokenExtra: Readonly<Record<string, number>>;
   /** Called on each renewal, before it is answered: for a test of what happens meanwhile. */
   onRefresh: (() => void) | undefined;
+  /** Runs when a renewal is refused, before the answer goes out. */
+  onRefusal: (() => void) | undefined;
   registrations: number;
   readonly registeredNames: unknown[];
   /** The scopes it gives an app that registers itself, said in its answer; it says nothing of them while empty. */
@@ -202,6 +204,7 @@ export const startProvider = async (): Promise<Provider> => {
     tokenExtra: {},
     tokenStatus: 200,
     onRefresh: undefined as (() => void) | undefined,
+    onRefusal: undefined as (() => void) | undefined,
   };
   // Refresh tokens that were replaced, with the answer their replacement got. For a minute a
   // spent one gets that access token again, without a refresh token; after that it is a replay.
@@ -235,6 +238,7 @@ export const startProvider = async (): Promise<Provider> => {
   // A renewal the service will not grant. Slack refuses with 200 and ok: false, as it does
   // everything.
   const refuseRenewal = (response: ServerResponse) => {
+    state.onRefusal?.();
     json(
       response,
       state.slack ? 200 : 400,
