@@ -8,7 +8,7 @@ import { useContext } from "react";
 
 import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
-import { accountTitle, reconnectPlace } from "./look.ts";
+import { accountTitle, reconnectPlace, rowTitle } from "./look.ts";
 import type { Opener } from "./sign-in-tab.ts";
 import type { AccountRow, Action, SuiteRow } from "./suites.ts";
 import type { SignInCode } from "./waiting.ts";
@@ -290,13 +290,19 @@ export const SignInProgress = ({
   onContinue: (() => void) | undefined;
 }) => {
   if (undo !== undefined) {
+    const who = rowTitle(suite, undo.input.account);
+    // Which account, where the suite has more than one.
+    const which =
+      who === undefined || suite.accounts.length < 2
+        ? `${suite.name} sign-in`
+        : `${suite.name} sign-in for ${who}`;
     return (
       <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
         <span className="min-w-0 flex-1 basis-48">
-          Finished too soon? Reopen the {suite.name} sign-in.
+          Finished too soon? Reopen the {which}.
         </span>
         <Button
-          aria-label={`Reopen the ${suite.name} sign-in`}
+          aria-label={`Reopen the ${which}`}
           onClick={() => {
             onStart(suite, undo);
           }}
