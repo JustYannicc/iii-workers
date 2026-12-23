@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { IncomingMessage, request } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { text } from "node:stream/consumers";
+
+import { Effect, Layer, Schema } from "effect";
+import type { Scope } from "effect";
+import type { WideEvent } from "evlog";
+import { call, serve, testLayer } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
+
+import { sessionOf } from "../src/chat/ids.ts";
+import { chatOrigin } from "../src/contracts.ts";
+import { DOOR_CALLS, doorCall } from "../src/door/calls.ts";
+import type { DoorCall } from "../src/door/calls.ts";
+import { openDoor } from "../src/door/listener.ts";
+import { markFromT3, originLive } from "../src/door/origin.ts";
+
+interface Asked {
+  readonly body?: string;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly method?: string;
+  readonly path: string;
+}
+
+const OK = { "content-type": "application/json", host: "127.0.0.1:9430" };
+
+const readAnswer = Schema.decodeUnknownSync(
+  Schema.Tuple([Schema.instanceOf(IncomingMessage)])
+);
+
+const ask = (socketPath: string, { body, headers, method, path: at }: Asked) =>
+  Effect.promise(async () => {
+    const sent = request({
+      headers: headers ?? OK,
+      method: method ?? "POST",
+      path: at,
+      socketPath,
+    });
+    sent.end(method === "GET" ? undefined : (body ?? "{}"));
+    const [response] = readAnswer(await once(sent, "response"));
+    return { body: await text(response), status: response.statusCode };
+  });
+
+const rename = doorCall({
+  input: Schema.Struct({ id: Schema.String, title: Schema.String }),
+  name: "rename",
+  output: Schema.Struct({ renamed: Schema.String }),
+  run: ({ id }) => Effect.succeed({ renamed: id }),
+});
+
+const origin = (session_id: string) => call(chatOrigin, { session_id });
+
+const withDoor = async <A, E>(
+  calls: readonly DoorCall[],
+  use: (
+    socket: string,
+    events: readonly WideEvent[]
+  ) => Effect.Effect<A, E, IIIWorker | Scope.Scope>
+) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "t3-door-"));
+  const socket = path.join(folder, "iii.sock");
+  const events: WideEvent[] = [];
+  try {
+    await Effect.runPromise(
+      Effect.scoped(
+        openDoor(socket, calls).pipe(Effect.andThen(use(socket, events)))
+      ).pipe(
+        Effect.provide(
+          serve(originLive).pipe(
+            Layer.provideMerge(
+              testLayer({
+                name: "t3-code",
+                onEvent: (event) => {
+                  events.push(event);
+                },
+              })
+            )
+          )
+        )
+      )
+    );
+  } finally {
+    rmSync(folder, { force: true, recursive: true });
+  }
+};
+
+test("a call on the list is answered, and only this user and its group reach the socket", async () => {
+  await withDoor(DOOR_CALLS, (socket) =>
+    Effect.gen(function* greeting() {
+      assert.deepEqual(yield* ask(socket, { path: "/v1/hello" }), {
+        body: '{"version":1}',
+        status: 200,
+      });
+      assert.equal(statSync(socket).mode.toString(8).slice(-3), "660");
+    })
+  );
+});
+
+test("a call off the list is refused, whatever it names", async () => {
+  await withDoor(DOOR_CALLS, (socket) =>
+    Effect.gen(function* refusing() {
+      for (const at of [
+        "/v1/approval::resolve",
+        "/v1/harness::send",
+        "/v1/shell::exec",
+        "/v1/hello/",
+        "/v1/hello?call=shell::exec",
+        "/v1/../v1/hello",
+        "/v1/",
+        "/hello",
+        "/",
+      ]) {
+        assert.deepEqual(
+          yield* ask(socket, { path: at }),
+          { body: '{"refused":"not_on_the_list"}', status: 404 },
+          at
+        );
+      }
+      const read = yield* ask(socket, { method: "GET", path: "/v1/hello" });
+      assert.equal(read.status, 404);
+    })
+  );
+});
+
+test("a field that names a function, a worker or tools refuses the call instead of being left out", async () => {
+  await withDoor([rename], (socket) =>
+    Effect.gen(function* refusing() {
+      const good = { id: "a", title: "b" };
+      const sent = (body: Schema.Json) =>
+        ask(socket, { body: JSON.stringify(body), path: "/v1/rename" });
+      assert.equal((yield* sent(good)).status, 200);
+      for (const more of [
+        { function_id: "shell::exec" },
+        { worker: "shell" },
+        { tools: ["shell::exec"] },
+        { target: { function: "shell::exec" } },
+        { metadata: {} },
+      ]) {
+        assert.deepEqual(yield* sent({ ...good, ...more }), {
+          body: '{"refused":"bad_input"}',
+          status: 400,
+        });
+      }
+      assert.equal((yield* sent({ id: "a" })).status, 400);
+      const broken = yield* ask(socket, { body: "{", path: "/v1/rename" });
+      assert.equal(broken.status, 400);
+    })
+  );
+});
+
+test("a web page in T3 Code's browser gets nothing, and neither does another host name", async () => {
+  await withDoor(DOOR_CALLS, (socket) =>
+    Effect.gen(function* refusing() {
+      for (const headers of [
+        { ...OK, origin: "http://127.0.0.1:9430" },
+        { ...OK, origin: "null" },
+        { ...OK, host: "page.example" },
+        { ...OK, host: "127.0.0.1.page.example" },
+      ]) {
+        const { status } = yield* ask(socket, { headers, path: "/v1/hello" });
+        assert.equal(status, 403);
+      }
+      // What a form or a plain fetch can send without asking first.
+      const plain = yield* ask(socket, {
+        headers: { ...OK, "content-type": "text/plain" },
+        path: "/v1/hello",
+      });
+      assert.equal(plain.status, 400);
+    })
+  );
+});
+
+test("too much is refused, and what was sent stays out of the log", async () => {
+  await withDoor([rename], (socket, events) =>
+    Effect.gen(function* refusing() {
+      const long = yield* ask(socket, {
+        body: JSON.stringify({ id: "a", title: "x".repeat(1_100_000) }),
+        path: "/v1/rename",
+      });
+      assert.equal(long.status, 413);
+      yield* ask(socket, {
+        body: JSON.stringify({ id: "a", secret_plan: "words", title: "b" }),
+        path: "/v1/rename",
+      });
+      assert.ok(events.length >= 2);
+      assert.ok(!JSON.stringify(events).includes("secret_plan"));
+    })
+  );
+});
+
+test("a chat T3 Code wrote in says so for good, and so does a thread's own copy", async () => {
+  await withDoor([], () =>
+    Effect.gen(function* marking() {
+      assert.deepEqual(yield* origin("s_1"), { from_t3: false });
+      yield* markFromT3("s_1");
+      assert.deepEqual(yield* origin("s_1"), { from_t3: true });
+      assert.deepEqual(yield* origin(sessionOf("mcp:thread")), {
+        from_t3: true,
+      });
+    })
+  );
+});

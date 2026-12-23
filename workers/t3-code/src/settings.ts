@@ -11,6 +11,12 @@ export const settings = defineSettings({
       description:
         "Only the operator can choose where the token goes: a web address, or unix:/path for a socket.",
     },
+    {
+      env: "T3_CODE_DOOR",
+      title: "Socket for calls from T3 Code",
+      description:
+        "Only the operator can open the way from T3 Code's machine to iii; without it there is none.",
+    },
   ],
   schema: Schema.Struct({
     token: SecretRef.annotate({

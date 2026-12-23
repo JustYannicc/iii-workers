@@ -29,4 +29,5 @@ T3 Code runs coding agents in a person's projects, one thread per task. This wor
 - `t3-code::status` — whether T3 Code is connected, since when, and if not, why.
 - `t3-code::projects::list` — its projects: id, name, folder and default agent.
 - `t3-code::threads::list` — its threads, the last changed first; `project` narrows it to one.
+- `t3-code::chats::origin` — whether T3 Code has written in a chat of iii's.
 - `t3-code::threads::start` — starts a thread in a project; `worktree` names the branch to give the agent a worktree of its own from.

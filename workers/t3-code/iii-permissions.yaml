@@ -25,3 +25,4 @@ rules:
   - t3-code::status
   - t3-code::projects::list
   - t3-code::threads::list
+  - t3-code::chats::origin

@@ -57,6 +57,7 @@ Where the token goes is the machine's to say, never a setting:
 | Environment | What it is |
 | --- | --- |
 | `T3_CODE_URL` | T3 Code's address over http or https, such as `http://127.0.0.1:3773`, or `unix:/path/to.sock` for a Unix socket (letters, digits, `.`, `_`, `-` and `/`). Unset, the worker runs without T3 Code and says `off` |
+| `T3_CODE_DOOR` | The Unix socket on which T3 Code's machine may call this worker. Unset, there is none. Its folder decides who gets in: the socket is open to this worker's user and its group |
 
 ## In iii's console
 
@@ -82,11 +83,27 @@ What a chat does not show: a thread's pictures and files, the output of commands
 
 What an agent, a schedule, a guest, T3 Code itself or a caller of `t3-code::threads::start` wrote is shown as a note that begins with “T3 Code:”, never as the person's own words. The functions that speak for the person (`t3-code::harness::*`) answer iii's harness only.
 
+## What T3 Code may ask of iii
+
+With `T3_CODE_DOOR` set, the worker listens on that Unix socket for calls from T3 Code's machine: one `POST /v1/<call>` with a JSON object. Whoever is in that machine can send anything there, in anybody's name, so the list in `src/door/calls.ts` is the wall:
+
+| Call    | Fields | Does                            |
+| ------- | ------ | ------------------------------- |
+| `hello` | none   | Answers the version of the list |
+
+- A call that is not on the list is refused, and so is a field a call does not know. No field names a function, a worker or a tool: the worker decides what runs.
+- A request with an `Origin` header, or for another host than `127.0.0.1` or `localhost`, is refused: a web page in T3 Code's browser gets nothing.
+- Nothing here answers an approval or a question of iii's.
+- Before a call writes in one of iii's chats, it marks the chat with `markFromT3` (`src/door/origin.ts`). The mark stays. `t3-code::chats::origin` tells whoever decides about a held call; a failure of that function has to be read as "from T3 Code".
+
+A new call is a `doorCall` with strict schemas in that list, a row in this table, and a test of what it refuses.
+
 ## Functions
 
 - `t3-code::status`: whether T3 Code is connected, and if not, why (`off`, `no_token`, `bad_token`, `refused`, `unreachable`, `failing`).
 - `t3-code::projects::list`: T3 Code's projects.
 - `t3-code::threads::list`: its threads that are not archived, the last changed first. What T3 Code shows inside another thread is left out: a sub-agent's thread, a side chat, a workflow's step.
+- `t3-code::chats::origin`: whether T3 Code has written in a chat, for whoever decides about a held call.
 - `t3-code::threads::start`: a new thread with its first message. It answers as soon as T3 Code has taken the thread, not when the agent is done. With the same `request_id`, project and message again it answers the same thread and starts nothing.
 
 A new thread runs with full access, as T3 Code starts its own: the agent may do in the project what the person may, any command included. iii's own agents may start threads too, and **a person is asked before each one**: put `t3-code::threads::start` in the approval gate's `always_ask`, since the worker itself cannot hold a call. The question names the project, the agent and model, and the beginning of the task with how many characters of it are not shown: iii's gate shows 256 in all. Beyond the two numbers in the settings the call fails with `TooManyThreads` and says which number, yes or no. The first message ends with a line that names who started the thread: the agent's chat, or the worker. The numbers hold for iii only: **a thread started by iii can start further ones without a limit**, with T3 Code's own tools, as every thread there can. Those are neither asked about nor counted.

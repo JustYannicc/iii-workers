@@ -18,6 +18,8 @@ import {
 } from "./chat/agent.ts";
 import { chatsLayer } from "./chat/chats.ts";
 import { chatDeleted, turnEnded } from "./chat/contracts.ts";
+import { openDoor } from "./door/listener.ts";
+import { originLive } from "./door/origin.ts";
 import { settings } from "./settings.ts";
 import { socketAddress } from "./t3/address.ts";
 import { t3Layer } from "./t3/t3.ts";
@@ -57,6 +59,11 @@ const endings = Layer.effectDiscard(
   })
 );
 
+// Closed unless the machine names a socket for it.
+const doorSocket = process.env.T3_CODE_DOOR ?? "";
+const door =
+  doorSocket === "" ? Layer.empty : Layer.effectDiscard(openDoor(doorSocket));
+
 runMain(
   Layer.mergeAll(
     serve(
@@ -72,10 +79,12 @@ runMain(
       cancelLive,
       answerLive,
       chatDeletedLive,
-      turnEndedLive
+      turnEndedLive,
+      originLive
     ),
     endings,
-    deletions
+    deletions,
+    door
   ).pipe(
     Layer.provide(chatsLayer),
     Layer.provide(t3),
