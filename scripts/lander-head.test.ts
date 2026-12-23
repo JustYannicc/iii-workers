@@ -31,6 +31,7 @@ if (args.includes("graphql")) {
   const nodes = Object.keys(heads).map(Number).map(number => ({
     __typename: "PullRequest", number, state: "OPEN", updatedAt: at,
     headRefOid: heads[number], baseRefName: "main", isDraft: false,
+    stack: number === 13 ? { number: 51 } : null,
     comments: { pageInfo: { hasPreviousPage: false }, nodes: [{
       author: { login: "writer" }, authorAssociation: "OWNER", databaseId: number,
       body: comment(number).body, createdAt: at, updatedAt: at
@@ -137,6 +138,7 @@ const setup = () => {
     remote("update-ref", "refs/pull/10/head", stale);
     remote("update-ref", "refs/pull/11/head", head);
     remote("update-ref", "refs/pull/12/head", normal);
+    remote("update-ref", "refs/pull/13/head", normal);
     git(checkout, "init", "-q", "-b", "main");
     git(checkout, "remote", "add", "origin", origin);
     writeFileSync(path.join(directory, "gh"), gh, { mode: 0o755 });
@@ -202,6 +204,7 @@ let limited: PickResult;
 let blocked: PickResult;
 let movedLate: PickResult;
 let recovered: PickResult;
+let stacked: PickResult;
 
 // Five picks together can exceed Vitest's hook timeout. Keep their order on
 // one origin: the rate-limited pick must leave the ordinary pick's tree intact.
@@ -224,6 +227,25 @@ beforeAll(() => {
 
 beforeAll(() => {
   recovered = fixture.run(fixture.heads);
+});
+
+beforeAll(() => {
+  stacked = fixture.run({ 13: fixture.normal });
+});
+
+test("a pull request in a GitHub stack gets its verdict before CI, with the call that dissolves it", () => {
+  assert.ok(
+    stacked.calls.includes(
+      `body=Not landed at ${fixture.normal}: it is in GitHub's stack 51`
+    ),
+    stacked.log
+  );
+  assert.match(
+    stacked.calls,
+    /gh api -X POST repos\/owner\/repo\/stacks\/51\/unstack/u
+  );
+  assert.equal(stacked.output, "");
+  assert.equal(stacked.tree, "");
 });
 
 test("a matching pull ref needs only the usual candidate read", () => {

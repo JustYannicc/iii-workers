@@ -199,6 +199,10 @@ const HTTP_STATUS = /HTTP (?<status>\d{3})/u;
 export const refusalPasses = (message: string): boolean =>
   PASSING_REFUSAL.test(message) || !HTTP_STATUS.test(message);
 
+/** The verdict on a pull request in a GitHub stack, with the call that dissolves the stack. */
+export const stackRefusal = (repository: string, stack: number): string =>
+  `it is in GitHub's stack ${stack}, and GitHub refuses the lander's merge of anything in a stack: dissolve it (\`gh api -X POST repos/${repository}/stacks/${stack}/unstack\`, which changes no head and no base), then queue it again`;
+
 /** A refused merge as a verdict says it: a fixed phrase and GitHub's status, nothing it quoted. */
 export const mergeRefusal = (message: string): string => {
   const status = HTTP_STATUS.exec(message)?.groups?.status;
