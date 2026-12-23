@@ -1,5 +1,6 @@
 // T3's questions as iii's cards, and the card's answer as T3 wants it. A card holds one to four
 // questions with two to four short choices each; any other question is answered in T3.
+import { cut } from "../limits.ts";
 import type { cardQuestion } from "./stock.ts";
 import type { Item, Question } from "./thread.ts";
 
@@ -12,7 +13,8 @@ type Asking = Extract<
 const MOST_QUESTIONS = 4;
 const MOST_CHOICES = 4;
 const LONGEST_CHOICE = 80;
-const LONGEST_QUESTION = 4000;
+const LONGEST_QUESTION = 1000;
+const LONGEST_DESCRIPTION = 300;
 
 const ALLOW = "Allow";
 const REFUSE = "Don't allow";
@@ -32,7 +34,7 @@ const fits = (one: Question) =>
     ({ description, label }) =>
       label.trim() !== "" &&
       label.length <= LONGEST_CHOICE &&
-      (description ?? "").length <= LONGEST_QUESTION
+      (description ?? "").length <= LONGEST_DESCRIPTION
   );
 
 /** Whether T3 waits for a person here. */
@@ -50,12 +52,9 @@ export const cardFor = (item: Asking): readonly CardQuestion[] | undefined => {
         header: "Permission",
         multi_select: false,
         options: [{ label: ALLOW }, { label: REFUSE }],
-        question: (
-          item.prompt ??
-          item.reason ??
-          item.title ??
-          "May the agent go on?"
-        ).slice(0, LONGEST_QUESTION),
+        question: cut(LONGEST_QUESTION)(
+          item.prompt ?? item.reason ?? item.title ?? "May the agent go on?"
+        ),
       },
     ];
   }

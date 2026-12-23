@@ -16,10 +16,19 @@ import {
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import type { RpcClientError } from "effect/rpc/RpcClientError";
 import { Socket } from "effect/socket";
+import { sayOnChange } from "iii-effect";
 
+import { line, time, whole } from "../limits.ts";
 import { T3Away, T3Refused } from "./failures.ts";
 import { listItem, project, T3Calls, thread } from "./wire.ts";
-import type { Command, LaunchRequest, ListItem, ServerConfig } from "./wire.ts";
+import type {
+  Command,
+  LaunchRequest,
+  ListItem,
+  Project,
+  ServerConfig,
+  Thread,
+} from "./wire.ts";
 
 export interface T3Link {
   /** T3's agents and their models. */
@@ -46,8 +55,34 @@ export interface T3Link {
 }
 
 const readSent = Schema.decodeUnknownOption(listItem);
-const readProject = Schema.decodeUnknownOption(project);
-const readThread = Schema.decodeUnknownOption(thread);
+const decodeProject = Schema.decodeUnknownOption(project);
+const decodeThread = Schema.decodeUnknownOption(thread);
+type Row = Parameters<typeof decodeThread>[0];
+
+const projectOf = (one: Project): Project => ({
+  ...one,
+  title: line(one.title),
+  workspaceRoot: whole(one.workspaceRoot),
+});
+const timeOrNone = (at: string | null | undefined) =>
+  at === null || at === undefined ? null : time(at);
+const threadOf = (one: Thread): Thread => ({
+  ...one,
+  status: line(one.status),
+  title: line(one.title),
+  lastVisitedAt: timeOrNone(one.lastVisitedAt),
+  settledAt: timeOrNone(one.settledAt),
+  updatedAt: time(one.updatedAt),
+});
+const readProject = (row: Row) =>
+  decodeProject(row).pipe(Option.map(projectOf));
+const readThread = (row: Row) => decodeThread(row).pipe(Option.map(threadOf));
+
+/** Said once: whoever sends such rows could fill the log as well. */
+const sayUnread = sayOnChange(
+  "reading the list of T3 Code",
+  "it holds something this worker cannot read, which is left out"
+);
 
 /** One item of T3's list; none for one this worker cannot read, which it says and passes over. */
 const readListItem = (
@@ -56,10 +91,14 @@ const readListItem = (
   Effect.gen(function* reading() {
     const sent = Option.getOrUndefined(readSent(item));
     if (sent === undefined) {
-      yield* Effect.logWarning(
-        "T3 Code sent a change of its list this worker cannot read"
-      );
+      yield* sayUnread;
       return Option.none();
+    }
+    if (sent.kind === "project.updated") {
+      return Option.some({ ...sent, project: projectOf(sent.project) });
+    }
+    if (sent.kind === "thread.updated") {
+      return Option.some({ ...sent, thread: threadOf(sent.thread) });
     }
     if (sent.kind !== "snapshot") {
       return Option.some(sent);
@@ -77,9 +116,7 @@ const readListItem = (
       projects.length -
       threads.length;
     if (unread > 0) {
-      yield* Effect.logWarning(
-        `T3 Code sent ${unread} projects or threads this worker cannot read`
-      );
+      yield* sayUnread;
     }
     return Option.some(
       sent.resolvedRepositoryIdentityRoots === undefined
@@ -90,6 +127,9 @@ const readListItem = (
 
 /** What T3 answers when it broke on a call: it may or may not have done it. */
 export const BROKE = "InternalError";
+
+/** A tag of T3's; anything else could be a text of any length, which would reach the log. */
+const TAG = /^\w{1,60}$/u;
 
 /** T3's refusals keep their tag; a connection that broke during a call is T3 away. */
 const failed =
@@ -104,7 +144,10 @@ const failed =
         return new T3Away({ reason: "refused" });
       }
       default: {
-        return new T3Refused({ call, refusal: error._tag });
+        return new T3Refused({
+          call,
+          refusal: TAG.test(error._tag) ? error._tag : "Unknown",
+        });
       }
     }
   };

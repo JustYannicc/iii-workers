@@ -14,6 +14,7 @@ import {
 import { reconnects, saidOnce, sayOnChange } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
+import { MOST_CHATS } from "../limits.ts";
 import { settings } from "../settings.ts";
 import type { T3Refused } from "../t3/failures.ts";
 import { BROKE } from "../t3/link.ts";
@@ -223,11 +224,18 @@ export const chatsLayer = Layer.effect(
         })
       );
 
+    /** Chats held only because T3 named them: not those a person began in iii. */
+    const fromT3 = () =>
+      [...chats.values()].filter(
+        ({ sessionId, shown }) => isCopy(sessionId) || shown === undefined
+      ).length;
+
     const lookAt = (threads: readonly Thread[], link: T3Link) =>
       Effect.sync(() => {
         for (const thread of threads) {
           const said = stateOf(thread);
-          if (current.get(thread.id) !== said) {
+          const hasRoom = chats.has(thread.id) || fromT3() < MOST_CHATS;
+          if (hasRoom && current.get(thread.id) !== said) {
             current.set(thread.id, said);
             start(chatFor(thread.id), link, thread.activeRunId === null);
           }
@@ -280,6 +288,12 @@ export const chatsLayer = Layer.effect(
      */
     const tidy = (threads: readonly Thread[]) =>
       Effect.gen(function* tidying() {
+        for (const [id, { shown, stop }] of chats) {
+          if (shown === undefined && stop === undefined && !isInUse(id)) {
+            chats.delete(id);
+            current.delete(id);
+          }
+        }
         const kept = new Set(threads.map(({ id }) => sessionOf(id)));
         for (const { sessionId } of yield* chatsListed) {
           const threadId = threadOf(sessionId);

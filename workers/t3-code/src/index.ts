@@ -21,7 +21,13 @@ import { chatDeleted, turnEnded } from "./chat/contracts.ts";
 import { settings } from "./settings.ts";
 import { socketAddress } from "./t3/address.ts";
 import { t3Layer } from "./t3/t3.ts";
-import { projectsLive, startLive, statusLive, threadsLive } from "./threads.ts";
+import {
+  describeStartLive,
+  projectsLive,
+  startLive,
+  statusLive,
+  threadsLive,
+} from "./threads.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -58,6 +64,7 @@ runMain(
       projectsLive,
       threadsLive,
       startLive,
+      describeStartLive,
       describeLive,
       modelsLive,
       turnLive,

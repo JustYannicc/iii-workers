@@ -3,6 +3,7 @@
 import type { Schema } from "effect";
 
 import { FROM_III } from "../ids.ts";
+import { cut, line, still, whole } from "../limits.ts";
 import type { ModelChoice } from "../t3/wire.ts";
 import {
   AGENT,
@@ -17,24 +18,15 @@ import type { Item } from "./thread.ts";
 
 export interface Entry {
   readonly id: string;
+  /** The entry the same message has in the chat it was written in: with that one, this adds nothing. */
+  readonly inChat?: string;
   readonly message: Message;
 }
 
 const CLIPPED = 4000;
 const ASK = "harness::ask";
 
-/** T3's words come from its machine, where every agent can make them as long as it likes. */
-const LONGEST = 100_000;
-const SHORT = 200;
-
-const cut = (most: number) => (words: string) =>
-  words.length > most ? `${words.slice(0, most)}\n…` : words;
 const clip = cut(CLIPPED);
-const whole = cut(LONGEST);
-
-/** One line, such as a title or a file's name. */
-export const line = (words: string) =>
-  words.length > SHORT ? `${words.slice(0, SHORT - 1)}…` : words;
 
 export const says = (text: string): readonly Content[] => [
   { text, type: "text" },
@@ -160,30 +152,46 @@ const TICKED = new Map([
   ["running", "[ ] →"],
 ]);
 
-/** Whether the person wrote it: not an agent, a schedule, a guest, T3 itself or a caller in iii. */
-const isPersons = (item: Extract<Item, { readonly type: "user_message" }>) =>
+type Written = Extract<Item, { readonly type: "user_message" }>;
+
+/** Whether the person wrote it: not an agent, a schedule, a guest or T3 itself. */
+const isPersons = (item: Written) =>
   item.createdBy === "user" &&
   item.scheduledTaskId === undefined &&
   item.senderThreadId === undefined &&
-  (item.context?.guest ?? undefined) === undefined &&
-  !item.messageId.startsWith(FROM_III);
+  (item.context?.guest ?? undefined) === undefined;
+
+/** How iii names an entry; T3 can put anything there. */
+const ENTRY_ID = /^[\w:.-]{1,200}$/u;
+
+/** The entry of a message the person wrote in iii. */
+const entryInChat = (item: Written) => {
+  const own = entryFromChat(item.messageId);
+  return own !== undefined && ENTRY_ID.test(own) && isPersons(item)
+    ? own
+    : undefined;
+};
+
+/** A line in the chat that T3 or somebody there wrote, told apart from iii's own notices. */
+const fromThere = (words: string, at: number) =>
+  notice(`T3 Code: ${clip(words)}`, at);
 
 /**
- * A message in the thread. One the person wrote in iii keeps the entry it has there, so it adds
- * nothing to the chat it was written in and stands in a copy that is made again.
+ * A message in the thread. One the person wrote in iii has an entry there already; in another chat,
+ * such as a fork's, it gets one of this worker's: what stands under any other id came from iii.
  */
-const written = (
-  item: Extract<Item, { readonly type: "user_message" }>,
-  at: number
-): readonly Entry[] => {
-  const own = entryFromChat(item.messageId);
+const written = (item: Written, at: number): readonly Entry[] => {
+  const own = entryInChat(item);
+  const isTheirs =
+    own !== undefined ||
+    (isPersons(item) && !item.messageId.startsWith(FROM_III));
   return [
     {
-      id: own ?? entryOfKey(messageKey(item.messageId)),
-      message:
-        own !== undefined || isPersons(item)
-          ? { content: says(whole(item.text)), role: "user", timestamp: at }
-          : notice(clip(item.text), at),
+      id: entryOfKey(messageKey(item.messageId)),
+      ...(own === undefined ? undefined : { inChat: own }),
+      message: isTheirs
+        ? { content: says(whole(item.text)), role: "user", timestamp: at }
+        : fromThere(item.text, at),
     },
   ];
 };
@@ -223,10 +231,10 @@ const partsOf = (item: Item): readonly Entry[] => {
       return one(answer(says(whole(steps.join("\n"))), at));
     }
     case "system_notice": {
-      return one(notice(clip(item.message), at));
+      return one(fromThere(item.message, at));
     }
     case "error": {
-      return one(notice(clip(item.failure.message), at));
+      return one(fromThere(item.failure.message, at));
     }
     case "command_execution": {
       if (item.providerTurnId === null) {
@@ -278,26 +286,20 @@ const saidBy =
         }
       : entry;
 
-/**
- * iii's console draws a message as Markdown and fetches its pictures by itself, from any address the
- * person's browser reaches. With a space after the mark a picture of T3's is a link, which only a
- * click follows; code reads the same with it.
- */
-const withoutPictures = ({ id, message }: Entry): Entry => ({
-  id,
+/** The entry with T3's words so that the console fetches nothing by itself. */
+const withStillWords = ({ message, ...entry }: Entry): Entry => ({
+  ...entry,
   message: {
     ...message,
     content: message.content.map((part) =>
-      part.text === undefined
-        ? part
-        : { ...part, text: part.text.replaceAll("![", "! [") }
+      part.text === undefined ? part : { ...part, text: still(part.text) }
     ),
   },
 });
 
 /** What the chat shows for `item`, said by `model`; nothing for what only T3 can show. */
 export const entriesFor = (item: Item, model?: ModelChoice): readonly Entry[] =>
-  partsOf(item).map((entry) => withoutPictures(saidBy(model)(entry)));
+  partsOf(item).map((entry) => withStillWords(saidBy(model)(entry)));
 
 /**
  * A question card in the conversation. iii's chat draws it from a `harness::ask` call and the

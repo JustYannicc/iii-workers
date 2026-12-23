@@ -3,10 +3,19 @@ import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription } from "person-approval";
 
-import { projects, start, status, T3Unanswered, threads } from "./contracts.ts";
+import {
+  describeStart,
+  projects,
+  start,
+  status,
+  T3Unanswered,
+  threads,
+} from "./contracts.ts";
 import { NoModelChosen, NoSuchProject } from "./failures.ts";
 import { idFor } from "./ids.ts";
+import { cut, line } from "./limits.ts";
 import { settings } from "./settings.ts";
 import { asker, counted, signature } from "./started.ts";
 import { BROKE } from "./t3/link.ts";
@@ -122,10 +131,10 @@ const TITLE_LENGTH = 80;
 
 /** A title until T3 writes its own: the message's first line, short. */
 export const titleFrom = (message: string) => {
-  const line = message.trim().split("\n", 1)[0]?.trim() ?? "";
-  return line.length > TITLE_LENGTH
-    ? `${line.slice(0, TITLE_LENGTH - 1).trimEnd()}…`
-    : line || "Thread from iii";
+  const first = message.trim().split("\n", 1)[0]?.trim() ?? "";
+  return first.length > TITLE_LENGTH
+    ? `${first.slice(0, TITLE_LENGTH - 1).trimEnd()}…`
+    : first || "Thread from iii";
 };
 
 export const startLive = implement(start, (input) =>
@@ -189,4 +198,22 @@ export const startLive = implement(start, (input) =>
     log.set({ t3: { agent: by.isAgent, thread: started.thread_id } });
     return started;
   })
+);
+
+const FIRST_WORDS = 400;
+
+/** The question a person answers when their approval gate holds an agent's call. */
+export const describeStartLive = implementDescription(
+  describeStart,
+  ({ message, model, project, provider, worktree }) => {
+    const agent =
+      model === undefined || provider === undefined
+        ? "the project's own agent and model"
+        : `${line(provider)}, ${line(model)}`;
+    const where =
+      worktree === undefined
+        ? "in the project's folder"
+        : `in a worktree of its own from ${line(worktree)}`;
+    return `Start a thread in T3 Code, project “${line(project)}”, with ${agent}, ${where} and full access: ${cut(FIRST_WORDS)(message)}`;
+  }
 );

@@ -45,6 +45,17 @@ interface Session {
   turn?: { id: string; status: string };
 }
 
+/** The store reads JSON as Rust does: half of a pair is an error there, and nobody answers. */
+const refuseHalves = (sent: Message) => {
+  if (
+    !JSON.stringify(sent)
+      .replaceAll(/\\ud[89a-f]/gu, "\uD800")
+      .isWellFormed()
+  ) {
+    throw new Error("lone surrogate in hex escape");
+  }
+};
+
 export const harness = () => {
   const sessions = new Map<string, Session>();
   const sent = new Map<string, string>();
@@ -179,6 +190,7 @@ export const harness = () => {
     ),
     implement(append, ({ entry_id, message, session_id }) =>
       Effect.sync(() => {
+        refuseHalves(message);
         if (isAway) {
           refusals += 1;
           throw new Error("the session store is away");
@@ -227,6 +239,13 @@ export const harness = () => {
     ),
     implement(send, ({ idempotency_key: key, message, session_id }) =>
       Effect.gen(function* sending() {
+        refuseHalves(message);
+        if (
+          message.role === "user" &&
+          message.content[0]?.text?.startsWith("/compact") === true
+        ) {
+          throw new Error("unsupported_by_harness");
+        }
         const first = sent.get(key);
         if (first !== undefined) {
           return { turn_id: first };

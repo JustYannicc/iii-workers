@@ -1,12 +1,11 @@
 // Which of T3's threads stand among iii's chats. The console lists 200 chats, so hundreds of old
 // threads would push iii's own out of it.
+import { MOST_CHATS } from "../limits.ts";
 import { isListed } from "../t3/list.ts";
 import type { T3List } from "../t3/list.ts";
 import type { Thread } from "../t3/wire.ts";
 
 const DAY = 86_400_000;
-/** Every thread at work is shown, up to a number no person reaches. */
-const MOST_AT_WORK = 100;
 
 const time = (at: string | null | undefined) =>
   at === null || at === undefined ? 0 : Date.parse(at);
@@ -30,7 +29,7 @@ export const threadsToShow = (
   const working = all
     .filter(({ activeRunId }) => activeRunId !== null)
     .toSorted((one, other) => lastUsed(other) - lastUsed(one))
-    .slice(0, MOST_AT_WORK);
+    .slice(0, MOST_CHATS);
   const recent = all.filter(
     (thread) =>
       thread.activeRunId === null &&

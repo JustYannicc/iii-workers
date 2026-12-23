@@ -6,7 +6,7 @@ import { call } from "iii-effect";
 import { costOf, entriesIn, looks } from "./chat.ts";
 import type { Chat, Work } from "./chat.ts";
 import { AGENT, isCopy } from "./ids.ts";
-import { fateOf, isThere, keepFate, stopOf } from "./record.ts";
+import { fateOf, isThere, keepFate, stopOf, writtenInto } from "./record.ts";
 import {
   chatAbout,
   deleteChat,
@@ -117,10 +117,16 @@ export const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
       yield* readTurn(chat);
       const entries = created ? [] : yield* entriesIn(chat.sessionId);
       chat.drawn = new WeakSet();
-      chat.written = 0;
+      let standing = 0;
       for (const { message } of entries) {
-        chat.written += message === undefined ? 0 : costOf(looks(message));
+        standing += message === undefined ? 0 : costOf(looks(message));
       }
+      // Never less than before: T3 can have the chat read again as often as it likes.
+      chat.written = Math.max(
+        chat.written,
+        standing,
+        yield* writtenInto(chat.sessionId)
+      );
       chat.shown = new Map(
         entries.map(({ entry_id: id, message }) => [
           id,

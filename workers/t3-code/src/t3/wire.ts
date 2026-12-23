@@ -4,6 +4,8 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 
+import { name } from "../limits.ts";
+
 /** The protocol T3's socket is asked for; T3 answers 426 to a client that names another. */
 export const PROTOCOL = 2;
 
@@ -17,7 +19,7 @@ export type ModelChoice = typeof modelChoice.Type;
 export const project = Schema.Struct({
   archivedAt: Schema.optional(Schema.NullOr(Schema.String)),
   defaultModelSelection: Schema.NullOr(modelChoice),
-  id: Schema.String,
+  id: name,
   title: Schema.String,
   workspaceRoot: Schema.String,
 });
@@ -25,16 +27,16 @@ export type Project = typeof project.Type;
 
 /** A question or permission the thread waits on, as T3's list of threads has it. */
 export const Waiting = Schema.Struct({
-  id: Schema.String,
+  id: name,
   kind: Schema.String,
 });
 
 export const thread = Schema.Struct({
-  activeRunId: Schema.NullOr(Schema.String),
+  activeRunId: Schema.NullOr(name),
   archivedAt: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   deletedAt: Schema.NullOr(Schema.String),
-  id: Schema.String,
+  id: name,
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.String)),
   latestRunId: Schema.NullOr(Schema.String),
   lineage: Schema.Struct({
@@ -44,7 +46,7 @@ export const thread = Schema.Struct({
   }),
   modelSelection: modelChoice,
   pendingRuntimeRequest: Schema.NullOr(Waiting),
-  projectId: Schema.String,
+  projectId: name,
   settledAt: Schema.NullOr(Schema.String),
   settledOverride: Schema.NullOr(Schema.String),
   status: Schema.String,

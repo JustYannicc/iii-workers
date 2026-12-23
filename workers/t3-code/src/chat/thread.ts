@@ -2,13 +2,14 @@
 // or an item of a kind this worker does not know changes nothing.
 import { Option, Schema } from "effect";
 
+import { bounded, line, name, shortModel, time } from "../limits.ts";
 import { modelChoice } from "../t3/wire.ts";
 import type { ModelChoice } from "../t3/wire.ts";
 
 const text = Schema.optional(Schema.String);
 
 export const run = Schema.Struct({
-  id: Schema.String,
+  id: name,
   modelSelection: Schema.optional(modelChoice),
   ordinal: Schema.Int,
   /** It waits because the run before it was stopped: only a person sends it on. */
@@ -18,16 +19,16 @@ export const run = Schema.Struct({
   /** The run T3 goes on with by itself after its own restart. */
   restartContinuationOfRunId: Schema.optional(Schema.String),
   status: Schema.String,
-  userMessageId: Schema.String,
+  userMessageId: name,
 });
 export type Run = typeof run.Type;
 
 const base = {
-  id: Schema.String,
+  id: name,
   ordinal: Schema.Finite,
   /** Null for a step of T3's own, such as making the folder ready. */
   providerTurnId: Schema.NullOr(Schema.String),
-  runId: Schema.NullOr(Schema.String),
+  runId: Schema.NullOr(name),
   status: Schema.String,
   title: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
@@ -53,7 +54,7 @@ export const item = Schema.Union([
       Schema.NullOr(Schema.Struct({ guest: Schema.optional(Schema.Unknown) }))
     ),
     createdBy: Schema.String,
-    messageId: Schema.String,
+    messageId: name,
     /** Set on a message a schedule of T3's wrote; T3 still calls its author the user. */
     scheduledTaskId: text,
     /** Set on a message another thread's agent wrote. */
@@ -63,7 +64,7 @@ export const item = Schema.Union([
   }),
   Schema.Struct({
     ...base,
-    messageId: Schema.String,
+    messageId: name,
     streaming: Schema.Boolean,
     text: Schema.String,
     type: Schema.Literal("assistant_message"),
@@ -125,14 +126,14 @@ export const item = Schema.Union([
   Schema.Struct({
     ...base,
     questions: Schema.Array(question),
-    requestId: Schema.String,
+    requestId: name,
     type: Schema.Literal("user_input_request"),
   }),
   Schema.Struct({
     ...base,
     prompt: text,
     reason: text,
-    requestId: Schema.String,
+    requestId: name,
     requestKind: Schema.String,
     type: Schema.Literal("approval_request"),
   }),
@@ -161,15 +162,13 @@ const thread = Schema.Struct({
   title: Schema.String,
 });
 
-const LONGEST_TITLE = 200;
-
 const change = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("snapshot"),
     projection: Schema.Struct({
       providerSessions: Schema.Array(Schema.Unknown),
-      runs: Schema.Array(run),
-      thread,
+      runs: Schema.Array(Schema.Unknown),
+      thread: Schema.Unknown,
       turnItems: Schema.Array(Schema.Unknown),
     }),
   }),
@@ -181,10 +180,10 @@ const change = Schema.Union([
 ]);
 
 const readChange = Schema.decodeUnknownOption(change);
-const readItem = Schema.decodeUnknownOption(item);
-const readRun = Schema.decodeUnknownOption(run);
+const decodeItem = Schema.decodeUnknownOption(item);
+const decodeRun = Schema.decodeUnknownOption(run);
+const decodeThread = Schema.decodeUnknownOption(thread);
 const readSession = Schema.decodeUnknownOption(session);
-const readThread = Schema.decodeUnknownOption(thread);
 
 export interface ThreadView {
   /** Deleted in T3: nothing in it goes on. */
@@ -199,6 +198,71 @@ export interface ThreadView {
 }
 
 type Sent = Parameters<typeof readChange>[0];
+
+const readItem = (sent: Sent) =>
+  decodeItem(bounded(sent)).pipe(
+    Option.map((one): Item => ({
+      ...one,
+      status: line(one.status),
+      updatedAt: time(one.updatedAt),
+    }))
+  );
+const readRun = (sent: Sent) =>
+  decodeRun(bounded(sent)).pipe(
+    Option.map((one): Run => ({
+      ...one,
+      modelSelection: shortModel(one.modelSelection),
+      status: line(one.status),
+    }))
+  );
+const readThread = (sent: Sent) =>
+  decodeThread(bounded(sent)).pipe(
+    Option.map(({ deletedAt, modelSelection, title }) => ({
+      isDeleted: (deletedAt ?? null) !== null,
+      model: shortModel(modelSelection),
+      title: line(title),
+    }))
+  );
+
+/** The most runs, and characters of its parts, that are kept of a thread: T3 sends about 1 MB. */
+const MOST_RUNS = 5000;
+const MOST_WORDS = 4_000_000;
+
+const sizes = new WeakMap<Item, number>();
+const sizeOf = (one: Item) => {
+  const known = sizes.get(one) ?? JSON.stringify(one).length;
+  sizes.set(one, known);
+  return known;
+};
+
+/** `items` without the oldest while they are too much. What is dropped stays in the chat. */
+const latest = (items: ReadonlyMap<string, Item>) => {
+  let size = 0;
+  for (const one of items.values()) {
+    size += sizeOf(one);
+  }
+  if (size <= MOST_WORDS) {
+    return items;
+  }
+  const kept = new Map(items);
+  for (const [id, one] of items) {
+    if (size <= MOST_WORDS) {
+      break;
+    }
+    kept.delete(id);
+    size -= sizeOf(one);
+  }
+  return kept;
+};
+
+const withRun = (runs: ReadonlyMap<string, Run>, one: Run) => {
+  const all = new Map(runs).set(one.id, one);
+  if (all.size > MOST_RUNS) {
+    const [oldest] = all.keys();
+    all.delete(oldest ?? "");
+  }
+  return all;
+};
 
 const steersIn = (sent: Sent, before: boolean) =>
   Option.match(readSession(sent), {
@@ -222,15 +286,20 @@ export const applyChange = (
       thread: about,
       turnItems,
     } = read.projection;
+    const known = Option.getOrUndefined(readThread(about));
+    if (known === undefined) {
+      return view;
+    }
     const items = turnItems.flatMap((one) => Option.toArray(readItem(one)));
+    const ran = runs
+      .slice(-MOST_RUNS)
+      .flatMap((one) => Option.toArray(readRun(one)));
     return {
-      isDeleted: (about.deletedAt ?? null) !== null,
-      items: new Map(items.map((one) => [one.id, one])),
-      model: about.modelSelection,
-      runs: new Map(runs.map((one) => [one.id, one])),
+      ...known,
+      items: latest(new Map(items.map((one) => [one.id, one]))),
+      runs: new Map(ran.map((one) => [one.id, one])),
       // The last session is the one that answers now.
       steers: steersIn(providerSessions.at(-1), false),
-      title: about.title.slice(0, LONGEST_TITLE),
     };
   }
   if (view === undefined || !("event" in read)) {
@@ -242,14 +311,14 @@ export const applyChange = (
       onNone: () => view,
       onSome: (one) => ({
         ...view,
-        items: new Map(view.items).set(one.id, one),
+        items: latest(new Map(view.items).set(one.id, one)),
       }),
     });
   }
   if (type === "run.created" || type === "run.updated") {
     return Option.match(readRun(payload), {
       onNone: () => view,
-      onSome: (one) => ({ ...view, runs: new Map(view.runs).set(one.id, one) }),
+      onSome: (one) => ({ ...view, runs: withRun(view.runs, one) }),
     });
   }
   if (type.startsWith("provider-session.")) {
@@ -258,11 +327,10 @@ export const applyChange = (
   if (type.startsWith("thread.")) {
     return Option.match(readThread(payload), {
       onNone: () => view,
-      onSome: ({ deletedAt, modelSelection, title }) => ({
+      onSome: (known) => ({
         ...view,
-        isDeleted: (deletedAt ?? null) !== null,
-        model: modelSelection ?? view.model,
-        title: title.slice(0, LONGEST_TITLE),
+        ...known,
+        model: known.model ?? view.model,
       }),
     });
   }

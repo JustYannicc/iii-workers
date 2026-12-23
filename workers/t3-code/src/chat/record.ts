@@ -31,6 +31,29 @@ export const fateOf = (sessionId: string) =>
 export const keepFate = (sessionId: string, value: Fate) =>
   call(stateSet, { key: sessionId, scope: SCOPE, value });
 
+/** How much was written into a chat in all, in characters: more than stands there. */
+const WRITTEN = "t3-code-written";
+const readWritten = Schema.decodeUnknownOption(Schema.Finite);
+
+export const keepWritten = (sessionId: string, written: number) =>
+  call(stateSet, { key: sessionId, scope: WRITTEN, value: written });
+
+export const writtenInto = (sessionId: string) =>
+  call(stateGet, { key: sessionId, scope: WRITTEN }).pipe(
+    Effect.map((kept) => Option.getOrElse(readWritten(kept), () => 0))
+  );
+
+/** When this worker opened the cards of the last day, whichever chat they are in. */
+const CARDS = { key: "opened", scope: "t3-code-cards" };
+const readOpened = Schema.decodeUnknownOption(Schema.Array(Schema.Finite));
+
+export const keepOpened = (times: readonly number[]) =>
+  call(stateSet, { ...CARDS, value: times });
+
+export const openedCards = call(stateGet, CARDS).pipe(
+  Effect.map((kept) => Option.getOrElse(readOpened(kept), () => []))
+);
+
 /** A Stop T3 does not have yet, so that a restart does not lose it. */
 const STOPS = "t3-code-stops";
 

@@ -2,6 +2,7 @@
 // imports this file (`import { start } from "t3-code/contracts"`).
 import * as Schema from "effect/Schema";
 import { CallFailed, defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
 import { NoModelChosen, NoSuchProject, TooManyThreads } from "./failures.ts";
 import { awayReason, T3Away, T3Refused, T3Unanswered } from "./t3/failures.ts";
@@ -100,6 +101,7 @@ export const threads = defineFunction({
 });
 
 export const start = defineFunction({
+  approvalDescribe: describeId({ id: "t3-code::threads::start" }),
   description:
     "Starts a thread in T3 Code: a coding agent works on the message in the project's folder, or in a worktree of its own. Answers as soon as T3 Code has taken it, not when the agent is done.",
   error: Schema.Union([
@@ -159,3 +161,6 @@ export const start = defineFunction({
     thread_id: Schema.String,
   }),
 });
+
+/** What a person reads when an agent's call of `threads::start` waits for their yes. */
+export const describeStart = describeContract(start);

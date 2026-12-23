@@ -9,6 +9,7 @@ import { test } from "vitest";
 
 import { chatAbout } from "../src/chat/stock.ts";
 import {
+  describeStart,
   NoModelChosen,
   NoSuchProject,
   projects,
@@ -25,6 +26,7 @@ import { socketAddress } from "../src/t3/address.ts";
 import { t3Layer } from "../src/t3/t3.ts";
 import {
   projectsLive,
+  describeStartLive,
   startLive,
   statusLive,
   threadsLive,
@@ -684,4 +686,40 @@ test("iii's agents have a number of threads, and each says which chat it came fr
       );
     })
   );
+});
+
+const question = async (given: typeof start.input.Type) => {
+  const answer = await Effect.runPromise(
+    Effect.scoped(
+      call(describeStart, { arguments: given }).pipe(
+        Effect.provide(
+          serve(describeStartLive).pipe(
+            Layer.provideMerge(testLayer({ name: "t3-code" }))
+          )
+        )
+      )
+    )
+  );
+  return answer.summary;
+};
+
+test("the question about a start says the project, the model and the task", async () => {
+  assert.equal(
+    await question({
+      message: "Fix the footer",
+      model: "gpt",
+      project: "website",
+      provider: "codex",
+    }),
+    "Start a thread in T3 Code, project “website”, with codex, gpt, in the project's folder and full access: Fix the footer"
+  );
+  const long = await question({
+    message: "x".repeat(10_000),
+    project: "website",
+    worktree: "main",
+  });
+  assert.ok(long.includes("the project's own agent and model"));
+  assert.ok(long.includes("a worktree of its own from main"));
+  assert.ok(long.length < 700);
+  assert.equal(start.approvalDescribe, describeStart.id);
 });

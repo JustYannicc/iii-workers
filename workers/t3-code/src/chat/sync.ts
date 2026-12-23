@@ -9,24 +9,20 @@ import { call, sayOnChange } from "iii-effect";
 import type { T3Link } from "../t3/link.ts";
 import { closeAllCards, closeCards, openCards } from "./asking.ts";
 import {
+  costOf,
   hasEntry,
+  isFull,
   isHeld,
   isOver,
   looks,
   remark,
   runOfTurn,
   show,
+  spend,
 } from "./chat.ts";
 import type { Chat, Turn, Work } from "./chat.ts";
 import { entriesFor, notice } from "./entries.ts";
-import {
-  AGENT,
-  entryFromChat,
-  entryOf,
-  entryOfKey,
-  goingOnKey,
-  messageKey,
-} from "./ids.ts";
+import { AGENT, entryOf, entryOfKey, goingOnKey, messageKey } from "./ids.ts";
 import { isOurs } from "./ours.ts";
 import { prepare, readTurn } from "./prepare.ts";
 import { dropStop } from "./record.ts";
@@ -36,21 +32,36 @@ import { applyStop } from "./stop.ts";
 import { inOrder, isWaitingBehind, workingRun } from "./thread.ts";
 import type { Run, ThreadView } from "./thread.ts";
 
+const COMMAND = /^\s*\/compact\b/u;
+
+/** iii's harness takes this one command for its own and refuses it: T3 has done it already. */
+const sendable = (message: Message) => {
+  const [words] = message.content;
+  return message.role === "user" && COMMAND.test(words?.text ?? "")
+    ? notice(`T3 Code: ${words?.text ?? ""}`, message.timestamp)
+    : message;
+};
+
 /**
  * Asks the harness for a turn for a run nobody began in the console. The harness hands it to this
  * worker during the call (`takeTurn`).
  */
 const openTurn = (chat: Chat, view: ThreadView, run: Run): Work<void> =>
   Effect.gen(function* opensTurn() {
-    const ask = (key: string, message: Message) => {
-      chat.asked.set(entryOfKey(key), run.id);
-      return call(send, {
-        harness: AGENT,
-        idempotency_key: key,
-        message,
-        session_id: chat.sessionId,
+    if (yield* isFull(chat)) {
+      return;
+    }
+    const ask = (key: string, message: Message) =>
+      Effect.gen(function* asking() {
+        chat.asked.set(entryOfKey(key), run.id);
+        yield* spend(chat, costOf(looks(message)));
+        return yield* call(send, {
+          harness: AGENT,
+          idempotency_key: key,
+          message,
+          session_id: chat.sessionId,
+        });
       });
-    };
     const began = inOrder(view).filter(
       (item) =>
         item.type === "user_message" && item.messageId === run.userMessageId
@@ -58,9 +69,12 @@ const openTurn = (chat: Chat, view: ThreadView, run: Run): Work<void> =>
     const [first] = began.flatMap((item) => entriesFor(item));
     let last = "";
     if (first !== undefined && chat.shown?.has(first.id) !== true) {
-      if (entryFromChat(run.userMessageId) === undefined) {
+      if (first.inChat === undefined) {
         // The message itself opens the turn.
-        const sent = yield* ask(messageKey(run.userMessageId), first.message);
+        const sent = yield* ask(
+          messageKey(run.userMessageId),
+          sendable(first.message)
+        );
         chat.shown?.set(first.id, looks(first.message));
         last = sent.turn_id;
       } else {
@@ -119,10 +133,13 @@ const endTurn = (chat: Chat, turn: Turn, run: Run | undefined): Work<void> =>
     if (chat.turn === turn) {
       chat.turn = undefined;
     }
+    // The harness takes back what was still open of it.
+    chat.open.clear();
   });
 
 /** The chat is not this worker's, or not any more: nothing that was known of it counts. */
 const letGo = (chat: Chat) => {
+  chat.open.clear();
   chat.shown = undefined;
   chat.stop = undefined;
   chat.turn = undefined;

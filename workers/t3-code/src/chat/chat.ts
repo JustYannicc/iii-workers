@@ -13,7 +13,7 @@ import {
   messageFromChat,
   sessionOf,
 } from "./ids.ts";
-import { keepFate } from "./record.ts";
+import { keepFate, keepWritten } from "./record.ts";
 import {
   append,
   chatAbout,
@@ -75,6 +75,8 @@ export interface Chat {
   isStale: boolean;
   /** Tells the one who follows the chat that it is stale. */
   nudge?: (() => void) | undefined;
+  /** Cards that wait for an answer in iii. */
+  readonly open: Set<string>;
   readonly sessionId: string;
   /** Cards that are settled, or that the harness did not take. */
   readonly settled: Set<string>;
@@ -100,6 +102,7 @@ export const newChat = (threadId: string): Chat => ({
   drawn: new WeakSet(),
   isOld: false,
   isStale: false,
+  open: new Set(),
   sessionId: sessionOf(threadId),
   settled: new Set(),
   threadId,
@@ -164,7 +167,37 @@ const isSmallStep = (before: string | undefined, now: string) =>
   now.length > before.length &&
   now.length < before.length * STEP;
 
-export const write = (chat: Chat, { id, message }: Entry): Work<void> =>
+/** How often what was written is noted, in characters: a restart forgets at most this much. */
+const NOTED = 1_000_000;
+
+/** Counts what is about to be written into the chat. */
+export const spend = (chat: Chat, cost: number): Work<void> =>
+  Effect.gen(function* spending() {
+    const before = Math.floor(chat.written / NOTED);
+    chat.written += cost;
+    if (Math.floor(chat.written / NOTED) > before) {
+      yield* keepWritten(chat.sessionId, chat.written);
+    }
+  });
+
+/** Nothing more goes into the chat; it says so once. */
+export const isFull = (chat: Chat): Work<boolean> =>
+  Effect.gen(function* asking() {
+    if (chat.written < MOST) {
+      return false;
+    }
+    const full = entryOf(chat.threadId, "full");
+    if (chat.shown?.has(full) === false) {
+      yield* remark(
+        chat,
+        full,
+        "This thread is too long to be shown here any further. Go on with it in T3 Code."
+      );
+    }
+    return true;
+  });
+
+export const write = (chat: Chat, { id, inChat, message }: Entry): Work<void> =>
   Effect.gen(function* writing() {
     const { shown } = chat;
     const now = looks(message);
@@ -172,22 +205,15 @@ export const write = (chat: Chat, { id, message }: Entry): Work<void> =>
     if (
       shown === undefined ||
       before === now ||
+      (inChat !== undefined && shown.has(inChat)) ||
       (message.streaming === true && isSmallStep(before, now))
     ) {
       return;
     }
-    if (chat.written >= MOST) {
-      const full = entryOf(chat.threadId, "full");
-      if (!shown.has(full)) {
-        yield* remark(
-          chat,
-          full,
-          "This thread is too long to be shown here any further. Go on with it in T3 Code."
-        );
-      }
+    if (yield* isFull(chat)) {
       return;
     }
-    chat.written += costOf(now);
+    yield* spend(chat, costOf(now));
     if (before === undefined) {
       yield* call(append, {
         entry_id: id,
@@ -306,6 +332,8 @@ export const isTheirs = (sessionId: string): Work<boolean> =>
 export const putAway = (sessionId: string): Work<void> =>
   keepFate(sessionId, "away").pipe(
     Effect.andThen(call(deleteChat, { session_id: sessionId })),
+    // What stood in it is gone, so the next copy starts from nothing.
+    Effect.andThen(keepWritten(sessionId, 0)),
     Effect.asVoid
   );
 
