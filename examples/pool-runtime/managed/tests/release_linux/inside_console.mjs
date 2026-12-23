@@ -42,7 +42,7 @@ async function raw(frames, options) {
 }
 const announce = (name, namespace) => ({
   action: { type: "void" },
-  // The engine lists only workers that name a process, and believes the number.
+  // The engine lists a worker only if it names a process.
   data: { name, pid: 1, runtime: "browser", ...(namespace && { namespace }) },
   function_id: "engine::workers::register",
   type: "invokefunction",
@@ -142,8 +142,8 @@ report(
 
 const handler = `proof::live::${tab}`;
 app.registerFunction(handler, async () => null);
-const observable = async ({ function_id, namespace }) => {
-  const observer = app.observe({ function_id, namespace }, handler);
+const observable = async ({ function_id, namespace }, options) => {
+  const observer = app.observe({ function_id, namespace }, handler, options);
   const end = Date.now() + 10_000;
   while (observer.state === "pending" && Date.now() < end && !observer.reason)
     await delay(5);
@@ -155,10 +155,16 @@ for (const row of pool.functions) {
     open.push(row.function_id);
 }
 report(
-  "observes-only-the-list",
-  open.includes("engine::on-workers-changed") &&
-    // The engine lets every session call its own registration, so it cannot refuse this one.
-    open.every((id) => allowed.has(id) || id === "engine::workers::register")
+  "observes-only-worker-changes",
+  open.length === 1 && open[0] === "engine::on-workers-changed"
+);
+// Fixed observer names are left to the pool's workers, also one that nobody holds yet.
+report(
+  "observer-with-a-fixed-name",
+  !(await observable(
+    { function_id: "engine::on-workers-changed", namespace: "default" },
+    { id: "proof-fixed-name" }
+  ))
 );
 
 for (const [name, namespace] of [
@@ -219,7 +225,7 @@ for (const name of ["pools", "gateway", "secrets", pool.backend]) {
   );
   impostors.push(impostor);
 }
-// One that never announces itself: the engine files it under the pool's namespace.
+// One that never announces itself.
 const silent = await raw(
   foreign.map((id) => ({ id: `${id}-proof`, type: "registerfunction" }))
 );

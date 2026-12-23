@@ -13,6 +13,11 @@ import observe
 import sampling
 
 
+def console_client(name, *args):
+    """A client on the host itself, which has only the published port."""
+    return ["node", Path(__file__).with_name(name), *args]
+
+
 def command(project):
     engine = observe.processes(project)["engine"]
     pid = engine["State"]["Pid"]
@@ -35,12 +40,13 @@ def wait_for_tick(task, after):
         raise TimeoutError("No Watch tick after the verified captures")
 
 
-def history(host, release, task, cluster):
+def history(host, release, task, cluster, run_root=None):
     policy = json.loads((task / "watch-watch.json").read_bytes())["policy"]
     assert policy["prices"] == [] and policy["zone"] == "UTC"
     after = sampling.verify_history(host, release, task, lambda at: database.check_routes(task, at),
                                     since=(task / "ready").stat().st_mtime_ns // 1_000_000)
-    wait_for_tick(task, after)
+    # After a replacement the health mounts stay with the run's first task.
+    wait_for_tick(run_root or task, after)
     assert cluster.admin("""
         SELECT (SELECT verified FROM pool_watch.access_enrollment_status)
           AND EXISTS (SELECT FROM pool_watch.access_enrollment WHERE enrolled > 0)
@@ -50,11 +56,11 @@ def history(host, release, task, cluster):
     print("Watch published after the second regular capture")
 
 
-def reads(project, mode="young"):
+def reads(project, mode="young", *, console=False):
     assert mode in ("young", "complete", "damaged")
     names = panel_names()
-    result = subprocess.run([*command(project), mode], stdin=subprocess.DEVNULL, capture_output=True,
-                            timeout=15 + 25 * len(names))
+    client = console_client("inside_panels.mjs", mode, "--console-port") if console else [*command(project), mode]
+    result = subprocess.run(client, stdin=subprocess.DEVNULL, capture_output=True, timeout=15 + 25 * len(names))
     records = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
         match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|ready [0-9]{1,3}(?: [0-9]{1,3})?|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
