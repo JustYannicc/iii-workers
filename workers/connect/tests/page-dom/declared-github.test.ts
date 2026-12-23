@@ -42,6 +42,7 @@ const draw = (suite: SuiteRow) => {
         manage: {
           bringIn: unexpected,
           checkAgain: unexpected,
+          finishSignIn: unexpected,
           checkImport: unexpected,
           discard: unexpected,
           label: unexpected,

@@ -32,6 +32,8 @@ import { AccountLabel } from "./contracts.ts";
 import type { AccountEvent, Service } from "./contracts.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { keepOpen } from "./web-open.ts";
+import type { OpenBeforeRead } from "./web-open.ts";
 import {
   awaitSignIn,
   older,
@@ -336,7 +338,11 @@ const finishFailedTabs = (state: WebState, record: AccountRecord) => {
  * confirm is about one order.
  */
 export const applyWebState = Effect.fn("connect.applyWebState")(
-  function* applyWebState(answer: WebState, pending?: PendingBeforeRead) {
+  function* applyWebState(
+    answer: WebState,
+    pending?: PendingBeforeRead,
+    open?: OpenBeforeRead
+  ) {
     const log = yield* EvlogLogger;
     log.set({ connect: { site: answer.site, state: answer.state } });
     if (answer.why === "payment_confirmation" || !isLabel(answer.account)) {
@@ -355,6 +361,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
     if (Option.isNone(stored)) {
       return;
     }
+    yield* keepOpen(stored.value, answer, open);
     const state = recoverWait(answer, stored.value, pending);
     if (state === undefined || older(state, stored.value)) {
       // A stale read can carry real tab results, but cannot imply a lost tab.
