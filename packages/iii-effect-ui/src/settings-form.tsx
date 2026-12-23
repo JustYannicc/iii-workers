@@ -28,7 +28,9 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import { ServiceLogo } from "service-logos/react";
+import type { Logo } from "service-logos";
+import { Mark } from "service-logos/mark";
+import { PLUG } from "service-logos/plug";
 
 import {
   choices,
@@ -625,10 +627,12 @@ const Status = ({
   state,
   refresh,
   worker,
+  logo,
   missingFields,
   needsConnection,
 }: ReturnType<typeof useStatus> & {
   readonly worker: string;
+  readonly logo: Logo | undefined;
   readonly missingFields: readonly string[];
 }) => {
   const last = state?.lastCall;
@@ -643,7 +647,13 @@ const Status = ({
   return (
     <>
       <StatusPanel
-        icon={<ServiceLogo service={worker} decorative />}
+        icon={
+          <Mark
+            decorative
+            logo={logo?.kind === "icon" ? logo : PLUG}
+            size={24}
+          />
+        }
         variant={incomplete || state?.problem ? "warn" : "info"}
         headline={
           incomplete
@@ -740,10 +750,17 @@ const formFields = (field: Field) => {
       ));
 };
 
+/**
+ * Register the form of `worker`. `logo` is the worker's own mark, which it looks up where it runs
+ * (`logoOf`), so no copy of the form carries the others; without one the form shows the plug.
+ */
 export const registerSettings = (
   host: Host,
   worker: string,
-  children?: ReactNode
+  {
+    logo,
+    children,
+  }: { readonly logo?: Logo; readonly children?: ReactNode } = {}
 ) => {
   const Form = (props: ConfigFormProps) => {
     const { errors, id, schema, value } = props;
@@ -766,6 +783,7 @@ export const registerSettings = (
         >
           <Status
             {...status}
+            logo={logo}
             worker={worker}
             missingFields={missingLabels(schema, value)}
           />

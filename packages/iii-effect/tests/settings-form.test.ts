@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 import { Effect, Layer, Schema } from "effect";
+import { ICONS, logoOf } from "service-logos";
 import { test } from "vitest";
 
 import { settingsContent } from "../src/console-page.ts";
@@ -16,16 +17,16 @@ import {
 
 const name = "test-worker";
 const asset = `${name}/settings.js`;
-const read = async (form?: URL, path = asset) => {
+const read = async (form?: URL, path = asset, worker = name) => {
   const settings = defineSettings({
     description: "Test settings",
     schema: Schema.Struct({}),
     ...(form && { form }),
   });
   return await Effect.runPromise(
-    call(settingsContent(name), { path }).pipe(
+    call(settingsContent(worker), { path }).pipe(
       Effect.provide(
-        settings.layer.pipe(Layer.provideMerge(testLayer({ name })))
+        settings.layer.pipe(Layer.provideMerge(testLayer({ name: worker })))
       ),
       Effect.result
     )
@@ -60,12 +61,24 @@ test("a missing settings asset with no detail withholds the supplied path", asyn
   }
 });
 
-test("workers without a custom form still register the shared form", async () => {
-  const result = await read();
-  assert.equal(result._tag, "Success");
-  assert.ok(
-    result.success.content.endsWith(
-      'export default host => registerSettings(host, "test-worker");'
-    )
-  );
-});
+// The plug is the form's own, for a worker without a mark.
+for (const [worker, marks] of [
+  ["todoist", ["own-service", "todoist"]],
+  ["test-worker", ["own-service"]],
+] as const) {
+  test(`${worker} registers the shared form with its own mark and no other`, async () => {
+    const result = await read(undefined, `${worker}/settings.js`, worker);
+    assert.equal(result._tag, "Success");
+    const { content } = result.success;
+    assert.ok(
+      content.endsWith(
+        `export default host => registerSettings(host, ${JSON.stringify(worker)}, ${JSON.stringify({ logo: logoOf(worker) })});`
+      )
+    );
+    const carried = Object.entries(ICONS)
+      .filter(([, icon]) => content.includes(icon.path))
+      .map(([slug]) => slug);
+    assert.deepEqual(carried.toSorted(), marks);
+    assert.match(content, /Copyright \(c\) 2022 Pablo Hdez/u);
+  });
+}

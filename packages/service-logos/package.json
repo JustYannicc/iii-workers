@@ -6,6 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./mark": "./src/mark.tsx",
+    "./plug": "./src/plug.ts",
     "./react": "./src/react.tsx",
     "./services": "./src/services.ts"
   },

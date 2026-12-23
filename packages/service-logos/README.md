@@ -26,6 +26,8 @@ An entry has an `icon` or a `site`, never both. `site` is the vendor's public HT
 
 The generator picks the first eligible mark in this order. Pages receive only the selected drawings in `src/icons.ts`. Neither the page nor a server contacts a logo library. The generator uses `@babel/parser` from the root manifest. It adds no new dependency in the repository.
 
+A page that shows one known service draws it with `Mark` from `service-logos/mark` and the data its worker looked up with `logoOf`, as the shared settings form does. `Mark` and the plug (`service-logos/plug`) import no catalogue.
+
 Every page importing `ServiceLogo` ships all 57 marks. With React external, the component and its data take about 86 KB minified and 31 KB gzipped. That size is acceptable for now because any service can appear at runtime and all marks stay available offline.
 
 1. [svgl](https://github.com/pheralb/svgl/tree/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2) supplies 38 marks from 45 files. Its [MIT licence](vendor/svgl/LICENSE) is included in the generated file. Keep the notice when redistributing a bundle. [The catalogue](https://github.com/pheralb/svgl/blob/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2/src/data/svgs.ts) gives product links and sometimes brand guidelines. These entries have no separate licence or redistribution notes. [The pin](vendor/svgl-pin.json) records the repository licence, redistribution decision, product URL and each available `brandUrl` (such as Clerk, Firecrawl, GitHub, LinkedIn, OpenAI, PostHog, Sentry and YouTube). Missing or refused redistribution approval and non-MIT entries fail generation.

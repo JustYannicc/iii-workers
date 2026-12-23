@@ -1,13 +1,12 @@
 // A service's bundled mark, else the supplied PNG, else a plain plug: never its initials.
 // Nothing but attributes: no stylesheet, so it fits a page in iii's console and a page outside it
 // alike. Sizes under 16 are refused by iii's console lint for icons.
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 
-import type { Icon } from "./drawing.ts";
-import { ICONS } from "./icons.ts";
-import { logoOf, takesTextColour, vanishes } from "./index.ts";
-import { Paint } from "./paint.tsx";
+import { logoOf } from "./index.ts";
+import { Mark } from "./mark.tsx";
+import { PLUG } from "./plug.ts";
 
 /**
  * What `ServiceLogo` takes: the service's id, the size in pixels (24 when left out), and
@@ -66,61 +65,6 @@ const ImageTile = ({
   );
 };
 
-// Match console-blocks' dark variant even when the console theme differs
-// from the OS. Observe only the ancestors of a mark that has two variants.
-const Mark = ({
-  logo,
-  decorative,
-  size,
-}: {
-  readonly logo: Icon;
-  readonly decorative: boolean;
-  readonly size: number;
-}) => {
-  const [isDark, setDark] = useState(false);
-  const watch = useCallback((svg: SVGSVGElement | null) => {
-    if (svg === null) {
-      return;
-    }
-    const sync = () => {
-      setDark(svg.closest('.dark, [data-theme="dark"]') !== null);
-    };
-    sync();
-    const observer = new MutationObserver(sync);
-    for (
-      let node = svg.parentElement;
-      node !== null;
-      node = node.parentElement
-    ) {
-      observer.observe(node, { attributeFilter: ["class", "data-theme"] });
-    }
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
-  const alternate = vanishes(logo.hex, "dark") ? logo.dark : undefined;
-  const drawing = isDark && alternate ? alternate : logo;
-  const inks = [drawing, ...(drawing.layers ?? [])];
-  // Keep a light detail on a coloured field (YouTube's play triangle).
-  // Use text colour if the mark as a whole would disappear.
-  const tint = !logo.dark && takesTextColour(inks.map(({ hex }) => hex));
-  return (
-    <svg
-      aria-hidden={decorative || undefined}
-      height={size}
-      overflow={drawing.overflow ?? "visible"}
-      preserveAspectRatio="xMidYMid meet"
-      ref={alternate ? watch : undefined}
-      role={decorative ? undefined : "img"}
-      viewBox={drawing.viewBox ?? "0 0 24 24"}
-      width={size}
-    >
-      {decorative ? null : <title>{logo.title}</title>}
-      <Paint drawing={drawing} tint={tint} />
-    </svg>
-  );
-};
-
 export const ServiceLogo = ({
   decorative = false,
   name,
@@ -135,7 +79,7 @@ export const ServiceLogo = ({
   const plug = (
     <Mark
       decorative={decorative}
-      logo={{ ...ICONS["own-service"], title: logo.title }}
+      logo={{ ...PLUG, title: logo.title }}
       size={size}
     />
   );
