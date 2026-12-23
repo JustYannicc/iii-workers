@@ -181,7 +181,7 @@ const why = (answer: typeof available.output.Type) => {
 
 /** Said on either answer, before an account is removed. */
 const REMOVING =
-  "If iii uses the sign-in from your own browser, X signs you out there too.";
+  "If iii uses the sign-in from your own browser, X may sign you out there too.";
 
 test("what removing an X account does elsewhere is plain enough for connect to say, startable or not", async () => {
   assert.ok(plain(REMOVING, xRow));
