@@ -12,6 +12,7 @@
 // Google keeps one token per grant, so a request through one of these services carries the scopes
 // of the others turned on too. Each asks to read and, where Google has a scope for it, to write
 // what it reads, so nobody signs in again once the logs, which refuse today (logs.ts), are built.
+// Leaving a write unticked on Google's page leaves the reading on (`more_scopes`).
 import { defineService, suites } from "connect/service";
 
 /** Every Google Health scope begins so. */
@@ -21,6 +22,10 @@ const BASE_URL = "https://health.googleapis.com";
 // Google Health answers 403 DISALLOWED_OAUTH_SCOPES to a token that also carries another Google
 // API's scopes, so its services have a grant apart from Gmail's and the rest.
 const apart = "google-health";
+
+/** The scopes that write to these areas, asked for beside the reads and done without if refused. */
+const written = (areas: readonly string[]) =>
+  areas.map((area) => `${SCOPE}.${area}.writeonly`);
 
 export const service = defineService(
   suites.google({
@@ -35,17 +40,19 @@ export const service = defineService(
     scopes: [
       // Steps, distance, floors, active minutes, energy, exercise, VO2 max.
       `${SCOPE}.activity_and_fitness.readonly`,
-      `${SCOPE}.activity_and_fitness.writeonly`,
       // Heart rate, HRV, SpO2, breathing rate, temperature, weight, body fat, height, glucose.
       `${SCOPE}.health_metrics_and_measurements.readonly`,
-      `${SCOPE}.health_metrics_and_measurements.writeonly`,
       // Sleep sessions and their stages.
       `${SCOPE}.sleep.readonly`,
-      `${SCOPE}.sleep.writeonly`,
       // Paired devices and the account's settings (pairedDevices.list accepts no other scope).
       `${SCOPE}.settings.readonly`,
-      `${SCOPE}.settings.writeonly`,
     ],
+    more_scopes: written([
+      "activity_and_fitness",
+      "health_metrics_and_measurements",
+      "sleep",
+      "settings",
+    ]),
   })
 );
 
@@ -54,7 +61,8 @@ const optIn = (
   id: string,
   name: string,
   about: string,
-  scopes: readonly string[]
+  scopes: readonly string[],
+  writes: readonly string[] = []
 ) =>
   defineService(
     suites.google({
@@ -62,6 +70,7 @@ const optIn = (
       base_url: BASE_URL,
       apart,
       id,
+      more_scopes: written(writes),
       name,
       opt_in: true,
       scopes: scopes.map((scope) => `${SCOPE}.${scope}`),
@@ -103,7 +112,8 @@ export const cycle = optIn(
   "google-health-cycle",
   "Google Health (cycle)",
   "Read periods and ovulation tests",
-  ["reproductive_health.readonly", "reproductive_health.writeonly"]
+  ["reproductive_health.readonly"],
+  ["reproductive_health"]
 );
 
 /** Moods, symptoms and mindfulness sessions, read. */
@@ -111,12 +121,8 @@ export const mind = optIn(
   "google-health-mind",
   "Google Health (mind and symptoms)",
   "Read moods, symptoms and mindfulness",
-  [
-    "mindfulness.readonly",
-    "mindfulness.writeonly",
-    "logged_symptoms.readonly",
-    "logged_symptoms.writeonly",
-  ]
+  ["mindfulness.readonly", "logged_symptoms.readonly"],
+  ["mindfulness", "logged_symptoms"]
 );
 
 /** The person's profile: age, member since, stride lengths. */
@@ -124,7 +130,8 @@ export const profile = optIn(
   "google-health-profile",
   "Google Health (profile)",
   "Read age and stride length",
-  ["profile.readonly", "profile.writeonly"]
+  ["profile.readonly"],
+  ["profile"]
 );
 
 /** A service of this worker, for a request to name the one it goes through. */

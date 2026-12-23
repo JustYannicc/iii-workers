@@ -207,15 +207,21 @@ const built = [
   type,
 }));
 
-const Scoped = Schema.Struct({ scopes: Schema.Array(Schema.String) });
+const Scoped = Schema.Struct({
+  more_scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+  scopes: Schema.Array(Schema.String),
+});
 
-/** The scopes a service of this worker asks Google for. */
+/** The scopes a service of this worker asks Google for, those it can do without too. */
 const scopesOf = (id: string): readonly string[] =>
   Option.match(
     Schema.decodeUnknownOption(Scoped)(
       SERVICES.find((each) => each.id === id)?.service.auth
     ),
-    { onNone: () => [], onSome: (auth) => auth.scopes }
+    {
+      onNone: () => [],
+      onSome: (auth) => [...auth.scopes, ...(auth.more_scopes ?? [])],
+    }
   );
 
 /** A request goes to a method of its version's document that takes one of `scopes`, with query
@@ -267,6 +273,19 @@ test("every log's request goes to create of its version's document, with its typ
     assert.equal(
       methodFor(docOf(request.path), "POST", request.path)?.id,
       "health.users.dataTypes.dataPoints.create"
+    );
+  }
+});
+
+test("no service needs a scope that writes what it reads", () => {
+  for (const { id, service } of SERVICES) {
+    assert.ok(service.auth.type === "oauth2");
+    assert.deepEqual(
+      service.auth.scopes.filter((scope) => scope.endsWith(".writeonly")),
+      // Google reads nutrition with its write scope and no other.
+      id === "google-health-nutrition"
+        ? ["https://www.googleapis.com/auth/googlehealth.nutrition.writeonly"]
+        : []
     );
   }
 });
