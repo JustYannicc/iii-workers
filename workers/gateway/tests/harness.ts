@@ -127,14 +127,18 @@ const jsonBody = (body: { readonly _tag: string }): unknown =>
 
 /**
  * An answer by path under /v0/management/ or by
- * `<METHOD> <path>` for one method only: a status, a JSON body, headers; or a broken connection.
+ * `<METHOD> <path>` for one method only: a status, a JSON body, headers; a broken connection; or
+ * none at all.
  */
 export type Answer =
   | {
       readonly status?: number;
       readonly body: unknown;
       readonly headers?: Record<string, string>;
+      /** Seconds of the test's clock before it comes. */
+      readonly after?: number;
     }
+  | "silent"
   | "unreachable";
 
 const resolve = defineFunction({
@@ -200,11 +204,19 @@ export const harness = (
         })
       );
     }
+    if (answer === "silent") {
+      return Effect.never;
+    }
     const response = Response.json(answer?.body ?? { error: "not found" }, {
       headers: { ...answer?.headers },
       status: answer === undefined ? 404 : (answer.status ?? 200),
     });
-    return Effect.succeed(HttpClientResponse.fromWeb(request, response));
+    const answered = Effect.succeed(
+      HttpClientResponse.fromWeb(request, response)
+    );
+    return answer?.after === undefined
+      ? answered
+      : Effect.delay(answered, `${answer.after} seconds`);
   });
   const config = {
     ...historyDefaults,

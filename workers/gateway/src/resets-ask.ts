@@ -42,7 +42,7 @@ export interface Grant extends Pick<Reset, "blocked" | "from" | "says"> {
 
 export interface Reading {
   readonly grants: readonly Grant[];
-  /** What tells the account from every other, only ever hashed. */
+  /** What tells the account from every other at the vendor, only ever hashed. */
   readonly identity: string;
   readonly organization?: string;
   /** The organization's name, when the vendor says it. */

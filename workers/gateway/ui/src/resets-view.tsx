@@ -2,7 +2,7 @@ import { Button } from "@iii-dev/console-ui";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { failureOf } from "iii-effect-ui";
+import { ConsoleNotConnected, failureOf } from "iii-effect-ui";
 import { useAtom, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
 import { CallFailed } from "iii-effect/contract";
 import { RefreshCw } from "lucide-react";
@@ -38,9 +38,12 @@ const failureText = (failure: { readonly _tag: string }) => {
   if (isRefused(failure)) {
     return refusedText(failure);
   }
+  if (failure instanceof ConsoleNotConnected) {
+    return "Nothing was sent: this page is not connected to iii right now.";
+  }
   return isCallFailed(failure)
     ? "The gateway did not answer. The reset may have been used: read again before you use another."
-    : "Nothing was used: the proxy could not be read.";
+    : "Nothing was sent: the proxy could not be read.";
 };
 
 const Lines = ({
@@ -233,15 +236,14 @@ export const useResets = ({
             <p className="gateway-ui-quiet">Reading its limits…</p>
           )}
           {busy && <p>Using one…</p>}
-          {asking.problem === undefined ? (
-            <LastUse
-              entry={entry}
-              failure={busy ? undefined : failureOf(result)}
-              used={used}
-            />
-          ) : (
+          {asking.problem !== undefined && (
             <InlineError message={asking.problem} />
           )}
+          <LastUse
+            entry={entry}
+            failure={busy ? undefined : failureOf(result)}
+            used={used}
+          />
         </div>
       </div>
     ),
@@ -252,13 +254,17 @@ export const useResets = ({
 export const ResetsRead = () => {
   const list = useResetList();
   const readAgain = useAtomRefresh(State.resets);
+  const [readings, setReadings] = useAtom(State.resetReadings);
   const at = AsyncResult.isSuccess(list) ? list.value.readAt : undefined;
   return (
     <span className="gateway-ui-resets-read gateway-ui-quiet">
       {at !== undefined && <span>Limit resets read {dayText(at)}</span>}
       <Button
         disabled={list.waiting}
-        onClick={readAgain}
+        onClick={() => {
+          setReadings(readings + 1);
+          readAgain();
+        }}
         size="sm"
         variant="secondary"
       >

@@ -35,7 +35,11 @@ export const useQuestion = (account: Account, confirm: Confirm) => {
   const readAgain = useAtomRefresh(State.resets);
   const listAgain = useAtomRefresh(State.accounts);
   const { read: now } = useAtomValue(State.clock);
-  const [problem, setProblem] = useState<string>();
+  const readings = useAtomValue(State.resetReadings);
+  const [said, setSaid] = useState<{ after: number; problem: string }>();
+  const setProblem = (problem: string) => {
+    setSaid({ after: readings, problem });
+  };
 
   const askAbout = async (
     offer: string,
@@ -47,7 +51,7 @@ export const useQuestion = (account: Account, confirm: Confirm) => {
       setProblem(
         entry === undefined
           ? refusedText({ reason: "account_gone" })
-          : `Nothing was used. ${unknownText(entry)}`
+          : `Nothing was sent. ${unknownText(entry)}`
       );
       return undefined;
     }
@@ -85,14 +89,16 @@ export const useQuestion = (account: Account, confirm: Confirm) => {
   };
 
   const ask = async (offer: string) => {
-    setProblem(undefined);
+    setSaid(undefined);
     let from: ReadResets | undefined;
     try {
       from = await askAbout(offer, []);
     } catch {
-      setProblem("Nothing was used: the account could not be read just now.");
+      setProblem("Nothing was sent: the account could not be read just now.");
     }
     return from;
   };
+  // What stopped a question is about the reading it came from, not one the person made since.
+  const problem = said?.after === readings ? said.problem : undefined;
   return { ask, problem, reading: read.waiting };
 };

@@ -1,7 +1,5 @@
 // The Models page's limit resets: what each Claude and Codex account has, and using one when a
 // person presses the button. Nothing else in the gateway calls these.
-import { randomUUID } from "node:crypto";
-
 import { Clock, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
@@ -29,8 +27,15 @@ import type {
   ResetResult,
 } from "./resets-contract.ts";
 import { holderOf } from "./resets-holder.ts";
-import { hashOf, heldUntil, lastPress, replacePress } from "./resets-record.ts";
-import type { Press } from "./resets-record.ts";
+import {
+  hashOf,
+  heldUntil,
+  nextPress,
+  pressesOf,
+  replacePresses,
+  stillOpen,
+} from "./resets-record.ts";
+import type { Presses } from "./resets-record.ts";
 
 const ACCOUNTS_AT_ONCE = 4;
 const Anything = Schema.Struct({});
@@ -66,13 +71,27 @@ const readResets = (
       : reading;
   });
 
+/** The vendor's account: what its presses are recorded under. */
 const accountOf = (provider: ResetProvider, reading: Reading) =>
   hashOf("account", provider, reading.identity);
 
+/**
+ * The account as the question named it: the vendor's, with the address the proxy lists. The two are
+ * read one after the other, so an account replaced in between is seen at the press.
+ */
+const namedOf = (account: string, file: ResetFile) =>
+  hashOf("named", account, file.email?.trim().toLowerCase() ?? "");
+
 const grantOf = (grant: Grant) => hashOf("grant", grant.id, grant.left);
 
+/** Whether a reset may still be on offer: one that could not be read may be any. */
+const listedIn = ({ grants, unreadable }: Reading) => {
+  const listed = new Set(grants.map(grantOf));
+  return (grant: string) => unreadable > 0 || listed.has(grant);
+};
+
 /** What the page's question showed, whole: any of it changing makes the offer void. */
-const offerOf = (account: string, last: Press | undefined, grant: Grant) =>
+const offerOf = (account: string, last: Presses | undefined, grant: Grant) =>
   hashOf(
     "offer",
     account,
@@ -123,21 +142,17 @@ const toResets = (
   });
 };
 
-/** What is still open about the last press: held, or answered by nobody and still on offer. */
+/** What is still open about earlier presses: held, or answered by nobody and still on offer. */
 const unansweredOf = (
-  last: Press | undefined,
+  last: Presses | undefined,
   held: number | undefined,
-  grants: readonly Grant[]
+  reading: Reading
 ) => {
-  if (last?.state !== "sent") {
-    return {};
+  if (last?.sentAt !== undefined && held !== undefined) {
+    return { unanswered: { at: iso(last.sentAt), heldUntil: iso(held) } };
   }
-  if (held !== undefined) {
-    return { unanswered: { at: iso(last.at), heldUntil: iso(held) } };
-  }
-  return grants.some((grant) => grantOf(grant) === last.grant)
-    ? { unanswered: { at: iso(last.at) } }
-    : {};
+  const latest = stillOpen(last, listedIn(reading)).at(-1);
+  return latest === undefined ? {} : { unanswered: { at: iso(latest.at) } };
 };
 
 /** The limits as the vendor states them now; undefined when it does not say. */
@@ -170,7 +185,7 @@ const resetsOf = (
     const now = yield* Clock.currentTimeMillis;
     const reading = yield* readResets(connection, file, provider, now);
     const account = accountOf(provider, reading);
-    const last = yield* lastPress(account);
+    const last = yield* pressesOf(account);
     const held = heldUntil(last, now);
     const asked = forQuestion
       ? {
@@ -189,14 +204,14 @@ const resetsOf = (
         }
       : {};
     return {
-      account,
+      account: namedOf(account, file),
       index: file.auth_index,
       provider,
       resets: toResets(reading.grants, (grant) =>
         held === undefined ? offerOf(account, last, grant) : undefined
       ),
       state: "read",
-      ...unansweredOf(last, held, reading.grants),
+      ...unansweredOf(last, held, reading),
       ...present({ ...asked, unreadable: reading.unreadable || undefined }),
     } satisfies AccountResets;
   }).pipe(
@@ -266,10 +281,10 @@ const checkedPress = (
       Effect.catch(() => refuse("account_unreadable"))
     );
     const account = accountOf(provider, reading);
-    if (account !== input.account) {
+    if (namedOf(account, file) !== input.account) {
       return yield* refuse("account_changed");
     }
-    const last = yield* lastPress(account).pipe(
+    const last = yield* pressesOf(account).pipe(
       Effect.catch((error) => refuse(error))
     );
     if (heldUntil(last, now) !== undefined) {
@@ -283,7 +298,7 @@ const checkedPress = (
     if (grant === undefined) {
       return yield* refuse("changed");
     }
-    return { account, file, grant, last, now, provider, reading };
+    return { account, file, grant, last, provider, reading };
   });
 
 /** After a reset: the proxy forgets the account's pause, and the limits are read again. */
@@ -305,7 +320,7 @@ const afterwards = (connection: Connection, file: ResetFile, vendor: Vendor) =>
 export const resetUseLive = implement(resetUse, (input) =>
   Effect.gen(function* useHandler() {
     const { connection, log } = yield* open(input.instance);
-    const { account, file, grant, last, now, provider, reading } =
+    const { account, file, grant, last, provider, reading } =
       yield* checkedPress(connection, input).pipe(
         Effect.tapErrorTag("ResetRefused", ({ reason }) =>
           Effect.sync(() => {
@@ -314,22 +329,15 @@ export const resetUseLive = implement(resetUse, (input) =>
         )
       );
     const vendor = VENDORS[provider];
-    const wanted = grantOf(grant);
-    const sent: Press = {
-      at: now,
-      grant: wanted,
-      // The same reset after a lost answer keeps its request id, as Claude Code does, so a vendor
-      // that did take the first one can tell.
-      request:
-        last?.state === "sent" && last.grant === wanted
-          ? last.request
-          : randomUUID(),
-      state: "sent",
-      turn: (last?.turn ?? 0) + 1,
-    };
+    const { request, sent, settled } = nextPress(
+      last,
+      // Read now, after the vendor's answers: the hold counts from the send, however slow they were.
+      { at: yield* Clock.currentTimeMillis, grant: grantOf(grant) },
+      listedIn(reading)
+    );
     // Written before anything is sent: whatever happens next, this press is known.
     if (
-      !(yield* replacePress(account, last, sent).pipe(
+      !(yield* replacePresses(account, last, sent).pipe(
         Effect.catch((error) => refuse(error))
       ))
     ) {
@@ -339,7 +347,7 @@ export const resetUseLive = implement(resetUse, (input) =>
       connection,
       file,
       vendor,
-      vendor.use(reading, grant.id, sent.request)
+      vendor.use(reading, grant.id, request)
     );
     log.set({
       gateway: { reset: { outcome, provider, refills: grant.refills } },
@@ -347,12 +355,19 @@ export const resetUseLive = implement(resetUse, (input) =>
     if (outcome === "no_answer") {
       return { outcome, provider } satisfies ResetResult;
     }
-    // Unwritten, the press stays "sent" and only holds the account a little longer.
-    yield* replacePress(account, sent, { ...sent, state: "settled" }).pipe(
+    const used = outcome === "reset" || outcome === "already_used";
+    const answered = settled(used);
+    // Unwritten, the press stays "sent": the account is held a little longer and the use stays open.
+    yield* replacePresses(account, sent, answered).pipe(
       Effect.catch(() => Effect.logWarning("a settled reset was not recorded"))
     );
-    if (outcome !== "reset" && outcome !== "already_used") {
-      return { outcome, provider } satisfies ResetResult;
+    if (!used) {
+      const earlier = answered.unanswered.at(-1);
+      return {
+        outcome,
+        provider,
+        ...present({ earlier: earlier && iso(earlier.at) }),
+      } satisfies ResetResult;
     }
     const after = yield* afterwards(connection, file, vendor);
     if (after.warning !== undefined) {

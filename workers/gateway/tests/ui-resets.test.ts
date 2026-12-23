@@ -115,6 +115,10 @@ test("a Fable reset shows Fable's own week too, and an unstated one every limit 
     ["Weekly (Fable) limit: 70%", "Weekly limit: 88%", "5-hour limit: 40%"]
   );
   assert.match(
+    ask(reset({ refills: "fable" }), [five]).lines[1] ?? "",
+    /refills the 5-hour limit, if the account has one/u
+  );
+  assert.match(
     ask(reset({ refills: "fable" }), [five, week]).lines[2] ?? "",
     /^Weekly \(Fable\) limit: how much is used now is unknown/u
   );
@@ -164,7 +168,7 @@ test("the question tells two accounts with one address apart, by plan, organizat
   );
 });
 
-test("only an answer that settles it says nothing was used", () => {
+test("only an answer that settles it says this press used nothing", () => {
   const nothing: Record<ResetResult["outcome"], boolean> = {
     already_used: false,
     cooldown: true,
@@ -190,8 +194,16 @@ test("only an answer that settles it says nothing was used", () => {
     "signed_out",
   ] as const) {
     const text = outcomeText({ outcome, provider: "claude" });
-    assert.equal(text.startsWith("Nothing was used"), nothing[outcome], text);
+    assert.equal(
+      text.startsWith("This press used nothing"),
+      nothing[outcome],
+      text
+    );
   }
+  assert.equal(
+    outcomeText({ earlier: UNTIL, outcome: "cooldown", provider: "claude" }),
+    `This press used nothing: Claude wants a pause between resets. Try later. An earlier one, sent ${dayText(UNTIL)}, got no answer and may have been used.`
+  );
   assert.match(
     outcomeText({ outcome: "no_answer", provider: "codex" }),
     /may have been used/u
@@ -218,7 +230,7 @@ test("unknown, refused and unanswered each say why", () => {
   );
   assert.equal(
     refusedText({ reason: "account_changed" }),
-    "Nothing was used: another account is behind this row now."
+    "Nothing was sent: another account is behind this row now."
   );
   assert.match(
     unansweredText({ at: UNTIL, heldUntil: "2026-12-23T13:49:00Z" }),

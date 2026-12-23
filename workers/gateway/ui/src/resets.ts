@@ -190,7 +190,7 @@ export const question = (
   const does = {
     both: "It refills the 5-hour and weekly limits now.",
     fable:
-      "It gives back what Fable used of the week and refills the 5-hour limit. What other models used of the week stays used.",
+      "It gives back what Fable used of the week and refills the 5-hour limit, if the account has one. What other models used of the week stays used.",
     five_hour: "It refills the 5-hour limit now.",
     not_stated: `${vendor} does not state which limits it refills.${quoted}`,
     week: "It refills the weekly limit now.",
@@ -209,6 +209,7 @@ export const question = (
 
 /** How a use went, in one or two sentences. */
 export const outcomeText = ({
+  earlier,
   limits,
   outcome,
   provider,
@@ -217,23 +218,31 @@ export const outcomeText = ({
   const vendor = vendorName(provider);
   const text = {
     already_used: `${vendor} says this reset was already used.`,
-    cooldown: `Nothing was used: ${vendor} wants a pause between resets. Try later.`,
+    cooldown: `This press used nothing: ${vendor} wants a pause between resets. Try later.`,
     no_answer:
       "No answer came. The reset may have been used. It is not sent again by itself.",
-    not_allowed: `Nothing was used: ${vendor} does not allow this sign-in to use resets.`,
-    not_needed: `Nothing was used: ${vendor} says there is nothing to reset.`,
-    not_offered: `Nothing was used: ${vendor} no longer offers this reset.`,
-    not_sent: "Nothing was used: the proxy turned the request away.",
-    rate_limited: `Nothing was used: ${vendor} is limiting requests. Try later.`,
+    not_allowed: `This press used nothing: ${vendor} does not allow this sign-in to use resets.`,
+    not_needed: `This press used nothing: ${vendor} says there is nothing to reset.`,
+    not_offered: `This press used nothing: ${vendor} no longer offers this reset.`,
+    not_sent: "This press used nothing: the proxy turned the request away.",
+    rate_limited: `This press used nothing: ${vendor} is limiting requests. Try later.`,
     reset:
       limits === undefined
         ? "Reset used. The new limits could not be read yet."
         : `Reset used. New limits read ${timeText(limits.observedAt ?? "")}.`,
-    signed_out: `Nothing was used: ${vendor} did not accept the sign-in.`,
+    signed_out: `This press used nothing: ${vendor} did not accept the sign-in.`,
   }[outcome];
-  return warning === undefined
-    ? text
-    : `${text} The proxy may keep the account paused for a while.`;
+  return [
+    text,
+    earlier === undefined
+      ? undefined
+      : `An earlier one, sent ${dayText(earlier)}, got no answer and may have been used.`,
+    warning === undefined
+      ? undefined
+      : "The proxy may keep the account paused for a while.",
+  ]
+    .filter((part) => part !== undefined)
+    .join(" ");
 };
 
 /** A press the gateway turned away before anything was sent. */
@@ -246,7 +255,7 @@ export const refusedText = ({ reason }: Pick<ResetRefused, "reason">) => {
     changed: "what is offered has changed since you were asked",
     no_record: "the gateway cannot keep its record of uses",
   }[reason];
-  return `Nothing was used: ${why}.`;
+  return `Nothing was sent: ${why}.`;
 };
 
 /** A use nobody answered: what is known, and what to do. */
