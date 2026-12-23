@@ -413,8 +413,9 @@ test("a state worker that hangs holds up neither a start nor an answer for long"
     })
   );
   assert.ok(spent.start > 0 && spent.answer > 0, "neither met the hang");
-  assert.ok(spent.start <= 6000, `the start took ${spent.start} ms`);
-  assert.ok(spent.answer <= 15_000, `the answer took ${spent.answer} ms`);
+  // Two waits of 2 seconds for the start and four for the answer: one more is one too many.
+  assert.ok(spent.start < 6000, `the start took ${spent.start} ms`);
+  assert.ok(spent.answer < 10_000, `the answer took ${spent.answer} ms`);
 });
 
 test("one finished without a restart is used up too, though it could not be removed", async () => {
