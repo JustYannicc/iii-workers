@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer, Schema } from "effect";
+import { Effect, Exit, Layer, Logger, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
@@ -260,4 +260,33 @@ test("only worker names that fit the engine's rule and 64 characters reach the r
       assert.equal(world.records(SCOPE).length, 2);
     }).pipe(Effect.provide(world.layer))
   );
+});
+
+test("a refusal is logged once per reason, with connect's own sentence alone", async () => {
+  const world = makeWorld();
+  const lines: string[] = [];
+  const capture = Logger.layer([
+    Logger.make(({ message }) => {
+      lines.push(JSON.stringify(message));
+    }),
+  ]);
+  const insecure = {
+    ...notes,
+    api: { base_url: "http://notes.example.org/private-path" },
+  };
+  await Effect.runPromise(
+    Effect.gen(function* refusals() {
+      yield* refused();
+      yield* refused();
+      yield* refused(insecure);
+    }).pipe(
+      Effect.provide(Layer.mergeAll(TestClock.layer(), world.layer, capture))
+    )
+  );
+  const logged = lines.filter((line) =>
+    line.includes("A service's registration was refused")
+  );
+  assert.equal(logged.length, 2);
+  assert.equal(logged[0]?.includes(say("services.bad-name").text), true);
+  assert.ok(!lines.some((line) => line.includes("private-path")));
 });

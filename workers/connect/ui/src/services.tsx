@@ -25,7 +25,8 @@ import type { Tab } from "./look.ts";
 import type { McpServiceShown } from "./mcp-accounts.ts";
 import type { ServiceRow } from "./service-list.ts";
 import { searchServices } from "./service-search.ts";
-import { keepSort, keptSort, sorted, SORTS } from "./service-sort.ts";
+import { keepSort, keptSort, placesOf, sorted, SORTS } from "./service-sort.ts";
+import type { Places } from "./service-sort.ts";
 import type { StepRow } from "./steps.ts";
 import type { ServiceEntry, SuiteRow } from "./suites.ts";
 import { countsOf, servicesLine, tabsOf } from "./tally.ts";
@@ -143,6 +144,7 @@ export const Services = ({
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<Tab>("all");
   const [sort, setSort] = useState(keptSort);
+  const [held, setHeld] = useState<Places>();
   const [lastMcpStart, setLastMcpStart] = useState<{ id: string }>();
   const startMcp = (id: string) => {
     // A late success belongs to that click, even if the same service was tried again.
@@ -197,6 +199,15 @@ export const Services = ({
       index > 0
     );
   const filtered = searchServices(rows, search);
+  const places = placesOf(
+    rows,
+    sort,
+    JSON.stringify([sort, tab, search]),
+    held
+  );
+  if (places !== held) {
+    setHeld(places);
+  }
   const under = tabsOf(
     filtered,
     tab,
@@ -296,7 +307,7 @@ export const Services = ({
             </p>
           )}
           {TABS.map((each) => {
-            const listed = sorted(under[each.value], sort);
+            const listed = sorted(under[each.value], places);
             return (
               <TabsContent className="mt-2" key={each.value} value={each.value}>
                 {listed.length === 0 ? (
