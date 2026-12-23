@@ -89,7 +89,6 @@ const beginsSo = Effect.fnUntraced(function* beginsSo(comment: {
   const text = found.find((action) => action.id === id)?.data.text;
   if (text?.startsWith(starts_with) !== true) {
     yield* new NotWhatWasApproved({
-      approved: starts_with,
       id,
       what: "comment",
     });
