@@ -276,11 +276,24 @@ const saidOfKey = async (key: string) => {
   const registry = console.registry();
   registry.set(removeHere, { account: "work", suite: google(), who: "Ada" });
   await settled(registry, removeHere);
-  return registry.get(announcement)?.text ?? "";
+  return {
+    row: registry.get(problems).google,
+    said: registry.get(announcement)?.text ?? "",
+  };
 };
 
-test("Remove says when the account's key stays or goes later", async () => {
-  assert.equal(await saidOfKey("deleted"), "Google (Ada) is removed.");
-  assert.match(await saidOfKey("kept"), /still on this server/u);
-  assert.match(await saidOfKey("later"), /tries again every ten minutes/u);
+test("Remove says when the account's key stays or goes later, on the row too", async () => {
+  assert.deepEqual(await saidOfKey("deleted"), {
+    row: undefined,
+    said: "Google (Ada) is removed.",
+  });
+  for (const [key, words] of [
+    ["kept", /still on this server/u],
+    ["later", /tries again every ten minutes/u],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    const { row, said } = await saidOfKey(key);
+    assert.match(said, words);
+    assert.match(row ?? "", words);
+  }
 });

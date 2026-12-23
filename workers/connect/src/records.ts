@@ -74,7 +74,7 @@ export const collection = <A>(
           }
         }
         yield* Effect.logWarning(
-          `${scope} ${key} was not changed: ${MAX_SWAPS} writes came first in a row`
+          `a record of ${scope} was not changed: ${MAX_SWAPS} writes came first in a row`
         );
         return Option.none<{ readonly before: A; readonly after: A }>();
       }),
@@ -101,6 +101,10 @@ export const collection = <A>(
       Effect.map((values) =>
         values.flatMap((value) => Option.toArray(decode(value)))
       )
+    ),
+    /** All of them, or none when one does not decode: for a decision that may delete something. */
+    whole: state(call(stateList, { scope })).pipe(
+      Effect.map((values) => Option.all(values.map((value) => decode(value))))
     ),
     remove: (key: string) =>
       state(call(stateTake, { key, scope })).pipe(Effect.asVoid),

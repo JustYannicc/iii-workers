@@ -45,7 +45,7 @@ import type { Handover } from "./declared-entries.ts";
 import { consented, fitsValue, mayPaste } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
-import { endKey } from "./kept-keys.ts";
+import { endKey, markLeaving } from "./kept-keys.ts";
 import {
   bindKey,
   bindings,
@@ -68,6 +68,7 @@ import { keptKeyName } from "./secret-names.ts";
 import { atSite, siteOf } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
+import { changingLinks } from "./web-links.ts";
 
 const refused = (reason: Said): SignInFailed => signInFailed("key", reason);
 
@@ -676,11 +677,46 @@ const extrasOf = (input: typeof linkNewKey.input.Type): LinkExtras => {
 };
 
 /**
- * After Replace key: the key the account held before is deleted, if it was connect's (kept-keys.ts).
- * A delete that fails never fails the call: the account already holds the new key.
+ * Runs what gives an account another key, and ends the one it held (kept-keys.ts), marked before:
+ * a connect stopped in between still deletes it. Nobody renames or removes the account meanwhile.
  */
-const dropReplaced = (before: string | undefined, kept: string) =>
-  before === kept ? Effect.void : endKey(before);
+const replacingKey = <A, E, R>(
+  service: Service,
+  account: string | undefined,
+  /** The key it gets, when that is known: one it holds already stays. */
+  next: string | undefined,
+  replace: Effect.Effect<A, E, R>
+) =>
+  account === undefined
+    ? replace
+    : changingLinks(
+        Effect.gen(function* replaced() {
+          const before = (yield* accountsOf(suiteOf(service))).find(
+            (record) => record.account === account
+          )?.secret;
+          if (before === undefined || before === next) {
+            return yield* replace;
+          }
+          // Not marked, it stays: the account gets its new key all the same.
+          const marked = yield* markLeaving(before).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning(
+                "the key an account held before stays in the store",
+                cause
+              ).pipe(Effect.as(false))
+            )
+          );
+          const done = yield* replace.pipe(
+            // It stays the account's. A mark left behind is taken off by the next check.
+            Effect.tapError(() =>
+              endKey(before, marked).pipe(Effect.when(Effect.succeed(marked)))
+            )
+          );
+          yield* endKey(before, marked);
+          return done;
+        }),
+        service
+      );
 
 /** Keeps a pasted key and connects it: the page's one step for a key, declared or not. */
 const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
@@ -691,20 +727,18 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
     // is there: link refuses it once the account is gone (stillThere), on both paths below, and
     // connect's identity check holds it to that account's person (placeAccount).
     const replacing = extras.account !== undefined;
-    // The key Replace key replaces, as the account held it before; dropped once the account holds
-    // the new one (dropReplaced), on both paths below.
-    const before = replacing
-      ? (yield* accountsOf(suiteOf(service))).find(
-          (record) => record.account === extras.account
-        )?.secret
-      : undefined;
     // A key saved on the page before, and never connected: connected now as it is.
     if (input.key === undefined) {
       const saved = `secret://${savedKeyName(service.id)}`;
-      return yield* link(
-        { ...extras, secret: saved, service: service.id },
-        { nameByIdentity: true, onPage: true, replacing }
-      ).pipe(Effect.tap(() => dropReplaced(before, saved)));
+      return yield* replacingKey(
+        service,
+        extras.account,
+        saved,
+        link(
+          { ...extras, secret: saved, service: service.id },
+          { nameByIdentity: true, onPage: true, replacing }
+        )
+      );
     }
     const name = keptKeyName(suiteOf(service));
     // The name is reserved first: no other call uses it until this one binds or releases it.
@@ -724,11 +758,15 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
     // A key that does not connect is taken out of the store again; the person pastes it again.
     // One an account holds by now stays, whatever failed after the account was saved.
     const secret = `secret://${name}`;
-    return yield* link(
-      { ...extras, secret, service: service.id },
-      { fresh: name, nameByIdentity: true, onPage: true, replacing }
+    return yield* replacingKey(
+      service,
+      extras.account,
+      secret,
+      link(
+        { ...extras, secret, service: service.id },
+        { fresh: name, nameByIdentity: true, onPage: true, replacing }
+      )
     ).pipe(
-      Effect.tap(() => dropReplaced(before, secret)),
       // Replacing one account's key with one the service names someone or something else for (a
       // DNS token listing another zone first): said of accounts, not people, with what to do.
       Effect.mapError((failure) =>

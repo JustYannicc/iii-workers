@@ -2578,6 +2578,15 @@ const KEY_LEFT = {
   later: " Its key couldn't be deleted yet. iii tries again every ten minutes.",
 } as const;
 
+/** Says it on the suite's row, where a write's failure stands: what is said out loud nobody sees. */
+const sayOnRow = Effect.fnUntraced(function* sayOnRow(
+  suite: SuiteRow,
+  words: string
+) {
+  const registry = yield* AtomRegistry;
+  registry.set(problems, { ...registry.get(problems), [suite.id]: words });
+});
+
 /** Forgets one account and deletes its saved sign-in or key (connect::accounts::remove). */
 export const removeHere = consoleRuntime.fn<AccountAt>()(
   ({ account, suite, who }) =>
@@ -2587,7 +2596,15 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
         removeAccount,
         { account, service: suite.id },
         { timeout: REMOVE_TIMEOUT }
-      ).pipe(Effect.tap(() => forgetAsked(suite, account))),
+      ).pipe(
+        Effect.tap(() => forgetAsked(suite, account)),
+        // On the row too: what is said out loud alone is seen by nobody.
+        Effect.tap(({ key }) =>
+          key === undefined || key === "deleted"
+            ? Effect.void
+            : sayOnRow(suite, KEY_LEFT[key].trim())
+        )
+      ),
       ({ key }) =>
         `${suite.name} (${personOf(suite, who)}) is removed.${key === undefined ? "" : KEY_LEFT[key]}`
     ),

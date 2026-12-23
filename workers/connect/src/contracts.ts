@@ -2611,8 +2611,8 @@ export const removeAccount = defineFunction({
   output: Schema.Struct({
     account: AccountLabel,
     /**
-     * For an account with a key: whether the key went from the secret store too. `kept`: connect
-     * did not put it there, so it stays. `later`: the store did not delete it, and connect tries
+     * For an account with a key: whether the key is gone from the secret store too. `kept`: connect
+     * did not put it there, or another worker may read it, so it stays. `later`: the store did not delete it, and connect tries
      * again every ten minutes.
      */
     key: Schema.optionalKey(Schema.Literals(["deleted", "kept", "later"])),
