@@ -139,7 +139,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [simplelogin](workers/simplelogin) | SimpleLogin email aliases as functions, including an alias for a website in one call, for any SimpleLogin account connected through the connect worker. |
 | [spotify](workers/spotify) | Spotify search, library, playlists, listening and playback control as functions, for any Spotify account connected through connect. |
 | [todoist](workers/todoist) | Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through the connect worker. |
-| [trello](workers/trello) | Trello boards, lists and cards as functions, for any Trello account connected through Connect. |
+| [trello](workers/trello) | Trello boards, lists, cards and what is on them as functions, for any Trello account connected through Connect. |
 | [twitch](workers/twitch) | Followed channels, who is live, new broadcasts, clips and sending chat from a person's own Twitch account, behind the watching layer. |
 | [vercel](workers/vercel) | Vercel projects, deployments and their build logs as functions, for any Vercel account connected through connect. |
 | [web-sessions](workers/web-sessions) | Acts as a person on a website that has no API for their account, in a browser already signed in, without any caller holding the login. |
