@@ -206,6 +206,9 @@ export const entriesFor = (item: Item): readonly Entry[] => {
       return one(notice(item.failure.message, at));
     }
     case "command_execution": {
+      if (item.providerTurnId === null) {
+        return [];
+      }
       return toolEntries(item, TOOLS.command_execution(item), at);
     }
     case "dynamic_tool": {

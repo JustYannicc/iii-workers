@@ -22,9 +22,12 @@ export const sessionOf = (threadId: string) =>
     ? threadId.slice(FROM_CHAT.length)
     : `${SHOWN}${Buffer.from(threadId).toString("base64url")}`;
 
+/** Whether this chat is only a copy of a thread that began in T3. */
+export const isCopy = (sessionId: string) => sessionId.startsWith(SHOWN);
+
 /** The thread behind this chat. */
 export const threadOf = (sessionId: string) =>
-  sessionId.startsWith(SHOWN)
+  isCopy(sessionId)
     ? Buffer.from(sessionId.slice(SHOWN.length), "base64url").toString()
     : `${FROM_CHAT}${sessionId}`;
 

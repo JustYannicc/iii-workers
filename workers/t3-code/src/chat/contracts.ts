@@ -3,12 +3,7 @@
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
-import {
-  NoModelChosen,
-  NoSuchProject,
-  NotFromHarness,
-  NotSent,
-} from "../failures.ts";
+import { NotFromHarness } from "../failures.ts";
 import { T3Away, T3Refused } from "../t3/failures.ts";
 import { message } from "./stock.ts";
 
@@ -66,14 +61,7 @@ export const agentModels = defineFunction({
 export const takeTurn = defineFunction({
   description:
     "Called by the harness when a chat with T3 Code gets a message: passes it to the thread, or starts one.",
-  error: Schema.Union([
-    NoModelChosen,
-    NoSuchProject,
-    NotFromHarness,
-    NotSent,
-    T3Away,
-    T3Refused,
-  ]),
+  error: NotFromHarness,
   id: "t3-code::harness::turn",
   input: Schema.Struct({
     ...ofTurn,

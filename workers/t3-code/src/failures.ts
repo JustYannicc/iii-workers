@@ -29,11 +29,3 @@ export class NotFromHarness extends Schema.TaggedError<NotFromHarness>()(
   "NotFromHarness",
   {}
 ) {}
-
-/** A message that still waited when the person stopped the agent. The harness shows these words. */
-export class NotSent extends Schema.TaggedError<NotSent>()("NotSent", {}) {
-  // oxlint-disable-next-line class-methods-use-this -- a message for a person, the same each time.
-  override get message() {
-    return "it was not sent, because you stopped the agent before. Send it again if you still want it.";
-  }
-}

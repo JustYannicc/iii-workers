@@ -120,6 +120,20 @@ export const ensureChat = defineFunction({
   output: Schema.Struct({ created: Schema.Boolean }),
 });
 
+export const listChats = defineFunction({
+  description: "Chats, in pages.",
+  id: "session::list",
+  input: Schema.Struct({
+    cursor: text,
+    harnesses: Schema.Array(Schema.String),
+    limit: Schema.Int,
+  }),
+  output: Schema.Struct({
+    next_cursor: text,
+    sessions: Schema.Array(Schema.Struct({ session_id: Schema.String })),
+  }),
+});
+
 export const setMeta = defineFunction({
   description: "Changes a chat's title.",
   id: "session::set-meta",

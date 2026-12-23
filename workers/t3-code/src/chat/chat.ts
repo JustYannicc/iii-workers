@@ -20,6 +20,7 @@ import {
   entryOf,
   entryOfKey,
   goingOnKey,
+  isCopy,
   messageFromChat,
   messageKey,
   sessionOf,
@@ -29,6 +30,7 @@ import {
   append,
   deleteChat,
   ensureChat,
+  listChats,
   messages,
   openCard,
   report,
@@ -378,9 +380,60 @@ export const sync = (chat: Chat, view: ThreadView): Work<void> =>
     yield* keepCards(chat, view);
   });
 
+/** The copies of T3's threads that stand in iii's list. */
+export const copiesShown: Work<readonly string[]> = Effect.gen(
+  function* listing() {
+    const found: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page: typeof listChats.output.Type = yield* call(listChats, {
+        harnesses: [AGENT],
+        limit: PAGE,
+        ...(cursor === undefined ? undefined : { cursor }),
+      });
+      for (const { session_id: id } of page.sessions) {
+        if (isCopy(id)) {
+          found.push(id);
+        }
+      }
+      cursor = page.next_cursor;
+    } while (cursor !== undefined);
+    return found;
+  }
+);
+
+/** Takes a copy out of iii's list. The thread stays in T3, and the copy can be made again. */
+export const putAway = (sessionId: string): Work<void> =>
+  keepFate(sessionId, "away").pipe(
+    Effect.andThen(call(deleteChat, { session_id: sessionId })),
+    Effect.asVoid
+  );
+
+/** Says why a turn did not begin and ends it: the harness shows it as stopped, not as working. */
+export const endUnbegun = (
+  { sessionId }: Chat,
+  turnId: string,
+  why: string
+): Work<void> =>
+  Effect.gen(function* endsUnbegun() {
+    yield* call(append, {
+      entry_id: entryOf(turnId, "not-begun"),
+      message: notice(why, yield* Clock.currentTimeMillis),
+      origin: { turn_id: turnId },
+      session_id: sessionId,
+    });
+    yield* call(report, {
+      kind: "completed",
+      reason: why,
+      session_id: sessionId,
+      status: "failed",
+      turn_id: turnId,
+    });
+  });
+
 /** Said about a message that still waited when a person stopped the agent. */
 export const NOT_SENT =
-  "Your last message was not sent, because you stopped the agent. Send it again if you still want it.";
+  "Your message was not sent, because you stopped the agent. Send it again if you still want it.";
 
 /** Whether there is anything left to follow: a run at work, or a turn without its end. */
 export const isBusy = (chat: Chat) =>

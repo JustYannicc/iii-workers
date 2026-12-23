@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 
 import { WebSocketServer } from "@effect/platform-node/NodeWS";
 import type { WebSocket } from "@effect/platform-node/NodeWS";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 const RequestId = Schema.Union([Schema.String, Schema.Int]);
 const Frame = Schema.fromJsonString(
@@ -115,6 +115,14 @@ export const standIn = (options: {
   Effect.gen(function* serveT3() {
     const asked: Asked[] = [];
     const sockets = new Map<WebSocket, typeof RequestId.Type | null>();
+    /** The open streams of single threads, by the thread's id. */
+    const threads = new Map<
+      string,
+      { readonly requestId: typeof RequestId.Type; readonly ws: WebSocket }
+    >();
+    const readThreadId = Schema.decodeUnknownOption(
+      Schema.Struct({ threadId: Schema.String })
+    );
     const http = createServer();
     const server = new WebSocketServer({ noServer: true });
     http.on("upgrade", (request, socket, head) => {
@@ -165,7 +173,12 @@ export const standIn = (options: {
             return;
           }
           if ("stream" in answer) {
-            sockets.set(ws, requestId);
+            const single = readThreadId(frame.payload);
+            if (Option.isSome(single)) {
+              threads.set(single.value.threadId, { requestId, ws });
+            } else {
+              sockets.set(ws, requestId);
+            }
             for (const value of answer.stream) {
               send({ _tag: "Chunk", requestId, values: [value] });
             }
@@ -215,6 +228,17 @@ export const standIn = (options: {
             JSON.stringify({ _tag: "Chunk", requestId, values: [value] })
           );
         }
+      },
+      /** T3 sends an event of one thread, or `item` as it is, to whoever follows it. */
+      sendTo: (threadId: string, event: Schema.Json, item?: Schema.Json) => {
+        const open = threads.get(threadId);
+        open?.ws.send(
+          JSON.stringify({
+            _tag: "Chunk",
+            requestId: open.requestId,
+            values: [item ?? { event, kind: "event", sequence: 50 }],
+          })
+        );
       },
       url: `http://127.0.0.1:${port}`,
     };

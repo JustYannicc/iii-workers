@@ -6,7 +6,8 @@ import { stateGet, stateSet } from "iii-effect/state";
 
 const SCOPE = "t3-code-chats";
 
-const fate = Schema.Literals(["deleted", "shown"]);
+/** `away`: this worker took its copy out of the list itself, and makes it again when it is needed. */
+const fate = Schema.Literals(["away", "deleted", "shown"]);
 export type Fate = typeof fate.Type;
 
 const readFate = Schema.decodeUnknownOption(fate);

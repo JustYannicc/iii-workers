@@ -3,15 +3,17 @@
 import { Effect } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
-import { NotFromHarness, NotSent } from "../failures.ts";
+import { NotFromHarness } from "../failures.ts";
+import type { NoModelChosen, NoSuchProject } from "../failures.ts";
 import { idFor } from "../ids.ts";
 import { settings } from "../settings.ts";
+import type { T3Away, T3Refused } from "../t3/failures.ts";
 import type { T3Link } from "../t3/link.ts";
 import { openProjects } from "../t3/list.ts";
 import { T3 } from "../t3/t3.ts";
 import { chooseModel, findProject, titleFrom } from "../threads.ts";
 import { answerFor, isAsking, isOpen } from "./cards.ts";
-import { runOfTurn, stopRun } from "./chat.ts";
+import { NOT_SENT, runOfTurn, stopRun } from "./chat.ts";
 import type { Chat } from "./chat.ts";
 import { Chats } from "./chats.ts";
 import {
@@ -196,13 +198,50 @@ const passOn = (
   );
 };
 
+/** Why a message did not reach T3, in words for the person who wrote it. */
+const whyNot = (
+  failure: NoModelChosen | NoSuchProject | T3Away | T3Refused
+) => {
+  switch (failure._tag) {
+    case "NoModelChosen": {
+      return "Pick an agent and a model for this chat first.";
+    }
+    case "NoSuchProject": {
+      return failure.project === ""
+        ? "T3 Code has several projects. Choose the folder of one for this chat, or set the project for new chats in the settings of T3 Code."
+        : `T3 Code has no project named “${failure.project}”. Change the project for new chats in the settings of T3 Code.`;
+    }
+    case "T3Away": {
+      return `Your message was not sent. ${DETAILS[failure.reason]}`;
+    }
+    case "T3Refused": {
+      return "T3 Code did not take the message. Open the thread there to see why.";
+    }
+    default: {
+      return failure satisfies never;
+    }
+  }
+};
+
+/** Hands a message a person wrote in the console to its thread, or to a new one. */
+const bringToThread = (chat: Chat, turn: Turn, entryId: string) =>
+  Effect.gen(function* bringing() {
+    const t3 = yield* T3;
+    const chats = yield* Chats;
+    const link = yield* t3.link;
+    const list = yield* t3.list;
+    chat.turn = { entryId, id: turn.turn_id };
+    yield* list.threads.has(chat.threadId)
+      ? passOn(chat, link, turn, entryId)
+      : startThread(chat, link, turn, entryId);
+    yield* chats.follow(chat, link);
+  });
+
 export const turnLive = implement(takeTurn, (turn) =>
   Effect.gen(function* turnHandler() {
     yield* fromHarness;
     const log = yield* EvlogLogger;
-    const t3 = yield* T3;
     const chats = yield* Chats;
-    const link = yield* t3.link;
     const chat = chats.chatOf(turn.session_id);
     const entryId = turn.user_entry_id ?? "";
     log.set({ chat: { own: isOwnEntry(entryId), thread: chat.threadId } });
@@ -216,25 +255,27 @@ export const turnLive = implement(takeTurn, (turn) =>
           : { id: turn.turn_id, runId };
       return { accepted: true };
     }
-    // After a stop nothing goes on by itself: what still waited in iii's queue is not sent on.
-    // A message written after the stop is a new one.
+    // After a stop nothing goes on by itself. The console takes what waited back into its input
+    // box; what another caller left in the queue ends here. A message from after the stop is new.
     if ((turn.message?.timestamp ?? 0) < (chat.stoppedAt ?? 0)) {
-      return yield* new NotSent({});
+      yield* chats.giveUp(chat, turn.turn_id, NOT_SENT);
+      return { accepted: true };
     }
-    const list = yield* t3.list;
-    chat.turn = { entryId, id: turn.turn_id };
-    yield* (
-      list.threads.has(chat.threadId)
-        ? passOn(chat, link, turn, entryId)
-        : startThread(chat, link, turn, entryId)
-    ).pipe(
-      Effect.onError(() =>
-        Effect.sync(() => {
-          chat.turn = undefined;
-        })
-      )
+    const giveUp = (
+      failure: NoModelChosen | NoSuchProject | T3Away | T3Refused
+    ) => {
+      chat.turn = undefined;
+      log.set({ chat: { failure: failure._tag } });
+      return chats.giveUp(chat, turn.turn_id, whyNot(failure));
+    };
+    yield* bringToThread(chat, turn, entryId).pipe(
+      Effect.catchTags({
+        NoModelChosen: giveUp,
+        NoSuchProject: giveUp,
+        T3Away: giveUp,
+        T3Refused: giveUp,
+      })
     );
-    yield* chats.follow(chat, link);
     return { accepted: true };
   })
 );

@@ -17,6 +17,8 @@ export type Run = typeof run.Type;
 const base = {
   id: Schema.String,
   ordinal: Schema.Finite,
+  /** Null for a step of T3's own, such as making the folder ready. */
+  providerTurnId: Schema.NullOr(Schema.String),
   runId: Schema.NullOr(Schema.String),
   status: Schema.String,
   title: Schema.NullOr(Schema.String),

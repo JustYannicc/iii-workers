@@ -1,0 +1,201 @@
+// A stand-in for iii's harness and session manager, as far as a chat of another worker's agent
+// needs them. How each answers was read from their source (harness 1.22.0, session-manager 1.7.3)
+// and seen on an engine: a repeated entry id adds nothing, a repeated key answers the first turn,
+// a message during a turn waits, and the harness hands over a turn during the send itself.
+import { Effect } from "effect";
+import { call, implement } from "iii-effect";
+
+import { takeTurn } from "../src/chat/contracts.ts";
+import {
+  append,
+  deleteChat,
+  ensureChat,
+  listChats,
+  messages,
+  openCard,
+  report,
+  send,
+  setMeta,
+  turnStatus,
+  update,
+  withdrawCard,
+} from "../src/chat/stock.ts";
+import type { Message } from "../src/chat/stock.ts";
+
+interface Session {
+  cards: Map<string, string>;
+  entries: Map<string, Message>;
+  queue: { entryId: string; message: Message }[];
+  title: string;
+  turn?: { id: string; status: string };
+}
+
+export const harness = () => {
+  const sessions = new Map<string, Session>();
+  const sent = new Map<string, string>();
+  let turns = 0;
+
+  const sessionOf = (id: string) => {
+    const known = sessions.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+    const made: Session = {
+      cards: new Map(),
+      entries: new Map(),
+      queue: [],
+      title: "",
+    };
+    sessions.set(id, made);
+    return made;
+  };
+
+  /** Starts a turn as the harness does: the entry first, then the worker, all in one call. */
+  const begin = (sessionId: string, entryId: string, message: Message) =>
+    Effect.gen(function* beginTurn() {
+      const session = sessionOf(sessionId);
+      if (!session.entries.has(entryId)) {
+        session.entries.set(entryId, message);
+      }
+      turns += 1;
+      const turn = { id: `t_${turns}`, status: "running" };
+      session.turn = turn;
+      yield* call(takeTurn, {
+        message,
+        model: "m",
+        provider: "codex",
+        session_id: sessionId,
+        turn_id: turn.id,
+        user_entry_id: entryId,
+      }).pipe(
+        Effect.catch(() =>
+          Effect.sync(() => {
+            turn.status = "failed";
+          })
+        )
+      );
+      return turn.id;
+    });
+
+  /** A person writes in the console. */
+  const write = (sessionId: string, text: string, timestamp: number) => {
+    const message: Message = {
+      content: [{ text, type: "text" }],
+      role: "user",
+      timestamp,
+    };
+    const entryId = `e_${sessionId}_${sessionOf(sessionId).entries.size}_${text.length}`;
+    return begin(sessionId, entryId, message).pipe(
+      Effect.map((turnId) => ({ entryId, turnId }))
+    );
+  };
+
+  const live = [
+    implement(ensureChat, ({ session_id, title }) =>
+      Effect.sync(() => {
+        const created = !sessions.has(session_id);
+        if (created) {
+          sessionOf(session_id).title = title;
+        }
+        return { created };
+      })
+    ),
+    implement(listChats, () =>
+      Effect.sync(() => ({
+        sessions: [...sessions.keys()].map((session_id) => ({ session_id })),
+      }))
+    ),
+    implement(setMeta, ({ session_id, title }) =>
+      Effect.sync(() => {
+        sessionOf(session_id).title = title;
+        return {};
+      })
+    ),
+    implement(deleteChat, ({ session_id }) =>
+      Effect.sync(() => ({ deleted: sessions.delete(session_id) }))
+    ),
+    implement(append, ({ entry_id, message, session_id }) =>
+      Effect.sync(() => {
+        const { entries } = sessionOf(session_id);
+        if (!entries.has(entry_id)) {
+          entries.set(entry_id, message);
+        }
+        return { entry_id };
+      })
+    ),
+    implement(update, ({ content, entry_id, session_id, streaming }) =>
+      Effect.sync(() => {
+        const { entries } = sessionOf(session_id);
+        const before = entries.get(entry_id);
+        if (before !== undefined) {
+          entries.set(entry_id, {
+            ...before,
+            content,
+            streaming: streaming === true,
+          });
+        }
+        return { updated: before !== undefined };
+      })
+    ),
+    implement(messages, ({ session_id }) =>
+      Effect.sync(() => ({
+        messages: [...sessionOf(session_id).entries].map(
+          ([entry_id, message]) => ({ entry_id, message })
+        ),
+      }))
+    ),
+    implement(turnStatus, ({ session_id }) =>
+      Effect.sync(() => {
+        const turn = sessions.get(session_id)?.turn;
+        return turn === undefined
+          ? null
+          : { status: turn.status, turn_id: turn.id };
+      })
+    ),
+    implement(send, ({ idempotency_key: key, message, session_id }) =>
+      Effect.gen(function* sending() {
+        const first = sent.get(key);
+        if (first !== undefined) {
+          return { turn_id: first };
+        }
+        const session = sessionOf(session_id);
+        const entryId = `e_idem_${key}`;
+        if (session.turn?.status === "running") {
+          session.queue.push({ entryId, message });
+          return { queued: true, turn_id: session.turn.id };
+        }
+        const id = yield* begin(session_id, entryId, message);
+        sent.set(key, id);
+        return { turn_id: id };
+      })
+    ),
+    implement(report, ({ session_id, status, turn_id }) =>
+      Effect.gen(function* reporting() {
+        const session = sessionOf(session_id);
+        if (session.turn?.id !== turn_id || session.turn.status !== "running") {
+          return { ok: false };
+        }
+        session.turn.status = status;
+        const next = session.queue.shift();
+        if (next !== undefined) {
+          yield* begin(session_id, next.entryId, next.message);
+        }
+        return { ok: true };
+      })
+    ),
+    implement(openCard, ({ question_id, session_id }) =>
+      Effect.sync(() => {
+        sessionOf(session_id).cards.set(question_id, "open");
+        return { question_id };
+      })
+    ),
+    implement(withdrawCard, ({ question_id, session_id }) =>
+      Effect.sync(() => {
+        sessionOf(session_id).cards.set(question_id, "withdrawn");
+        return {};
+      })
+    ),
+  ] as const;
+
+  return { live, sessions, write };
+};
