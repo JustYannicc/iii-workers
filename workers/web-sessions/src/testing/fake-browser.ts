@@ -52,6 +52,8 @@ export interface FakeBrowser {
   readonly typedValues: () => readonly string[];
   /** Closes every open tab, as a person does: whoever waits in one is answered no. */
   readonly close: () => void;
+  /** How many hand-offs are open in a tab: more than one, and a press goes to an old one. */
+  readonly openHandOffs: (tab: string) => number;
   /** Whether a wait for Continue goes on after it was pressed from outside the tab. */
   neverAnswers: boolean;
   /** What a person does during a handoff, given the tab; answers whether they pressed continue. */
@@ -227,7 +229,7 @@ export const fakeBrowser = (
     through.send ?? (async (url, init) => await fetch(url, init));
   const typed: string[] = [];
   const tabs = new Map<string, Tab>();
-  const closers = new Map<string, () => void>();
+  const waits = new Map<string, Deferred.Deferred<boolean>[]>();
   const opens: FakeBrowser["opens"] = [];
   const state: Omit<FakeBrowser, "layer"> = {
     opened: { count: 0, open: 0 },
@@ -237,10 +239,13 @@ export const fakeBrowser = (
     close: () => {
       for (const id of tabs.keys()) {
         tabs.delete(id);
-        closers.get(id)?.();
+        for (const open of waits.get(id) ?? []) {
+          Deferred.doneUnsafe(open, Effect.succeed(false));
+        }
       }
     },
     neverAnswers: false,
+    openHandOffs: (id) => waits.get(id)?.length ?? 0,
     takesProxy: true,
     typedValues: () => [...typed],
     person: async () => await Promise.resolve(false),
@@ -248,12 +253,9 @@ export const fakeBrowser = (
 
   const makeTab = (id: string): Tab => {
     let jar: Cookie[] = [];
-    let waitingContinue: Deferred.Deferred<boolean> | undefined;
-    closers.set(id, () => {
-      if (waitingContinue !== undefined) {
-        Deferred.doneUnsafe(waitingContinue, Effect.succeed(false));
-      }
-    });
+    // Oldest first. The browser keeps one open whose caller went away, until it is confirmed.
+    const handOffs: Deferred.Deferred<boolean>[] = [];
+    waits.set(id, handOffs);
     const requested: Requested[] = [];
     const storage = new Map<string, Record<string, string>>();
     let url = "about:blank";
@@ -582,7 +584,7 @@ export const fakeBrowser = (
         Effect.gen(function* handingOff() {
           // Continue pressed from outside the tab (confirm) ends the wait as the banner does.
           const pressed = yield* Deferred.make<boolean>();
-          waitingContinue = pressed;
+          handOffs.push(pressed);
           return yield* Effect.raceAllFirst([
             Effect.promise(async () => await state.person(tab, instructions)),
             Deferred.await(pressed).pipe(
@@ -591,19 +593,23 @@ export const fakeBrowser = (
               )
             ),
             Effect.sleep(timeoutMs).pipe(Effect.as(false)),
-          ]);
-        }).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              waitingContinue = undefined;
-            })
-          )
-        ),
-      confirm: Effect.suspend(() =>
-        waitingContinue === undefined
+          ]).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                const at = handOffs.indexOf(pressed);
+                if (at !== -1) {
+                  handOffs.splice(at, 1);
+                }
+              })
+            )
+          );
+        }),
+      confirm: Effect.suspend(() => {
+        const oldest = handOffs.shift();
+        return oldest === undefined
           ? Effect.succeed(false)
-          : Deferred.succeed(waitingContinue, true)
-      ),
+          : Deferred.succeed(oldest, true);
+      }),
       id,
       locate: (target, select) =>
         run("locate", () => {

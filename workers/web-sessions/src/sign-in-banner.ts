@@ -110,6 +110,11 @@ export const whatIsLeft = <E, R>(
 ) =>
   Effect.gen(function* after() {
     const keep = { next: "keep" as const };
+    if (by.end === "noticed") {
+      // The hand-off stayed open while iii looked by itself. It ends before another one starts: the
+      // browser gives a press to the oldest that is open.
+      yield* tab.confirm.pipe(Effect.ignore);
+    }
     if (verdict.answer === "yes") {
       return keep;
     }
@@ -127,10 +132,6 @@ export const whatIsLeft = <E, R>(
     }
     if (!(yield* isOpen(tab))) {
       return { next: "closed" as const };
-    }
-    if (by.end === "noticed") {
-      // The banner stays while iii looks by itself. It goes now, since it says something new.
-      yield* tab.confirm.pipe(Effect.ignore);
     }
     if (answer === "no" || by.early) {
       const words = yield* stillToDo(tab, site, reason.why, take);
