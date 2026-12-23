@@ -15,14 +15,15 @@ export const service = defineService({
   },
   // A token that can do what its owner can: publish without a two-factor code each time, which a
   // person's approval of the exact release stands in for here. npm lets nobody but the person make
-  // the next one, and a token that writes lives 90 days at most.
+  // the next one, and a token that writes lives 90 days at most. npm means to end every token like
+  // this on 28 February 2027: from then on it takes one that may only stage.
   connecting: {
     key_from: {
       how: "On npm, choose Generate New Token. Tick Bypass two-factor authentication, choose All Packages with Read and write (publish and stage), and set the expiration to 90 days, the longest npm allows.",
       url: "https://www.npmjs.com/settings/~/tokens",
     },
   },
-  // A version npm takes only through staging, said in npm's own code.
+  // npm's code for a token that may only stage a release, never publish it.
   errors: { at: ["/code", "/error"], codes: ["E_STAGE_REQUIRED"] },
   identity: { id: "username", name: "username", path: "/-/whoami" },
 });

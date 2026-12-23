@@ -12,7 +12,7 @@ It needs `connect` and iii's `storage` worker on the same engine.
 
 ## When to Use
 
-- A person asks to publish a package: run `npm pack --json` in its folder, put the `.tgz` into storage with `storage::presignUrl`, then call `npm::packages::publish` with the `integrity` that `npm pack` printed. Pass `access: "public"` for a new scoped package everyone should get.
+- A person asks to publish a package: run `npm pack --json` in its folder, put the `.tgz` into storage with `storage::presignUrl`, then call `npm::packages::publish` with the `integrity` that `npm pack` printed. For a new scoped package everyone should get, pass `access: "public"`; leave `access` out for an existing one, since npm applies it to all its versions.
 - A publish ends in `ServiceUnavailable`: read `npm::packages::get` before trying again; the version may be out already.
 - People get the wrong version: `npm::tags::set` moves `latest` to another published version.
 - A version is broken: `npm::packages::deprecate` it with a message that names the one to use.
@@ -21,7 +21,7 @@ It needs `connect` and iii's `storage` worker on the same engine.
 ## Boundaries
 
 - Never publish unless the person asked for this release. A version number can never be used twice.
-- `ServiceRefused` with status 401 on a write: the token was made without Bypass two-factor authentication. The person makes a new one from npm's row on Connections. With code `E_STAGE_REQUIRED`: use `npm::packages::stage`.
+- `ServiceRefused` with status 401 on a write: the token was made without Bypass two-factor authentication. The person makes a new one from npm's row on Connections. With code `E_STAGE_REQUIRED` the token may only stage: use `npm::packages::stage`.
 - `NeedsPersonApproval` says why in `reason`: `not_allowed`, `allow_used` and `arguments_changed` mean ask again with the arguments the person should approve.
 - It cannot delete a version, change who maintains a package or make tokens; npm asks the person's own two-factor code for the last two. Never ask for a token or a code in a chat.
 - For `AccountNotFound` or `SignInRequired`, give the person its `sign_in_url`.

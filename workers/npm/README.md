@@ -41,7 +41,9 @@ npm pack --json   # filename and integrity
 }
 ```
 
-`npm::packages::publish` takes that, waits for the person's approval, checks that the file is exactly the one approved, and sends it as `npm publish <file>` would. It builds nothing and runs none of the package's scripts.
+`npm::packages::publish` takes that, waits for the person's approval, checks that the file is exactly the one approved, and sends it as `npm publish <file>` would. It reads the file in memory, builds nothing and runs none of the package's scripts. Unlike npm it does not add `gitHead`, contributors from an `AUTHORS` file, or man pages from `directories.man` to what the registry shows. It cannot add a provenance statement either, which npm makes only in a CI run, so `publishConfig.provenance` has no effect here.
+
+`access` counts for the whole package: npm opens or closes an existing package, its older versions included. Leave it out to keep an existing package as it is.
 
 ## Configuration
 
@@ -51,7 +53,7 @@ This worker has no settings. On the **Connections** page, choose **npm** and pas
 - **Read and write (publish and stage)** for **All Packages**.
 - An expiration of **90 days**, the longest npm allows for a token that writes.
 
-npm lets only the person make the next token, with their own two-factor code, so it cannot be renewed by a worker. npm also plans to [end direct publishing with such tokens](https://blog.github.com/changelog/2026-12-14-npm-ending-bypass-2fa-direct-publishing-feb-28-2027-whats-next-ga/) on 28 February 2027. From then a token can stage a release (`npm::packages::stage`), which a maintainer releases on npmjs.com, and [trusted publishing](https://docs.npmjs.com/trusted-publishers/) publishes from a CI workflow with no token.
+npm lets only the person make the next token, with their own two-factor code, so it cannot be renewed by a worker. npm also plans to [end direct publishing with such tokens](https://blog.github.com/changelog/2026-12-14-npm-ending-bypass-2fa-direct-publishing-feb-28-2027-whats-next-ga/) on 28 February 2027 and to expire every one of them that day, whatever its own expiration. After that a new token with **Read and write (stage only)** can stage a release (`npm::packages::stage`), which a maintainer releases on npmjs.com, and [trusted publishing](https://docs.npmjs.com/trusted-publishers/) publishes from a CI workflow with no token.
 
 Connect checks the account with `GET https://registry.npmjs.org/-/whoami` and names it by the username npm answers.
 
@@ -76,7 +78,7 @@ Every function takes `account`, the name of a connected npm account, and uses th
 | --- | --- | --- |
 | `PackageRefused` | The file is not the package, version or integrity the call names, or its `package.json` forbids it. Nothing was sent | Pack again and name the new file |
 | `NeedsPersonApproval` | No person approved exactly this call | Ask again with the arguments the person should approve |
-| `ServiceRefused` | npm said no: 401 on a write is a token without the bypass, 403 a version that exists or a package the token may not write, `E_STAGE_REQUIRED` a package that takes only staged releases | Make a new token, raise the version, or stage it |
+| `ServiceRefused` | npm said no: 401 on a write is a token without the bypass, 403 a version that exists or a package the token may not write, `E_STAGE_REQUIRED` a token that may only stage | Make a new token, raise the version, or stage it |
 | `ServiceUnavailable` | npm or connect did not answer. The version may be out | Read `npm::packages::get` first |
 | `AccountNotFound`, `SignInRequired` | No account by that name, or npm refused the token | A person opens its `sign_in_url` |
 
