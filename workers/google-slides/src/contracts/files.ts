@@ -44,7 +44,8 @@ export const copyPresentation = defineFunction({
   input: on({
     folder_id: optional(
       Folder.annotate({
-        description: "A Drive folder; the original's unless given.",
+        description:
+          "A Drive folder; the original's unless given. A shared folder is refused, since everyone in it would get the copy: name one that is not, or root for My Drive.",
       })
     ),
     title: optional(

@@ -7,7 +7,6 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  copyFile,
   createFile,
   createPermission,
   cseKeyService,
@@ -139,17 +138,7 @@ test("update renames, stars, trashes and moves in one patch", async () => {
   );
 });
 
-test("copy, delete, empty-trash, generate-ids and cse-key-service", async () => {
-  await expectCall(
-    copyFile,
-    { id: "file1", name: "Copy" },
-    { ...FOLDER, id: "copy1" },
-    {
-      body: { name: "Copy" },
-      method: "POST",
-      path: "/drive/v3/files/file1/copy",
-    }
-  );
+test("delete, empty-trash, generate-ids and cse-key-service", async () => {
   assert.deepEqual(
     await expectCall(deleteFile, { id: "file1" }, null, {
       method: "DELETE",

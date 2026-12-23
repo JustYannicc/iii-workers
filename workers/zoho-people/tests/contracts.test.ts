@@ -73,8 +73,10 @@ const WRITES = new Set([
   "zoho-people::leave::create",
   "zoho-people::pages::sign-in",
   "zoho-people::time-logs::create",
+  "zoho-people::time-logs::create-for",
   "zoho-people::time-logs::delete",
   "zoho-people::time-logs::update",
+  "zoho-people::time-logs::update-for",
   "zoho-people::timesheets::create",
 ]);
 
@@ -86,7 +88,9 @@ test("exactly the functions that change nothing are read-only, and only those ar
       value !== null &&
       "id" in value &&
       typeof value.id === "string" &&
-      value.id.startsWith("zoho-people::")
+      value.id.startsWith("zoho-people::") &&
+      // What the person approving a call reads, for the gate alone.
+      !value.id.endsWith("::describe")
   );
   const permissions = await readFile(
     new URL("../iii-permissions.yaml", import.meta.url),
@@ -97,7 +101,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
     .flatMap(
       (line) => /^ {2}- (?<id>zoho-people::\S+)$/u.exec(line)?.groups?.id ?? []
     );
-  assert.equal(contracts.length, 54);
+  assert.equal(contracts.length, 56);
   for (const contract of contracts) {
     assert.equal(
       contract.readOnly === true,

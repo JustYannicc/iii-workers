@@ -11,7 +11,10 @@ import { defineFunction } from "iii-effect/contract";
 import { Done, NotOffered, refusing } from "./routes.ts";
 import { account, Failure, Range, sheet_id, spreadsheet_id } from "./shared.ts";
 
-const folder_id = Id.annotate({ description: "A Drive folder's id." });
+const folder_id = Id.annotate({
+  description:
+    "A Drive folder's id, of one that is not shared; root is My Drive.",
+});
 
 /** A struct whose optional fields are alternatives: exactly one of them is given. */
 const exactlyOne = <S extends Schema.Top & { readonly Type: object }>(

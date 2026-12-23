@@ -121,8 +121,8 @@ test("an upload is one multipart request: metadata, then the bytes", async () =>
     call(uploadFile, {
       base64: PNG,
       content_type: "image/png",
+      description: "Monstera",
       name: "plant.png",
-      parent_id: "folder1",
     })
   );
   assert.ok(result._tag === "Success");
@@ -137,7 +137,7 @@ test("an upload is one multipart request: metadata, then the bytes", async () =>
   assert.ok(boundary !== undefined);
   const raw = Buffer.from(request?.body_base64 ?? "", "base64");
   const text = raw.toString("latin1");
-  assert.match(text, /\{"name":"plant\.png","parents":\["folder1"\]\}/u);
+  assert.match(text, /\{"description":"Monstera","name":"plant\.png"\}/u);
   assert.match(text, /Content-Type: image\/png/u);
   assert.ok(raw.includes(Buffer.from(PNG, "base64")));
   assert.ok(text.endsWith(`--${boundary}--`));

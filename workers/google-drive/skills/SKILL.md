@@ -15,7 +15,7 @@ It needs `connect` on the same engine and a Google account with Drive turned on.
 - A person asks for a document and does not say where: `google-drive::files::search` with plain words as `text`. Each result names its `account`; pass it on to the next call.
 - Dates, owners or folders: `query` in Drive's own language, such as `'<folder id>' in parents` or `modifiedTime > '2026-11-01T00:00:00'`.
 - What a document says, or a pasted Docs, Sheets, Slides or Drive link: `google-drive::files::read` with the id or the link. It returns at most the worker's `maxChars` setting (100,000 unless changed), or fewer with `max_chars`; when `truncated`, pass `next_char` back as `from_char` for the rest.
-- A person wants a file as it is, or to put one into Drive: `google-drive::files::download` (a Google file as PDF or Office) or `google-drive::files::upload`.
+- A person wants a file as it is, or to put one into Drive: `google-drive::files::download` (a Google file as PDF or Office) or `google-drive::files::upload`. Uploading and copying refuse a shared folder, since everyone in it would get the file: put it in My Drive, then move it with `google-drive::files::update`.
 - Tidying: `google-drive::files::create` for a folder, an empty Doc or a shortcut, `google-drive::files::update` to rename, star, color, move (`add_parents` with `remove_parents`), trash or lock.
 - Drive's own views are `google-drive::files::list` queries: Shared with me `sharedWithMe`, Starred `starred = true`, Trash `trashed = true`; Recent and Storage are `order` `opened` and `largest`.
 - Sharing: `google-drive::permissions::create` with `type` `user` and an email; Drive emails the person unless `notify` is false. `google-drive::access-proposals::list` shows who asked for access.

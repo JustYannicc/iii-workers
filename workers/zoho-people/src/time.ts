@@ -2,6 +2,7 @@
 // it takes when told), jobs, projects and clients on its newer one.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   Listed,
@@ -15,6 +16,7 @@ import {
 } from "./answers.ts";
 import {
   createTimeLog,
+  createTimeLogFor,
   createTimesheet,
   deleteTimeLogs,
   listClients,
@@ -22,7 +24,10 @@ import {
   listProjects,
   listTimeLogs,
   listTimesheets,
+  describeCreateFor,
+  describeUpdateFor,
   updateTimeLog,
+  updateTimeLogFor,
 } from "./contracts/time.ts";
 import type { Job, Project, TimeLog, Timesheet } from "./contracts/time.ts";
 import { clockOf, clockOfMinutes, dayOf, hoursOf } from "./dates.ts";
@@ -146,9 +151,12 @@ const howLong = (input: { hours?: number; from?: string; to?: string }) => ({
 const loggedId = (body: typeof LoggedAnswer.Type) =>
   body.response.result?.[0]?.timeLogId;
 
-export const createTimeLogLive = implement(createTimeLog, (input) =>
+const create = (
+  input: typeof createTimeLog.input.Type,
+  employee: string | undefined
+) =>
   Effect.gen(function* logTime() {
-    const user = yield* emailOf(input.account, input.employee);
+    const user = yield* emailOf(input.account, employee);
     const body = yield* ask({
       account: input.account,
       method: "POST",
@@ -169,12 +177,14 @@ export const createTimeLogLive = implement(createTimeLog, (input) =>
       return yield* unexpected("Zoho said the time was logged but gave no id");
     }
     return { id };
-  })
-);
+  });
 
-export const updateTimeLogLive = implement(updateTimeLog, (input) =>
+const update = (
+  input: typeof updateTimeLog.input.Type,
+  employee: string | undefined
+) =>
   Effect.gen(function* changeTime() {
-    const user = yield* emailOf(input.account, input.employee);
+    const user = yield* emailOf(input.account, employee);
     const body = yield* ask({
       account: input.account,
       method: "POST",
@@ -192,7 +202,74 @@ export const updateTimeLogLive = implement(updateTimeLog, (input) =>
       },
     }).pipe(service.as(LoggedAnswer));
     return { id: loggedId(body) ?? input.id };
-  })
+  });
+
+// The contract refuses an employee here, so this is always the person's own time.
+export const createTimeLogLive = implement(createTimeLog, (input) =>
+  create(input, undefined)
+);
+
+export const createTimeLogForLive = implement(
+  createTimeLogFor,
+  ({ employee, ...input }) =>
+    Effect.gen(function* logTheirs() {
+      yield* requirePersonApproval(createTimeLogFor);
+      return yield* create(input, employee);
+    })
+);
+
+export const updateTimeLogLive = implement(updateTimeLog, (input) =>
+  update(input, undefined)
+);
+
+export const updateTimeLogForLive = implement(
+  updateTimeLogFor,
+  ({ employee, ...input }) =>
+    Effect.gen(function* changeTheirs() {
+      yield* requirePersonApproval(updateTimeLogFor);
+      return yield* update(input, employee);
+    })
+);
+
+const from = (account: string | undefined) =>
+  account === undefined ? "the default account" : `account ${account}`;
+
+const duration = (input: {
+  readonly hours?: number;
+  readonly from?: string;
+  readonly to?: string;
+}) =>
+  input.hours === undefined
+    ? `${input.from} to ${input.to}`
+    : `${input.hours} hours`;
+
+/** What a time log becomes, each only when given. */
+const changes = (input: typeof updateTimeLogFor.input.Type) =>
+  [
+    input.date === undefined ? undefined : `day ${input.date}`,
+    input.hours === undefined && input.from === undefined
+      ? undefined
+      : duration(input),
+    input.job_id === undefined ? undefined : `job ${input.job_id}`,
+    input.billable === undefined
+      ? undefined
+      : `${input.billable ? "" : "not "}billable`,
+    input.work_item === undefined ? undefined : `item "${input.work_item}"`,
+    input.description === undefined
+      ? undefined
+      : `description "${input.description}"`,
+  ].filter((each) => each !== undefined);
+
+export const describeCreateForLive = implementDescription(
+  describeCreateFor,
+  (input: typeof createTimeLogFor.input.Type) =>
+    `Log ${duration(input)} on ${input.date} for ${input.employee} in Zoho People, job ${input.job_id}${input.description === undefined ? "" : `, "${input.description}"`}, from ${from(input.account)}`
+);
+
+export const describeUpdateForLive = implementDescription(
+  describeUpdateFor,
+  (input: typeof updateTimeLogFor.input.Type) =>
+    `Change ${input.employee}'s time log ${input.id} in Zoho People to: ${changes(input).join(", ") || "nothing new"}; from ${from(input.account)}`
 );
 
 export const deleteTimeLogsLive = implement(deleteTimeLogs, (input) =>

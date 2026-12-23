@@ -1,15 +1,21 @@
 // Time tracking against a stand-in for connect and Zoho People.
 import assert from "node:assert/strict";
 
-import { call } from "iii-effect";
+import { call, serve } from "iii-effect";
+import { GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
   createTimeLog,
+  createTimeLogFor,
   createTimesheet,
   deleteTimeLogs,
+  describeUpdateFor,
   listJobs,
   listTimeLogs,
+  NeedsPersonApproval,
+  updateTimeLog,
+  updateTimeLogFor,
 } from "../src/contracts.ts";
 import { standIn, zoho } from "./stand-in.ts";
 
@@ -160,6 +166,74 @@ test("logging time sends hours or a range, never both", async () => {
     assert.ok(each._tag === "Failure", JSON.stringify(wrong[index]));
   }
   assert.equal(sent.length, 1);
+});
+
+const LOGGED = zoho({
+  response: { result: [{ timeLogId: "900000000000000011" }], status: 0 },
+});
+const time = { date: "2026-03-05", hours: 1, job_id: "1" };
+const theirs = { ...time, employee: "grace@example.com" };
+const change = { employee: "grace@example.com", hours: 2, id: "7" };
+const gate = new GateStandIn();
+const fromSession = { metadata: { __harness_session: "s_1" } };
+
+test("the person's own functions refuse another employee, and log nothing", async () => {
+  const { run, sent } = standIn(LOGGED);
+  const refused = [
+    await run(call(createTimeLog, theirs)),
+    await run(call(updateTimeLog, change)),
+  ];
+  assert.deepEqual(
+    refused.map(({ _tag }) => _tag),
+    ["Failure", "Failure"]
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("another employee's time is logged and changed only once the person approved exactly that", async () => {
+  gate.clear();
+  const { run, sent } = standIn(LOGGED, {
+    caller: "harness",
+    others: serve(gate.consume),
+  });
+  const refused = [
+    await run(call(createTimeLogFor, theirs, fromSession)),
+    await run(call(updateTimeLogFor, change, fromSession)),
+  ];
+  for (const result of refused) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NeedsPersonApproval
+    );
+  }
+  assert.equal(sent.length, 0);
+  gate.allow(createTimeLogFor, theirs, "s_1");
+  gate.allow(updateTimeLogFor, change, "s_1");
+  const done = [
+    await run(call(createTimeLogFor, theirs, fromSession)),
+    await run(call(updateTimeLogFor, change, fromSession)),
+  ];
+  assert.deepEqual(
+    done.map(({ _tag }) => _tag),
+    ["Success", "Success"]
+  );
+  assert.deepEqual(
+    sent.map((each) => each.query?.user),
+    ["grace@example.com", "grace@example.com"]
+  );
+});
+
+test("the person approving a change to another's time reads what changes", async () => {
+  const { run } = standIn(LOGGED);
+  const line = await run(
+    call(describeUpdateFor, {
+      arguments: { ...change, billable: false, description: "Audit" },
+    })
+  );
+  assert.ok(line._tag === "Success");
+  assert.match(
+    JSON.stringify(line.success),
+    /Change grace@example\.com's time log 7 in Zoho People to: 2 hours, not billable, description \\"Audit\\"; from the default account/u
+  );
 });
 
 test("deleting time logs sends their ids in one request", async () => {

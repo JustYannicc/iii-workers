@@ -44,6 +44,7 @@ export {
   TimeLog,
   Timesheet,
   createTimeLog,
+  createTimeLogFor,
   createTimesheet,
   deleteTimeLogs,
   listClients,
@@ -52,6 +53,9 @@ export {
   listTimeLogs,
   listTimesheets,
   updateTimeLog,
+  updateTimeLogFor,
+  describeCreateFor,
+  describeUpdateFor,
 } from "./contracts/time.ts";
 export {
   NeedsAnotherRoute,
@@ -94,4 +98,5 @@ export {
   listPermissions,
   listRemoteWork,
 } from "./contracts/requests.ts";
+export { NeedsPersonApproval } from "person-approval/contract";
 export { Failure, ServiceRefused, UnexpectedAnswer } from "./shapes.ts";

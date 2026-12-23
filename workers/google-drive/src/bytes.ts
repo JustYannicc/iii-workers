@@ -26,6 +26,8 @@ import {
   FILE_FIELDS,
   fileAt,
   note,
+  notShared,
+  ONLY_MINE,
   SHORTCUT,
 } from "./drive.ts";
 import { fileIdOf } from "./links.ts";
@@ -175,6 +177,9 @@ const multipart = (
 // https://developers.google.com/workspace/drive/api/guides/manage-uploads#multipart
 export const uploadFileLive = implement(uploadFile, (input) =>
   Effect.gen(function* upload() {
+    if (input.parent_id !== undefined) {
+      yield* notShared(input.account, input.parent_id);
+    }
     const meta = given({
       description: input.description,
       mimeType:
@@ -194,6 +199,11 @@ export const uploadFileLive = implement(uploadFile, (input) =>
           }),
       query: {
         fields: DETAIL_FIELDS,
+        // Left out of a new version: its file keeps the visibility it has.
+        ignoreDefaultVisibility:
+          input.replace_id === undefined
+            ? ONLY_MINE.ignoreDefaultVisibility
+            : undefined,
         supportsAllDrives: true,
         uploadType: "multipart",
       },

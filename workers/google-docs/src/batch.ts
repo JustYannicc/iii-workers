@@ -28,14 +28,15 @@ interface Target {
   readonly account?: string | undefined;
   readonly document_id: string;
   readonly required_revision_id?: string | undefined;
-  readonly suggest?: boolean | undefined;
+  /** `suggest` proposes the edits for the document's editors to decide on, instead of making them. */
+  readonly mode?: "suggest";
 }
 
 /** How Google is to apply the requests, or nothing to say when they are plain edits. */
 const writeControlOf = (target: Target) => {
   const control = given({
     requiredRevisionId: target.required_revision_id,
-    writeMode: target.suggest === true ? "SUGGEST" : undefined,
+    writeMode: target.mode === "suggest" ? "SUGGEST" : undefined,
   });
   return Object.keys(control).length === 0 ? {} : { writeControl: control };
 };
@@ -57,7 +58,7 @@ export const edit = (
             .join("+")
         ),
         revision_required: target.required_revision_id !== undefined,
-        suggest: target.suggest === true,
+        suggest: target.mode === "suggest",
       },
     });
     const answer = yield* service

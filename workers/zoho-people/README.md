@@ -82,7 +82,7 @@ Of the 27 things below, 20 go through Zoho's API, 7 through another route (2 bui
 | Check in or out | `attendance::check-in`, `::check-out` |  |  |
 | Add, change or delete entries | `attendance-entries::create`, `::update`, `::delete` |  |  |
 | Regularize a past day | `attendance::regularize` |  |  |
-| Log, change or delete time | `time-logs::list`, `::create`, `::update`, `::delete` |  |  |
+| Log, change or delete time | `time-logs::list`, `::create`, `::update`, `::delete`; another employee's: `::create-for`, `::update-for` |  |  |
 | Run a timer: start, pause, resume, see it | `timers::start`, `::pause`, `::resume`, `::get` |  |  |
 | See jobs, projects and clients | `jobs::list`, `projects::list`, `clients::list` |  |  |
 | Create a timesheet and send it for approval | `timesheets::list`, `::create` |  |  |
@@ -119,7 +119,9 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `zoho-people::attendance::regularize` | Ask for a past day to be corrected |
 | `zoho-people::attendance::break-start`, `::break-end` | Start or end a break (refuses until its route is built) |
 | `zoho-people::time-logs::list` | Time logged over at most 31 days |
-| `zoho-people::time-logs::create`, `::update`, `::delete` | Log, change or remove time |
+| `zoho-people::time-logs::create` | Log the person's own time |
+| `zoho-people::time-logs::update`, `::delete` | Change or remove a time log by its id. `::update` names the person to Zoho; whether Zoho then refuses the id of somebody else's log is not documented, so a deployment that lets agents log time without asking should still ask before these two |
+| `zoho-people::time-logs::create-for`, `::update-for` | Log or change another employee's time, where the account may; each call runs only once the person approved exactly it |
 | `zoho-people::timers::get`, `::start`, `::pause`, `::resume` | The running timer, and running one; Zoho's stop is a pause |
 | `zoho-people::jobs::list`, `zoho-people::projects::list`, `zoho-people::clients::list` | What time is logged against |
 | `zoho-people::timesheets::list`, `::create` | Timesheets, and sending a period for approval |

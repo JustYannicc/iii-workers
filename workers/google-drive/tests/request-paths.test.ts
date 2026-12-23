@@ -87,10 +87,12 @@ const fileOf = (id: string) => ({
     {
       [DOC]: "application/vnd.google-apps.document",
       [SHORTCUT]: "application/vnd.google-apps.shortcut",
+      root: "application/vnd.google-apps.folder",
       [TEXT]: "text/plain",
     }[id] ?? "image/png",
   modifiedTime: "2026-12-01T09:00:00.000Z",
   name: "Q3 plan/draft",
+  shared: false,
   shortcutDetails: { targetId: DOC },
 });
 
@@ -259,7 +261,7 @@ const cases: readonly Case[] = [
       name: "Q3 plan/draft",
     }),
     [
-      `POST /upload/drive/v3/files?fields=${DETAILS}&supportsAllDrives=true&uploadType=multipart`,
+      `POST /upload/drive/v3/files?fields=${DETAILS}&ignoreDefaultVisibility=true&supportsAllDrives=true&uploadType=multipart`,
     ],
   ],
   [
@@ -403,7 +405,9 @@ const cases: readonly Case[] = [
     "copying a file",
     call(copyFile, { id: FILE }),
     [
-      `POST /drive/v3/files/1Fi_le-A/copy?fields=${DETAILS}&supportsAllDrives=true`,
+      "GET /drive/v3/files/1Fi_le-A?fields=mimeType%2Cparents&supportsAllDrives=true",
+      "GET /drive/v3/files/root?fields=driveId%2CmimeType%2Cshared&supportsAllDrives=true",
+      `POST /drive/v3/files/1Fi_le-A/copy?fields=${DETAILS}&ignoreDefaultVisibility=true&supportsAllDrives=true`,
     ],
   ],
   [

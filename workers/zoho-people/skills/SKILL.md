@@ -48,6 +48,7 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - `zoho-people::time-logs::list` — time logged against jobs, at most 31 days at a time.
 - `zoho-people::time-logs::create` — log time against a job, as hours or a range of the day.
 - `zoho-people::time-logs::update` — change a time log.
+- `zoho-people::time-logs::create-for`, `zoho-people::time-logs::update-for` — the same for another employee, once the person approves the call.
 - `zoho-people::time-logs::delete` — remove time logs.
 - `zoho-people::timers::get` — the timer running now, if any.
 - `zoho-people::timers::start` — start a timer on a job.

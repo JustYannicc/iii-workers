@@ -48,7 +48,10 @@ import { routesLive } from "./routes.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import {
+  createTimeLogForLive,
   createTimeLogLive,
+  describeCreateForLive,
+  describeUpdateForLive,
   createTimesheetLive,
   deleteTimeLogsLive,
   listClientsLive,
@@ -56,6 +59,7 @@ import {
   listProjectsLive,
   listTimeLogsLive,
   listTimesheetsLive,
+  updateTimeLogForLive,
   updateTimeLogLive,
 } from "./time.ts";
 import {
@@ -86,7 +90,11 @@ const functions = serve(
   deleteAttendanceLive,
   regularizeLive,
   listTimeLogsLive,
+  createTimeLogForLive,
+  describeCreateForLive,
+  describeUpdateForLive,
   createTimeLogLive,
+  updateTimeLogForLive,
   updateTimeLogLive,
   deleteTimeLogsLive,
   listJobsLive,

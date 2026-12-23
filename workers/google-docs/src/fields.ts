@@ -73,10 +73,21 @@ export const segmentId = Schema.optionalKey(
   })
 );
 
+/**
+ * Kept as a field that takes only false, not left out: a field a contract does not know is dropped,
+ * so a call that asks for a suggestion would make the edit.
+ */
 export const suggest = Schema.optionalKey(
-  Schema.Boolean.annotate({
+  Schema.Literal(false).annotate({
     description:
-      "Make the change a suggestion, as in Suggesting mode, for the document's editors to accept or reject. false unless given.",
+      "Only false. To propose a change for the document's editors to accept or reject, use google-docs::suggestions::create, which needs the person's approval: Google may email the document's owner.",
+  })
+);
+
+/** The same for an edit that Google does not take as a suggestion at all. */
+export const neverSuggested = Schema.optionalKey(
+  Schema.Literal(false).annotate({
+    description: "Only false: this edit cannot be made as a suggestion.",
   })
 );
 
@@ -219,7 +230,7 @@ export const target = {
 export const inSegment = { ...target, segment_id: segmentId };
 
 /**
- * An edit offered without `suggest`: Google refuses some requests in Suggesting mode (tabs, named
+ * An edit that cannot be a suggestion: Google refuses some requests in Suggesting mode (tabs, named
  * ranges, column widths, deleting headers and footers), and this worker offers suggestions only
  * for the document's content and formatting.
  */
@@ -227,6 +238,7 @@ export const plain = {
   account,
   document_id: documentId,
   required_revision_id: requiredRevisionId,
+  suggest: neverSuggested,
   tab_id: tabId,
 };
 

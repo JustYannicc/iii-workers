@@ -24,7 +24,8 @@ export const copyDocument = defineFunction({
     ...doc,
     folder_id: Schema.optionalKey(
       Id.annotate({
-        description: "The copy's folder; the original's unless given.",
+        description:
+          "The copy's folder; the original's unless given. A shared folder is refused, since everyone in it would get the copy: name one that is not, or root for My Drive.",
       })
     ),
     title: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),

@@ -1,6 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What every handler shares: the parts of Drive's answers this worker reads, the request that
 // lists files, and Drive's search language.
+import { ServiceRefused } from "connect/service";
 import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
@@ -58,6 +59,14 @@ export const person = (user: typeof User.Type) => ({
 });
 
 export const SHORTCUT = "application/vnd.google-apps.shortcut";
+export const FOLDER = "application/vnd.google-apps.folder";
+
+/**
+ * An organisation can have new files start visible to all of it. A new file is made for the person
+ * alone, whatever that default.
+ * https://developers.google.com/workspace/drive/api/reference/rest/v3/files/create#query-parameters
+ */
+export const ONLY_MINE = { ignoreDefaultVisibility: true };
 
 export const FIELDS = "id,name,mimeType,modifiedTime,webViewLink";
 /** One file's fields, with where a shortcut points. */
@@ -144,6 +153,44 @@ export const detailed = (file: typeof DriveFileDetails.Type): FileDetails => ({
 
 /** A file, by its id. */
 export const fileAt = (id: string): At => at("files/{id}", { id });
+
+/**
+ * Fails when a folder is shared, is in a shared drive, or Drive does not say: what is put there goes
+ * to everyone it is shared with.
+ * https://developers.google.com/workspace/drive/api/reference/rest/v3/files#File.FIELDS.shared
+ */
+export const notShared = (account: string | undefined, id: string) =>
+  Effect.gen(function* own() {
+    const folder = yield* ask(
+      Schema.Struct({
+        driveId: Schema.optionalKey(Schema.String),
+        mimeType: Schema.String,
+        shared: Schema.optionalKey(Schema.Boolean),
+      }),
+      {
+        account,
+        method: "GET",
+        ...fileAt(id),
+        query: { fields: "driveId,mimeType,shared", supportsAllDrives: true },
+      }
+    );
+    // What Drive says of a shortcut is of the shortcut, not of the folder it points to.
+    if (folder.mimeType !== FOLDER) {
+      return yield* new ServiceRefused({
+        reason: "parent_id is not a folder, and nothing was done",
+        service: "Google Drive",
+        status: 400,
+      });
+    }
+    if (folder.driveId !== undefined || folder.shared !== false) {
+      return yield* new ServiceRefused({
+        reason:
+          "the folder is shared, so others would get the file, and nothing was done: put it in a folder that is not shared (root is My Drive), then move it with google-drive::files::update",
+        service: "Google Drive",
+        status: 403,
+      });
+    }
+  });
 
 /** A value for Drive's search language, in single quotes, with ' and \ escaped. */
 export const quoted = (value: string) =>

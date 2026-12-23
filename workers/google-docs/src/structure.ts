@@ -14,6 +14,7 @@ import {
   Failure,
   fieldMask,
   insertAt,
+  neverSuggested,
   plain,
   Position,
   rangeChecked,
@@ -29,6 +30,7 @@ const whole = {
   account,
   document_id: documentId,
   required_revision_id: requiredRevisionId,
+  suggest: neverSuggested,
 };
 
 export const NamedStyleType = Schema.Literals([

@@ -54,6 +54,8 @@ export const standIn = (
     readonly dateFormats?: Record<string, string>;
     /** Stand-ins for other workers' functions, such as the browser's. */
     readonly others?: Layer.Layer<never, never, IIIWorker>;
+    /** Who calls, such as the harness releasing a call the person approved. */
+    readonly caller?: string;
   } = {}
 ) => {
   // Every handler of the worker, whose types differ one from another, as serve takes them.
@@ -74,13 +76,20 @@ export const standIn = (
       })
     )
   );
-  const { run, sent } = withConnect(functions, answer, {
+  const connected = {
     account: {
       identity: { id: "7001", name: "ada@example.com" },
       site: "zoho.eu",
     },
     service: service.service,
-  });
+  };
+  const { run, sent } = withConnect(
+    functions,
+    answer,
+    options.caller === undefined
+      ? connected
+      : { ...connected, caller: { worker: options.caller } }
+  );
   return {
     run,
     sent,

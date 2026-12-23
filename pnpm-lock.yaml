@@ -1751,6 +1751,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -3638,6 +3641,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
       zoho-suite:
         specifier: workspace:*
         version: link:../../packages/zoho-suite
