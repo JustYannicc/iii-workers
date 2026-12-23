@@ -128,7 +128,10 @@ export const fixtureConsole = (options?: FixtureOptions) => {
       }
       case resetsList.id: {
         const { accounts } = await fixture.list();
-        return resets.list(accounts);
+        return resets.list(
+          accounts,
+          Schema.decodeUnknownSync(resetsList.input)(payload).index
+        );
       }
       case resetUse.id: {
         return resets.use(Schema.decodeUnknownSync(resetUse.input)(payload));

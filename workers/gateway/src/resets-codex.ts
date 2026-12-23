@@ -38,8 +38,8 @@ const wordsOf = (text: string | null | undefined) => {
 
 const readCodex = (ask: Ask, file: ResetFile, now: number) =>
   Effect.gen(function* readCodexResets() {
-    const identity = file.id_token?.chatgpt_account_id?.trim() ?? "";
-    if (identity === "") {
+    const workspace = file.id_token?.chatgpt_account_id?.trim() ?? "";
+    if (workspace === "") {
       return yield* Effect.fail<Unknown>("no_account_id");
     }
     const { credits } = yield* ask(CREDITS, Credits);
@@ -64,7 +64,12 @@ const readCodex = (ask: Ask, file: ResetFile, now: number) =>
         });
       }
     }
-    return { grants, identity, unreadable } satisfies Reading;
+    return {
+      grants,
+      // Every seat of a workspace has the workspace's id: the sign-in's address tells them apart.
+      identity: `${workspace}/${file.email?.trim().toLowerCase() ?? ""}`,
+      unreadable,
+    } satisfies Reading;
   });
 
 const CodexWindow = Schema.optionalKey(

@@ -16,6 +16,7 @@ import type { ResetScene } from "../../ui/fixtures/resets.ts";
 import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
 import { renderModels } from "./models.ts";
 
+const decodeList = Schema.decodeUnknownSync(resetsList.input);
 const decodeUse = Schema.decodeUnknownSync(resetUse.input);
 
 const click = async (button: HTMLButtonElement | undefined) => {
@@ -42,7 +43,7 @@ const show = async (
         return sampleList;
       }
       case resetsList.id: {
-        return resets.list(sampleList.accounts);
+        return resets.list(sampleList.accounts, decodeList(payload).index);
       }
       case resetUse.id: {
         const input = decodeUse(payload);
@@ -118,7 +119,7 @@ test("none and unknown are different answers, and neither has a button", async (
 });
 
 test("nothing is sent without a yes to the question", async () => {
-  const { answer, ask, count, dialog } = await show("available");
+  const { answer, ask, count, dialog, host } = await show("available");
   await ask("claude-work");
   const question = dialog();
   assert.equal(
@@ -127,7 +128,13 @@ test("nothing is sent without a yes to the question", async () => {
   );
   assert.match(
     question.textContent,
-    /It refills the weekly limit now\. This cannot be undone\. Left afterwards: 1\./u
+    /It refills the weekly limit now\..*Weekly limit: 88% used now, refills by itself \d\d\.\d\d\.2026, \d\d:\d\d\..*This cannot be undone\. Left of this kind afterwards: 1\..*Read \d\d\.\d\d\.2026/su
+  );
+  // The figures were read for this question, not taken from the row.
+  assert.deepEqual(
+    host.calls.findLast(({ functionId }) => functionId === resetsList.id)
+      ?.payload,
+    { index: "aaaaaa1111111111" }
   );
   assert.equal(count(resetUse.id), 0);
   await answer("Cancel");
@@ -172,7 +179,7 @@ test("a lost answer says the reset may have been used and offers no button", asy
   const { buttons, count, press, row } = await show("lost");
   await press("claude-work");
   const text = row("claude-work").textContent;
-  assert.match(text, /No answer came\. The reset may have been used\./u);
+  assert.match(text, /no answer came\. It may have been used\./u);
   assert.match(text, /until then none can be used/u);
   assert.equal(buttons("claude-work").length, 0);
   assert.equal(count(resetUse.id), 1);
@@ -214,4 +221,33 @@ test("resets are read when the page opens and when asked, never on the page's mi
   );
   await click(again);
   assert.equal(count(resetsList.id), 2);
+});
+
+test("a question left open too long is asked again with new figures instead of being used", async () => {
+  const { answer, ask, count, dialog } = await show("available");
+  await ask("claude-work");
+  const reads = count(resetsList.id);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+  });
+  await answer("Use the reset");
+  assert.equal(count(resetUse.id), 0);
+  assert.equal(count(resetsList.id), reads + 1);
+  assert.match(
+    dialog()?.textContent ?? "",
+    /open too long, so this was read again/u
+  );
+  await answer("Use the reset");
+  assert.equal(count(resetUse.id), 1);
+});
+
+test("an offer that changed since the row was read is not asked about", async () => {
+  const { ask, count, dialog, row } = await show("moved");
+  await ask("claude-work");
+  assert.equal(dialog(), null);
+  assert.equal(count(resetUse.id), 0);
+  assert.match(
+    row("claude-work").textContent,
+    /Nothing was used: what is offered has changed/u
+  );
 });

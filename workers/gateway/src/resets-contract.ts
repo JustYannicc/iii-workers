@@ -61,6 +61,12 @@ const ResetAccount = Schema.Union([
       description: "A fingerprint of the vendor's account behind this index",
     }),
     index: Schema.String,
+    limits: Schema.optionalKey(
+      Limits.annotate({
+        description:
+          "The limits as the vendor states them now. Absent: not asked for, or unknown.",
+      })
+    ),
     provider: Provider,
     resets: Schema.Array(ResetLine),
     state: Schema.Literal("read"),
@@ -100,7 +106,15 @@ export const resetsList = defineFunction({
     "Asks Claude and Codex which limit resets each account has: how many, until when and what each refills. Sends one or two requests per account to the vendor and uses nothing.",
   error: ReadFailure,
   id: "gateway::resets::list",
-  input: Schema.Struct({ instance: Instance }),
+  input: Schema.Struct({
+    index: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Only this account, with its limits: what the page reads before it asks the person",
+      })
+    ),
+    instance: Instance,
+  }),
   output: Schema.Struct({
     accounts: Schema.Array(ResetAccount),
     instance: Schema.String,
