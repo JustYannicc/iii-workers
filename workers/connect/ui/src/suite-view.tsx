@@ -45,6 +45,7 @@ import {
   clientsAt,
   firstSignIn,
   givenSite,
+  startsWithApp,
 } from "./suites.ts";
 import type { Action, SuiteRow } from "./suites.ts";
 import { useWebChoices, WebChoices } from "./web-choices.tsx";
@@ -522,6 +523,8 @@ export const SuiteView = ({
 }) => {
   const choices = useWebChoices(suite);
   const [settingUp, setSettingUp] = useState(false);
+  // Whether this form's own save goes on to the checklist.
+  const [choosesNext, setChoosesNext] = useState(false);
   const choice = useClientChoice(suite);
   // The checklist of a first account, or of a sign-in the provider refused.
   const [choosing, setChoosing] = useState<Choosing>();
@@ -567,8 +570,8 @@ export const SuiteView = ({
   // The app was given (here or in another tab): the sheet is done, and stays shut if it is needed again.
   if (settingUp && suite.needsApp === undefined) {
     setSettingUp(false);
-    // A suite of several services asks which ones before it signs in.
-    if (suite.choices !== undefined) {
+    if (choosesNext) {
+      setChoosesNext(false);
       setChoosing({ base: {} });
     }
   }
@@ -671,9 +674,15 @@ export const SuiteView = ({
       />
       {suite.notYet === undefined && suite.needsApp !== undefined && (
         <AppSheet
-          onOpenChange={setSettingUp}
+          onOpenChange={(open) => {
+            setSettingUp(open);
+            setChoosesNext(false);
+          }}
           onSave={async (app) => {
-            await (suite.choices === undefined
+            const starts = startsWithApp(suite);
+            // A suite of several services asks which ones before it signs in.
+            setChoosesNext(starts && suite.choices !== undefined);
+            await (starts && suite.choices === undefined
               ? give.saveAppAndSignIn(suite, app)
               : give.saveApp(suite, app));
           }}
