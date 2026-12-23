@@ -6,7 +6,6 @@ import { act } from "react";
 import { test, vi } from "vitest";
 
 import { service as confluence } from "../../../confluence/src/service.ts";
-import { service as gitlab } from "../../../gitlab/src/service.ts";
 import { service as gmail } from "../../../gmail/src/service.ts";
 import { service as drive } from "../../../google-drive/src/service.ts";
 import { service as jira } from "../../../jira/src/service.ts";
@@ -30,9 +29,32 @@ import { addClientLive } from "../../src/oauth-client-functions.ts";
 import { listClientsLive } from "../../src/oauth-client-list.ts";
 import { current, draw, target } from "./oauth-page.ts";
 
+/** A service each company runs itself, at an address of its own. */
+const forge: Service = {
+  api: { base_url: "https://{site}" },
+  auth: {
+    authorization_endpoint: "https://{site}/oauth/authorize",
+    client: { type: "operator" },
+    issuer: "https://{site}",
+    scopes: ["api"],
+    token_endpoint: "https://{site}/oauth/token",
+    type: "oauth2",
+  },
+  connecting: {
+    app_from: {
+      how: "Its settings, then Applications.",
+      url: "https://example.org/help/apps",
+    },
+  },
+  id: "forge",
+  identity: { id: "id", name: "username", path: "/api/user" },
+  name: "Forge",
+  site: { example: "code.example.org", kind: "host", name: "Forge address" },
+};
+
 const providers = [
+  { service: forge, site: "code.example.org" },
   { service: jira.service, more: [confluence.service] },
-  { service: gitlab.service, site: "gitlab.com" },
   { service: gmail.service, more: [drive.service] },
   { service: miro.service },
   { service: patreon.service },
@@ -361,7 +383,7 @@ const addressOf = async (
 
 for (const { service, site, host } of [
   { service: zoho.service, site: "zoho.eu", host: "accounts.zoho.eu" },
-  { service: gitlab.service, site: "gitlab.com", host: "gitlab.com" },
+  { service: forge, site: "code.example.org", host: "code.example.org" },
   { service: miro.service, site: undefined, host: "miro.com" },
 ]) {
   test(`one press saves ${suiteName(service)}'s app and signs in, asking nothing twice`, async () => {
@@ -433,7 +455,7 @@ test("a site that is none is said before anything is sent, and the secret stays"
 });
 
 test("a save that fails closes the tab it opened, and starts nothing", async () => {
-  const { container, tabs } = await draw(gitlab.service);
+  const { container, tabs } = await draw(forge);
   // Well formed, and refused by connect: its own host is never a site.
   await setUp(container, "now.example.com");
   await vi.waitFor(() => {

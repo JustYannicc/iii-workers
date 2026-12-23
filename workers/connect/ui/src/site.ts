@@ -5,7 +5,7 @@ import {
   isLabel,
   isRegion,
 } from "../../src/site-rules.ts";
-import type { SuiteRow } from "./suites.ts";
+import type { GetItRow, SuiteRow } from "./suites.ts";
 
 const DETERMINER = /^(?:your|the) /iu;
 
@@ -27,6 +27,27 @@ const validHost = (site: string): boolean => {
     URL.canParse(address) &&
     !insideHost(new URL(address).hostname)
   );
+};
+
+/** The host in what a person typed or pasted from their browser's address bar. */
+export const hostGiven = (given: string): string =>
+  given
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//u, "")
+    .replace(/\/.*$/u, "");
+
+/** The key's page, on the address given for this account when it is there; none until one is given. */
+export const keyPageAt = (
+  from: GetItRow | undefined,
+  given: string
+): GetItRow | undefined => {
+  if (from?.url?.includes("{site}") !== true) {
+    return from;
+  }
+  const site = hostGiven(given);
+  const { url, ...rest } = from;
+  return validHost(site) ? { ...rest, url: url.replace("{site}", site) } : rest;
 };
 
 export const whyNotSite = (
