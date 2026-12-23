@@ -548,6 +548,10 @@
     "why": "The Models page runs the sign-in flow with a person."
   },
   {
+    "glob": "gateway::resets::*",
+    "why": "Using a limit reset cannot be undone, so only a person on the Models page sees and uses them."
+  },
+  {
     "glob": "gateway::balance::run",
     "why": "Only the gateway's triggers recalculate and save balancing shares."
   },

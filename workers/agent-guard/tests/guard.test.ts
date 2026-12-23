@@ -199,6 +199,8 @@ test("denies gateway writes and history reads while allowing live account reads"
     "gateway::sign-in::finish",
     "gateway::sign-in::status",
     "gateway::sign-in::cancel",
+    "gateway::resets::list",
+    "gateway::resets::use",
     "gateway::balance::run",
     "gateway::history::sync",
     "gateway::caps::list",

@@ -1,5 +1,6 @@
 import { Button } from "@iii-dev/console-ui";
 import { Power, PowerOff, RotateCw, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
 
 // One account: its name, plan and state, each limit window as a thin meter, its pauses and the
 // vendor's last refusal, and what can be done with it.
@@ -9,7 +10,7 @@ import type { AccountState, Tone } from "./account-state.ts";
 import { InlineError, Meter, ToneChip } from "./bits.tsx";
 import { percentText, planName } from "./format.ts";
 import { isHeld, leftShare, limitsRead, windowLabel } from "./limits.ts";
-import type { Account, LimitWindow } from "./types.ts";
+import type { Account, Limits, LimitWindow } from "./types.ts";
 
 type When = (at: string) => string;
 
@@ -158,15 +159,20 @@ export const AccountRow = ({
   now,
   when,
   actions,
+  limits,
+  resets,
 }: {
   account: Account;
   now: number;
   when: When;
   actions: RowActions;
+  /** The limits to show when they were read after the proxy's own reading. */
+  limits?: Limits | undefined;
+  resets?: ReactNode;
 }) => {
   const state = accountState(account, now);
   const chip = stateChip(state, when);
-  const { windows } = account.limits;
+  const { windows } = limits ?? account.limits;
   return (
     <li
       aria-label={accountName(account)}
@@ -198,6 +204,7 @@ export const AccountRow = ({
           />
         ))}
       </div>
+      {resets}
       {modelCooldowns(account, now).map((cooldown) => (
         <p
           className="gateway-ui-quiet"

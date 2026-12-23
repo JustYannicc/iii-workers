@@ -1,0 +1,182 @@
+// Words for an account's limit resets. Nothing here is guessed: a reset whose limits the vendor
+// does not name says so, and an unknown always comes with its reason.
+import type {
+  AccountResets,
+  Reset,
+  ResetProvider,
+  ResetRefused,
+  ResetResult,
+} from "../../src/resets-contract.ts";
+import { formatMoment, readerFormat } from "./pool/moments.ts";
+
+export type ReadResets = Extract<AccountResets, { state: "read" }>;
+
+const { timeZone: here } = readerFormat;
+
+/** "23.12.2026, 14:46" in the reader's time zone, whatever the browser's language. */
+export const dayText = (at: string, timeZone = here) =>
+  formatMoment(
+    at,
+    { locale: "de-DE", timeZone },
+    {
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }
+  );
+
+export const timeText = (at: string, timeZone = here) =>
+  formatMoment(
+    at,
+    { locale: "de-DE", timeZone },
+    { hour: "2-digit", minute: "2-digit" }
+  );
+
+const vendorName = (provider: ResetProvider) =>
+  provider === "claude" ? "Claude" : "OpenAI";
+
+const refillsText = ({ refills }: Reset, vendor: string) =>
+  ({
+    both: "refills 5-hour and week",
+    fable: "refills Fable",
+    five_hour: "refills 5-hour",
+    not_stated: `which limits: not stated by ${vendor}`,
+    week: "refills week",
+  })[refills];
+
+const untilText = ({ batches, left }: Reset) =>
+  batches
+    .map((batch) => {
+      const until =
+        batch.until === undefined
+          ? "no end date"
+          : `until ${dayText(batch.until)}`;
+      return batch.left === left ? until : `${batch.left} ${until}`;
+    })
+    .join(", ");
+
+const blockedText = ({ blocked, from }: Reset, vendor: string) => {
+  if (blocked === undefined) {
+    return;
+  }
+  const since = from === undefined ? "later" : `from ${dayText(from)}`;
+  return {
+    cooldown: `usable again ${since}`,
+    needs_limit: "usable once a limit is reached",
+    not_now: `${vendor} does not allow it right now`,
+    not_started: `usable ${since}`,
+    paused: `paused by ${vendor}`,
+  }[blocked];
+};
+
+/** "2 · refills week · until 28.12.2026, 14:46" */
+export const resetText = (reset: Reset, provider: ResetProvider) => {
+  const vendor = vendorName(provider);
+  return [
+    String(reset.left),
+    refillsText(reset, vendor),
+    untilText(reset),
+    blockedText(reset, vendor),
+  ]
+    .filter((part) => part !== undefined)
+    .join(" · ");
+};
+
+export const unknownText = (
+  entry: Extract<AccountResets, { state: "unknown" }>
+) => {
+  const vendor = vendorName(entry.provider);
+  const reason = {
+    no_account_id: "the sign-in does not name its OpenAI account",
+    no_answer: `no answer from ${vendor}`,
+    no_organization: `${vendor} did not say which organization the account belongs to`,
+    no_record: "the gateway cannot read its record of earlier uses",
+    not_allowed: "this sign-in may not read them",
+    not_in_answer: `${vendor}'s answer says nothing about resets`,
+    provider_error: `${vendor} answered with an error`,
+    rate_limited: `${vendor} is limiting requests, try later`,
+    signed_out: `${vendor} did not accept the sign-in`,
+    turned_off: "the account is turned off",
+    unreadable: `${vendor}'s answer could not be read`,
+  }[entry.reason];
+  return `Unknown: ${reason}.`;
+};
+
+/** The question before a use: what it does, that it is final, and how many are left. */
+export const question = (
+  name: string,
+  reset: Reset,
+  provider: ResetProvider
+) => {
+  const vendor = vendorName(provider);
+  const quoted = reset.says === undefined ? "" : ` It says: “${reset.says}”.`;
+  const does = {
+    both: "It refills the 5-hour and weekly limits now.",
+    fable:
+      "It gives back what Fable used of the week and refills the 5-hour limit. What other models used of the week stays used.",
+    five_hour: "It refills the 5-hour limit now.",
+    not_stated: `${vendor} does not state which limits it refills.${quoted}`,
+    week: "It refills the weekly limit now.",
+  }[reset.refills];
+  const after = reset.left - 1;
+  return {
+    description: `${does} This cannot be undone. Left afterwards: ${after === 0 ? "none" : after}.`,
+    title: `Use a limit reset on ${name}?`,
+  };
+};
+
+/** How a use went, in one or two sentences. */
+export const outcomeText = ({
+  limits,
+  outcome,
+  provider,
+  warning,
+}: ResetResult) => {
+  const vendor = vendorName(provider);
+  const text = {
+    already_used: `${vendor} says this reset was already used.`,
+    cooldown: `Nothing was used: ${vendor} wants a pause between resets. Try later.`,
+    no_answer:
+      "No answer came. The reset may have been used. It is not sent again by itself.",
+    not_allowed: `Nothing was used: ${vendor} does not allow this sign-in to use resets.`,
+    not_needed: `Nothing was used: ${vendor} says there is nothing to reset.`,
+    not_offered: `Nothing was used: ${vendor} no longer offers this reset.`,
+    not_sent: "Nothing was used: the proxy turned the request away.",
+    rate_limited: `Nothing was used: ${vendor} is limiting requests. Try later.`,
+    reset:
+      limits === undefined
+        ? "Reset used. The new limits could not be read yet."
+        : `Reset used. New limits read ${timeText(limits.observedAt ?? "")}.`,
+    signed_out: `Nothing was used: ${vendor} did not accept the sign-in.`,
+  }[outcome];
+  return warning === undefined
+    ? text
+    : `${text} The proxy may keep the account paused for a while.`;
+};
+
+/** A press the gateway turned away before anything was sent. */
+export const refusedText = ({ reason }: Pick<ResetRefused, "reason">) => {
+  const why = {
+    account_changed: "another account is behind this row now",
+    account_gone: "the proxy no longer has this account",
+    account_unreadable: "the account's resets could not be checked",
+    busy: "another use of this account is still open",
+    changed: "what is offered has changed since you were asked",
+    no_record: "the gateway cannot keep its record of uses",
+  }[reason];
+  return `Nothing was used: ${why}.`;
+};
+
+/** A use nobody answered: what is known, and what to do. */
+export const unansweredText = ({
+  at,
+  heldUntil,
+}: {
+  readonly at: string;
+  readonly heldUntil?: string;
+}) =>
+  heldUntil === undefined
+    ? `One was sent ${dayText(at)} and got no answer. The number above was read since: compare it before you use another.`
+    : `One was sent ${dayText(at)} and no answer has come. It may have been used. Read again after ${timeText(heldUntil)}; until then none can be used.`;

@@ -7,6 +7,7 @@ import { poolMode } from "../../src/pool-contracts.ts";
 import { GatewayPage } from "../src/page.tsx";
 import { clock } from "../src/state.ts";
 import { fixtureConsole } from "./client.ts";
+import { sceneOf } from "./resets.ts";
 import { fixtureNow } from "./usage-rows.ts";
 
 const fixtureClock = { read: () => fixtureNow };
@@ -26,6 +27,7 @@ const host =
         return { mode: "team" };
       })
     : fixtureConsole({
+        resets: sceneOf(query.get("resets")),
         empty: query.get("state") === "empty",
         fail: query.get("state") === "failed",
         delay: query.get("state") === "loading" ? 1200 : 0,

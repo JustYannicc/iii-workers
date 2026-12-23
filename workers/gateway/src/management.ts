@@ -1,5 +1,5 @@
 // Calls to an instance's management API: reads (GET), and the few writes the accounts page makes
-// (enable, disable, remove, sign in), each one explicit at its call site.
+// (enable, disable, remove, sign in, use a limit reset), each one explicit at its call site.
 import { createHash } from "node:crypto";
 
 import {
@@ -33,6 +33,8 @@ type Method = "GET" | "POST" | "PATCH" | "DELETE";
 interface RequestOptions {
   readonly query?: Readonly<Record<string, string>>;
   readonly body?: unknown;
+  /** How long this one may take, when the proxy itself waits longer than `requestSeconds`. */
+  readonly seconds?: number;
 }
 
 /** A response, read whole. */
@@ -171,7 +173,7 @@ export const connect = (name: string | undefined) =>
     const send = (
       method: Method,
       path: string,
-      { body, query = {} }: RequestOptions
+      { body, query = {}, seconds = requestSeconds }: RequestOptions
     ) =>
       client
         .execute(
@@ -208,11 +210,9 @@ export const connect = (name: string | undefined) =>
             )
           ),
           Effect.timeoutOrElse({
-            duration: Duration.seconds(requestSeconds),
+            duration: Duration.seconds(seconds),
             orElse: () =>
-              Effect.fail(
-                unreachable(`no answer within ${requestSeconds} seconds`)
-              ),
+              Effect.fail(unreachable(`no answer within ${seconds} seconds`)),
           }),
           Effect.catchTag("HttpClientError", (failure) =>
             Effect.fail(unreachable(transportReason(failure.reason)))
