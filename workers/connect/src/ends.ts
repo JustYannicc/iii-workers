@@ -16,6 +16,9 @@ interface End {
   readonly at: number;
   /** Only the longest it can last is known: it may stop before. */
   readonly latest: boolean;
+  /** The service ends all of its kind that day, so renewing before does not move it. */
+  readonly final?: true;
+  readonly instead?: string;
 }
 
 /**
@@ -31,11 +34,16 @@ export const endShown = (
   if (end.at <= now) {
     return undefined;
   }
-  const ahead = Math.min(MOST_AHEAD, Math.max(0, end.at - began) / 4);
+  // A day that ends them all is said once, not anew for every one given shortly before it.
+  const ahead =
+    end.final === true
+      ? MOST_AHEAD
+      : Math.min(MOST_AHEAD, Math.max(0, end.at - began) / 4);
+  const { at, ...rest } = end;
   return {
-    at: new Date(end.at).toISOString(),
-    latest: end.latest,
-    soon: now >= end.at - ahead,
+    ...rest,
+    at: new Date(at).toISOString(),
+    soon: now >= at - ahead,
   };
 };
 
@@ -47,14 +55,17 @@ const endsOf = (
     return [];
   }
   const latest = lasts.at_most === true;
-  return [
-    ...(lasts.days === undefined
-      ? []
-      : [{ at: began + lasts.days * DAY, latest }]),
-    ...(lasts.until === undefined
-      ? []
-      : [{ at: Date.parse(lasts.until), latest }]),
-  ];
+  const ends: End[] = [];
+  if (lasts.days !== undefined) {
+    ends.push({ at: began + lasts.days * DAY, latest });
+  }
+  if (lasts.until !== undefined) {
+    const last = { at: Date.parse(lasts.until), final: true, latest } as const;
+    ends.push(
+      lasts.instead === undefined ? last : { ...last, instead: lasts.instead }
+    );
+  }
+  return ends;
 };
 
 const HOUR = 3_600_000;

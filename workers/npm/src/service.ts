@@ -25,6 +25,12 @@ export const service = defineService({
   },
   // npm's code for a token that may only stage a release, never publish it.
   errors: { at: ["/code", "/error"], codes: ["E_STAGE_REQUIRED"] },
-  lasts: { at_most: true, days: 90, until: "2027-02-28" },
+  lasts: {
+    at_most: true,
+    days: 90,
+    instead:
+      "From then on npm takes only a token that may stage a release. If yours is one, it stays.",
+    until: "2027-02-28",
+  },
   identity: { id: "username", name: "username", path: "/-/whoami" },
 });

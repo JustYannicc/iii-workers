@@ -876,6 +876,12 @@ const Lasts = Schema.Struct({
         "The day the service ends every sign-in or key of this kind, such as 2027-02-28.",
     })
   ),
+  instead: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "With until: what the service takes from that day on, in a sentence the person is told, such as From then on it takes only a token that may stage. The same plain words as about.",
+    })
+  ),
 });
 
 export const Service = Schema.Struct({
@@ -1277,6 +1283,17 @@ export const Ends = Schema.Struct({
   soon: Schema.Boolean.annotate({
     description: "It is time to tell the person.",
   }),
+  final: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The service ends every sign-in or key like it that day: a new one of the same kind ends then too.",
+    })
+  ),
+  instead: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "With final: what the service takes from that day on.",
+    })
+  ),
 }).annotate({
   description:
     "When this sign-in or key ends and only its person can renew it. Absent when connect renews it itself, when it has no end, and when nobody says.",

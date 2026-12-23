@@ -63,6 +63,41 @@ test("of several ends the earliest still to come counts", () => {
   assert.equal(at.latest, true);
 });
 
+test("a day that ends every token is told once, whenever the token was given", () => {
+  const lasts = {
+    at_most: true,
+    days: 90,
+    instead: "From then on it takes another kind.",
+    until: "2027-02-28",
+  } as const;
+  const last = Date.parse(lasts.until);
+  const given = (daysBefore: number, now: number) =>
+    accountEnds(
+      { ...since, began_at: new Date(last - daysBefore * DAY).toISOString() },
+      [{ lasts }],
+      now
+    );
+  // One given the day before is told no other way than one given weeks before.
+  const soon = given(1, last - DAY / 2);
+  assert.deepEqual(soon, {
+    at: "2027-02-28T00:00:00.000Z",
+    final: true,
+    instead: lasts.instead,
+    latest: true,
+    soon: true,
+  });
+  assert.equal(given(60, last - 13 * DAY)?.soon, true);
+  assert.equal(given(60, last - 15 * DAY)?.soon, false);
+  assert.equal(
+    lineFor({ ends: soon, service: "npm", status: "connected" }, "npm"),
+    "npm ends on 28 February, and so does a new one. From then on it takes another kind."
+  );
+  // Given anew, it is no news.
+  const row = { ends: soon, service: "npm", status: "connected" } as const;
+  const told = { at: last, seen_at: last - 14 * DAY, told_at: last - 14 * DAY };
+  assert.equal(endNow(row, told, last - 10 * DAY), told);
+});
+
 test("nothing ends that no one gives an end, nor an account already signed out", () => {
   assert.equal(accountEnds(since, [{}], START), undefined);
   assert.equal(
@@ -88,11 +123,11 @@ test("each line says what stops, when, and what keeps it", () => {
   const ends = { at: day(14), latest: false, soon: true };
   assert.equal(
     lineFor({ ...row, display_name: "ada", ends }, "Spotify"),
-    "Spotify (ada) ends on 15 December. Renew it before then."
+    "Spotify (ada) ends on 15 December. Sign in again before then."
   );
   assert.equal(
     lineFor({ ...row, ends: { ...ends, latest: true } }, "npm"),
-    "npm ends by 15 December. Renew it before then."
+    "npm ends by 15 December. Sign in again before then."
   );
   assert.equal(
     lineFor({ ...row, ends: { ...ends, open_app: true } }, "WhatsApp"),
@@ -108,6 +143,10 @@ test("each line says what stops, when, and what keeps it", () => {
       "npm"
     ),
     "npm needs you. npm refused the key."
+  );
+  assert.equal(
+    lineFor({ ...row, display_name: "Spotify 2", ends }, "Spotify"),
+    "Spotify 2 ends on 15 December. Sign in again before then."
   );
 });
 
