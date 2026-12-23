@@ -417,6 +417,41 @@ test("a login that dies again after a sign-in connect showed as connected is tol
   ]);
 });
 
+test("an answer from before a sign-in finished is not told: the account stays connected", async () => {
+  const waiting: (() => void)[] = [];
+  const w = await world({
+    // The other bridge answers only when let go, so the look waits with this one's old answer.
+    secondBridge: (_request, _raw, response) => {
+      waiting.push(() => {
+        response.writeHead(503).end();
+      });
+    },
+    settings: { foundSeconds: 20 },
+  });
+  w.wa.logins.push({
+    id: LOGIN,
+    name: PHONE,
+    state: { state_event: "LOGGED_OUT" },
+  });
+  await w.keep("main");
+  const looking = w.run(reportHealth);
+  await vi.waitFor(
+    () => {
+      assert.equal(waiting.length, 1);
+    },
+    { timeout: 10_000 }
+  );
+  assert.deepEqual(await signInAgain(w, "main"), {
+    done: { id: LOGIN, name: PHONE },
+  });
+  for (const letGo of waiting) {
+    letGo();
+  }
+  const looked = await looking;
+  assert.ok(looked._tag === "Success", JSON.stringify(looked));
+  assert.deepEqual(w.reports, []);
+});
+
 test("every function that names an account refuses a found login's as one never given out", async () => {
   const w = await withFoundLogin();
   const account = `whatsapp:${LOGIN}`;

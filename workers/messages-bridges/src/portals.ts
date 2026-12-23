@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { displayName, titleOf } from "messages/backend";
 import type { Account, Chat, Message, Person } from "messages/backend";
 
@@ -52,22 +52,32 @@ const statusOf = (state: string | undefined): Account["status"] => {
   return "disconnected";
 };
 
+/** What a bridge said of its logins, and when it was asked. */
+export interface SeenLogins {
+  readonly asked: number;
+  readonly bridge: Bridge;
+  readonly logins: readonly BridgeLogin[];
+}
+
+/** One bridge's logins, with when it was asked: a slow answer may be older than a sign-in since. */
+export const seenAt = (bridge: Bridge) =>
+  Clock.currentTimeMillis.pipe(
+    Effect.flatMap((asked) =>
+      loginsOf(bridge).pipe(
+        Effect.map((logins): SeenLogins => ({ asked, bridge, logins }))
+      )
+    )
+  );
+
 /** Each bridge's logins; a bridge that does not answer is left out, and said in `unanswered`. */
 export const everyLogin = Effect.gen(function* listing() {
   const { bridges } = yield* Machine;
   const read = yield* Effect.forEach(
     bridges,
-    (bridge) =>
-      loginsOf(bridge).pipe(
-        Effect.map((logins) => ({ bridge, logins })),
-        Effect.result
-      ),
+    (bridge) => seenAt(bridge).pipe(Effect.result),
     { concurrency: "unbounded" }
   );
-  const answered: {
-    readonly bridge: Bridge;
-    readonly logins: readonly BridgeLogin[];
-  }[] = [];
+  const answered: SeenLogins[] = [];
   const unanswered: string[] = [];
   for (const [index, each] of read.entries()) {
     if (each._tag === "Success") {

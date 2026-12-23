@@ -15,18 +15,17 @@ import { reportAccount } from "connect/contracts";
 import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { call, saidOnce } from "iii-effect";
 
-import { loginsOf } from "./bridges.ts";
-import type { BridgeLogin } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
-import { endsAtOf, healthOf } from "./portals.ts";
+import { endsAtOf, healthOf, seenAt } from "./portals.ts";
+import type { SeenLogins } from "./portals.ts";
 import { MOST_REPORT_MINUTES, settings } from "./settings.ts";
 import { keptAccounts } from "./sign-in-state.ts";
 
 /**
  * What connect last showed of each account, by bridge, row and name, as far as this worker knows:
- * what it told, or what a sign-in it finished made connect show (connected), and when. A change
- * from that is told at once.
+ * what it told, and when the bridge was asked for that, or what a sign-in it finished made connect
+ * show (connected), and when. A change from that is told at once.
  */
 const told = new Map<
   string,
@@ -63,28 +62,22 @@ export const shownNothing = (
     told.delete(keyOf(bridge, service, account));
   });
 
-/** Each bridge's logins as a status read saw them. */
-type Seen = readonly {
-  readonly bridge: Bridge;
-  readonly logins: readonly BridgeLogin[];
-}[];
-
 /**
  * Tells connect how each kept account's login is: where that changed since it was last told, or
- * it was last told more than reportMinutes ago. Only what a bridge answered is told.
+ * it was last told more than reportMinutes ago. Only what a bridge answered is told, and only while
+ * nothing newer is known of the account: a sign-in may have finished since the bridge was asked.
  */
-export const reportHealthOf = (seen: Seen) =>
+export const reportHealthOf = (seen: readonly SeenLogins[]) =>
   Effect.gen(function* reporting() {
     const { reportMinutes } = yield* settings.get;
     const every = Math.min(reportMinutes, MOST_REPORT_MINUTES) * 60 * 1000;
-    const now = yield* Clock.currentTimeMillis;
     const kept = yield* keptAccounts.pipe(
       saidOnce("messages-bridges account health", { say: "kind" })
     );
     if (Option.isNone(kept)) {
       return;
     }
-    for (const { bridge, logins } of seen) {
+    for (const { asked, bridge, logins } of seen) {
       for (const each of kept.value) {
         if (each.kept.network === bridge.network) {
           const login = logins.find((one) => one.id === each.kept.login);
@@ -97,9 +90,10 @@ export const reportHealthOf = (seen: Seen) =>
           const due =
             health !== "unsaid" &&
             (last === undefined ||
-              last.ok !== ok ||
-              (last.warned === true) !== warned ||
-              now - last.at >= every);
+              (last.at <= asked &&
+                (last.ok !== ok ||
+                  (last.warned === true) !== warned ||
+                  asked - last.at >= every)));
           if (due) {
             const sent = yield* call(
               reportAccount,
@@ -119,8 +113,9 @@ export const reportHealthOf = (seen: Seen) =>
             ).pipe(
               saidOnce("messages-bridges account report", { say: "kind" })
             );
-            if (Option.isSome(sent)) {
-              told.set(key, { at: now, ok, warned });
+            // Something newer said while this one was on its way stands.
+            if (Option.isSome(sent) && told.get(key) === last) {
+              told.set(key, { at: asked, ok, warned });
             }
           }
         }
@@ -132,20 +127,17 @@ export const reportHealthOf = (seen: Seen) =>
 export const reportHealth = Effect.gen(function* reading() {
   const { bridges } = yield* Machine;
   const { foundSeconds } = yield* settings.get;
-  const seen: {
-    readonly bridge: Bridge;
-    readonly logins: readonly BridgeLogin[];
-  }[] = [];
+  const seen: SeenLogins[] = [];
   for (const bridge of bridges) {
     // A bridge that does not answer in time is told about on a later read.
-    const logins = yield* loginsOf(bridge).pipe(
+    const read = yield* seenAt(bridge).pipe(
       Effect.timeout(Duration.seconds(foundSeconds)),
       saidOnce(`messages-bridges ${bridge.network} account health`, {
         say: "kind",
       })
     );
-    if (Option.isSome(logins)) {
-      seen.push({ bridge, logins: logins.value });
+    if (Option.isSome(read)) {
+      seen.push(read.value);
     }
   }
   yield* reportHealthOf(seen);
@@ -160,7 +152,9 @@ export const watchingHealth = Layer.effectDiscard(
   Effect.forkScoped(
     Effect.forever(
       Effect.gen(function* looking() {
-        yield* reportHealth;
+        yield* reportHealth.pipe(
+          saidOnce("messages-bridges look at the connections", { say: "kind" })
+        );
         const { healthMinutes } = yield* settings.get;
         yield* Effect.sleep(Duration.minutes(healthMinutes));
       })
