@@ -18,8 +18,7 @@ export {
   consoleRuntime,
   live,
   query,
-  tabHidden,
   tabReturn,
 } from "./page.ts";
-export type { Source } from "./page.ts";
+export type { PaceOptions, Source } from "./page.ts";
 export { failureOf } from "./result.ts";

@@ -11,8 +11,10 @@ import { browserRefusal, hereAnswer, hereBase } from "./sign-in-here.ts";
 import { keeperLists } from "./web-homes.ts";
 import { keeperServes, webAnswer } from "./web-sign-in.ts";
 
-/** Services answered at once: each reads connect's own records, a website also asks its keeper. */
+/** Services answered at once. */
 const AT_ONCE = 8;
+/** Websites answered at once: one waits on its keeper, so slow ones must not hold up the rest. */
+const SITES_AT_ONCE = 32;
 
 export const signInReadinessLive = implement(
   signInReadiness,
@@ -35,7 +37,8 @@ export const signInReadinessLive = implement(
         ids: readonly string[],
         answer: (
           service: NonNullable<ReturnType<typeof known.get>>
-        ) => Effect.Effect<A, E, R>
+        ) => Effect.Effect<A, E, R>,
+        concurrency: number
       ) =>
         Effect.forEach(
           [...new Set(ids)],
@@ -49,12 +52,12 @@ export const signInReadinessLive = implement(
                   Effect.option
                 );
           },
-          { concurrency: AT_ONCE }
+          { concurrency }
         ).pipe(Effect.map((all) => all.flatMap((one) => Option.toArray(one))));
       const [hereAnswers, webAnswers] = yield* Effect.all(
         [
-          each(here, (service) => hereAnswer(service, refusal)),
-          each(web, (service) => webAnswer(service, asks)),
+          each(here, (service) => hereAnswer(service, refusal), AT_ONCE),
+          each(web, (service) => webAnswer(service, asks), SITES_AT_ONCE),
         ],
         { concurrency: 2 }
       );

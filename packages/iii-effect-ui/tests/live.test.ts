@@ -17,7 +17,11 @@ import {
   tabReturn,
 } from "../src/index.ts";
 import { BrowserTab } from "../src/page.ts";
-import { fakeConsole } from "../src/testing.ts";
+import { fakeConsole, typedFailure } from "../src/testing.ts";
+
+class NoAccount extends Schema.TaggedError<NoAccount>()("NoAccount", {
+  account: Schema.String,
+}) {}
 
 const list = defineFunction({
   description: "Lists the rows.",
@@ -29,13 +33,17 @@ const CHANGED = "example::on-changed";
 const RENAMED = "example::rename";
 
 /** A page showing how many rows there are, each read of them taking `readMs`. */
-const page = async (readMs = 0) => {
+const page = async (readMs = 0, options: Parameters<typeof query>[3] = {}) => {
   vi.useFakeTimers();
   onTestFinished(() => {
     vi.useRealTimers();
   });
   let rows = 0;
+  const worker = { down: false };
   const console = fakeConsole(async () => {
+    if (worker.down) {
+      throw new Error("function not found");
+    }
     const now = rows;
     if (readMs > 0) {
       const { promise, resolve } = Promise.withResolvers<undefined>();
@@ -48,7 +56,7 @@ const page = async (readMs = 0) => {
   onTestFinished(() => {
     registry.dispose();
   });
-  const atom = query(list, {}, [CHANGED, RENAMED]);
+  const atom = query(list, {}, [CHANGED, RENAMED], options);
   registry.mount(atom);
   await vi.advanceTimersByTimeAsync(readMs);
   /** That many changes, one every `ms`. */
@@ -71,11 +79,13 @@ const page = async (readMs = 0) => {
     after: async (ms: number) => await vi.advanceTimersByTimeAsync(ms),
     many,
     console,
+    read: () => registry.get(atom),
     reads: () => console.calls.length,
     shown: () => {
       const read = registry.get(atom);
       return AsyncResult.isSuccess(read) ? read.value.rows : undefined;
     },
+    worker,
   };
 };
 
@@ -278,4 +288,88 @@ test("one function the console refuses to observe leaves the others observed", a
   await console.fire(CHANGED);
   await vi.advanceTimersByTimeAsync(0);
   assert.equal(console.calls.length, 2);
+});
+
+test("a tab that is back before its worker keeps the last answer and reads until the worker answers", async () => {
+  const { add, after, console, read, reads, shown, worker } = await page();
+  await add();
+  await after(5000);
+  assert.equal(shown(), 1);
+  console.connection("disconnected");
+  worker.down = true;
+  await add(false);
+  console.connection("connected");
+  await after(4000);
+  // Both reads of the reconnect failed: what was shown still is, marked as being read again.
+  assert.equal(shown(), 1);
+  assert.equal(read().waiting, true);
+  worker.down = false;
+  await after(5000);
+  assert.equal(shown(), 2);
+  assert.equal(read().waiting, false);
+  const settled = reads();
+  await after(600_000);
+  assert.equal(reads(), settled);
+});
+
+test("a worker that stays away is asked ever less often, and what it said last stays", async () => {
+  const { after, console, read, reads, shown, worker } = await page();
+  console.connection("disconnected");
+  worker.down = true;
+  console.connection("connected");
+  await after(60_000);
+  const before = reads();
+  await after(600_000);
+  assert.equal(reads() - before, 20);
+  assert.equal(shown(), 0);
+  assert.equal(read().waiting, true);
+});
+
+test("a read that fails while the connection is up is said at once, and tried again after five seconds", async () => {
+  const { add, after, read, reads, shown, worker } = await page();
+  worker.down = true;
+  await add();
+  await after(0);
+  assert.ok(AsyncResult.isFailure(read()));
+  assert.equal(reads(), 2);
+  worker.down = false;
+  await after(4999);
+  assert.equal(reads(), 2);
+  await after(1);
+  assert.equal(shown(), 1);
+});
+
+test("a query that is not paced reads each change at once", async () => {
+  const { add, after, shown } = await page(0, { paced: false });
+  await add();
+  await after(0);
+  await add();
+  await after(0);
+  assert.equal(shown(), 2);
+});
+
+test("a failure the function answers with is shown, and not asked about again", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const missing = defineFunction({
+    description: "Lists the rows of an account.",
+    error: NoAccount,
+    id: "example::account-rows",
+    input: Schema.Struct({}),
+    output: Schema.Struct({ rows: Schema.Finite }),
+  });
+  const console = fakeConsole((id) => {
+    throw typedFailure(id, { _tag: "NoAccount", account: "work" });
+  });
+  const registry = console.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  const atom = query(missing, {}, [CHANGED]);
+  registry.mount(atom);
+  await vi.advanceTimersByTimeAsync(600_000);
+  assert.ok(AsyncResult.isFailure(registry.get(atom)));
+  assert.equal(console.calls.length, 1);
 });

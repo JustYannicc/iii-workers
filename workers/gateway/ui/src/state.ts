@@ -41,7 +41,8 @@ const balanceChanges = [balanceRun, ...listChanges];
 const historyChanges = [historySync, configChanged];
 
 // One proxy request can take 120 seconds. A write can make two.
-const readOptions = { timeout: 150_000 };
+// A figure that may be old is never left up, so a change is read at once.
+const readOptions = { paced: false, timeout: 150_000 };
 const writeOptions = { timeout: 270_000 };
 
 export const mode = query(poolMode, {});

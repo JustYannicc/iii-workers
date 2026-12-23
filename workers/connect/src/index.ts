@@ -107,6 +107,7 @@ import {
   mcpAccountsSignInLive,
   mcpAccountsSignOutLive,
 } from "./mcp-accounts.ts";
+import { mcpServersChanged } from "./mcp-client-calls.ts";
 import {
   mcpClientsListLive,
   mcpClientsRevokeLive,
@@ -421,10 +422,7 @@ const observers = Layer.effectDiscard(
       Effect.forkScoped
     );
     // mcp-client keeps the accounts of MCP servers, and says when one of them changed.
-    yield* observe(
-      { function_id: "mcp-client::on-servers-changed" },
-      mcpAccountsChanged
-    ).pipe(
+    yield* observe(mcpServersChanged, mcpAccountsChanged).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("mcp-client's changes are not observed", cause)
       ),

@@ -28,6 +28,7 @@ import {
   installed,
   mcpAccountRows,
   serviceLimits,
+  shown,
   siteIcons,
   snapshot,
   waitState,
@@ -69,7 +70,7 @@ const open = async () => {
     vi.useRealTimers();
   });
   const accounts = [keyAccount("service-1")];
-  const down = { now: false };
+  const down = { now: false, readiness: false };
   const apps: string[] = [];
   const steps = [{ ...chat, accounts: [...chat.accounts] }];
   const servers: string[] = [];
@@ -81,6 +82,12 @@ const open = async () => {
           throw new Error("connect is starting");
         }
         return { accounts: [...accounts] };
+      }
+      case signInReadiness.id: {
+        if (down.readiness) {
+          throw new Error("no answer in time");
+        }
+        return other(id, payload);
       }
       case listServices.id: {
         return { services, unserved: [] };
@@ -230,6 +237,46 @@ test("a read that fails is tried again by itself, and the page shows what it mis
   assert.ok(names().includes("finished"));
 });
 
+type Page = Awaited<ReturnType<typeof open>>;
+
+/** The websites and the consent pages whose sign-in the rows offer. */
+const readiness = ({ registry }: Page) => {
+  const web = registry.get(webReadiness);
+  const here = registry.get(canSignInHere);
+  return {
+    here: AsyncResult.isSuccess(here)
+      ? [...here.value.values()].filter(({ ready }) => ready).length
+      : here._tag,
+    web: AsyncResult.isSuccess(web)
+      ? [...web.value.values()].filter((site) => "options" in site).length
+      : web._tag,
+  };
+};
+
+test("a readiness call that fails says so of no site, and is made again by itself", async () => {
+  const page = await open();
+  assert.deepEqual(readiness(page), { here: 45, web: 5 });
+  page.down.readiness = true;
+  await page.console.fire(stepsWorkersChanged.id, {});
+  await vi.advanceTimersByTimeAsync(0);
+  assert.deepEqual(readiness(page), { here: "Failure", web: "Failure" });
+  page.down.readiness = false;
+  await vi.advanceTimersByTimeAsync(5000);
+  assert.deepEqual(readiness(page), { here: 45, web: 5 });
+});
+
+test("reading the list again by hand asks readiness again too", async () => {
+  const page = await open();
+  onTestFinished(page.registry.mount(shown));
+  page.down.readiness = true;
+  await page.console.fire(stepsWorkersChanged.id, {});
+  await vi.advanceTimersByTimeAsync(0);
+  page.down.readiness = false;
+  page.registry.refresh(shown);
+  await vi.advanceTimersByTimeAsync(0);
+  assert.deepEqual(readiness(page), { here: 45, web: 5 });
+});
+
 const event = (name: string, account: string) => ({
   account,
   at: "2026-03-01T09:00:00Z",
@@ -237,8 +284,6 @@ const event = (name: string, account: string) => ({
   service: name,
   status: "connected",
 });
-
-type Page = Awaited<ReturnType<typeof open>>;
 
 /** An account connect now lists, and the event it raises for one. */
 const connected = (name: string) => ({

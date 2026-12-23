@@ -186,3 +186,12 @@ export const guardAnswer = call(guardStatus, {}).pipe(
   // Swallowed on purpose: agent-guard away reads as not known, which approves nothing.
   Effect.orElseSucceed(() => Option.none<typeof guardStatus.output.Type>())
 );
+
+/**
+ * What of mcp-client's events may change an account's row. It also tells of each line a server
+ * writes to stderr, up to once a second for each server, which changes none.
+ */
+export const mcpServersChanged = {
+  filters: { "input.kind": { $in: ["login", "process", "state", "tools"] } },
+  function_id: "mcp-client::on-servers-changed",
+};
