@@ -157,7 +157,10 @@ const LastUse = ({
 }) => {
   const open = entry?.state === "read" ? entry.unanswered : undefined;
   // The line about the unanswered use says it already, with its time.
-  const told = open !== undefined && used?.outcome === "no_answer";
+  const told =
+    failure === undefined &&
+    open !== undefined &&
+    used?.outcome === "no_answer";
   return (
     <>
       {!told && <Used failure={failure} result={used} />}

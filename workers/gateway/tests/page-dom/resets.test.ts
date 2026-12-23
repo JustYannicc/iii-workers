@@ -31,7 +31,9 @@ const show = async (
   scene: ResetScene,
   given: {
     /** What the read behind the question answers. */
-    readonly check?: (index: string) => typeof resetsList.output.Type;
+    readonly check?: (
+      index: string
+    ) => Promise<typeof resetsList.output.Type> | typeof resetsList.output.Type;
     /** The account list as it is after the rows were drawn. */
     readonly now?: typeof sampleList;
     readonly rows?: typeof sampleList;
@@ -53,7 +55,7 @@ const show = async (
       case resetsList.id: {
         const { index } = decodeList(payload);
         if (index !== undefined && given.check !== undefined) {
-          return given.check(index);
+          return await given.check(index);
         }
         return resets.list((given.now ?? rows).accounts, index);
       }
@@ -356,4 +358,60 @@ test("a yes given while the page is away from iii sends nothing, then or later",
     await vi.advanceTimersByTimeAsync(5000);
   });
   assert.equal(count(resetUse.id), 0);
+});
+
+test("after a lost answer the row still says how the next press failed", async () => {
+  let presses = 0;
+  const { host, press, row } = await show("open", {
+    use: async () => {
+      presses += 1;
+      return presses === 1
+        ? { outcome: "no_answer", provider: "claude" }
+        : await Promise.reject(
+            presses === 2
+              ? typedFailure(resetUse.id, {
+                  _tag: "ResetRefused",
+                  reason: "changed",
+                })
+              : new Error("TIMEOUT")
+          );
+    },
+  });
+  const text = () => row("claude-work").textContent;
+  const warned = /A reset was sent .* and no answer came\./u;
+  await press("claude-work");
+  assert.match(text(), warned);
+  await press("claude-work");
+  assert.match(text(), /Nothing was sent: what is offered has changed/u);
+  assert.match(text(), warned);
+  await press("claude-work");
+  assert.match(text(), /The gateway did not answer\. The reset may have been/u);
+  await act(async () => {
+    host.connection("disconnected");
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await press("claude-work");
+  assert.match(text(), /this page is not connected to iii/u);
+  assert.match(text(), warned);
+});
+
+test("a question that fails after the resets were read again still says so", async () => {
+  const slow = Promise.withResolvers<typeof resetsList.output.Type>();
+  const { ask, container, row } = await show("available", {
+    check: async () => await slow.promise,
+  });
+  await ask("claude-work");
+  await click(
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Read resets again"
+    )
+  );
+  await act(async () => {
+    slow.reject(new Error("TIMEOUT"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  assert.match(
+    row("claude-work").textContent,
+    /Nothing was sent: the account could not be read just now/u
+  );
 });

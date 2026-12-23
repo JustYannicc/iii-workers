@@ -20,15 +20,18 @@ const StoredPresses = Schema.Struct({
   /** Presses so far. It is in every offer, so a press makes every older question void. */
   turn: Schema.Int,
   /**
-   * Uses nobody answered, each of a reset as the vendor listed it: another count is another reset.
-   * One stays until the vendor says that reset is used or lists it no more, whatever a later press
-   * was told, so its request id is never lost while it could still matter.
+   * Uses nobody answered. One goes only when the vendor says that reset is used, or once the reset
+   * has ended: a reset missing from one reading may be back in the next, so what a reading lists
+   * decides what is shown and never what is kept.
    */
   unanswered: Schema.Array(
     Schema.Struct({
       at: Schema.Int,
+      /** The reset, with how many the vendor said were left: another count is another reset. */
       grant: Schema.String,
+      left: Schema.Int,
       request: Schema.String,
+      until: Schema.optionalKey(Schema.String),
     })
   ),
 });
@@ -69,33 +72,35 @@ export const replacePresses = (
     Effect.mapError(() => "no_record" as const)
   );
 
-/** The unanswered uses whose reset the vendor may still be offering, the latest last. */
-export const stillOpen = (
-  last: Presses | undefined,
-  listed: (grant: string) => boolean
-) => (last?.unanswered ?? []).filter(({ grant }) => listed(grant));
+type Unanswered = Presses["unanswered"][number];
+
+/** The reset a press is for. */
+export type Pressed = Pick<Unanswered, "grant" | "left" | "until">;
 
 /**
- * A press on `grant` at `at`: what to record before it is sent, and what once the vendor answered.
+ * A press on `reset` at `at`: what to record before it is sent, and what once the vendor answered.
  * The same reset after a lost answer keeps its request id, as Claude Code does, so a vendor that
  * did take the first one can tell.
  */
 export const nextPress = (
   last: Presses | undefined,
-  { at, grant }: { readonly at: number; readonly grant: string },
-  listed: (grant: string) => boolean
+  at: number,
+  reset: Pressed
 ) => {
-  const open = stillOpen(last, listed);
-  const others = open.filter((use) => use.grant !== grant);
-  const request =
-    open.find((use) => use.grant === grant)?.request ?? randomUUID();
+  const open = (last?.unanswered ?? []).filter(
+    ({ until }) => until === undefined || Date.parse(until) > at
+  );
+  const same = ({ grant, left }: Unanswered) =>
+    grant === reset.grant && left === reset.left;
+  const others = open.filter((use) => !same(use));
+  const request = open.find(same)?.request ?? randomUUID();
   const turn = (last?.turn ?? 0) + 1;
   return {
     request,
     sent: {
       sentAt: at,
       turn,
-      unanswered: [...others, { at, grant, request }],
+      unanswered: [...others, { ...reset, at, request }],
     } satisfies Presses,
     /** Used: that reset is accounted for. Not used: an earlier use of it is as open as before. */
     settled: (used: boolean): Presses => ({

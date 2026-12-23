@@ -398,23 +398,106 @@ test("using another reset in between does not lose the unanswered one", async ()
   assert.equal(requestOf(later), requestOf(lost));
 });
 
-test("a reset that cannot be read may be the unanswered one, so it stays open", async () => {
+test("only a reset that may be the unanswered one keeps its warning up", async () => {
   const lost = world({ answers: { [CLAIM_URL]: "unreachable" } });
   await lost.use(await lost.press(CLAUDE));
   const session = grant({ clears: ["five_hour"], id: "grant_session" });
-  const now = FIXTURE_NOW + 4 * MINUTE;
-  const partly = world({
-    grants: [session, { id: 4 }],
-    now,
-    state: lost.state,
+  const warned = async (...grants: Schema.JsonArray) => {
+    const row = await world({
+      grants,
+      now: FIXTURE_NOW + 4 * MINUTE,
+      state: lost.state,
+    }).account(CLAUDE);
+    assert.ok(row.state === "read");
+    return row.unanswered !== undefined;
+  };
+  assert.equal(await warned(session, { id: "grant_week" }), true);
+  assert.equal(await warned(session, { id: 4 }), true);
+  assert.equal(await warned(session, { id: "grant_new_kind" }), false);
+  assert.equal(await warned(session), false);
+});
+
+test.each(["redeeming", "unknown", undefined])(
+  "a credit listed as %s while another is used is still open afterwards, with its request id",
+  async (status) => {
+    const other = credit({ expires_at: "2026-03-22T00:00:00Z", id: "other" });
+    const lost = world({
+      answers: { [CONSUME_URL]: "unreachable" },
+      credits: [credit(), other],
+    });
+    await lost.use(await lost.press(CODEX));
+    const between = world({
+      credits: status === undefined ? [other] : [credit({ status }), other],
+      now: FIXTURE_NOW + 4 * MINUTE,
+      state: lost.state,
+    });
+    const meanwhile = await between.account(CODEX);
+    assert.ok(meanwhile.state === "read");
+    assert.equal(meanwhile.unanswered !== undefined, status !== undefined);
+    await between.use(await between.press(CODEX));
+    assert.equal(decodeSent(between.spends()[0]?.data).credit_id, "other");
+    const back = world({ now: FIXTURE_NOW + 8 * MINUTE, state: lost.state });
+    const row = await back.account(CODEX);
+    assert.ok(row.state === "read");
+    assert.equal(row.unanswered?.at, new Date(FIXTURE_NOW).toISOString());
+    await back.use(await back.press(CODEX));
+    assert.equal(
+      decodeSent(back.spends()[0]?.data).redeem_request_id,
+      decodeSent(lost.spends()[0]?.data).redeem_request_id
+    );
+  }
+);
+
+test("two unanswered uses are both kept, each until its own reset is used", async () => {
+  const session = grant({
+    clears: ["five_hour"],
+    ends_at: "2026-03-19T00:00:00Z",
+    id: "grant_session",
+    resets_left: 1,
   });
-  const row = await partly.account(CLAUDE);
+  const lose = { answers: { [CLAIM_URL]: "unreachable" } } as const;
+  const week = world(lose);
+  await week.use(await week.press(CLAUDE));
+  const { state } = week;
+  const both = world({
+    ...lose,
+    grants: [grant(), session],
+    now: FIXTURE_NOW + 4 * MINUTE,
+    state,
+  });
+  await both.use(await both.press(CLAUDE));
+  const first = world({
+    grants: [session],
+    now: FIXTURE_NOW + 8 * MINUTE,
+    state,
+  });
+  await first.use(await first.press(CLAUDE));
+  assert.equal(requestOf(first), requestOf(both));
+  const second = world({ now: FIXTURE_NOW + 9 * MINUTE, state });
+  const row = await second.account(CLAUDE);
   assert.ok(row.state === "read");
   assert.equal(row.unanswered?.at, new Date(FIXTURE_NOW).toISOString());
-  const gone = world({ grants: [session], now, state: lost.state });
-  const without = await gone.account(CLAUDE);
-  assert.ok(without.state === "read");
-  assert.equal(without.unanswered, undefined);
+  await second.use(await second.press(CLAUDE));
+  assert.equal(requestOf(second), requestOf(week));
+});
+
+test("an unanswered use is dropped once its reset has ended", async () => {
+  const lost = world({ answers: { [CLAIM_URL]: "unreachable" } });
+  await lost.use(await lost.press(CLAUDE));
+  const ended = world({
+    grants: [grant({ ends_at: "2026-04-20T00:00:00Z", id: "grant_april" })],
+    now: Date.parse("2026-03-21T00:00:00Z"),
+    state: lost.state,
+  });
+  await ended.use(await ended.press(CLAUDE));
+  assert.notEqual(requestOf(ended), requestOf(lost));
+  const later = world({
+    now: Date.parse("2026-03-15T00:00:00Z"),
+    state: lost.state,
+  });
+  const row = await later.account(CLAUDE);
+  assert.ok(row.state === "read");
+  assert.equal(row.unanswered, undefined);
 });
 
 test("a vendor that never answers is no_answer, but only after the proxy's own wait", async () => {

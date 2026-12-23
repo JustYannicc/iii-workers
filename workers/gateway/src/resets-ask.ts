@@ -48,6 +48,8 @@ export interface Reading {
   /** The organization's name, when the vendor says it. */
   readonly organizationName?: string | undefined;
   readonly unreadable: number;
+  /** Resets the vendor lists that are neither on offer nor known to be used, by id; undefined: no id. */
+  readonly unsettled: readonly (string | undefined)[];
   /** The limits, when the vendor states them in the same answer. */
   readonly windows?: Limits["windows"] | undefined;
 }
@@ -184,6 +186,11 @@ const Moment = Schema.String.check(
   Schema.makeFilter((text) => !Number.isNaN(Date.parse(text)))
 );
 export const MaybeMoment = Schema.optionalKey(Schema.NullOr(Moment));
+
+/** The id of a listed reset, also of one that cannot be read as one. */
+export const decodeId = Schema.decodeUnknownOption(
+  Schema.Struct({ id: Schema.String })
+);
 
 export const ended = (at: string | null | undefined, now: number) =>
   at !== undefined && at !== null && Date.parse(at) <= now;

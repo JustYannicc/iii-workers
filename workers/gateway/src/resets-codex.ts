@@ -1,11 +1,11 @@
 // Codex's reset credits: the ones OpenAI lists for an account, and the request that redeems one.
 // Follows T3 Code (https://github.com/pingdotgg/t3code, apps/server/src/usage/cliproxyApi.ts),
 // Copyright (c) 2026 T3 Tools Inc., MIT; see NOTICE.
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { present, withoutEmails } from "./fields.ts";
 import { fromUnix, toUtc } from "./limits.ts";
-import { ended, MaybeMoment, windowOf } from "./resets-ask.ts";
+import { decodeId, ended, MaybeMoment, windowOf } from "./resets-ask.ts";
 import type {
   Ask,
   Grant,
@@ -36,6 +36,9 @@ const wordsOf = (text: string | null | undefined) => {
   return words === "" ? undefined : words.slice(0, 160);
 };
 
+/** With these a credit's own status says how a use of it ended. */
+const SETTLED = new Set(["available", "redeemed"]);
+
 const readCodex = (ask: Ask, file: ResetFile, now: number) =>
   Effect.gen(function* readCodexResets() {
     const workspace = file.id_token?.chatgpt_account_id?.trim() ?? "";
@@ -47,10 +50,12 @@ const readCodex = (ask: Ask, file: ResetFile, now: number) =>
     const { credits } = yield* ask(CREDITS, Credits);
     const grants: Grant[] = [];
     let unreadable = 0;
+    const unsettled: (string | undefined)[] = [];
     for (const raw of credits) {
       const credit = decodeCredit(raw);
       if (credit._tag === "None") {
         unreadable += 1;
+        unsettled.push(Option.getOrUndefined(decodeId(raw))?.id);
       } else if (
         credit.value.status === "available" &&
         !ended(credit.value.expires_at, now)
@@ -64,6 +69,9 @@ const readCodex = (ask: Ask, file: ResetFile, now: number) =>
           until: toUtc(credit.value.expires_at),
           ...present({ says }),
         });
+      } else if (!SETTLED.has(credit.value.status)) {
+        // Being redeemed, or a status nobody knows: a use of it may still be under way.
+        unsettled.push(credit.value.id);
       }
     }
     return {
@@ -71,6 +79,7 @@ const readCodex = (ask: Ask, file: ResetFile, now: number) =>
       // Every seat of a workspace has the workspace's id: the sign-in's address tells them apart.
       identity: `${workspace}/${seat}`,
       unreadable,
+      unsettled,
     } satisfies Reading;
   });
 

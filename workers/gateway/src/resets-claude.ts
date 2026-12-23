@@ -4,7 +4,7 @@
 import { Effect, Option, Schema } from "effect";
 
 import { toUtc } from "./limits.ts";
-import { ended, MaybeMoment, windowOf } from "./resets-ask.ts";
+import { decodeId, ended, MaybeMoment, windowOf } from "./resets-ask.ts";
 import type {
   Ask,
   Grant,
@@ -224,11 +224,11 @@ const readClaude = (ask: Ask, now: number) =>
     }
     const listed = offered.eligible ? (offered.grants ?? []) : [];
     const grants: Grant[] = [];
-    let unreadable = 0;
+    const unsettled: (string | undefined)[] = [];
     for (const raw of listed) {
       const grant = decodeClaudeGrant(raw);
       if (grant._tag === "None") {
-        unreadable += 1;
+        unsettled.push(Option.getOrUndefined(decodeId(raw))?.id);
       } else if (
         grant.value.resets_left > 0 &&
         !ended(grant.value.ends_at, now)
@@ -247,7 +247,8 @@ const readClaude = (ask: Ask, now: number) =>
       identity: `${organization}/${holder}`,
       organization,
       organizationName: nameOf(profile),
-      unreadable,
+      unreadable: unsettled.length,
+      unsettled,
       windows: Option.getOrUndefined(
         Option.map(decodeLimits(answer), (limits) => windowsOf(limits))
       ),

@@ -36,10 +36,13 @@ export const useQuestion = (account: Account, confirm: Confirm) => {
   const listAgain = useAtomRefresh(State.accounts);
   const { read: now } = useAtomValue(State.clock);
   const readings = useAtomValue(State.resetReadings);
-  const [said, setSaid] = useState<{ after: number; problem: string }>();
-  const setProblem = (problem: string) => {
-    setSaid({ after: readings, problem });
-  };
+  const [problem, setProblem] = useState<string>();
+  // What stopped a question goes once the person has the resets read again, and only then.
+  const [seen, setSeen] = useState(readings);
+  if (seen !== readings) {
+    setSeen(readings);
+    setProblem(undefined);
+  }
 
   const askAbout = async (
     offer: string,
@@ -89,7 +92,7 @@ export const useQuestion = (account: Account, confirm: Confirm) => {
   };
 
   const ask = async (offer: string) => {
-    setSaid(undefined);
+    setProblem(undefined);
     let from: ReadResets | undefined;
     try {
       from = await askAbout(offer, []);
@@ -98,7 +101,5 @@ export const useQuestion = (account: Account, confirm: Confirm) => {
     }
     return from;
   };
-  // What stopped a question is about the reading it came from, not one the person made since.
-  const problem = said?.after === readings ? said.problem : undefined;
   return { ask, problem, reading: read.waiting };
 };

@@ -33,9 +33,8 @@ import {
   nextPress,
   pressesOf,
   replacePresses,
-  stillOpen,
 } from "./resets-record.ts";
-import type { Presses } from "./resets-record.ts";
+import type { Pressed, Presses } from "./resets-record.ts";
 
 const ACCOUNTS_AT_ONCE = 4;
 const Anything = Schema.Struct({});
@@ -82,12 +81,30 @@ const accountOf = (provider: ResetProvider, reading: Reading) =>
 const namedOf = (account: string, file: ResetFile) =>
   hashOf("named", account, file.email?.trim().toLowerCase() ?? "");
 
-const grantOf = (grant: Grant) => hashOf("grant", grant.id, grant.left);
+const resetOf = ({ id, left, until }: Grant): Pressed => ({
+  grant: hashOf("grant", id),
+  left,
+  ...present({ until }),
+});
 
-/** Whether a reset may still be on offer: one that could not be read may be any. */
-const listedIn = ({ grants, unreadable }: Reading) => {
-  const listed = new Set(grants.map(grantOf));
-  return (grant: string) => unreadable > 0 || listed.has(grant);
+/** The unanswered uses whose reset the vendor may still have, the latest last. */
+const stillOpen = (
+  last: Presses | undefined,
+  { grants, unsettled }: Reading
+) => {
+  const offered = grants.map(resetOf);
+  const unsure = new Set(
+    unsettled.map((id) => (id === undefined ? undefined : hashOf("grant", id)))
+  );
+  return (last?.unanswered ?? []).filter(
+    (use) =>
+      // One without an id may be any of them.
+      unsure.has(undefined) ||
+      unsure.has(use.grant) ||
+      offered.some(
+        ({ grant, left }) => grant === use.grant && left === use.left
+      )
+  );
 };
 
 /** What the page's question showed, whole: any of it changing makes the offer void. */
@@ -96,7 +113,8 @@ const offerOf = (account: string, last: Presses | undefined, grant: Grant) =>
     "offer",
     account,
     last?.turn ?? 0,
-    grantOf(grant),
+    grant.id,
+    grant.left,
     grant.refills,
     grant.until ?? "",
     grant.says ?? ""
@@ -151,7 +169,7 @@ const unansweredOf = (
   if (last?.sentAt !== undefined && held !== undefined) {
     return { unanswered: { at: iso(last.sentAt), heldUntil: iso(held) } };
   }
-  const latest = stillOpen(last, listedIn(reading)).at(-1);
+  const latest = stillOpen(last, reading).at(-1);
   return latest === undefined ? {} : { unanswered: { at: iso(latest.at) } };
 };
 
@@ -332,8 +350,8 @@ export const resetUseLive = implement(resetUse, (input) =>
     const { request, sent, settled } = nextPress(
       last,
       // Read now, after the vendor's answers: the hold counts from the send, however slow they were.
-      { at: yield* Clock.currentTimeMillis, grant: grantOf(grant) },
-      listedIn(reading)
+      yield* Clock.currentTimeMillis,
+      resetOf(grant)
     );
     // Written before anything is sent: whatever happens next, this press is known.
     if (
@@ -362,7 +380,7 @@ export const resetUseLive = implement(resetUse, (input) =>
       Effect.catch(() => Effect.logWarning("a settled reset was not recorded"))
     );
     if (!used) {
-      const earlier = answered.unanswered.at(-1);
+      const earlier = stillOpen(answered, reading).at(-1);
       return {
         outcome,
         provider,
