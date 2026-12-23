@@ -17,6 +17,8 @@ import { makeSourcesLayer } from "../src/source.ts";
 import type { Sources } from "../src/source.ts";
 
 export interface Sent {
+  /** Which of web's functions took it. */
+  readonly through: string;
   readonly method: string;
   readonly url: URL;
   readonly headers: Readonly<Record<string, string>>;
@@ -89,6 +91,8 @@ export const run = async <A, E>(
     readonly state?: MemoryState;
     /** web's max_response_bytes: 5 MiB as shipped. */
     readonly webMaxBytes?: number;
+    /** web::fetch refuses every method but GET, which only web::send takes then. */
+    readonly webOnlyReads?: boolean;
     /** Every event the worker raises fails with this code: the engine away, or refusing it. */
     readonly failRaises?: "TIMEOUT" | "FORBIDDEN";
     /** Every key the worker deletes from the state worker fails, as when it does not answer. */
@@ -146,14 +150,30 @@ export const run = async <A, E>(
             raised.push({ id: functionId, payload });
             return proceed;
           }
-          if (functionId !== "web::fetch") {
+          if (functionId !== "web::fetch" && functionId !== "web::send") {
             return proceed;
           }
           const request = Schema.decodeUnknownSync(Fetch)(payload);
+          // Without that, a web worker has no web::send at all.
+          assert.ok(
+            functionId === "web::fetch" || options.webOnlyReads === true
+          );
+          if (
+            options.webOnlyReads === true &&
+            functionId === "web::fetch" &&
+            request.method !== "GET"
+          ) {
+            return Effect.succeed({
+              error: "read_only",
+              message: "web::fetch only sends GET and HEAD here",
+              ok: false,
+            });
+          }
           const each: Sent = {
             body: request.json,
             headers: request.headers,
             method: request.method,
+            through: functionId,
             url: new URL(request.url),
           };
           sent.push(each);
