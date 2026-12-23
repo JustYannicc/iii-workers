@@ -256,6 +256,9 @@ const to = (
 const signInPage = page(
   `<form method="post" action="/login"><input id="username" name="session_key"><input id="password" type="password" name="session_password"><button type="submit">Sign in</button></form>`
 );
+/** Where a sign-in waits to be approved in the app. */
+export const APPROVAL = "/checkpoint/challengesV2/approve";
+
 const checkpointPage = page(
   `<h1>Let's do a quick security check</h1><form id="email-pin-challenge" method="post" action="/checkpoint/challenge/verify"><input name="pin"><button type="submit">Submit</button></form>`
 );
@@ -755,6 +758,11 @@ export const startStandIn = async (
       }
       if (pathname === "/login") {
         signIn(res, req.method, body);
+        return;
+      }
+      // Waits for the member's yes in LinkedIn's app, and asks for nothing on the page.
+      if (pathname === APPROVAL) {
+        send(res, 200, page("<main>Check your LinkedIn app</main>"));
         return;
       }
       const sid = cookieOf(req, "li_at");
