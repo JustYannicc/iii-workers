@@ -20,6 +20,7 @@ import { isOAuth } from "./contracts.ts";
 import type { OAuthService } from "./contracts.ts";
 import { BegunOnPage, closedSuite } from "./declared-gate.ts";
 import { signInFailed } from "./failures.ts";
+import { askedScopes } from "./grant.ts";
 import { boundClient, clientServes, clientsOf } from "./oauth-clients.ts";
 import type { Client } from "./oauth-clients.ts";
 import { operatorAt } from "./oauth.ts";
@@ -146,7 +147,7 @@ const describeTab = (
           member.id,
           boundOf(member),
           signedInAt(member),
-          member.auth.scopes,
+          askedScopes(member.auth),
           member.auth.authorization_params,
         ]),
       ])

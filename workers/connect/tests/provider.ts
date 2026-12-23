@@ -40,6 +40,8 @@ export interface Provider {
   onRefresh: (() => void) | undefined;
   registrations: number;
   readonly registeredNames: unknown[];
+  /** The scopes it gives an app that registers itself, said in its answer; it says nothing of them while empty. */
+  gives: string[];
   readonly registeredRedirects: unknown[];
   /** Renewals that were granted. */
   refreshes: number;
@@ -186,6 +188,7 @@ export const startProvider = async (): Promise<Provider> => {
     refreshRequests: 0,
     tokenRequests: 0,
     refreshes: 0,
+    gives: Array.of<string>(),
     registrations: 0,
     registeredNames: Array.of<unknown>(),
     registeredRedirects: Array.of<unknown>(),
@@ -729,6 +732,7 @@ export const startProvider = async (): Promise<Provider> => {
         json(response, 201, {
           ...registration,
           client_id: `client-${state.registrations}`,
+          scope: state.gives.length === 0 ? undefined : state.gives.join(" "),
         });
       } else if (url.pathname === "/token") {
         await token(request, response);

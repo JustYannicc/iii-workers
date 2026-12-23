@@ -21,6 +21,7 @@ import { offline } from "./check-retry.ts";
 import { clientSecretMayGo } from "./client-secrets.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
 import { oauthRejected, oauthUnavailable } from "./failures.ts";
+import { askedOnly } from "./grant.ts";
 import { tokenIdentity } from "./id-token.ts";
 import {
   byClientId,
@@ -76,6 +77,8 @@ export interface OAuthShape {
     readonly service: Service;
     /** What to ask for: the scopes of every service this sign-in is to cover. */
     readonly scopes: readonly string[];
+    /** Asked for too, where the service gave them to a client that registered itself. */
+    readonly more?: readonly string[];
     readonly redirectUri: string;
     readonly state: string;
     readonly verifier: string;
@@ -88,6 +91,8 @@ export interface OAuthShape {
       readonly clientId: string;
       /** The operator's client it was built for; none for a client the worker registered itself. */
       readonly clientRef: string | undefined;
+      /** What the link asks for. */
+      readonly scopes: readonly string[];
     },
     OAuthRejected | OAuthUnavailable | OAuthNotSetUp,
     IIIWorker
@@ -131,6 +136,8 @@ const RegisteredClient = Schema.Struct({
   issuer: Schema.String,
   redirect_uri: Schema.String,
   scopes: Schema.String,
+  /** The scopes the service answered it gave the client, when it said and they are fewer. */
+  given: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 const clients = collection("connect.clients", RegisteredClient);
 
@@ -639,7 +646,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         saved.value.redirect_uri === redirectUri &&
         saved.value.scopes === scopes
       ) {
-        return saved.value.client_id;
+        return saved.value;
       }
       const registered = yield* ask(async (signal) => {
         const response = await oauth.dynamicClientRegistrationRequest(
@@ -656,14 +663,19 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         );
         return await oauth.processDynamicClientRegistrationResponse(response);
       });
-      yield* clients.set(suiteOf(service), {
+      const client: typeof RegisteredClient.Type = {
         client_id: registered.client_id,
         client_name: appName,
         issuer: as.issuer,
         redirect_uri: redirectUri,
         scopes,
-      });
-      return registered.client_id;
+      };
+      const { scope } = registered;
+      const kept = Schema.is(Schema.String)(scope)
+        ? { ...client, given: askedOnly(scope.split(" "), asked) }
+        : client;
+      yield* clients.set(suiteOf(service), kept);
+      return kept;
     });
 
     return OAuth.of({
@@ -730,15 +742,25 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         ) {
           return yield* new OAuthNotSetUp({ suite: suiteOf(service) });
         }
-        const clientId = Option.isSome(operator)
-          ? operator.value.client_id
-          : yield* register(
-              service,
-              as,
-              input.redirectUri,
-              input.appName,
-              input.scopes
-            );
+        const more = input.more ?? [];
+        const client: Pick<
+          typeof RegisteredClient.Type,
+          "client_id" | "given"
+        > = Option.isSome(operator)
+          ? { client_id: operator.value.client_id }
+          : yield* register(service, as, input.redirectUri, input.appName, [
+              ...input.scopes,
+              ...more,
+            ]);
+        const { client_id: clientId, given } = client;
+        // A scope the service did not give the client would end the whole sign-in, so one the
+        // services can do without is not asked for then.
+        const scopes = [
+          ...input.scopes,
+          ...more.filter(
+            (scope) => given === undefined || given.includes(scope)
+          ),
+        ];
         const challenge = yield* Effect.promise(
           async () => await oauth.calculatePKCECodeChallenge(input.verifier)
         );
@@ -753,7 +775,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         url.searchParams.set("redirect_uri", input.redirectUri);
         url.searchParams.set(
           service.auth.scope_param ?? "scope",
-          input.scopes.join(service.auth.scope_separator ?? " ")
+          scopes.join(service.auth.scope_separator ?? " ")
         );
         url.searchParams.set("state", input.state);
         url.searchParams.set("code_challenge", challenge);
@@ -763,6 +785,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
           clientRef: Option.isSome(operator)
             ? operator.value.client_ref
             : undefined,
+          scopes,
           url: url.href,
         };
       }),

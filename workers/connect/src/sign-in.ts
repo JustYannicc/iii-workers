@@ -393,7 +393,10 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         // Only a start that can go ahead gives an old account its id.
         const startedOn =
           existing === undefined ? undefined : yield* accountIdOf(existing);
-        const scopes = union(asked.map((member) => member.auth.scopes));
+        const needed = union(asked.map((member) => member.auth.scopes));
+        const more = union(
+          asked.map((member) => member.auth.more_scopes ?? [])
+        ).filter((scope) => !needed.includes(scope));
         const { app_name: appName, sign_in_minutes: minutes } =
           yield* settings.get;
         const redirectUri = callbackUri(base ?? (yield* publicUrl));
@@ -402,8 +405,9 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const started = yield* oauth
           .authorize({
             appName,
+            more,
             redirectUri,
-            scopes,
+            scopes: needed,
             service,
             state,
             verifier,
@@ -463,7 +467,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           expiresAt,
           leftOut,
           redirectUri,
-          scopes,
+          scopes: started.scopes,
           service,
           services: asked,
           renew: renew === true,

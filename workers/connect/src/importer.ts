@@ -32,7 +32,7 @@ import type { OAuthService, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { reconcileReviews } from "./declared-copies.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
-import { askedOnly } from "./grant.ts";
+import { askedOnly, askedScopes } from "./grant.ts";
 import { keepSignIn } from "./keep-renewal.ts";
 import { stillFree } from "./keys.ts";
 import { clientsOf } from "./oauth-clients.ts";
@@ -285,7 +285,7 @@ export const importLive = implement(importAccount, (input) =>
             (canConnect(member) || Object.hasOwn(already, member.id))
         );
       // What the answer says was granted is kept only where some service of the suite asks for it.
-      const asked = members.flatMap((member) => member.auth.scopes);
+      const asked = members.flatMap((member) => askedScopes(member.auth));
       const scopes = tokens.scopes.pipe(
         Option.map((said) => askedOnly(said, asked))
       );

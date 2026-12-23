@@ -70,6 +70,7 @@ import {
   extrasOf,
   grantOf,
   scopeSet,
+  askedScopes,
 } from "./grant.ts";
 import type { Grant, GrantExtras, Written } from "./grant.ts";
 import { IdentityCenter } from "./identity-center.ts";
@@ -114,7 +115,7 @@ const rotates = (service: SignedInService) =>
 /** The scopes a sign-in to a service asks for: an OAuth app's, or Identity Center's. */
 const askedBy = (member: Service): readonly string[] =>
   member.auth.type === "oauth2" || member.auth.type === "aws_identity_center"
-    ? member.auth.scopes
+    ? askedScopes(member.auth)
     : [];
 
 // The store's own message is iii's secrets worker's text, so only the fact is said.
