@@ -1,7 +1,7 @@
 // Who is on a board and who sees it: what decides whether a change reaches anyone but the person.
 import { Effect, Schema } from "effect";
 
-import { heldTo, readBoard } from "./approved.ts";
+import { heldTo } from "./approved.ts";
 import { NotWhatWasApproved } from "./failures.ts";
 import { note, requireScope, service } from "./service.ts";
 import { By } from "./shapes.ts";
@@ -68,11 +68,65 @@ const areAlone = Effect.fnUntraced(function* areAlone(
   );
 });
 
+/** What decides whether an Enterprise's admins see a board; left out is not the same as none. */
+const BoardOwned = Schema.Struct({
+  enterpriseOwned: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  idOrganization: Schema.NullOr(Schema.String),
+});
+const WorkspaceOwned = Schema.Struct({
+  idEnterprise: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+/** Whether nobody but the person is above the board: in its Workspace, or an Enterprise over it. */
+const nobodyAbove = Effect.fnUntraced(function* nobodyAbove(
+  account: string | undefined,
+  board: string
+) {
+  const { enterpriseOwned, idOrganization } = yield* service
+    .send({
+      account,
+      method: "GET",
+      params: { board },
+      path: "/1/boards/{board}",
+      query: { fields: "enterpriseOwned,idOrganization" },
+    })
+    .pipe(service.as(BoardOwned));
+  // In no Workspace, this is all that says whether an Enterprise's admins see it. Trello's reference
+  // has the field on a board but not among those to ask for, so in one the Workspace's word will do.
+  if (idOrganization === null || (enterpriseOwned ?? false)) {
+    return enterpriseOwned === false;
+  }
+  yield* requireScope(account, "read:organization:trello");
+  const { idEnterprise } = yield* service
+    .send({
+      account,
+      method: "GET",
+      params: { workspace: idOrganization },
+      path: "/1/organizations/{workspace}",
+      query: { fields: "idEnterprise" },
+    })
+    .pipe(service.as(WorkspaceOwned));
+  if (idEnterprise !== null) {
+    return false;
+  }
+  const members = yield* service
+    .send({
+      account,
+      method: "GET",
+      params: { workspace: idOrganization },
+      path: "/1/organizations/{workspace}/memberships",
+      query: { member: true },
+    })
+    .pipe(service.as(Schema.Array(Membership)));
+  return yield* areAlone(account, members);
+});
+
 /**
- * Whether nobody but the person sees a private board: nobody else is on it, and none in its Workspace
- * either. The admins of a paid Workspace see its private boards without being on them
- * (https://support.atlassian.com/trello/docs/workspace-admin-capabilities/). A Workspace that cannot
- * be read counts as one with others in it.
+ * Whether nobody but the person sees a private board: nobody else is on it, none is in its Workspace,
+ * and no Enterprise is above either. The admins of a paid Workspace see its private boards without
+ * being on them (https://support.atlassian.com/trello/docs/workspace-admin-capabilities/), and an
+ * Enterprise's admins see those of its Workspaces without being listed there. What Trello leaves out
+ * or refuses to say counts as somebody.
  */
 export const isAloneOn = Effect.fnUntraced(function* isAloneOn(
   account: string | undefined,
@@ -81,23 +135,8 @@ export const isAloneOn = Effect.fnUntraced(function* isAloneOn(
   if (!(yield* areAlone(account, yield* membersOf(account, board)))) {
     return false;
   }
-  const { idOrganization } = yield* readBoard(account, board);
-  if (idOrganization === null) {
-    return true;
-  }
-  return yield* requireScope(account, "read:organization:trello").pipe(
-    Effect.andThen(
-      service.send({
-        account,
-        method: "GET",
-        params: { workspace: idOrganization },
-        path: "/1/organizations/{workspace}/memberships",
-        query: { member: true },
-      })
-    ),
-    service.as(Schema.Array(Membership)),
-    Effect.flatMap((members) => areAlone(account, members)),
-    Effect.tapError(({ _tag }) => note({ workspace_unread: _tag })),
+  return yield* nobodyAbove(account, board).pipe(
+    Effect.tapError(({ _tag }) => note({ above_unread: _tag })),
     Effect.orElseSucceed(() => false)
   );
 });

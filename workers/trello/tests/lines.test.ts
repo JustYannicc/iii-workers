@@ -9,13 +9,18 @@ import { test } from "vitest";
 
 import {
   describeCopyCard,
+  describeCreateComment,
   describeInvite,
   describeMoveBoard,
+  describeRemoveBoardMember,
   describeSetBoardVisibility,
+  describeSetCardMembers,
   describeUpdateCheckItemTelling,
+  describeUpdateComment,
+  invite,
 } from "../src/contracts.ts";
 import { changes } from "./changes.ts";
-import { NOTHING, standIn } from "./fixtures.ts";
+import { fromSession, NOTHING, standIn } from "./fixtures.ts";
 
 /** Where the gate cuts a line. */
 const SHOWN = 256;
@@ -31,7 +36,7 @@ const TEXTS = [
 const isShown = (line: string) => {
   assert.ok(line.length <= SHOWN, `${line.length}: ${line}`);
   // Only the id, which says nothing to a person, may be left out.
-  assert.match(line, /\. As account "a{24}"(?: \([\w-]+\))?$/u);
+  assert.match(line, /\. As account "a{32}"(?: \([\w-]+\))?$/u);
   assert.doesNotMatch(line, /[\p{Cc}\u202E]/u);
 };
 
@@ -61,7 +66,7 @@ const lineOf = async <I>(
 
 for (const [kind, long] of TEXTS) {
   const card = {
-    account: "a".repeat(24),
+    account: "a".repeat(32),
     board_name: long,
     card_id: "5abbe4b7ddc1b351ef961420",
     card_name: long,
@@ -80,14 +85,14 @@ for (const [kind, long] of TEXTS) {
         id: "5dc9b509f02f4314edc4303a",
         name: long,
         name_now: long,
-        username: "e".repeat(100),
-        username_now: "f".repeat(100),
+        username: "maximilianehohenstein",
+        username_now: "bentleycook123456789",
       })
     );
     isShown(
       await lineOf(describeInvite, {
         ...board,
-        email: `${"e".repeat(60)}@example.com`,
+        email: "firstname.lastname-hohenstein@example.com",
         role: "admin",
       })
     );
@@ -138,3 +143,149 @@ for (const [kind, long] of TEXTS) {
     });
   }
 }
+
+const LONG = "Road trip ".repeat(25);
+const board = { board_id: "5abbe4b7ddc1b351ef961414", board_name: LONG };
+const card = {
+  board_name: LONG,
+  card_id: "5abbe4b7ddc1b351ef961420",
+  card_name: LONG,
+};
+
+const ADDRESSES = [
+  "firstname.lastname@example.com",
+  "firstname.lastname@example.org",
+] as const;
+
+test("an address is whole in the line, so two that differ in their end differ there", async () => {
+  const [one, other] = await Promise.all(
+    ADDRESSES.map(
+      async (email) =>
+        await lineOf(describeInvite, { ...board, email, role: "admin" })
+    )
+  );
+  assert.match(one ?? "", /"firstname\.lastname@example\.com"/u);
+  assert.match(other ?? "", /"firstname\.lastname@example\.org"/u);
+  assert.notEqual(one, other);
+});
+
+const NAME = "maximiliane_von_hohenstein_1906";
+
+for (const [what, line] of [
+  [
+    "taken off a board",
+    async () =>
+      await lineOf(describeRemoveBoardMember, { ...board, username: NAME }),
+  ],
+  [
+    "invited by username",
+    async () => await lineOf(describeInvite, { ...board, username: NAME }),
+  ],
+  [
+    "put on a card",
+    async () =>
+      await lineOf(describeSetCardMembers, {
+        ...card,
+        taken_off: ["ada"],
+        usernames: [NAME, "bentleycook"],
+      }),
+  ],
+  [
+    "taken off a card",
+    async () =>
+      await lineOf(describeSetCardMembers, {
+        ...card,
+        taken_off: [NAME],
+        usernames: [],
+      }),
+  ],
+  [
+    "given an item",
+    async () =>
+      await lineOf(describeUpdateCheckItemTelling, {
+        ...card,
+        id: "5dc9b509f02f4314edc4303a",
+        name_now: LONG,
+        username: NAME,
+        username_now: null,
+      }),
+  ],
+] as const) {
+  test(`someone ${what} is named whole`, async () => {
+    const said = await line();
+    assert.ok(said.includes(`"${NAME}"`), said);
+    assert.ok(said.length <= SHOWN, said);
+  });
+}
+
+for (const [what, line] of [
+  [
+    "a comment",
+    async () =>
+      await lineOf(describeCreateComment, {
+        ...card,
+        text: `${LONG} 日@${NAME} and ＠ada, not bo@example.com`,
+        to_public_board: false,
+        to_workspace_board: false,
+      }),
+  ],
+  [
+    "a reworded comment",
+    async () =>
+      await lineOf(describeUpdateComment, {
+        ...card,
+        author: LONG,
+        id: "5e669f1f8b9d5e2a4c4d1f10",
+        starts_with: "Fine",
+        text: `${LONG} 日@${NAME} and ＠ada, not bo@example.com`,
+      }),
+  ],
+  [
+    "an item",
+    async () =>
+      await lineOf(describeUpdateCheckItemTelling, {
+        ...card,
+        id: "5dc9b509f02f4314edc4303a",
+        name: `${LONG} 日@${NAME} and ＠ada, not bo@example.com`,
+        name_now: "Fine",
+      }),
+  ],
+] as const) {
+  test(`whoever ${what} mentions far into a long text is named whole`, async () => {
+    const said = await line();
+    assert.ok(said.includes(`@${NAME}, @ada`), said);
+    assert.doesNotMatch(said, /@example/u);
+    assert.ok(said.length <= SHOWN, said);
+  });
+}
+
+for (const [given, told] of [
+  [{ due: "2026-12-24" }, "Whoever it is assigned to is told"],
+  [{ due: null, username: null, username_now: "ada" }, "They are told"],
+  [{ name: "Ask @ada" }, "@ada and whoever has it are told"],
+] as const) {
+  test(`the line of an item says whom Trello tells: ${told}`, async () => {
+    const said = await lineOf(describeUpdateCheckItemTelling, {
+      board_name: "Roadmap",
+      card_id: "AbCd1234",
+      card_name: "Report",
+      id: "5dc9b509f02f4314edc4303a",
+      name_now: "Ask",
+      ...given,
+    });
+    assert.ok(said.includes(`. ${told}. As default account`), said);
+  });
+}
+
+test("an invitation whose address the line has no room for is refused before anyone is asked", async () => {
+  const { run, sent } = standIn(NOTHING);
+  const input = {
+    ...board,
+    email: `${"e".repeat(150)}@example.com`,
+  };
+  const asked = await run(call(invite, input, fromSession));
+  const said = await run(call(describeInvite, { arguments: input }));
+  assert.equal(asked._tag, "Failure");
+  assert.equal(said._tag, "Failure");
+  assert.deepEqual(sent, []);
+});

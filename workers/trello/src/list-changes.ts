@@ -7,6 +7,7 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   asAsked,
+  handedBack,
   isBoard,
   isList,
   isSeenBy,
@@ -14,6 +15,7 @@ import {
   readBoard,
   wordsBefore,
 } from "./approved.ts";
+import type { Before } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
 import {
   createList,
@@ -63,7 +65,8 @@ const sendChange = Effect.fnUntraced(function* sendChange(
     readonly idBoard?: string | undefined;
     readonly name?: string | undefined;
     readonly pos?: "top" | "bottom" | undefined;
-  }
+  },
+  before: Before = {}
 ) {
   const changed = yield* service
     .send({
@@ -74,12 +77,11 @@ const sendChange = Effect.fnUntraced(function* sendChange(
       path: "/1/lists/{list}",
     })
     .pipe(service.as(List));
-  yield* asAsked("list", id, {
+  return yield* handedBack("list", id, changed, before, {
     board: [changes.idBoard, changed.idBoard],
     closed: [changes.closed, changed.closed],
     name: [changes.name, changed.name],
   });
-  return changed;
 });
 
 export const updateListLive = implement(
@@ -107,8 +109,7 @@ export const updateListLive = implement(
           })
           .pipe(service.as(Schema.Struct({ name: Schema.String })))
       );
-      const changed = yield* sendChange(account, id, changes);
-      return { ...changed, ...before };
+      return yield* sendChange(account, id, changes, before);
     })
 );
 

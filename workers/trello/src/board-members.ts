@@ -13,9 +13,9 @@ import {
   removeBoardMember,
 } from "./contracts.ts";
 import { AlreadyOnBoard, NotAsAsked } from "./failures.ts";
+import { inviteLine, removeMemberLine } from "./lines.ts";
 import { note, requireScope, service } from "./service.ts";
 import { memberCalled, membersOf } from "./who.ts";
-import { fitted, quoted } from "./words.ts";
 
 export const inviteLive = implement(
   invite,
@@ -108,53 +108,14 @@ export const listBoardMembersLive = implement(
     )
 );
 
-const AS = {
-  admin: "an ADMIN, who can change everything",
-  normal: "a normal member",
-  observer: "an observer",
-} as const;
-
 export const describeInviteLive = implementDescription(
   describeInvite,
-  ({
-    account,
-    board_id,
-    board_name,
-    email,
-    role = "normal",
-    username = "",
-  }: typeof invite.input.Type) =>
-    fitted(
-      (most) => {
-        const who =
-          email === undefined
-            ? `the Trello member ${quoted(username, most)}`
-            : quoted(email, most);
-        const unsure =
-          email === undefined
-            ? ""
-            : ". If they are on it, their role changes; a guest may cost its Workspace money";
-        return `Invite ${who} to the Trello board ${quoted(board_name, most)} as ${AS[role]}; they are told and see all of it${unsure}`;
-      },
-      account,
-      board_id
-    )
+  inviteLine
 );
 
 export const describeRemoveBoardMemberLive = implementDescription(
   describeRemoveBoardMember,
-  ({
-    account,
-    board_id,
-    board_name,
-    username,
-  }: typeof removeBoardMember.input.Type) =>
-    fitted(
-      (most) =>
-        `Take the Trello member ${quoted(username, most)} off the Trello board ${quoted(board_name, most)}: a private board closes to them, with all its cards`,
-      account,
-      board_id
-    )
+  removeMemberLine
 );
 
 export const boardMembersLive = [

@@ -7,7 +7,6 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   asAsked,
-  cardOf,
   heldTo,
   isCard,
   isList,
@@ -25,6 +24,7 @@ import {
   moveCard,
   setCardMembers,
 } from "./contracts.ts";
+import { cardOf, setMembersLine } from "./lines.ts";
 import { note, service } from "./service.ts";
 import { SEERS, seenBy } from "./visibility.ts";
 import { membersOn } from "./who.ts";
@@ -261,38 +261,9 @@ export const describeMoveCardLive = implementDescription(
     )
 );
 
-/** People as the person reads them: as many as fit, at least one, and how many more. */
-const people = (usernames: readonly string[], most: number) => {
-  const shown: string[] = [];
-  for (const username of usernames) {
-    const next = quoted(username, most);
-    if (shown.length > 0 && [...shown, next].join(", ").length > 2 * most) {
-      break;
-    }
-    shown.push(next);
-  }
-  const more = usernames.length - shown.length;
-  return `${shown.join(", ")}${more === 0 ? "" : ` and ${more} more`}`;
-};
-
 export const describeSetCardMembersLive = implementDescription(
   describeSetCardMembers,
-  ({
-    account,
-    taken_off,
-    usernames,
-    ...card
-  }: typeof setCardMembers.input.Type) =>
-    fitted(
-      (most) => {
-        const off =
-          taken_off.length === 0 ? "" : `Take off ${people(taken_off, most)}. `;
-        const on = usernames.length === 0 ? "nobody" : people(usernames, most);
-        return `${off}Then on ${cardOf(card, most)}: ${on}. Those put on or taken off are told`;
-      },
-      account,
-      card.card_id
-    )
+  setMembersLine
 );
 
 export const describeDeleteCardLive = implementDescription(

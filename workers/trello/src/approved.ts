@@ -7,9 +7,9 @@ import { Effect, Schema } from "effect";
 import { NotAsAsked, NotWhatWasApproved } from "./failures.ts";
 import { service } from "./service.ts";
 import type { Seen } from "./visibility.ts";
-import { quoted } from "./words.ts";
 
 type What = NotWhatWasApproved["what"];
+type Json = typeof Schema.Json.Type;
 
 /** Whose thing a call names, and the name the person read. */
 interface Approved {
@@ -166,7 +166,7 @@ export const isChecklist = Effect.fnUntraced(function* isChecklist(
   yield* heldTo("checklist", id, found?.name === name);
 });
 
-/** Hands on its board, and whose it is when Trello says so. */
+/** Hands on its board, its date, and whose it is when Trello says so. */
 export const isCheckItem = Effect.fnUntraced(function* isCheckItem(
   item: OnCard & { readonly id: string; readonly name: string }
 ) {
@@ -178,18 +178,19 @@ export const isCheckItem = Effect.fnUntraced(function* isCheckItem(
       method: "GET",
       params: { card: card_id, item: id },
       path: "/1/cards/{card}/checkItem/{item}",
-      query: { fields: "idMember,name" },
+      query: { fields: "due,idMember,name" },
     })
     .pipe(
       service.as(
         Schema.Struct({
           ...Named.fields,
+          due: Schema.optionalKey(Schema.NullOr(Schema.String)),
           idMember: Schema.optionalKey(Schema.NullOr(Schema.String)),
         })
       )
     );
   yield* heldTo("checklist item", id, found.name === name);
-  return { idBoard: card.idBoard, idMember: found.idMember };
+  return { due: found.due, idBoard: card.idBoard, idMember: found.idMember };
 });
 
 export const isAttachment = Effect.fnUntraced(function* isAttachment(
@@ -246,6 +247,12 @@ const plain = (value: string | boolean | null | undefined) =>
     .replaceAll("\r\n", "\n")
     .trim();
 
+/** What Trello's answer shows otherwise than asked, by name. */
+const differing = (compared: Compared) =>
+  Object.entries(compared).flatMap(([field, [asked, got]]) =>
+    asked === undefined || plain(asked) === plain(got) ? [] : [field]
+  );
+
 /**
  * Fails with NotAsAsked when Trello answered a change with something else than was asked. `did`
  * says whether the thing is new, so that nobody makes it again.
@@ -256,24 +263,42 @@ export const asAsked = (
   compared: Compared,
   did: "changed" | "made" = "changed"
 ) => {
-  const fields = Object.entries(compared).flatMap(([field, [asked, got]]) =>
-    asked === undefined || plain(asked) === plain(got) ? [] : [field]
-  );
+  const fields = differing(compared);
   return fields.length === 0
     ? Effect.void
     : Effect.fail(new NotAsAsked({ fields, id, made: did === "made", what }));
 };
 
-/** Which card a call acts on, as the person reads it: its title and its board. */
-export const cardOf = (
-  { board_name, card_name }: Pick<OnCard, "board_name" | "card_name">,
-  most: number
-) =>
-  `the Trello card ${quoted(card_name, most)} of the board ${quoted(board_name, most)}`;
+/** What an update replaced, when it replaced anything. */
+export interface Before {
+  readonly before?: Readonly<Record<string, Json>>;
+}
 
-/** What a call changes, as the person reads it, only what was given: `rename it to "Home"`. */
-export const listing = (...parts: readonly (string | false | undefined)[]) =>
-  parts.filter((part) => part !== undefined && part !== false).join(", ");
+/**
+ * What an update answers. One that replaced something hands that back, also when Trello's answer is
+ * not what was asked, which it then says beside it: a failure ends up in traces, so it could not
+ * carry the old words, and they would be lost. One that replaced nothing fails with NotAsAsked.
+ */
+export const handedBack = <A extends object>(
+  what: What,
+  id: string,
+  changed: A,
+  { before }: Before,
+  compared: Compared
+): Effect.Effect<
+  A & Before & { not_as_asked?: readonly string[] },
+  NotAsAsked
+> => {
+  if (before === undefined) {
+    return asAsked(what, id, compared).pipe(Effect.as(changed));
+  }
+  const not_as_asked = differing(compared);
+  return Effect.succeed(
+    not_as_asked.length === 0
+      ? { ...changed, before }
+      : { ...changed, before, not_as_asked }
+  );
+};
 
 /** Where among its like a thing goes, when the call says: `, first`. */
 export const placed = (pos: "top" | "bottom" | undefined) => {
@@ -284,11 +309,11 @@ export const placed = (pos: "top" | "bottom" | undefined) => {
 };
 
 /**
- * The words a change replaces, as they are just before it, so that whoever asked can put them back;
+ * What a change replaces, as it is just before it, so that whoever asked can put it back;
  * nothing when it replaces none.
  */
-export const wordsBefore = <K extends string, V, E, R>(
-  changes: { readonly [Key in K]?: string | null | undefined },
+export const wordsBefore = <K extends string, V extends Json, E, R>(
+  changes: { readonly [Key in K]?: Json | undefined },
   keys: readonly K[],
   read: Effect.Effect<{ readonly [Key in K]: V }, E, R>
 ): Effect.Effect<{ before?: Record<string, V> }, E, R> => {

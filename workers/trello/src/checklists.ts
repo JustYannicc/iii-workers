@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAsked, cardOf, isChecklist } from "./approved.ts";
+import { asAsked, isChecklist } from "./approved.ts";
 import {
   CheckItem,
   Checklist,
@@ -15,6 +15,7 @@ import {
   fieldsOf,
   listChecklists,
 } from "./contracts.ts";
+import { cardOf } from "./lines.ts";
 import { note, service } from "./service.ts";
 import { fitted, quoted } from "./words.ts";
 

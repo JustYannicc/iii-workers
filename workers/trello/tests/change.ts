@@ -76,15 +76,16 @@ const TEXTS = new Set([
   "workspace_name",
 ]);
 const LONGEST = new Map<string, unknown>([
-  ["account", "a".repeat(24)],
+  // Connect takes names of up to 32 characters.
+  ["account", "a".repeat(32)],
   ["board_id", "5abbe4b7ddc1b351ef961414"],
   ["card_id", "5abbe4b7ddc1b351ef961420"],
-  ["email", `${"a".repeat(60)}@example.com`],
-  ["taken_off", ["b".repeat(30), "c".repeat(30), "d".repeat(30)]],
+  ["email", "firstname.lastname-hohenstein@example.com"],
+  ["taken_off", ["bentleycook", "adalovelace12"]],
   ["url", `https://example.com/${"a".repeat(600)}`],
-  ["username", "e".repeat(100)],
-  ["username_now", "f".repeat(100)],
-  ["usernames", ["g".repeat(30), "h".repeat(30), "i".repeat(30)]],
+  ["username", "maximilianehohenstein"],
+  ["username_now", "bentleycook123456789"],
+  ["usernames", ["gracehopper1906"]],
 ]);
 const longest = <I extends object>(input: I, text: string): I => {
   const longer = Object.keys(input).flatMap((key) => {

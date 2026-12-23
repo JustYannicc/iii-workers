@@ -12,11 +12,12 @@ import {
   account,
   ASKS,
   changesSomething,
+  HANDS_BACK,
+  handsBack,
   nameNow,
   onBoard,
   optional,
   position,
-  replaced,
   seenBy,
 } from "./fields.ts";
 import { List } from "./shapes.ts";
@@ -39,7 +40,7 @@ export const createList = defineFunction({
 });
 
 export const updateList = defineFunction({
-  description: `Renames a list of a Trello board, archives it with its cards (closed: true) or brings it back, or puts it first or last. Fields left out stay. Another board fails with AsksFirst, changing nothing: ${MOVE} does that.`,
+  description: `Renames a list of a Trello board, archives it with its cards (closed: true) or brings it back, or puts it first or last. Fields left out stay. ${HANDS_BACK} Another board fails with AsksFirst, changing nothing: ${MOVE} does that.`,
   error: RunsOrAsks,
   id: "trello::lists::update",
   input: Schema.Struct({
@@ -56,7 +57,7 @@ export const updateList = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...List.fields,
-    before: replaced({ name: Schema.optionalKey(Schema.String) }),
+    ...handsBack({ name: Schema.optionalKey(Schema.String) }),
   }),
 });
 

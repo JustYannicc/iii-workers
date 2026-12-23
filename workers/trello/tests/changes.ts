@@ -144,7 +144,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: CHANGED_BOARD,
       body: { idOrganization: WORKSPACE.id },
-      line: 'Move the Trello board "Roadmap" to the Workspace "Organization Name": its members can then see it. Not done if a guest would cost the Workspace money or lose the board. As account "work" (dQHqCohZ)',
+      line: 'Move the Trello board "Roadmap" to the Workspace "Organization Name": its members can then see it, and so can the admins there if it is a paid one. Not done if a guest would cost the Workspace money or lose the board. As account "work" (dQHqCohZ)',
       paths: [
         "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
         "GET /1/organizations/5abbe4b7ddc1b351ef961419?fields=displayName",
@@ -253,14 +253,15 @@ export const changes: readonly Change[] = [
     expected: {
       answer: {
         ...CHECK_ITEM,
+        before: { due: null },
         due: "2026-12-24T17:00:00.000Z",
         idMember: WHO.id,
       },
       body: { due: "2026-12-24T17:00:00Z", idMember: WHO.id },
-      line: 'Checklist item "Ask Bentley" of the Trello card "Quarterly report" of the board "Roadmap": take it from "ada", give it to "bentleycook", due "2026-12-24T17:00:00Z". Those named are told. As account "work" (5dc9b509f02f4314edc4303a)',
+      line: 'Trello check item "Ask Bentley", card "Quarterly report", board "Roadmap": take it from "ada" for "bentleycook", due "2026-12-24T17:00:00Z". They are told. As account "work" (5dc9b509f02f4314edc4303a)',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
-        "GET /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a?fields=idMember%2Cname",
+        "GET /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a?fields=due%2CidMember%2Cname",
         "GET /1/members/ada?fields=username",
         "GET /1/boards/5abbe4b7ddc1b351ef961414/memberships?member=true&member_fields=fullName%2Cusername",
         "PUT /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a",
@@ -287,7 +288,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { date: COMMENT.date, id: COMMENT.id, text: COMMENT.data.text },
       body: { text: COMMENT.data.text },
-      line: 'Comment "Can never go wrong with bowie" on the Trello card "Quarterly report" of the board "Roadmap": its members can read it, and those it mentions or who follow the card are told. As account "work" (AbCd1234)',
+      line: 'Comment "Can never go wrong with bowie" on the Trello card "Quarterly report" of the board "Roadmap": its members can read it. Those who follow the card are told. As account "work" (AbCd1234)',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",
@@ -329,7 +330,7 @@ export const changes: readonly Change[] = [
         sent: true,
       },
       body: { email: "someone@example.com", type: "normal" },
-      line: 'Invite "someone@example.com" to the Trello board "Roadmap" as a normal member; they are told and see all of it. If they are on it, their role changes; a guest may cost its Workspace money. As account "work" (dQHqCohZ)',
+      line: 'Invite "someone@example.com" to the Trello board "Roadmap" as a normal member. They are told and see it all; if on it, their role changes; a guest may cost money. As account "work" (dQHqCohZ)',
       paths: [
         "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
         "GET /1/boards/dQHqCohZ/memberships?member=true&member_fields=fullName%2Cusername",
@@ -431,7 +432,7 @@ export const changes: readonly Change[] = [
       line: 'Delete the checklist item "Ask Bentley" of the Trello card "Quarterly report" of the board "Roadmap" for good, for everyone on the board. As account "work" (5dc9b509f02f4314edc4303a)',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
-        "GET /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a?fields=idMember%2Cname",
+        "GET /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a?fields=due%2CidMember%2Cname",
         "DELETE /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a",
       ],
     },

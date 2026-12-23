@@ -183,7 +183,7 @@ const runs: readonly Runs[] = [
       name: "Mail bo@example.com",
     },
     name: "an item reworded with an address, which mentions nobody",
-    paths: [`GET ${ITEM}?fields=name`, `PUT ${ITEM}`],
+    paths: [`GET ${ITEM}?fields=due%2Cname`, `PUT ${ITEM}`],
   },
   {
     answered: { ...CHECK_ITEM_ANSWER, state: "complete" },
@@ -197,9 +197,13 @@ const runs: readonly Runs[] = [
     answered: { ...CHECK_ITEM_ANSWER, due: "2026-12-24T17:00:00.000Z" },
     body: { due: DUE },
     effect: call(updateCheckItem, { ...item, due: DUE }),
-    kept: { ...CHECK_ITEM, due: "2026-12-24T17:00:00.000Z" },
+    kept: {
+      ...CHECK_ITEM,
+      before: { due: null },
+      due: "2026-12-24T17:00:00.000Z",
+    },
     name: "a new date on an item",
-    paths: [`PUT ${ITEM}`],
+    paths: [`GET ${ITEM}?fields=due%2Cname`, `PUT ${ITEM}`],
   },
   {
     answered: { ...LABEL, idBoard: BOARD_ID, limits: {} },
@@ -247,7 +251,8 @@ const runs: readonly Runs[] = [
       "GET /1/cards/AbCd1234?fields=idBoard",
       "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",
       "GET /1/boards/5abbe4b7ddc1b351ef961414/memberships?member=true&member_fields=fullName%2Cusername",
-      "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
+      "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=enterpriseOwned%2CidOrganization",
+      "GET /1/organizations/5abbe4b7ddc1b351ef961419?fields=idEnterprise",
       "GET /1/organizations/5abbe4b7ddc1b351ef961419/memberships?member=true",
       "POST /1/cards/AbCd1234/attachments",
     ],
@@ -274,11 +279,12 @@ const runs: readonly Runs[] = [
       list_id: LIST_ID,
       pos: "top",
     }),
-    kept: CARD_KEPT,
+    kept: { ...CARD_KEPT, before: { list_id: LIST_ID } },
     name: "a card moved within its board",
     paths: [
       "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard",
       "GET /1/cards/AbCd1234?fields=idBoard",
+      "GET /1/cards/AbCd1234?fields=desc%2Cdue%2CidLabels%2CidList%2Cname",
       "PUT /1/cards/AbCd1234",
     ],
   },
@@ -472,6 +478,16 @@ const refusals: readonly (readonly [
     "trello::check-items::update-telling",
     "mentions",
   ],
+  ...["Ask ＠ada", "日@ada", "Ask﹫ada", "Mail bo@example.com, then @ada"].map(
+    (name) =>
+      [
+        `rewording an item to ${name}`,
+        call(updateCheckItem, { ...item, name }),
+        there,
+        "trello::check-items::update-telling",
+        "mentions",
+      ] as const
+  ),
   [
     "taking an item from someone",
     call(updateCheckItem, { ...item, username: null }),
@@ -503,6 +519,43 @@ const refusals: readonly (readonly [
     "trello::attachments::create",
     "shared_board",
   ],
+  ...(
+    [
+      ["an Enterprise owns", { ...BOARD, enterpriseOwned: true }],
+      [
+        "in no Workspace, when Trello does not say an Enterprise owns it",
+        { ...BOARD, idOrganization: null },
+      ],
+      [
+        "in no Workspace, which an Enterprise owns",
+        { ...BOARD, enterpriseOwned: true, idOrganization: null },
+      ],
+    ] as const
+  ).map(
+    ([whose, found]) =>
+      [
+        `a link on a private board ${whose}`,
+        call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
+        having(`/boards/${BOARD_ID}`, found),
+        "trello::attachments::create",
+        "shared_board",
+      ] as const
+  ),
+  ...(
+    [
+      ["an Enterprise is above", { idEnterprise: "617ac9070293e6612650e0ca" }],
+      ["Trello does not say one is above", {}],
+    ] as const
+  ).map(
+    ([what, found]) =>
+      [
+        `a link on a private board of a Workspace ${what}`,
+        call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
+        having(`/organizations/${WORKSPACE.id}`, found),
+        "trello::attachments::create",
+        "shared_board",
+      ] as const
+  ),
   [
     "a link on a public board only the person is on",
     call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
@@ -543,8 +596,8 @@ test("a link goes on a private board in no Workspace without asking for one", as
       return ok(ATTACHMENT_ANSWER);
     }
     return ok(
-      asked.query?.fields === "idOrganization,name"
-        ? { ...BOARD, idOrganization: null }
+      asked.query?.fields === "enterpriseOwned,idOrganization"
+        ? { ...BOARD, enterpriseOwned: false, idOrganization: null }
         : there(asked)
     );
   });
@@ -572,6 +625,53 @@ for (const [why, scopes, status] of [
   });
 }
 
+test("a link goes on in a Workspace no Enterprise is above, whatever Trello says of the board", async () => {
+  const { run } = standIn((asked) => {
+    if (asked.method !== "GET") {
+      return ok(ATTACHMENT_ANSWER);
+    }
+    return ok(
+      asked.query?.fields === "enterpriseOwned,idOrganization"
+        ? BOARD
+        : there(asked)
+    );
+  });
+  const result = await run(link);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+});
+
+test("a card's old date, labels and list come back when they are replaced", async () => {
+  const { run } = standIn((asked) =>
+    ok(asked.method === "GET" ? there(asked) : CARD)
+  );
+  const result = await run(
+    call(updateCard, {
+      due: "2026-12-24T17:00:00Z",
+      id: "AbCd1234",
+      label_ids: [],
+      list_id: LIST_ID,
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, {
+    due: CARD.due,
+    label_ids: CARD.idLabels,
+    list_id: CARD.idList,
+  });
+});
+
+test("an item Trello answers without a date is still reworded, and had none", async () => {
+  const { due: _left, ...undated } = CHECK_ITEM_ANSWER;
+  const { run } = standIn((asked) =>
+    ok(asked.method === "GET" ? undated : { ...CHECK_ITEM_ANSWER, name: "Ask" })
+  );
+  const result = await run(
+    call(updateCheckItem, { ...item, due: null, name: "Ask" })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, { due: null, name: "Ask Bentley" });
+});
+
 test("a card's old title and description come back when both are replaced", async () => {
   const { run, sent } = standIn((asked) =>
     ok(
@@ -586,7 +686,7 @@ test("a card's old title and description come back when both are replaced", asyn
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success.before, { desc: CARD.desc, name: CARD.name });
   assert.deepEqual(sent.map(wentTo), [
-    "GET /1/cards/AbCd1234?fields=desc%2Cname",
+    "GET /1/cards/AbCd1234?fields=desc%2Cdue%2CidLabels%2CidList%2Cname",
     "PUT /1/cards/AbCd1234",
   ]);
 });
@@ -595,7 +695,7 @@ test("a text that was empty can be given back empty", async () => {
   const { run, sent } = standIn((asked) =>
     ok(
       asked.method === "GET"
-        ? { ...BOARD, ...LABEL, idBoard: BOARD_ID }
+        ? { ...CARD, ...BOARD, ...LABEL, idBoard: BOARD_ID }
         : { ...CARD, ...CHANGED_BOARD, ...LABEL, desc: "", name: "" }
     )
   );

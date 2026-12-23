@@ -12,26 +12,14 @@ import {
   changesSomething,
   Done,
   Failure,
+  HANDS_BACK,
+  handsBack,
   onBoard,
   optional,
-  replaced,
 } from "./fields.ts";
-import { Label } from "./shapes.ts";
+import { Label, LabelColor } from "./shapes.ts";
 
-const Color = Schema.NullOr(
-  Schema.Literals([
-    "yellow",
-    "purple",
-    "blue",
-    "red",
-    "green",
-    "orange",
-    "black",
-    "sky",
-    "pink",
-    "lime",
-  ])
-);
+const Color = Schema.NullOr(LabelColor);
 
 const onLabel = {
   account,
@@ -74,8 +62,7 @@ export const createLabel = defineFunction({
 });
 
 export const updateLabel = defineFunction({
-  description:
-    "Renames a label of a Trello board or changes its color, on every card that has it.",
+  description: `Renames a label of a Trello board or changes its color, on every card that has it. ${HANDS_BACK}`,
   error: RunFailure,
   id: "trello::labels::update",
   input: Schema.Struct({
@@ -87,7 +74,7 @@ export const updateLabel = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Label.fields,
-    before: replaced({
+    ...handsBack({
       color: Schema.optionalKey(Schema.NullOr(Schema.String)),
       name: Schema.optionalKey(Schema.NullOr(Schema.String)),
     }),

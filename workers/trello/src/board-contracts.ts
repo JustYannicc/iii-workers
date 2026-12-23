@@ -20,12 +20,14 @@ import {
   changesSomething,
   Done,
   Failure,
+  HANDS_BACK,
+  handsBack,
   LATER_RIGHT,
   nameNow,
   onBoard,
   optional,
-  replaced,
 } from "./fields.ts";
+import { inviteLine, removeMemberLine, showsEveryone } from "./lines.ts";
 import { Board, By } from "./shapes.ts";
 import { Visibility } from "./visibility.ts";
 
@@ -67,7 +69,7 @@ export const createBoard = defineFunction({
 });
 
 export const updateBoard = defineFunction({
-  description: `Renames a Trello board, changes its description, or archives it (closed: true); fields left out stay. Bringing it back, changing who sees it and moving it fail with AsksFirst, changing nothing: ${REOPEN}, ${SET_VISIBILITY} and ${MOVE} do those, each asking the person.`,
+  description: `Renames a Trello board, changes its description, or archives it (closed: true); fields left out stay. ${HANDS_BACK} Bringing it back, changing who sees it and moving it fail with AsksFirst, changing nothing: ${REOPEN}, ${SET_VISIBILITY} and ${MOVE} do those, each asking the person.`,
   error: RunsOrAsks,
   id: "trello::boards::update",
   input: Schema.Struct({
@@ -93,7 +95,7 @@ export const updateBoard = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...ChangedBoard.fields,
-    before: replaced({
+    ...handsBack({
       desc: Schema.optionalKey(Schema.String),
       name: Schema.optionalKey(Schema.String),
     }),
@@ -237,7 +239,8 @@ export const invite = defineFunction({
       (email === undefined) === (username === undefined)
         ? "give exactly one of email and username"
         : true
-    )
+    ),
+    showsEveryone(inviteLine)
   ),
   onBehalf: "sends",
   output: Schema.Struct({
@@ -265,7 +268,7 @@ export const removeBoardMember = defineFunction({
       description:
         "Who, by the username trello::board-members::list gives, never an id.",
     }),
-  }),
+  }).check(showsEveryone(removeMemberLine)),
   onBehalf: "sends",
   output: Schema.Struct({ board_id: Id, username: Id }),
 });

@@ -7,6 +7,7 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   asAsked,
+  handedBack,
   heldTo,
   isBoard,
   readBoard,
@@ -120,11 +121,10 @@ export const updateLabelLive = implement(
           path: "/1/labels/{label}",
         })
         .pipe(service.as(Label));
-      yield* asAsked("label", id, {
+      return yield* handedBack("label", id, changed, before, {
         color: [color, changed.color],
         name: [name, changed.name],
       });
-      return { ...changed, ...before };
     })
 );
 

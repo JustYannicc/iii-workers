@@ -153,7 +153,7 @@ export const WORKSPACE = {
 
 /** What each path of Trello's holds, by the last thing the path names. */
 const things = new Map<string, Json>([
-  ["/1/boards/", BOARD],
+  ["/1/boards/", { ...BOARD, enterpriseOwned: false }],
   ["/1/cards/", { ...CARD, board: { id: BOARD_ID, name: "Roadmap" } }],
   ["/1/checklists/", CHECKLIST],
   ["/1/labels/", { ...LABEL, idBoard: BOARD_ID }],
@@ -161,7 +161,11 @@ const things = new Map<string, Json>([
   ["/1/members/", WHO],
   [
     "/1/organizations/",
-    { displayName: WORKSPACE.displayName, id: WORKSPACE.id },
+    {
+      displayName: WORKSPACE.displayName,
+      id: WORKSPACE.id,
+      idEnterprise: null,
+    },
   ],
 ]);
 

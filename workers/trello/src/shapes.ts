@@ -50,6 +50,24 @@ export const List = Schema.Struct({
 });
 export type List = typeof List.Type;
 
+/** Trello's 30 label colors: ten, each also light and dark. */
+export const LabelColor = Schema.Literals(
+  (
+    [
+      "yellow",
+      "purple",
+      "blue",
+      "red",
+      "green",
+      "orange",
+      "black",
+      "sky",
+      "pink",
+      "lime",
+    ] as const
+  ).flatMap((color) => [color, `${color}_light`, `${color}_dark`] as const)
+);
+
 export const Label = Schema.Struct({
   color: Schema.NullOr(Schema.String),
   id: Id,

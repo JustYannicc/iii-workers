@@ -13,13 +13,12 @@ import {
   Failure,
   onCard,
   optional,
-  replaced,
+  HANDS_BACK,
+  handsBack,
   seenBy,
 } from "./fields.ts";
+import { commentLine, rewordCommentLine, showsEveryone } from "./lines.ts";
 import { By, Comment } from "./shapes.ts";
-
-/** How much of a comment tells the person which one it is, in characters. */
-export const ENOUGH = 200;
 
 const author = Schema.NullOr(Schema.String).annotate({
   description:
@@ -90,14 +89,14 @@ export const createComment = defineFunction({
     text: Schema.NonEmptyString.annotate({
       description: "The comment, Markdown.",
     }),
-  }),
+  }).check(showsEveryone(commentLine)),
   onBehalf: "sends",
   output: Comment,
 });
 
 export const updateComment = defineFunction({
   approvalDescribe: describeId({ id: "trello::comments::update" }),
-  description: `Replaces the text of one of the person's comments on a Trello card. ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
+  description: `Replaces the text of one of the person's comments on a Trello card. ${HANDS_BACK} ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
   error: ChangeFailure,
   id: "trello::comments::update",
   input: Schema.Struct({
@@ -105,11 +104,11 @@ export const updateComment = defineFunction({
     text: Schema.NonEmptyString.annotate({
       description: "The comment's whole new text, Markdown.",
     }),
-  }),
+  }).check(showsEveryone(rewordCommentLine)),
   onBehalf: "sends",
   output: Schema.Struct({
     ...Comment.fields,
-    before: replaced({ text: Schema.String }),
+    ...handsBack({ text: Schema.optionalKey(Schema.String) }),
   }),
 });
 

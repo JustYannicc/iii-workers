@@ -5,8 +5,7 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAsked, cardOf, heldTo, isCard, isSeenBy } from "./approved.ts";
-import { ENOUGH } from "./comment-contracts.ts";
+import { asAsked, handedBack, heldTo, isCard, isSeenBy } from "./approved.ts";
 import {
   By,
   createComment,
@@ -18,9 +17,16 @@ import {
   updateComment,
 } from "./contracts.ts";
 import { NotWhatWasApproved } from "./failures.ts";
+import {
+  cardOf,
+  commentLine,
+  commentOf,
+  ENOUGH,
+  rewordCommentLine,
+} from "./lines.ts";
 import { note, service } from "./service.ts";
-import { SEERS, seenBy } from "./visibility.ts";
-import { fitted, quoted } from "./words.ts";
+import { seenBy } from "./visibility.ts";
+import { fitted } from "./words.ts";
 
 /** A comment as Trello keeps it: a commentCard action, its text under data. */
 const CommentAction = Schema.Struct({
@@ -192,10 +198,13 @@ export const updateCommentLive = implement(
           path: "/1/actions/{comment}",
         })
         .pipe(service.as(CommentAction));
-      yield* asAsked("comment", comment.id, {
-        text: [text, changed.data.text],
-      });
-      return { ...toComment(changed), before };
+      return yield* handedBack(
+        "comment",
+        comment.id,
+        toComment(changed),
+        { before },
+        { text: [text, changed.data.text] }
+      );
     })
 );
 
@@ -214,46 +223,14 @@ export const deleteCommentLive = implement(deleteComment, (comment) =>
   })
 );
 
-/** A comment as the person reads it: whose it is and how it begins. */
-const named = (
-  {
-    author,
-    more_characters = 0,
-    starts_with,
-  }: Omit<typeof deleteComment.input.Type, "account">,
-  most: number
-) => {
-  const whose =
-    author === null
-      ? "by someone no longer on Trello"
-      : `by ${quoted(author, most)}`;
-  const long =
-    more_characters === 0
-      ? ""
-      : ` (${ENOUGH + more_characters} characters long)`;
-  return `the comment ${whose}, ${quoted(starts_with, most)}${long},`;
-};
-
 export const describeCreateCommentLive = implementDescription(
   describeCreateComment,
-  ({ account, text, ...card }: typeof createComment.input.Type) =>
-    fitted(
-      (most) =>
-        `Comment ${quoted(text, most)} on ${cardOf(card, most)}: ${SEERS[seenBy(card)]} can read it, and those it mentions or who follow the card are told`,
-      account,
-      card.card_id
-    )
+  commentLine
 );
 
 export const describeUpdateCommentLive = implementDescription(
   describeUpdateComment,
-  ({ account, text, ...comment }: typeof updateComment.input.Type) =>
-    fitted(
-      (most) =>
-        `Change ${named(comment, most)} to say ${quoted(text, most)}, for everyone who sees ${cardOf(comment, most)}`,
-      account,
-      comment.id
-    )
+  rewordCommentLine
 );
 
 export const describeDeleteCommentLive = implementDescription(
@@ -261,7 +238,7 @@ export const describeDeleteCommentLive = implementDescription(
   ({ account, ...comment }: typeof deleteComment.input.Type) =>
     fitted(
       (most) =>
-        `Delete ${named(comment, most)} for good, for everyone who sees ${cardOf(comment, most)}`,
+        `Delete ${commentOf(comment, most)} for good, for everyone who sees ${cardOf(comment, most)}`,
       account,
       comment.id
     )

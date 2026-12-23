@@ -8,7 +8,6 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   asAsked,
-  cardOf,
   isAttachment,
   isCard,
   isSeenBy,
@@ -25,6 +24,7 @@ import {
   fieldsOf,
   listAttachments,
 } from "./contracts.ts";
+import { cardOf } from "./lines.ts";
 import { note, service } from "./service.ts";
 import { SEERS, seenBy } from "./visibility.ts";
 import { boardOfCard, isAloneOn } from "./who.ts";

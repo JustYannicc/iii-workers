@@ -23,8 +23,10 @@ import {
   onCard,
   optional,
   position,
-  replaced,
+  HANDS_BACK,
+  handsBack,
 } from "./fields.ts";
+import { checkItemLine, showsEveryone } from "./lines.ts";
 import { Checklist, CheckItem } from "./shapes.ts";
 
 const text = Schema.NonEmptyString.check(Schema.isMaxLength(16_384));
@@ -98,7 +100,7 @@ export const createCheckItem = defineFunction({
 });
 
 export const updateCheckItem = defineFunction({
-  description: `Ticks an item of a Trello card's checklist, unticks it, or changes what it says, its date or its place. Assigning it, and words that mention someone (@name), fail with AsksFirst, changing nothing: ${TELLING} does those.`,
+  description: `Ticks an item of a Trello card's checklist, unticks it, or changes what it says, its date or its place. ${HANDS_BACK} Assigning it, and words that mention someone (@name), fail with AsksFirst, changing nothing: ${TELLING} does those.`,
   error: RunsOrAsks,
   id: "trello::check-items::update",
   input: Schema.Struct({
@@ -114,7 +116,10 @@ export const updateCheckItem = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...CheckItem.fields,
-    before: replaced({ name: Schema.optionalKey(Schema.String) }),
+    ...handsBack({
+      due: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      name: Schema.optionalKey(Schema.String),
+    }),
   }),
 });
 
@@ -141,12 +146,16 @@ export const updateCheckItemTelling = defineFunction({
       (input.username === undefined) === (input.username_now === undefined)
         ? true
         : "give username and username_now together"
-    )
+    ),
+    showsEveryone(checkItemLine)
   ),
   onBehalf: "sends",
   output: Schema.Struct({
     ...CheckItem.fields,
-    before: replaced({ name: Schema.optionalKey(Schema.String) }),
+    ...handsBack({
+      due: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      name: Schema.optionalKey(Schema.String),
+    }),
   }),
 });
 

@@ -16,7 +16,6 @@ import {
 } from "./contracts.ts";
 import { GuestsAffected } from "./failures.ts";
 import { note, requireScope, service } from "./service.ts";
-import { SEERS } from "./visibility.ts";
 import type { Seen } from "./visibility.ts";
 import { fitted, quoted } from "./words.ts";
 
@@ -207,6 +206,14 @@ export const describeReopenBoardLive = implementDescription(
     )
 );
 
+/** Who sees a board in the Workspace it moves to. */
+const thenSeen = {
+  org: "everyone there can then see it, the rest of its Workspace now no longer",
+  private:
+    "its members can then see it, and so can the admins there if it is a paid one",
+  public: "ANYONE on the internet can then see it",
+} as const;
+
 export const describeMoveBoardLive = implementDescription(
   describeMoveBoard,
   ({
@@ -218,7 +225,7 @@ export const describeMoveBoardLive = implementDescription(
   }: typeof moveBoard.input.Type) =>
     fitted(
       (most) =>
-        `Move the Trello board ${quoted(board_name, most)} to the Workspace ${quoted(workspace_name, most)}: ${visibility_now === "org" ? "everyone there can then see it, the rest of its Workspace now no longer" : `${SEERS[visibility_now]} can then see it`}. ${GUESTS}`,
+        `Move the Trello board ${quoted(board_name, most)} to the Workspace ${quoted(workspace_name, most)}: ${thenSeen[visibility_now]}. ${GUESTS}`,
       account,
       board_id
     )
