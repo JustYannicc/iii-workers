@@ -207,12 +207,19 @@ export const actsOn = (row: McpAccountRow): boolean => row.by === "connect";
 export const connectable = ({ guard, mcp_client }: McpRow): boolean =>
   mcp_client === "ready" && guard === "ready";
 
+/** Whether a service can't be connected here at all, rather than not checked just now. */
+export const notHereYet = (row: McpRow | undefined): boolean =>
+  row !== undefined &&
+  (row.mcp_client === "unsupported" ||
+    row.mcp_client === "not_managing" ||
+    (row.mcp_client === "ready" && row.guard === "missing"));
+
 /** Why accounts can't be connected now, or null when they can. */
 export const waitingFor = (name: string, row: McpRow): string | null => {
   if (connectable(row)) {
     return null;
   }
-  if (row.mcp_client === "cant_check" || row.guard === "unknown") {
+  if (!notHereYet(row)) {
     return CANT_CHECK;
   }
   return row.accounts.length === 0
@@ -248,7 +255,7 @@ export const serviceLook = (
   if (connectable(row)) {
     return { label: "Not connected", status: "disconnected" };
   }
-  return row.guard === "unknown" ? UNCHECKED : NOT_YET;
+  return notHereYet(row) ? NOT_YET : UNCHECKED;
 };
 
 const REFUSAL_WORDS: Readonly<
