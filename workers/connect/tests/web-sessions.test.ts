@@ -2197,7 +2197,18 @@ test("an open sign-in web-sessions no longer knows goes, a late list does not br
         Effect.provide(keeperAs("web-sessions", { accounts: () => [] }))
       );
       assert.equal(yield* openFor("browser:tab"), undefined);
-      yield* applyWebState(state("me", "connected", { checked_at: SECOND }));
+      // Read while one was open, answered after it ended, and after another opened.
+      yield* saysOpen({ active_sign_in: "one" });
+      const known = openBeforeRead(yield* accountsOf());
+      yield* saysOpen({ active_sign_in: null }, known);
+      yield* saysOpen({ active_sign_in: "one" }, known);
+      assert.equal(yield* openFor("browser:tab"), undefined);
+      yield* saysOpen({ active_sign_in: "two", active_tab: "tab-two" });
+      yield* saysOpen({ active_sign_in: "one" }, known);
+      assert.deepEqual(yield* openFor("browser:tab"), { tab: "tab-two" });
+      yield* applyWebState(
+        state("me", "connected", { active_sign_in: null, checked_at: SECOND })
+      );
       yield* saysOpen({ active_sign_in: "one", checked_at: FIRST });
       assert.equal(yield* openFor("browser:tab"), undefined);
       const made = yield* keepWaitingWebAccount(
