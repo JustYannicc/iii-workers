@@ -306,10 +306,17 @@ test("a search Exa would refuse for its category is refused before anything is s
   assert.equal(sent.length, 1);
 });
 
-test("the description connect keeps sends the key in x-api-key to Exa's API only, and asks Exa nothing to check it", () => {
+test("the description connect keeps sends the key in x-api-key to Exa's API only, and checks it with a page read that names no page", () => {
   assert.deepEqual(exa.service, {
     api: {
       base_url: "https://api.exa.ai",
+      check: {
+        accepted: { field: "tag", values: ["INVALID_REQUEST_BODY"] },
+        body: {},
+        method: "POST",
+        path: "/contents",
+        status: 400,
+      },
       key_check: { paths: ["/search", "/answer", "/contents"] },
     },
     auth: { in: "header", name: "x-api-key", type: "api_key" },
