@@ -258,6 +258,8 @@ export interface XBrowser {
   };
   /** The person's own sign-in waiting in iii's secrets: its text, or the code its read fails with. */
   readonly own?: string | { readonly code: string };
+  /** The secrets call that fails, while the others answer. */
+  readonly secretsFail?: "secrets::get" | "secrets::delete";
 }
 
 /** Where a sign-in from the person's own browser waits (src/sign-in-waiting.ts). */
@@ -275,6 +277,7 @@ export const xBrowser = async ({
   afterCookies = "pin",
   cookiesFailure,
   own,
+  secretsFail,
 }: XBrowser = {}) => {
   /** What waits in iii's secrets now, and every name deleted there, in order. */
   let held = own;
@@ -627,6 +630,15 @@ export const xBrowser = async ({
         // `authorized_record`); a worker deletes one it alone reads (functions.rs, `delete`).
         intercept: ({ functionId, payload }, proceed) => {
           const asked = JSON.stringify(payload);
+          if (functionId === secretsFail) {
+            return Effect.fail(
+              new CallFailed({
+                code: "SECRET_BACKEND_UNAVAILABLE",
+                functionId,
+                message: "stand-in",
+              })
+            );
+          }
           // Metadata alone: a fingerprint that changes with the value (store.rs, `SecretMeta`).
           if (functionId === "secrets::get") {
             return Effect.succeed(

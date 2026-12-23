@@ -88,29 +88,35 @@ const listedOf = (
 /** How long the page's list waits for a worker to say whether a sign-in can start. */
 const AVAILABLE_TIMEOUT = "3 seconds";
 
+/** What a running worker says of its row: why no sign-in can start, and what a removal also does. */
+type Said = Pick<ListedRow, "removing" | "unavailable">;
+
 /**
  * Why a sign-in of a running worker's service cannot start now, when its worker says so: its own
  * words when plain, else connect's. A worker that serves no answer, does not answer in time or
- * fails is taken as available: only its explicit no hides the row's start.
+ * fails is taken as available: only its explicit no hides the row's start. What removing an
+ * account does beyond this machine is said only in plain words, else not at all.
  */
-const unavailableOf = (service: StepService) =>
+const saidByWorker = (service: StepService) =>
   call(
     workerSteps(service.worker).available,
     { service: service.id },
     { timeout: AVAILABLE_TIMEOUT }
   ).pipe(
-    Effect.map((answer) =>
-      answer.available
-        ? Option.none<string>()
-        : Option.some(
-            plain(answer.why, service)
-              ? answer.why
-              : saidOf("steps.unavailable", service).text
-          )
-    ),
+    Effect.map((answer) => {
+      const said: Said = {};
+      if (!answer.available) {
+        said.unavailable = plain(answer.why, service)
+          ? answer.why
+          : saidOf("steps.unavailable", service).text;
+      }
+      if (answer.removing !== undefined && plain(answer.removing, service)) {
+        said.removing = answer.removing;
+      }
+      return said;
+    }),
     // Swallowed on purpose: no answer is no refusal, and the row stays as it was.
-    Effect.orElseSucceed(Option.none<string>),
-    Effect.map(Option.getOrUndefined)
+    Effect.orElseSucceed((): Said => ({}))
   );
 
 /** The reach of a worker that serves (true), does not (false), or the engine did not say. */
@@ -134,12 +140,12 @@ export const stepsListLive = implement(stepsList, () =>
           [
             signIns.get(service.id),
             serving(service.worker) === true
-              ? unavailableOf(service)
-              : Effect.succeed(undefined),
+              ? saidByWorker(service)
+              : Effect.succeed<Said>({}),
           ],
           { concurrency: 2 }
         ).pipe(
-          Effect.map(([held, unavailable]) => {
+          Effect.map(([held, said]) => {
             const own = accounts.filter(
               (record) => record.service === service.id
             );
@@ -161,10 +167,8 @@ export const stepsListLive = implement(stepsList, () =>
               name: service.name,
               reach,
               worker: service.worker,
+              ...said,
             };
-            if (unavailable !== undefined) {
-              row.unavailable = unavailable;
-            }
             return [row];
           })
         )

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 import { onTestFinished, test } from "vitest";
 
+import { removalSays } from "../ui/src/steps.ts";
 import { NAME, OWN_WORDS } from "./steps-stand-in.ts";
 import { rowNow, stepsWorld } from "./steps-world.ts";
 
@@ -48,4 +49,25 @@ test("a worker that is not running is not asked", async () => {
   steps.worker.running = false;
   const row = await rowNow(steps);
   assert.equal(row?.unavailable, undefined);
+});
+
+test("what a removal does beyond the machine is passed on when plain, whether a sign-in can start or not", async () => {
+  const steps = opened();
+  const removing = `${NAME} signs you out in your browser too.`;
+  steps.worker.removing = removing;
+  steps.worker.availability = "yes";
+  const startable = await rowNow(steps);
+  assert.equal(startable?.removing, removing);
+  steps.worker.availability = { why: "Not here." };
+  const blocked = await rowNow(steps);
+  assert.equal(blocked?.removing, removing);
+  steps.worker.removing = `the bridge ends the ${OWN_WORDS} flow`;
+  const unsaid = await rowNow(steps);
+  assert.equal(unsaid?.removing, undefined);
+});
+
+test("the Remove dialog says it after what every removal does", () => {
+  const here = "Chat signs @you out on this machine, and iii stops using it.";
+  assert.equal(removalSays("Chat", undefined, "@you"), here);
+  assert.equal(removalSays("Chat", "And there.", "@you"), `${here} And there.`);
 });
