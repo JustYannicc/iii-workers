@@ -687,45 +687,79 @@ test("where the row offers no sign-in now, the press shows the row, which says w
   );
 });
 
-test("a line does not come back for a moment once its sign-in worked", async () => {
-  const world: World = { accounts: [home("music")], services: music };
-  const page = await mounted(world);
+test.each([
+  { before: "nothing else", another: false },
+  { before: "another change just before", another: true },
+])(
+  "a line does not come back for a moment once its sign-in worked, after $before",
+  async ({ another }) => {
+    const world: World = { accounts: [home("music")], services: music };
+    const page = await mounted(world);
+    await page.listed(1);
+    await page.press(page.inBlock("Sign in again"));
+    await page.listed(0);
+    const seen: number[] = [];
+    const watch = new MutationObserver(() => {
+      seen.push(page.lines().length);
+    });
+    watch.observe(page.container, { childList: true, subtree: true });
+    onTestFinished(() => {
+      watch.disconnect();
+    });
+    const read = Promise.withResolvers<null>();
+    if (another) {
+      // The page reads at once for this one, so what comes next waits until the second is over.
+      await act(async () => {
+        await page.client.fire("connect::accounts::check-all", {});
+      });
+    }
+    world.accounts = [home("music", { status: "connected" })];
+    world.accountsAfter = read.promise;
+    await act(async () => {
+      await page.client.fire("connect::accounts::on-changed", {
+        account: "home",
+        at: "2026-12-23T12:00:00.000Z",
+        message: "Music: home is connected.",
+        service: "music",
+        status: "connected",
+      });
+    });
+    await vi.waitFor(() => {
+      assert.doesNotMatch(page.container.textContent, /Stop waiting/u);
+    });
+    assert.equal(page.lines().length, 0);
+    await act(async () => {
+      read.resolve(null);
+      await read.promise;
+    });
+    await vi.waitFor(
+      () => {
+        assert.match(page.container.textContent, /2 of 2 connected\./u);
+      },
+      { timeout: 5000 }
+    );
+    assert.deepEqual(
+      seen.filter((count) => count > 0),
+      []
+    );
+  }
+);
+
+test("a line comes back when its sign-in ended without working", async () => {
+  const page = await mounted({ accounts: [home("music")], services: music });
   await page.listed(1);
   await page.press(page.inBlock("Sign in again"));
   await page.listed(0);
-  const seen: number[] = [];
-  const watch = new MutationObserver(() => {
-    seen.push(page.lines().length);
-  });
-  watch.observe(page.container, { childList: true, subtree: true });
-  onTestFinished(() => {
-    watch.disconnect();
-  });
-  const read = Promise.withResolvers<null>();
-  world.accounts = [home("music", { status: "connected" })];
-  world.accountsAfter = read.promise;
-  await act(async () => {
-    await page.client.fire("connect::accounts::on-changed", {
-      account: "home",
-      at: "2026-12-23T12:00:00.000Z",
-      message: "Music: home is connected.",
-      service: "music",
-      status: "connected",
-    });
-  });
-  await vi.waitFor(() => {
+  // The moment a second click is blocked for has to be over first.
+  const stop = page.button("Stop waiting for the Music sign-in");
+  await vi.waitFor(async () => {
+    await page.press(stop);
     assert.doesNotMatch(page.container.textContent, /Stop waiting/u);
   });
-  assert.equal(page.lines().length, 0);
-  await act(async () => {
-    read.resolve(null);
-    await read.promise;
-  });
-  await vi.waitFor(() => {
-    assert.match(page.container.textContent, /2 of 2 connected\./u);
-  });
-  assert.deepEqual(
-    seen.filter((count) => count > 0),
-    []
+  await vi.waitFor(
+    () => {
+      assert.equal(page.lines().length, 1);
+    },
+    { timeout: 5000 }
   );
 });
