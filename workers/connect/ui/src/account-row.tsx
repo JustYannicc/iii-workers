@@ -200,6 +200,9 @@ export const AccountItem = ({
         {who !== undefined && (
           <span className={`${QUIET} [overflow-wrap:anywhere]`}>{who}</span>
         )}
+        {suite.accounts.length > 1 && title !== row.account && (
+          <span className={QUIET}>Approvals call it {row.account}.</span>
+        )}
         <AccountClient row={row} suite={suite} />
         {site !== undefined && (
           <OAuthClientPicker

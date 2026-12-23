@@ -222,7 +222,7 @@ const PLAIN = new Map<string, string>([
   ],
   [
     "importer.other-site",
-    "This account is connected to another address now. Give this one a name of its own.",
+    "This account is connected to another address now. Use Add another account for this one.",
   ],
   [
     "importer.wrong-person",
@@ -541,7 +541,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "sites.kept-elsewhere",
     (name) =>
-      `This account is connected to another ${name} site. Give an account for another site a name of its own.`,
+      `This account is connected to another ${name} site. Use Add another account for another site.`,
   ],
   [
     "services.apps-one-site",
@@ -559,11 +559,6 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
     "functions.inputs-not-moved",
     (name) =>
       `${name}'s inputs could not be moved to the new name; it keeps the old one.`,
-  ],
-  [
-    "functions.rename-web",
-    (name) =>
-      `${name} is signed in through its site under this name, so it can't be renamed: remove it and connect it again under the new one.`,
   ],
   [
     "importer.no-longer-accepted",
