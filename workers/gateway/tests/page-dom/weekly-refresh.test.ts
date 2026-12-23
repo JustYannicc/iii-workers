@@ -174,6 +174,8 @@ test("a settings change moves the weekly reserve and the warning together", asyn
     weeklyReservePercent = value;
     await act(async () => {
       await host.fire("gateway::on-config-change");
+      // A second change within a second is read when that second is over.
+      await vi.advanceTimersByTimeAsync(1000);
     });
     assert.equal(card().querySelector("meter")?.getAttribute("value"), "18");
     assert.equal(

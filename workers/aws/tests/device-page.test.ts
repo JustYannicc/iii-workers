@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Effect } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import {
   accounts,
@@ -73,8 +73,13 @@ test("a scheduled read after removal clears the renewal fields before offering a
   assert.equal(registry.get(startUrl), input.start_url);
   removed = true;
   await console.fire("aws::accounts::check");
-  await Effect.runPromise(Effect.flip(read(registry)));
-  assert.deepEqual(registry.get(signInPrompt), { kind: "new" });
+  // A second change within a second is read when that second is over.
+  await vi.waitFor(
+    () => {
+      assert.deepEqual(registry.get(signInPrompt), { kind: "new" });
+    },
+    { timeout: 5000 }
+  );
   assert.equal(registry.get(startUrl), "");
   assert.equal(registry.get(region), "");
   assert.equal(registry.get(signInName), undefined);

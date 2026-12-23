@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
 import { mountConnections } from "./connections-page.ts";
@@ -101,12 +101,20 @@ const page = async (service: ServiceEntry, first: Account) => {
   };
   const change = async (account: Account) => {
     lists.account = account;
+    const before = client.calls.length;
     await act(async () => {
       await client.fire("connect::inputs::on-changed", {
         account: "main",
         input: "certificate",
         service: "notes",
         status: "asked",
+      });
+      await vi.waitFor(() => {
+        assert.ok(
+          client.calls
+            .slice(before)
+            .some(({ functionId }) => functionId === "connect::accounts::list")
+        );
       });
     });
   };

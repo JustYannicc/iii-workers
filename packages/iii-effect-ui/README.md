@@ -75,7 +75,7 @@ A page shows what changes elsewhere without a reload, and what it asks of the en
 - **One read at a time.** A change that comes during a read waits for it and is read after. A read slower than the changes still ends, so the page never stands still while things keep changing.
 - **Nothing is lost between two reads.** What a query observes stays observed for as long as it is mounted. Make the atom that observes once, at module level: one made inside another atom's read is taken off and put back on every read, and a change in between is never heard.
 - **A lost connection is a change.** The engine tells an observer that is away nothing, then or later. The page reads again when the tab's connection is back, and once more two seconds later, when the engine hears again what the tab observes.
-- **A hidden tab reads nothing.** It reads once when it is shown.
+- **A hidden tab reads nothing.** If something changed meanwhile, it reads once when it is shown.
 
 Refreshing the atom (`useAtomRefresh`, `registry.refresh`) reads at once, whatever the pace. A function that takes a secret says `observable: false`, and the engine refuses its observers: raise an event for what it changed, and name that in `refreshOn`.
 

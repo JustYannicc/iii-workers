@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { InboxError, answer } from "../src/contracts.ts";
 import type { Item } from "../src/contracts.ts";
@@ -78,11 +78,14 @@ test("the page lists pending items and outcomes, then refreshes on local and sto
 
   items = [{ ...question, status: "expired" }];
   await console.fire("inbox::refresh");
-  assert.deepEqual(
-    await Effect.runPromise(
-      AtomRegistry.getResult(registry, queue, { suspendOnWaiting: true })
-    ),
-    { items, stockAvailable: true }
+  // The second change within a second is read when that second is over.
+  await vi.waitFor(
+    () => {
+      const read = registry.get(queue);
+      assert.ok(AsyncResult.isSuccess(read));
+      assert.deepEqual(read.value, { items, stockAvailable: true });
+    },
+    { timeout: 5000 }
   );
 });
 
