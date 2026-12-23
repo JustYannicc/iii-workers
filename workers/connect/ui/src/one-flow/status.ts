@@ -1,0 +1,104 @@
+// The one place that decides what an account's state is and what the page calls it. There are four
+// states, the same for every service, and Connected has one meaning: the last real request with
+// this account was answered with success.
+
+import { dayOf } from "../declared.ts";
+
+export type State = "checking" | "connected" | "error" | "needs_sign_in";
+
+/** The one thing to press while an account does not work. */
+export type Fix =
+  /** Opens the dialog, to sign in or give the key again. */
+  | { readonly does: "sign-in" }
+  | { readonly does: "check" }
+  /** Does once more what did not go through. */
+  | { readonly does: "retry" }
+  /** Opens the form of the OAuth app it signs in through, whose secret is gone. */
+  | { readonly does: "app" }
+  /** Asks about a sign-in that was not confirmed, and starts no other. */
+  | { readonly does: "confirm" }
+  /** Asks whether to remove it, where nothing else helps. */
+  | { readonly does: "remove" }
+  /** Opens what the service needs from the person, such as a password. */
+  | { readonly does: "give" }
+  /** Opens a page of connect's own, where the person allows its use. */
+  | { readonly does: "allow"; readonly url: string };
+
+export const FIX_WORDS: Readonly<Record<Fix["does"], string>> = {
+  allow: "Allow",
+  app: "Give the secret",
+  check: "Check now",
+  confirm: "Check again",
+  give: "Give it",
+  remove: "Remove",
+  retry: "Try again",
+  "sign-in": "Sign in again",
+};
+
+export interface Status {
+  /** None where nothing shows whether it works, or that it does not: `said` says so. */
+  readonly state?: State;
+  readonly fix?: Fix;
+  /** The last check got no answer: what it said before still stands. */
+  readonly unanswered?: true;
+  /** Something keeps it from being checked: only when it last was can be said. */
+  readonly stopped?: true;
+  /** What is wrong, or why nothing is known, in one sentence. */
+  readonly said?: string;
+  /** When a request with the account last succeeded, in milliseconds. */
+  readonly workedAt?: number;
+}
+
+export const STATE_WORDS: Readonly<Record<State, string>> = {
+  checking: "Checking",
+  connected: "Connected",
+  error: "Error",
+  needs_sign_in: "Needs sign-in",
+};
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+const counted = (count: number, unit: string): string =>
+  `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+
+const JUST_NOW = "just now";
+
+/** How long ago a time was, as a person says it; from a week on, its day. */
+const agoOf = (at: number, now: number): string => {
+  const passed = now - at;
+  if (passed < MINUTE) {
+    return JUST_NOW;
+  }
+  if (passed < HOUR) {
+    return counted(Math.floor(passed / MINUTE), "minute");
+  }
+  if (passed < DAY) {
+    return counted(Math.floor(passed / HOUR), "hour");
+  }
+  return passed < 7 * DAY
+    ? counted(Math.floor(passed / DAY), "day")
+    : `on ${dayOf(new Date(at).toISOString(), new Date(now))}`;
+};
+
+/** When the account last worked, and whether the last check got no answer. */
+export const workedWords = (
+  { state, stopped, unanswered, workedAt }: Status,
+  now: number
+): string | undefined => {
+  const ago = workedAt === undefined ? undefined : agoOf(workedAt, now);
+  if (unanswered === true) {
+    // Two "just now" in one line would say both that it was checked and that it wasn't.
+    return ago === undefined || ago === JUST_NOW
+      ? "Couldn't check just now. We'll try again."
+      : `Couldn't check just now. Last checked ${ago}.`;
+  }
+  if (ago === undefined || (stopped === true && ago === JUST_NOW)) {
+    return;
+  }
+  if (stopped === true) {
+    return `Last checked ${ago}.`;
+  }
+  return state === "error" ? `Last worked ${ago}.` : `Checked ${ago}`;
+};

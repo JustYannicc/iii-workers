@@ -1,378 +1,215 @@
 // @vitest-environment happy-dom
+// A sign-in that opens at the provider, in a tab of the person's own: what the dialog says of where
+// it goes, the one tab the press opens, and that no other address than that one is ever opened.
 import assert from "node:assert/strict";
 
-import { Effect, Schema } from "effect";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { Schema } from "effect";
 import { fakeConsole } from "iii-effect-ui/testing";
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
-import { onTestFinished, test } from "vitest";
+import { act } from "react";
+import { onTestFinished, test, vi } from "vitest";
 
 import { accountAttempt, signInTab } from "../../src/contracts.ts";
 import { sample } from "../../ui/fixtures/sample.ts";
 import { openProvider } from "../../ui/src/provider-tab.ts";
-import { RowDialogs } from "../../ui/src/row-dialogs.ts";
 import type { Opener } from "../../ui/src/sign-in-tab.ts";
-import { problems, startSignIn, waitState } from "../../ui/src/state.ts";
-import { SuiteView } from "../../ui/src/suite-view.tsx";
-import { suitesOf } from "../../ui/src/suites.ts";
-import { answers } from "../service-answers.ts";
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+import { answers, withReadiness } from "../service-answers.ts";
+import { mountConnections, searchList } from "./connections-page.ts";
+import { dialog, pressIn, send } from "./flow-dom.ts";
 
 const address = "https://accounts.google.com";
 const callback = "https://auth.example.com/connect/callback";
 const consent = new URL("/o/oauth2/v2/auth", address);
 consent.search = new URLSearchParams({
   client_id: "work-app",
-  redirect_uri: callback,
-  response_type: "code",
   code_challenge: "challenge",
   code_challenge_method: "S256",
+  redirect_uri: callback,
+  response_type: "code",
   state: "one-attempt",
 }).toString();
 
-const unexpected = (): never =>
-  assert.fail("Unexpected action on the account row");
+const unexpected = (): never => assert.fail("Unexpected action");
 
-const click = async (
-  accepted: boolean,
-  url = consent.href,
-  pick = false,
-  ordinary = true
-) => {
-  const prompts: string[] = [];
-  let allow = accepted;
-  const visits: string[] = [];
-  const tabs: { closed: boolean; opener: unknown }[] = [];
-  const browser: Opener = {
-    host: "console.example.com",
-    open: () => {
-      const tab = {
-        closed: false,
-        opener: {},
-        close: () => {
-          tab.closed = true;
-        },
-        location: {
-          replace: (next: string) => {
-            visits.push(next);
-          },
-        },
-      };
-      tabs.push(tab);
-      return tab;
-    },
-  };
+const MOVE = {
+  from: "https://old.example.com",
+  name: "Drive",
+  to: "https://new.example.com",
+};
+
+/** The dialog for a first Google account, with two apps to choose from. */
+const opened = async (url = consent.href, moves = [MOVE].slice(1)) => {
+  sessionStorage.clear();
   const other = answers([]);
-  const host = fakeConsole((id, payload) => {
-    if (id === accountAttempt.id) {
-      return { state: "waiting", service: "gmail" };
-    }
-    if (id !== signInTab.id) {
-      return other(id, payload);
-    }
-    const input = Schema.decodeUnknownSync(signInTab.input)(payload);
-    if (input.confirm === undefined) {
-      return {
-        address,
-        callback,
-        account: "main",
-        client: "Office",
-        registration: { ref: "workref", id: "work-app" },
-        confirm: "reviewed",
-        service: "gmail",
-        moves: [
-          {
-            name: "Drive",
-            from: "https://old.example.com",
-            to: "https://new.example.com",
-          },
-        ],
-        services: ["Gmail", "Drive"],
-      };
-    }
-    return {
-      account: "main",
-      service: "gmail",
-      attempt: "provider-attempt",
-      url,
-    };
-  });
-  const registry = host.registry();
-  registry.mount(waitState);
   const [app] = sample.clients;
   assert.ok(app);
-  const first = (client: string) =>
-    ordinary
-      ? [
-          {
-            account: "main",
-            service: "gmail",
-            address,
-            callback,
-            client,
-            registration: {
-              ref: client === "Office" ? "workref" : "legacy",
-              id: "work-app",
-            },
-            confirm: client,
-            moves: [],
-            services: ["Gmail"],
-          },
-        ]
-      : [];
   const primary = {
     ...app,
     accounts_bound: [],
     client_id: "work-app",
-    redirect_uri: callback,
     next_redirect_uri: "https://later.example.com/connect/callback",
-    first_sign_ins: first("Google"),
+    redirect_uri: callback,
   };
   const office = {
     ...primary,
-    default: false,
     client_ref: "workref",
-    client_id: "work-app",
+    default: false,
     name: "Office",
-    first_sign_ins: first("Office"),
   };
-  // One service, so its first click confirms on the row; several open the checklist instead.
-  const google = suitesOf(
-    sample.services.filter(({ id }) => id !== "google-drive"),
-    [],
-    [primary, office]
-  ).find((suite) => suite.id === "google");
-  assert.ok(google?.givenApp);
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  onTestFinished(() => {
-    act(() => {
-      root.unmount();
-    });
-    container.remove();
-    registry.dispose();
-  });
-  const confirm = async ({
-    title,
-    description,
-  }: {
-    title: string;
-    description?: unknown;
-  }) => {
-    assert.equal(tabs.length, accepted ? prompts.length / 2 : 0);
-    prompts.push(title, String(description));
-    return await Promise.resolve(allow);
-  };
-  act(() => {
-    root.render(
-      createElement(
-        RowDialogs,
-        { value: { confirm, ConfirmDialog: () => null } },
-        createElement(SuiteView, {
-          suite: google,
-          fallen: false,
-          openTab: unexpected,
-          waiting: false,
-          undo: undefined,
-          problem: null,
-          give: {
-            consent: unexpected,
-            forgetInput: unexpected,
-            giveInput: unexpected,
-            linkKey: unexpected,
-            pending: () => false,
-            putAwayInputs: () => assert.fail("nothing is put away"),
-            removeApp: unexpected,
-            saveApp: unexpected,
-            saveAppAndSignIn: unexpected,
-          },
-          manage: {
-            bringIn: unexpected,
-            checkAgain: unexpected,
-            finishSignIn: unexpected,
-            checkImport: unexpected,
-            discard: unexpected,
-            label: unexpected,
-            leaveOut: unexpected,
-            makeDefault: unexpected,
-            remove: unexpected,
-            rename: unexpected,
-          },
-          onStart: (suite, action) => {
-            registry.set(startSignIn, { action, suite, browser, confirm });
-          },
-          onStopWaiting: unexpected,
-          renderWay: unexpected,
-        })
-      )
-    );
-  });
-  if (pick) {
-    const picker = container.querySelector<HTMLElement>('[role="combobox"]');
-    assert.ok(picker);
-    act(() => {
-      picker.click();
-    });
-    const option = [
-      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((item) => item.textContent === "Office");
-    assert.ok(option);
-    act(() => {
-      option.click();
-    });
-    assert.match(picker.textContent, /Office/u);
-  }
-  if (ordinary) {
-    assert.ok(
-      container.textContent.includes(
-        `Gmail · ${pick ? "Office" : "Google"} · ${address}`
-      ),
-      container.textContent
-    );
-  }
-  const button = [...container.querySelectorAll("button")].find(
-    (item) => item.textContent === "Connect Google"
-  );
-  assert.ok(button);
-  await act(async () => {
-    button.click();
-    await Effect.runPromise(
-      AtomRegistry.getResult(registry, startSignIn, { suspendOnWaiting: true })
-    );
-  });
-  assert.ok(!prompts.join(" ").includes("later.example.com"));
-  if (ordinary) {
-    assert.ok(prompts.join(" ").includes(callback));
-    assert.ok(prompts.join(" ").includes("work-app"));
-  } else {
-    assert.match(
-      prompts.join(" "),
-      /accounts\.google\.com.*Gmail, Drive using Office.*new\.example\.com/u
-    );
-  }
-  assert.ok(
-    !host.calls.some(
-      ({ functionId }) => functionId === "connect::accounts::sign-in"
-    )
-  );
-  return {
-    visits,
-    tabs,
-    prompts,
-    afterCancel: async () => {
-      const picker = container.querySelector<HTMLElement>('[role="combobox"]');
-      assert.ok(picker);
-      assert.match(picker.textContent, /Office/u);
-      allow = true;
-      await act(async () => {
-        button.click();
-        await Effect.runPromise(
-          AtomRegistry.getResult(registry, startSignIn, {
-            suspendOnWaiting: true,
-          })
-        );
-      });
-      assert.match(picker.textContent, /Automatic/u);
-      return host.calls
-        .filter(({ functionId }) => functionId === signInTab.id)
-        .map(({ payload }) => payload);
-    },
-    retry: async (stop: boolean) => {
-      const retry = registry.get(waitState).waiting[0]?.retry;
-      assert.ok(retry);
-      await act(async () => {
-        if (stop) {
-          registry.set(waitState, { type: "stop", suite: google.id });
-          button.click();
-        } else {
-          registry.set(startSignIn, {
-            action: retry,
-            suite: google,
-            browser,
-            confirm,
-          });
+  const client = fakeConsole(
+    withReadiness((id, payload) => {
+      switch (id) {
+        case "connect::services::list": {
+          return {
+            services: sample.services.filter(
+              ({ id: each }) => each === "gmail"
+            ),
+          };
         }
-        await Effect.runPromise(
-          AtomRegistry.getResult(registry, startSignIn, {
-            suspendOnWaiting: true,
-          })
-        );
-      });
-    },
-    waiting: registry.get(waitState).waiting,
-    problem: registry.get(problems).google,
-    requests: host.calls
-      .filter(({ functionId }) => functionId === signInTab.id)
-      .map(({ payload }) => payload),
+        case "connect::accounts::list": {
+          return { accounts: [] };
+        }
+        case "connect::clients::list": {
+          return { clients: [primary, office] };
+        }
+        case "connect::mcp-accounts::list":
+        case "connect::steps::list": {
+          return { services: [] };
+        }
+        case "connect::accounts::can-sign-in-here": {
+          return { ready: false };
+        }
+        case accountAttempt.id: {
+          return { service: "gmail", state: "waiting" };
+        }
+        case signInTab.id: {
+          const input = Schema.decodeUnknownSync(signInTab.input)(payload);
+          const ref = input.client_ref ?? "legacy";
+          return input.confirm === undefined
+            ? {
+                account: "main",
+                address,
+                callback,
+                client: ref === "workref" ? "Office" : "Google",
+                confirm: `reviewed-${ref}`,
+                moves,
+                registration: { id: "work-app", ref },
+                service: "gmail",
+                services: ["Gmail"],
+              }
+            : {
+                account: "main",
+                attempt: "provider-attempt",
+                service: "gmail",
+                url,
+              };
+        }
+        default: {
+          return other(id, payload);
+        }
+      }
+    })
+  );
+  const page = await mountConnections(client);
+  searchList(page.container).find("Google");
+  await page.press("Add account for Google");
+  await vi.waitFor(() => {
+    assert.match(dialog().textContent, /You sign in at accounts\.google\.com/u);
+  });
+  return {
+    ...page,
+    /** What connect was asked to start, the questions of where it would go aside. */
+    started: () =>
+      client.calls
+        .filter(({ functionId }) => functionId === signInTab.id)
+        .map(({ payload }) =>
+          Schema.decodeUnknownSync(signInTab.input)(payload)
+        )
+        .filter(({ confirm }) => confirm !== undefined),
   };
 };
 
-test("cancel on the first click opens no tab and requests no provider URL", async () => {
-  const result = await click(false);
-  assert.deepEqual(result.tabs, []);
-  assert.deepEqual(result.requests, []);
-  assert.deepEqual(result.waiting, []);
-});
+const pickOffice = async () => {
+  const picker = dialog().querySelector<HTMLElement>('[role="combobox"]');
+  assert.ok(picker);
+  await act(async () => {
+    picker.click();
+    await Promise.resolve();
+  });
+  const office = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find(({ textContent }) => textContent.startsWith("Office"));
+  assert.ok(office);
+  await act(async () => {
+    office.click();
+    await Promise.resolve();
+  });
+  await vi.waitFor(() => {
+    assert.match(dialog().textContent, /with Office/u);
+  });
+};
 
-test("confirming the active callback opens just the official consent URL in one detached tab", async () => {
-  const result = await click(true);
-  assert.deepEqual(result.visits, [consent.href]);
-  assert.equal(result.tabs.length, 1);
-  assert.equal(result.tabs[0]?.opener, null);
-  assert.equal(result.waiting[0]?.attempt, "provider-attempt");
-  assert.deepEqual(result.requests, [{ service: "gmail", confirm: "Google" }]);
-});
-
-test.each([true, false])(
-  "an external sign-in without a callback asks again on retry (stop first: %s)",
-  async (stop) => {
-    const result = await click(true, consent.href, !stop);
-    assert.equal(result.waiting[0]?.attempt, "provider-attempt");
-    await result.retry(stop);
-    assert.equal(result.tabs.length, 2);
-    assert.ok(result.prompts[3]?.includes(callback) === true);
-  }
-);
-
-test("cancel keeps the chosen client for the next click until its tab opens", async () => {
-  const result = await click(false, consent.href, true);
-  assert.deepEqual(result.tabs, []);
-  assert.deepEqual(await result.afterCancel(), [
-    { service: "gmail", client_ref: "workref", confirm: "Office" },
+test("the dialog says where it goes before anything opens, and Cancel starts nothing", async () => {
+  const { container, prompts, started, tabs } = await opened(consent.href, [
+    MOVE,
   ]);
-  assert.deepEqual(result.visits, [consent.href]);
+  const said = dialog().textContent;
+  assert.match(said, /You sign in at accounts\.google\.com with Google/u);
+  assert.ok(said.includes(callback));
+  assert.match(
+    said,
+    /Drive moved from https:\/\/old\.example\.com to https:\/\/new\.example\.com/u
+  );
+  // The address planned for later is nobody's to allow yet.
+  assert.doesNotMatch(said, /later\.example\.com/u);
+  await pressIn(dialog(), "Cancel");
+  assert.deepEqual(tabs, []);
+  assert.deepEqual(started(), []);
+  assert.deepEqual(prompts, []);
+  assert.doesNotMatch(container.textContent, /in the tab that opened/u);
 });
 
-test("a named app picked on the row survives confirmation", async () => {
-  const result = await click(true, consent.href, true);
-  assert.deepEqual(result.requests, [
-    { service: "gmail", client_ref: "workref", confirm: "Office" },
-  ]);
-  assert.deepEqual(result.visits, [consent.href]);
+test("one press opens just the provider's page, in one detached tab, through the app picked", async () => {
+  const { prompts, started, tabs } = await opened();
+  await pickOffice();
+  await send();
+  await vi.waitFor(() => {
+    assert.deepEqual(tabs[0]?.sent, [consent.href]);
+  });
+  assert.equal(tabs.length, 1);
+  assert.equal(tabs[0]?.opener, null);
+  assert.deepEqual(prompts, []);
+  const [start, ...others] = started();
+  assert.deepEqual(others, []);
+  assert.equal(start?.client_ref, "workref");
+  assert.equal(start.confirm, "reviewed-workref");
+  assert.match(dialog().textContent, /in the tab that opened/u);
+  // The same sign-in once more, for a tab that was closed: said on the page, so nothing is asked.
+  await pressIn(dialog(), "Try again");
+  await vi.waitFor(() => {
+    assert.deepEqual(tabs[1]?.sent, [consent.href]);
+  });
+  assert.deepEqual(
+    started().map(({ client_ref: ref }) => ref),
+    ["workref", "workref"]
+  );
 });
 
-test("cancel opens no tab and leaves no pending sign-in", async () => {
-  const result = await click(false, consent.href, false, false);
-  assert.deepEqual(result.tabs, []);
-  assert.deepEqual(result.waiting, []);
-  assert.equal(result.requests.length, 1);
-  assert.equal(result.problem, undefined);
-});
-
-test.each([
+test.for([
   "https://auth.example.com/connect/start?service=gmail",
   consent.href.replace("work-app", "another-app"),
   consent.href.replace(address, "https://other.example.com"),
   consent.href.replace("auth.example.com", "wrong.example.com"),
 ])("a changed or intermediate destination never opens (%s)", async (url) => {
-  const result = await click(true, url);
-  assert.deepEqual(result.visits, []);
-  assert.equal(result.tabs[0]?.closed, true);
-  assert.deepEqual(result.waiting, []);
-  assert.ok(result.problem !== undefined);
+  const { tabs } = await opened(url);
+  await send();
+  await vi.waitFor(() => {
+    assert.ok(dialog().querySelector('[role="alert"]'), "why is said");
+  });
+  assert.deepEqual(
+    tabs.map(({ closed, sent }) => ({ closed, sent })),
+    [{ closed: true, sent: [] }]
+  );
+  assert.doesNotMatch(dialog().textContent, /in the tab that opened/u);
 });
 
 test("a sign-in confirmed on the checklist opens one tab with no further question", async () => {
@@ -444,4 +281,32 @@ test("a sign-in confirmed on the checklist opens one tab with no further questio
   assert.equal(refused, undefined);
   assert.equal(asked.length, 1);
   assert.equal(visits.length, 1);
+});
+
+test("a sign-in nobody comes back from says what to do after a while, and goes on waiting", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { tabs } = await opened();
+  await send();
+  await vi.waitFor(() => {
+    assert.equal(tabs[0]?.sent.length, 1);
+  });
+  assert.match(dialog().textContent, /This closes by itself/u);
+  assert.doesNotMatch(dialog().textContent, /Still waiting/u);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(31_000);
+  });
+  assert.match(
+    dialog().textContent,
+    /Still waiting for Google\. If its page doesn't come back, try again\./u
+  );
+  assert.equal(dialog().querySelector('[role="alert"]'), null);
+  // Another try waits anew.
+  await pressIn(dialog(), "Try again");
+  await vi.waitFor(() => {
+    assert.equal(tabs[1]?.sent.length, 1);
+    assert.doesNotMatch(dialog().textContent, /Still waiting/u);
+  });
 });

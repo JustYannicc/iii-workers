@@ -8,23 +8,28 @@ export type Counts = Readonly<Record<Tab, number>>;
 export const tabsOf = (
   rows: readonly ServiceRow[],
   tab: Tab = "all",
-  keep?: ReadonlySet<string>
+  keep?: ReadonlySet<string>,
+  /** The rows, by name, whose dialog is open. */
+  held?: ReadonlySet<string>
 ) => ({
   all: rows,
   attention: rowsUnder(
     rows,
     "attention",
-    tab === "attention" ? keep : undefined
+    tab === "attention" ? keep : undefined,
+    tab === "attention" ? held : undefined
   ),
   available: rowsUnder(
     rows,
     "available",
-    tab === "available" ? keep : undefined
+    tab === "available" ? keep : undefined,
+    tab === "available" ? held : undefined
   ),
   connected: rowsUnder(
     rows,
     "connected",
-    tab === "connected" ? keep : undefined
+    tab === "connected" ? keep : undefined,
+    tab === "connected" ? held : undefined
   ),
 });
 

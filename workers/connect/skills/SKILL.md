@@ -52,7 +52,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::code-sign-in` — Connections page only. Starts a sign-in by code (AWS, Plex, Audible) and shows the code on its row.
 - `connect::accounts::sign-in` — not for agents (denied to them): the sign-in link for a service worker or the Connections page. A new account uses the default OAuth client unless the caller supplies `client_ref`.
 - `connect::accounts::link` — not for agents (only the Connections page may call it): connect an account of a service that uses an API key, from a key given to connect alone.
-- `connect::accounts::import` — only the Connections page may call it (its **Bring in an account**), never an agent: bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
+- `connect::accounts::import` — only connect's own page may call it, which has no form for it now, never an agent: bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
 - `connect::accounts::import-check` — not for agents (denied to them): the dry run of an import: what it needs and would do, checked without renewing the token or sending anything; shows no value.
 - `connect::accounts::check` — ask the service whether one account still works; renews on the way. `proof` says what came of it.
 - `connect::accounts::check-all` — not for agents (connect's own schedule): the same for every account that is due.
@@ -63,7 +63,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::set-default` — only the Connections page may call it: choose the account calls use when they name none. It is the first one connected until this is called.
 - `connect::accounts::rename` — only the Connections page may call it: give an account another name; calls have to use the new one. An account signed in on a website keeps the name calls use and only shows the new one (`title`).
 - `connect::accounts::label` — only the Connections page may call it: set an account's labels, such as personal or work, replacing the ones it had.
-- `connect::accounts::leave-out` — only the Connections page may call it: keep which of a suite's services the person leaves out for an account; it turns nothing on or off.
+- `connect::accounts::leave-out` — only the Connections page may call it: keep which of a suite's services the person leaves out for an account; one that is on goes off.
 - `connect::inputs::set` and `connect::inputs::remove` — only the Connections page may call them: give, replace or forget one of an account's inputs, the secrets a service's requests may carry ({"$input": name} in a request's body). A `RequestRefused` that says something only the person can give is missing means one of these: tell the person to open Connections, where the account now asks for it, then call the function again.
 - `connect::inputs::on-changed` — an input was asked for, given or let go (`status`: `asked`, `given`, `not_given`); observe it, never call it (only connect can).
 - `connect::accounts::remove` — only the Connections page may call it: forget an account and delete its saved sign-in.

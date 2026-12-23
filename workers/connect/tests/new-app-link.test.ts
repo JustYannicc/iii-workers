@@ -156,7 +156,8 @@ test("a new app opens the filled form, one already given the list of apps", asyn
   const [needed] = suitesOf(services, [], clients);
   assert.deepEqual(needed?.needsApp?.from, {
     how: "Press Next, then Create.",
-    url: filled,
+    newUrl: filled,
+    url: APPS,
   });
   const given: (typeof listClients.output.Type.clients)[number][] = clients.map(
     (client) => ({
@@ -171,8 +172,9 @@ test("a new app opens the filled form, one already given the list of apps", asyn
     })
   );
   const [set] = suitesOf(services, [], given);
-  assert.deepEqual(set?.givenApp?.from, { url: APPS });
-  assert.equal(set?.newApp?.from?.url, filled);
+  // The apps there are and the form for another, each at its own address.
+  assert.equal(set?.newApp?.from?.url, APPS);
+  assert.equal(set?.newApp?.from?.newUrl, filled);
 });
 
 test("a filled form that is no plain https page, stands for anything else or is too long is refused", async () => {

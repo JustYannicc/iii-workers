@@ -166,7 +166,7 @@ export const pageSourceTexts = (
   leftOut: ReadonlySet<string> = new Set()
 ): readonly SourceText[] => {
   const folder = new URL("../ui/src/", import.meta.url);
-  return readdirSync(folder)
+  return readdirSync(folder, { encoding: "utf-8", recursive: true })
     .filter(
       (file) =>
         (file.endsWith(".ts") || file.endsWith(".tsx")) && !leftOut.has(file)

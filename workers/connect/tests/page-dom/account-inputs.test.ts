@@ -84,7 +84,7 @@ const page = async (service: ServiceEntry, first: Account) => {
   const drawn = await mountConnections(client);
   const text = () => drawn.container.textContent ?? "";
   const menu = async () => {
-    const trigger = drawn.button("More for ada@example.com at Notes");
+    const trigger = drawn.button("More for ada@example.com");
     await act(async () => {
       trigger.click();
       await Promise.resolve();
@@ -124,25 +124,16 @@ const page = async (service: ServiceEntry, first: Account) => {
 
 const dialog = () => document.querySelector('[role="dialog"]');
 
-test("a connected account shows no input and no warning; its menu lists them, each with what it is for", async () => {
+test("a connected account shows no input and no warning, on its row or in its menu", async () => {
   const { choose, container, text } = await page(mail(), ada);
   assert.match(text(), /ada@example\.comConnected/u);
-  // 1Password's own row, which cannot be checked here, is the one that needs attention.
-  assert.match(text(), /Needs attention1/u);
   assert.doesNotMatch(text(), /certificate|Its password|Not given/u);
   assert.equal(container.querySelectorAll("form").length, 0);
-  await choose("Extra files and passwords…");
-  const sheet = dialog();
-  assert.ok(sheet, "the sheet opened");
-  const said = sheet.textContent ?? "";
-  assert.match(said, /Your certificate/u);
-  assert.match(
-    said,
-    /Only for signed mail\. It's used once, then forgotten\./u
+  await choose("What it may do");
+  assert.doesNotMatch(
+    dialog()?.textContent ?? "",
+    /certificate|password|INPUT__|secret:\/\//u
   );
-  assert.match(said, /Its password/u);
-  assert.match(said, /Everything else works without it\./u);
-  assert.doesNotMatch(sheet.innerHTML, /INPUT__|secret:\/\/|Not given/u);
 });
 
 test("an open page asks once a request was refused, saying what was tried; Not now puts only that away", async () => {
@@ -151,14 +142,23 @@ test("an open page asks once a request was refused, saying what was tried; Not n
     ...ada,
     inputs_asked: [{ doing: "add a certificate", input: "notes:certificate" }],
   });
-  assert.match(
-    text(),
-    /Something tried to add a certificate and was stopped\. It needs this from you\./u
+  const why =
+    /Something tried to add a certificate and was stopped\. It needs this from you\./u;
+  assert.match(text(), /ada@example\.comError/u);
+  assert.match(text(), why);
+  await press("Give it: ada@example.com");
+  const said = dialog()?.textContent ?? "";
+  assert.match(said, why);
+  assert.match(said, /Your certificate/u);
+  assert.doesNotMatch(said, /Its password/u);
+  const later = document.querySelector<HTMLElement>(
+    '[aria-label="Not now: stop asking ada@example.com for this"]'
   );
-  assert.match(text(), /Your certificate/u);
-  assert.doesNotMatch(text(), /Its password/u);
-  assert.match(text(), /Needs attention2/u);
-  await press("Not now: stop asking ada@example.com for this");
+  assert.ok(later);
+  await act(async () => {
+    later.click();
+    await Promise.resolve();
+  });
   assert.deepEqual(
     calls
       .filter(({ functionId }) => functionId === "connect::inputs::remove")
@@ -181,56 +181,61 @@ const wanted = (doing: string): Account => ({
 });
 
 test("what is typed stays when another refused request changes why it is asked", async () => {
-  const { change, container, text } = await page(mail(), wanted("add a user"));
-  const field = () => container.querySelector("input[type=password]");
+  const { change, press } = await page(mail(), wanted("add a user"));
+  await press("Give it: ada@example.com");
+  const field = () => dialog()?.querySelector("input[type=password]");
   const before = field();
   assert.ok(before instanceof HTMLInputElement);
   before.value = "half-typed";
   await change(wanted("change a user"));
-  assert.match(text(), /Something tried to change a user/u);
+  assert.match(
+    dialog()?.textContent ?? "",
+    /Something tried to change a user/u
+  );
   // Compared as a boolean: a failed comparison of two nodes prints the whole page.
   assert.ok(field() === before, "the same field is there");
   assert.equal(before.value, "half-typed");
 });
 
-test("a sheet a key account's menu opened stays when the account starts needing its key", async () => {
+test("a dialog the menu opened stays when the account starts needing its key", async () => {
   const { change, choose } = await page(mail(), ada);
-  await choose("Extra files and passwords…");
-  const sheet = dialog();
-  assert.ok(sheet);
+  await choose("What it may do");
+  const open = dialog();
+  assert.ok(open);
   await change({ ...ada, status: "needs_sign_in" });
-  assert.ok(dialog() === sheet, "the same sheet is open");
+  assert.ok(dialog() === open, "the same dialog is open");
 });
 
 test("an input the service cannot work without is asked for at once, until it is given", async () => {
   const needed = mail([{ ...password, needed: "always" }]);
-  const { change, choose, text } = await page(needed, ada);
+  const { change, press, text } = await page(needed, ada);
   assert.match(text(), /Notes can't work without this\./u);
-  assert.match(text(), /Needs attention/u);
-  assert.doesNotMatch(text(), /Not now/u);
+  assert.match(text(), /ada@example\.comError/u);
+  await press("Give it: ada@example.com");
+  assert.doesNotMatch(dialog()?.textContent ?? "", /Not now/u);
   await change({ ...ada, inputs: ["notes:password"] });
+  assert.equal(dialog(), null);
   assert.doesNotMatch(text(), /can't work without this/u);
-  await choose("Extra files and passwords…");
-  assert.match(dialog()?.textContent ?? "", /Each is only for what it says\./u);
-  assert.doesNotMatch(dialog()?.textContent ?? "", /works without it/u);
 });
 
-test("a key's account that works offers Replace key in its menu alone, and an account without inputs no entry for them", async () => {
-  const { inputs: _inputs, ...plain } = mail();
-  const { choose, container, menu } = await page(plain, ada);
-  assert.doesNotMatch(container.textContent ?? "", /Replace key/u);
-  const items = await menu();
-  const labels = items.map((item) => item.textContent);
-  assert.ok(!labels.includes("Extra files and passwords…"));
+test("a key is replaced through Sign in again, on its own account", async () => {
+  const { calls, choose } = await page(mail(), ada);
+  await choose("Sign in again");
+  const open = dialog();
+  assert.match(open?.textContent ?? "", /ada@example\.com/u);
+  const field = open?.querySelector("input[type=password]");
+  assert.ok(field instanceof HTMLInputElement);
+  field.value = "new-key";
   await act(async () => {
-    document.dispatchEvent(
-      new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
-    );
+    open?.querySelector("form")?.requestSubmit();
     await Promise.resolve();
   });
-  await choose("Replace key…");
-  assert.match(
-    dialog()?.textContent ?? "",
-    /Replace the Notes key for ada@example\.com/u
+  assert.deepEqual(
+    calls
+      .filter(
+        ({ functionId }) => functionId === "connect::accounts::link-new-key"
+      )
+      .map(({ payload }) => payload),
+    [{ account: "main", key: "new-key", service: "notes" }]
   );
 });

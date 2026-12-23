@@ -8,7 +8,7 @@ import {
   actsOn,
   chosenTitle,
   finishedSignIn,
-  nextFor,
+  needsSignIn,
   titleOf,
 } from "./mcp-accounts.ts";
 import type { McpAccountRow, McpRow, McpServiceShown } from "./mcp-accounts.ts";
@@ -133,8 +133,7 @@ const ofMcp = (
       account: account.label,
       how: "sign_in",
       named: chosenTitle(account) !== "",
-      needsPerson:
-        service.notYet === undefined && nextFor(account) === "sign_in",
+      needsPerson: service.notYet === undefined && needsSignIn(account),
       service: service.id,
       serviceName: service.name,
       signingIn:

@@ -5,10 +5,10 @@ import { EvlogLogger } from "iii-effect";
 
 import { namedIn, publicAccount, signInUrl } from "./accounts.ts";
 import { followStart } from "./attempts.ts";
-import { portalOf } from "./aws-portal.ts";
 import type { CenterService } from "./contracts.ts";
 import { DeviceSignIns } from "./device-sign-in.ts";
 import type { DeviceState } from "./device-sign-in.ts";
+import { portalOf } from "./identity-center-portal.ts";
 import * as pages from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
 import { ownPlace } from "./place.ts";

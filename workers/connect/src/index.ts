@@ -70,7 +70,6 @@ import {
   checkAccountsLive,
   getAccountLive,
   labelAccountLive,
-  leaveOutServicesLive,
   listAccountsLive,
   removeAccountLive,
   renameAccountLive,
@@ -99,6 +98,7 @@ import {
   secretsEntries,
 } from "./keeper.ts";
 import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
+import { leaveOutServicesLive } from "./leave-out.ts";
 import {
   forgetKeyLimits,
   listLimitsLive,

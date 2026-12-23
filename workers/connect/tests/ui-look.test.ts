@@ -1,6 +1,5 @@
-// How the Connections page draws a row, from what suitesOf hands it: a suite is Connected while
-// any account works, else what it waits for; the tabs it is under and where it sorts; and a
-// worker named by its service.
+// How the Connections page names and sorts what suitesOf hands it: the tabs a service is under, what
+// an account is called, what its removal says, and a worker named by its service.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -8,17 +7,14 @@ import { test } from "vitest";
 import { sample } from "../ui/fixtures/sample.ts";
 import {
   accountAt,
-  accountLook,
-  accountTags,
   accountTitle,
   needsAttention,
   removalWords,
-  renameStart,
-  suiteLook,
   suitesUnder,
   workerName,
 } from "../ui/src/look.ts";
 import type { Tab } from "../ui/src/look.ts";
+import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { SuiteRow } from "../ui/src/suites.ts";
 
@@ -38,45 +34,17 @@ const googleAccount = (name: string) => {
 const idsUnder = (list: readonly SuiteRow[], tab: Tab) =>
   suitesUnder(list, tab).map((each) => each.id);
 
-test("a suite with a working account is connected, whatever else it waits for", () => {
-  // google has one account that works and one that needs sign-in.
-  assert.deepEqual(suiteLook(suite("google")), { status: "connected" });
+test("an account needing the person says so and why; one that works is connected", () => {
   assert.deepEqual(
-    suiteLook({
-      ...suite("google"),
-      needsApp: { redirect: "https://engine.example.com/connect/callback" },
-    }),
-    { status: "connected" }
+    accountsFrom(suite("google")).map(({ about, status }) => [
+      status.state,
+      about?.includes("Google asked for a new sign-in.") === true,
+    ]),
+    [
+      ["connected", false],
+      ["needs_sign_in", true],
+    ]
   );
-  assert.deepEqual(suiteLook(suite("todoist")), { status: "connected" });
-});
-
-test("a suite with no working account shows what it waits for", () => {
-  // Its app is the first step of connecting it, not something wrong.
-  assert.deepEqual(suiteLook(suite("zendesk")), { status: "disconnected" });
-  assert.deepEqual(suiteLook(suite("notes")), { status: "disconnected" });
-  assert.deepEqual(
-    suiteLook({ ...suite("zendesk"), notYet: "It waits for its API." }),
-    { label: "Not connectable yet", status: "disconnected" }
-  );
-  const signedOut: SuiteRow = {
-    ...suite("google"),
-    accounts: [googleAccount("work")],
-  };
-  assert.deepEqual(suiteLook(signedOut), {
-    label: "Needs sign-in",
-    status: "error",
-  });
-});
-
-test("an account needing the person says so; one that works is connected", () => {
-  assert.deepEqual(accountLook(suite("google"), googleAccount("main")), {
-    status: "connected",
-  });
-  assert.deepEqual(accountLook(suite("google"), googleAccount("work")), {
-    label: "Needs sign-in",
-    status: "error",
-  });
 });
 
 test("tabs hold what needs the person, what is connected and what can be connected now", () => {
@@ -124,7 +92,7 @@ test("an account is titled by the name the person gave it, who it is under it; u
   });
 });
 
-test("Rename, More, Labels and Remove use the current title even when the identity is an old name", () => {
+test("what is said of an account uses its current title even when the identity is an old name", () => {
   const exa = { ...suite("notes"), name: "Exa" };
   const row = { ...googleAccount("work"), named: true, who: "new-12345678" };
   assert.equal(accountAt(exa, row), "work at Exa");
@@ -173,28 +141,6 @@ test("Remove distinguishes keys, websites and sign-ins that may have granted acc
       /may still list the app/u
     );
   }
-});
-
-test("Rename starts empty, the identity as its hint, until the person chose a name", () => {
-  const main = googleAccount("main");
-  assert.deepEqual(renameStart({ ...main, named: false }), {
-    initial: "",
-    placeholder: main.who,
-  });
-  assert.deepEqual(renameStart({ ...main, named: true }), {
-    initial: "main",
-    placeholder: "work",
-  });
-});
-
-test("Default shows only beside another account", () => {
-  const main = googleAccount("main");
-  assert.equal(main.isDefault, true);
-  assert.equal(accountTags(suite("google"), main).isDefault, true);
-  assert.equal(
-    accountTags({ ...suite("google"), accounts: [main] }, main).isDefault,
-    false
-  );
 });
 
 test("a worker is named by its service, else by its own name", () => {

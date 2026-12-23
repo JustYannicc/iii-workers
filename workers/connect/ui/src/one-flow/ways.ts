@@ -1,0 +1,129 @@
+// The ways into one service: most have one, some have another beside it, such as a website beside an
+// app or a key beside a website. Each keeps its own accounts at connect; here they are one list,
+// and a new account starts with the choice between them.
+import { saysOldWorks } from "../failure-words.ts";
+import { noteOf } from "../look.ts";
+import type { SuiteRow } from "../suites.ts";
+import type { Waiting } from "../waiting.ts";
+import { accountsFrom, serviceFrom } from "./from-rows.ts";
+import type { Account, Kind, Service, Way } from "./service.ts";
+import type { Status } from "./status.ts";
+import { freeApps } from "./website.ts";
+
+const ABOUT: Readonly<Record<Kind, string>> = {
+  code: "Approve a code",
+  key: "Paste a key",
+  mcp: "Sign in",
+  oauth: "Sign in",
+  website: "Sign in on the website",
+};
+
+const waysOf = (suites: readonly SuiteRow[]): readonly Way[] =>
+  suites.map((suite) => {
+    const { id, kind, name } = serviceFrom(suite);
+    return { about: ABOUT[kind], id, name };
+  });
+
+/** Why this way takes no new account now, though its sign-in works. */
+const noNewAccount = (
+  { accounts, takes, webOptions }: SuiteRow,
+  wait: Waiting | undefined
+): string | undefined => {
+  if (
+    (takes === "web" && wait !== undefined) ||
+    accounts.some(({ openSignIn }) => openSignIn !== undefined)
+  ) {
+    return "A sign-in is already open. Finish it or start it over first.";
+  }
+  if (freeApps(webOptions)?.length !== 0) {
+    return;
+  }
+  return webOptions?.apps?.length === 0
+    ? "Sign in to the app first."
+    : "Every account of the app has its website already.";
+};
+
+/** What the dialog needs for a new account through this way. */
+export const forNew = (
+  suite: SuiteRow,
+  suites: readonly SuiteRow[],
+  wait: Waiting | undefined
+): Service => {
+  const service = serviceFrom(suite);
+  const said = service.blocked ?? noNewAccount(suite, wait);
+  const offered =
+    service.cannotStart === undefined && said !== undefined
+      ? { ...service, cannotStart: { said } }
+      : service;
+  return suites.length > 1 ? { ...offered, ways: waysOf(suites) } : offered;
+};
+
+/** Asking the service again about a sign-in it had not confirmed, and what it said. */
+export interface Asking {
+  readonly account: string;
+  readonly busy: boolean;
+  readonly said: string | null;
+}
+
+/** An account's state with what this page is doing with it, which offers nothing beside that. */
+const statusNow = (
+  { id, status }: Account,
+  wait: Waiting | undefined,
+  asking: Asking | undefined
+): Status => {
+  if (wait?.account === id) {
+    const { fix: _fix, ...waits } = status;
+    return wait.checking === true && status.state === "needs_sign_in"
+      ? { state: "checking" }
+      : waits;
+  }
+  if (asking?.account !== id || status.fix?.does !== "confirm") {
+    return status;
+  }
+  if (asking.busy) {
+    return { state: "checking" };
+  }
+  return asking.said === null ? status : { ...status, said: asking.said };
+};
+
+/** A way's accounts as the row draws them. */
+export const accountsThrough = (
+  suite: SuiteRow,
+  several: boolean,
+  wait: Waiting | undefined,
+  asking: Asking | undefined
+): readonly Account[] => {
+  const through = several ? { through: serviceFrom(suite) } : {};
+  return accountsFrom(suite).map((account) => ({
+    ...account,
+    ...through,
+    status: statusNow(account, wait, asking),
+  }));
+};
+
+/** Whether a problem ends with what an account's line says already. */
+const saysAs = (problem: string, note: string | undefined): boolean =>
+  note !== undefined && problem.endsWith(note);
+
+/** Whether an account's own line says a problem, beside what can be done about it. */
+const saidOnAccount = (
+  suite: SuiteRow,
+  problem: string,
+  asking: Asking | undefined
+): boolean =>
+  suite.accounts.some(
+    (row) =>
+      (row.unconfirmed !== undefined &&
+        (row.account === asking?.account ||
+          saysAs(problem, noteOf(suite, row)))) ||
+      // By now it says otherwise: the session from before has ended since.
+      (row.needsPerson && saysOldWorks(problem))
+  );
+
+/** What a way's last try said, unless one of its accounts says it. */
+export const problemLeft = (
+  suite: SuiteRow,
+  problem: string | null,
+  asking: Asking | undefined
+): string | null =>
+  problem === null || saidOnAccount(suite, problem, asking) ? null : problem;

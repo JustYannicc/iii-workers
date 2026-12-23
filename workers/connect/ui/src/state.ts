@@ -31,7 +31,6 @@ import {
   checksFinished,
   inputChanged,
   signInEnded,
-  checkImport,
   importAccount,
   labelAccount,
   leaveOutServices,
@@ -110,10 +109,11 @@ import {
   checkKeeper,
   keeperFresh,
   keeperShown,
+  isVault,
   reportsVault,
   vaultStatus,
 } from "./keeper.ts";
-import { EXTRAS, rowTitle } from "./look.ts";
+import { rowTitle } from "./look.ts";
 import {
   connectedWords,
   endedWords,
@@ -158,7 +158,7 @@ import type {
   Snapshot,
   SuiteRow,
 } from "./suites.ts";
-import { accountOf, noWaits, waits } from "./waiting.ts";
+import { accountOf, noWaits, triedBefore, waits } from "./waiting.ts";
 import type { WaitAction, WaitState, Waiting } from "./waiting.ts";
 import { webBlock } from "./web-readiness.ts";
 import type { WebOptions, WebReadiness } from "./web-readiness.ts";
@@ -278,7 +278,7 @@ export const checkInstalledVault = consoleRuntime.fn<"settings" | undefined>()(
     })
 );
 
-// The listing reads a cached status (1Password remembers a vault for minutes). A
+// The listing reads a cached status (a vault is remembered for minutes). A
 // fresh answer that disagrees replaces its state until anything changes again; the
 // listing's sentence describes the cached state, so it goes with it.
 const withFresh = (
@@ -288,7 +288,7 @@ const withFresh = (
   fresh === undefined
     ? apps
     : apps.map((app) =>
-        app.worker === "onepassword" &&
+        isVault(app) &&
         app.status !== undefined &&
         app.status.state !== fresh.state
           ? { ...app, status: fresh }
@@ -431,6 +431,14 @@ const nextAnnouncement = (
   urgency: "polite",
 });
 
+/** Says a sentence out loud, for a change the page shows without a word of its own. */
+export const announce = Atom.writable(
+  () => null,
+  (ctx, text: string) => {
+    ctx.set(announcement, nextAnnouncement(ctx.get(announcement), text));
+  }
+);
+
 /**
  * Who an account is, as its row shows it (its identity's name), from the lists the page last read;
  * undefined when the page has not read that account yet or it has no name.
@@ -478,6 +486,85 @@ const whichIn = (
 // check can predate the click, so retry the attempt read instead.
 const unreadable = Atom.family((_attempt: string) => Atom.make(false));
 
+/** What an attempt's ending says that is no longer so once its account is connected. */
+const UNTIL_CONNECTED = new Set(["sign-in.replaced", "sign-in.unconfirmed"]);
+
+/** Where a row says one of those: for which account, and the sentence. */
+interface SaidUntil {
+  readonly account: string;
+  readonly message: string;
+}
+const untilConnected = Atom.make<Readonly<Record<string, SaidUntil>>>({}).pipe(
+  Atom.keepAlive
+);
+
+/** Those rows once an attempt's ending is said on `suite`'s. */
+const saidUntilConnected = (
+  before: Readonly<Record<string, SaidUntil>>,
+  suite: string,
+  key: string,
+  {
+    account,
+    message,
+  }: { readonly account: string | undefined; readonly message: string }
+) => {
+  const { [suite]: _earlier, ...others } = before;
+  return account === undefined || !UNTIL_CONNECTED.has(key)
+    ? others
+    : { ...others, [suite]: { account, message } };
+};
+
+/** Attempts whose account connected while the page still waited for them: by another sign-in, too. */
+const connectedMeanwhile = Atom.make<readonly string[]>([]).pipe(
+  Atom.keepAlive
+);
+
+/** Why an attempt failed, in the page's words. */
+const failedWords = (
+  answer: Extract<
+    Effect.Success<ReturnType<typeof untilEnded>>,
+    { readonly state: "failed" }
+  >,
+  name: string,
+  endedAs: (why: string, account: string | undefined) => string
+) =>
+  answer.reason.key === "sign-in.redirect-mismatch" &&
+  answer.redirect_uri !== undefined
+    ? `${name} refused the redirect URI. Check the allowed addresses for this client. This sign-in sent ${answer.redirect_uri}`
+    : endedAs(answer.reason.key, answer.account);
+
+/** `account` is connected: what its row said until then goes, unless it says something else by now. */
+const nowConnected = (
+  { read, write }: Reach,
+  suite: string,
+  account: string
+) => {
+  const until = read(untilConnected)[suite];
+  const said = read(problems);
+  if (until?.account === account && said[suite] === until.message) {
+    const { [suite]: _over, ...others } = said;
+    write(problems, others);
+  }
+};
+
+/** Each answer of the MCP accounts' list, never the one kept while a newer is on its way. */
+const mcpConnected = consoleRuntime.atom((get) => {
+  const list = get(mcpAccountRows);
+  return Effect.sync(() => {
+    if (!AsyncResult.isSuccess(list) || list.waiting) {
+      return;
+    }
+    const reach = reachOf(get);
+    for (const { accounts, service } of list.value.services) {
+      for (const { label, state } of accounts) {
+        if (state === "connected") {
+          nowConnected(reach, service, label);
+        }
+      }
+    }
+  });
+});
+
 /**
  * Connect's account events, each handed to the waits, for as long as the waits are shown. The
  * stream is folded here rather than held in an atom, which keeps only the last of a burst.
@@ -492,6 +579,15 @@ const accountEvents = consoleRuntime.atom((get) =>
             (entry) =>
               entry.suite === event.service && entry.account === event.account
           );
+        if (event.status === "connected") {
+          nowConnected(reachOf(get), event.service, event.account);
+          if (wait?.attempt !== undefined) {
+            get.set(connectedMeanwhile, [
+              ...get.once(connectedMeanwhile),
+              wait.attempt,
+            ]);
+          }
+        }
         if (
           event.status !== "removed" &&
           wait?.attempt !== undefined &&
@@ -785,17 +881,31 @@ const MAYBE_REFUSED = new Set(["sign-in.expired", "sign-in.not-completed"]);
 
 /**
  * Whether a sign-in's account has any service on that it asked for. It asks only for services that
- * were off, so one that is on now came with it.
+ * were off, so one that is on now came with it. A new account may be kept under another name than
+ * the one it was asked for with: it is one that was not there at the click.
  */
-const cameOn = (asked: SignInInput, account: string | undefined) =>
+const cameOn = (asked: SignInInput, { account, beside, suite }: Waiting) =>
   call(accountsForPage, {}, READ).pipe(
     Effect.map(({ accounts }) =>
       accounts.some(
         (each) =>
-          each.account === (asked.account ?? account) &&
+          (each.account === (asked.account ?? account) ||
+            (each.service === suite &&
+              beside?.includes(each.account) === false)) &&
           // A renewal's services were on already: only its status tells.
           (asked.again !== true || each.status === "connected") &&
           asked.services?.some((id) => each.services?.includes(id)) === true
+      )
+    )
+  );
+
+/** Whether an account is there that was not at the click: the sign-in for a new one brought it. */
+const broughtOne = ({ beside, suite }: Waiting) =>
+  call(accountsForPage, {}, READ).pipe(
+    Effect.map(({ accounts }) =>
+      accounts.some(
+        ({ account, service }) =>
+          service === suite && beside?.includes(account) === false
       )
     )
   );
@@ -816,28 +926,6 @@ const mcpFinished = ({ mcp }: Waiting) =>
     )
   );
 
-/**
- * The account whose MCP sign-in could not be confirmed, by service: its entry's full name. The row
- * takes back what it said once the list shows that very account connected.
- */
-export const mcpUnconfirmed = Atom.make<Readonly<Record<string, string>>>(
-  {}
-).pipe(Atom.keepAlive);
-
-/** Which account an ended MCP sign-in left unconfirmed: none after any other ending. */
-const unconfirmedAfter = (
-  before: Readonly<Record<string, string>>,
-  suite: string,
-  answer: Effect.Success<ReturnType<typeof untilEnded>>
-) => {
-  const { [suite]: _before, ...others } = before;
-  return answer.state === "failed" &&
-    answer.reason.key === "sign-in.unconfirmed" &&
-    answer.account !== undefined
-    ? { ...others, [suite]: serverName(suite, answer.account) }
-    : others;
-};
-
 /** What the row calls the account an MCP sign-in was for, once the list has answered. */
 const mcpTitle = (
   { name, suite }: Waiting,
@@ -857,6 +945,14 @@ interface Reach {
   readonly read: <A>(atom: Atom.Atom<A>) => A;
   readonly write: <R, W>(atom: Atom.Writable<R, W>, value: W) => void;
 }
+
+/** That of an atom which reads without following what it reads. */
+const reachOf = (get: Atom.AtomContext): Reach => ({
+  read: (atom) => get.once(atom),
+  write: (atom, value) => {
+    get.set(atom, value);
+  },
+});
 
 /**
  * A suite's attempt in iii's browser ended without connecting: its wait ends, the row says how in
@@ -906,12 +1002,7 @@ const signInEndings = consoleRuntime.atom((get) =>
             return;
           }
           endHere(
-            {
-              read: (atom) => get.once(atom),
-              write: (atom, value) => {
-                get.set(atom, value);
-              },
-            },
+            reachOf(get),
             suite,
             wait.name,
             ended.outcome,
@@ -955,12 +1046,16 @@ const forgotten = ({ read, write }: Reach, wait: Waiting) =>
     }
     const asked = read(askedLast).get(suite)?.input ?? codeAsked(wait);
     if (asked === undefined) {
-      if (wait.cameBack === true) {
+      const brought = yield* broughtOne(wait).pipe(
+        // Swallowed on purpose: a list that does not answer cannot say that it finished.
+        Effect.orElseSucceed(() => false)
+      );
+      if (!brought && read(currentWaits).waiting.includes(wait)) {
         say(signInOver(name));
       }
       return false;
     }
-    const connected = yield* cameOn(asked, wait.account).pipe(Effect.option);
+    const connected = yield* cameOn(asked, wait).pipe(Effect.option);
     if (!read(currentWaits).waiting.includes(wait)) {
       return false;
     }
@@ -985,6 +1080,52 @@ const forgotten = ({ read, write }: Reach, wait: Waiting) =>
     return true;
   });
 
+/** That an account is connected, by who it is when the page knows. */
+const connectedNow = (
+  read: AsyncResult.AsyncResult<Snapshot, unknown>,
+  { name, suite }: Waiting,
+  account: string
+) => {
+  const who = whoIn(read, suite, account);
+  return `${who === undefined ? name : `${name}: ${who}`} is connected.`;
+};
+
+/** What the page keeps, reads again and says once a sign-in connected its account. */
+const connectedBy = (get: Atom.AtomContext, wait: Waiting, said: string) => {
+  get.set(askedLast, withoutAsked(get.once(askedLast), wait.suite));
+  if (wait.registration !== undefined) {
+    rememberConfirmation(wait.registration);
+  }
+  get.refresh(snapshot);
+  get.set(announcement, nextAnnouncement(get.once(announcement), said));
+};
+
+/**
+ * A try the person started over, whose tab may still be open: connected there, the account is
+ * connected, and the newer try waits for nothing any more. That it failed says nothing of that one.
+ */
+const followEarlier = Atom.family((attempt: string) =>
+  consoleRuntime
+    .atom((get) =>
+      Effect.gen(function* follow() {
+        const answer = yield* untilEnded(attempt);
+        const wait = get
+          .once(currentWaits)
+          .waiting.find(({ earlier }) => earlier?.includes(attempt) === true);
+        if (answer.state !== "done" || wait === undefined) {
+          return;
+        }
+        connectedBy(
+          get,
+          wait,
+          connectedNow(get.once(snapshot), wait, answer.account)
+        );
+        get.set(waitState, { suite: wait.suite, type: "done" });
+      })
+    )
+    .pipe(Atom.setIdleTTL(0))
+);
+
 // One read at a time for this exact wait. Changing the list keeps other rows' polls
 // alive. A late answer after Stop or Try again has no row to update.
 const followAttempt = Atom.family((attempt: string) =>
@@ -1002,6 +1143,16 @@ const followAttempt = Atom.family((attempt: string) =>
         get.mount(fallback);
         const answer = yield* untilEnded(attempt, (available) => {
           get.set(fallback, !available);
+          if (available) {
+            // Still waiting after its account connected: that was not what ended it.
+            const connected = get.once(connectedMeanwhile);
+            if (connected.includes(attempt)) {
+              get.set(
+                connectedMeanwhile,
+                connected.filter((each) => each !== attempt)
+              );
+            }
+          }
         });
         const mcpRows =
           wait.mcp === undefined
@@ -1016,23 +1167,15 @@ const followAttempt = Atom.family((attempt: string) =>
         if (current === undefined) {
           return;
         }
-        if (current.mcp !== undefined) {
-          get.set(
-            mcpUnconfirmed,
-            unconfirmedAfter(get.once(mcpUnconfirmed), suite, answer)
-          );
+        // Its accounts are mcp-client's, which no account event of connect's announces. Asked before
+        // anything is said, so what is said is not held against the list from before.
+        if (wait.mcp !== undefined) {
+          get.refresh(mcpAccountRows);
         }
         if (answer.state === "gone") {
-          yield* forgotten(
-            {
-              read: (atom) => get.once(atom),
-              write: (atom, value) => {
-                get.set(atom, value);
-              },
-            },
-            current
-          );
-          if (current.mcp !== undefined) {
+          yield* forgotten(reachOf(get), current);
+          // That asked for the accounts itself: the row shows what it found, not the read before it.
+          if (wait.mcp !== undefined) {
             get.refresh(mcpAccountRows);
           }
           get.refresh(snapshot);
@@ -1052,20 +1195,32 @@ const followAttempt = Atom.family((attempt: string) =>
           if (current.inBrowser !== undefined) {
             get.set(waitState, { type: "continued", wait: current });
           }
-          const endedAs = (key: string, account: string | undefined) =>
+          const { key } = answer.reason;
+          if (
+            UNTIL_CONNECTED.has(key) &&
+            get.once(connectedMeanwhile).includes(attempt)
+          ) {
+            // The account connected before this was read: there is nothing left to say of it.
+            get.set(waitState, { type: "stop", suite });
+            return;
+          }
+          const endedAs = (why: string, account: string | undefined) =>
             current.mcp === undefined
               ? attemptWords(
-                  key,
+                  why,
                   name,
                   account ?? whichIn(get.once(snapshot), suite, current.account)
                 )
-              : endedWords(key, name, mcpTitle(current, account, mcpRows));
-          const message =
-            answer.reason.key === "sign-in.redirect-mismatch" &&
-            answer.redirect_uri !== undefined
-              ? `${name} refused the redirect URI. Check the allowed addresses for this client. This sign-in sent ${answer.redirect_uri}`
-              : endedAs(answer.reason.key, answer.account);
+              : endedWords(why, name, mcpTitle(current, account, mcpRows));
+          const message = failedWords(answer, name, endedAs);
           get.set(problems, { ...get.once(problems), [suite]: message });
+          get.set(
+            untilConnected,
+            saidUntilConnected(get.once(untilConnected), suite, key, {
+              account: answer.account ?? current.account,
+              message,
+            })
+          );
           if (get.once(hereTabs)[suite] !== undefined) {
             get.set(hereFallback, { ...get.once(hereFallback), [suite]: true });
           }
@@ -1075,26 +1230,13 @@ const followAttempt = Atom.family((attempt: string) =>
           );
         }
         if (answer.state === "done") {
-          get.set(askedLast, withoutAsked(get.once(askedLast), suite));
-          if (wait.registration !== undefined) {
-            rememberConfirmation(wait.registration);
-          }
-          const who = whoIn(get.once(snapshot), suite, answer.account);
-          const suiteConnected = `${who === undefined ? name : `${name}: ${who}`} is connected.`;
-          get.refresh(snapshot);
-          get.set(
-            announcement,
-            nextAnnouncement(
-              get.once(announcement),
-              wait.mcp === undefined
-                ? suiteConnected
-                : connectedWords(name, mcpTitle(wait, answer.account, mcpRows))
-            )
+          connectedBy(
+            get,
+            wait,
+            wait.mcp === undefined
+              ? connectedNow(get.once(snapshot), wait, answer.account)
+              : connectedWords(name, mcpTitle(wait, answer.account, mcpRows))
           );
-        }
-        // Its accounts are mcp-client's, which no account event of connect's announces.
-        if (wait.mcp !== undefined) {
-          get.refresh(mcpAccountRows);
         }
         get.set(waitState, {
           type: answer.state === "done" ? "done" : "stop",
@@ -1112,9 +1254,12 @@ const followAttempt = Atom.family((attempt: string) =>
  */
 const askAttempts = (get: Atom.AtomContext) =>
   Effect.sync(() => {
-    for (const { attempt } of get.once(currentWaits).waiting) {
+    for (const { attempt, earlier } of get.once(currentWaits).waiting) {
       if (attempt !== undefined) {
         get.refresh(followAttempt(attempt));
+      }
+      for (const each of earlier ?? []) {
+        get.refresh(followEarlier(each));
       }
     }
   });
@@ -1140,9 +1285,16 @@ const signInOutcomes = Atom.make((get) => {
   get.mount(signInEndings);
   get.mount(attemptEndings);
   get.mount(attemptsOnReturn);
+  // From the first time a row said that: the list is the one the page shows.
+  if (Object.keys(get(untilConnected)).length > 0) {
+    get.mount(mcpConnected);
+  }
   for (const wait of get(currentWaits).waiting) {
     if (wait.attempt !== undefined) {
       get.mount(followAttempt(wait.attempt));
+    }
+    for (const attempt of wait.earlier ?? []) {
+      get.mount(followEarlier(attempt));
     }
   }
 });
@@ -1168,10 +1320,16 @@ export const signInReview = Atom.family((asked: string) => {
     Effect.map((given) => ("confirm" in given ? given : none)),
     Effect.orElseSucceed(() => none)
   );
-  return consoleRuntime.atom(answer).pipe(
-    Atom.map((read) => (AsyncResult.isSuccess(read) ? read.value : none)),
-    Atom.setIdleTTL(0)
-  );
+  return consoleRuntime
+    .atom((get) => {
+      // An app, or the address people come back to, may have changed with the lists.
+      get(snapshot);
+      return answer;
+    })
+    .pipe(
+      Atom.map((read) => (AsyncResult.isSuccess(read) ? read.value : none)),
+      Atom.setIdleTTL(0)
+    );
 });
 
 /**
@@ -1362,6 +1520,29 @@ const expireAfter = (
     });
   });
 
+/** A click with the consent it needs, asked for now; none without one, and then nothing starts. */
+const withConsent = ({ consent, ...asked }: Action) =>
+  consent === undefined
+    ? Effect.succeed<Action | undefined>(asked)
+    : Effect.promise(consent).pipe(
+        Effect.map((replace): Action | undefined =>
+          replace === undefined ? undefined : { ...asked, replace }
+        )
+      );
+
+/** What a click's sign-in asked for, kept beside the page's lists until the next click. */
+const askedNow = (
+  before: ReadonlyMap<string, Asked>,
+  suite: string,
+  click: Action
+): ReadonlyMap<string, Asked> => {
+  const several = askedSeveral(click);
+  const others = withoutAsked(before, suite);
+  return several === undefined
+    ? others
+    : new Map(others).set(suite, { input: several, refused: false });
+};
+
 /**
  * Opens a sign-in in a tab of its own: waiting from the click on (so an event that comes before
  * the tab is on its way counts), connect::accounts::sign-in called through its contract when the
@@ -1369,7 +1550,7 @@ const expireAfter = (
  * while its sign-in opens does nothing; sign-ins of different suites run side by side.
  */
 export const startSignIn = consoleRuntime.fn<SignInStart>()(
-  ({ action: clicked, browser, confirm, console, inBrowser, panels, suite }) =>
+  ({ action: click, browser, confirm, console, inBrowser, panels, suite }) =>
     Effect.gen(function* signInClick() {
       const registry = yield* AtomRegistry;
       if (
@@ -1381,16 +1562,9 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       if (suite.byCode !== true) {
         registry.set(opening, [...registry.get(opening), suite.id]);
       }
-      const several = askedSeveral(clicked);
-      const askedBefore = withoutAsked(registry.get(askedLast), suite.id);
       registry.set(
         askedLast,
-        several === undefined
-          ? askedBefore
-          : new Map(askedBefore).set(suite.id, {
-              input: several,
-              refused: false,
-            })
+        askedNow(registry.get(askedLast), suite.id, click)
       );
       // A new click replaces whatever sign-in of the suite was waiting in iii's browser.
       const { [suite.id]: _earlier, ...otherTabs } = registry.get(hereTabs);
@@ -1403,21 +1577,36 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         registry.set(problems, rest);
       }
       const entry: Mutable<Waiting> = {
+        beside: suite.accounts.map(({ account }) => account),
         name: suite.name,
         suite: suite.id,
-        ...accountOf(clicked),
+        ...accountOf(click),
       };
-      const web = webSignInOf(suite, clicked);
+      Object.assign(entry, triedBefore(registry.get(waitState).waiting, entry));
+      const web = webSignInOf(suite, click);
       if (web?.again === true) {
         entry.webReconnect = true;
       }
       if (browser !== undefined && suite.takes !== "web") {
-        entry.retry = { kind: clicked.kind, input: clicked.input };
+        entry.retry = { kind: click.kind, input: click.input };
       }
       if (suite.byCode === true) {
         entry.byCode = true;
       }
       registry.set(waitState, { entry, type: "start" });
+      const done = Effect.sync(() => {
+        registry.set(
+          opening,
+          registry.get(opening).filter((each) => each !== suite.id)
+        );
+      });
+      const clicked = yield* withConsent(click);
+      if (clicked === undefined) {
+        // Why connect gave none is said already; one the person cancelled has nothing to say.
+        registry.set(waitState, { suite: suite.id, type: "stop" });
+        yield* done;
+        return;
+      }
       if (suite.byCode === true) {
         yield* signInByCode(
           suite,
@@ -1426,12 +1615,6 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         );
         return;
       }
-      const done = Effect.sync(() => {
-        registry.set(
-          opening,
-          registry.get(opening).filter((each) => each !== suite.id)
-        );
-      });
       if (web !== undefined) {
         yield* signInInPanel(suite, web, panels).pipe(Effect.ensuring(done));
         return;
@@ -2316,32 +2499,6 @@ export const giveInput = consoleRuntime.fn<InputGiven>()(
   { concurrent: true }
 );
 
-/** One input of an account to forget. */
-export interface InputForgotten {
-  readonly suite: SuiteRow;
-  readonly service: string;
-  readonly account: string;
-  /** Who the account is, as its row shows it: what the sentence names, never `account`. */
-  readonly who: string;
-  readonly input: string;
-  readonly label: string;
-}
-
-/** Forgets one input of an account and deletes its secret (connect::inputs::remove). */
-export const forgetInput = consoleRuntime.fn<InputForgotten>()(
-  ({ account, input, label, service, suite, who }) =>
-    forSuite(
-      suite,
-      call(
-        removeInput,
-        { account, input, service },
-        { timeout: WRITE_TIMEOUT }
-      ),
-      `${label} is forgotten for ${personOf(suite, who)}.`
-    ),
-  { concurrent: true }
-);
-
 /** Inputs of an account the page stops asking for. */
 export interface InputsPutAway {
   readonly suite: SuiteRow;
@@ -2367,7 +2524,7 @@ export const putAwayInputs = consoleRuntime.fn<InputsPutAway>()(
         ),
         { discard: true }
       ),
-      `Put away. It stays in the account's menu, under ${EXTRAS}.`
+      "Put away. iii asks again when something needs it."
     ),
   { concurrent: true }
 );
@@ -2603,25 +2760,6 @@ export const leaveOutHere = consoleRuntime.fn<
   { concurrent: true }
 );
 
-/** Sets one account's labels, replacing the ones it had (connect::accounts::label). */
-export const labelHere = consoleRuntime.fn<
-  AccountAt & { readonly labels: readonly string[] }
->()(
-  ({ account, labels, suite, who }) =>
-    forSuite(
-      suite,
-      call(
-        labelAccount,
-        { account, labels, service: suite.id },
-        { timeout: WRITE_TIMEOUT }
-      ),
-      labels.length === 0
-        ? `${personOf(suite, who)} has no labels now.`
-        : `${personOf(suite, who)} is labelled ${labels.join(", ")}.`
-    ),
-  { concurrent: true }
-);
-
 // A web account's session is deleted at web-sessions before the account goes: still on the engine.
 const REMOVE_TIMEOUT = "1 minute";
 
@@ -2674,86 +2812,6 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
   { concurrent: true }
 );
 
-/**
- * An account signed in elsewhere, to bring in: its exported refresh token by reference, never the
- * token, and the OAuth app it was issued to, which must be the one set for the suite.
- */
-export interface ImportGiven {
-  readonly suite: SuiteRow;
-  readonly clientId: string;
-  readonly refreshToken: string;
-  readonly account?: string;
-  readonly labels?: readonly string[];
-  readonly site?: string;
-}
-
-const importInput = ({
-  account,
-  clientId,
-  refreshToken,
-  site,
-  suite,
-}: ImportGiven): typeof checkImport.input.Type => {
-  const input: Mutable<typeof checkImport.input.Type> = {
-    client_id: clientId,
-    refresh_token: refreshToken,
-    service: suite.id,
-  };
-  if (account !== undefined) {
-    input.account = account;
-  }
-  if (site !== undefined) {
-    input.site = site;
-  }
-  return input;
-};
-
-// The dry run reads state and the secret store only; the import renews once at the service.
-const IMPORT_TIMEOUT = "60 seconds";
-
-/**
- * The dry run of an import (connect::accounts::import-check): what it needs, checked, with nothing
- * renewed or sent. Its result is the atom's value, for the form to show.
- */
-export const checkImportHere = consoleRuntime.fn<ImportGiven>()((given) =>
-  connectedFirst.pipe(
-    Effect.andThen(() =>
-      inWords(call(checkImport, importInput(given), READ), given.suite.name)
-    )
-  )
-);
-
-/**
- * Brings the account in (connect::accounts::import), said out loud when it lands; a refusal is the
- * failure, for the form that asked to show. The page reads again when it lands (CHANGES).
- */
-export const importHere = consoleRuntime.fn<ImportGiven>()(
-  (given) =>
-    Effect.gen(function* imported() {
-      yield* connectedFirst;
-      const registry = yield* AtomRegistry;
-      const account = yield* inWords(
-        call(
-          importAccount,
-          given.labels === undefined
-            ? importInput(given)
-            : { ...importInput(given), labels: given.labels },
-          { timeout: IMPORT_TIMEOUT }
-        ),
-        given.suite.name
-      );
-      registry.set(
-        announcement,
-        nextAnnouncement(
-          registry.get(announcement),
-          `${given.suite.name} (${account.account}) is brought in.`
-        )
-      );
-      return account;
-    }),
-  { concurrent: true }
-);
-
 /** What the page asks of one MCP account. */
 export interface McpAsked {
   readonly service: string;
@@ -2779,7 +2837,7 @@ const mcpClicked = Effect.fnUntraced(function* mcpClicked(service: string) {
   registry.set(problems, rest);
 });
 
-/** An account signed out or removed: the row no longer waits for a sign-in to that very account. */
+/** An account removed: the row no longer waits for a sign-in to that very account. */
 const mcpLeft = Effect.fnUntraced(function* mcpLeft({
   label,
   service,
@@ -2792,6 +2850,15 @@ const mcpLeft = Effect.fnUntraced(function* mcpLeft({
     registry.set(waitState, { suite: service, type: "stop" });
   }
 });
+
+/** A sign-in that took the place of the one the row waits for did not open: that one is over too. */
+export const mcpWaitOver = consoleRuntime.fn<McpAsked>()(mcpLeft);
+
+/** The steps of a removal that stopped after the account was signed out. */
+const SIGNED_OUT_BEFORE = new Set<McpAccountRefused["step"]>([
+  "remove",
+  "confirm",
+]);
 
 /** One of the MCP accounts' calls, its refusal in the page's own words from connect's code. */
 const mcpCall = <A, E extends Failure, R>(
@@ -2895,16 +2962,6 @@ export const signInMcpAccount = Atom.family((_service: string) =>
   )
 );
 
-/** Signs an MCP account out in mcp-client. */
-export const signOutMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
-  mcpClicked(asked.service).pipe(
-    Effect.andThen(
-      mcpCall(call(mcpAccountsSignOut, asked, { timeout: WRITE_TIMEOUT }))
-    ),
-    Effect.tap(() => mcpLeft(asked))
-  )
-);
-
 /** Gives an MCP account the name the page shows for it. */
 export const renameMcpAccount = consoleRuntime.fn<
   typeof mcpAccountsRename.input.Type
@@ -2920,18 +2977,49 @@ export const renameMcpAccount = consoleRuntime.fn<
 export const removeMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
   mcpClicked(asked.service).pipe(
     Effect.andThen(
-      mcpCall(call(mcpAccountsRemove, asked, { timeout: WRITE_TIMEOUT }))
+      mcpCall(
+        call(mcpAccountsRemove, asked, { timeout: WRITE_TIMEOUT }).pipe(
+          Effect.tapError((failure) =>
+            failure instanceof McpAccountRefused &&
+            SIGNED_OUT_BEFORE.has(failure.step)
+              ? mcpLeft(asked)
+              : Effect.void
+          )
+        )
+      )
     ),
     Effect.tap(() => mcpLeft(asked))
   )
 );
 
-export const grantMcpAccess = consoleRuntime.fn<
-  typeof mcpGrantsGrant.input.Type
->()((asked) =>
-  mcpCall(call(mcpGrantsGrant, asked, { timeout: WRITE_TIMEOUT }))
+/** A yes to agents reading through one account, bound to the sign-in the person was asked about. */
+interface GrantAsked
+  extends McpAsked, Pick<typeof mcpGrantsGrant.input.Type, "generation"> {
+  readonly revision: string;
+}
+
+// Which services take a grant is connect's to say: the page asks for whichever row carries one, and
+// the contract refuses any other before it is sent.
+const refusedHere = () => new SaidHere({ message: GENERIC });
+
+export const grantMcpAccess = consoleRuntime.fn<GrantAsked>()((asked) =>
+  mcpCall(
+    Schema.decodeUnknownEffect(mcpGrantsGrant.input)(asked).pipe(
+      Effect.mapError(refusedHere),
+      Effect.andThen((input) =>
+        call(mcpGrantsGrant, input, { timeout: WRITE_TIMEOUT })
+      )
+    )
+  )
 );
 
-export const stopMcpAccess = consoleRuntime.fn<
-  typeof mcpGrantsStop.input.Type
->()((asked) => mcpCall(call(mcpGrantsStop, asked, { timeout: WRITE_TIMEOUT })));
+export const stopMcpAccess = consoleRuntime.fn<McpAsked>()((asked) =>
+  mcpCall(
+    Schema.decodeUnknownEffect(mcpGrantsStop.input)(asked).pipe(
+      Effect.mapError(refusedHere),
+      Effect.andThen((input) =>
+        call(mcpGrantsStop, input, { timeout: WRITE_TIMEOUT })
+      )
+    )
+  )
+);

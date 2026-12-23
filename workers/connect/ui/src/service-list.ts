@@ -1,7 +1,8 @@
 // One entry per displayed service. A shared worker can offer several different sign-ins.
 // Only its installation notice is redundant, never an account or a sign-in action.
 
-import { withVault } from "./keeper.ts";
+import { isSetupOnly } from "../../src/setup-only.ts";
+import { isVault, withVault } from "./keeper.ts";
 import type { KeeperAnswer } from "./keeper.ts";
 import { suitesUnder, workerName } from "./look.ts";
 import type { Tab } from "./look.ts";
@@ -29,12 +30,8 @@ const keyOf = (name: string) => name.trim().normalize().toLocaleLowerCase();
 export const installationName = (app: Installation) =>
   app.name?.trim() ?? workerName(app.worker);
 
-// Setup credentials have no account actions. Never hide the service that uses them.
-export const setupOnly = (id: string) =>
-  id === "home-exit-node" || id === "cloudflare-dns";
-
 const actionable = (app: Installation) =>
-  !setupOnly(app.worker) &&
+  !isSetupOnly(app.worker) &&
   (app.needs.length > 0 ||
     app.status !== undefined ||
     app.settings !== undefined);
@@ -113,9 +110,11 @@ export const catalogue = (
   mcp: readonly McpRow[] = [],
   manual: readonly ManualAccount[] = []
 ) => {
-  const services = data.services.filter((service) => !setupOnly(service.id));
+  const services = data.services.filter(
+    ({ declared, id }) => declared?.setup_only !== true && !isSetupOnly(id)
+  );
   const suites = suitesOf(services, data.accounts, data.clients, readiness);
-  const offered = steps.filter((step) => !setupOnly(step.id));
+  const offered = steps.filter((step) => !isSetupOnly(step.id));
   const owners = new Set([
     ...services.map((service) => service.owner ?? service.id),
     ...offered.map((step) => step.worker),
@@ -125,11 +124,11 @@ export const catalogue = (
       suites,
       offered,
       [...(data.unavailable ?? []), ...apps].filter(
-        (app) => !owners.has(app.worker) || app.worker === "onepassword"
+        (app) => !owners.has(app.worker) || isVault(app)
       ),
       keeper,
       mcpServicesOf(services, mcp, manual),
-      data.unserved?.filter((stored) => !setupOnly(stored.id))
+      data.unserved?.filter((stored) => !isSetupOnly(stored.id))
     ),
   };
 };
@@ -140,7 +139,7 @@ const appUnder = (app: Installation, tab: Tab): boolean => {
   }
   if (
     app.status.state === "needs_attention" ||
-    (app.worker === "onepassword" && app.status.state === "cant_check")
+    (isVault(app) && app.status.state === "cant_check")
   ) {
     return tab === "attention";
   }
@@ -150,13 +149,16 @@ const appUnder = (app: Installation, tab: Tab): boolean => {
 export const rowsUnder = (
   rows: readonly ServiceRow[],
   tab: Tab,
-  keep?: ReadonlySet<string>
+  keep?: ReadonlySet<string>,
+  /** The rows, by name, whose dialog is open. */
+  held?: ReadonlySet<string>
 ): readonly ServiceRow[] => {
   if (tab === "all") {
     return rows;
   }
   return rows.filter(
     (row) =>
+      held?.has(row.name) === true ||
       suitesUnder(row.suites, tab, keep).length > 0 ||
       stepsUnder(row.steps, tab).length > 0 ||
       mcpUnder(row.mcp, tab).length > 0 ||

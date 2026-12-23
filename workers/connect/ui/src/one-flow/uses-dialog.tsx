@@ -1,0 +1,152 @@
+// "What it may do" in an account's menu: what it has, what it could have, and one press to add what
+// is ticked. What is only taken out goes off at once, without a trip to the service.
+import { Dialog } from "console-blocks/dialog";
+import { Button } from "console-blocks/ui/button";
+import { useAtomValue } from "iii-effect-ui/react";
+import { useState } from "react";
+import type { ReactNode } from "react";
+
+import { namesIn } from "../choices.ts";
+import { nameOnRow } from "../look.ts";
+import type { Manage } from "../manage.ts";
+import { askedLast } from "../state.ts";
+import type { AccountRow, Mutable, SuiteRow } from "../suites.ts";
+import { MENU_WORDS } from "./flow.ts";
+import { ReviewLines, useReview } from "./review.tsx";
+import type { Reviewed } from "./review.tsx";
+import type { App, Given, Use } from "./service.ts";
+import { signInFrom } from "./to-connect.ts";
+import { UsesList } from "./uses-list.tsx";
+import {
+  leftOutNow,
+  nothingOn,
+  turnedOff,
+  turnedOn,
+  untickedFor,
+  usesFrom,
+} from "./uses.ts";
+
+/** What taking out something the account has does, said before it is saved. */
+const TakenOut = ({
+  none,
+  off,
+  service,
+}: {
+  readonly none: boolean;
+  readonly off: readonly Use[];
+  readonly service: string;
+}) => {
+  if (off.length === 0) {
+    return null;
+  }
+  const names = namesIn(off.map(({ name }) => name));
+  return (
+    <output className="text-pretty">
+      {none
+        ? "One thing has to stay on. To stop them all, remove the account."
+        : `${names} ${off.length === 1 ? "stops" : "stop"} here as soon as you save. ${service} may still list iii as allowed. You can change that there.`}
+    </output>
+  );
+};
+
+export const UsesDialog = ({
+  app,
+  logo,
+  manage,
+  onClose,
+  onTurnOn,
+  row,
+  suite,
+}: {
+  /** The app the account signs in through. */
+  readonly app: App | undefined;
+  readonly logo: ReactNode;
+  readonly manage: Manage;
+  readonly onClose: () => void;
+  /** Signs the account in for what was ticked, leaving out the rest. */
+  readonly onTurnOn: (given: Given, reviewed: Reviewed) => void;
+  readonly row: AccountRow;
+  readonly suite: SuiteRow;
+}) => {
+  const last = useAtomValue(askedLast).get(suite.id)?.input;
+  const uses = usesFrom(suite, row);
+  // Only a sign-in the page takes to the provider itself asks for several, and the key a declared
+  // service keeps is asked about for each.
+  const oneAtATime = suite.providerTab !== true || suite.declared !== undefined;
+  const [leftOut, setLeftOut] = useState(() => untickedFor(suite, row, last));
+  const turnsOn = turnedOn(uses, leftOut);
+  const given: Mutable<Given> = { asked: {}, leftOut, turnsOn };
+  if (app !== undefined && app.outdated !== true) {
+    given.app = app.ref;
+  }
+  const off = turnedOff(uses, leftOut);
+  // What goes off is saved first: a sign-in started beside it would ask for it once more.
+  const adds = turnsOn.length > 0 && off.length === 0;
+  const none = nothingOn(suite, uses, leftOut);
+  const kept = adds ? undefined : leftOutNow(suite, row, leftOut);
+  const reviewed = useReview(
+    suite,
+    adds ? signInFrom(suite, row, given).input : undefined
+  );
+  return (
+    <Dialog
+      description={nameOnRow(row)}
+      footer={
+        <>
+          {(adds || kept !== undefined) && (
+            <Button onClick={onClose} variant="ghost">
+              Cancel
+            </Button>
+          )}
+          {adds ? (
+            <Button
+              onClick={() => {
+                onClose();
+                onTurnOn(given, reviewed);
+              }}
+            >
+              Sign in to add
+            </Button>
+          ) : (
+            <Button
+              disabled={none}
+              onClick={() => {
+                if (kept !== undefined) {
+                  manage.leaveOut(suite, row, kept);
+                }
+                // With something to add as well, the sign-in for it is next.
+                if (turnsOn.length === 0) {
+                  onClose();
+                }
+              }}
+            >
+              {kept === undefined ? "Done" : "Save"}
+            </Button>
+          )}
+        </>
+      }
+      logo={logo}
+      onClose={onClose}
+      open
+      title={MENU_WORDS.uses}
+    >
+      {uses.some(({ fixed }) => fixed === undefined) && (
+        <p className="text-pretty">Untick what iii should not use.</p>
+      )}
+      <ReviewLines app={app} reviewed={reviewed} row={row} suite={suite} />
+      <UsesList
+        leftOut={leftOut}
+        onChange={(next) => {
+          const added = leftOut.find((id) => !next.includes(id));
+          setLeftOut(
+            oneAtATime && added !== undefined
+              ? uses.map(({ id }) => id).filter((id) => id !== added)
+              : next
+          );
+        }}
+        uses={uses}
+      />
+      <TakenOut none={none} off={off} service={suite.name} />
+    </Dialog>
+  );
+};

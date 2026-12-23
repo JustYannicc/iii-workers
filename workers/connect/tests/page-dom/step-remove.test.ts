@@ -1,21 +1,13 @@
 // @vitest-environment happy-dom
-// Remove on an account its worker signed in, through the row as the page draws it (step-rows.tsx):
+// Remove on an account its worker signed in, through the row as the page draws it (step-flow.tsx):
 // the dialog says what a removal does, and what the worker says it does beyond this machine.
 import assert from "node:assert/strict";
 
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
-import { onTestFinished, test } from "vitest";
+import { test } from "vitest";
 
-import { RowDialogs } from "../../ui/src/row-dialogs.ts";
-import { StepRowView } from "../../ui/src/step-rows.tsx";
 import type { StepRow } from "../../ui/src/steps.ts";
-
-declare global {
-  // React's switch for act() outside a test library.
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+import { dialog } from "./flow-dom.ts";
+import { drawStep } from "./step-page.ts";
 
 const ROW: StepRow = {
   accounts: [{ account: "main", name: "@someone", status: "connected" }],
@@ -26,47 +18,27 @@ const ROW: StepRow = {
   worker: "chat-bridge",
 };
 const HERE = "Chat signs @someone out on this machine, and iii stops using it.";
+const REMOVING = "Chat may sign you out in your browser too.";
 
-/** Presses Remove and answers no: what the person was asked. */
-const asked = (row: StepRow) => {
-  const said: unknown[] = [];
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  const dialogs = {
-    confirm: async ({ description }: { readonly description?: unknown }) => {
-      said.push(description);
-      return await Promise.resolve(false);
-    },
-    ConfirmDialog: () => null,
-  };
-  act(() => {
-    root.render(
-      createElement(
-        RowDialogs,
-        { value: dialogs },
-        createElement(StepRowView, { panels: undefined, row, secondary: false })
-      )
-    );
-  });
-  onTestFinished(() => {
-    act(() => {
-      root.unmount();
-    });
-    container.remove();
-  });
-  const remove = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="Remove @someone"]'
-  );
-  assert.ok(remove);
-  act(() => {
-    remove.click();
-  });
-  return said;
-};
-
-test("the Remove dialog adds what the worker says a removal does elsewhere, and nothing when it says nothing", () => {
-  assert.deepEqual(asked(ROW), [HERE]);
-  const removing = "Chat may sign you out in your browser too.";
-  assert.deepEqual(asked({ ...ROW, removing }), [`${HERE} ${removing}`]);
-});
+test.each([
+  ["nothing when it says nothing", ROW, HERE],
+  [
+    "what the worker says it does elsewhere",
+    { ...ROW, removing: REMOVING },
+    `${HERE} ${REMOVING}`,
+  ],
+])(
+  "the Remove dialog adds %s, and Cancel removes nothing",
+  async (_what, row, says) => {
+    const page = await drawStep(row);
+    await page.choose("@someone", "Remove");
+    assert.equal(dialog().querySelector("p")?.textContent, says);
+    await page.pressDialog("Cancel");
+    assert.deepEqual(page.asked(), []);
+    await page.choose("@someone", "Remove");
+    await page.pressDialog("Remove");
+    assert.deepEqual(page.asked(), [
+      ["connect::steps::forget", { account: "main", service: ROW.id }],
+    ]);
+  }
+);

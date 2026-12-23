@@ -19,7 +19,7 @@ import {
 import { keepClientSecretLive } from "../src/oauth-client-functions.ts";
 import { callbackPageLive, startPageLive } from "../src/routes.ts";
 import { listServicesLive } from "../src/services.ts";
-import { nextStep, rowOffers } from "../ui/src/next-step.ts";
+import { serviceFrom } from "../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { landed } from "./attempt-checks.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";
@@ -85,7 +85,7 @@ const checkRows = (expected: ReadonlyMap<string, number>, preferred: string) =>
     assert.equal(rows.length, 1);
     const [row] = rows;
     assert.equal(row?.id, service);
-    assert.equal(rowOffers(row), "another");
+    assert.equal(serviceFrom(row).cannotStart, undefined);
     assert.equal(row.accounts[0]?.account, preferred);
     assert.deepEqual(
       row.accounts.map((entry) => entry.account).toSorted(),
@@ -242,8 +242,7 @@ test("a service that closes new sign-ins gives its reason beside the existing ac
         row.accounts.map((entry) => entry.account),
         ["home"]
       );
-      assert.equal(rowOffers(row), "none");
-      assert.equal(nextStep(row), reason);
+      assert.deepEqual(serviceFrom(row).cannotStart, { said: reason });
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));

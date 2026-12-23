@@ -82,6 +82,7 @@ test("another person signed in on an account that needs a sign-in is refused; th
       display_name: IDENTITY.name,
       name: IDENTITY.name,
       reason,
+      reason_key: "steps.wrong-person",
       status: "needs_sign_in",
     },
   ]);

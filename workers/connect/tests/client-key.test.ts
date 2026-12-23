@@ -14,7 +14,7 @@ import { listAccountsLive } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive } from "../src/services.ts";
 import { NOT_CONNECTED } from "../ui/src/failure-words.ts";
-import { suiteLook } from "../ui/src/look.ts";
+import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
 import { linkKeyHere, pastedOnce, problems } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { makeWorld } from "./harness.ts";
@@ -145,7 +145,7 @@ test("a client whose service names nobody is connected once the service gave it 
   assert.equal(accounts[0]?.proof, "proved");
   const [suite] = suitesOf(listedServices.services, accounts);
   assert.ok(suite);
-  assert.equal(suiteLook(suite).status, "connected");
+  assert.equal(accountsFrom(suite)[0]?.status.state, "connected");
 });
 
 test("replacing a client asks the service again, whatever token is still held", async () => {

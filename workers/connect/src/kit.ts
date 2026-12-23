@@ -15,6 +15,7 @@ import { call, sayOnChange } from "iii-effect/client";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { readAnswerJson } from "./answer-json.ts";
+import { GOOGLE_APP_FROM } from "./callback-words.ts";
 import {
   getAccount,
   registerService,
@@ -637,12 +638,7 @@ export const suites = {
       type: "oauth2",
     },
     // Where whoever runs the engine registers the one Google app, for the Connections page.
-    connecting: {
-      app_from: {
-        how: "Google Cloud console, Credentials: open your OAuth client (Web application), add the address shown here under Authorized redirect URIs, Save. No client yet: Create credentials, OAuth client ID, Web application. Then under Audience press Publish app: in Testing, every sign-in ends after 7 days.",
-        url: "https://console.cloud.google.com/apis/credentials",
-      },
-    },
+    connecting: { app_from: GOOGLE_APP_FROM },
     errors: googleErrors,
     id: service.id,
     identity: {

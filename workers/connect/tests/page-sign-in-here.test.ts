@@ -170,6 +170,7 @@ test("a click asks connect for the sign-in here, opens the Browser panel on its 
     {
       account: "work",
       attempt: "example-attempt",
+      beside: ["main"],
       name: "Todoist",
       suite: "todoist",
     },

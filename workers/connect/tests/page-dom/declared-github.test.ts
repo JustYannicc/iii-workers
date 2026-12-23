@@ -1,82 +1,24 @@
 // @vitest-environment happy-dom
-// Render the same three list states independently of any sign-in or other test.
+// A sign-in whose copy waits for the person's Allow, in its three states, on the whole page.
 import assert from "node:assert/strict";
 
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
-import { RowDialogs } from "../../ui/src/row-dialogs.ts";
-import { SuiteView } from "../../ui/src/suite-view.tsx";
-import { suitesOf } from "../../ui/src/suites.ts";
-import type { Account, ServiceEntry, SuiteRow } from "../../ui/src/suites.ts";
-
-const unexpected = (): never =>
-  assert.fail("Drawing an account started an action");
-
-const draw = (suite: SuiteRow) => {
-  const markup = renderToStaticMarkup(
-    createElement(
-      RowDialogs,
-      {
-        value: {
-          confirm: unexpected,
-          ConfirmDialog: ({ open }) => {
-            assert.equal(open, false);
-            return null;
-          },
-        },
-      },
-      createElement(SuiteView, {
-        fallen: false,
-        give: {
-          consent: unexpected,
-          forgetInput: unexpected,
-          giveInput: unexpected,
-          linkKey: unexpected,
-          pending: () => false,
-          putAwayInputs: () => assert.fail("nothing is put away"),
-          removeApp: unexpected,
-          saveApp: unexpected,
-          saveAppAndSignIn: unexpected,
-        },
-        manage: {
-          bringIn: unexpected,
-          checkAgain: unexpected,
-          finishSignIn: unexpected,
-          checkImport: unexpected,
-          discard: unexpected,
-          label: unexpected,
-          leaveOut: unexpected,
-          makeDefault: unexpected,
-          remove: unexpected,
-          rename: unexpected,
-        },
-        onStart: unexpected,
-        onStopWaiting: unexpected,
-        openTab: unexpected,
-        problem: null,
-        renderWay: unexpected,
-        suite,
-        undo: undefined,
-        waiting: false,
-      })
-    )
-  );
-  assert.doesNotMatch(markup, /GH_TOKEN|secret:\/\//iu);
-  const page = new DOMParser().parseFromString(markup, "text/html");
-  assert.equal(page.querySelector("h3")?.textContent, "GitHub");
-  return page;
-};
+import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
+import { answers, service } from "../service-answers.ts";
+import { mountConnections, searchList } from "./connections-page.ts";
+import { buttonIn, dialog, lineOf, pressIn } from "./flow-dom.ts";
 
 const serveOrigin = (network: string) =>
   `https://connect.${network}.ts.net:8443`;
 const SERVE = serveOrigin("example");
 const REVIEW = `${SERVE}/connect/deliver?service=github&account=main`;
 
-const github = (base: string, step: "setup" | "review" | "allowed") => {
+const draw = async (base: string, step: "setup" | "review" | "allowed") => {
   const connected = step !== "setup";
-  const service: ServiceEntry = {
+  const github: ServiceEntry = {
+    ...service("github", "GitHub", "sign_in"),
     accounts: connected ? ["main"] : [],
     connecting: { app_from: { url: "https://example.com/settings/apps/new" } },
     declared: {
@@ -87,12 +29,6 @@ const github = (base: string, step: "setup" | "review" | "allowed") => {
       review_accounts:
         step === "review" ? [{ account: "main", url: REVIEW }] : [],
     },
-    id: "github",
-    name: "GitHub",
-    sign_in_url: `${base}/connect/start?service=github`,
-    suite: "github",
-    suite_name: "GitHub",
-    takes: "sign_in",
   };
   const account: Account = {
     account: "main",
@@ -104,49 +40,71 @@ const github = (base: string, step: "setup" | "review" | "allowed") => {
     identity: { id: "101", name: "example-login" },
     labels: [],
     scopes: ["read:user", "repo"],
-    service: service.id,
-    services: [service.id],
-    sign_in_url: service.sign_in_url,
+    service: "github",
+    services: ["github"],
+    sign_in_url: github.sign_in_url,
     proof: "proved",
     status: "connected",
   };
-  const [suite] = suitesOf([service], connected ? [account] : [], [
-    {
-      accounts_bound: connected ? [account.account] : [],
-      default: connected,
-      secret_set: connected,
-      name: service.name,
-      redirect_uri: `${base}/connect/callback`,
-      services: [service.id],
-      state: connected ? "set" : "needed",
-      suite: service.id,
-    },
-  ]);
-  assert.ok(suite);
-  return suite;
+  const client = {
+    accounts_bound: connected ? ["main"] : [],
+    default: connected,
+    name: "GitHub",
+    redirect_uri: `${base}/connect/callback`,
+    secret_set: connected,
+    services: ["github"],
+    state: connected ? "set" : "needed",
+    suite: "github",
+  };
+  const reply = answers([]);
+  const host = fakeConsole((id, payload) => {
+    switch (id) {
+      case "connect::services::list": {
+        return { services: [github] };
+      }
+      case "connect::accounts::list": {
+        return { accounts: connected ? [account] : [] };
+      }
+      case "connect::clients::list": {
+        return { clients: [client] };
+      }
+      case "connect::mcp-accounts::list":
+      case "connect::steps::list": {
+        return { services: [] };
+      }
+      default: {
+        return reply(id, payload);
+      }
+    }
+  });
+  const page = await mountConnections(host);
+  searchList(page.container).find("GitHub");
+  return page;
 };
 
-test.each([SERVE, "https://auth.example.com"])(
-  "GitHub with callback at %s offers Review on Serve until allowed",
-  (base) => {
-    const setup = draw(github(base, "setup"));
-    assert.match(setup.body.textContent, /Set up the app/u);
-    const waiting = draw(github(base, "review"));
-    assert.match(waiting.body.textContent, /Not in use yet/u);
-    assert.doesNotMatch(waiting.body.textContent, /Active|next check/u);
-    assert.ok(
-      waiting.querySelector('[aria-label="Add another GitHub account"]')
+test.for([SERVE, "https://auth.example.com"])(
+  "GitHub with its callback at %s has to be allowed, on Serve, before it is used",
+  async (base) => {
+    const setup = await draw(base, "setup");
+    await setup.press("Add account for GitHub");
+    assert.ok(dialog().textContent.includes(`${base}/connect/callback`));
+    await pressIn(dialog(), "Cancel");
+
+    const waiting = await draw(base, "review");
+    const line = lineOf(waiting.container, "example-login");
+    assert.match(line.textContent, /Error.*until you allow it/u);
+    assert.doesNotMatch(line.textContent, /Connected|next check/u);
+    const allow = line.querySelector("a");
+    assert.deepEqual([allow?.textContent, allow?.href], ["Allow", REVIEW]);
+    assert.equal(
+      buttonIn(waiting.container, "Add account for GitHub").disabled,
+      false
     );
-    assert.match(waiting.body.textContent, /example-login/u);
-    const link = 'a[aria-label^="Review "]';
-    assert.equal(waiting.querySelector(link)?.getAttribute("href"), REVIEW);
-    const allowed = draw(github(base, "allowed"));
-    assert.equal(allowed.querySelector(link), null);
-    assert.doesNotMatch(allowed.body.textContent, /Not in use yet/u);
-    assert.match(allowed.body.textContent, /Connected/u);
-    assert.match(allowed.body.textContent, /Active/u);
-    assert.ok(
-      allowed.querySelector('[aria-label="Add another GitHub account"]')
-    );
+
+    const allowed = await draw(base, "allowed");
+    const used = lineOf(allowed.container, "example-login");
+    assert.equal(used.querySelector("a"), null);
+    assert.match(used.textContent, /Connected/u);
+    assert.doesNotMatch(document.body.textContent, /GH_TOKEN|secret:\/\//iu);
   }
 );

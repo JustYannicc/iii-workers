@@ -8,6 +8,13 @@ import { test, vi } from "vitest";
 import type { Account } from "../../ui/src/suites.ts";
 import { answers, service, withReadiness } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
+import {
+  dialogButtons,
+  dialogNow,
+  dialogText,
+  pressInDialog,
+  pressInMenu,
+} from "./one-dialog.ts";
 
 const network = service("network", "Network", "web");
 const home: Account = {
@@ -23,11 +30,6 @@ const home: Account = {
   sign_in_url: network.sign_in_url,
   status: "connected",
 };
-
-const menu = () => [
-  ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-];
-const reconnect = () => menu().find((item) => item.textContent === "Reconnect");
 
 const draw = async (again: boolean, readiness: Promise<object>) => {
   const other = answers([]);
@@ -71,41 +73,34 @@ const draw = async (again: boolean, readiness: Promise<object>) => {
     })
   );
   const page = await mountConnections(client, { panels: true });
-  const { list, find } = searchList(page.container);
+  const { find } = searchList(page.container);
   find(network.name);
   const starts = () =>
     client.calls.flatMap(({ functionId, payload }) =>
       functionId === "connect::accounts::web-sign-in" ? [payload] : []
     );
+  const add = async () => {
+    await (again
+      ? pressInMenu(page.press, "home", "Sign in again")
+      : page.press("Add account for Network"));
+  };
+  /** Asks for the sign-in: the dialog says why there is none, and offers nothing that starts one. */
   const blocked = async (why: RegExp) => {
-    await vi.waitFor(() => {
-      assert.match(list()?.textContent ?? "", why);
-    });
-    assert.doesNotMatch(
-      list()?.textContent ?? "",
-      /Connect Network|Sign in again/u
-    );
-    if (again) {
-      await page.press("More for home at Network");
-      assert.ok(menu().length > 0);
-      assert.equal(reconnect(), undefined);
-      await page.press("More for home at Network");
+    if (dialogNow() === undefined) {
+      await add();
     }
+    await vi.waitFor(() => {
+      assert.match(dialogText(), why);
+    });
+    assert.ok(!dialogButtons().includes("Sign in"));
     assert.deepEqual(starts(), []);
     assert.deepEqual(page.opened, []);
   };
   const start = async () => {
-    if (again) {
-      await page.press("More for home at Network");
-      const action = reconnect();
-      assert.ok(action);
-      await act(async () => {
-        action.click();
-        await Promise.resolve();
-      });
-    } else {
-      await page.press("Connect Network");
-    }
+    await vi.waitFor(() => {
+      assert.ok(dialogButtons().includes("Sign in"));
+    });
+    await pressInDialog("Sign in");
     await vi.waitFor(() => {
       assert.deepEqual(page.opened, [
         { pageId: "browser", context: { sessionId: "tab-1" } },
@@ -116,6 +111,8 @@ const draw = async (again: boolean, readiness: Promise<object>) => {
         ? { account: "home", again: true, service: network.id }
         : { service: network.id },
     ]);
+    // The site is beside the page now, where a dialog would cover it.
+    assert.equal(dialogNow(), undefined);
     assert.equal(page.button("I'm signed in to Network").disabled, false);
   };
   const refresh = async (answer?: Promise<object>) => {
@@ -131,11 +128,21 @@ const draw = async (again: boolean, readiness: Promise<object>) => {
       });
     });
   };
-  return { blocked, start, refresh, press: page.press, calls: page.calls };
+  const nowReady = () => {
+    check = Promise.resolve({ ready: true });
+  };
+  return {
+    blocked,
+    calls: page.calls,
+    nowReady,
+    press: page.press,
+    refresh,
+    start,
+  };
 };
 
 for (const again of [false, true]) {
-  const action = again ? "Reconnect" : "Connect";
+  const action = again ? "Sign in again" : "Add account";
   test(`${action} waits for readiness and opens the website in the Browser panel`, async () => {
     const check = Promise.withResolvers<object>();
     const page = await draw(again, check.promise);
@@ -156,16 +163,29 @@ for (const again of [false, true]) {
     test(`${action} explains ${why} and offers no website sign-in`, async () => {
       const page = await draw(again, Promise.resolve({ ready: false, why }));
       await page.blocked(words);
+      // Asking again is the one thing to press.
+      assert.deepEqual(dialogButtons(), ["Close", "Check again", "Cancel"]);
     });
   }
 }
+
+test("once the site can be signed in to, asking again lets the sign-in start", async () => {
+  const page = await draw(
+    false,
+    Promise.resolve({ ready: false, why: "browser_unavailable" })
+  );
+  await page.blocked(/browser is not answering/u);
+  page.nowReady();
+  await pressInDialog("Check again");
+  await page.start();
+});
 
 const accountName = () =>
   document.querySelector<HTMLInputElement>('[role="dialog"] input');
 
 test("asking again when another service changes keeps what is typed in an open form", async () => {
   const page = await draw(true, Promise.resolve({ ready: true }));
-  await page.press("Rename home at Network");
+  await pressInMenu(page.press, "home", "Rename");
   const field = accountName();
   assert.ok(field);
   const native:

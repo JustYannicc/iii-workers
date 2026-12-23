@@ -9,7 +9,7 @@ export const pinSignInPhrases = {
   "pin-sign-in.would-not-say":
     "{{suite}} accepted the code but would not say who signed in. Nothing was saved.",
   "pin-sign-in.wrong-person":
-    "The code was confirmed by another account of {{suite}} than this one. Confirm it as this account, or use Add another account.",
+    "The code was confirmed by another account of {{suite}} than this one. Confirm it as this account, or use Add account.",
   "pin-sign-in.already-connected":
     "This account of {{suite}} is already connected under another name.",
   "pin-sign-in.not-saved":

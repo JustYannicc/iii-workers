@@ -28,6 +28,12 @@ export interface Opener {
 }
 
 /**
+ * The tab a click opens, inside the click itself so no popup blocker stops it: the page passes the
+ * real window; tests a stand-in.
+ */
+export type OpenTab = () => Opener;
+
+/**
  * A tab opened in the click, before the sign-in it is for can be asked for: an app is saved first,
  * and a browser opens no tab once that has answered. `open` hands it out once.
  */

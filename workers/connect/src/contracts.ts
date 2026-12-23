@@ -1942,6 +1942,12 @@ export const DeclaredEntry = Schema.Struct({
         "Whose logo its row wears: a key service-logos knows exactly, such as cloudflare or tailscale; without it, the row's own id. Anything else, a key it does not know or a value that is not text, is left out, never refused, and the row wears its own id's logo.",
     })
   ),
+  setup_only: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "It is set up on the server and never on the Connections page, which leaves it out.",
+    })
+  ),
 });
 export type DeclaredEntry = typeof DeclaredEntry.Type;
 
@@ -2409,6 +2415,12 @@ export const listServices = defineFunction({
                   "The service id whose logo the row wears, as the declaration names it; only one service-logos knows.",
               })
             ),
+            setup_only: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "It is set up on the server alone: the Connections page leaves it out.",
+              })
+            ),
           }).annotate({
             description:
               "For a service whoever runs the engine declared: how its row is drawn. It never names a worker or a secret.",
@@ -2418,6 +2430,12 @@ export const listServices = defineFunction({
           description:
             "What people call that sign-in, such as Google. The service's own name when it shares none.",
         }),
+        check_costs: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "What one check of an account costs its person, in the service's words (about a tenth of a US cent): the page says so before a key is given. Absent where a check is free, or there is none.",
+          })
+        ),
         shown_by_use: Schema.optionalKey(
           Schema.Literal(true).annotate({
             description:
@@ -2468,6 +2486,12 @@ export const listServices = defineFunction({
 
 /** A website sign-in that waits for the person in a tab of iii's browser. */
 export const OpenSignIn = Schema.Struct({
+  first: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The account never had a session: removing it ends this sign-in and loses nothing.",
+    })
+  ),
   tab: Schema.optionalKey(
     Schema.String.annotate({
       description: "The tab in iii's browser, for the page to open it.",
@@ -3898,7 +3922,7 @@ const KeyRevision = Schema.optionalKey(
 
 export const reportAccount = defineFunction({
   description:
-    "A service's own worker says whether one of its accounts works, for the key revision it tested (auth.checked_by: worker) or an account its own steps signed in (auth.type: worker_steps): not ok sets the account to needs a sign-in, which the Accounts page shows in connect's words; ok sets it connected. Only the worker that registered the service may call it.",
+    "A service's own worker says whether one of its accounts works, for the key revision it tested (auth.checked_by: worker) or an account its own steps signed in (auth.type: worker_steps): not ok sets the account to needs a sign-in, which the Accounts page shows in connect's words, but for an account its own steps signed in that was not reached or is held back, which stays signed in; ok sets it connected. Only the worker that registered the service may call it.",
   error: Schema.Union([UnknownService, AccountNotFound, NotOwner]),
   id: "connect::accounts::report",
   onBehalf: "nobody_else",
@@ -3918,9 +3942,10 @@ export const reportAccount = defineFunction({
         "sign_in_again",
         "permission_missing",
         "service_unavailable",
+        "held_by_service",
       ]).annotate({
         description:
-          "What is wrong, as one of connect's own kinds: the key or sign-in is no longer accepted (sign_in_again), it lacks a permission the worker needs (permission_missing), or the service could not be reached (service_unavailable). The row says what to do in connect's words for it.",
+          "What is wrong, as one of connect's own kinds: the key or sign-in is no longer accepted (sign_in_again), it lacks a permission the worker needs (permission_missing), the service could not be reached (service_unavailable), or the service holds the account back until its person has seen to it there (held_by_service). The row says what to do in connect's words for it. The last two take no sign-in from an account its own steps signed in.",
       })
     ),
     ok: Schema.Boolean,
@@ -4070,8 +4095,13 @@ export const labelAccount = defineFunction({
 
 export const leaveOutServices = defineFunction({
   description:
-    "Keeps which of a suite's services the person leaves out for one account, replacing what was left out before. It turns nothing on or off: a service that is on stays on.",
-  error: Schema.Union([UnknownService, AccountNotFound]),
+    "Keeps which of a suite's services the person leaves out for one account, replacing what was left out before. One of them that is on goes off at once: connect sends no request of it any more, and takes back what it had handed on for it. A sign-in kept apart with nothing left on is removed. It turns nothing on, and refuses to leave the account with nothing on.",
+  error: Schema.Union([
+    UnknownService,
+    AccountNotFound,
+    ServiceUnavailable,
+    SignInFailed,
+  ]),
   id: "connect::accounts::leave-out",
   // Only the Connections page: another worker, an agent's session and iii call are refused.
   callers: "app",
@@ -5310,7 +5340,13 @@ export const stepsList = defineFunction({
             reason: Schema.optionalKey(
               SaidReason.annotate({
                 description:
-                  "Why it needs signing in again, in connect's words.",
+                  "Why it needs signing in again, or does not work though it is signed in, in connect's words.",
+              })
+            ),
+            reason_key: Schema.optionalKey(
+              Schema.String.annotate({
+                description:
+                  "Which of connect's sentences reason is, such as steps.report.held.",
               })
             ),
             status: AccountStatus,

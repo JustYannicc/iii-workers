@@ -1,0 +1,455 @@
+// What connect says of a service and its accounts, as the data the one flow draws. Every rule here
+// asks what a service has or how it signs in, never which one it is.
+import {
+  dayOf,
+  declaredAccountLine,
+  declaredLines,
+  takesNoKey,
+} from "../declared.ts";
+import {
+  accountTitle,
+  canCheckNow,
+  isNameless,
+  nameOnRow,
+  NOTHING_TO_RENEW,
+  noteOf,
+  renews,
+} from "../look.ts";
+import { givenSite } from "../suites.ts";
+import type {
+  AccountRow,
+  AppRedirects,
+  GetItRow,
+  Mutable,
+  OAuthApp,
+  SuiteRow,
+} from "../suites.ts";
+import { statusFrom } from "./account-status.ts";
+import { withEnd } from "./ends.ts";
+import type { Account, App, Asked, Kind, Service } from "./service.ts";
+import type { Status } from "./status.ts";
+import { offLine, usesFrom } from "./uses.ts";
+import { freeApps, websiteHomes } from "./website.ts";
+
+const kindOf = (suite: SuiteRow): Kind => {
+  if (suite.takes === "web") {
+    return "website";
+  }
+  if (suite.takes === "mcp" || suite.takes === "mcp_client") {
+    return "mcp";
+  }
+  if (suite.takes === "key" || suite.keyHere !== undefined) {
+    return "key";
+  }
+  return suite.byCode === true ? "code" : "oauth";
+};
+
+/** What the app's form shows, wherever the row keeps it: before the first app or beside others. */
+const formOf = (suite: SuiteRow): AppRedirects | undefined =>
+  suite.needsApp ?? suite.newApp ?? suite.givenApp;
+
+const askedOf = (
+  name: string,
+  label: string,
+  more: {
+    readonly default?: string | undefined;
+    readonly example?: string | undefined;
+    readonly from?: GetItRow | undefined;
+    readonly kind?: Asked["kind"] | undefined;
+    readonly only?: true;
+    readonly optional?: true;
+    readonly options?: Asked["options"] | undefined;
+  }
+): Asked => {
+  const asked: Mutable<Asked> = { label, name };
+  if (more.default !== undefined) {
+    asked.default = more.default;
+  }
+  if (more.example !== undefined) {
+    asked.example = more.example;
+  }
+  if (more.from !== undefined) {
+    asked.from = more.from;
+  }
+  if (more.kind !== undefined) {
+    asked.kind = more.kind;
+  }
+  if (more.options !== undefined) {
+    asked.options = more.options;
+  }
+  if (more.only === true) {
+    asked.only = true;
+  }
+  if (more.optional === true) {
+    asked.optional = true;
+  }
+  return asked;
+};
+
+/** A choice among known values, the first one picked. */
+const pickOf = (
+  name: string,
+  label: string,
+  values: readonly string[]
+): Asked =>
+  askedOf(name, label, {
+    default: values[0],
+    only: true,
+    options: values.map((value) => ({ label: value, value })),
+  });
+
+/** What a website asks: which of its addresses, and which account of its app it belongs to. */
+const websiteAsksOf = ({ webOptions }: SuiteRow): readonly Asked[] => {
+  const homes = websiteHomes(webOptions);
+  const free = freeApps(webOptions) ?? [];
+  return [
+    ...(homes.length > 1 ? [pickOf("origin", "Website", homes)] : []),
+    ...(free.length > 0
+      ? [pickOf("app_account", "Account in the app", free)]
+      : []),
+  ];
+};
+
+const asksOf = (
+  suite: SuiteRow,
+  row: AccountRow | undefined
+): readonly Asked[] => {
+  const { asksSite, keyHere } = suite;
+  const asks: Asked[] = [...websiteAsksOf(suite)];
+  if (asksSite !== undefined) {
+    asks.push(
+      askedOf("site", asksSite.name, {
+        default: givenSite(suite),
+        example: asksSite.example,
+        from: formOf(suite)?.siteFrom,
+        kind: asksSite.kind,
+        options: asksSite.options,
+      })
+    );
+    if (asksSite.region !== undefined) {
+      // An address can say its region itself.
+      asks.push(
+        askedOf("region", asksSite.region, {
+          optional: true,
+          options: asksSite.regions,
+        })
+      );
+    }
+  } else if (keyHere?.site !== undefined) {
+    // Another key for an account goes where the one before went, unless the person says otherwise.
+    asks.push(
+      askedOf("site", keyHere.site, {
+        default: row?.keySite,
+        from: keyHere.siteFrom,
+      })
+    );
+  }
+  if (keyHere?.labels !== undefined) {
+    // An account has one already, which is not read back.
+    asks.push(
+      askedOf(
+        "user",
+        keyHere.labels.user,
+        row === undefined
+          ? {}
+          : { example: "Leave empty to keep it", optional: true }
+      )
+    );
+  }
+  for (const field of keyHere?.fields ?? []) {
+    asks.push(
+      askedOf(field.name, field.label, {
+        default: field.default,
+        from: field.from,
+      })
+    );
+  }
+  return asks;
+};
+
+/**
+ * What a row has to say of itself: a key given once, one whose reader or store did not answer, or
+ * one saved here before that cannot be used.
+ */
+const rowNote = (suite: SuiteRow): string | undefined => {
+  const { accounts, declared, keyHere, name } = suite;
+  if (keyHere?.savedUnusable === true && accounts.length === 0) {
+    return `The ${name} key you saved before can't be used here: a key goes only where it was given. Paste it again.`;
+  }
+  const says =
+    declared !== undefined &&
+    !takesNoKey(suite) &&
+    (declared.owner !== "running" ||
+      declared.keptUnknown === true ||
+      (declared.kind === "one_time" &&
+        (declared.keptElsewhere || declared.givenAt !== undefined)));
+  return says ? declaredLines(suite).join(" ") : undefined;
+};
+
+/**
+ * The apps an account may be signed in through. Connect lists them by the account's name, which one
+ * kept apart from it shares: only a single one is known to be its own.
+ */
+const appsOf = (suite: SuiteRow, { account }: AccountRow) =>
+  (suite.clients ?? []).filter(({ accounts }) => accounts.includes(account));
+
+/** The site an account is at, when its sign-in goes to one. */
+const siteOf = (row: AccountRow): string | undefined =>
+  row.again?.input.site ?? row.turnOn[0]?.action.input.site;
+
+/** What the row says of its OAuth apps: how one is made, and who chooses it. */
+const appPartOf = (suite: SuiteRow, kind: Kind): Partial<Service> => {
+  const part: Mutable<Partial<Service>> = {};
+  if (suite.apart === true) {
+    part.appElsewhere = true;
+    return part;
+  }
+  const form = formOf(suite);
+  if (form !== undefined) {
+    part.redirect = form.redirect;
+    if (form.from !== undefined) {
+      part.appFrom = form.from;
+    }
+    if (form.site !== undefined && kind === "oauth") {
+      part.appSite = askedOf("site", form.site, {
+        example: form.siteExample,
+        from: form.siteFrom,
+        kind: form.siteKind,
+        options: form.siteOptions,
+      });
+    }
+  }
+  if (
+    kind === "oauth" &&
+    (suite.notYet !== undefined ||
+      (suite.needsApp === undefined && suite.newApp === undefined))
+  ) {
+    part.noNewApp = true;
+  }
+  // With no app missing and none it depends on, the service registers one by itself.
+  if (
+    (kind === "oauth" || kind === "mcp") &&
+    suite.needsApp === undefined &&
+    suite.givenApp === undefined
+  ) {
+    part.automatic = true;
+    // An MCP server's app is its client's own: with no form for one, nobody can hand it another.
+    if (kind === "mcp" && form === undefined) {
+      part.noNewApp = true;
+      part.onlyAutomatic = true;
+    }
+  }
+  return part;
+};
+
+/** What the row says of its key: where it is made, what it is called, and one saved before. */
+const keyPartOf = (
+  { keyHere }: SuiteRow,
+  row: AccountRow | undefined
+): Partial<Service> => {
+  const part: Mutable<Partial<Service>> = {};
+  if (keyHere?.labels !== undefined) {
+    part.keyName = keyHere.labels.key;
+  }
+  if (keyHere?.saved === true && row === undefined) {
+    part.keySaved = true;
+  }
+  if (keyHere?.keyFrom !== undefined) {
+    part.keyFrom = keyHere.keyFrom;
+  }
+  return part;
+};
+
+const blockedOf = ({
+  cannotStart,
+  notYet,
+}: SuiteRow): Service["cannotStart"] => {
+  if (notYet !== undefined) {
+    return { said: notYet };
+  }
+  if (cannotStart === undefined) {
+    return;
+  }
+  return cannotStart.checking === true
+    ? { checking: true, said: cannotStart.message }
+    : { said: cannotStart.message };
+};
+
+/** Given once, with an account's first sign-in; a key is given again with what goes with it. */
+const GIVEN_ONCE = new Set(["app_account", "region", "site"]);
+
+/** What a sign-in that asks for everything gives iii. */
+const rightsOf = ({ actsAsPerson, name }: SuiteRow): string | undefined => {
+  if (actsAsPerson === undefined) {
+    return;
+  }
+  return actsAsPerson.deletes_repositories
+    ? `iii can then do everything you can on ${name}, deleting repositories included.`
+    : `iii can then act as you everywhere on ${name}.`;
+};
+
+/**
+ * A service as the dialog asks for it: for a new account, or for `row`, which signs in again for
+ * what it has, or to add to it (`adds`).
+ */
+export const serviceFrom = (
+  suite: SuiteRow,
+  row?: AccountRow,
+  adds = false
+): Service => {
+  const kind = kindOf(suite);
+  const service: Mutable<Service> = {
+    id: suite.id,
+    kind,
+    name: suite.name,
+    ...appPartOf(suite, kind),
+    ...keyPartOf(suite, row),
+  };
+  // An account keeps the site its sign-in goes to, once that is known.
+  const keepsSite =
+    row !== undefined &&
+    kind !== "key" &&
+    (kind !== "oauth" || siteOf(row) !== undefined);
+  const asks = asksOf(suite, row).filter(
+    ({ name }) => !(keepsSite && GIVEN_ONCE.has(name))
+  );
+  if (asks.length > 0) {
+    service.asks = asks;
+  }
+  if (row !== undefined && appsOf(suite, row).length > 1) {
+    service.keepsApp = true;
+  }
+  if (adds || (row === undefined && suite.choices !== undefined)) {
+    service.uses = usesFrom(suite, row);
+  }
+  if (suite.signInWith !== undefined) {
+    service.approver = suite.signInWith;
+  }
+  if (suite.appPerAccount === true && row === undefined) {
+    service.appPerAccount = true;
+  }
+  if (suite.checkCosts !== undefined) {
+    service.checkCosts = suite.checkCosts;
+  }
+  const rights = rightsOf(suite);
+  if (rights !== undefined) {
+    service.rights = rights;
+  }
+  const blocked = blockedOf(suite);
+  if (blocked !== undefined) {
+    service.cannotStart = blocked;
+  }
+  const note = rowNote(suite);
+  if (note !== undefined) {
+    service.note = note;
+  }
+  if (takesNoKey(suite)) {
+    service.blocked = declaredLines(suite).join(" ");
+  }
+  return service;
+};
+
+const appFrom = (suite: SuiteRow, client: OAuthApp): App => {
+  const app: Mutable<App> = {
+    accounts: suite.accounts
+      .filter(({ account }) => client.accounts.includes(account))
+      .map(nameOnRow),
+    clientId: client.clientId,
+    name: client.name,
+    redirect: client.redirects.redirect,
+    ref: client.ref,
+    service: suite.id,
+  };
+  if (client.isDefault) {
+    app.isDefault = true;
+  }
+  if (!client.usable) {
+    app.outdated = true;
+  }
+  if (client.site !== undefined) {
+    app.site = client.site;
+  }
+  if (client.accounts.length > 0) {
+    app.inUse = true;
+  }
+  if (!client.secretSet) {
+    app.noSecret = true;
+  }
+  if (client.knowsAddress === true) {
+    app.knowsRedirect = true;
+  }
+  return app;
+};
+
+export const appsFrom = (suite: SuiteRow): readonly App[] =>
+  (suite.clients ?? []).map((client) => appFrom(suite, client));
+
+/** What connect refuses while nothing can be given for the account here. */
+const SIGNS_IN: Account["cannot"] = ["again", "app"];
+const KEY_ON_SERVER = "Only whoever runs this server can change this now.";
+/** Who it is once renamed, what was given with its key, who may use it, and why it needs a sign-in. */
+const aboutOf = (
+  suite: SuiteRow,
+  row: AccountRow,
+  { state }: Status
+): readonly string[] =>
+  [
+    accountTitle(row).who,
+    // With no name to tell it by, the day it was added does.
+    row.nameless !== undefined && isNameless(row)
+      ? `Added on ${dayOf(row.nameless.addedAt)}`
+      : undefined,
+    ...row.details.map(({ label, value }) => `${label}: ${value}`),
+    suite.readBy === undefined
+      ? undefined
+      : "Only the part of this server it belongs to can use it.",
+    state === "needs_sign_in"
+      ? (noteOf(suite, row) ?? declaredAccountLine(suite, row))
+      : undefined,
+  ].filter((line) => line !== undefined);
+
+export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
+  suite.accounts.map((row) => {
+    const account: Mutable<Account> = {
+      id: row.account,
+      name: nameOnRow(row),
+      status: statusFrom(suite, row),
+    };
+    if (isNameless(row)) {
+      account.nameless = true;
+    }
+    if (canCheckNow(suite, row)) {
+      account.checks = true;
+    }
+    const about = aboutOf(suite, row, account.status);
+    if (about.length > 0) {
+      account.about = about;
+    }
+    if (takesNoKey(suite) || !renews(suite, row)) {
+      const why = takesNoKey(suite)
+        ? KEY_ON_SERVER
+        : (suite.notYet ?? NOTHING_TO_RENEW);
+      account.cannot = SIGNS_IN;
+      account.whyNot = { again: why, app: why };
+    }
+    if (row.isDefault) {
+      account.isDefault = true;
+    }
+    const [app, another] = appsOf(suite, row);
+    if (app !== undefined && another === undefined) {
+      account.app = app.ref;
+    }
+    if (row.choice !== undefined) {
+      account.leftOut = row.choice.leftOut;
+    }
+    const site = siteOf(row);
+    if (site !== undefined) {
+      account.site = site;
+    }
+    const off =
+      account.status.state === "connected" ? offLine(suite, row) : undefined;
+    if (off !== undefined) {
+      account.off = off;
+    }
+    return withEnd(account, row.ends, suite.name);
+  });

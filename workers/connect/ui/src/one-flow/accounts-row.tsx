@@ -1,0 +1,146 @@
+// The service's row as the page knows it: the accounts of all its ways in, one list, the sign-ins
+// that are open while no dialog shows them, and what the last try of each way said.
+import { Fragment, useState } from "react";
+import type { ReactNode } from "react";
+
+import type { Start } from "../actions.ts";
+import type { Manage } from "../manage.ts";
+import { useOneSend } from "../one-send.ts";
+import type { AccountRow, SuiteRow } from "../suites.ts";
+import { Said } from "./app-form.tsx";
+import type { Entrance } from "./entrance.ts";
+import type { MenuEntry } from "./flow.ts";
+import { serviceFrom } from "./from-rows.ts";
+import { OpenBeside } from "./open-beside.tsx";
+import { ServiceRow } from "./service-row.tsx";
+import type { Account } from "./service.ts";
+import { accountsThrough, problemLeft } from "./ways.ts";
+import type { Asking } from "./ways.ts";
+
+/** Why something failed that no dialog said already, such as a removal. */
+const SaidOnRow = ({
+  inDialog,
+  problem,
+}: {
+  /** Whether the dialog is open, which says it itself. */
+  readonly inDialog: boolean;
+  readonly problem: string | null;
+}) => {
+  const [read, setRead] = useState<string | null>(null);
+  const seen = inDialog || problem === null ? problem : read;
+  if (seen !== read) {
+    setRead(seen);
+  }
+  return problem === null || problem === seen ? null : <Said said={problem} />;
+};
+
+/** What the row says of a way in beside the service's own. */
+const NoteOf = ({ suite }: { readonly suite: SuiteRow }) => {
+  const { blocked, note = blocked } = serviceFrom(suite);
+  return note === undefined ? null : (
+    <p className="text-muted-foreground text-pretty">{note}</p>
+  );
+};
+
+export const AccountsRow = ({
+  about,
+  entrances,
+  inDialog,
+  logo,
+  manage,
+  now,
+  onAdd,
+  onCancel,
+  onFix,
+  onMenu,
+  onStart,
+  saidIn,
+}: {
+  /** What stands beside the dialog's sign-in, while it waits on the row. */
+  readonly about: ReactNode;
+  /** The service's ways in, its own first. */
+  readonly entrances: readonly [Entrance, ...Entrance[]];
+  /** The way whose sign-in the dialog shows: the row says nothing of it. */
+  readonly inDialog: string | undefined;
+  readonly logo: ReactNode;
+  readonly manage: Manage;
+  readonly now: number;
+  readonly onAdd: () => void;
+  readonly onCancel: (at: Entrance, row: AccountRow | undefined) => void;
+  readonly onFix: (at: Entrance, account: Account) => void;
+  readonly onMenu: (at: Entrance, account: string, entry: MenuEntry) => void;
+  readonly onStart: Start;
+  /** The way whose dialog is open, which says itself what went wrong. */
+  readonly saidIn: string | undefined;
+}) => {
+  const { busy, inFlight, send } = useOneSend();
+  const [asked, setAsked] = useState<{
+    readonly account: string;
+    readonly way: string;
+  }>();
+  const [main] = entrances;
+  /** What this page last asked of an account of this way, and what came of it. */
+  const askingAt = ({ problem, suite }: Entrance): Asking | undefined =>
+    asked?.way === suite.id ? { ...asked, busy, said: problem } : undefined;
+  const entranceOf = (way: string | undefined): Entrance =>
+    entrances.find(({ suite }) => suite.id === way) ?? main;
+  const checkAgain = (suite: SuiteRow, row: AccountRow) => {
+    if (!inFlight()) {
+      setAsked({ account: row.account, way: suite.id });
+      void send(async () => {
+        await manage.checkAgain(suite, row);
+      });
+    }
+  };
+  return (
+    <ServiceRow
+      accounts={entrances.flatMap((at) =>
+        accountsThrough(at.suite, entrances.length > 1, at.wait, askingAt(at))
+      )}
+      checkOf={(account) => {
+        const { suite } = entranceOf(account.through?.id);
+        const row = suite.accounts.find((each) => each.account === account.id);
+        return row && { row, suite };
+      }}
+      logo={logo}
+      now={now}
+      onAdd={onAdd}
+      onFix={(account) => {
+        const at = entranceOf(account.through?.id);
+        const row = at.suite.accounts.find(
+          (each) => each.account === account.id
+        );
+        if (account.status.fix?.does === "confirm" && row !== undefined) {
+          checkAgain(at.suite, row);
+          return;
+        }
+        onFix(at, account);
+      }}
+      onMenu={({ id, through }, entry) => {
+        onMenu(entranceOf(through?.id), id, entry);
+      }}
+      service={serviceFrom(main.suite)}
+    >
+      {entrances.map((at) => (
+        <Fragment key={at.suite.id}>
+          <OpenBeside
+            {...at}
+            manage={manage}
+            onCancel={(row) => {
+              onCancel(at, row);
+            }}
+            onStart={onStart}
+            wait={inDialog === at.suite.id ? undefined : at.wait}
+          >
+            {saidIn === at.suite.id && about}
+          </OpenBeside>
+          <SaidOnRow
+            inDialog={saidIn === at.suite.id}
+            problem={problemLeft(at.suite, at.problem, askingAt(at))}
+          />
+          {at !== main && <NoteOf suite={at.suite} />}
+        </Fragment>
+      ))}
+    </ServiceRow>
+  );
+};

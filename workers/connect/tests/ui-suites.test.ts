@@ -6,18 +6,16 @@ import { test } from "vitest";
 
 import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { canReconnect } from "../ui/src/declared.ts";
+import { noteOf, suitesUnder } from "../ui/src/look.ts";
+import { appFor, appsAt } from "../ui/src/one-flow/flow.ts";
 import {
-  reconnectPlace,
-  suiteLook,
-  suitesUnder,
-  noteOf,
-} from "../ui/src/look.ts";
-import { nextStep } from "../ui/src/next-step.ts";
+  accountsFrom,
+  appsFrom,
+  serviceFrom,
+} from "../ui/src/one-flow/from-rows.ts";
 import {
   anotherAction,
-  clientsAt,
-  importClientId,
-  secretName,
   signInsOf,
   suitesOf,
   tidyName,
@@ -34,6 +32,7 @@ import {
   noWaits,
   settle,
   startWaiting,
+  triedBefore,
   stopWaiting,
   waits,
 } from "../ui/src/waiting.ts";
@@ -44,19 +43,6 @@ const suite = (id: string): SuiteRow => {
   assert.ok(found, `no suite ${id}`);
   return found;
 };
-
-test("the import form uses the default OAuth client when the list includes others", () => {
-  const google = sample.clients.find((client) => client.suite === "google");
-  assert.ok(google !== undefined);
-  const rows = suitesOf(sample.services, sample.accounts, [
-    { ...google, client_id: "first-app", default: false },
-    { ...google, default: true },
-    { ...google, client_id: "another-app", default: false },
-  ]);
-  assert.deepEqual(rows.find((row) => row.id === "google")?.importHere, {
-    clientId: "google-app",
-  });
-});
 
 test("only suites of listed services show, by name, an account of none left out", () => {
   assert.deepEqual(
@@ -130,8 +116,7 @@ test("Reconnect skips a waiting service and disappears when only that service is
     "This sign-in no longer works. Mail is waiting."
   );
   assert.equal(both?.renewalBlocked, undefined);
-  assert.equal(reconnectPlace(google, onlyMail).onRow, false);
-  assert.equal(reconnectPlace(google, onlyMail).inMenu, false);
+  assert.equal(canReconnect(google, onlyMail), false);
 });
 
 /** A Google suite of four services, one of them another worker's, with these accounts. */
@@ -410,16 +395,11 @@ test("a key saved before that connect will not send here is said on the row, to 
   };
   const [row] = suitesOf([server], [], []);
   assert.equal(row?.keyHere?.savedUnusable, true);
-  assert.equal(row?.keyHere?.saved, undefined);
-});
-
-test("a secret given on the page is named as the console's secrets field takes names", () => {
-  assert.equal(secretName("google", "client_secret"), "GOOGLE_CLIENT_SECRET");
-  assert.equal(
-    secretName("google-drive", "main", "key"),
-    "GOOGLE_DRIVE_MAIN_KEY"
+  assert.match(
+    serviceFrom(row).note ?? "",
+    /key you saved before can't be used here.*Paste it again/u
   );
-  assert.equal(secretName("notes", "work-2", "key"), "NOTES_WORK_2_KEY");
+  assert.equal(row?.keyHere?.saved, undefined);
 });
 
 test("a name is tidied the way connect tidies it", () => {
@@ -472,6 +452,23 @@ test("a wait for an account ends with connect's word on that account, and only t
     ["Google still needs a sign-in."]
   );
   assert.deepEqual(stopWaiting(waiting, "google"), []);
+});
+
+test("another try goes on beside those of the same account, and of no other", () => {
+  const second = {
+    account: "work",
+    attempt: "b",
+    name: "Google",
+    suite: "google",
+  };
+  const waiting = [{ ...second, earlier: ["a"] }];
+  const tries = (entry: Parameters<typeof triedBefore>[1]) =>
+    triedBefore(waiting, entry).earlier;
+  assert.deepEqual(tries({ account: "work", suite: "google" }), ["a", "b"]);
+  // A new account has no name until connect gave it one.
+  assert.deepEqual(tries({ suite: "google" }), ["a", "b"]);
+  assert.equal(tries({ account: "main", suite: "google" }), undefined);
+  assert.equal(tries({ suite: "slack" }), undefined);
 });
 
 test("a wait for an account not named yet ends with one connecting, not a check finding one broken", () => {
@@ -598,8 +595,9 @@ test("a key service asking for plain fields shows them on its form and on each a
     service: "vaultkeeper",
   });
   assert.equal(row.readBy, "vaultkeeper");
-  assert.deepEqual(row.accounts[0]?.details, [
-    { label: "Vault", value: "iii secrets" },
+  assert.deepEqual(accountsFrom(row)[0]?.about, [
+    "Vault: iii secrets",
+    "Only the part of this server it belongs to can use it.",
   ]);
 });
 
@@ -774,11 +772,13 @@ test("separate ways keep their own accounts and actions even when a key sorts fi
   );
   const [connected] = onlyKey;
   assert.ok(connected);
-  assert.equal(suiteLook(connected).status, "connected");
-  assert.equal(nextStep(connected), null);
+  assert.equal(
+    connected.otherWays?.flatMap(accountsFrom)[0]?.status.state,
+    "connected"
+  );
   const [alternative] = suitesOf(entries, [])[0]?.otherWays ?? [];
   assert.ok(alternative);
-  assert.equal(nextStep(alternative), "calendar");
+  assert.equal(serviceFrom(alternative).keyFrom?.how, "calendar");
   assert.equal(rows.length, 1);
   const [main] = rows;
   assert.ok(main);
@@ -797,7 +797,11 @@ test("separate ways keep their own accounts and actions even when a key sorts fi
   );
 });
 
-test("OAuth clients and imports follow the site's own default, even with shared client IDs", () => {
+/** The apps a sign-in at this site can go through. */
+const refsAt = (row: SuiteRow, site?: string) =>
+  appsAt(serviceFrom(row), appsFrom(row), site).map(({ ref }) => ref);
+
+test("OAuth clients follow the site's own default, even with shared client IDs", () => {
   const setup = sample.clients.find((entry) => entry.suite === "zendesk");
   assert.ok(setup);
   const base = {
@@ -830,24 +834,21 @@ test("OAuth clients and imports follow the site's own default, even with shared 
     apps
   );
   assert.ok(row);
-  assert.deepEqual(row.importHere, { site: "Your Zendesk subdomain" });
   assert.equal(row.clients?.length, 4);
   assert.equal(
     row.clients?.find((entry) => entry.ref === "legacy")?.usable,
     false
   );
-  assert.deepEqual(clientsAt(row), []);
-  assert.deepEqual(
-    clientsAt(row, "east").map((client) => client.ref),
-    ["east", "office"]
-  );
-  assert.deepEqual(
-    clientsAt(row, "west").map((client) => client.ref),
-    ["west"]
-  );
-  assert.equal(importClientId(row, "EAST"), "office-id");
-  assert.equal(importClientId(row, "west"), "shared-id");
-  assert.equal(importClientId(row, "elsewhere"), undefined);
+  assert.deepEqual(refsAt(row), []);
+  assert.deepEqual(refsAt(row, "EAST"), ["east", "office"]);
+  assert.deepEqual(refsAt(row, "west"), ["west"]);
+  assert.deepEqual(refsAt(row, "elsewhere"), []);
+  const startsWith = (site: string) =>
+    appFor(serviceFrom(row), appsFrom(row), undefined, site);
+  assert.equal(startsWith("east"), "office");
+  assert.equal(startsWith("west"), "west");
+  // One picked at a site is not taken along to another.
+  assert.equal(appFor(serviceFrom(row), appsFrom(row), "east", "west"), "west");
 });
 
 test("reconnect and turn-on wait for a usable client after the sign-in address changes", () => {
@@ -901,14 +902,10 @@ test("a shared issuer offers the same named clients at every API site and skips 
     [shared, { ...setup, client_id: "old-id", client_ref: "old" }]
   );
   assert.ok(row);
-  assert.deepEqual(clientsAt(row), []);
-  assert.deepEqual(clientsAt(row, " "), []);
+  assert.deepEqual(refsAt(row), []);
+  assert.deepEqual(refsAt(row, " "), []);
   for (const site of ["east", "west"]) {
-    assert.deepEqual(
-      clientsAt(row, site).map((client) => client.ref),
-      ["shared"]
-    );
-    assert.equal(importClientId(row, site), "shared-id");
+    assert.deepEqual(refsAt(row, site), ["shared"]);
   }
 });
 

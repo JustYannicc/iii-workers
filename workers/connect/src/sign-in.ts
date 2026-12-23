@@ -11,6 +11,7 @@ import * as oauth4webapi from "oauth4webapi";
 import {
   accountIdOf,
   accountsOf,
+  accountsOfApp,
   announceConnected,
   membersOf,
   movedSince,
@@ -135,6 +136,11 @@ interface Attempt {
   readonly onPage: boolean;
   /** The services the person left out, when they were asked. */
   readonly leftOut: readonly string[] | undefined;
+  /**
+   * What the person had left out when the press began, in every suite of the app; absent where
+   * nobody knew yet who it is, and in a record kept before this was.
+   */
+  readonly leftOutThen: readonly string[] | undefined;
   /** What the same press asks for after this one, each a grant of its own (apart.ts). */
   readonly later: readonly (readonly OAuthService[])[];
   /** The provider's page it asks at, without its query. */
@@ -149,8 +155,43 @@ interface Going {
   /** The provider's page the person confirmed for the press: every page of it is that one. */
   readonly page: string;
   readonly later: readonly (readonly OAuthService[])[];
+  /** What the person had left out when the press began (Attempt's). */
+  readonly leftOutThen: readonly string[];
   readonly sofar: Finished;
 }
+
+/**
+ * What a person leaves out now, on any of their accounts of an app: what goes off on one kept apart is
+ * written on the account it was left out for.
+ */
+const leftOutBy = (suite: string, person: string) =>
+  accountsOfApp(suite).pipe(
+    Effect.map((records) =>
+      records.flatMap((record) =>
+        record.identity.id === person ? (record.left_out ?? []) : []
+      )
+    )
+  );
+
+/** What was left out when a sign-in starts on an account: a later page has the press's own. */
+const leftOutAtStart = (
+  going: Going | undefined,
+  existing: AccountRecord | undefined
+) => {
+  if (going !== undefined) {
+    return Effect.succeed(going.leftOutThen);
+  }
+  return existing === undefined
+    ? Effect.succeed(undefined)
+    : leftOutBy(existing.service, existing.identity.id);
+};
+
+/** What the person took out since a press began: their later word, which no page of it undoes. */
+const takenOut = (
+  then: readonly string[] | undefined,
+  current: readonly string[]
+): readonly string[] =>
+  then === undefined ? [] : current.filter((id) => !then.includes(id));
 
 /**
  * Whether a renewal finds its account gone, or any service it would save off, as the account is
@@ -174,12 +215,14 @@ const addsTo = (
 /**
  * Why a sign-in can no longer finish for the account it started on, if it cannot: a renewal finds
  * its account gone or narrowed (renewalGone), the account under the name is no longer the one it
- * started on (changedSince), or it has a service on that this sign-in did not ask for.
+ * started on (changedSince), or it has a service on that this sign-in did not ask for, or the
+ * person took one out meanwhile that it would turn on (`out`).
  */
 const lostSince = (
   attempt: Attempt,
   existing: AccountRecord | undefined,
-  registered: readonly string[]
+  registered: readonly string[],
+  out: readonly string[]
 ) => {
   const suite = suiteNameOf(attempt.service);
   if (renewalGone(attempt, existing)) {
@@ -193,7 +236,8 @@ const lostSince = (
     Object.keys(existing === undefined ? {} : onOf(existing)).some(
       (id) => registered.includes(id) && !asked.has(id)
     );
-  return beyond || changedSince(attempt.startedOn, existing)
+  const undoes = !attempt.renew && out.some((id) => asked.has(id));
+  return beyond || undoes || changedSince(attempt.startedOn, existing)
     ? say(attempt.renew ? "sign-in.renewal-lost" : "sign-in.account-changed", {
         suite,
       })
@@ -252,6 +296,7 @@ const fromKept = (
         site: undefined,
         sofar: undefined,
         startedOn: undefined,
+        leftOutThen: undefined,
         ...rest,
         later: later.map(allOAuth),
         revived: true,
@@ -384,6 +429,26 @@ const listedWith = (suite: string) =>
     )
   );
 
+/** What a sign-in leaves out, with what was taken out since that a later page would ask for. */
+const withTakenOut = (
+  leftOut: readonly string[] | undefined,
+  out: readonly string[]
+) => leftOut && [...leftOut, ...out];
+
+/** What was taken out since a press began; nothing while the store cannot say. */
+const takenOutOf = (
+  { identity, service }: AccountRecord,
+  then: readonly string[] | undefined
+) =>
+  leftOutBy(service, identity.id).pipe(
+    Effect.map((current) => takenOut(then, current)),
+    Effect.catchDefect((defect) =>
+      Effect.logWarning(
+        `what a person took out during a sign-in could not be read: ${failureKind(Cause.fail(defect))}`
+      ).pipe(Effect.as<readonly string[]>([]))
+    )
+  );
+
 /**
  * Keeps on the account a press began with what became of a grant apart from its own: the page shows
  * one list for both, and one line for what the provider did not give.
@@ -391,17 +456,20 @@ const listedWith = (suite: string) =>
 const noteApart = (
   record: AccountRecord,
   asked: readonly string[],
-  granted: boolean
+  granted: boolean,
+  then?: readonly string[]
 ) =>
-  updateAccount(record, (current) =>
+  updateAccount(record, (current) => {
+    // What the person took out meanwhile was not withheld from them.
+    const out = takenOut(then, current.left_out ?? []);
     // Removed meanwhile, and its name given to another account: that one was asked for nothing.
-    sameAccount(current, record)
+    return sameAccount(current, record)
       ? rechosen(current, {
-          asked: granted ? [] : asked,
+          asked: granted ? [] : asked.filter((id) => !out.includes(id)),
           on: [...Object.keys(onOf(current)), ...(granted ? asked : [])],
         })
-      : current
-  );
+      : current;
+  });
 
 /** Announces a press's account once more, with what it was not given, while it is still that one. */
 const sayWithout = Effect.fnUntraced(function* sayWithout(
@@ -849,6 +917,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           onPage: yield* BegunOnPage,
           site: chosen,
           startedOn,
+          leftOutThen: yield* leftOutAtStart(going, existing),
           verifier,
           later,
           page,
@@ -894,7 +963,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         if (theirs !== undefined) {
           return { at: undefined, record: theirs };
         }
-        const lost = lostSince(attempt, existing, registered);
+        const out = takenOut(
+          attempt.leftOutThen,
+          yield* leftOutBy(suite, identity.id)
+        );
+        const lost = lostSince(attempt, existing, registered, out);
         if (lost !== undefined) {
           return yield* signInFailed("expired", lost);
         }
@@ -1000,7 +1073,10 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           ),
           ...choiceAfter(existing, {
             asked: attempt.services.map(({ id }) => id),
-            leftOut: keptOut(existing, attempt.leftOut, listed),
+            leftOut: withTakenOut(
+              keptOut(existing, attempt.leftOut, listed),
+              out
+            ),
             notFor: cannot.map(({ id }) => id),
             on: on.map(({ id }) => id),
           }),
@@ -1234,6 +1310,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             sofar: undefined,
             startedOn:
               existing === undefined ? undefined : yield* accountIdOf(existing),
+            leftOutThen: yield* leftOutAtStart(undefined, existing),
             verifier: "",
           };
           return {
@@ -1273,6 +1350,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           Attempt,
           | "clientRef"
           | "later"
+          | "leftOutThen"
           | "onPage"
           | "origin"
           | "page"
@@ -1283,7 +1361,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       ) {
         const withheld = [...before.withheld];
         const { identity } = before.record;
-        for (const [index, group] of attempt.later.entries()) {
+        // For an account the press made, what was left out as it was made.
+        const then = attempt.leftOutThen ?? before.record.left_out ?? [];
+        for (const [index, wanted] of attempt.later.entries()) {
+          const out = yield* takenOutOf(before.record, then);
+          const group = wanted.filter(({ id }) => !out.includes(id));
           const [first] = group;
           if (first === undefined) {
             continue;
@@ -1310,6 +1392,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                 undefined,
                 {
                   later: attempt.later.slice(index + 1),
+                  leftOutThen: then,
                   page: attempt.page,
                   progress: attempt.progress,
                   sofar,
@@ -1428,6 +1511,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             {
               clientRef: reviewed?.ref ?? existing.client_ref,
               later,
+              leftOutThen: existing.left_out ?? [],
               onPage: yield* BegunOnPage,
               origin: yield* StartedFrom,
               page,
@@ -1483,16 +1567,23 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           return yield* error;
         }
         // Later in a press nothing connected before is undone: what this one lacks stays off.
+        const out =
+          sofar === undefined
+            ? []
+            : yield* takenOutOf(sofar.record, attempt.leftOutThen);
         const lacks =
           outcome._tag === "Success"
             ? outcome.success.withheld
-            : attempt.services.map(({ name }) => name);
+            : attempt.services.flatMap(({ id, name }) =>
+                out.includes(id) ? [] : [name]
+              );
         if (sofar !== undefined) {
           yield* savedAfterwards(
             noteApart(
               sofar.record,
               attempt.services.map(({ id }) => id),
-              outcome._tag === "Success"
+              outcome._tag === "Success",
+              attempt.leftOutThen
             ),
             NOTED
           );

@@ -206,7 +206,7 @@ export const workerSteps = (worker: string) => ({
   }),
   step: defineFunction({
     description:
-      "The next step of signing an account in, for connect alone: something to show, fields to ask, done or refused. The answers to asked fields come back in input. A live login is never replaced: a first step (no sign_in_id) for a name whose login the worker has connected or connecting is refused at once, before the worker touches the network or its stored login; changing who an account is means forget, then a new sign-in.",
+      "The next step of signing an account in, for connect alone: something to show, fields to ask, done or refused. The answers to asked fields come back in input. A live login is never replaced: a first step (no sign_in_id) for a name whose login the worker has connected or connecting is refused at once, before the worker touches the network or its stored login, unless the worker reported when the network ends that login (ends_at), which the same person may then sign in again; changing who an account is means forget, then a new sign-in.",
     error: Schema.Union([NotConnect, StepUnavailable]),
     id: `${worker}::sign-in::step`,
     input: Schema.Struct({

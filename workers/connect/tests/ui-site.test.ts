@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { sample } from "../ui/fixtures/sample.ts";
-import { nextStep } from "../ui/src/next-step.ts";
 import { keyPageAt, siteGiven, whyNotSite } from "../ui/src/site.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 
@@ -96,9 +95,7 @@ test("AWS takes the portal's start URL as pasted, and a region unless the URL na
   assert.equal(whyNotSite(aws, aws.example, "us-gov-west-1"), null);
 });
 
-test("the sign-in and key prompts read naturally for every site label", () => {
-  const notes = suitesOf(sample.services, []).find((row) => row.id === "notes");
-  assert.ok(notes);
+test("what asks for an address reads naturally for every site label", () => {
   const names = new Set([
     ...sample.services.flatMap(({ site }) =>
       site === undefined ? [] : [site]
@@ -114,10 +111,6 @@ test("the sign-in and key prompts read naturally for every site label", () => {
       ? `your ${name.slice(5)}`
       : `the ${name}`;
     assert.equal(whyNotSite({ name }, "", "")?.message, `Give ${label}.`);
-    assert.equal(
-      nextStep({ ...notes, keyHere: { service: notes.id, site: name } }),
-      `No key linked yet. Give ${label} and the Notes key.`
-    );
   }
 });
 

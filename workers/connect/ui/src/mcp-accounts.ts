@@ -1,21 +1,19 @@
 // What the page says of an MCP server's accounts (connect::mcp-accounts::*), with no React in it:
-// what each account is called, its state and the row's own, why accounts can't be connected now,
-// and each refusal, all in the page's own plain words from connect's codes. What stands behind a
-// code (which worker did not answer, which rule is missing) is on connect's wide events, never
-// here. And opening an account's sign-in in a tab of its own, which opens inside the click so no
+// what each account is called, why accounts can't be connected now, and each refusal, all in the
+// page's own plain words from connect's codes. What stands behind a code (which worker did not
+// answer, which rule is missing) is on connect's wide events, never here. And opening an account's sign-in in a tab of its own, which opens inside the click so no
 // popup blocker stops it, cut from this page before it goes anywhere, and closed when there is
 // nowhere to go.
 import type {
   mcpAccountsList,
   McpAccountRefused,
-  McpAccountState,
 } from "../../src/contracts.ts";
 import { labelFits, labelOf } from "../../src/mcp-names.ts";
 import { mcpTitles, whyNotTitle } from "../../src/mcp-titles.ts";
 import { freeName, isOwnLabel } from "../../src/own-label.ts";
 import { signInAddress } from "../../src/sign-in-address.ts";
 import { attemptWords, SaidHere } from "./failure-words.ts";
-import type { Look, Tab } from "./look.ts";
+import type { Tab } from "./look.ts";
 import type { Opener } from "./sign-in-tab.ts";
 import { MOST_TITLE_LENGTH } from "./steps.ts";
 import type { ServiceEntry } from "./suites.ts";
@@ -71,23 +69,9 @@ export const titleOf = (
   );
 };
 
-/** The account a wait is for, as its row is titled; none when the wait does not say. */
-export const waitedFor = (
-  { id, name }: Pick<McpServiceShown, "id" | "name">,
-  accounts: readonly McpAccountRow[],
-  wait: McpWait | undefined
-): string | undefined =>
-  wait?.server === undefined
-    ? undefined
-    : titleOf(name, accounts, labelOf(wait.server, id));
-
 /** Whether a title is the page's own for an account nobody named, which holds the service's name. */
 const ownTitle = (name: string, title: string) =>
   title === name || title.startsWith(`${name} `);
-
-/** An account and its service, for a screen reader: work at Cloudflare, or Cloudflare 2. */
-export const calledAt = (name: string, title: string): string =>
-  ownTitle(name, title) ? title : `${title} at ${name}`;
 
 /** How a sign-in ended, with the account it was for unless the sentence names it already. */
 export const endedWords = (key: string, name: string, title: string): string =>
@@ -124,86 +108,14 @@ export const whyNotMcpTitle = (
     : `${name} has an account called ${title} already.`;
 };
 
-/** What Rename starts from: the name the person chose, a label they typed included. */
+/** The name the person chose, a label they typed included; none for connect's own. */
 export const chosenTitle = ({ label, title }: McpAccountRow): string =>
   title ?? (isOwnLabel(label) ? "" : label);
 
 export const CANT_CHECK = "Can't check this right now. Try again in a moment.";
 const START_AGAIN = "The sign-in couldn't be started. Try again in a moment.";
-const NEEDS_SIGN_IN: Look = { label: "Needs sign-in", status: "error" };
-const NEEDS_ATTENTION: Look = { label: "Needs attention", status: "error" };
-const WAITING: Look = { label: "Waiting for you", status: "importing" };
-const CHECKING: Look = { label: "Checking…", status: "importing" };
-const UNCHECKED: Look = { label: "Can't check", status: "disconnected" };
-const NOT_YET: Look = { label: "Not connectable yet", status: "disconnected" };
-
-const STATE_LOOKS: Readonly<Record<McpAccountState, Look>> = {
-  config_error: NEEDS_ATTENTION,
-  connected: { label: "Connected", status: "connected" },
-  connecting: CHECKING,
-  disabled: { label: "Turned off", status: "paused" },
-  not_listed: NEEDS_SIGN_IN,
-  remove_and_add: NEEDS_ATTENTION,
-  sign_in_again: NEEDS_SIGN_IN,
-  // Its sign-in never started: signing in finishes it.
-  unapproved: NEEDS_SIGN_IN,
-  unavailable: UNCHECKED,
-  unknown: UNCHECKED,
-};
-
-/** What is under way for a row: its sign-in in another tab, or the answer after one. */
-interface Now {
-  readonly checking: boolean;
-  readonly waiting: boolean;
-}
-
-/** An account's status beside its title: a working one first, then what is under way for it. */
-export const accountLook = (row: McpAccountRow, now?: Now): Look => {
-  if (row.state === "connected" && row.by !== "conflict") {
-    return row.removal_incomplete === undefined
-      ? STATE_LOOKS.connected
-      : NEEDS_ATTENTION;
-  }
-  if (now?.waiting === true) {
-    return WAITING;
-  }
-  if (now?.checking === true) {
-    return CHECKING;
-  }
-  return row.by === "conflict" || row.removal_incomplete !== undefined
-    ? NEEDS_ATTENTION
-    : STATE_LOOKS[row.state];
-};
-
-const STATE_WORDS: Partial<Record<McpAccountState, string>> = {
-  config_error: "This account can't be used right now.",
-  disabled: "This account is turned off on this server.",
-  remove_and_add: "Remove this account, then connect it again.",
-  unavailable: "It can't be reached right now. Try again in a moment.",
-};
-
-/** What an account's row says under its title, when its status does not say enough. */
-export const accountWords = (row: McpAccountRow): string | undefined => {
-  if (row.by === "hand") {
-    return "Set up outside this page, so it can't be changed here.";
-  }
-  if (row.by === "conflict") {
-    return "Something set up outside this page uses this account's name, so it can't be changed here.";
-  }
-  return row.removal_incomplete === undefined
-    ? STATE_WORDS[row.state]
-    : "Removing this account didn't finish. Remove it again.";
-};
-
-/** The one thing an account needs of the person, whose button its row shows; the rest is in its menu. */
-export const nextFor = (
-  row: McpAccountRow
-): "sign_in" | "remove" | undefined => {
-  if (row.removal_incomplete !== undefined || row.state === "remove_and_add") {
-    return "remove";
-  }
-  return accountLook(row) === NEEDS_SIGN_IN ? "sign_in" : undefined;
-};
+/** Whether the page offers anything for an account: only for one connect added, without a clash. */
+export const actsOn = (row: McpAccountRow): boolean => row.by === "connect";
 
 /** Whether signing an account in has to finish adding it first. */
 export const unfinished = ({ state }: McpAccountRow): boolean =>
@@ -219,15 +131,17 @@ export const finishedSignIn = (
 ): boolean =>
   wait?.server === server && wait.connected === false && state === "connected";
 
-/** Whether the page offers anything for an account: only for one connect added, without a clash. */
-export const actsOn = (row: McpAccountRow): boolean => row.by === "connect";
+/** Whether a sign-in is what an account needs; one whose removal stopped halfway has that first. */
+export const needsSignIn = (row: McpAccountRow): boolean =>
+  row.removal_incomplete === undefined &&
+  (row.state === "sign_in_again" || unfinished(row));
 
 /** Whether a service's accounts can be connected now, as far as its row says. */
 export const connectable = ({ guard, mcp_client }: McpRow): boolean =>
   mcp_client === "ready" && guard === "ready";
 
 /** Whether a service can't be connected here at all, rather than not checked just now. */
-export const notHereYet = (row: McpRow | undefined): boolean =>
+const notHereYet = (row: McpRow | undefined): boolean =>
   row !== undefined &&
   (row.mcp_client === "unsupported" ||
     row.mcp_client === "not_managing" ||
@@ -247,7 +161,7 @@ export const waitingFor = (name: string, row: McpRow): string | null => {
 };
 
 /** States that need nobody: it works, is being checked, or can't be told or reached just now. */
-const STANDS: ReadonlySet<McpAccountState> = new Set([
+const STANDS: ReadonlySet<McpAccountRow["state"]> = new Set([
   "connected",
   "connecting",
   "unavailable",
@@ -259,42 +173,6 @@ const broken = (account: McpAccountRow): boolean =>
   !STANDS.has(account.state) ||
   account.by === "conflict" ||
   account.removal_incomplete !== undefined;
-
-/** The service's one status: a working account first, then what is under way, then what it needs. */
-export const serviceLook = (
-  { notYet, row }: Pick<McpServiceShown, "notYet" | "row">,
-  now: Now
-): Look => {
-  if (row?.accounts.some(({ state }) => state === "connected") === true) {
-    return STATE_LOOKS.connected;
-  }
-  if (now.waiting) {
-    return WAITING;
-  }
-  if (notYet !== undefined) {
-    return NOT_YET;
-  }
-  if (now.checking) {
-    return CHECKING;
-  }
-  if (row === undefined || row.mcp_client === "cant_check") {
-    return UNCHECKED;
-  }
-  if (row.accounts.length > 0) {
-    if (!row.accounts.some(broken)) {
-      return row.accounts.some(({ state }) => state === "connecting")
-        ? CHECKING
-        : UNCHECKED;
-    }
-    return row.accounts.some((account) => nextFor(account) === "sign_in")
-      ? NEEDS_SIGN_IN
-      : NEEDS_ATTENTION;
-  }
-  if (connectable(row)) {
-    return { label: "Not connected", status: "disconnected" };
-  }
-  return notHereYet(row) ? NOT_YET : UNCHECKED;
-};
 
 const REFUSAL_WORDS: Readonly<
   Record<Exclude<McpAccountRefused["code"], "removal_incomplete">, string>

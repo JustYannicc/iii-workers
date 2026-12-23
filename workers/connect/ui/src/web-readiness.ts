@@ -1,12 +1,16 @@
 import type { webCanSignInFn } from "../../src/contracts.ts";
+import { exitAppOf } from "../../src/exit-app.ts";
+import type { ExitApp } from "../../src/exit-app.ts";
 import { notReadyWords } from "./failure-words.ts";
 
 export interface ExitRoute {
+  readonly app: ExitApp;
   readonly route: string;
-  readonly configuration: string;
 }
 
 export interface WebBlock {
+  /** It is still being asked: nothing is wrong yet. */
+  readonly checking?: true;
   readonly message: string;
   readonly exit?: ExitRoute;
 }
@@ -27,18 +31,16 @@ export const webBlock = (
     return null;
   }
   const message = notReadyWords(answer, name);
-  const { route, route_state: state, tailscale } = answer;
+  const { route, route_state: state } = answer;
+  const app = exitAppOf(answer);
   if (
     answer.why === "route_unavailable" &&
     (state === "not_set_up" || state === "down" || state === "exit_offline") &&
     route !== undefined &&
     route !== "" &&
-    tailscale?.page === true
+    app !== undefined
   ) {
-    return {
-      exit: { configuration: tailscale.configuration_id, route },
-      message,
-    };
+    return { exit: { app, route }, message };
   }
   return { message };
 };

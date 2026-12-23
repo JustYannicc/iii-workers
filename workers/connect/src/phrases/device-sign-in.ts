@@ -7,7 +7,7 @@ export const deviceSignInPhrases = {
   "device-sign-in.over":
     "This sign-in is over or was never started here. Start it again.",
   "device-sign-in.other-site":
-    "This account is connected to another access portal now. Use Add another account for this one.",
+    "This account is connected to another access portal now. Use Add account for this one.",
   "device-sign-in.already-connected":
     "This access portal is already connected under another name.",
   "device-sign-in.not-saved":

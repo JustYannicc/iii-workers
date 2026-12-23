@@ -38,7 +38,7 @@ import { listClientsLive } from "../src/oauth-client-list.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { startPageLive } from "../src/routes.ts";
 import { say } from "../src/said.ts";
-import { registerServiceLive } from "../src/services.ts";
+import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { atSite } from "../src/sites.ts";
 import { signsInAlike } from "../src/suite-replaced.ts";
@@ -1511,4 +1511,26 @@ test("Google's setup steps say where an existing Web client takes the redirect a
   ]) {
     assert.ok(app?.how?.includes(step) === true, step);
   }
+});
+
+test("a Google description from before the setup steps is listed with them, and no other service is", async () => {
+  const { connecting: steps, ...before } = google("gmail", "gmail.readonly");
+  assert.ok(steps?.app_from);
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* olderWorker() {
+      yield* register(before, google("drive", "drive.readonly"), operated);
+      return (yield* listServicesLive.handler({})).services;
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value.map(({ connecting, id }) => [id, connecting?.app_from]),
+    [
+      ["desk", undefined],
+      ["drive", steps.app_from],
+      ["gmail", steps.app_from],
+    ]
+  );
 });

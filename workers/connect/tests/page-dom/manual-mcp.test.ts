@@ -9,6 +9,18 @@ import { mcpAccountsList, mcpAccountsManage } from "../../src/contracts.ts";
 import type { ManualAccount } from "../../ui/src/mcp-accounts.ts";
 import { answers, apps } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
+import {
+  buttonIn,
+  choose,
+  dialog,
+  dialogIsOpen,
+  findButton,
+  fix,
+  has,
+  isOff,
+  lineOf,
+  pressIn,
+} from "./flow-dom.ts";
 
 const work: ManualAccount = {
   server: "notes-work",
@@ -76,6 +88,19 @@ const draw = async (
     ...page,
     refresh,
     writes,
+    /** Presses an account's one button. */
+    fix: async (server: string, does: string) => {
+      await fix(page.container, server, does);
+    },
+    /** Remove on its menu, agreed to: it signs the server's account out. */
+    signOut: async (server: string) => {
+      await choose(page.container, server, "Remove");
+      assert.match(
+        dialog().textContent,
+        /signs .* out, and ends a sign-in that is still open\. It stays set up/u
+      );
+      await pressIn(dialog(), "Remove");
+    },
     update: (next: readonly ManualAccount[]) => {
       current = next;
     },
@@ -93,10 +118,14 @@ test("two searchable MCP accounts open separate consent tabs even when replies a
   );
   page.find("  NoTeS-  ");
   assert.equal(page.list()?.children.length, 2);
-  assert.equal(page.list()?.querySelector("input, form"), null);
-  await page.press("Connect notes-work");
-  assert.equal(page.button("Connect notes-work").disabled, true);
-  await page.press("Connect notes-home");
+  assert.equal(has(page.container, "li input, form"), false);
+  await page.fix("notes-work", "Sign in again");
+  assert.match(
+    dialog().textContent,
+    /notes-work.*Sign in at notes-work \(MCP\) in the tab that opened\./u
+  );
+  assert.equal(page.button("Sign in again: notes-work").disabled, true);
+  await page.fix("notes-home", "Sign in again");
   assert.deepEqual(
     page.tabs.map(({ opener }) => opener),
     [null, null]
@@ -129,26 +158,59 @@ test("two searchable MCP accounts open separate consent tabs even when replies a
   );
   assert.doesNotMatch(
     page.container.innerHTML,
-    /login\.example\.com|Allow agent|Remove notes/u
+    /login\.example\.com|Allow agent/u
   );
   await page.refresh([connected, home]);
   page.find("notes-work");
   assert.equal(page.list()?.children.length, 1);
-  assert.match(
-    page.list()?.textContent ?? "",
-    /Connected.*Sign in again.*Sign out/u
+  assert.match(lineOf(page.container, "notes-work").textContent, /Connected/u);
+  assert.equal(
+    await isOff(page.container, "notes-work", "Sign in again"),
+    false
   );
+  assert.equal(await isOff(page.container, "notes-work", "Remove"), false);
+  // Its name is its server's, in the settings.
+  assert.equal(await isOff(page.container, "notes-work", "Rename"), true);
 });
+
+test.each([
+  ["was not finished", work, /The sign-in was not finished\./u],
+  ["connected", connected, /Connected.*notes-work/u],
+])(
+  "once the server says that the sign-in %s, the dialog does",
+  async (_how, after, words) => {
+    const page = await draw([work], () => ({
+      authorize_url: "https://login.example.com/authorize",
+    }));
+    page.update([
+      {
+        ...work,
+        actions: ["sign_out"],
+        pending: true,
+        revision: "d".repeat(64),
+      },
+    ]);
+    await page.fix("notes-work", "Sign in again");
+    assert.match(dialog().textContent, /in the tab that opened/u);
+    await page.refresh([after]);
+    await vi.waitFor(
+      () => {
+        assert.match(dialog().textContent, words);
+      },
+      { timeout: 5000 }
+    );
+  }
+);
 
 test("sign-out uses the displayed revision and leaves the other account alone", async () => {
   const page = await draw([connected, home], () => ({}));
   page.update([work, home]);
-  await page.press("Sign out notes-work");
+  await page.signOut("notes-work");
   assert.deepEqual(page.writes(), [
     { action: "sign_out", server: work.server, revision: connected.revision },
   ]);
-  assert.equal(page.button("Connect notes-work").disabled, false);
-  assert.equal(page.button("Connect notes-home").disabled, false);
+  assert.equal(page.button("Sign in again: notes-work").disabled, false);
+  assert.equal(page.button("Sign in again: notes-home").disabled, false);
   assert.deepEqual(page.tabs, []);
 });
 
@@ -158,12 +220,13 @@ test.each(["bearer", "header", "client_credentials"] as const)(
     const entry: ManualAccount = { ...work, auth, actions: ["reconnect"] };
     const page = await draw([entry], () => ({}));
     page.find("notes-work");
-    assert.doesNotMatch(
+    assert.doesNotMatch(page.list()?.textContent ?? "", /Sign in|agent/iu);
+    assert.match(
       page.list()?.textContent ?? "",
-      /Sign in|Sign out|Remove|Allow agent/iu
+      /Error.*Its saved key isn't accepted/u
     );
-    assert.equal(page.list()?.querySelector("input,form"), null);
-    await page.press("Reconnect notes-work");
+    assert.equal(has(page.container, "li input, form"), false);
+    await page.fix("notes-work", "Try again");
     assert.deepEqual(page.writes(), [
       { action: "reconnect", revision: work.revision, server: work.server },
     ]);
@@ -188,22 +251,25 @@ test("unapproved, conflicting and unsupported servers leave their configuration 
     { ...connected, server: "1password", actions: [], blocked: "unsupported" },
   ]);
   page.find("notes-");
-  assert.equal(page.list()?.querySelectorAll("button").length, 2);
   assert.match(
     page.list()?.textContent ?? "",
-    /Two connections use this name.*Needs approval/u
+    /Two connections use this name.*Approve it in its settings before connecting/u
   );
+  // Each has its settings to go to, and nothing here that would change it.
+  for (const server of ["notes-work", "notes-home"]) {
+    assert.equal(page.button(`Open settings for ${server}`).disabled, false);
+  }
   page.find("1password");
   assert.equal(page.list()?.children.length, 2);
   assert.ok(
-    page
-      .list()
-      ?.querySelector('a[href="#/configuration/workers/sample-backend/vault"]')
+    has(page.container, '[aria-label="Sign in again: Account at 1Password"]')
   );
   assert.match(
     page.list()?.textContent ?? "",
-    /This can't be managed here yet\. Open its settings to change it\./u
+    /Change it in its settings\..*This can't be managed here yet\./u
   );
+  assert.equal(await isOff(page.container, "1password", "Sign in again"), true);
+  assert.equal(await isOff(page.container, "1password", "Remove"), true);
   assert.deepEqual(page.writes(), []);
 });
 
@@ -212,15 +278,15 @@ test("a stale sign-in closes its tab, reports the refusal and reloads the server
     throw typedFailure(id, { _tag: "McpAccountRefused", code: "changed" });
   });
   page.update([{ ...work, actions: [], blocked: "conflict" }]);
-  await page.press("Connect notes-work");
+  await page.fix("notes-work", "Sign in again");
   assert.equal(page.tabs[0]?.closed, true);
   assert.deepEqual(page.tabs[0]?.sent, []);
-  assert.match(
-    page.container.textContent,
-    /Two connections use this name.*This connection changed/u
-  );
-  await page.press("Dismiss error for notes-work");
-  assert.equal(page.container.querySelector('[role="alert"]'), null);
+  assert.match(dialog().textContent, /This connection changed/u);
+  // It is not offered any more: the dialog starts no other.
+  assert.equal(buttonIn(dialog(), "Sign in").disabled, true);
+  await pressIn(dialog(), "Cancel");
+  assert.equal(dialogIsOpen(), false);
+  assert.equal(has(document, '[role="alert"]'), false);
   assert.match(page.container.textContent, /Two connections use this name/u);
   assert.equal(
     page.calls.filter(({ functionId }) => functionId === mcpAccountsList.id)
@@ -237,7 +303,7 @@ test("a failed inventory hides stale actions until a fresh read", async () => {
   assert.deepEqual(page.writes(), []);
 });
 
-test("pending consent and a missing guard keep only the sign-out offered by Connect", async () => {
+test("pending consent and a missing guard keep only the removal connect offers", async () => {
   const page = await draw(
     [
       { ...work, pending: true, actions: ["sign_out"] },
@@ -253,10 +319,14 @@ test("pending consent and a missing guard keep only the sign-out offered by Conn
   page.find("notes-");
   assert.match(
     page.list()?.textContent ?? "",
-    /You can't sign in here yet.*Sign-in in progress/u
+    /You can't sign in here yet.*A sign-in is open in another tab\. Remove cancels it\./u
   );
-  assert.equal(page.list()?.querySelectorAll("button").length, 4);
-  await page.press("Sign out notes-home");
+  assert.equal(page.button("Sign in again: notes-work").disabled, true);
+  assert.equal(
+    findButton(page.container, "Sign in again: notes-home") === undefined,
+    true
+  );
+  await page.signOut("notes-home");
   assert.deepEqual(page.writes(), [
     { action: "sign_out", server: home.server, revision: home.revision },
   ]);
@@ -267,14 +337,14 @@ test("a failed consent handoff closes the empty tab and leaves its address out o
   const page = await draw([work], () => ({
     authorize_url: "http://unusable.example.org/authorize",
   }));
-  await page.press("Connect notes-work");
+  await page.fix("notes-work", "Sign in again");
   assert.equal(page.tabs[0]?.closed, true);
   assert.deepEqual(page.tabs[0]?.sent, []);
-  assert.match(page.container.textContent, /isn't an https address/u);
-  assert.doesNotMatch(page.container.innerHTML, /unusable\.example/u);
+  assert.match(dialog().textContent, /isn't an https address/u);
+  assert.doesNotMatch(document.body.innerHTML, /unusable\.example/u);
 });
 
-test("a refused sign-out stays visible after the row leaves Connected", async () => {
+test("a refused removal stays visible after the row leaves Connected", async () => {
   const page = await draw([connected], (id) => {
     throw typedFailure(id, { _tag: "McpAccountRefused", code: "changed" });
   });
@@ -287,12 +357,12 @@ test("a refused sign-out stays visible after the row leaves Connected", async ()
     tab.click();
   });
   page.update([work]);
-  await page.press("Sign out notes-work");
-  assert.doesNotMatch(page.container.textContent, /Sign out|Needs sign-in/u);
+  await page.signOut("notes-work");
+  assert.doesNotMatch(page.container.textContent, /Needs sign-in/u);
   assert.match(
     page.container.querySelector('[role="alert"]')?.textContent ?? "",
     /notes-work · This connection changed/u
   );
   await page.press("Dismiss error for notes-work");
-  assert.equal(page.container.querySelector('[role="alert"]'), null);
+  assert.equal(has(page.container, '[role="alert"]'), false);
 });

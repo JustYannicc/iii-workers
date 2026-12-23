@@ -36,9 +36,12 @@ const useExpiry = (times: readonly (number | undefined)[]) => {
 };
 
 export const AccountLimits = ({
+  none = null,
   row,
   suite,
 }: {
+  /** What it says when no service reported a limit. */
+  none?: string | null;
   row: AccountRow;
   suite: SuiteRow;
 }) => {
@@ -91,7 +94,9 @@ export const AccountLimits = ({
       </span>,
     ];
   });
-  return lines.length === 0 ? null : (
+  return lines.length === 0 ? (
+    none
+  ) : (
     <span className="flex flex-col gap-1">{lines}</span>
   );
 };

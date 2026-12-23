@@ -1,0 +1,336 @@
+// What the dialog asks before a sign-in starts: the OAuth app, the key, an address, what the account
+// may do. Each part shows only where the service's data has it.
+import { ChoiceInput } from "console-blocks/choice-input";
+import { ChoiceSelect } from "console-blocks/choice-select";
+import { Button } from "console-blocks/ui/button";
+import { Field, FieldGroup, FieldLabel } from "console-blocks/ui/field";
+import { Input } from "console-blocks/ui/input";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
+
+import { keyPageAt } from "../site.ts";
+import type { Mutable } from "../suites.ts";
+import { GetIt, Said } from "./app-form.tsx";
+import { usedBy } from "./apps-list.tsx";
+import { appNow, appsAt, nothingLeft } from "./flow.ts";
+import type { Flow, Happened } from "./flow.ts";
+import { CLEARED, SecretInput, useSecret } from "./secret-input.tsx";
+import { AUTOMATIC, ITS_OWN, signsInWithApp } from "./service.ts";
+import type { App, Asked, Given, Service } from "./service.ts";
+import { SiteField, whyNotSiteOf } from "./site-field.tsx";
+import { typed } from "./typed.ts";
+import { UsesList } from "./uses-list.tsx";
+import { Rights } from "./waiting-step.tsx";
+
+const AskedField = ({
+  asked,
+  before,
+  onChange,
+}: {
+  readonly asked: Asked;
+  /** For what the rest of the form follows. */
+  readonly onChange?: ((value: string) => void) | undefined;
+  /** What the person gave before a sign-in that was refused. */
+  readonly before: string | undefined;
+}) => {
+  const id = useId();
+  const first = before ?? asked.default;
+  const [value, setValue] = useState(first ?? "");
+  const required = asked.optional !== true;
+  const picked = <input name={asked.name} type="hidden" value={value} />;
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{asked.label}</FieldLabel>
+      {asked.options === undefined && (
+        <Input
+          defaultValue={first}
+          id={id}
+          name={asked.name}
+          onChange={({ currentTarget }) => {
+            onChange?.(currentTarget.value);
+          }}
+          placeholder={asked.example}
+          required={required}
+          spellCheck={false}
+        />
+      )}
+      {asked.options !== undefined && asked.only === true && (
+        <>
+          <ChoiceSelect
+            id={id}
+            label={asked.label}
+            onChange={setValue}
+            options={asked.options}
+            value={value}
+          />
+          {picked}
+        </>
+      )}
+      {asked.options !== undefined && asked.only !== true && (
+        <>
+          <ChoiceInput
+            id={id}
+            onChange={setValue}
+            options={asked.options}
+            placeholder={asked.example}
+            required={required}
+            value={value}
+          />
+          {picked}
+        </>
+      )}
+      <GetIt from={asked.from} words="Where to find it" />
+    </Field>
+  );
+};
+
+const AppChoice = ({
+  apps,
+  flow,
+  onHappen,
+  service,
+}: {
+  readonly apps: readonly App[];
+  readonly flow: Flow;
+  readonly onHappen: (happened: Happened) => void;
+  readonly service: Service;
+}) => {
+  const id = useId();
+  const picked = appNow(service, apps, flow);
+  const own = apps.find((app) => app.ref === picked);
+  return (
+    <Field>
+      <div className="flex items-center justify-between gap-2">
+        <FieldLabel htmlFor={id}>OAuth app</FieldLabel>
+        {own !== undefined && (
+          <Button
+            onClick={() => {
+              onHappen({ app: own.ref, type: "edit-app" });
+            }}
+            size="xs"
+            variant="ghost"
+          >
+            Edit
+          </Button>
+        )}
+      </div>
+      <ChoiceSelect
+        {...(service.noNewApp === true ? {} : { add: "Add OAuth app" })}
+        id={id}
+        label="OAuth app"
+        onAdd={() => {
+          onHappen({ type: "add-app" });
+        }}
+        onChange={(app) => {
+          onHappen({ app, type: "pick-app" });
+        }}
+        options={[
+          ...(service.keepsApp === true
+            ? [{ label: "The app it has now", value: ITS_OWN }]
+            : []),
+          ...(service.automatic === true
+            ? [
+                {
+                  about: `${service.name} makes one by itself`,
+                  label: "Automatic",
+                  value: AUTOMATIC,
+                },
+              ]
+            : []),
+          ...appsAt(service, apps, flow.site).map((app) => ({
+            about: usedBy(app),
+            label: app.name,
+            value: app.ref,
+          })),
+        ]}
+        value={picked}
+      />
+    </Field>
+  );
+};
+
+const Uses = ({
+  flow,
+  onHappen,
+  service,
+}: {
+  readonly flow: Flow;
+  readonly onHappen: (happened: Happened) => void;
+  readonly service: Service;
+}) => {
+  const uses = service.uses ?? [];
+  if (uses.length < 2) {
+    return null;
+  }
+  const on = uses.length - flow.leftOut.length;
+  return (
+    <details className="group rounded-lg border">
+      <summary className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 font-medium">
+        What it may do
+        <span className="text-muted-foreground font-normal">
+          {on === uses.length ? "Everything" : `${on} of ${uses.length}`}
+        </span>
+      </summary>
+      <div className="max-h-56 overflow-y-auto border-t p-1">
+        <UsesList
+          leftOut={flow.leftOut}
+          onChange={(ids) => {
+            onHappen({ ids, type: "left-out" });
+          }}
+          uses={uses}
+        />
+      </div>
+    </details>
+  );
+};
+
+export const Ask = ({
+  about,
+  apps,
+  before,
+  flow,
+  formId,
+  onConnect,
+  onHappen,
+  service,
+}: {
+  /** Where the sign-in goes, and what to do about one that was refused. */
+  readonly about?: ReactNode;
+  readonly apps: readonly App[];
+  /** What was asked and given before, to try again with. */
+  readonly before?: Given["asked"] | undefined;
+  readonly flow: Flow;
+  readonly formId: string;
+  readonly onConnect: (given: Given) => void;
+  readonly onHappen: (happened: Happened) => void;
+  readonly service: Service;
+}) => {
+  const { fieldRef, take, wasCleared } = useSecret();
+  const [problem, setProblem] = useState<string>();
+  const [wrongSite, setWrongSite] = useState<string>();
+  const keyName = service.keyName ?? "Key";
+  const asks = service.asks ?? [];
+  // The site comes first and alone: which apps there are follows from it.
+  const site = asks.find(({ name }) => name === service.appSite?.name);
+  // The page a key is made on can be at the address given with it.
+  const keyAt = asks.find(({ name }) => name === "site");
+  const [address, setAddress] = useState(before?.site ?? keyAt?.default ?? "");
+  return (
+    <form
+      id={formId}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        const why = site && whyNotSiteOf(site, flow.site ?? "");
+        setWrongSite(why);
+        if (why !== undefined) {
+          return;
+        }
+        if (nothingLeft(service, flow)) {
+          setProblem("Tick at least one thing it may do.");
+          return;
+        }
+        const given: Mutable<Given> = {
+          asked: Object.fromEntries(
+            asks.map(({ name }) => [
+              name,
+              name === site?.name
+                ? (flow.site ?? "").trim()
+                : typed(form, name),
+            ])
+          ),
+          leftOut: flow.leftOut,
+        };
+        const app = appNow(service, apps, flow);
+        if (app !== undefined) {
+          given.app = app;
+        } else if (signsInWithApp(service)) {
+          // No app at that site yet: its form is next.
+          onHappen({ type: "add-app" });
+          return;
+        }
+        if (service.kind === "key") {
+          const key = take();
+          if (key === "" && (wasCleared() || service.keySaved !== true)) {
+            setProblem(wasCleared() ? CLEARED : `Paste the ${keyName}.`);
+            return;
+          }
+          if (key !== "") {
+            given.key = key;
+          }
+        }
+        setProblem(undefined);
+        onConnect(given);
+      }}
+    >
+      <FieldGroup>
+        <Rights service={service} />
+        {site !== undefined && (
+          <>
+            <SiteField
+              asked={site}
+              onChange={(next) => {
+                onHappen({ site: next, type: "gave-site" });
+              }}
+              problem={wrongSite}
+              value={flow.site ?? ""}
+            />
+            <GetIt from={site.from} words="Where to find it" />
+          </>
+        )}
+        {signsInWithApp(service) && (
+          <AppChoice
+            apps={apps}
+            flow={flow}
+            onHappen={onHappen}
+            service={service}
+          />
+        )}
+        {asks.map((asked) =>
+          asked === site ? null : (
+            <AskedField
+              asked={asked}
+              before={before?.[asked.name]}
+              key={asked.name}
+              onChange={asked === keyAt ? setAddress : undefined}
+            />
+          )
+        )}
+        {service.kind === "website" && (
+          <p className="text-pretty">
+            The sign-in page of {service.name} opens beside this one.
+          </p>
+        )}
+        {service.kind === "key" && (
+          <>
+            <GetIt
+              from={keyPageAt(service.keyFrom, address)}
+              words={`Get it at ${service.name}`}
+            />
+            <SecretInput
+              fieldRef={fieldRef}
+              label={keyName}
+              placeholder={
+                service.keySaved === true
+                  ? "Leave empty to use the one saved here"
+                  : undefined
+              }
+            />
+          </>
+        )}
+        <Uses flow={flow} onHappen={onHappen} service={service} />
+        {service.checkCosts !== undefined && (
+          <p className="text-muted-foreground text-pretty">
+            {`iii checks it with one request, which costs ${service.checkCosts}.`}
+          </p>
+        )}
+        {about}
+        <Said
+          said={
+            problem ?? (flow.step.at === "ask" ? flow.step.said : undefined)
+          }
+        />
+      </FieldGroup>
+    </form>
+  );
+};

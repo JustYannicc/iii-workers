@@ -633,6 +633,51 @@ test("signing in again under a name whose login is live is refused before any lo
   assert.deepEqual(loginsAt(w), [`${LOGIN} CONNECTED`]);
 });
 
+/** What the bridge says of a phone WhatsApp has not seen for twelve days (phoneping.go). */
+const UNSEEN = {
+  error: "wa-phone-offline",
+  state_event: "TRANSIENT_DISCONNECT",
+  timestamp: Date.parse("2026-12-20T08:00:00.000Z") / 1000,
+};
+
+test("a login WhatsApp is about to unlink is linked again by the same phone: the name keeps it and nothing is logged out", async () => {
+  const w = await world();
+  await signIn(w, "main");
+  const [login] = w.wa.logins;
+  assert.ok(login !== undefined);
+  login.state = UNSEEN;
+  assert.deepEqual(await signIn(w, "main"), {
+    done: { id: LOGIN, name: PHONE },
+  });
+  assert.deepEqual(await keptAccounts(w), {
+    [`${WHATSAPP}/main`]: { login: LOGIN, network: "whatsapp" },
+  });
+  assert.equal(
+    w.wa.recorded.some((each) => each.path.startsWith("/logout/")),
+    false
+  );
+});
+
+test("another phone never takes the place of a login WhatsApp is about to unlink: it is refused, and the old one stays", async () => {
+  const w = await world({ receiver: LOGIN });
+  await signIn(w, "main");
+  const [login] = w.wa.logins;
+  assert.ok(login !== undefined);
+  login.state = UNSEEN;
+  const other = await signIn(w, "main", OTHER);
+  assert.ok("refused" in other, JSON.stringify(other));
+  assert.deepEqual(await keptAccounts(w), {
+    [`${WHATSAPP}/main`]: { login: LOGIN, network: "whatsapp" },
+  });
+  assert.ok(w.wa.logins.some(({ id }) => id === LOGIN));
+  assert.deepEqual(
+    w.wa.recorded
+      .filter((each) => each.path.startsWith("/logout/"))
+      .map((each) => each.path),
+    [`/logout/${OTHER}`]
+  );
+});
+
 test("a name whose login needs the person signs in again as another login: the old one is ended at done, and forget then ends the new one", async () => {
   const w = await world({ receiver: LOGIN });
   await signIn(w, "main");

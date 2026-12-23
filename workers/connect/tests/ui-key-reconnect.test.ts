@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { sample } from "../ui/fixtures/sample.ts";
-import { reconnectPlace } from "../ui/src/look.ts";
+import { statusFrom } from "../ui/src/one-flow/account-status.ts";
+import { serviceFrom } from "../ui/src/one-flow/from-rows.ts";
+import { keyFrom } from "../ui/src/one-flow/to-connect.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { Account, ServiceEntry } from "../ui/src/suites.ts";
 
@@ -70,7 +72,7 @@ test("the walk covers the sample's key services and the one like Exa", () => {
 });
 
 test.each(keySuites)(
-  "every account of %s offers its key form and never a sign-in, from its row or its menu",
+  "every account of %s is signed in again by its key and never by a sign-in",
   (id) => {
     const suite = suitesOf(services, accountsOf(id)).find(
       (each) => each.id === id
@@ -78,21 +80,16 @@ test.each(keySuites)(
     assert.ok(suite, `${id} has a row`);
     assert.equal(suite.accounts.length, 2);
     for (const row of suite.accounts) {
-      const place = reconnectPlace(suite, row);
-      // No sign-in: neither the row's Reconnect button nor the menu's.
-      assert.equal(place.onRow, false, `${row.account}: no sign-in on its row`);
-      assert.equal(
-        place.inMenu,
-        false,
-        `${row.account}: no sign-in in its menu`
+      // The same form whether it works or needs the person, and the key goes to that account.
+      const service = serviceFrom(suite, row);
+      assert.equal(service.kind, "key", `${row.account}: no sign-in`);
+      assert.deepEqual(
+        keyFrom(suite, row, { asked: {}, key: "k", leftOut: [] }),
+        { account: row.account, key: "k" }
       );
-      // The key form instead: Reconnect while it needs the person, Replace key while it works.
-      assert.equal(place.byKey, row.needsPerson, `${row.account}: Reconnect`);
-      assert.equal(
-        place.replaceKey,
-        !row.needsPerson,
-        `${row.account}: Replace key`
-      );
+      const { fix, state } = statusFrom(suite, row);
+      assert.equal(state, row.needsPerson ? "needs_sign_in" : "connected");
+      assert.equal(fix?.does, row.needsPerson ? "sign-in" : undefined);
       // Turning another service on is a sign-in too; a new key turns the suite's services on.
       assert.deepEqual(row.turnOn, [], `${row.account}: no Turn on`);
     }

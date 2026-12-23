@@ -9,6 +9,14 @@ import { test, vi } from "vitest";
 
 import { answers, service } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
+import {
+  dialogButtons,
+  dialogNow,
+  dialogText,
+  menuOf,
+  pressInDialog,
+  pressInMenu,
+} from "./one-dialog.ts";
 
 const site = "network";
 const key = { account: "home", service: site };
@@ -85,27 +93,30 @@ const mount = async ({
   const text = () => list()?.textContent ?? "";
   const called = (id: string) =>
     calls.flatMap(([each, payload]) => (each === id ? [payload] : []));
-  return { called, list, page, text };
+  return { called, client, list, page, text };
 };
 
-const CHECK = "Check the sign-in again for home at Network";
-const AGAIN = "Sign in again for home at Network";
-const DISCARD = "Discard the sign-in for home at Network";
+const CHECK = "Check again: home";
+const FINISH = "I'm signed in to Network";
 
-test("the row says it could not be confirmed, with Check again before the lesser choices", async () => {
+/** The buttons of the accounts, by what they say. */
+const offered = (list: Element | undefined) =>
+  [...(list?.querySelectorAll("li li button") ?? [])].flatMap(
+    ({ textContent }) => (textContent === "" ? [] : [textContent])
+  );
+
+test("the row says it could not be confirmed, with one button, which asks again", async () => {
   const { list, page, text } = await mount();
   await vi.waitFor(() => {
     assert.equal(page.button(CHECK).disabled, false);
   });
-  assert.ok(text().includes(NOTE));
+  assert.match(text(), /Error/u);
+  assert.match(text(), /Network did not confirm the sign-in\./u);
   assert.doesNotMatch(text(), /Needs sign-in/u);
-  const labels = [...(list()?.querySelectorAll("li button") ?? [])].flatMap(
-    (each) => {
-      const label = each.getAttribute("aria-label") ?? "";
-      return [CHECK, AGAIN, DISCARD].includes(label) ? [label] : [];
-    }
-  );
-  assert.deepEqual(labels, [CHECK, AGAIN, DISCARD]);
+  assert.deepEqual(offered(list()), ["Check again"]);
+  // Another sign-in is the lesser choice, in the menu.
+  const entries = await menuOf(page.press, "home");
+  assert.ok(entries.includes("Sign in again"));
 });
 
 for (const [state, said] of [
@@ -126,9 +137,39 @@ for (const [state, said] of [
       assert.match(text(), said);
     });
     assert.deepEqual(called("connect::accounts::web-check"), [key]);
-    assert.equal(page.button(AGAIN).disabled, false);
+    // Said once, on the account it is about, which can be asked about again.
+    assert.doesNotMatch(text(), /did not confirm the sign-in/u);
+    assert.equal(page.button(CHECK).disabled, false);
   });
 }
+
+test("Check again is asked once, and the row says it is being checked", async () => {
+  const answer = Promise.withResolvers<object>();
+  const { called, list, page, text } = await mount({
+    answer: {
+      "connect::accounts::web-check": async () => await answer.promise,
+    },
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(CHECK).disabled, false);
+  });
+  const button = page.button(CHECK);
+  await act(async () => {
+    button.click();
+    button.click();
+    await Promise.resolve();
+  });
+  assert.match(text(), /Checking/u);
+  assert.deepEqual(offered(list()), []);
+  assert.deepEqual(called("connect::accounts::web-check"), [key]);
+  await act(async () => {
+    answer.resolve({ state: "not_confirmed" });
+    await answer.promise;
+  });
+  await vi.waitFor(() => {
+    assert.match(text(), /still couldn't confirm the sign-in/u);
+  });
+});
 
 test("Check again that connects the account shows it connected", async () => {
   let connected = false;
@@ -147,20 +188,45 @@ test("Check again that connects the account shows it connected", async () => {
   });
   await page.press(CHECK);
   await vi.waitFor(() => {
-    assert.ok(!text().includes(NOTE));
+    assert.match(text(), /Connected/u);
   });
-  assert.match(text(), /Connected/u);
+  assert.doesNotMatch(text(), /confirm the sign-in/u);
 });
 
-test("Discard is one click", async () => {
+const DROP = "Only drop the new sign-in";
+
+test("Remove offers to drop only the new sign-in, and says what the account then does", async () => {
+  const removed: unknown[] = [];
   const { called, page } = await mount({
-    answer: { "connect::accounts::web-discard": () => ({ discarded: true }) },
+    answer: {
+      "connect::accounts::remove": () => {
+        removed.push(key);
+        return { account: "home", removed: true, service: site };
+      },
+      "connect::accounts::web-discard": () => ({ discarded: true }),
+    },
   });
   await vi.waitFor(() => {
-    assert.equal(page.button(DISCARD).disabled, false);
+    assert.equal(page.button(CHECK).disabled, false);
   });
-  await page.press(DISCARD);
+  await pressInMenu(page.press, "home", "Remove");
+  assert.match(dialogText(), /goes on with its earlier one/u);
+  await pressInDialog(DROP);
   assert.deepEqual(called("connect::accounts::web-discard"), [key]);
+  assert.deepEqual(removed, []);
+  assert.equal(dialogNow(), undefined);
+  await pressInMenu(page.press, "home", "Remove");
+  await pressInDialog("Remove");
+  assert.deepEqual(removed, [key]);
+});
+
+test("an account with nothing unconfirmed is only removed", async () => {
+  const { page } = await mount({ stands: () => ({ status: "connected" }) });
+  await vi.waitFor(() => {
+    assert.equal(page.button("More for home").disabled, false);
+  });
+  await pressInMenu(page.press, "home", "Remove");
+  assert.deepEqual(dialogButtons(), ["Close", "Cancel", "Remove"]);
 });
 
 test("while the sign-in is being checked the row says so and offers no other sign-in", async () => {
@@ -171,8 +237,8 @@ test("while the sign-in is being checked the row says so and offers no other sig
     state: "failed",
   };
   let ended = false;
-  const { page, text } = await mount({
-    stands: () => ({ status: "needs_sign_in" }),
+  const { client, list, page, text } = await mount({
+    stands: () => (ended ? UNCONFIRMED : { status: "needs_sign_in" }),
     answer: {
       "connect::accounts::attempt": () => (ended ? unsure : waiting),
       "connect::accounts::web-continue": () => ({
@@ -182,20 +248,19 @@ test("while the sign-in is being checked the row says so and offers no other sig
     },
   });
   await vi.waitFor(() => {
-    assert.equal(page.button(AGAIN).disabled, false);
+    assert.equal(page.button("Sign in again: home").disabled, false);
   });
-  await page.press(AGAIN);
-  await page.press("I'm signed in to Network");
+  await page.press("Sign in again: home");
+  await page.press(FINISH);
   await vi.waitFor(() => {
     assert.match(
       text(),
-      /Still checking your sign-in\. One moment\. If the Browser panel still asks you for something, do that first\. If nothing happens, press “I'm signed in” again\./u
+      /Checking that it works\.If the tab asks for something else, do that and press I'm signed in again\./u
     );
   });
-  assert.doesNotMatch(
-    text(),
-    /Sign in again|Reconnect|Connect it again|Reopen/u
-  );
+  assert.deepEqual(offered(list()), []);
+  assert.doesNotMatch(text(), /Try again/u);
+  assert.equal(dialogNow(), undefined);
   // The result still ends the wait, though Continue was pressed since it began.
   await act(async () => {
     ended = true;
@@ -204,10 +269,25 @@ test("while the sign-in is being checked the row says so and offers no other sig
   await vi.waitFor(
     () => {
       assert.ok(text().includes(NOTE));
-      assert.doesNotMatch(text(), /Still checking/u);
+      assert.doesNotMatch(text(), /Checking that it works/u);
     },
     { timeout: 10_000 }
   );
+  // Connect raises the account's event, and the lists then say it on the account: once.
+  await act(async () => {
+    await client.fire("connect::accounts::on-changed", {
+      ...key,
+      at: "2026-01-01T00:00:00Z",
+      message: NOTE,
+      not_confirmed: true,
+      status: "needs_sign_in",
+    });
+  });
+  await vi.waitFor(() => {
+    assert.deepEqual(offered(list()), ["Check again"]);
+  });
+  assert.ok(!text().includes(NOTE));
+  assert.match(text(), /did not confirm the sign-in/u);
 });
 
 test("a row whose account needs a sign-in never says that the one from before still works", async () => {
@@ -230,17 +310,17 @@ test("a row whose account needs a sign-in never says that the one from before st
     },
   });
   await vi.waitFor(() => {
-    assert.equal(page.button(AGAIN).disabled, false);
+    assert.equal(page.button("Sign in again: home").disabled, false);
   });
-  await page.press(AGAIN);
-  await page.press("I'm signed in to Network");
+  await page.press("Sign in again: home");
+  await page.press(FINISH);
   await act(async () => {
     ended = true;
     await Promise.resolve();
   });
   await vi.waitFor(
     () => {
-      assert.doesNotMatch(text(), /Still checking/u);
+      assert.doesNotMatch(text(), /Checking that it works/u);
     },
     { timeout: 10_000 }
   );

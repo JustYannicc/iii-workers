@@ -4,6 +4,8 @@ import type { Phrases } from "../said-spec.ts";
 export const functionsPhrases = {
   "functions.not-removed":
     "It could not be removed: its session could not be deleted ({{why}}). Remove it again.",
+  "functions.nothing-on":
+    "One of {{suite}}'s services stays on. To stop them all, remove the account.",
   "functions.inputs-not-moved":
     "{{suite}}'s inputs could not be moved to the new name; it keeps the old one",
   "functions.mcp":

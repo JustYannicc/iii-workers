@@ -5,9 +5,9 @@ import { Effect, Predicate } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, isRegion, safeAddress } from "./addresses.ts";
-import { portalOf } from "./aws-portal.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
+import { portalOf } from "./identity-center-portal.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { hasHostLabels, insideHost, isLabel } from "./site-rules.ts";

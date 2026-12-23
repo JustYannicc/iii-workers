@@ -128,7 +128,7 @@ test("a tracked key link ends the wait, but a renewal still needs an account", a
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
-test("a refused key's renewal link points to Reconnect on the existing account", async () => {
+test("a refused key's renewal link points to Sign in again on the existing account", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   onTestFinished(close);
@@ -162,9 +162,9 @@ test("a refused key's renewal link points to Reconnect on the existing account",
   for (const page of exit.value) {
     assert.equal(page.status_code, 200);
     assert.equal(page.headers.location, undefined);
-    assert.match(page.body, /Reconnect work at Desk/u);
+    assert.match(page.body, /Sign in again to work at Desk/u);
     assert.match(page.body, /Connections page/u);
-    assert.match(page.body, /Replace key/u);
+    assert.match(page.body, /choose Sign in again in its menu/u);
     assert.doesNotMatch(page.body, /<form|Try again|Link the key/u);
   }
   assert.equal(world.reads, 0);
@@ -204,7 +204,7 @@ test("a stored key's renewal shows a changed address before pointing to Connecti
         query_params: { ...query, confirm },
       });
       assert.equal(page.status_code, 200);
-      assert.match(page.body, /Reconnect work at Desk/u);
+      assert.match(page.body, /Sign in again to work at Desk/u);
       assert.doesNotMatch(page.body, /<form/u);
       yield* expectEnded(attempt, member.id, { key: "sign-in.takes-key" });
     })
@@ -249,7 +249,7 @@ test("a tracked client renewal ends on key guidance only after the renewal check
         query_params: Object.fromEntries(new URL(url).searchParams),
       });
       assert.equal(page.status_code, 200);
-      assert.match(page.body, /Replace secret/u);
+      assert.match(page.body, /choose Sign in again in its menu/u);
       assert.doesNotMatch(page.body, /<form/u);
       yield* expectEnded(attempt, member.id, { key: "sign-in.takes-key" });
     })

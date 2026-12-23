@@ -51,8 +51,10 @@ const mount = async (stands: Partial<Account>) => {
   const page = await mountConnections(client);
   /** The words of the account's own line, its badge and buttons among them. */
   const line = () =>
-    [...page.container.querySelectorAll("li li")].find((item) =>
-      item.textContent.startsWith("Exa")
+    // 1Password's account, which nobody can check here, stands above it.
+    [...page.container.querySelectorAll("li li")].find(
+      (item) =>
+        item.closest("section")?.querySelector("h3")?.textContent === "Exa"
     )?.textContent ?? "";
   const reads = () =>
     client.calls.filter(
@@ -77,7 +79,7 @@ const mount = async (stands: Partial<Account>) => {
 
 test("an account just connected says Checking until its service answered, then when that was", async () => {
   const { finished, line } = await mount({ proof: "checking" });
-  assert.match(line(), /Checking…/u);
+  assert.match(line(), /Checking/u);
   assert.doesNotMatch(line(), /Connected|Check now/u);
   await finished({ proof: "proved", proved_at: before(0) });
   assert.match(line(), /Connected/u);
@@ -106,7 +108,7 @@ test("a service that is away takes nothing back: still connected, with when it l
 test("one that never answered is neither connected nor said to need anything", async () => {
   const { line } = await mount({ check_pending: true, proof: "unreachable" });
   assert.doesNotMatch(line(), /Connected|Needs/u);
-  assert.match(line(), /Checking…/u);
+  assert.match(line(), /Checking/u);
   assert.match(
     line(),
     /Exa hasn't confirmed this account yet\. iii keeps trying\./u
@@ -119,7 +121,7 @@ test("what its service answered is for agents: the row says only that it isn't c
     last_error: "Exa answered HTTP 429, too many requests",
     proof: "unreachable",
   });
-  assert.match(line(), /Checking…/u);
+  assert.match(line(), /Checking/u);
   assert.match(
     line(),
     /Exa hasn't confirmed this account yet\. iii keeps trying\./u
@@ -130,9 +132,8 @@ test("what its service answered is for agents: the row says only that it isn't c
     last_error: "Exa answered HTTP 404, not found",
     proof: "unreachable",
   });
-  assert.match(line(), /Not checked/u);
   assert.match(line(), /Exa hasn't confirmed this account\. Check it now\./u);
-  assert.doesNotMatch(line(), /HTTP|404|Checking…|keeps trying/u);
+  assert.doesNotMatch(line(), /HTTP|404|Checking|keeps trying/u);
   assert.match(line(), /Check now/u);
 });
 
@@ -143,7 +144,7 @@ test("Check now asks connect for that one account, and the row says what came of
   });
   now.checked = { proof: "proved", proved_at: before(0) };
   assert.match(line(), /Checked 10 hours ago/u);
-  await page.press("Check Exa at Exa now");
+  await page.press("Check now: Account at Exa");
   await vi.waitFor(() => {
     assert.match(line(), /Checked just now/u);
   });
@@ -162,13 +163,13 @@ test("an account its service refuses says so, what iii does and what the person 
     /Exa refuses this key\. iii asks again by itself\. If it stays this way, paste a new key\./u
   );
   assert.match(line(), /Last worked 1 hour ago\./u);
-  assert.match(line(), /Reconnect/u);
+  assert.match(line(), /Sign in again/u);
   await finished({ last_error: "Exa wants it paid for.", proof: "unpaid" });
   assert.match(
     line(),
     /Error.*Exa wants a payment before it answers\. Sort that out at Exa\. iii asks again by itself\./u
   );
-  assert.doesNotMatch(line(), /Reconnect/u);
+  assert.doesNotMatch(line(), /Sign in again/u);
 });
 
 test("two accounts checked at once each wait for their own answer", async () => {
@@ -204,10 +205,9 @@ test("two accounts checked at once each wait for their own answer", async () => 
     return reply(id, payload);
   });
   const page = await mountConnections(client);
-  const button = (account: string) =>
-    page.button(`Check ${account} at Exa now`);
-  await page.press("Check home at Exa now");
-  await page.press("Check work at Exa now");
+  const button = (account: string) => page.button(`Check now: ${account}`);
+  await page.press("Check now: home");
+  await page.press("Check now: work");
   await vi.waitFor(() => {
     assert.equal(waits.size, 2);
   });

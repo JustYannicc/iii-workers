@@ -1,0 +1,172 @@
+// The state of an account connect keeps, and the one thing to press, from what connect says of it. The
+// rules ask what the account and its service have, never which service it is.
+import { whyAsked } from "../asked-words.ts";
+import {
+  canReconnect,
+  cantCheck,
+  declaredAccountLine,
+  takesNoKey,
+  waitsOnSignIn,
+} from "../declared.ts";
+import { appOf, canCheckNow, noteOf, unprovenLine, waits } from "../look.ts";
+import { failsUntilFixed, proven, wantedNow } from "../suites.ts";
+import type { AccountRow, Mutable, SuiteRow } from "../suites.ts";
+import type { Fix, Status } from "./status.ts";
+
+const SIGN_IN: Fix = { does: "sign-in" };
+const CHECK: Fix = { does: "check" };
+const CONFIRM: Fix = { does: "confirm" };
+const GIVE_SECRET: Fix = { does: "app" };
+
+const errorOf = (said: string, fix?: Fix): Status =>
+  fix === undefined ? { said, state: "error" } : { fix, said, state: "error" };
+
+/**
+ * Whether it can be signed in again; a site that is not ready now, or an app that is gone, says so
+ * once that is asked for.
+ */
+const signsInAgain = (
+  { cannotStart: _cannotStart, ...suite }: SuiteRow,
+  row: AccountRow
+): boolean =>
+  canReconnect(suite, row) ||
+  (suite.needsApp !== undefined && !takesNoKey(suite));
+
+/** What keeps a working account of a declared service from being used, if anything does. */
+const heldBack = (suite: SuiteRow, row: AccountRow): Status | undefined => {
+  const said = declaredAccountLine(suite, row);
+  if (said === undefined) {
+    return;
+  }
+  if (row.review !== undefined) {
+    const { url } = row.review;
+    return errorOf(
+      said,
+      url === undefined ? undefined : { does: "allow", url }
+    );
+  }
+  if (waitsOnSignIn(row)) {
+    return canReconnect(suite, row)
+      ? { fix: SIGN_IN, state: "needs_sign_in" }
+      : errorOf(said);
+  }
+  return errorOf(said, row.deliveryPending === true ? CHECK : undefined);
+};
+
+const lastWorked = ({ seenAt }: AccountRow): Pick<Status, "workedAt"> =>
+  seenAt === undefined ? {} : { workedAt: Date.parse(seenAt) };
+
+/**
+ * What there is to press while its app's secret is gone, which every sign-in through it needs: the
+ * app's form, or nothing where another row has that app, which its line names. `other` where the
+ * app is not known, or nothing is gone.
+ */
+const secretFix = (
+  suite: SuiteRow,
+  row: AccountRow,
+  other: () => Fix | undefined
+): Fix | undefined => {
+  if (row.trouble !== "app_secret_missing") {
+    return other();
+  }
+  if (appOf(suite, row) !== undefined) {
+    return GIVE_SECRET;
+  }
+  return suite.appSetupOn === undefined ? other() : undefined;
+};
+
+/** What there is to press for what is wrong, where something other than a check helps. */
+const fixOf = (suite: SuiteRow, row: AccountRow): Fix | undefined => {
+  // Paid for at the service, and what iii may not read is for whoever runs the server.
+  if (row.proof === "unpaid" || row.trouble === "saved_unreadable") {
+    return;
+  }
+  const helps = failsUntilFixed(row) || row.trouble === "app_secret_missing";
+  return helps && signsInAgain(suite, row) ? SIGN_IN : undefined;
+};
+
+/** What a real request to the service last showed. */
+const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
+  const said = noteOf(suite, row);
+  const status: Mutable<Status> = lastWorked(row);
+  const fix =
+    secretFix(suite, row, () => fixOf(suite, row)) ??
+    // A working account has its check beside the time of the last one.
+    (!proven(row) && canCheckNow(suite, row) ? CHECK : undefined);
+  if (fix !== undefined) {
+    status.fix = fix;
+  }
+  if (said !== undefined) {
+    status.said = said;
+  }
+  if (failsUntilFixed(row)) {
+    return { ...status, state: "error" };
+  }
+  if (proven(row)) {
+    status.state = "connected";
+    // What stops its checks is said beside it.
+    if (row.trouble === "saved_unreadable") {
+      status.stopped = true;
+    } else if (row.proof === "unreachable") {
+      status.unanswered = true;
+    }
+    return status;
+  }
+  if (row.proof === "checking") {
+    return { state: "checking" };
+  }
+  status.said ??= unprovenLine(suite, row);
+  if (
+    row.proof === "unreachable" &&
+    row.checkEnded !== true &&
+    row.trouble === undefined
+  ) {
+    // It is asked again by itself: nothing to press while that goes on.
+    return { said: status.said, state: "checking" };
+  }
+  return status;
+};
+
+/**
+ * An account's state. The order is the rule: what only the person can do comes first, then what
+ * keeps the account from being used, then what a real request to the service last showed.
+ */
+export const statusFrom = (suite: SuiteRow, row: AccountRow): Status => {
+  // An account that still works goes on saying so while it signs in again.
+  if (row.openSignIn !== undefined && waits(row)) {
+    return {
+      state: row.openSignIn.checking === true ? "checking" : "needs_sign_in",
+    };
+  }
+  // A service that takes no new sign-in says nothing of one that works.
+  if (
+    row.siteBlocked === true ||
+    (suite.notYet !== undefined && !proven(row))
+  ) {
+    return errorOf(
+      noteOf(suite, row) ??
+        suite.notYet ??
+        `${suite.name} refuses this account.`
+    );
+  }
+  if (row.unconfirmed !== undefined) {
+    return errorOf(`${suite.name} did not confirm the sign-in.`, CONFIRM);
+  }
+  if (row.needsPerson) {
+    const fix = secretFix(suite, row, () =>
+      signsInAgain(suite, row) ? SIGN_IN : undefined
+    );
+    return fix === undefined
+      ? { state: "needs_sign_in" }
+      : { fix, state: "needs_sign_in" };
+  }
+  const wanted = row.inputs.find(wantedNow);
+  if (wanted !== undefined) {
+    return errorOf(whyAsked(wanted), { does: "give" });
+  }
+  // Its row says why nothing can be told of it, or its own line does.
+  return (
+    heldBack(suite, row) ??
+    (cantCheck(suite, row) ? {} : provenStatus(suite, row))
+  );
+};

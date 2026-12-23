@@ -12,6 +12,7 @@ import { RUNNING } from "./service-owners.ts";
 import { SharedAnswers } from "./shared-answers.ts";
 import type { Connected } from "./shared-answers.ts";
 import { StockConnections } from "./stock-connections.ts";
+import { VAULT_APP } from "./vault-app.ts";
 
 /** Workers asked at once. */
 const AT_ONCE = 8;
@@ -40,7 +41,7 @@ const declaration = (connected: Connected) =>
       ...Struct.pick(declared, ["name", "needs", "settings"]),
       worker,
     };
-    if (worker !== "onepassword") {
+    if (worker !== VAULT_APP.worker) {
       return Option.some(row);
     }
     const [status, destination] = yield* Effect.all(

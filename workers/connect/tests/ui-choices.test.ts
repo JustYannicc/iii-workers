@@ -5,21 +5,22 @@ import { test } from "vitest";
 
 import { sample } from "../ui/fixtures/sample.ts";
 import {
-  addLabel,
-  cannotLine,
   chosenInput,
-  limitLines,
   likelyRefused,
   leftOutOf,
   missingFrom,
   namesIn,
   startsTicked,
   ticksAgain,
-  without,
-  withheldLine,
 } from "../ui/src/choices.ts";
+import { offLine, usesFrom } from "../ui/src/one-flow/uses.ts";
 import { signInsOf } from "../ui/src/suites.ts";
-import type { Account, ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
+import type {
+  Account,
+  AccountRow,
+  ServiceEntry,
+  SuiteRow,
+} from "../ui/src/suites.ts";
 
 const entry = (
   id: string,
@@ -58,6 +59,9 @@ const google = (
   assert.ok(row);
   return row;
 };
+/** What the list of what it may do says beside one entry. */
+const aboutOf = (suite: SuiteRow, row: AccountRow, id: string) =>
+  usesFrom(suite, row).find((use) => use.id === id)?.about;
 const rowOf = (suite: SuiteRow) => {
   const [row] = suite.accounts;
   assert.ok(row);
@@ -90,11 +94,13 @@ test("what is unticked is left out, and the sign-in starts from a service that i
   assert.equal(chosenInput(suite, new Set(), {}), undefined);
 });
 
-test("an account with one service on gets one button for all the others", () => {
+test("an account with one service on is asked for all the others at once", () => {
   const suite = google([account()]);
   const row = rowOf(suite);
-  const missing = missingFrom(suite, row);
-  assert.equal(addLabel(missing), "Add all 3 services");
+  assert.equal(
+    offLine(suite, row),
+    "Google Admin, Google Drive and Google Photos are off."
+  );
   // What is on is asked for by connect anyway: the page names only what is new.
   assert.deepEqual(chosenInput(suite, startsTicked(suite, row), {}, row), {
     left_out: [],
@@ -108,7 +114,7 @@ test("what was left out is not missing, and can still be ticked", () => {
     account({ left_out: ["google-admin", "google-photos"] }),
   ]);
   const row = rowOf(suite);
-  assert.equal(addLabel(missingFrom(suite, row)), "Add Google Drive");
+  assert.equal(offLine(suite, row), "Google Drive is off.");
   assert.deepEqual([...startsTicked(suite, row)], ["google-drive"]);
   assert.deepEqual(leftOutOf(suite, new Set(["google-admin"]), row), [
     "google-drive",
@@ -130,23 +136,20 @@ test("a service that is not in the list now stays left out", () => {
   );
 });
 
-test("what the provider withheld is said with what to do, and stays offered", () => {
+test("what the provider withheld is said on the row and in the list, and stays offered", () => {
   const suite = google([
     account({ withheld: ["google-admin", "google-drive"] }),
   ]);
   const row = rowOf(suite);
-  assert.equal(
-    withheldLine(suite, row),
-    "Google Admin and Google Drive were not connected at the last sign-in, so they are off. To add them, tick them under Choose services in this account's menu, then tick every box on Google's page. You can also leave them out there."
-  );
+  const withheld = /Google did not allow it at the last sign-in/u;
+  assert.match(aboutOf(suite, row, "google-drive") ?? "", withheld);
+  assert.doesNotMatch(aboutOf(suite, row, "google-photos") ?? "", withheld);
   assert.equal(missingFrom(suite, row).length, 3);
-  // Nothing can be turned on now, so the menu it would point to is not there.
+  // Said on the row even while nothing can be turned on.
   assert.equal(
-    withheldLine(suite, { ...row, turnOn: [] }),
-    "Google Admin and Google Drive were not connected at the last sign-in, so they are off."
+    offLine(suite, { ...row, turnOn: [] }),
+    "Google Admin and Google Drive are off."
   );
-  const none = google([account()]);
-  assert.equal(withheldLine(none, rowOf(none)), undefined);
 });
 
 test("what an account can never use is said one way only, and not at all once the person left it out", () => {
@@ -162,10 +165,12 @@ test("what an account can never use is said one way only, and not at all once th
     return [suite, rowOf(suite)] as const;
   };
   const withheld = drawn({ withheld: ["google-admin"] });
-  assert.equal(withheldLine(...withheld), undefined);
-  assert.match(cannotLine(...withheld) ?? "", /^Google Admin can't be used/u);
+  assert.doesNotMatch(offLine(...withheld) ?? "", /Google Admin/u);
+  const said = aboutOf(...withheld, "google-admin") ?? "";
+  assert.match(said, /^Can't be used with this account\./u);
+  assert.doesNotMatch(said, /did not allow/u);
   const left = drawn({ left_out: ["google-admin"] });
-  assert.equal(cannotLine(...left), undefined);
+  assert.doesNotMatch(aboutOf(...left, "google-admin") ?? "", /Can't be used/u);
   assert.ok(!missingFrom(...left).some(({ id }) => id === "google-admin"));
 });
 
@@ -206,17 +211,16 @@ test("after a refusal the same sign-in goes on without the ones only some accoun
     likely.map(({ name }) => name),
     ["Google Admin"]
   );
-  assert.deepEqual(without(asked, likely), {
+  // The likely ones are left out, and the rest is asked for as before.
+  const ticked = new Set(
+    asked.services.filter((id) => !likely.some((each) => each.id === id))
+  );
+  assert.deepEqual(chosenInput(suite, ticked, { account: "work" }), {
     account: "work",
-    left_out: ["google-photos", "google-admin"],
+    left_out: ["gmail", "google-admin", "google-photos"],
     service: "google-drive",
     services: ["google-drive"],
   });
-  // Nothing would be left to ask for.
-  assert.equal(
-    without({ ...asked, services: ["google-admin"] }, likely),
-    undefined
-  );
 });
 
 test("a service that says why starts unticked, is not missing, and can be ticked", () => {
@@ -297,7 +301,7 @@ test("a sign-in that came to nothing keeps its ticks, for its own account and wh
   assert.equal(ticksAgain(asked, "main", rowOf(added)), undefined);
 });
 
-test("a known limit is said once for the services that are on, and not for the others", () => {
+test("a known limit is said beside each service it is for, and not beside the others", () => {
   const limit = "It may be refused beside others";
   const services = SERVICES.map((each) =>
     each.id === "gmail" ? each : { ...each, known_limit: limit }
@@ -306,11 +310,10 @@ test("a known limit is said once for the services that are on, and not for the o
     [account({ services: ["gmail", "google-drive", "google-photos"] })],
     services
   );
-  assert.deepEqual(limitLines(suite, rowOf(suite)), [
-    `Google Drive and Google Photos may not work yet. ${limit}.`,
-  ]);
-  const none = google([account()], services);
-  assert.deepEqual(limitLines(none, rowOf(none)), []);
+  const row = rowOf(suite);
+  assert.equal(aboutOf(suite, row, "google-drive")?.includes(limit), true);
+  assert.equal(aboutOf(suite, row, "google-photos")?.includes(limit), true);
+  assert.ok(aboutOf(suite, row, "gmail")?.includes(limit) !== true);
 });
 
 test("no checklist for one service, a key, a declared suite, or a service that waits", () => {
