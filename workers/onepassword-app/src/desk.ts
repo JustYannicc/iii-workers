@@ -5,7 +5,7 @@ import type { ChildProcess, Serializable } from "node:child_process";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import type { Offer } from "onepassword/login-provider";
 
-import { Answered } from "./messages.ts";
+import { Answered, SIGN_IN_MS } from "./messages.ts";
 import type { Ask, ReleaseAsk, Reply } from "./messages.ts";
 import type { ShowNotice } from "./notice.ts";
 
@@ -13,8 +13,6 @@ import type { ShowNotice } from "./notice.ts";
 const UNLOCK_MS = 70_000;
 /** How long an answer may take once it is unlocked. Below the browser's own 8 seconds. */
 const ANSWER_MS = 7000;
-/** The longest a sign-in keeps 1Password open once it is unlocked. */
-const SIGN_IN_MS = 180_000;
 
 interface SignIn {
   readonly child: ChildProcess;
@@ -110,7 +108,8 @@ export const deskOver = ({
     const child = fork(entry, [READER], {
       // Nothing of the worker's environment or flags is for a process that reads 1Password.
       env: { HOME, PATH, TMPDIR, USER },
-      execArgv: [],
+      // Nor may another program of the person's open Node's debugger in it.
+      execArgv: ["--disable-sigusr1"],
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     });
     const signIn: SignIn = {

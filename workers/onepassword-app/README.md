@@ -17,8 +17,12 @@ pnpm engine --with "$dir/onepassword-app"
 For real use it runs on the person's own computer, not beside the engine. `III_URL` is the engine's worker address, reached over a private network:
 
 ```sh
-cd "$dir/onepassword-app" && III_URL=ws://<engine>:49134 node dist/index.js
+mkdir -p ~/.local/share/onepassword-app
+tar -xzf "$bundle" -C ~/.local/share/onepassword-app
+cd ~/.local/share/onepassword-app && III_URL=ws://<engine>:49134 node dist/index.js
 ```
+
+Keep it in a folder that stays: every sign-in starts a process from there.
 
 It needs the 1Password desktop app on the same computer, and a `browser` worker with a `login_provider` setting.
 

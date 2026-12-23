@@ -25,6 +25,7 @@ const BROWSER = "conn-browser";
 interface Options {
   readonly account?: string;
   readonly answerMs?: number;
+  readonly reader?: string;
   readonly signInMs?: number;
   readonly stops?: boolean;
   readonly unlockMs?: number;
@@ -32,7 +33,7 @@ interface Options {
 
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
-  { account = "Sam", stops = false, ...limits }: Options = {}
+  { account = "Sam", reader = "reader", stops = false, ...limits }: Options = {}
 ) => {
   const events: WideEvent[] = [];
   const notices: string[] = [];
@@ -41,7 +42,9 @@ const run = async <A, E>(
     Effect.acquireRelease(
       Effect.sync(() =>
         deskOver({
-          entry: fileURLToPath(new URL("support/reader.ts", import.meta.url)),
+          entry: fileURLToPath(
+            new URL(`support/${reader}.ts`, import.meta.url)
+          ),
           notice: (site, onStop) => {
             notices.push(site);
             if (stops) {
@@ -166,7 +169,16 @@ beforeAll(async () => {
   await once(started, "message");
 });
 
-test("the reading process ends when the worker is killed", async () => {
+test("the reading process keeps the time limit by itself, for a worker that cannot", async () => {
+  await run(
+    Effect.gen(function* frozen() {
+      yield* goneNow(pidOf(yield* find(true, PROCESS)));
+    }),
+    { reader: "brief-reader" }
+  );
+});
+
+test("the reading process ends when the worker is killed, in the middle of a call too", async () => {
   assert.ok(runs(parent.reading));
   process.kill(parent.pid, "SIGKILL");
   await Effect.runPromise(goneNow(parent.reading));
