@@ -106,7 +106,12 @@ export const keepOpen = (
       known !== undefined &&
       stored.web_open !== undefined &&
       known.get(stored.account_id ?? "") !== stored.web_open.id;
-    return opened ? stored.web_open : open;
+    // Nor does one from before a sign-in ended bring it back, or put it in a newer one's place.
+    const ended =
+      open !== undefined &&
+      known?.get(stored.account_id ?? "") === open.id &&
+      stored.web_open?.id !== open.id;
+    return opened || ended ? stored.web_open : open;
   });
 
 /** The sign-ins open now, by `service/account`, for connect's own page. */

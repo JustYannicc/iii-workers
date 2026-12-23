@@ -292,6 +292,7 @@ const Body = ({
           give={give}
           manage={manage}
           checking={wait?.checking === true}
+          checkedAccount={wait?.account}
           onContinue={
             wait?.inBrowser === undefined
               ? undefined
