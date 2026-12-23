@@ -149,7 +149,7 @@ export const archiveSectionLive = implement(archiveSection, ({ account, id }) =>
       open.length > 0 &&
       !onlyMine(yield* placeAt(account, section.project_id))
     ) {
-      yield* new AsksFirst({
+      return yield* new AsksFirst({
         function_id: archiveWholeSection.id,
         id,
         reason: "tasks_open",
