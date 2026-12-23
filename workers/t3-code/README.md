@@ -89,7 +89,7 @@ What an agent, a schedule, a guest, T3 Code itself or a caller of `t3-code::thre
 - `t3-code::threads::list`: its threads that are not archived, the last changed first. What T3 Code shows inside another thread is left out: a sub-agent's thread, a side chat, a workflow's step.
 - `t3-code::threads::start`: a new thread with its first message. It answers as soon as T3 Code has taken the thread, not when the agent is done. With the same `request_id`, project and message again it answers the same thread and starts nothing.
 
-A new thread runs with full access, as T3 Code starts its own: the agent may do in the project what the person may, any command included. iii's own agents may start threads too, up to the two numbers in the settings; one more fails with `TooManyThreads` and says which number. The first message ends with a line that names who started the thread: the agent's chat, or the worker.
+A new thread runs with full access, as T3 Code starts its own: the agent may do in the project what the person may, any command included. iii's own agents may start threads too, up to the two numbers in the settings; one more fails with `TooManyThreads` and says which number. The first message ends with a line that names who started the thread: the agent's chat, or the worker. The numbers hold for iii only: an agent in T3 Code can start more threads with T3 Code's own tools, one that iii started too, and those are not counted.
 
 ## What T3 Code refuses
 
