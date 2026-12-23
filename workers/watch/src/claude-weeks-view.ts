@@ -23,7 +23,6 @@ const reported = (r: RouteReading) => {
     r.billing === "quota" &&
     names.size === r.windows.length &&
     !names.has(undefined) &&
-    names.has("five_hour") &&
     names.has("seven_day") &&
     r.windows.every(
       (w) =>

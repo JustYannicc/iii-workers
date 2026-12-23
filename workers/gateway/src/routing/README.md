@@ -28,7 +28,7 @@ A session pin stops influencing account selection at its deadline. An active tur
 
 ### Claude subscriptions
 
-Try normal selection first on every attempt, including session preference and every reported window. If no route qualifies, an unshared Claude subscription may still serve a known model when its only obstacle is an observed zero in another family’s week. For example, Sonnet can use an account whose Opus week is empty. The five-hour and all-model weekly limits always apply, as do OAuth apps and Cowork when reported. Unknown models and shared subscriptions get no exception.
+Try normal selection first on every attempt, including session preference and every reported window. If no route qualifies, an unshared Claude subscription may still serve a known model when its only obstacle is an observed zero in another family’s week. For example, Sonnet can use an account whose Opus week is empty. The all-model week always applies. Session, OAuth apps and Cowork limits apply when reported. A plan without a session limit needs the proxy’s confirmation. See [the accepted answers](../../../../examples/cliproxy/README.md). Unknown models and shared subscriptions get no exception.
 
 A Claude limit can have a balance before it has a reset time. The proxy sends `resetAt: null` for a valid percentage with a missing or null clock. The router ranks that balance over the full five hours or week and applies the usual freshness cutoff. An exhausted limit stays empty until the proxy measures a new balance. A time appearing on its own releases no reservation. The private hold and the fallback fingerprint use zero for an absent reset. Neither supplies a date to Watch or the page.
 

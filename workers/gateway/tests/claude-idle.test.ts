@@ -145,6 +145,37 @@ test("only a known unrelated family can ignore an exhausted undated week", () =>
   );
 });
 
+test("a confirmed weekly-only plan keeps the common week and scoped refusals", () => {
+  for (const full of [route(), undated(route())]) {
+    const weeks = full.windows.slice(1);
+    const onlyWeek = {
+      ...full,
+      noSession: true as const,
+      windows: weeks.slice(0, 1),
+    };
+    const normal = admit(onlyWeek);
+    assert.ok(!(normal instanceof RoutingError));
+    assert.deepEqual(
+      normal.state.active[0]?.estimates.map((w) => w.bucket),
+      ["a-seven_day"]
+    );
+    const scoped = admit({ ...onlyWeek, windows: weeks });
+    assert.ok(!(scoped instanceof RoutingError));
+    assert.ok(scoped.state.active[0]?.lastResort);
+    for (const bad of [
+      { ...full, windows: weeks },
+      { ...onlyWeek, windows: full.windows },
+      { ...onlyWeek, windows: weeks.slice(1) },
+      {
+        ...onlyWeek,
+        windows: onlyWeek.windows.map((w) => ({ ...w, remaining: 0 })),
+      },
+    ]) {
+      assert.ok(admit(bad) instanceof RoutingError);
+    }
+  }
+});
+
 test("an absent reset ranks over the full duration and cannot relax other terms", () => {
   const r = undated(route(sonnet, "a", []));
   const dated = route(sonnet, "b", [], 500);

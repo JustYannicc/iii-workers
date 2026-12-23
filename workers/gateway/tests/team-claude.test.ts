@@ -253,3 +253,36 @@ test("the first request can use a last resort when every private Fable week is e
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );
 });
+
+test("a replacement proxy reporting only the week gets one provider refusal before cooldown", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* replaced() {
+      const dir = yield* directory;
+      const config = managedConfig(dir, ["one"]);
+      const { calls } = yield* proxy(config, undefined, "weekly_only");
+      const active = yield* owner(config, yield* vaultFixture, 1);
+      const socket = `${dir}/models`;
+      const failed = yield* socketDoor(socket, accepting).open(active.door);
+      const ask = () =>
+        Effect.raceFirst(send(socket, sonnet, "caller"), failed);
+      const before = Date.now();
+      assert.equal((yield* ask()).status, 429);
+      assert.deepEqual(calls, [
+        { account: "one", matches: true, buckets: ["one-seven_day"] },
+      ]);
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{
+        cooldowns: readonly { account: string; retryAt: number }[];
+      }>`SELECT body::jsonb->'cooldowns' AS cooldowns FROM gateway_route_state`;
+      assert.ok(row);
+      assert.deepEqual(
+        row.cooldowns.map((c) => c.account),
+        ["one"]
+      );
+      const [cooldown] = row.cooldowns;
+      assert.ok(cooldown && cooldown.retryAt >= before + 60_000);
+      assert.equal((yield* ask()).status, 429);
+      assert.equal(calls.length, 1);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});

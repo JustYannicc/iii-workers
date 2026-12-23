@@ -4,7 +4,7 @@ import type { QuotaPoint } from "health-contract/quota-speed";
 
 import { trackFirstReset } from "./claude-first-reset.ts";
 import { limit, session, week } from "./claude-inventory.ts";
-import { consistentAccount } from "./claude-weeks.ts";
+import { consistentAccount, hasClaudeWeek } from "./claude-weeks.ts";
 import type { EnrollmentTimeline } from "./history.ts";
 import { minute } from "./page-quarters.ts";
 import { enrolledAt } from "./planning.ts";
@@ -90,7 +90,11 @@ const counters = (row: Reading, provider: string, period: number) => {
   const values = new Map<string, WindowReading>();
   for (const routes of accounts.values()) {
     const route = consistentAccount(routes, row.at, row.at);
-    if (route?.billing !== "quota" || !routes.some((r) => r.healthy)) {
+    if (
+      route?.billing !== "quota" ||
+      !hasClaudeWeek(route) ||
+      !routes.some((r) => r.healthy)
+    ) {
       return;
     }
     const windows = route.windows.filter((w) => common(w, period));

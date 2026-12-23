@@ -32,6 +32,16 @@ type contribution struct {
 	// A new sign-in's positive observation cannot vouch for a request
 	// still using a reading older than the departed member's last zero.
 	departed []exhaustion
+	session  sessionZero
+}
+
+// The last exhausted window shorter than a week. A plan can stop reporting
+// it, and that answer says nothing about the balance it no longer carries.
+// Only an active read that started after publication, observed later and
+// still reports the window can replace this before it ends.
+type sessionZero struct {
+	at, until int64
+	published uint64
 }
 
 // Only a read started after publication can supersede a sample.
@@ -41,8 +51,9 @@ type contribution struct {
 type quotaSample struct {
 	published uint64
 	exhaustion
-	windows []window
-	veto    bool
+	windows   []window
+	veto      bool
+	noSession bool
 }
 
 // A second departure may have an earlier reset. Keep the time bounds
@@ -110,7 +121,7 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 	if len(prior.active) == 0 {
 		return
 	}
-	next := contribution{departed: unexpired(prior.departed)}
+	next := contribution{departed: unexpired(prior.departed), session: prior.session}
 	for _, sample := range prior.active {
 		if sample.until > 0 {
 			next.departed = append(next.departed, sample.exhaustion)
@@ -131,19 +142,20 @@ func (m *quotaMember) publish(order uint64, r reading) {
 	}
 	m.group.mu.Lock()
 	defer m.group.mu.Unlock()
-	sample := quotaSample{exhaustion: bounds(r), windows: slices.Clone(r.Windows)}
+	sample := quotaSample{exhaustion: bounds(r), windows: slices.Clone(r.Windows), noSession: r.NoSession}
 	prior := (*m.group.view.Load())[m.index]
 	// A late read never raises what the group believes. Its zero was still
 	// observed through this subscription, so it bounds older readings.
 	if order <= m.fenced {
 		if sample.until > 0 {
 			prior.departed = append(unexpired(prior.departed), sample.exhaustion)
+			prior.session = prior.session.after(r, 0, m.begin())
 			m.store(prior)
 		}
 		return
 	}
 	sample.published = m.begin()
-	next := contribution{active: []quotaSample{sample}, departed: prior.departed}
+	next := contribution{active: []quotaSample{sample}, departed: prior.departed, session: prior.session.after(r, order, sample.published)}
 	for _, old := range prior.active {
 		if order <= old.published || sample.at <= old.at {
 			next.active = append(next.active, old)
@@ -165,11 +177,13 @@ func (m *quotaMember) veto(order uint64, r reading) {
 	next := (*m.group.view.Load())[m.index]
 	if order <= m.fenced {
 		next.departed = append(unexpired(next.departed), zero)
+		next.session = next.session.after(r, 0, m.begin())
 		m.store(next)
 		return
 	}
 	now := time.Now().UnixMilli()
 	active := []quotaSample{{published: m.begin(), exhaustion: zero, veto: true}}
+	next.session = next.session.after(r, 0, active[0].published)
 	for _, old := range next.active {
 		if !old.veto {
 			active = append(active, old)
@@ -206,6 +220,28 @@ func bounds(r reading) exhaustion {
 		zero.until = r.ObservedAt + quotaAgeMs + 1
 	}
 	return zero
+}
+
+// Order is the start of an active read, or zero for one that can only add
+// a refusal. A session without a clock still ends within its own period.
+func (z sessionZero) after(r reading, order, published uint64) sessionZero {
+	for _, w := range r.Windows {
+		if w.PeriodMs >= weekMs {
+			continue
+		}
+		if order > z.published && r.ObservedAt > z.at {
+			z = sessionZero{}
+		}
+		if w.Remaining > 0 {
+			continue
+		}
+		until := w.ResetAt
+		if until == 0 {
+			until = r.ObservedAt + w.PeriodMs
+		}
+		z = sessionZero{at: max(z.at, r.ObservedAt), until: max(z.until, until), published: published}
+	}
+	return z
 }
 
 func (z exhaustion) denies(now int64, model string) bool {
@@ -281,6 +317,9 @@ func (v quotaView) allows(selected reading, now int64, model string) bool {
 		return false
 	}
 	for _, peer := range v {
+		if peer.session.until > now && (selected.NoSession || slices.ContainsFunc(peer.active, func(s quotaSample) bool { return s.noSession })) {
+			return false
+		}
 		for _, zero := range peer.departed {
 			if selected.ObservedAt <= zero.at && zero.denies(now, model) {
 				return false
@@ -305,6 +344,12 @@ func (v quotaView) allows(selected reading, now int64, model string) bool {
 		}
 	}
 	return true
+}
+
+// A reading without a session has no window that could show a zero seen
+// earlier, on this subscription or on a peer that shares its balance.
+func (a *slot) sessionExhausted(now int64) bool {
+	return a.quota != nil && slices.ContainsFunc(*a.quota.group.view.Load(), func(c contribution) bool { return c.session.until > now })
 }
 
 // Null means unknown. Known reset times must still agree across every active

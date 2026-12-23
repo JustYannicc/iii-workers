@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,6 +10,8 @@ import { Redacted } from "effect";
 import { test } from "vitest";
 
 import { proxyClient } from "../src/proxy/client.ts";
+import { draftInventory } from "../src/team/draft-inventory.ts";
+import { agrees, decodeInventory } from "../src/team/operator-inventory.ts";
 import { route, sonnet } from "./claude-routes.ts";
 
 test("only a bounded preflight fingerprint reaches the private socket", async () => {
@@ -98,13 +100,19 @@ test("inventory and snapshots require an explicit null on complete Claude counte
   const valid = { ...slot, windows };
   const invalid = [
     { ...valid, provider: "codex" },
+    { ...slot, windows: slot.windows.slice(0, 1) },
+    { ...slot, windows: slot.windows.slice(1) },
+    { ...valid, noSession: true },
+    { ...valid, noSession: true, windows: windows.slice(2) },
+    { ...valid, noSession: false, windows: windows.slice(1) },
     { ...valid, windows: windows.slice(1) },
     ...[undefined, "", false].map((resetAt) => ({
       ...valid,
       windows: windows.map((w) => ({ ...w, resetAt })),
     })),
   ];
-  const inventory = [valid, ...invalid];
+  const weekly = { ...valid, noSession: true, windows: windows.slice(1) };
+  const inventory = [valid, weekly, ...invalid];
   const snapshots = [...inventory];
   const proxy = createServer((req, res) => {
     req.resume();
@@ -126,6 +134,9 @@ test("inventory and snapshots require an explicit null on complete Claude counte
       await client.snapshot(AbortSignal.timeout(5000), 65_536);
     const snapshot = await read();
     assert.deepEqual(snapshot.inventory, [valid]);
+    assert.deepEqual(await client.inventory(), [weekly]);
+    const weeklySnapshot = await read();
+    assert.deepEqual(weeklySnapshot.inventory, [weekly]);
     await Promise.all(
       invalid.flatMap(() => [
         assert.rejects(client.inventory()),
@@ -133,6 +144,67 @@ test("inventory and snapshots require an explicit null on complete Claude counte
       ])
     );
     assert.equal(inventory.length + snapshots.length, 0);
+  } finally {
+    proxy.closeAllConnections();
+    proxy.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a draft pins the observed week without inventing a session limit", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "weekly-"));
+  const socket = path.join(home, "proxy");
+  const key = path.join(home, "key");
+  const file = path.join(home, "accounts");
+  const slot = { account: "one", provider: "claude" };
+  const full = route(sonnet, slot.account, []);
+  const weeks = full.windows.slice(1, 3);
+  const weekly = { ...full, noSession: true as const, windows: weeks };
+  const replies = [weekly, { ...full, windows: weeks }, full];
+  const proxy = createServer((req, res) => {
+    req.resume();
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        inventory: [replies.shift()],
+        capabilities: [
+          {
+            ...slot,
+            method: "loopback",
+            observedAt: Date.now(),
+            status: "connected",
+          },
+        ],
+      })
+    );
+  });
+  try {
+    writeFileSync(file, JSON.stringify([slot]));
+    writeFileSync(key, randomBytes(32).toString("hex"), { mode: 0o600 });
+    proxy.listen(socket);
+    await once(proxy, "listening");
+    const draft = async () => {
+      const { text } = await draftInventory(
+        {
+          POOL_ACCOUNTS_FILE: file,
+          POOL_PROXY_KEY_FILE: key,
+          POOL_PROXY_SOCKET: socket,
+          POOL_NAME: "example",
+        },
+        100,
+        10_000
+      );
+      return decodeInventory(JSON.parse(text));
+    };
+    const value = await draft();
+    const [entry] = value.accounts;
+    assert.ok(!("unsupported" in entry));
+    assert.deepEqual(entry.claudeWindows, ["seven_day", "seven_day_opus"]);
+    assert.ok(agrees(value, [weekly], [], "draft"));
+    assert.ok(!agrees(value, [full], [], "draft"));
+    await assert.rejects(draft);
+    const both = await draft();
+    assert.ok(!agrees(both, [weekly], [], "draft"));
   } finally {
     proxy.closeAllConnections();
     proxy.close();
