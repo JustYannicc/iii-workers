@@ -115,6 +115,7 @@ import {
   endedWords,
   finishedSignIn,
   manualRefusal,
+  nextLabel,
   refusalWords,
   titleOf,
 } from "./mcp-accounts.ts";
@@ -357,7 +358,11 @@ const refreshMcpList = consoleRuntime.atom((get) => {
     const current = yield* get.resultOnce(mcpList, { suspendOnWaiting: true });
     if (
       current.manual_status === "cant_check" ||
-      current.services.some((row) => row.mcp_client === "cant_check")
+      // A client that is just starting does not let connect manage accounts yet.
+      current.services.some(
+        ({ mcp_client }) =>
+          mcp_client === "cant_check" || mcp_client === "not_managing"
+      )
     ) {
       get.refresh(mcpList);
     }
@@ -2517,6 +2522,13 @@ export interface McpAsked {
 /** Starting an MCP account's sign-in: also the console it is started in, where its tab returns. */
 export interface McpStart extends McpAsked {
   readonly console?: string;
+  /** Goes on with an account whose adding stopped halfway. */
+  readonly resume?: true;
+}
+
+/** A new account: the first label to try, and those the page knows are taken. */
+export interface McpNew extends McpStart {
+  readonly taken: readonly string[];
 }
 
 /** A new click on an MCP server's row takes away what its last sign-in said there. */
@@ -2594,17 +2606,40 @@ export const manageMcpAccount = Atom.family((server: string) =>
   )
 );
 
+const addOnce = (asked: McpStart) =>
+  call(mcpAccountsAdd, asked, { timeout: WRITE_TIMEOUT });
+
 /**
- * Adds an MCP account (connect::mcp-accounts::add): the address where the person signs it in. One
+ * Goes on adding an MCP account (connect::mcp-accounts::add, resumed): the address where the person signs it in. One
  * atom per service, so starting one service's sign-in does not stop another's.
  */
-export const addMcpAccount = Atom.family((_service: string) =>
+export const resumeMcpAccount = Atom.family((_service: string) =>
   consoleRuntime.fn<McpStart>()((asked) =>
     mcpClicked(asked.service).pipe(
-      Effect.andThen(
-        mcpCall(call(mcpAccountsAdd, asked, { timeout: WRITE_TIMEOUT }))
-      )
+      Effect.andThen(mcpCall(addOnce({ ...asked, resume: true })))
     )
+  )
+);
+
+/** Asks connect for a new account under the first label nothing has, past those it says are taken. */
+const addUnderFree = (
+  { taken, ...asked }: McpNew,
+  refused: readonly string[] = []
+): ReturnType<typeof addOnce> =>
+  addOnce(asked).pipe(
+    Effect.catchTag("McpAccountRefused", (failure) => {
+      const tried = [...refused, asked.label];
+      const label = nextLabel(asked.service, taken, tried, failure.code);
+      return label === null
+        ? Effect.fail(failure)
+        : addUnderFree({ ...asked, label, taken }, tried);
+    })
+  );
+
+/** Connects a new MCP account, under a label nothing has. One atom per service too. */
+export const connectMcpAccount = Atom.family((_service: string) =>
+  consoleRuntime.fn<McpNew>()((asked) =>
+    mcpClicked(asked.service).pipe(Effect.andThen(mcpCall(addUnderFree(asked))))
   )
 );
 

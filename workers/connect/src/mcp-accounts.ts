@@ -37,6 +37,7 @@ import {
   markReplacement,
   prepareSignIn,
 } from "./mcp-account-write.ts";
+import type { Starting } from "./mcp-account-write.ts";
 import {
   approve,
   guardAnswer,
@@ -119,19 +120,23 @@ const nameFor = Effect.fn("connect.mcpNameFor")(function* nameFor(
 /** Adding and reconnecting both check the active guard before any write or sign-in. */
 const start = Effect.fn("connect.mcpStart")(function* start(
   input: typeof mcpAccountsAdd.input.Type,
-  adding: boolean
+  how: Starting
 ) {
   const log = yield* EvlogLogger;
   const service = yield* mcpService(input.service);
   yield* mayStart(service);
   log.set({ connect: { mcp_account: input.label, service: service.id } });
   const server = yield* nameFor(service, input.label);
-  const prepared = yield* prepareSignIn(service, server, adding);
+  const prepared = yield* prepareSignIn(service, server, how);
   yield* guarded(service.id);
   let { record } = prepared;
   if (prepared.write) {
     const marked = yield* markReplacement(prepared);
-    yield* put(server, marked.entry, marked.fingerprint);
+    const { created } = yield* put(server, marked.entry, marked.fingerprint);
+    // Another page's add came first since the lists were read: the account is that one's.
+    if (how === "new" && !created) {
+      return yield* refused("label_taken");
+    }
     log.set({ connect: { mcp_step: "put" } });
     record = yield* keepAccount(service.id, input.label, server, marked);
     yield* approve(server, prepared.fingerprint);
@@ -141,13 +146,13 @@ const start = Effect.fn("connect.mcpStart")(function* start(
 });
 
 export const mcpAccountsAddLive = implement(mcpAccountsAdd, (input) =>
-  start(input, true).pipe(
+  start(input, input.resume === true ? "resume" : "new").pipe(
     Effect.map((started) => ({ ...started, label: input.label }))
   )
 );
 
 export const mcpAccountsSignInLive = implement(mcpAccountsSignIn, (input) =>
-  start(input, false)
+  start(input, "again")
 );
 
 /** A bad record is never treated as an interrupted add with no local record. */
