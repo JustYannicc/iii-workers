@@ -17,7 +17,7 @@ export const sitesPhrases = {
   "sites.another-address": "another address",
   "sites.another-site": "another site",
   "sites.kept-elsewhere":
-    "This account is connected to another {{suite}} site. Use Add another account for another site.",
+    "This account is connected to another {{suite}} site. An account at another site needs a name of its own, or Add another account.",
   "sites.say-which": "Say which {{suite}} site to connect.",
   "sites.not-a-site": "{{suite}} does not know that site.",
 } as const satisfies Phrases<"sites">;
