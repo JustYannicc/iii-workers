@@ -8,6 +8,12 @@ import type { Tokens } from "./oauth.ts";
 export const scopeSet = (scopes: readonly string[]) =>
   [...new Set(scopes)].toSorted();
 
+/** Everything a sign-in asks for a service: what it needs, then what it can do without. */
+export const askedScopes = (auth: {
+  readonly scopes: readonly string[];
+  readonly more_scopes?: readonly string[];
+}): readonly string[] => [...auth.scopes, ...(auth.more_scopes ?? [])];
+
 /** What is stored per account, as one JSON value. */
 export const Grant = Schema.Struct({
   access_token: Schema.String,

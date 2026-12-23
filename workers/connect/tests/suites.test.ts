@@ -190,6 +190,66 @@ test("a service whose scopes the person did not grant stays off, and the page sa
   assert.deepEqual(exit.value.withheld, ["Files"]);
 });
 
+// Mail that can also send, where the person or the service allows it.
+const sender: OAuthService = {
+  ...mail,
+  auth: { ...mail.auth, more_scopes: ["mail.send"] },
+};
+
+test("a scope a service can do without is asked for, and its loss leaves the service on", async () => {
+  provider.person = ADA;
+  provider.withhold = ["mail.send"];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* withheldMore() {
+      yield* register(sender);
+      const less = yield* connect(provider, "main", sender);
+      const asked = [...provider.asked];
+      provider.withhold = [];
+      const all = yield* connect(provider, "main", sender);
+      return { all, asked, less, response: yield* get("mail") };
+    })
+  );
+  await close();
+  provider.withhold = [];
+  assert.ok(Exit.isSuccess(exit));
+  const { all, asked, less, response } = exit.value;
+  assert.deepEqual(asked, ["mail.read", "mail.send"]);
+  assert.deepEqual(less.withheld, []);
+  assert.deepEqual(less.record.scopes, ["mail.read"]);
+  assert.deepEqual(all.record.scopes, ["mail.read", "mail.send"]);
+  assert.equal(response.status, 200);
+});
+
+test("an app that registered itself is not asked for a right the service did not give it", async () => {
+  provider.person = ADA;
+  provider.gives = ["mail.read"];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* fewer() {
+      yield* register(sender);
+      const first = yield* connect(provider, "main", sender);
+      const askedFirst = [...provider.asked];
+      // The app kept from the first sign-in serves the second, and still knows what it was given.
+      const registered = provider.registrations;
+      yield* connect(provider, "main", sender);
+      return {
+        again: provider.registrations - registered,
+        asked: [...provider.asked],
+        askedFirst,
+        first,
+      };
+    })
+  );
+  await close();
+  provider.gives = [];
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(exit.value.askedFirst, ["mail.read"]);
+  assert.deepEqual(exit.value.asked, ["mail.read"]);
+  assert.equal(exit.value.again, 0);
+  assert.deepEqual(exit.value.first.record.scopes, ["mail.read"]);
+});
+
 test("a service that needs an operator's app cannot be signed in to until one is set", async () => {
   provider.person = ADA;
   const world = makeWorld();
