@@ -191,7 +191,7 @@ const keptPrivate = Effect.fnUntraced(function* keptPrivate(
   // Spotify refused to close it, so what was known of it still holds when it cannot be read.
   const access = after === "unknown" && refused ? known : after;
   if (access !== "private") {
-    yield* new OtherAccess({ access, id, made: true });
+    return yield* new OtherAccess({ access, id, made: true });
   }
 });
 
@@ -201,7 +201,7 @@ export const createPlaylistLive = implement(
     Effect.gen(function* createPlaylistHandler() {
       const log = yield* EvlogLogger;
       if (fields.public === true || fields.collaborative === true) {
-        yield* new AsksFirst({ function_id: SET_ACCESS });
+        return yield* new AsksFirst({ function_id: SET_ACCESS });
       }
       const created = yield* service
         .send({
@@ -223,7 +223,7 @@ export const updatePlaylistLive = implement(
   ({ account, collaborative, id, public: shown, ...words }) =>
     Effect.gen(function* updating() {
       if (collaborative !== undefined || shown !== undefined) {
-        yield* new AsksFirst({ function_id: SET_ACCESS, id });
+        return yield* new AsksFirst({ function_id: SET_ACCESS, id });
       }
       const now = yield* readPlaylist(account, id);
       yield* sendPlaylistChange(account, id, words);
@@ -311,7 +311,7 @@ export const replacePlaylistItemsLive = implement(
     Effect.gen(function* replacing() {
       const now = yield* readPlaylist(account, id);
       if (now.name !== name_now || now.items_total !== items_now) {
-        yield* new NotWhatWasApproved({ id });
+        return yield* new NotWhatWasApproved({ id });
       }
       return yield* change(account, id, "PUT", { uris: uris.map(uriOf) });
     })
