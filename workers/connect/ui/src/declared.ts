@@ -138,7 +138,7 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
   if (
     declared.held === true ||
     declared.keptUnreadable === true ||
-    suite.needsApp !== undefined ||
+    (suite.needsApp !== undefined && suite.accounts.length > 0) ||
     suite.accounts.some(
       (row) =>
         row.needsPerson ||

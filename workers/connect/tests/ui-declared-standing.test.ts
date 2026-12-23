@@ -143,6 +143,14 @@ const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
       ...row({ ...KEY, readers: "owner" }),
       needsApp: { redirect: "https://engine.example.com/connect/callback" },
     },
+    "available",
+  ],
+  [
+    "a sign-in with an account, whose app is gone",
+    {
+      ...row({ ...KEY, readers: "owner" }, [ACCOUNT]),
+      needsApp: { redirect: "https://engine.example.com/connect/callback" },
+    },
     "attention",
   ],
   [
