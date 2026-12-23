@@ -20,6 +20,7 @@ import {
 import { Attempts } from "../src/attempts.ts";
 import { recover } from "../src/check.ts";
 import type { OAuthService } from "../src/contracts.ts";
+import { deliveries } from "../src/deliver.ts";
 import {
   listAccountsLive,
   removeAccountLive,
@@ -793,6 +794,38 @@ test("a grant kept apart goes once nothing of it is left on, and another person'
   );
 });
 
+test("what was handed on for a grant kept apart is taken back though the choice could not be kept after it went", async () => {
+  let fails = false;
+  const ofAda = Schema.is(Schema.Struct({ key: Schema.Literal("google:ada") }));
+  const made = makeWorld({}, ({ functionId, payload }, proceed) =>
+    fails && functionId === "state::compare-and-set" && ofAda(payload)
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  await world(made)(
+    Effect.gen(function* halfway() {
+      yield* pressAs("u-ada", "ada", ["mail", "projects"]);
+      yield* deliveries.set("projects", {
+        account: "ada",
+        bindings: [],
+        confirmed_at: "2026-12-24T00:00:00.000Z",
+        key: "projects",
+        secret: "PROJECTS_TOKEN",
+        service: "projects",
+        suite: "google-cloud",
+        worker: "reader",
+        written: "nothing-connect-wrote",
+      });
+      fails = true;
+      const ended = yield* adaLeavesOut("projects").pipe(Effect.exit);
+      fails = false;
+      assert.equal(ended._tag, "Failure");
+      assert.deepEqual(yield* accountsOf("google-cloud"), []);
+      assert.deepEqual(yield* deliveries.list, []);
+    })
+  );
+});
+
 test("a grant kept apart that gets a service while its last one is taken out is kept with it, or never got it", async () => {
   await world()(
     Effect.gen(function* race() {
@@ -926,6 +959,51 @@ test("a service taken out counts though another account of the person's named it
       assert.ok(refused._tag === "SignInFailed");
       assert.equal(refused.said?.id, "sign-in.account-changed");
       assert.deepEqual(yield* onIn("google", "ada"), ["mail"]);
+    })
+  );
+});
+
+const leavesOutApis = (account: string) =>
+  leaveOutServicesLive.handler({
+    account,
+    left_out: ["apis"],
+    service: "google-cloud",
+  });
+
+test("a service taken out on the grant kept apart, while a new account's first page is open, stays off", async () => {
+  await world()(
+    Effect.gen(function* firstGoogle() {
+      const cloudOf = (id: string, account: string) =>
+        Effect.suspend(() => {
+          provider.person = { email: `${id}@example.com`, id };
+          return press({
+            account,
+            service: "projects",
+            services: ["projects", "apis"],
+          });
+        });
+      // What another person left out before says nothing of hers.
+      yield* cloudOf("u-bob", "bob");
+      yield* leavesOutApis("bob");
+      yield* cloudOf("u-ada", "ada");
+      const input = {
+        account: "ada",
+        service: "mail",
+        services: ["mail", "apis"],
+      };
+      const review = yield* signInTabLive.handler(input);
+      assert.ok("confirm" in review);
+      const started = yield* signInTabLive.handler({
+        ...input,
+        confirm: review.confirm,
+      });
+      assert.ok("url" in started);
+      yield* leavesOutApis("ada");
+      const signIns = yield* SignIns;
+      const done = yield* signIns.finish(provider.consent(started.url));
+      assert.equal(done.next, undefined);
+      assert.deepEqual(yield* onIn("google", "ada"), ["mail"]);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["projects"]);
     })
   );
 });
