@@ -11,6 +11,7 @@ import {
   handedBack,
   heldTo,
   isCheckItem,
+  momentOf,
   wordsBefore,
 } from "./approved.ts";
 import type { Before } from "./approved.ts";
@@ -24,7 +25,7 @@ import {
   updateCheckItem,
   updateCheckItemTelling,
 } from "./contracts.ts";
-import { cardOf, checkItemLine } from "./lines.ts";
+import { cardOf, checkItemLine, orRefused } from "./lines.ts";
 import { mentionsIn } from "./mentions.ts";
 import { note, service } from "./service.ts";
 import { memberCalled, membersOn } from "./who.ts";
@@ -33,12 +34,6 @@ import { fitted, quoted } from "./words.ts";
 /** Trello's word for a ticked item, or an unticked one. */
 const stateOf = (checked: boolean) =>
   checked ? ("complete" as const) : ("incomplete" as const);
-
-/** A moment in one form, so that Trello's milliseconds are no difference. */
-const momentOf = (due: string | null | undefined) => {
-  const ms = Date.parse(due ?? "");
-  return Number.isNaN(ms) ? due : new Date(ms).toISOString();
-};
 
 /** Refuses what Trello tells someone of, whoever the item is assigned to. */
 const tellsNobody = (
@@ -116,12 +111,20 @@ const sendChange = Effect.fnUntraced(function* sendChange(
       path: "/1/cards/{card}/checkItem/{item}",
     })
     .pipe(service.as(CheckItem));
-  return yield* handedBack("checklist item", id, changed, before, {
+  const compared = {
     due: [momentOf(changes.due), momentOf(changed.due)],
     member: [changes.idMember, changed.idMember],
     name: [changes.name, changed.name],
     state: [changes.state, changed.state],
-  });
+  } as const;
+  // Whose it is now is what the person approved, so another there is a failure whatever else changed.
+  if (
+    changes.idMember !== undefined &&
+    changes.idMember !== (changed.idMember ?? "")
+  ) {
+    yield* asAsked("checklist item", id, compared);
+  }
+  return yield* handedBack("checklist item", id, changed, before, compared);
 });
 
 export const updateCheckItemLive = implement(
@@ -226,7 +229,7 @@ export const deleteCheckItemLive = implement(
 
 export const describeUpdateCheckItemTellingLive = implementDescription(
   describeUpdateCheckItemTelling,
-  checkItemLine
+  orRefused(checkItemLine)
 );
 
 export const describeDeleteCheckItemLive = implementDescription(

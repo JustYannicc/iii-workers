@@ -123,32 +123,34 @@ export const updateCheckItem = defineFunction({
   }),
 });
 
+/** What it takes, whether or not its line can show everyone it names. */
+const TellingInput = Schema.Struct({
+  ...onItem,
+  due,
+  name: optional(text, "What the item says from now on."),
+  username: optional(
+    Schema.NullOr(Id),
+    "Who it is assigned to, by the username trello::board-members::list gives; null for nobody. Give username_now with it."
+  ),
+  username_now: optional(
+    Schema.NullOr(Id),
+    "Who has it now, by username, null for nobody: idMember of trello::checklists::list says who. The person reads who it is taken from when approving, and nothing changes when it is someone else's."
+  ),
+}).check(
+  changesSomething("due", "name", "username"),
+  Schema.makeFilter((input) =>
+    (input.username === undefined) === (input.username_now === undefined)
+      ? true
+      : "give username and username_now together"
+  )
+);
+
 export const updateCheckItemTelling = defineFunction({
   approvalDescribe: describeId({ id: TELLING }),
   description: `Assigns an item of a Trello card's checklist to someone on the board, or to nobody, or changes its words to some that mention someone (@name): Trello tells them. A date can be given with it. ${ASKS}`,
   error: ChangeFailure,
   id: TELLING,
-  input: Schema.Struct({
-    ...onItem,
-    due,
-    name: optional(text, "What the item says from now on."),
-    username: optional(
-      Schema.NullOr(Id),
-      "Who it is assigned to, by the username trello::board-members::list gives; null for nobody. Give username_now with it."
-    ),
-    username_now: optional(
-      Schema.NullOr(Id),
-      "Who has it now, by username, null for nobody: idMember of trello::checklists::list says who. The person reads who it is taken from when approving, and nothing changes when it is someone else's."
-    ),
-  }).check(
-    changesSomething("due", "name", "username"),
-    Schema.makeFilter((input) =>
-      (input.username === undefined) === (input.username_now === undefined)
-        ? true
-        : "give username and username_now together"
-    ),
-    showsEveryone(checkItemLine)
-  ),
+  input: TellingInput.check(showsEveryone(checkItemLine)),
   onBehalf: "sends",
   output: Schema.Struct({
     ...CheckItem.fields,
@@ -172,7 +174,8 @@ export const deleteCheckItem = defineFunction({
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
 export const describeDeleteChecklist = describeContract(deleteChecklist);
-export const describeUpdateCheckItemTelling = describeContract(
-  updateCheckItemTelling
-);
+export const describeUpdateCheckItemTelling = describeContract({
+  ...updateCheckItemTelling,
+  input: TellingInput,
+});
 export const describeDeleteCheckItem = describeContract(deleteCheckItem);

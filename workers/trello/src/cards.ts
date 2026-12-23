@@ -5,7 +5,7 @@ import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
-import { wordsBefore } from "./approved.ts";
+import { handedBack, momentOf, wordsBefore } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
 import {
   Card,
@@ -142,6 +142,10 @@ export const createCardLive = implement(
     })
 );
 
+/** Labels in one form: Trello keeps them in an order of its own, each once. */
+const joined = (ids: readonly string[]) =>
+  [...new Set(ids)].toSorted().join(",");
+
 export const updateCardLive = implement(
   updateCard,
   ({ account, id, member_ids, ...fields }) =>
@@ -177,6 +181,17 @@ export const updateCardLive = implement(
           path: `/1/cards/{id}`,
         })
         .pipe(service.as(Card));
-      return { ...changed, ...before };
+      return yield* handedBack("card", id, changed, before, {
+        closed: [fields.closed, changed.closed],
+        description: [fields.desc, changed.desc],
+        due: [momentOf(fields.due), momentOf(changed.due)],
+        due_complete: [fields.due_complete, changed.dueComplete],
+        labels: [
+          fields.label_ids === undefined ? undefined : joined(fields.label_ids),
+          joined(changed.idLabels),
+        ],
+        list: [fields.list_id, changed.idList],
+        name: [fields.name, changed.name],
+      });
     })
 );

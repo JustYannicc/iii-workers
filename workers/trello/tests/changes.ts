@@ -168,7 +168,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: LIST,
       body: { idBoard: BOARD_ID, pos: "top" },
-      line: 'Move the Trello list "To do" with its cards from the board "Roadmap" to the board "Roadmap", first: its members can then see them. As account "work" (5abbe4b7ddc1b351ef961415)',
+      line: 'Move the Trello list "To do" with its cards from the board "Roadmap" to the board "Roadmap", first: its members (and a paid Workspace\'s admins) can then see them. As account "work" (5abbe4b7ddc1b351ef961415)',
       paths: [
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
         "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
@@ -197,7 +197,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: CARD_KEPT,
       body: { idBoard: BOARD_ID, idList: LIST_ID },
-      line: 'Move the Trello card "Quarterly report" of the board "Ideas", with all on it, to ANOTHER board, "Roadmap", list "To do": its members can then see it. As account "work" (AbCd1234)',
+      line: 'Move the Trello card "Quarterly report" of the board "Ideas", with all on it, to ANOTHER board, "Roadmap", list "To do": its members (and a paid Workspace\'s admins) can then see it. As account "work" (AbCd1234)',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
@@ -288,7 +288,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { date: COMMENT.date, id: COMMENT.id, text: COMMENT.data.text },
       body: { text: COMMENT.data.text },
-      line: 'Comment "Can never go wrong with bowie" on the Trello card "Quarterly report" of the board "Roadmap": its members can read it. Those who follow the card are told. As account "work" (AbCd1234)',
+      line: 'Comment "Can never go wrong with bowie" on the Trello card "Quarterly report" of the board "Roadmap": its members (and a paid Workspace\'s admins) can read it. Those who follow the card are told. As account "work" (AbCd1234)',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",
@@ -369,7 +369,7 @@ export const changes: readonly Change[] = [
         name: "Next report",
         pos: "top",
       },
-      line: 'Copy the Trello card "Quarterly report" of the board "Roadmap" to the same board, "Roadmap", list "To do", first, called "Next report", without comments, attachments or members: its members can then see it. As account "work" (AbCd1234)',
+      line: 'Copy the Trello card "Quarterly report" of the board "Roadmap" to the same board, "Roadmap", list "To do", first, called "Next report", without comments, attachments or members: its members (and a paid Workspace\'s admins) can then see it. As account "work"',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
@@ -498,7 +498,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: ATTACHMENT,
       body: { name: ATTACHMENT.name, url: ATTACHMENT.url },
-      line: 'Attach the link "https://admin.typeform.com/form/RzExEM/share#/link", called "Deprecation Extension Notice", to the Trello card "Quarterly report" of the board "Roadmap": its members can then see it. As account "work" (AbCd1234)',
+      line: 'Attach the link "https://admin.typeform.com/form/RzExEM/share#/link", called "Deprecation Extension Notice", to the Trello card "Quarterly report" of the board "Roadmap": its members (and a paid Workspace\'s admins) can then see it. As account "work"',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",

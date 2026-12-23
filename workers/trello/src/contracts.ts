@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { AsksFirst } from "./asks-first.ts";
+import { RunsOrAsks } from "./failures.ts";
 import {
   account,
   due,
@@ -234,7 +235,7 @@ export const createCard = defineFunction({
 
 export const updateCard = defineFunction({
   description: `Changes one Trello card: its title, description, due date or labels, moves it to another list of its board, or archives it. Fields left out stay as they are. ${HANDS_BACK} Another board, and members, fail with AsksFirst, changing nothing: trello::cards::move and trello::cards::set-members do those, once the person approved it.`,
-  error: Schema.Union([Failure, AsksFirst]),
+  error: RunsOrAsks,
   id: "trello::cards::update",
   input: Schema.Struct({
     account,
@@ -267,12 +268,12 @@ export const updateCard = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Card.fields,
-    before: handsBack({
+    ...handsBack({
       desc: Schema.optionalKey(Schema.String),
       due: Schema.optionalKey(Schema.NullOr(Schema.String)),
       label_ids: Schema.optionalKey(Schema.Array(Id)),
       list_id: Schema.optionalKey(Id),
       name: Schema.optionalKey(Schema.String),
-    }).before,
+    }),
   }),
 });

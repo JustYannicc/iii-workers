@@ -78,20 +78,31 @@ export const listComments = defineFunction({
   readOnly: true,
 });
 
+/** What it takes, whether or not its line can show everyone it names. */
+const CreateInput = Schema.Struct({
+  ...onCard,
+  ...seenBy,
+  text: Schema.NonEmptyString.annotate({
+    description: "The comment, Markdown.",
+  }),
+});
+
 export const createComment = defineFunction({
   approvalDescribe: describeId({ id: "trello::comments::create" }),
   description: `Adds a comment to a Trello card, in the person's name; Trello tells those it mentions and those who follow the card. ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
   error: ChangeFailure,
   id: "trello::comments::create",
-  input: Schema.Struct({
-    ...onCard,
-    ...seenBy,
-    text: Schema.NonEmptyString.annotate({
-      description: "The comment, Markdown.",
-    }),
-  }).check(showsEveryone(commentLine)),
+  input: CreateInput.check(showsEveryone(commentLine)),
   onBehalf: "sends",
   output: Comment,
+});
+
+/** What it takes, whether or not its line can show everyone it names. */
+const UpdateInput = Schema.Struct({
+  ...onComment,
+  text: Schema.NonEmptyString.annotate({
+    description: "The comment's whole new text, Markdown.",
+  }),
 });
 
 export const updateComment = defineFunction({
@@ -99,12 +110,7 @@ export const updateComment = defineFunction({
   description: `Replaces the text of one of the person's comments on a Trello card. ${HANDS_BACK} ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
   error: ChangeFailure,
   id: "trello::comments::update",
-  input: Schema.Struct({
-    ...onComment,
-    text: Schema.NonEmptyString.annotate({
-      description: "The comment's whole new text, Markdown.",
-    }),
-  }).check(showsEveryone(rewordCommentLine)),
+  input: UpdateInput.check(showsEveryone(rewordCommentLine)),
   onBehalf: "sends",
   output: Schema.Struct({
     ...Comment.fields,
@@ -123,6 +129,12 @@ export const deleteComment = defineFunction({
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeCreateComment = describeContract(createComment);
-export const describeUpdateComment = describeContract(updateComment);
+export const describeCreateComment = describeContract({
+  ...createComment,
+  input: CreateInput,
+});
+export const describeUpdateComment = describeContract({
+  ...updateComment,
+  input: UpdateInput,
+});
 export const describeDeleteComment = describeContract(deleteComment);

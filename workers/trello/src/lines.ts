@@ -1,5 +1,6 @@
 // The lines that name people, whole, as the person approving reads them. The contracts hold a call
-// to them: one whose people the gate would cut off is refused before anyone is asked.
+// to them: one whose people the gate would cut off is refused. The person may be asked about it
+// before that, so its line says that it will be.
 import { Schema } from "effect";
 
 import { mentionsIn } from "./mentions.ts";
@@ -14,6 +15,14 @@ export const showsEveryone = <I>(lineOf: (input: I) => string) =>
       ? true
       : "the person could not read everyone this names in the 256 characters they are shown: name fewer at once, or let them do it in Trello"
   );
+
+/** The line for the person, or that a call will be refused since they could not read whom it names. */
+export const orRefused =
+  <I>(lineOf: (input: I) => string, why = "Too many people") =>
+  (input: I) => {
+    const line = lineOf(input);
+    return isShown(line) ? line : `${why} to show: this will be refused`;
+  };
 
 interface OnBoard {
   readonly account?: string | undefined;

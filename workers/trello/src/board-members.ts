@@ -13,7 +13,7 @@ import {
   removeBoardMember,
 } from "./contracts.ts";
 import { AlreadyOnBoard, NotAsAsked } from "./failures.ts";
-import { inviteLine, removeMemberLine } from "./lines.ts";
+import { inviteLine, orRefused, removeMemberLine } from "./lines.ts";
 import { note, requireScope, service } from "./service.ts";
 import { memberCalled, membersOf } from "./who.ts";
 
@@ -110,12 +110,12 @@ export const listBoardMembersLive = implement(
 
 export const describeInviteLive = implementDescription(
   describeInvite,
-  inviteLine
+  orRefused(inviteLine, "Too long an address")
 );
 
 export const describeRemoveBoardMemberLive = implementDescription(
   describeRemoveBoardMember,
-  removeMemberLine
+  orRefused(removeMemberLine, "Too long a username")
 );
 
 export const boardMembersLive = [

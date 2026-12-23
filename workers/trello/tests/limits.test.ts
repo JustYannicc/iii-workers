@@ -35,6 +35,7 @@ import {
   reopenBoard,
   setCardMembers,
   updateBoard,
+  updateCard,
   updateCheckItem,
   updateCheckItemTelling,
   updateComment,
@@ -229,7 +230,7 @@ test("a copy to another board is one the person read as such, comments and attac
   assert.ok(line._tag === "Success");
   assert.equal(
     line.success.summary,
-    'Copy the Trello card "Quarterly report" of the board "Roadmap" to ANOTHER board, "Roadmap", list "To do", with its comments, attachments, members: its members can then see it. As default account (AbCd1234)'
+    'Copy the Trello card "Quarterly report" of the board "Roadmap" to ANOTHER board, "Roadmap", list "To do", with its comments, attachments, members: its members (and a paid Workspace\'s admins) can then see it. As default account (AbCd1234)'
   );
 });
 
@@ -246,7 +247,12 @@ for (const [level, right, wrong, words] of [
     [MEMBERS, EVERYONE],
     "everyone in its Workspace can then see",
   ],
-  ["private", MEMBERS, [EVERYONE, WORKSPACE_WIDE], "its members can then see"],
+  [
+    "private",
+    MEMBERS,
+    [EVERYONE, WORKSPACE_WIDE],
+    "its members (and a paid Workspace's admins) can then see",
+  ],
 ] as const) {
   test(`a card is copied and a list moved to a board seen as ${level} only when the person read so`, async () => {
     const has = boardsSeenBy(level);
@@ -758,6 +764,69 @@ test("what an update replaced comes back also when Trello's answer is not what w
   assert.deepEqual(item.result.success.before, { name: CHECK_ITEM.name });
   assert.deepEqual(item.result.success.not_as_asked, ["name"]);
 });
+
+/** Trello taking a new date for a card and nothing else. */
+const onlyDated: Has = ({ method }, usual) =>
+  method === "PUT" ? { ...CARD, due: "2026-12-24T17:00:00.000Z" } : usual;
+
+test("a card Trello changed otherwise than asked says so beside what it was before", async () => {
+  const input = {
+    due: "2026-12-24T17:00:00Z",
+    id: "AbCd1234",
+    label_ids: [],
+    name: "Next report",
+  };
+  const changed = await allowed(updateCard, input, onlyDated);
+  assert.ok(changed.result._tag === "Success", JSON.stringify(changed.result));
+  // The date is the same moment, written another way.
+  assert.deepEqual(changed.result.success.not_as_asked, ["labels", "name"]);
+  assert.deepEqual(changed.result.success.before, {
+    due: CARD.due,
+    label_ids: CARD.idLabels,
+    name: CARD.name,
+  });
+  const archived = await allowed(updateCard, { closed: true, id: "AbCd1234" });
+  assert.ok(archived.failure?._tag === "NotAsAsked");
+  assert.deepEqual(archived.failure.fields, ["closed"]);
+});
+
+test("a card's labels in another order are the ones asked for", async () => {
+  const label_ids = ["5abbe4b7ddc1b351ef961432", "5abbe4b7ddc1b351ef961431"];
+  const { result } = await allowed(
+    updateCard,
+    { id: "AbCd1234", label_ids },
+    ({ method }, usual) =>
+      method === "PUT" ? { ...CARD, idLabels: label_ids.toReversed() } : usual
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.not_as_asked, undefined);
+});
+
+for (const [who, idMember] of [
+  ["someone else", OTHER],
+  ["nobody", null],
+] as const) {
+  test(`an item Trello gives to ${who} than asked is a failure, though its date changed too`, async () => {
+    const { changes, failure } = await allowed(
+      updateCheckItemTelling,
+      {
+        ...card,
+        due: "2026-12-24T17:00:00Z",
+        id: CHECK_ITEM.id,
+        name_now: CHECK_ITEM.name,
+        username: WHO.username,
+        username_now: null,
+      },
+      ({ method }, usual) =>
+        method === "PUT"
+          ? { ...CHECK_ITEM_ANSWER, due: "2026-12-24T17:00:00Z", idMember }
+          : usual
+    );
+    assert.ok(failure?._tag === "NotAsAsked");
+    assert.deepEqual(failure.fields, ["member"]);
+    assert.equal(changes.length, 1);
+  });
+}
 
 for (const color of ["lime_dark", "black_light", "purple"] as const) {
   test(`a label takes back every color Trello has: ${color}`, async () => {
