@@ -14,7 +14,6 @@ import {
   findSuite,
   forgetAccount,
   linkOf,
-  membersOf,
   modifyAccount,
   now,
   onOf,
@@ -33,6 +32,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
+import { appSuite } from "./apart.ts";
 import { sendAs, whyNotList } from "./api.ts";
 import { Attempts } from "./attempts.ts";
 import { checkAccount as check, checkAll } from "./check.ts";
@@ -82,7 +82,7 @@ import { ownPlace } from "./place.ts";
 import { sweepRefusals } from "./refused-registrations.ts";
 import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import { wrongDoor } from "./secret-answers.ts";
-import { choiceAfter, keptOut } from "./service-choice.ts";
+import { keptOut, rechosen } from "./service-choice.ts";
 import { serviceForRequest, whyNotSent } from "./service-for-request.ts";
 import { Roles, sendSigned } from "./signed.ts";
 import { atSite } from "./sites.ts";
@@ -269,21 +269,21 @@ export const labelAccountLive = implement(labelAccount, (input) =>
 export const leaveOutServicesLive = implement(leaveOutServices, (input) =>
   Effect.gen(function* leaveOutServicesHandler() {
     const { record, suite } = yield* resolveAccount(input);
-    const members = new Set((yield* membersOf(suite)).map(({ id }) => id));
+    // One list on the page holds the suites kept apart from this one too.
+    const members = new Set(
+      (yield* services.list)
+        .filter((member) => appSuite(suiteOf(member)) === appSuite(suite))
+        .map(({ id }) => id)
+    );
     const leftOut = input.left_out.filter((id) => members.has(id));
     // Leaving out a service the provider withheld settles it.
-    yield* updateAccount(record, (current) => {
-      const { left_out: _left, withheld: _withheld, ...kept } = current;
-      const on = Object.keys(onOf(current));
-      return {
-        ...kept,
-        ...choiceAfter(current, {
-          asked: [],
-          leftOut: keptOut(current, leftOut, [...members]),
-          on,
-        }),
-      };
-    });
+    yield* updateAccount(record, (current) =>
+      rechosen(current, {
+        asked: [],
+        leftOut: keptOut(current, leftOut, [...members]),
+        on: Object.keys(onOf(current)),
+      })
+    );
     const log = yield* EvlogLogger;
     log.set({ connect: { left_out: leftOut, suite } });
     return yield* publicAccount(yield* findAccount(suite, record.account));

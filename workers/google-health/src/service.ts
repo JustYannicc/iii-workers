@@ -1,6 +1,5 @@
-// How Google Health signs people in and where its API lives. Google Health is services of the
-// Google suite: a person's Google sign-in serves Gmail, Drive and the rest, and turning a Google
-// Health service on asks Google only for that service's scopes.
+// How Google Health signs people in and where its API lives. One press on Connections signs in to
+// Google and to Google Health, which has a grant of its own.
 //
 // The API is the Google Health API v4: https://developers.google.com/health. It replaces the
 // Fitbit Web API, whose turndown Google announced for 30 September 2026
@@ -10,8 +9,8 @@
 // Connect turns a service on only when all its scopes were granted, so everything beyond the
 // everyday reads is a service of its own that a person turns on by itself (`opt_in`): each group of
 // restricted scopes. An account is read without granting a write, an ECG or a cycle.
-// Google keeps one token per account with every scope granted so far, so a request through one
-// service carries the scopes of the others turned on too. No service asks for a scope that writes,
+// Google keeps one token per grant, so a request through one of these services carries the scopes
+// of the others turned on too. No service asks for a scope that writes,
 // but nutrition's, which is also how Google reads nutrition: the logs refuse (logs.ts).
 import { defineService, suites } from "connect/service";
 
@@ -19,20 +18,14 @@ import { defineService, suites } from "connect/service";
 export const SCOPE = "https://www.googleapis.com/auth/googlehealth";
 const BASE_URL = "https://health.googleapis.com";
 
-/**
- * Google Health answers 403 DISALLOWED_OAUTH_SCOPES to a token that also carries another Google
- * API's scopes, and one Google sign-in has one token for every service that is on.
- */
-const KNOWN_LIMIT =
-  "Google may refuse health data while the account also has other Google services on";
-/** Not ticked by itself while that limit stands. Both go together. */
-const UNTICKED = "Off by default";
+// Google Health answers 403 DISALLOWED_OAUTH_SCOPES to a token that also carries another Google
+// API's scopes, so its services have a grant apart from Gmail's and the rest.
+const apart = "google-health";
 
 export const service = defineService(
   suites.google({
     base_url: BASE_URL,
-    known_limit: KNOWN_LIMIT,
-    unticked_because: UNTICKED,
+    apart,
     about: "Read activity, sleep and body measurements",
     id: "google-health",
     name: "Google Health",
@@ -63,8 +56,7 @@ const optIn = (
     suites.google({
       about,
       base_url: BASE_URL,
-      known_limit: KNOWN_LIMIT,
-      unticked_because: UNTICKED,
+      apart,
       id,
       name,
       opt_in: true,

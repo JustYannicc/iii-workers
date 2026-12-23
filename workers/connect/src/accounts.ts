@@ -28,6 +28,7 @@ import {
   personMatcher,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
+import { appSuite } from "./apart.ts";
 import { CheckRetry, missedRead } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
 import {
@@ -740,6 +741,37 @@ export const accountsOf = Effect.fnUntraced(function* accountsOf(
     .toSorted(accountOrder);
 });
 
+/** Every account that signed in through a suite's OAuth apps, those of suites kept apart too. */
+export const accountsOfApp = Effect.fnUntraced(function* accountsOfApp(
+  suite: string
+) {
+  return (yield* accountsOf()).filter(
+    (record) => appSuite(record.service) === appSuite(suite)
+  );
+});
+
+/**
+ * The account of a suite kept apart that is a person's, and the name a new one takes there: the
+ * same as in the other suite, unless someone else has it.
+ */
+export const accountApart = Effect.fnUntraced(function* accountApart(
+  suite: string,
+  person: string,
+  name: string
+) {
+  const records = yield* accountsOf(suite);
+  const theirs = records.find(({ identity }) => identity.id === person);
+  if (theirs !== undefined) {
+    return theirs.account;
+  }
+  const taken = new Set(records.map(({ account }) => account));
+  let free = name;
+  for (let n = 2; taken.has(free); n += 1) {
+    free = `${name.slice(0, 28)}-${n}`;
+  }
+  return free;
+});
+
 /**
  * The account calls use when they name none: the one that was chosen, else the only one there
  * is. With several accounts and none chosen there is no default, and nothing is guessed.
@@ -1030,6 +1062,7 @@ export const renewalInto = (
     reason: _reason,
     renewed_at: _renewed,
     signed_in_at: _signedIn,
+    not_for_account: _notFor,
     withheld: _withheld,
     ...kept
   } = stored;
@@ -1647,7 +1680,10 @@ const shown = (
       (id) =>
         !turnedOn.includes(id) &&
         registered.some(
-          (service) => service.id === id && suiteOf(service) === record.service
+          // A choice made on one list covers the suites kept apart from it too.
+          (service) =>
+            service.id === id &&
+            appSuite(suiteOf(service)) === appSuite(record.service)
         )
     );
   const refusal = blockedSite(record, place, registered);
@@ -1679,10 +1715,15 @@ const shown = (
       "reason",
       "secret",
       "signed_in_at",
+      "not_for_account",
       "withheld",
     ]),
     ...choiceAfter(undefined, {
-      asked: known(record.withheld),
+      asked: known([
+        ...(record.withheld ?? []),
+        ...(record.not_for_account ?? []),
+      ]),
+      notFor: known(record.not_for_account),
       leftOut: known(record.left_out),
       on: turnedOn,
     }),

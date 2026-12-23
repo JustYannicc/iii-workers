@@ -11,10 +11,13 @@ import type { ComponentProps } from "react";
 
 import type { Start } from "./actions.ts";
 import {
+  addLabel,
   chosenInput,
   leftOutOf,
   likelyRefused,
+  missingFrom,
   namesIn,
+  pagesOf,
   startsTicked,
   ticksAgain,
   without,
@@ -62,10 +65,13 @@ const seen = (
 
 /** What the person confirms by going on: where it goes, with which app, and what moved. */
 const ReviewLines = ({
+  asked,
   suite,
   review,
   row,
 }: {
+  /** The sign-in it is about, whose further pages are said with why. */
+  asked?: SignInInput | undefined;
   suite: SuiteRow;
   review: ProviderReview | undefined;
   /** The account it signs in again; none for a new one. */
@@ -74,12 +80,24 @@ const ReviewLines = ({
   if (review === undefined) {
     return null;
   }
+  const pages = pagesOf(suite, asked);
   return (
     <div className={`flex flex-col gap-1 ${QUIET}`}>
       <p className="[overflow-wrap:anywhere]">
         You sign in at {review.address} with the app {review.client}
         {row !== undefined && `, for ${accountTitle(row).title}`}.
       </p>
+      {pages.count > 1 && (
+        <p>
+          {suite.name} shows {pages.count} pages, one after the other. Allow
+          each one.
+        </p>
+      )}
+      {pages.apart.map(({ because, name, suite: apart }) => (
+        <p key={apart}>
+          {name} gets its own page. {because}
+        </p>
+      ))}
       {review.moves.map(({ name, from, to }) => (
         <p className="[overflow-wrap:anywhere]" key={`${name} ${from}`}>
           {name} moved from {from} to {to}.
@@ -210,7 +228,8 @@ const words = (suite: SuiteRow, { another, row }: Choosing) => {
     };
   }
   return {
-    description: `Everything ticked is asked for in one sign-in at ${suite.name}. Untick what you don't want for this account. You can add it later.`,
+    description:
+      "Untick what you don't want for this account. You can add it later.",
     title:
       another === true
         ? `Add another ${suite.name} account`
@@ -314,7 +333,7 @@ const ChooseServices = ({
       open
     >
       <div className="flex flex-col gap-5">
-        <ReviewLines review={review} row={row} suite={suite} />
+        <ReviewLines asked={input} review={review} row={row} suite={suite} />
         <ServiceChecklist
           onChange={(next) => {
             setProblem(undefined);
@@ -391,11 +410,102 @@ const RefusalOffer = ({
         </Button>
       )}
       <ReviewLines
+        asked={input}
         review={review}
         row={suite.accounts.find((row) => row.account === asked.account)}
         suite={suite}
       />
     </div>
+  );
+};
+
+/** Beside the button on a connected account's row, which names its app already: where it goes. */
+const RowLines = ({
+  asked,
+  review,
+  suite,
+}: {
+  asked: SignInInput;
+  review: ProviderReview;
+  suite: SuiteRow;
+}) => {
+  const { count } = pagesOf(suite, asked);
+  return (
+    <div className={`order-last basis-full ${QUIET} [overflow-wrap:anywhere]`}>
+      <p>
+        Opens {URL.parse(review.address)?.host ?? review.address}.
+        {count > 1 &&
+          ` It shows ${count} pages, one after the other: allow each one.`}
+      </p>
+      {review.moves.map(({ name, from, to }) => (
+        <p key={`${name} ${from}`}>
+          {name} moved from {from} to {to}.
+        </p>
+      ))}
+    </div>
+  );
+};
+
+/**
+ * Everything an account lacks, added in one press on its row, with the list beside it for whoever
+ * wants less.
+ */
+export const AddMissing = ({
+  suite,
+  row,
+  title,
+  prepare,
+  onStart,
+  onChoose,
+}: {
+  suite: SuiteRow;
+  row: AccountRow;
+  title: string;
+  prepare: (action: Action) => Action;
+  onStart: Start;
+  onChoose: () => void;
+}) => {
+  const missing = missingFrom(suite, row);
+  const chosen = chosenInput(
+    suite,
+    new Set(missing.map(({ id }) => id)),
+    { account: row.account },
+    row
+  );
+  const input =
+    chosen === undefined
+      ? undefined
+      : prepare({ input: chosen, kind: "sign-in" }).input;
+  const review = useReview(input);
+  if (input === undefined) {
+    return null;
+  }
+  const label = addLabel(missing);
+  return (
+    <>
+      <Button
+        aria-label={`${label} for ${title}`}
+        onClick={() => {
+          onStart(suite, seen(input, review));
+        }}
+        size="sm"
+      >
+        {label}
+      </Button>
+      {missing.length > 1 && (
+        <Button
+          aria-label={`Choose services for ${title}`}
+          onClick={onChoose}
+          size="sm"
+          variant="outline"
+        >
+          Choose
+        </Button>
+      )}
+      {review !== undefined && (
+        <RowLines asked={input} review={review} suite={suite} />
+      )}
+    </>
   );
 };
 

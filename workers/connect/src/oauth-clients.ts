@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 
 import { Effect, Option, Schema, Semaphore } from "effect";
 
+import { appSuite } from "./apart.ts";
 import { collection } from "./records.ts";
 
 /** The single OAuth app kept per suite before clients had names. Its address can still be bound on first use. */
@@ -71,13 +72,16 @@ const fromLegacy = (app: typeof OperatorClient.Type): Clients => ({
   clients: [{ ...app, client_ref: LEGACY_REF, name: LEGACY_NAME }],
 });
 
-/** A suite's clients: its record, or the client from before names, or none. Writes nothing. */
+/**
+ * A suite's clients: its record, or the client from before names, or none. Writes nothing. A suite
+ * kept apart has none of its own: here and in every write below, its clients are the other suite's.
+ */
 export const clientsOf = Effect.fnUntraced(function* clientsOf(suite: string) {
-  const stored = yield* suiteClients.get(suite);
+  const stored = yield* suiteClients.get(appSuite(suite));
   if (Option.isSome(stored)) {
     return stored.value;
   }
-  return Option.match(yield* operatorClients.get(suite), {
+  return Option.match(yield* operatorClients.get(appSuite(suite)), {
     onNone: () => NO_CLIENTS,
     onSome: fromLegacy,
   });
@@ -87,7 +91,7 @@ export const clientsOf = Effect.fnUntraced(function* clientsOf(suite: string) {
 export const stillLegacy = Effect.fnUntraced(function* stillLegacy(
   suite: string
 ) {
-  return Option.isNone(yield* suiteClients.get(suite));
+  return Option.isNone(yield* suiteClients.get(appSuite(suite)));
 });
 
 export const byRef = (view: Clients, ref: string) =>
@@ -254,7 +258,7 @@ export const changeClients = <W>(
         if ("refused" in next) {
           return { _tag: "refused", why: next.refused } satisfies Changed<W>;
         }
-        if (yield* suiteClients.create(suite, next.ok)) {
+        if (yield* suiteClients.create(appSuite(suite), next.ok)) {
           return {
             _tag: "changed",
             after: next.ok,
@@ -264,7 +268,7 @@ export const changeClients = <W>(
         continue;
       }
       let refusal: { readonly why: W } | undefined;
-      const swapped = yield* suiteClients.modify(suite, (stored) => {
+      const swapped = yield* suiteClients.modify(appSuite(suite), (stored) => {
         const next = change(stored);
         if ("refused" in next) {
           refusal = { why: next.refused };
@@ -299,7 +303,7 @@ export const bindPlace = Effect.fnUntraced(function* bindPlace(
   at: string
 ) {
   if (ref === LEGACY_REF && (yield* stillLegacy(suite))) {
-    yield* operatorClients.modify(suite, (current) =>
+    yield* operatorClients.modify(appSuite(suite), (current) =>
       current.signs_in_at === undefined
         ? Option.some({ ...current, signs_in_at: at })
         : Option.none()

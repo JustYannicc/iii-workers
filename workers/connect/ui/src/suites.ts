@@ -89,6 +89,12 @@ export interface ServiceChoice {
   readonly untickedBecause?: string;
   /** A host outside the provider's own the account's access would go to. */
   readonly sendsTo?: string;
+  /** The provider is asked for it on a page of its own, in the same press: what it is, and why. */
+  readonly apart?: {
+    readonly suite: string;
+    readonly name: string;
+    readonly because: string;
+  };
 }
 
 /** An account's website sign-in that waits for the person in a tab of iii's browser. */
@@ -107,6 +113,8 @@ export interface AccountRow {
     readonly on: readonly string[];
     readonly leftOut: readonly string[];
     readonly withheld: readonly string[];
+    /** Those this account can never use. */
+    readonly cannot: readonly string[];
   };
   /** The name the person gave a website account, whose stored name calls go on using. */
   readonly title?: string;
@@ -336,6 +344,8 @@ export interface OAuthApp {
 }
 
 export interface SuiteRow {
+  /** Kept apart from another suite, whose row is where an account is added (src/apart.ts). */
+  readonly apart?: true;
   /**
    * The services one consent can cover, for the person to choose from: only where the suite signs
    * in at a provider that is asked per service and has several.
@@ -659,6 +669,13 @@ const choicesOf = (
     if (member.sends_to !== undefined) {
       choice.sendsTo = member.sends_to;
     }
+    if (member.apart !== undefined && member.suite !== row.id) {
+      choice.apart = {
+        because: member.apart.because,
+        name: member.suite_name,
+        suite: member.suite,
+      };
+    }
     return [choice];
   });
   return offered.length > 1 ? offered : undefined;
@@ -968,7 +985,19 @@ export const signInsOf = (
     (service) => service.suite
   );
   const apps = Map.groupBy(clients, (client) => client.suite);
+  // Kept apart from another suite, asked for with it in one press: listed there, and a row of its
+  // own only once it has an account, whose sign-in may end on its own.
+  const besides = (suite: string) =>
+    services.filter(
+      ({ apart, suite: own }) => apart?.with === suite && own !== suite
+    );
   return [...bySuite.entries()]
+    .filter(
+      ([id, members]) =>
+        !members.some(
+          ({ apart }) => apart !== undefined && bySuite.has(apart.with)
+        ) || regular.some((account) => account.service === id)
+    )
     .map(([id, members]): SuiteRow | undefined => {
       const sorted = members.toSorted((a, b) => a.name.localeCompare(b.name));
       // The row's forms, links and sign-in come from the suite's own worker's services only: a
@@ -989,7 +1018,10 @@ export const signInsOf = (
           .map((account) =>
             withOpenSignIn(accountRow(account, sorted, peers), account)
           ),
-        ...appOf(apps.get(id), first, own),
+        // Its app is set on the row of the suite it is kept apart from.
+        ...(first.apart === undefined
+          ? appOf(apps.get(id), first, own)
+          : { apart: true as const, providerTab: true as const }),
         connect: actionFor(first),
         id,
         name: first.suite_name,
@@ -1042,18 +1074,45 @@ export const signInsOf = (
         }
         row.asksSite = asks;
       }
-      const choices = choicesOf(row, sorted);
+      const beside = besides(id);
+      const choices = choicesOf(row, [...sorted, ...beside]);
       if (choices !== undefined) {
         row.choices = choices;
         row.accounts = row.accounts.map((account) => {
           const peer = peers.find((each) => each.account === account.account);
+          const theirs = regular.filter(
+            (each) =>
+              beside.some(({ suite }) => suite === each.service) &&
+              each.identity.id === peer?.identity.id
+          );
+          const on = [peer, ...theirs].flatMap((each) => each?.services ?? []);
           return {
             ...account,
             choice: {
+              cannot: peer?.not_for_account ?? [],
               leftOut: peer?.left_out ?? [],
-              on: peer?.services ?? [],
-              withheld: peer?.withheld ?? [],
+              on,
+              withheld: (peer?.withheld ?? []).filter(
+                (service) => !on.includes(service)
+              ),
             },
+            turnOn:
+              // A row that offers nothing now offers none of these either.
+              account.siteBlocked === true || row.needsApp !== undefined
+                ? account.turnOn
+                : [
+                    ...account.turnOn,
+                    ...beside
+                      .filter(
+                        (member) =>
+                          canConnect(member) && !on.includes(member.id)
+                      )
+                      .map((member) => ({
+                        action: actionFor(member, account.account),
+                        name: member.name,
+                        service: member.id,
+                      })),
+                  ],
           };
         });
       }

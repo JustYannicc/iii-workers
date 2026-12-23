@@ -51,7 +51,7 @@ export const account = (
   identity: { id: name, name: `${name}@example.com` },
   labels: [],
   scopes: [],
-  service: "google",
+  service: "google-health",
   services: ["google-health"],
   sign_in_url: `https://engine.example.com/connect/start?service=google-health&account=${name}`,
   status: "connected",

@@ -10,7 +10,7 @@ const scope = (name: string) => `https://www.googleapis.com/auth/${name}`;
 const google = suites.google({
   about: "Manage the users, groups and devices of a Workspace",
   limited_to: "Only for Workspace administrators",
-  unticked_because: "Off by default",
+  workspace_only: true,
   base_url: "https://admin.googleapis.com",
   id: "google-admin",
   name: "Google Admin",

@@ -30,7 +30,7 @@ export const directory = defineService(
     base_url: "https://people.googleapis.com",
     about: "Look up colleagues",
     limited_to: "Only for Google Workspace accounts",
-    unticked_because: "Off by default",
+    workspace_only: true,
     id: "google-contacts-directory",
     name: "Google Contacts directory",
     // An import turns it on only when it names it.

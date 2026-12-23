@@ -16,6 +16,7 @@ import {
 } from "./accounts.ts";
 import { publicHost, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
+import { apartOf, appSuite } from "./apart.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
   isAmazon,
@@ -724,7 +725,9 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
     other !== undefined &&
     other.id !== service.id &&
     !replaced.has(other.id) &&
-    suiteOf(other) !== suite
+    suiteOf(other) !== suite &&
+    // Stored from before its suite was kept apart: its own worker is about to register it anew.
+    (apartOf(suite) === undefined || suiteOf(other) !== appSuite(suite))
   ) {
     return say("services.suite-is-service", { suite: suiteNameOf(service) });
   }

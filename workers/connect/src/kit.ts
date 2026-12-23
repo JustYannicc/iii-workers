@@ -557,6 +557,16 @@ export const googleErrors: NonNullable<Service["errors"]> = {
   ],
 };
 
+/** The mail domains of private Google accounts, which no Workspace manages. */
+const PRIVATE_GMAIL = ["gmail.com", "googlemail.com"];
+
+/** Google's sign-in, and the two kept apart from it (apart.ts). */
+const GOOGLE_SUITES = {
+  google: { id: "google", name: "Google" },
+  "google-cloud": { id: "google-cloud", name: "Google Cloud" },
+  "google-health": { id: "google-health", name: "Google Health" },
+};
+
 /**
  * Sign-in suites: services that share one sign-in. Each gives the service everything about signing
  * in; the service adds what is its own.
@@ -581,6 +591,13 @@ export const suites = {
     readonly known_limit?: string;
     /** Why the page does not tick it by itself. */
     readonly unticked_because?: string;
+    /** Whether only a Workspace account can use it: a private Gmail account then leaves it off. */
+    readonly workspace_only?: boolean;
+    /**
+     * A grant of its own, in the same press: for what would end or spoil the rest of the Google
+     * sign-in (connect's apart.ts says why for each).
+     */
+    readonly apart?: "google-cloud" | "google-health";
     readonly withhold?: readonly Withheld[];
     /** An import needs to name this service or find it already on for the account. */
     readonly opt_in?: boolean;
@@ -608,7 +625,7 @@ export const suites = {
     // Where whoever runs the engine registers the one Google app, for the Connections page.
     connecting: {
       app_from: {
-        how: "Google Cloud console, Credentials: open your OAuth client (Web application), add the address shown here under Authorized redirect URIs, Save. No client yet: Create credentials, OAuth client ID, Web application. Enable each service's API. Consent screen in Testing: add yourself as a test user.",
+        how: "Google Cloud console, Credentials: open your OAuth client (Web application), add the address shown here under Authorized redirect URIs, Save. No client yet: Create credentials, OAuth client ID, Web application. Consent screen in Testing: add yourself as a test user.",
         url: "https://console.cloud.google.com/apis/credentials",
       },
     },
@@ -622,6 +639,7 @@ export const suites = {
     name: service.name,
     ...wordsOf(service),
     ...(service.opt_in === true ? { opt_in: true } : {}),
-    suite: { id: "google", name: "Google" },
+    ...(service.workspace_only === true ? { not_for: PRIVATE_GMAIL } : {}),
+    suite: GOOGLE_SUITES[service.apart ?? "google"],
   }),
 };

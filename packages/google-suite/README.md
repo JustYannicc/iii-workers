@@ -38,7 +38,7 @@ pnpm call <service>::<things>::<verb> '{}'
 pnpm engine stop
 ```
 
-It answers as connect does where a worker could tell: a service that did not register, or whose description is not in the `google` suite, is `UnknownService` or `ServiceRejected`; an unknown account is `AccountNotFound` for the suite. A fake's 401 is passed on as an answer: connect's renew-and-retry is not played.
+It answers as connect does where a worker could tell: a service that did not register, or whose description is in none of Google's suites, is `UnknownService` or `ServiceRejected`; an unknown account is `AccountNotFound` for the suite. A fake's 401 is passed on as an answer: connect's renew-and-retry is not played.
 
 It refuses an `III_URL` that is not on this machine or is on the default port 49134, and stops before registering anything when the engine already serves `connect::request`: on a shared engine it would take connect's function ids away from the real connect, and a tunnel to one looks local.
 

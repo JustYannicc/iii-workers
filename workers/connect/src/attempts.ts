@@ -38,6 +38,8 @@ interface Entry {
   row?: true;
   /** Connect's own page for how it ended, shown when no console is known to go back to. */
   page?: PageResponse;
+  /** What the same press asks the provider for next: the page that says so and goes there. */
+  step?: PageResponse;
   /** A sign-in mcp-client runs: the account, by its label and its entry's full name there. */
   mcp?: { readonly label: string; readonly server: string };
   web?: {
@@ -55,6 +57,8 @@ export interface Progress {
    * not even when a read at the deadline had already said so. `done` or `failed` must follow.
    */
   readonly approved: Effect.Effect<void>;
+  /** It waits until then: a press that goes on to another sign-in waits for that one. */
+  readonly until: (until: number) => Effect.Effect<void>;
   readonly done: (account: string) => Effect.Effect<void>;
   readonly failed: (reason: Said, redirectUri?: string) => Effect.Effect<void>;
 }
@@ -115,6 +119,12 @@ const progress = (id: string, entry: Entry): Progress => {
       delete entry.seen;
       delete entry.page;
     }),
+    until: (until) =>
+      Effect.sync(() => {
+        if (entry.status.state === "waiting") {
+          entry.until = until;
+        }
+      }),
     done: (account) => end({ account, service, state: "done" }),
     failed: (reason, redirectUri) => {
       const status = failure(service, reason);
@@ -293,6 +303,32 @@ const make = () => {
         entry.page ??= page;
         return true;
       }),
+    /** The page that takes a sign-in's tab to the next one of the same press, or none any more. */
+    setStep: (id: string, step: PageResponse | undefined) =>
+      Effect.sync(() => {
+        const entry = entries.get(id)?.entry;
+        if (entry === undefined) {
+          return;
+        }
+        if (step === undefined) {
+          delete entry.step;
+        } else {
+          entry.step = step;
+        }
+      }),
+    stepOf: (id = "") =>
+      Clock.currentTimeMillis.pipe(
+        Effect.map((at) => {
+          const entry = entries.get(id)?.entry;
+          return Option.fromNullishOr(
+            entry === undefined ||
+              expired(entry, at) ||
+              entry.status.state !== "waiting"
+              ? undefined
+              : entry.step
+          );
+        })
+      ),
     pageOf: (id = "") =>
       Clock.currentTimeMillis.pipe(
         Effect.map((at) => {
