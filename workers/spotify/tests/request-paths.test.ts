@@ -15,6 +15,7 @@ import {
   removePlaylistItems,
   reorderPlaylistItems,
   replacePlaylistItems,
+  updatePlaylist,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { changes } from "./changes.ts";
@@ -33,6 +34,11 @@ const cases: readonly (readonly [
     "getting a playlist",
     call(getPlaylist, { account: "personal", id: ID }),
     ["GET /v1/playlists/37i9dQZF1DXcBWIGoYBM5M"],
+  ],
+  [
+    "renaming a playlist",
+    call(updatePlaylist, { id: ID, name: "Focus" }),
+    ["PUT /v1/playlists/37i9dQZF1DXcBWIGoYBM5M"],
   ],
   [
     "listing a playlist's items",
@@ -82,7 +88,7 @@ for (const [name, effect, expected] of cases) {
 }
 
 for (const one of changes) {
-  test(`${one.id} sends ${one.expected.paths.join(", ")}`, async () => {
+  test(`${one.name} sends ${one.expected.paths.join(", ")}`, async () => {
     const { sent } = await one.approved();
     assert.deepEqual(sent.map(wentTo), one.expected.paths);
   });

@@ -5,15 +5,13 @@
 # readOnly in their contracts.
 #
 # No write is listed: whether an agent's call of one waits for the person is then up to the
-# deployment's gate and its mode. Creating, changing or removing a playlist acts in the person's name
-# where others may see it, and a playback command starts, stops or changes sound in a room someone
-# may be in; spotify::library::save, spotify::library::remove and spotify::playback::seek touch only
-# the person's own library and what they hear.
+# deployment's gate and its mode. Every one but spotify::playlists::open-up can be taken back and
+# runs without asking; a playback command starts, stops or changes sound in a room someone may be in.
 #
-# The worker itself refuses only three without the person's approval of exactly that call (package
-# person-approval): following an artist, unfollowing one, and spotify::playlists::update. Keep them in
-# approval-gate's always_ask, where no mode or grant lifts it. The ::describe functions are what the person reads there; they
-# change nothing.
+# The worker itself refuses spotify::playlists::open-up, which lets others open or change a playlist,
+# without the person's approval of exactly that call (package person-approval). Keep it in
+# approval-gate's always_ask, where no mode or grant lifts it. Its ::describe function is what the
+# person reads there; it changes nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -36,6 +34,4 @@ rules:
   - spotify::recently-played::list
   - spotify::top-tracks::list
   - spotify::top-artists::list
-  - spotify::artists::follow::describe
-  - spotify::artists::unfollow::describe
-  - spotify::playlists::update::describe
+  - spotify::playlists::open-up::describe

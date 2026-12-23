@@ -29,7 +29,8 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 - Spotify lists only devices it can reach now, and never some models. It cannot group speakers: a group made in the speakers' own app shows as one device at most.
 - Removing a playlist removes it from the person's library, as Delete does in Spotify's apps; others who follow it keep it.
 - Search returns at most 10 per kind per page. Lists come in pages: pass `next_offset` back as `offset` until it is null.
-- `spotify::artists::follow`, `spotify::artists::unfollow` and `spotify::playlists::update` ask the person about exactly that call, and fail with `NeedsPersonApproval` otherwise. Each takes the name the artist or playlist has now as `name_now`, which the person reads; `NotWhatWasApproved` means the id names another, so read it again. Only the person's own playlists can be changed.
+- `spotify::playlists::open-up` asks the person about exactly that call, and fails with `NeedsPersonApproval` otherwise. It takes the name the playlist has now as `name_now`, which the person reads; `NotWhatWasApproved` means the id names another, so read it again. The other changes run without asking; `AsksFirst` from one of them means it would let others in: call the function in `function_id`.
+- Only the person's own playlists can be changed.
 - Reading the library, followed artists, recent and top music fails with `SignInRequired` for an account connected before those rights were asked for: its link gives them.
 - Saving something again after `spotify::library::remove` gives it a new date, so its place in Liked Songs is lost.
 - Spotify no longer offers apps like this one new releases, an artist's top tracks, other people's profiles, or a list of someone's playlists. The items of any playlist the person can open can be read, but not of one Spotify itself owns.
@@ -38,8 +39,9 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 
 - `spotify::catalog::search` — tracks, albums, artists or playlists matching a query.
 - `spotify::playlists::list` / `spotify::playlists::get` — the person's playlists; one playlist's details and how many items it holds.
-- `spotify::playlists::create` / `spotify::playlists::remove` — make an empty playlist, private unless asked; remove one from the library.
-- `spotify::playlists::update` — rename one of the person's own playlists, change its description, or make it public (anyone with the link) or private; asks the person.
+- `spotify::playlists::create` / `spotify::playlists::remove` — make an empty, private playlist; remove one from the library.
+- `spotify::playlists::update` — rename one of the person's own playlists, change its description, make it private, or no longer let others change it.
+- `spotify::playlists::open-up` — make a playlist public (anyone with the link), or let others change it; asks the person.
 - `spotify::playlist-items::list` — a playlist's tracks and episodes, in order.
 - `spotify::playlist-items::add` / `spotify::playlist-items::remove` — add items at a position or the end; remove every place an item appears.
 - `spotify::playlist-items::reorder` / `spotify::playlist-items::replace` — move a run of items; set the whole list at once.
@@ -54,7 +56,7 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 - `spotify::library::save` / `spotify::library::remove` — save tracks, albums, shows or episodes, or take them out.
 - `spotify::library::check` — which things are saved, and which artists are followed.
 - `spotify::saved-tracks::list` / `spotify::saved-albums::list` / `spotify::saved-shows::list` / `spotify::saved-episodes::list` — what the person saved.
-- `spotify::artists::follow` / `spotify::artists::unfollow` — follow an artist, or stop; asks the person.
+- `spotify::artists::follow` / `spotify::artists::unfollow` — follow an artist, or stop.
 - `spotify::followed-artists::list` — the artists the person follows.
 - `spotify::recently-played::list` — the tracks played last.
 - `spotify::top-tracks::list` / `spotify::top-artists::list` — what the person plays most, over four weeks, six months or a year.

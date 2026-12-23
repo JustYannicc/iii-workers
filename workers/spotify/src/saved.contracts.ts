@@ -1,5 +1,6 @@
-// The person's library: saving to it, removing from it, and reading what is in it. Nobody else
-// sees it, so the changes are the person's own (`onBehalf: "nobody_else"`). Since February 2026
+// The person's library: saving to it, removing from it, following artists, and reading what is in
+// it. It is their own and can be taken back (`onBehalf: "nobody_else"`), though their profile shows
+// the artists they follow. Since February 2026
 // Spotify has one path for saving and removing anything (PUT and DELETE /me/library).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -14,6 +15,7 @@ import {
   SavableRef,
   SaveCheckRef,
   Show,
+  SpotifyId,
   Track,
 } from "./shapes.ts";
 
@@ -57,6 +59,30 @@ export const removeFromLibrary = defineFunction({
   }),
   onBehalf: "nobody_else",
   output: Changed,
+});
+
+const OneArtist = Schema.Struct({
+  account,
+  id: SpotifyId.annotate({ description: "The artist's id." }),
+});
+
+export const followArtist = defineFunction({
+  description:
+    "Follows an artist from a Spotify account; the person's profile shows it.",
+  error: Failure,
+  id: "spotify::artists::follow",
+  input: OneArtist,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ id: SpotifyId }),
+});
+
+export const unfollowArtist = defineFunction({
+  description: "Stops following an artist from a Spotify account.",
+  error: Failure,
+  id: "spotify::artists::unfollow",
+  input: OneArtist,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ id: SpotifyId }),
 });
 
 export const checkLibrary = defineFunction({

@@ -144,7 +144,7 @@ test("playlist items come from item, or from the older track, and an item Spotif
   assert.equal(listed.next_offset, null);
 });
 
-test("a new playlist is private unless asked otherwise", async () => {
+test("a new playlist is private", async () => {
   const { run, sent } = withConnect(functions, {
     body: playlistAnswer("new1", { items: 0 }),
     status: 201,
