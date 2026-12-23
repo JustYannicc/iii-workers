@@ -212,7 +212,7 @@ test("a declined sign-in says so on the row, and what was typed is still there t
   assert.equal(page.container.querySelector(AWS_PAGE), null);
   await page.press("Connect AWS");
   assert.equal(field("portal").value, PORTAL);
-  assert.equal(field("region").value, "eu-west-1");
+  assert.equal(field("region").value, "Ireland (eu-west-1)");
 });
 
 test("a sign-in AWS does not start says why on the row, in the page's words", async () => {

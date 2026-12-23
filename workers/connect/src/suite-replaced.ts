@@ -143,7 +143,7 @@ export const SIGN_IN_FIELDS = {
  */
 export const SITE_FIELDS = {
   credential: ["kind"],
-  other: ["example", "name", "region"],
+  other: ["example", "name", "region", "options"],
 } as const;
 
 /**
