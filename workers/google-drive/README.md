@@ -109,12 +109,13 @@ An upload and a copy that stay the person's own run without asking. What reaches
 | A new version of an existing file (`replace_id`) | Everyone who can open the file gets it, through its public link too | `google-drive::files::replace` |
 | Copying a Google Sheet | The copy brings a copy of the form it collects answers from. Google says which sheet a form fills, not the other way round, so every Sheet counts | `google-drive::files::copy-any` |
 | Copying a Google Form | Google doesn't say whether the copy of a published form starts out taking answers. `google-forms` may, for its own `google-forms::forms::copy` | `google-drive::files::copy-any` |
+| Copying another file of Google's, such as a script or a site | Its copy may do or show more than the file | `google-drive::files::copy-any` |
 | Copying a shortcut | It may point to any of these | The file it points to, by its own id |
 | Converting to a Google Sheet, unless the file is UTF-8 CSV or TSV without a function in it | A formula such as `=IMAGE(…)` sends what is in the sheet to an address. An Office file isn't looked into. `google-sheets` may, for its own `google-sheets::spreadsheets::import` | Upload it unconverted, then `google-drive::files::copy-any` with `convert_to` |
 
 To replace a file's content or put new content into a shared folder, upload it to My Drive first, then name that file. So the bytes are never among the arguments the person approves: they read both names, the type and the size, and can open the file in Drive before they decide. The call gives names, types and sizes as `google-drive::files::get` does, and the worker refuses (409) when Drive has others. For a new version the content has to come from a file of the person's own that isn't shared, so nobody else can change it in between.
 
-A new file or copy is visible to the person alone, whatever their organisation's default for new files (`ignoreDefaultVisibility`). Drive keeps the version before a replaced one [for 30 days, or until there are 100 newer ones](https://support.google.com/drive/answer/2409045).
+A new file or copy starts out with nobody added by the organisation's default for new files (`ignoreDefaultVisibility`): in a folder of the person's own only they see it, in a shared one its people do. A Google Doc, Sheet, Slides or Form can't be replaced or give content to `::replace`: it has no bytes. Drive keeps the version before a replaced one [for 30 days, or until there are 100 newer ones](https://support.google.com/drive/answer/2409045).
 
 `google-docs`, `google-sheets`, `google-slides` and `google-forms` copy and import through `::upload` and `::copy`, so the same holds there.
 

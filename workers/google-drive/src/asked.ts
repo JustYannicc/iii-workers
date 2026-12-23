@@ -10,7 +10,6 @@ import {
   copyAnyFile,
   describeCopyAny,
   describeReplace,
-  NotDownloadable,
   replaceFile,
 } from "./contracts.ts";
 import type { NamedFile } from "./contracts.ts";
@@ -82,9 +81,6 @@ export const replaceFileLive = implement(replaceFile, (input) =>
         "the file the content comes from is shared or somebody else's, who could change it: upload the content as a file of the person's own"
       );
     }
-    if (from.mime_type.startsWith("application/vnd.google-apps.")) {
-      return yield* new NotDownloadable({ mime_type: from.mime_type });
-    }
     const { base64 } = yield* service.download({
       account,
       method: "GET",
@@ -145,7 +141,7 @@ export const copyAnyFileLive = implement(copyAnyFile, (input) =>
 );
 
 /** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{Cc}\u2028\u2029]/gu;
+const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{Cc}\u2028\u2029\u2800]/gu;
 const escaped = (words: string) =>
   JSON.stringify(words).replaceAll(
     UNSEEN,
@@ -162,7 +158,7 @@ const fitting = (all: readonly string[], most: number) => {
   return past === -1 ? all : all.slice(0, past);
 };
 /** A name in quotes, cut in its middle: how it begins and its ending both say what it is. */
-const quoted = (name: string, most = 48) => {
+const quoted = (name: string, most = 30) => {
   if (escaped(name).length <= most + 2) {
     return escaped(name);
   }
@@ -195,9 +191,9 @@ const KINDS = new Map([
 ]);
 /** What a file is: Google's own by name, any other by the end of its type. */
 const kind = ({ mime_type, size }: NamedFile) =>
-  KINDS.get(mime_type) ?? `${escaped(mime_type.slice(-30))}, ${sized(size)}`;
+  KINDS.get(mime_type) ?? `${escaped(mime_type.slice(-24))}, ${sized(size)}`;
 const inAccount = (account: Account) =>
-  account === undefined ? "" : ` (account ${quoted(account, 20)})`;
+  account === undefined ? "" : ` (account ${quoted(account, 16)})`;
 
 // The names come first and are kept short: the gate cuts a long line at its end.
 export const describeReplaceLive = implementDescription(
@@ -209,19 +205,23 @@ export const describeReplaceLive = implementDescription(
 /** What a copy brings along that its name does not say. */
 const alongWith = (input: typeof copyAnyFile.input.Type) => {
   if (input.convert_to === "spreadsheet") {
-    return "; its formulas may fetch addresses";
+    return ", made a Google Sheet whose formulas may fetch addresses";
+  }
+  if (input.convert_to !== undefined) {
+    return `, made ${KINDS.get(CONVERT[input.convert_to])}`;
   }
   if (input.file.mime_type === SPREADSHEET) {
-    return "; if it collects a form's answers, the form is copied too";
+    return ", with the form it collects answers from, if any";
   }
   return input.file.mime_type === FORM
-    ? "; the copy may take answers at once"
+    ? ", which may take answers at once"
     : "";
 };
+// What it brings along comes before the names of the copy and the folder, so no cut takes it off.
 export const describeCopyAnyLive = implementDescription(
   describeCopyAny,
   (input: typeof copyAnyFile.input.Type) =>
-    `Google Drive${inAccount(input.account)}: copy ${quoted(input.file.name)} (${kind(input.file)}) into ${quoted(input.folder.name)}, for everyone that folder is shared with${input.convert_to === undefined ? "" : `, as ${KINDS.get(CONVERT[input.convert_to])}`}${alongWith(input)}`
+    `Google Drive${inAccount(input.account)}: copy ${quoted(input.file.name)} (${kind(input.file)}${alongWith(input)})${input.new_name === undefined ? "" : ` as ${quoted(input.new_name)}`} into ${quoted(input.folder.name)}, for everyone in that folder`
 );
 
 export const askedHandlers = [

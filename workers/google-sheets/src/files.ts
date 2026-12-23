@@ -29,7 +29,7 @@ export const fileRoutes = [
     copySpreadsheet,
     "make a copy",
     DRIVE,
-    viaDrive("google-drive::files::copy")
+    viaDrive("google-drive::files::copy-any, which needs the person's approval")
   ),
   refuse(
     shareSpreadsheet,

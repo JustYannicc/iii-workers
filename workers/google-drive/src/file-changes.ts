@@ -117,19 +117,28 @@ export const updateFileLive = implement(updateFile, (input) =>
   )
 );
 
-/** Why the open function leaves a file of this type to one that asks, by its type. */
-const ASKS_FIRST = new Map([
+/** Google's own types a copy of which is only a copy; a file that is none of Google's is one too. */
+const PLAIN_COPIES: ReadonlySet<string> = new Set([
+  MIME.document,
+  MIME.drawing,
+  MIME.presentation,
+]);
+const isPlainCopy = (type: string) =>
+  !type.startsWith("application/vnd.google-apps.") || PLAIN_COPIES.has(type);
+
+/** Why the open function leaves a file of this type to one that asks. */
+const asksFirst = (type: string) => {
+  if (type === SHORTCUT) {
+    return "the file is a shortcut, and what it points to may be any file: copy that one by its own id, the original's shortcut_to";
+  }
   // Only the form says which sheet its answers go to, so of a sheet it cannot be told.
   // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Form.FIELDS.linked_sheet_id
-  [
-    SPREADSHEET,
-    "the file is a Google Sheet, whose copy brings a copy of the form it collects answers from, if it has one: use google-drive::files::copy-any, which needs the person's approval",
-  ],
-  [
-    SHORTCUT,
-    "the file is a shortcut, and what it points to may be any file: copy that one by its own id, the original's shortcut_to",
-  ],
-]);
+  const why =
+    type === SPREADSHEET
+      ? "a Google Sheet, whose copy brings a copy of the form it collects answers from, if it has one"
+      : "of a type whose copy may do or show more than the file itself";
+  return `the file is ${why}: use google-drive::files::copy-any, which needs the person's approval`;
+};
 const isForms = (worker: string) => worker === "google-forms";
 
 /** What a file is, and the folders it is in as far as the account sees them. */
@@ -157,9 +166,8 @@ export const copyFileLive = implement(copyFile, (input) =>
         "the file is a Google Form, whose copy may be public: use google-drive::files::copy-any, which needs the person's approval"
       );
     }
-    const asksFirst = ASKS_FIRST.get(original.mimeType);
-    if (asksFirst !== undefined) {
-      return yield* refuse(403, asksFirst);
+    if (original.mimeType !== FORM && !isPlainCopy(original.mimeType)) {
+      return yield* refuse(403, asksFirst(original.mimeType));
     }
     const folder = input.parent_id ?? original.parents?.[0] ?? "root";
     yield* notShared(input.account, folder);
