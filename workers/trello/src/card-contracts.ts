@@ -15,6 +15,7 @@ import {
   position,
   seenBy,
 } from "./fields.ts";
+import { setMembersLine, showsEveryone } from "./lines.ts";
 import { Card } from "./shapes.ts";
 
 /** The list a card goes to, by the names the person reads, and who sees its board. */
@@ -85,7 +86,7 @@ export const setCardMembers = defineFunction({
       description:
         "Everyone who is on the card from then on, by the username trello::board-members::list gives, never an id; empty for nobody.",
     }),
-  }),
+  }).check(showsEveryone(setMembersLine)),
   onBehalf: "sends",
   output: Card,
 });

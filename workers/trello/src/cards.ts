@@ -87,18 +87,30 @@ export const getCardLive = implement(getCard, ({ account, id }) =>
   )
 );
 
-/** The words on a card. */
-const getWords = (account: string | undefined, id: string) =>
+/** What an update of a card may replace, under the names it takes them by. */
+const CardThere = Schema.Struct({
+  desc: Card.fields.desc,
+  due: Card.fields.due,
+  idLabels: Card.fields.idLabels,
+  idList: Card.fields.idList,
+  name: Card.fields.name,
+});
+const replaceable = (account: string | undefined, id: string) =>
   service
     .send({
       account,
       method: "GET",
       params: { id },
       path: "/1/cards/{id}",
-      query: { fields: "desc,name" },
+      query: { fields: "desc,due,idLabels,idList,name" },
     })
     .pipe(
-      service.as(Schema.Struct({ desc: Schema.String, name: Schema.String }))
+      service.as(CardThere),
+      Effect.map(({ idLabels, idList, ...same }) => ({
+        ...same,
+        label_ids: idLabels,
+        list_id: idList,
+      }))
     );
 
 /** Refuses to put anyone on a card from a function that does not ask. */
@@ -153,8 +165,8 @@ export const updateCardLive = implement(
       }
       const before = yield* wordsBefore(
         fields,
-        ["desc", "name"],
-        getWords(account, id)
+        ["desc", "due", "label_ids", "list_id", "name"],
+        replaceable(account, id)
       );
       const changed = yield* service
         .send({

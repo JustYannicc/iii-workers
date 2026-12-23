@@ -64,12 +64,13 @@ test("updating a card moves, archives and clears only what was asked", async () 
       list_id: "5abbe4b7ddc1b351ef961416",
     })
   );
-  // The card and the list are on one board, which is looked at first.
-  assert.deepEqual(sent.slice(0, 2).map(wentTo), [
+  // The card and the list are on one board, which is looked at first, then what is replaced.
+  assert.deepEqual(sent.slice(0, 3).map(wentTo), [
     "GET /1/lists/5abbe4b7ddc1b351ef961416?fields=idBoard",
     `GET /1/cards/${CARD.id}?fields=idBoard`,
+    `GET /1/cards/${CARD.id}?fields=desc%2Cdue%2CidLabels%2CidList%2Cname`,
   ]);
-  assert.deepEqual(sent.slice(2), [
+  assert.deepEqual(sent.slice(3), [
     {
       body: {
         closed: true,

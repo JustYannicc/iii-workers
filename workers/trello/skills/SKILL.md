@@ -20,6 +20,7 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - A person asks for a card and names no board: `trello::search::find`.
 - A person wants a checklist made or ticked: `trello::checklists::list` gives the items' ids and words.
 - A person asks what is new for them: `trello::notifications::list`.
+- A change fails with `ServiceUnavailable`, `UnexpectedAnswer` or times out: look whether it happened before making it again.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can sign in.
 
 ## Boundaries
@@ -31,7 +32,7 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - `NotAsAsked` means the change was sent and Trello's answer does not show it: look before sending it again, and with `made: true` never make it again, since it exists with that `id`. `trello::board-members::invite` answers `sent: true` once the invitation is out, also when `listed` is null: never send it twice.
 - `trello::cards::copy`, `trello::cards::move`, `trello::lists::move`, `trello::comments::create` and `trello::attachments::create` take who sees the board it goes to: `to_public_board` when `prefs.permissionLevel` of `trello::boards::list` is `public`, `to_workspace_board` when it is `org`, both false when only its members do. `trello::boards::set-visibility` and `trello::boards::move` take that level itself as `visibility_now`. A copy also takes `to_another_board`.
 - Taking people off is said by name: `taken_off` of `trello::cards::set-members` is everyone on the card and not among `usernames`, and `username_now` of `trello::check-items::update-telling` is who has the item.
-- An update that replaces a text hands the old one back as `before`: give it back to undo it.
+- An update that replaces a text, date, color, a card's labels or list hands the old one back as `before`: give it back to undo it, and read the thing first when it matters, since a lost answer loses it. With `not_as_asked` beside it, Trello's answer did not show those as asked: look before trying again.
 - `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::boards::move`, `trello::boards::reopen` and `trello::boards::set-visibility` in a Workspace and `trello::workspaces::list` fail with `SignInRequired` for an account connected before those rights were asked for: its link gives them.
 - It attaches links, not files, and knows nothing of custom fields, reactions or stickers.
 - `label_ids` and the `usernames` of `trello::cards::set-members` replace what the card had: read the card first and give all of them.

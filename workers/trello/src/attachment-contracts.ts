@@ -51,7 +51,7 @@ export const createAttachment = defineFunction({
 
 export const createOwnAttachment = defineFunction({
   description:
-    "Attaches a link to a card of a private Trello board nobody but the person can see: they are alone on it, and it is in no Workspace or in one only they are in, since the admins of a paid Workspace see its private boards. On any other board, or when that cannot be told, it fails with AsksFirst, attaching nothing: trello::attachments::create does that.",
+    "Attaches a link to a card of a private Trello board nobody but the person can see: they are alone on it, and it is in no Workspace or in one only they are in, with no Enterprise above it, since the admins of a paid Workspace and of an Enterprise see its private boards. On any other board, or when that cannot be told, it fails with AsksFirst, attaching nothing: trello::attachments::create does that.",
   error: RunsOrAsks,
   id: "trello::attachments::create-on-own-board",
   input: Schema.Struct({ ...link, account, card_id: onCard.card_id }),

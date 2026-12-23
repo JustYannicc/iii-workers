@@ -520,7 +520,8 @@ test("who sees a board is set only where the person read about, and from what th
 test("the line says who sees a board that moves, and who no longer does", async () => {
   const says = {
     org: "everyone there can then see it, the rest of its Workspace now no longer",
-    private: "its members can then see it",
+    private:
+      "its members can then see it, and so can the admins there if it is a paid one",
     public: "ANYONE on the internet can then see it",
   } as const;
   const { run } = standIn(ok(null));
@@ -715,15 +716,60 @@ test("a username that is an id, or me, names nobody", async () => {
 test("an answer other than asked is a failure that says what differs, not its words", async () => {
   const { changes, failure } = await allowed(
     updateList,
-    { closed: true, id: LIST_ID, name: "Next" },
+    { closed: true, id: LIST_ID },
     ({ method }, usual) => (method === "PUT" ? LIST : usual)
   );
   assert.ok(failure?._tag === "NotAsAsked");
-  assert.deepEqual(failure.fields, ["closed", "name"]);
+  assert.deepEqual(failure.fields, ["closed"]);
   assert.equal(failure.made, false);
-  assert.ok(!`${failure.message}${JSON.stringify(failure)}`.includes("Next"));
+  assert.ok(!`${failure.message}${JSON.stringify(failure)}`.includes("To do"));
   assert.equal(changes.length, 1);
 });
+
+test("what an update replaced comes back also when Trello's answer is not what was asked", async () => {
+  const list = await allowed(
+    updateList,
+    { closed: true, id: LIST_ID, name: "Next" },
+    ({ method }, usual) => (method === "PUT" ? LIST : usual)
+  );
+  assert.ok(list.result._tag === "Success", JSON.stringify(list.result));
+  assert.deepEqual(list.result.success.before, { name: "To do" });
+  assert.deepEqual(list.result.success.not_as_asked, ["closed", "name"]);
+
+  const renamed = await allowed(updateBoard, {
+    board_id: board.board_id,
+    name: "Next",
+  });
+  assert.ok(renamed.result._tag === "Success", JSON.stringify(renamed.result));
+  assert.deepEqual(renamed.result.success.before, { name: "Roadmap" });
+  assert.deepEqual(renamed.result.success.not_as_asked, ["name"]);
+
+  const dyed = await allowed(updateLabel, { color: "sky_dark", id: LABEL.id });
+  assert.ok(dyed.result._tag === "Success", JSON.stringify(dyed.result));
+  assert.deepEqual(dyed.result.success.before, { color: "yellow" });
+  assert.deepEqual(dyed.result.success.not_as_asked, ["color"]);
+
+  const item = await allowed(updateCheckItem, {
+    card_id: card.card_id,
+    id: CHECK_ITEM.id,
+    name: "Next",
+  });
+  assert.ok(item.result._tag === "Success", JSON.stringify(item.result));
+  assert.deepEqual(item.result.success.before, { name: CHECK_ITEM.name });
+  assert.deepEqual(item.result.success.not_as_asked, ["name"]);
+});
+
+for (const color of ["lime_dark", "black_light", "purple"] as const) {
+  test(`a label takes back every color Trello has: ${color}`, async () => {
+    const { changes, result } = await allowed(
+      updateLabel,
+      { color, id: LABEL.id },
+      ({ method }, usual) => (method === "PUT" ? { ...LABEL, color } : usual)
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(changes[0]?.body, { color });
+  });
+}
 
 test("line ends and blanks around a text are no difference, its words are", async () => {
   const input = { ...comment, text: "Ship it\r\ntoday " };
@@ -734,8 +780,9 @@ test("line ends and blanks around a text are no difference, its words are", asyn
   );
   assert.ok(same.result._tag === "Success", JSON.stringify(same.result));
   const other = await allowed(updateComment, input, textAnswered("Ship it"));
-  assert.ok(other.failure?._tag === "NotAsAsked");
-  assert.deepEqual(other.failure.fields, ["text"]);
+  assert.ok(other.result._tag === "Success", JSON.stringify(other.result));
+  assert.deepEqual(other.result.success.not_as_asked, ["text"]);
+  assert.deepEqual(other.result.success.before, { text: comment.starts_with });
 });
 
 test("a comment longer than what is shown says how much follows, and is held to it", async () => {
@@ -753,7 +800,7 @@ test("a comment longer than what is shown says how much follows, and is held to 
   assert.ok(line._tag === "Success");
   assert.match(
     line.success.summary,
-    /^Delete the comment by "Bentley Cook", "🙂+…" \(202 characters long\), for good, for everyone who sees the Trello card "Quarterly report" of the board "Roadmap"\. As default account \(\w+\)$/u
+    /^Delete the comment by "Bentley Cook", "🙂+…" \(202 characters long\), for good, for everyone who sees the Trello card "Quarterly report" of the board "Roadmap"\. As default account(?: \(\w+\))?$/u
   );
 });
 
@@ -868,7 +915,7 @@ test("everyone is taken off a card, and an item from whoever has it, without loo
   );
   assert.match(
     itemLine.success.summary,
-    /: take it from "bentleycook"\. Those named are told\./u
+    /: take it from "bentleycook"\. They are told\./u
   );
 });
 

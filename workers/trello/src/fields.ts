@@ -76,9 +76,18 @@ export const ASKS = "It runs only after the person approves exactly this call.";
 export const LATER_RIGHT =
   "An account connected before this right was asked for has to sign in again: SignInRequired carries the link.";
 
-/** The words an update replaced; `fields` are those it may. */
-export const replaced = <F extends Schema.Struct.Fields>(fields: F) =>
-  optional(
+/** What an update that replaces something hands back; `fields` are those it may replace. */
+export const handsBack = <F extends Schema.Struct.Fields>(fields: F) => ({
+  before: optional(
     Schema.Struct(fields),
-    "The words this call replaced, as they were just before: give them back to undo it."
-  );
+    "What this call replaced, as it was just before: give it back to undo it."
+  ),
+  not_as_asked: optional(
+    Schema.Array(Schema.String),
+    "Only beside before, and only when Trello took the change and its answer shows these otherwise than asked, or not at all: look at the thing before trying again."
+  ),
+});
+
+/** What an update says of it. */
+export const HANDS_BACK =
+  "What it replaces comes back as before; read it first when it matters, since an answer that is lost loses it too.";

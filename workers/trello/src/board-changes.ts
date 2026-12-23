@@ -6,7 +6,8 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAsked, isBoard, wordsBefore } from "./approved.ts";
+import { asAsked, handedBack, isBoard, wordsBefore } from "./approved.ts";
+import type { Before } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
 import {
   ChangedBoard,
@@ -75,7 +76,8 @@ interface Changes {
 export const sendChange = Effect.fnUntraced(function* sendChange(
   account: string | undefined,
   board_id: string,
-  { visibility, ...changes }: Changes
+  { visibility, ...changes }: Changes,
+  before: Before = {}
 ) {
   const changed = yield* service
     .send({
@@ -87,14 +89,13 @@ export const sendChange = Effect.fnUntraced(function* sendChange(
       query: { "prefs/permissionLevel": visibility },
     })
     .pipe(service.as(ChangedBoard));
-  yield* asAsked("board", board_id, {
+  return yield* handedBack("board", board_id, changed, before, {
     closed: [changes.closed, changed.closed],
     description: [changes.desc, changed.desc],
     name: [changes.name, changed.name],
     visibility: [visibility, changed.prefs?.permissionLevel],
     workspace: [changes.idOrganization, changed.idOrganization],
   });
-  return changed;
 });
 
 /** The words on a board. */
@@ -132,8 +133,7 @@ export const updateBoardLive = implement(
         ["desc", "name"],
         wordsOf(account, board_id)
       );
-      const changed = yield* sendChange(account, board_id, changes);
-      return { ...changed, ...before };
+      return yield* sendChange(account, board_id, changes, before);
     })
 );
 
