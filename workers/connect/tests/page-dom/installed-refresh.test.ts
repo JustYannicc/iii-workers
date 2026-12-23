@@ -212,7 +212,7 @@ test.each([true, false])(
     assert.equal(first.closest("ul")?.querySelectorAll("li").length, 1);
     assert.equal(first.querySelectorAll("h3").length, 1);
     assert.match(first.textContent, /Needs attention/u);
-    assert.match(first.textContent, /server owner/u);
+    assert.match(first.textContent, /Once that is done, choose Check now/u);
     assert.equal(first.querySelectorAll("input,textarea,form").length, 0);
     const access = first.querySelector('a[target="_blank"]');
     assert.equal(access?.textContent, "Sign in to 1Password");

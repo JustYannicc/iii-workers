@@ -38,7 +38,7 @@ Entry `default-zendesk` in the default Compose namespace (`zendesk` when started
 Accounts are connected through `connect`. Zendesk lets no app register itself, so an OAuth client is made once per Zendesk account by one of its admins, and given to connect by whoever runs the engine:
 
 1. **In Zendesk** (an admin): Admin Center → Apps and integrations → APIs → OAuth Clients → Add OAuth client. Name it (people see it on the consent page), give it a unique identifier (the client id), kind **Confidential**, and the redirect address `connect::clients::list` shows (`<public_url>/connect/callback`). Copy the secret it shows once. If the account limits a client's scopes, allow `read` and `write`.
-2. **On the Connections page** in iii's console, under **Needs an app**: the subdomain (`acme`), the client's identifier and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
+2. **On the Connections page** in iii's console, **Set up the app**: the subdomain (`acme`), the client's identifier and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
 3. **The person**: opens the Connections page in iii's console, types the subdomain, names the account and presses **Connect Zendesk**, then signs in at Zendesk and allows it. An agent hands over the same thing as a link: `connect::accounts::sign-in` with `service=zendesk site=acme`.
 

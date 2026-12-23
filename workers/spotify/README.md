@@ -30,7 +30,7 @@ Spotify lets no app register itself, so whoever runs the engine creates one Spot
 
 1. At https://developer.spotify.com/dashboard, create an app with the **Web API**, and add `<public_url>/connect/callback` as a redirect URI. `connect::clients::list` shows the exact address. Spotify matches it exactly and accepts only HTTPS, or a loopback address such as `http://127.0.0.1:3111`.
 2. On Spotify's [Personal tier](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers), the app owner needs Spotify Premium and has access automatically. In [User Management](https://developer.spotify.com/personal/documentation/web-api/concepts/user-management), add up to five other users by full name and exact Spotify email address. This limit applies to the Spotify app. Connect keeps a separate name for each account.
-3. On the Connections page in iii's console, under **Needs an app**, give the app's client ID and paste its secret: the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
+3. On the Connections page in iii's console, **Set up the app**, give the app's client ID and paste its secret: the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
 4. The person opens the Connections page in iii's console, names the account and presses **Connect Spotify**, or follows the link `connect::accounts::sign-in` returns.
 
