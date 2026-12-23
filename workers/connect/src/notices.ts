@@ -3,7 +3,15 @@
 // message, each once: again only when the account worked in between, or on the last day of one told
 // about earlier. An attempt is written down before it is made: one that surely reached nobody is made
 // again at the next look, one that may have arrived once more a day later, and then no more.
-import { Clock, Effect, Option, Result, Schema, Semaphore } from "effect";
+import {
+  Clock,
+  Effect,
+  Option,
+  Result,
+  Schema,
+  Semaphore,
+  Struct,
+} from "effect";
 import { call, neverLanded, sayOnChange } from "iii-effect";
 
 import { accountsOf, keyOf } from "./accounts.ts";
@@ -22,19 +30,34 @@ const SETTLES = 9 * MINUTE;
 /** A sign-in that keeps dropping (some sites end one twice a day) is told of once a week. */
 const AGAIN = 7 * DAY;
 
-const Note = Schema.Struct({
-  about: Schema.Literals(["ends", "last_day", "signed_out"]),
+const attempt = {
   /** When this was first seen (epoch ms). */
   seen_at: Schema.Finite,
   /** When the person was told (epoch ms); none while it settles or the message did not go out. */
   told_at: Schema.optionalKey(Schema.Finite),
   /** Whether that message arrived is not known. */
-  unsure: Schema.optionalKey(Schema.Literal(true)),
-  /** It worked again since the person was told it was signed out. */
+  unsure: Schema.optionalKey(Schema.Boolean),
+};
+/** What was told of an end, `at` which day, and whether that was the word on its last day. */
+const EndNote = Schema.Struct({
+  ...attempt,
+  at: Schema.Finite,
+  last_day: Schema.optionalKey(Schema.Literal(true)),
+});
+const SignedOutNote = Schema.Struct({
+  ...attempt,
+  /** It worked again since. */
   worked: Schema.optionalKey(Schema.Literal(true)),
 });
-type Told = typeof Note.Type;
-const told = collection("connect.told", Note);
+type EndTold = typeof EndNote.Type;
+type SignedOutTold = typeof SignedOutNote.Type;
+/** Kept apart, so an account that drops for a moment is not told of its end again. */
+const Notes = Schema.Struct({
+  ends: Schema.optionalKey(EndNote),
+  signed_out: Schema.optionalKey(SignedOutNote),
+});
+type Note = typeof Notes.Type;
+const told = collection("connect.told", Notes);
 
 /**
  * Why an account needs its person right after something they did on the page themselves, which
@@ -64,46 +87,87 @@ export interface Watched {
   readonly status: "connected" | "needs_sign_in";
 }
 
-/** What there is to tell of an account now, given what was told of it before. */
-export const aboutNow = (
+/** Whether a sign-in that stopped is news to its person, and one they can mend by signing in. */
+const isNews = (row: Watched) =>
+  row.status === "needs_sign_in" &&
+  // An address the server's own settings refuse is nothing a sign-in can mend.
+  row.site_blocked !== true &&
+  !THEIR_OWN.has(row.because?.key ?? "");
+
+/** What to keep of an account that stopped working, `before` itself when nothing changed. */
+export const signedOutNow = (
   row: Watched,
-  before: Told | undefined,
+  before: SignedOutTold | undefined,
   now: number
-): Told["about"] | undefined => {
+): SignedOutTold | undefined => {
+  const recently =
+    before?.told_at !== undefined && now - before.told_at < AGAIN;
+  if (isNews(row)) {
+    return before !== undefined && (before.worked !== true || recently)
+      ? before
+      : { seen_at: now };
+  }
+  if (!recently) {
+    return undefined;
+  }
+  return before.worked === true ? before : { ...before, worked: true };
+};
+
+/** The same of its end. A signed-out account shows none, which says nothing of the one told. */
+export const endNow = (
+  row: Watched,
+  before: EndTold | undefined,
+  now: number
+): EndTold | undefined => {
   if (row.status === "needs_sign_in") {
-    // An address the server's own settings refuse is nothing a sign-in can mend.
-    return row.site_blocked === true || THEIR_OWN.has(row.because?.key ?? "")
-      ? undefined
-      : "signed_out";
+    return before;
   }
   if (row.ends?.soon !== true) {
     return undefined;
   }
-  const last = Date.parse(row.ends.at) - now < DAY;
+  const at = Date.parse(row.ends.at);
+  if (before === undefined || Math.abs(before.at - at) >= DAY) {
+    return { at, seen_at: now };
+  }
   const toldEarlier =
-    before?.about === "last_day" ||
-    (before?.about === "ends" && now - (before.told_at ?? now) > 2 * DAY);
-  return last && toldEarlier ? "last_day" : "ends";
+    before.told_at !== undefined && now - before.told_at > 2 * DAY;
+  return before.last_day !== true && toldEarlier && at - now < DAY
+    ? { at, last_day: true, seen_at: now }
+    : before;
 };
 
-/** What to keep of an account after this look, `before` itself when nothing changed. */
-export const noteNow = (
-  before: Told | undefined,
-  about: Told["about"] | undefined,
-  now: number
-): Told | undefined => {
-  const recently =
-    before?.about === "signed_out" &&
-    before.told_at !== undefined &&
-    now - before.told_at < AGAIN;
-  if (about === undefined) {
-    if (!recently || before.worked === true) {
-      return recently ? before : undefined;
-    }
-    return { ...before, worked: true };
+const noteNow = (row: Watched, before: Note, now: number): Note => {
+  const ends = endNow(row, before.ends, now);
+  const signedOut = signedOutNow(row, before.signed_out, now);
+  if (ends === before.ends && signedOut === before.signed_out) {
+    return before;
   }
-  const same = before?.about === about && (before.worked !== true || recently);
-  return same ? before : { about, seen_at: now };
+  const note: { -readonly [K in keyof Note]: Note[K] } = {};
+  if (ends !== undefined) {
+    note.ends = ends;
+  }
+  if (signedOut !== undefined) {
+    note.signed_out = signedOut;
+  }
+  return note;
+};
+
+/** The note after an attempt to tell what the account's state now is about. */
+const attempted = (
+  note: Note,
+  { status }: Watched,
+  now: number,
+  unsure: boolean
+): Note => {
+  const tried = { told_at: now, unsure };
+  if (status === "connected") {
+    return note.ends === undefined
+      ? note
+      : { ...note, ends: { ...note.ends, ...tried } };
+  }
+  return note.signed_out === undefined
+    ? note
+    : { ...note, signed_out: { ...note.signed_out, ...tried } };
 };
 
 /** One account's line, in the message. */
@@ -142,16 +206,27 @@ const watched = Effect.gen(function* watching() {
   });
 });
 
+/** What of an account a message would tell now, if anything. */
+const aboutNow = (row: Watched, note: Note) => {
+  if (row.status === "connected") {
+    return note.ends;
+  }
+  return isNews(row) ? note.signed_out : undefined;
+};
+
 /** Whether a message about it goes out now. */
-const isDue = (note: Told, about: Told["about"] | undefined, now: number) => {
+const isDue = (row: Watched, note: Note, now: number) => {
+  const about = aboutNow(row, note);
   if (about === undefined) {
     return false;
   }
-  if (note.told_at !== undefined) {
-    return note.unsure === true && now - note.told_at >= DAY;
+  if (about.told_at !== undefined) {
+    return about.unsure === true && now - about.told_at >= DAY;
   }
-  return about !== "signed_out" || now - note.seen_at >= SETTLES;
+  return row.status === "connected" || now - about.seen_at >= SETTLES;
 };
+
+const NOTHING: Note = {};
 
 // Two looks at once (the schedule's and a check a person asked for) would each send a message.
 const looks = Semaphore.makeUnsafe(1);
@@ -167,42 +242,33 @@ export const tellPerson = Effect.fnUntraced(
     const now = yield* Clock.currentTimeMillis;
     const due: {
       readonly key: string;
-      readonly note: Told;
+      readonly note: Note;
       readonly row: Watched;
     }[] = [];
     for (const { key, row } of yield* watched) {
-      const before = Option.getOrUndefined(yield* told.get(key));
-      const about = aboutNow(row, before, now);
-      const note = noteNow(before, about, now);
-      if (note === undefined) {
-        if (before !== undefined) {
-          yield* told.remove(key);
-        }
-      } else {
-        if (note !== before) {
-          yield* told.set(key, note);
-        }
-        if (isDue(note, about, now)) {
-          due.push({ key, note, row });
-        }
+      const before = Option.getOrElse(yield* told.get(key), () => NOTHING);
+      const note = noteNow(row, before, now);
+      if (note !== before) {
+        yield* Struct.keys(note).length === 0
+          ? told.remove(key)
+          : told.set(key, note);
+      }
+      if (isDue(row, note, now)) {
+        due.push({ key, note, row });
       }
     }
     if (due.length === 0) {
       return 0;
     }
     // Until its answer is here, a message may have arrived. The second one is the last.
-    const keep = (noteOf: (note: Told) => Told) =>
-      Effect.forEach(due, ({ key, note }) => told.set(key, noteOf(note)), {
-        discard: true,
-      });
-    const sentOnce = ({ unsure: _unsure, ...note }: Told): Told => ({
-      ...note,
-      told_at: now,
-    });
-    yield* keep((note) =>
-      note.unsure === true
-        ? sentOnce(note)
-        : { ...note, told_at: now, unsure: true }
+    const keep = (noteOf: (note: Note, row: Watched) => Note) =>
+      Effect.forEach(
+        due,
+        ({ key, note, row }) => told.set(key, noteOf(note, row)),
+        { discard: true }
+      );
+    yield* keep((note, row) =>
+      attempted(note, row, now, aboutNow(row, note)?.unsure !== true)
     );
     const [home] = consolesFrom(process.env.CONNECT_CONSOLE_URLS).consoles;
     const link = home === undefined ? {} : { link: connectionsAt(home) };
@@ -222,7 +288,7 @@ export const tellPerson = Effect.fnUntraced(
     ).pipe(Effect.result);
     if (Result.isSuccess(sent)) {
       yield* sayOnChange(TELLING, undefined);
-      yield* keep(sentOnce);
+      yield* keep((note, row) => attempted(note, row, now, false));
       return due.length;
     }
     const { failure } = sent;
@@ -230,7 +296,7 @@ export const tellPerson = Effect.fnUntraced(
       TELLING,
       failure._tag === "CallFailed" ? failure.code : failure._tag
     );
-    if (failure._tag === "NowhereToTell" || neverLanded(failure)) {
+    if (failure._tag !== "CallFailed" || neverLanded(failure)) {
       yield* keep((note) => note);
     }
     return 0;
@@ -238,19 +304,23 @@ export const tellPerson = Effect.fnUntraced(
   Semaphore.withPermits(looks, 1)
 );
 
-/** An account is gone or has another name: what its person was told goes, or goes with it. */
-export const moveTold = Effect.fnUntraced(function* moveTold(
-  service: string,
-  account: string,
-  to?: string
-) {
-  const key = keyOf(service, account);
-  const note = yield* told.get(key);
-  if (Option.isNone(note)) {
-    return;
-  }
-  if (to !== undefined) {
-    yield* told.set(keyOf(service, to), note.value);
-  }
-  yield* told.remove(key);
-});
+/**
+ * An account is gone or has another name: what its person was told goes, or goes with it. It never
+ * fails what it is part of: a note left behind only means one message too few or too many.
+ */
+export const moveTold = Effect.fnUntraced(
+  function* moveTold(service: string, account: string, to?: string) {
+    const key = keyOf(service, account);
+    const note = yield* told.get(key);
+    if (Option.isNone(note)) {
+      return;
+    }
+    if (to !== undefined) {
+      yield* told.set(keyOf(service, to), note.value);
+    }
+    yield* told.remove(key);
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("what its person was told of it was not moved", cause)
+  )
+);

@@ -375,7 +375,6 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     // sign-in without an account would be a token nothing lists. A key the account pointed at is
     // the person's and stays where it is.
     yield* deleteAccount(record, (yield* defaultCopies(suite)).length > 0);
-    yield* moveTold(suite, record.account);
     // A keeper that asked for the session between the two (a sign-in saving just then) made it
     // again. One asking from now on finds no record, and deletes what it wrote itself. A delete
     // that fails leaves the session to be deleted when the name is connected again.
@@ -394,8 +393,9 @@ export const removeAccountLive = implement(removeAccount, (input) =>
           )
         )
     );
-    // The person's inputs go with the account.
+    // The person's inputs go with the account, and what they were told of it.
     yield* forgetInputs(record);
+    yield* moveTold(suite, record.account);
     // What it delivered to another worker is taken back now, not at the next scheduled check.
     yield* deliverAll().pipe(
       Effect.catchCause((cause) =>

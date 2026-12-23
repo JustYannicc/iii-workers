@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { endsLine, renewWords, worksUntil } from "../ui/src/ends-words.ts";
+import {
+  endsLine,
+  endsLines,
+  renewWords,
+  worksUntil,
+} from "../ui/src/ends-words.ts";
+import type { EndsAccount } from "../ui/src/ends-words.ts";
 
 const now = new Date("2027-03-10T12:00:00.000Z");
 const ends = { at: "2027-03-23T12:00:00.000Z", latest: false, soon: true };
@@ -33,5 +39,75 @@ test("the action is named by how the account signs in", () => {
   assert.deepEqual(
     (["key", "sign_in", "link"] as const).map((how) => renewWords(how)),
     ["New key", "Sign in again", "Link again"]
+  );
+});
+
+const account = (over: Partial<EndsAccount>): EndsAccount => ({
+  account: "main",
+  how: "sign_in",
+  named: false,
+  needsPerson: false,
+  service: "spotify",
+  serviceName: "Spotify",
+  title: "ada@example.com",
+  ...over,
+});
+const later = { ...ends, at: "2027-03-20T12:00:00.000Z" };
+const said = (accounts: readonly EndsAccount[]) =>
+  endsLines(accounts, now).map(
+    ({ button, text, who }) =>
+      `${who}${text}${button === undefined ? "" : ` [${button}]`}`
+  );
+
+test("the list says who stopped first, then who ends, the earliest first", () => {
+  assert.deepEqual(
+    said([
+      account({ ends }),
+      account({
+        ends: { ...later, open_app: true },
+        how: "link",
+        service: "whatsapp",
+        serviceName: "WhatsApp",
+      }),
+      account({
+        ends: { ...later, latest: true },
+        how: "key",
+        service: "npm",
+        serviceName: "npm",
+      }),
+      account({
+        how: "key",
+        needsPerson: true,
+        service: "exa",
+        serviceName: "Exa",
+      }),
+    ]),
+    [
+      "Exa needs a new key. [New key]",
+      "npm ends by 20 March. [New key]",
+      "WhatsApp: open WhatsApp on your phone before 20 March, or it unlinks this server.",
+      "Spotify ends on 23 March. [Sign in again]",
+    ]
+  );
+});
+
+test("an account is named where its service has several, or the person named it", () => {
+  const work = account({ account: "work", title: "work" });
+  assert.deepEqual(said([account({ needsPerson: true }), work]), [
+    "Spotify (ada@example.com) needs you to sign in again. [Sign in again]",
+  ]);
+  assert.deepEqual(said([{ ...work, ends, named: true }]), [
+    "Spotify (work) ends on 23 March. [Sign in again]",
+  ]);
+});
+
+test("nothing is asked of an account that works on, or whose sign-in is open", () => {
+  assert.deepEqual(
+    said([
+      account({}),
+      account({ account: "far", ends: { ...ends, soon: false } }),
+      account({ account: "open", needsPerson: true, signingIn: true }),
+    ]),
+    []
   );
 });

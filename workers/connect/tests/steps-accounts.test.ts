@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 
 import { Effect, Exit, Schema } from "effect";
 import { call, eventText } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { saveAccount, services, setDefault } from "../src/accounts.ts";
+import { keyOf, saveAccount, services, setDefault } from "../src/accounts.ts";
 import {
   getAccount,
   listAccounts,
@@ -350,9 +351,21 @@ test("forget removes the account from both reads", async () => {
   assert.ok("done" in (await signIn(steps)));
   assert.deepEqual(await get(steps), phone);
   success(
+    await steps.run(
+      call(stateSet, {
+        key: keyOf(SERVICE, "main"),
+        scope: "connect.told",
+        value: { signed_out: { seen_at: 1, told_at: 1 } },
+      })
+    )
+  );
+  assert.equal(steps.world.records("connect.told").length, 1);
+  success(
     await steps.run(call(stepsForget, { account: "main", service: SERVICE }))
   );
   assert.deepEqual(await listed(steps), []);
+  // An account linked under the name later is told of anew.
+  assert.deepEqual(steps.world.records("connect.told"), []);
   const missing = await missingAccount(steps, "main");
   assert.deepEqual(missing.available, []);
 });

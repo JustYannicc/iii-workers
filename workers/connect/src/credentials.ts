@@ -81,8 +81,6 @@ import {
   clientsOf,
   LEGACY_REF,
 } from "./oauth-clients.ts";
-import type { OAuthRejected } from "./oauth-rejected.ts";
-import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
@@ -546,6 +544,8 @@ const credentialsOnly: Layer.Layer<
       return (
         (yield* CheckingAccount) &&
         grant.refresh_token !== undefined &&
+        // Refused already: asked again only once the access token is out.
+        record.renewal_refused !== true &&
         (yield* Clock.currentTimeMillis) -
           Date.parse(record.renewed_at ?? record.connected_at) >=
           REST_MS
@@ -1013,12 +1013,6 @@ const credentialsOnly: Layer.Layer<
       if (clientId === undefined) {
         return yield* fail(say("credentials.nothing-to-renew"));
       }
-      // Renewed with the client it signed in with, or not at all: never with another one.
-      const binding = yield* renewalClient(service, current.value).pipe(
-        Effect.catch((error) =>
-          fail(error, say("credentials.client-gone-detail"))
-        )
-      );
       // Someone renewed it while this call waited for its turn, or the store was edited.
       const works = yield* usable(grant.value, rejected);
       if (works && !(yield* rested(grant.value, current.value))) {
@@ -1029,16 +1023,22 @@ const credentialsOnly: Layer.Layer<
       // still works, so the caller gets that one. A refusal says when the sign-in really stops:
       // with that access token.
       const stillWorks = Effect.fnUntraced(function* stillWorks(
-        failure: OAuthRejected | OAuthUnavailable
+        why: string,
+        refused: boolean
       ) {
         yield* Effect.logWarning(
-          `the ${record.service} sign-in${named(record, exact)} was not renewed early: ${failure.reason}`
+          `the ${record.service} sign-in${named(record, exact)} was not renewed early: ${why}`
         );
         remembered.set(name, grant.value);
-        if (failure._tag === "OAuthRejected") {
+        if (refused) {
+          // The end of the token in use here: a newer one may have been lost with a restart.
           yield* updateAccount(record, (account) =>
             mayWrite(account, record, exact) && account.status === "connected"
-              ? { ...account, renewal_refused: true as const }
+              ? {
+                  ...Struct.omit(account, ["expires_at"]),
+                  ...expiry(grant.value),
+                  renewal_refused: true as const,
+                }
               : account
           );
         }
@@ -1069,6 +1069,21 @@ const credentialsOnly: Layer.Layer<
       // From the request to the save nothing may cut in: once the service has replaced the
       // refresh token, a caller that gives up must not take the new one with it.
       const next = yield* Effect.gen(function* rotate() {
+        // Renewed with the client it signed in with, or not at all: never with another one.
+        const client = yield* renewalClient(service, current.value).pipe(
+          Effect.map(Option.some),
+          Effect.catch((error) =>
+            works
+              ? stillWorks(error.text, true).pipe(
+                  Effect.as(Option.none<ReturnType<typeof clientBinding>>())
+                )
+              : fail(error, say("credentials.client-gone-detail"))
+          )
+        );
+        if (Option.isNone(client)) {
+          return grant.value;
+        }
+        const binding = client.value;
         const answer = yield* refreshed(
           service,
           { ...current.value, ...binding },
@@ -1086,7 +1101,9 @@ const credentialsOnly: Layer.Layer<
           Effect.catchIf(
             () => works,
             (failure) =>
-              stillWorks(failure).pipe(Effect.as(Option.none<Tokens>()))
+              stillWorks(failure.reason, failure._tag === "OAuthRejected").pipe(
+                Effect.as(Option.none<Tokens>())
+              )
           ),
           // A refusal that lasts asks the person, and is never asked again by itself: for an
           // Amazon device, the device was removed at Amazon or its sign-in ended there.
