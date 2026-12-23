@@ -576,6 +576,25 @@ test("a large entry of the working session outlasts every entry of a kept sign-i
   assert.match(unpacked(text), /"persist:root"/u);
 });
 
+test("a kept sign-in that does not fit beside the working session is left out, never the session", () => {
+  const at = "https://shop.example.com";
+  const full = { ...session, storage: { [at]: small(44) } };
+  const heavy = {
+    ...waiting,
+    session: { ...session, cookies: [{ name: "sid", value: noise(20) }] },
+  };
+  const { text, unconfirmedLeftOut } = fitted(
+    { session: full, unconfirmed: heavy },
+    JSON.stringify
+  );
+  assert.ok(text !== undefined);
+  assert.equal(unconfirmedLeftOut, true);
+  const kept = Schema.decodeUnknownSync(
+    Schema.fromJsonString(Schema.Struct({ session: SavedSchema }))
+  )(unpacked(text));
+  assert.deepEqual(kept.session.storage, full.storage);
+});
+
 test("cookies too large for a secret fail the save and leave the account's place as it was", async () => {
   const { bytes, result } = await roundTrip({
     ...session,

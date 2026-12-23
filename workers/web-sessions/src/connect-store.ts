@@ -178,7 +178,16 @@ const rewrite = (
   site: string,
   account: string,
   operation: string,
-  { fresh = false, keys }: { fresh?: boolean; keys?: readonly string[] },
+  {
+    fresh = false,
+    keeps = false,
+    keys,
+  }: {
+    fresh?: boolean;
+    /** The write is there to keep an unconfirmed sign-in: without it, it failed. */
+    keeps?: boolean;
+    keys?: readonly string[];
+  },
   heldFrom: (raw: string) => Held
 ) =>
   Effect.gen(function* rewriting() {
@@ -193,7 +202,7 @@ const rewrite = (
     }
     const fits = fitted(heldFrom(raw.value), jsonOf, keys);
     yield* noteSize(fits);
-    if (fits.text === undefined) {
+    if (fits.text === undefined || (keeps && fits.unconfirmedLeftOut)) {
       return yield* failed(
         operation,
         "the session is larger than a secret may be, even without what its pages keep; nothing was saved"
@@ -290,7 +299,7 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
                 site,
                 account,
                 "keep a sign-in",
-                options ?? {},
+                { ...options, keeps: true },
                 (current) =>
                   heldBy(sessionIn(current), Option.some(unconfirmed))
               ).pipe(provide),

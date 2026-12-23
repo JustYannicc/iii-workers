@@ -70,13 +70,16 @@ export const noticing = (tab: Tab, site: Site) => {
   let since = 0;
   /**
    * What a page of the site holds, for when the tab is closed: read on each new page and every ten
-   * seconds, and forgotten as soon as a page shows that nobody is in.
+   * seconds, and forgotten as soon as a page shows that nobody is in, or is not the app's own.
    */
   const remember = ({ matched, origin, path }: Probe, says: Says) =>
     Effect.gen(function* remembering() {
       if (
         !matched.includes("signed_in") &&
-        (matched.includes("asks") || matched.includes("signed_out"))
+        (matched.includes("asks") ||
+          matched.includes("signed_out") ||
+          !isOwn(site, origin) ||
+          onTheWay(site, path))
       ) {
         held = undefined;
         heldAt = "";
@@ -84,7 +87,7 @@ export const noticing = (tab: Tab, site: Site) => {
       }
       const page = [origin, path, ...matched.toSorted()].join(" ");
       since += 1;
-      if (!allHere || !isOwn(site, origin) || onTheWay(site, path)) {
+      if (!allHere || !isOwn(site, origin)) {
         return;
       }
       if (page === heldAt && since < 5) {

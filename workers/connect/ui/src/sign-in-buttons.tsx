@@ -179,7 +179,7 @@ const waitingWords = (
   if (checking) {
     return onContinue === undefined
       ? "Still checking your sign-in. One moment."
-      : "Still checking your sign-in. One moment. If the Browser panel still asks you for something, do that first.";
+      : "Still checking your sign-in. One moment. If the Browser panel still asks you for something, do that first. If nothing happens, press “I'm signed in” again.";
   }
   if (onContinue !== undefined) {
     return "Use the Browser panel to sign in. This page updates by itself once you're in. If it doesn't, press “I'm signed in”.";

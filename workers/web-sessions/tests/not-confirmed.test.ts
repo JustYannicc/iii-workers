@@ -851,6 +851,55 @@ test("a sign-in noticed but not read whole asks again with only the new hand-off
   assert.equal(result.success, 1);
 });
 
+/** Presses twice on `html` at `at`; how often iii asked, and what became of the account. */
+const pressedTwiceOn = async (site: Site, at: string, html: string) => {
+  const w = world();
+  w.site.shows = html;
+  const result = await w.h.run(
+    Effect.gen(function* pressing() {
+      yield* call(register, site);
+      yield* w.passing("the tab", call(signIn, who));
+      const [tab] = [...w.h.browser.tabs.values()];
+      assert.ok(tab !== undefined);
+      yield* tab.go(at);
+      yield* w.press(1);
+      yield* w.press(2);
+      yield* w.askedTimes(3);
+      const during = yield* w.row;
+      yield* w.press(3, false);
+      yield* w.settled;
+      return during?.state;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  return { during: result.success, kept: w.h.unconfirmed.size };
+};
+
+for (const [what, at, html] of [
+  [
+    "a provider's page that waits for a phone",
+    "https://login.example.com/approve",
+    "Approve the notification",
+  ],
+  ["a captcha of the site's own", `${app}/x`, SHOWS.captcha],
+] as const) {
+  test(`a second press on ${what} keeps no visitor's session, and the tab stays open`, async () => {
+    // Nothing on this site says that nobody is in, as on Audible.
+    const { sign_in: _form, ...silent } = shop;
+    const site: Site = {
+      ...silent,
+      apis: [],
+      endpoints: [],
+      origins: [app, "https://login.example.com"],
+      signed_in: { css: "[data-user]", path: "/account" },
+    };
+    assert.deepEqual(await pressedTwiceOn(site, at, html), {
+      during: "signing_in",
+      kept: 0,
+    });
+  });
+}
+
 /** Presses once on `html` at `at`, and says whether the page was left. */
 const pressedOn = async (site: Site, at: string, html: string) => {
   const w = world();
