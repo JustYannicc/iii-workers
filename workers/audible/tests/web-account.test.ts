@@ -11,6 +11,7 @@ import { creditSteps, onWebsite, website, WEBSITES } from "../src/web.ts";
 test("website sign-in requires a return to Audible before the account can read credits", async () => {
   const provider = WEBSITES.us.amazon;
   const signedIn = '<a href="/audible/signoutRedirect">Sign out</a>';
+  let presses = 0;
   let returned = false;
   const engine = await withWebSessions(
     website,
@@ -21,7 +22,14 @@ test("website sign-in requires a return to Audible before the account can read c
       [`${provider}/ap/signin`]: signedIn,
       "/account/credits": `${signedIn}<span class="credits-balance">3 credits</span>`,
     },
-    { accounts: [], person: async () => await Promise.resolve(true) }
+    {
+      accounts: [],
+      // Still on Amazon's page they press once, and give up as iii says that nobody is in.
+      person: async () => {
+        presses += 1;
+        return await Promise.resolve(returned || presses === 1);
+      },
+    }
   );
   const site = website.site.id;
   const account = "work";
@@ -60,6 +68,7 @@ test("website sign-in requires a return to Audible before the account can read c
   try {
     const blocked = await finish();
     assert.equal(blocked?.state, "needs_person");
+    assert.equal(presses, 2);
     assert.ok(engine.seen.some((request) => request.origin === provider));
     const failed = await read();
     assert.ok(failed._tag === "Failure");
