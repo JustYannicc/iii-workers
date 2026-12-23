@@ -1712,9 +1712,22 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
           Effect.flatMap(({ checking, continued: went }) => {
             // Never end a sign-in that is about to finish.
             if (checking === true) {
-              if (wait !== undefined) {
-                registry.set(waitState, { type: "checking", wait });
-              }
+              registry.set(
+                waitState,
+                wait === undefined
+                  ? {
+                      // Pressed in a window that did not start it.
+                      entry: {
+                        account,
+                        checking: true,
+                        inBrowser: { service },
+                        name: suite.name,
+                        suite: suite.id,
+                      },
+                      type: "start",
+                    }
+                  : { type: "checking", wait }
+              );
               return Effect.void;
             }
             if (wait !== undefined) {
