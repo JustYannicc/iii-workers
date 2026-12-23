@@ -435,9 +435,17 @@ const whoIn = (
   const found = read.value.accounts.find(
     (each) => each.service === suite && each.account === account
   );
-  return found === undefined
-    ? undefined
-    : (found.title ?? identityName(found) ?? found.display_name);
+  if (found === undefined) {
+    return undefined;
+  }
+  const chosen =
+    found.title ?? (found.named === true ? found.account : undefined);
+  const who = chosen ?? identityName(found) ?? found.display_name;
+  // An account nobody named is shown as its service, which the message names already.
+  const name = read.value.services.find(
+    (each) => each.suite === suite
+  )?.suite_name;
+  return who === name ? undefined : who;
 };
 
 /** Which account a message is about, where its service has several; undefined where it has one. */
