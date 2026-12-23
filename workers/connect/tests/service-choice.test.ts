@@ -266,6 +266,76 @@ test("an account that has to be signed in again takes what is granted: its old s
   );
 });
 
+/** Two sign-ins of one new account, both begun before either is finished: what the later comes to. */
+const laterOfTwo = async (
+  asked: readonly [OAuthService, OAuthService],
+  between: Effect.Effect<void> = Effect.void,
+  /** The later one signs in through an OAuth app of its own. */
+  otherApp = false
+) =>
+  await world()(
+    Effect.gen(function* overlapped() {
+      const signIns = yield* SignIns;
+      const early = yield* signIns.begin(asked[0], "main", []);
+      const app = otherApp
+        ? yield* addClientLive.handler({
+            client_id: "office-2",
+            name: "Office 2",
+            suite: "office",
+          })
+        : undefined;
+      const late = yield* signIns.begin(
+        asked[1],
+        "main",
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        app?.client_ref
+      );
+      yield* signIns.finish(provider.consent(early));
+      const before = yield* findAccount("office", "main");
+      yield* between;
+      const later = yield* Effect.result(
+        signIns.finish(provider.consent(late))
+      );
+      const after = yield* findAccount("office", "main");
+      return { after, before, later };
+    })
+  );
+
+test("of two sign-ins of one person for a new account, the later is connected too and changes nothing", async () => {
+  const { after, before, later } = await laterOfTwo([mail, mail]);
+  assert.ok(later._tag === "Success", String(later));
+  assert.equal(later.success.overtaken, true);
+  assert.deepEqual(later.success.record, before);
+  assert.deepEqual(after, before);
+});
+
+test("of two sign-ins for a new account, the later fails for someone else, another service or another OAuth app", async () => {
+  const { person } = provider;
+  onTestFinished(() => {
+    provider.person = person;
+  });
+  const others = await laterOfTwo([mail, files]);
+  const someoneElse = await laterOfTwo(
+    [mail, mail],
+    Effect.sync(() => {
+      provider.person = { email: "other@example.com", id: "someone-else" };
+    })
+  );
+  provider.person = person;
+  const otherApp = await laterOfTwo([mail, mail], undefined, true);
+  for (const { after, before, later } of [others, someoneElse, otherApp]) {
+    assert.ok(
+      later._tag === "Failure" && later.failure._tag === "SignInFailed"
+    );
+    assert.equal(later.failure.said?.id, "sign-in.account-changed");
+    assert.deepEqual(after, before);
+  }
+});
+
 test("of two sign-ins that each add a service, the one finished last does not undo the other", async () => {
   await world()(
     Effect.gen(function* both() {

@@ -188,6 +188,51 @@ test("of two sign-ins saved for one account at once, only the one it has now liv
   });
 });
 
+test("of two codes for a new account, the later says connected too, and only its token ends", async () => {
+  let held = false;
+  const reached = Promise.withResolvers<null>();
+  const release = Promise.withResolvers<null>();
+  const { click, ended, github, lines, made, run } = await world(
+    {},
+    {
+      // The first sign-in waits just before its account is written.
+      intercept: (asked, proceed) => {
+        if (
+          held ||
+          asked.functionId !== stateSwap.id ||
+          !JSON.stringify(asked.payload).includes('"scope":"connect.accounts"')
+        ) {
+          return proceed;
+        }
+        held = true;
+        reached.resolve(null);
+        return Effect.promise(async () => await release.promise).pipe(
+          Effect.andThen(proceed)
+        );
+      },
+    }
+  );
+  const one = await click();
+  await github.enter(FIRST);
+  await reached.promise;
+  await github.next();
+  const other = await click();
+  assert.notEqual(one.attempt, other.attempt);
+  release.resolve(null);
+  assert.equal(await ended(one.attempt), "done");
+  await github.enter(SECOND);
+  assert.equal(await ended(other.attempt), "done");
+  await run(sweep);
+  await waitForRevoked(github, SECOND);
+  assert.equal(made.secrets.get("GH_TOKEN"), FIRST);
+  // The first one's was never to go.
+  assert.ok(!lines.some((line) => line.includes("still in use here")));
+  assert.deepEqual(
+    made.events.map(({ status }) => status),
+    ["connected"]
+  );
+});
+
 test("the token of an account that already waited for a sign-in ends too", async () => {
   const { click, connect, ended, github, made } = await world();
   const { account } = await connect();

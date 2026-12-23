@@ -158,7 +158,10 @@ export const gitHubSignInsLive = Layer.effect(
         ? yield* tokens.remember(service, before.value)
         : Effect.void;
       yield* started.finish(Effect.fromResult(token)).pipe(
-        Effect.tap(() => replaced),
+        // The token of an account another sign-in just made stays in use.
+        Effect.tap(({ overtaken }) =>
+          overtaken === true ? Effect.void : replaced
+        ),
         Effect.ensuring(
           // Kept or not, and whoever kept it: the token ends once nothing holds it.
           Result.isSuccess(token)
