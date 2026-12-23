@@ -566,26 +566,27 @@ export const pinSignInsLive: Layer.Layer<
         crashedAsNotSaved(refused("store", say("pin-sign-in.not-saved"))),
         Effect.matchEffect({
           onFailure: (failure) =>
+            // The row hears of the end first: whoever then sees it here finds it ended there too.
             Effect.gen(function* failed() {
               const reason =
                 failure._tag === "SignInFailed"
                   ? fromSaid(failure)
                   : say("pin-sign-in.expired", { suite: suiteNameOf(service) });
+              yield* attempt.progress.failed(reason);
               attempt.state = {
                 _tag: "Failed",
                 name: suiteName(service),
                 reason: reason.text,
               };
-              yield* attempt.progress.failed(reason);
             }),
           onSuccess: (record) =>
             Effect.gen(function* done() {
+              yield* attempt.progress.done(record.account);
               attempt.state = {
                 _tag: "Done",
                 name: suiteName(service),
                 record,
               };
-              yield* attempt.progress.done(record.account);
             }),
         })
       );

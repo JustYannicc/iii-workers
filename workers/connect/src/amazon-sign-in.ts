@@ -361,20 +361,21 @@ export const amazonSignInsLive: Layer.Layer<
         crashedAsNotSaved(refused("store", say("amazon-sign-in.not-saved"))),
         Effect.matchEffect({
           onFailure: (failure) =>
+            // The row hears of the end first: whoever then sees it here finds it ended there too.
             Effect.gen(function* failed() {
               yield* Effect.logWarning(`amazon sign-in ended: ${failure._tag}`);
               const reason = reasonOf(service, failure);
+              yield* attempt.progress.failed(reason);
               attempt.state = {
                 _tag: "Failed",
                 name: service.name,
                 reason: reason.text,
               };
-              yield* attempt.progress.failed(reason);
             }),
           onSuccess: (record) =>
             Effect.gen(function* done() {
-              attempt.state = { _tag: "Done", name: service.name, record };
               yield* attempt.progress.done(record.account);
+              attempt.state = { _tag: "Done", name: service.name, record };
             }),
         })
       );

@@ -352,8 +352,10 @@ export const deviceSignInsLive: Layer.Layer<
       }).pipe(
         Effect.matchEffect({
           onFailure: (failure) =>
+            // The row hears of the end first: whoever then sees it here finds it ended there too.
             Effect.gen(function* failed() {
               const reason = reasonOf(service, failure);
+              yield* attempt.progress.failed(reason);
               attempt.state = {
                 _tag: "Failed",
                 expired:
@@ -363,12 +365,11 @@ export const deviceSignInsLive: Layer.Layer<
                 name: service.name,
                 reason: reason.text,
               };
-              yield* attempt.progress.failed(reason);
             }),
           onSuccess: (record) =>
             Effect.gen(function* done() {
-              attempt.state = { _tag: "Done", name: service.name, record };
               yield* attempt.progress.done(record.account);
+              attempt.state = { _tag: "Done", name: service.name, record };
             }),
         })
       );
