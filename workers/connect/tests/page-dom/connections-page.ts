@@ -103,12 +103,14 @@ export const mountConnections = async (
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  onTestFinished(() => {
+  /** Closes the page, as every test does at its end. */
+  const unmount = () => {
     act(() => {
       root.unmount();
     });
     container.remove();
-  });
+  };
+  onTestFinished(unmount);
   const open = async (
     id: string,
     context?: Readonly<Record<string, string>>
@@ -153,6 +155,7 @@ export const mountConnections = async (
     tabs,
     button,
     press,
+    unmount,
   };
 };
 

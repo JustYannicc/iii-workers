@@ -16,13 +16,15 @@ import {
   TabsTrigger,
 } from "console-blocks/ui/tabs";
 import * as Schema from "effect/Schema";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Start } from "./actions.ts";
 import { AppConnection } from "./app-connection.tsx";
+import { holdsService } from "./ends-accounts.ts";
 import type { Tab } from "./look.ts";
 import type { McpServiceShown } from "./mcp-accounts.ts";
+import type { Reach } from "./needs-you.tsx";
 import type { ServiceRow } from "./service-list.ts";
 import { searchServices } from "./service-search.ts";
 import { keepSort, keptSort, placesOf, sorted, SORTS } from "./service-sort.ts";
@@ -120,7 +122,23 @@ const reveal = (element: HTMLLIElement, focused: () => void) => {
   };
 };
 
+/** The tabs' rows, with every row the list above them names under Needs attention too. */
+const withAsking = (
+  under: ReturnType<typeof tabsOf>,
+  asking: ReadonlySet<string>
+) => ({
+  ...under,
+  attention: under.all.filter(
+    (row) =>
+      under.attention.includes(row) ||
+      [...asking].some((service) => holdsService(row, service))
+  ),
+});
+
+const NOBODY: ReadonlySet<string> = new Set();
+
 export const Services = ({
+  asking = NOBODY,
   panelContext,
   services,
   active,
@@ -130,8 +148,11 @@ export const Services = ({
   onStart,
   renderMcp,
   renderMcpProblems,
+  renderNeeds,
   renderStep,
 }: {
+  /** The services with an account that needs its person, or ends soon. */
+  asking?: ReadonlySet<string>;
   panelContext?: PageRenderProps["panelContext"];
   services?: readonly ServiceEntry[];
   active?: ReadonlySet<string>;
@@ -142,6 +163,8 @@ export const Services = ({
   onStart: Start;
   renderMcp: (service: McpServiceShown, onStart: () => () => void) => ReactNode;
   renderMcpProblems?: (visible: readonly ServiceRow[]) => ReactNode;
+  /** What is above the services, which can take the person to a row of them. */
+  renderNeeds?: (reach: Reach) => ReactNode;
   renderStep: (row: StepRow, secondary: boolean) => ReactNode;
 }) => {
   const [search, setSearch] = useState("");
@@ -163,16 +186,48 @@ export const Services = ({
   const handled = useRef<number | undefined>(undefined);
   const destination = useRef<HTMLLIElement>(null);
   const target = targetRow(panelContext, rows, services ?? []);
+  // The row the list above asked for, until it has the focus.
+  const [wanted, setWanted] = useState<{
+    readonly service: string;
+    readonly next?: (() => void) | undefined;
+  }>();
+  const wantedRow =
+    wanted && rows.find((row) => holdsService(row, wanted.service));
+  const card = useId();
+  const openTab = (next: Tab) => {
+    setKeep(new Map());
+    setLastMcpStart(undefined);
+    setTab(next);
+  };
+  const show: Reach["show"] = (service, next) => {
+    openTab("all");
+    setSearch("");
+    setWanted({ next, service });
+  };
+  const reach: Reach = {
+    follow: (service) => {
+      // A button that went leaves the focus with the page, or with what the list scrolls in.
+      const focus = document.activeElement;
+      if (focus === null || focus.querySelector(`#${card}`) !== null) {
+        show(service);
+      }
+    },
+    handleMore: () => {
+      openTab("attention");
+      setSearch("");
+      document.querySelector(`#${card}`)?.scrollIntoView({ block: "start" });
+    },
+    show,
+  };
   if (
     target !== undefined &&
     panelContext !== undefined &&
     selected !== panelContext.id
   ) {
     setSelected(panelContext.id);
-    setTab("all");
+    setWanted(undefined);
     setSearch("");
-    setLastMcpStart(undefined);
-    setKeep(new Map());
+    openTab("all");
   }
   useEffect(() => {
     if (
@@ -190,6 +245,16 @@ export const Services = ({
       handled.current = panelContext.id;
     });
   }, [panelContext, target]);
+  useEffect(() => {
+    const element = destination.current;
+    if (wanted === undefined || wantedRow === undefined || element === null) {
+      return;
+    }
+    return reveal(element, () => {
+      setWanted(undefined);
+      wanted.next?.();
+    });
+  }, [wanted, wantedRow]);
   const renderRow = (row: SuiteRow, index: number): ReactNode =>
     render(
       row,
@@ -211,14 +276,17 @@ export const Services = ({
   if (places !== held) {
     setHeld(places);
   }
-  const under = tabsOf(
-    filtered,
-    tab,
-    new Set(
-      [...keep].flatMap(([id, parent]) =>
-        active?.has(id) === true ? [parent] : []
+  const under = withAsking(
+    tabsOf(
+      filtered,
+      tab,
+      new Set(
+        [...keep].flatMap(([id, parent]) =>
+          active?.has(id) === true ? [parent] : []
+        )
       )
-    )
+    ),
+    asking
   );
   const counts = countsOf(under);
   // A blocked start can move its row out of the current tab. Keep the reason here,
@@ -237,123 +305,131 @@ export const Services = ({
             entry.id === lastMcpStart.id && entry.takes === "mcp_client"
         );
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>Services</h2>
-        </CardTitle>
-        <CardDescription>
-          {search.trim() !== "" && "Matching services · "}
-          {servicesLine(counts)}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <Input
-            aria-label="Search services and accounts"
-            autoComplete="off"
-            className="min-w-0 flex-1 basis-56"
-            onChange={(event) => {
-              setSearch(event.currentTarget.value);
-            }}
-            placeholder="Search services and accounts"
-            type="search"
-            value={search}
-          />
-          <div className="flex items-center gap-2">
-            <span aria-hidden className="text-muted-foreground text-sm">
-              Sort by
-            </span>
-            <OptionSelect
-              aria-label="Sort services by"
-              onValueChange={(next) => {
-                setSort(next);
-                keepSort(next);
+    <>
+      {renderNeeds?.(reach)}
+      <Card id={card}>
+        <CardHeader>
+          <CardTitle>
+            <h2>Services</h2>
+          </CardTitle>
+          <CardDescription>
+            {search.trim() !== "" && "Matching services · "}
+            {servicesLine(counts)}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <Input
+              aria-label="Search services and accounts"
+              autoComplete="off"
+              className="min-w-0 flex-1 basis-56"
+              onChange={(event) => {
+                setSearch(event.currentTarget.value);
               }}
-              options={SORTS}
-              value={sort}
+              placeholder="Search services and accounts"
+              type="search"
+              value={search}
             />
+            <div className="flex items-center gap-2">
+              <span aria-hidden className="text-muted-foreground text-sm">
+                Sort by
+              </span>
+              <OptionSelect
+                aria-label="Sort services by"
+                onValueChange={(next) => {
+                  setSort(next);
+                  keepSort(next);
+                }}
+                options={SORTS}
+                value={sort}
+              />
+            </div>
           </div>
-        </div>
-        <Tabs
-          onValueChange={(value) => {
-            const found = TABS.find((each) => each.value === value);
-            if (found !== undefined) {
-              setKeep(new Map());
-              setLastMcpStart(undefined);
-              setTab(found.value);
-            }
-          }}
-          value={tab}
-        >
-          <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
+          <Tabs
+            onValueChange={(value) => {
+              const found = TABS.find((each) => each.value === value);
+              if (found !== undefined) {
+                openTab(found.value);
+              }
+            }}
+            value={tab}
+          >
+            <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
+              {TABS.map((each) => {
+                const count = counts[each.value];
+                return (
+                  <TabsTrigger key={each.value} value={each.value}>
+                    {each.label}
+                    {each.value !== "all" && count > 0 && (
+                      <Tag
+                        tone={
+                          each.value === "attention" ? "warning" : "neutral"
+                        }
+                      >
+                        {count}
+                      </Tag>
+                    )}
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+            {renderMcpProblems?.(under[tab])}
+            {moved?.connecting?.not_yet !== undefined && (
+              <p className="text-destructive text-sm" role="alert">
+                {moved.name} · {moved.connecting.not_yet}
+              </p>
+            )}
             {TABS.map((each) => {
-              const count = counts[each.value];
+              const listed = sorted(under[each.value], places);
               return (
-                <TabsTrigger key={each.value} value={each.value}>
-                  {each.label}
-                  {each.value !== "all" && count > 0 && (
-                    <Tag
-                      tone={each.value === "attention" ? "warning" : "neutral"}
-                    >
-                      {count}
-                    </Tag>
+                <TabsContent
+                  className="mt-2"
+                  key={each.value}
+                  value={each.value}
+                >
+                  {listed.length === 0 ? (
+                    <p className="text-muted-foreground border-t py-8 text-center text-sm">
+                      {search.trim() === ""
+                        ? EMPTY_TAB[each.value]
+                        : "No matches in this tab."}
+                    </p>
+                  ) : (
+                    <ul className="flex flex-col divide-y border-t">
+                      {listed.map((row) => (
+                        <li
+                          key={row.name}
+                          ref={
+                            row === (wantedRow ?? target) &&
+                            each.value === "all"
+                              ? destination
+                              : undefined
+                          }
+                          tabIndex={-1}
+                        >
+                          {row.suites.map(renderRow)}
+                          {row.steps.map((step, index): ReactNode =>
+                            renderStep(step, row.suites.length + index > 0)
+                          )}
+                          {row.mcp.map((entry): ReactNode =>
+                            renderMcp(entry, () => startMcp(entry.id))
+                          )}
+                          {row.apps.map((app) => (
+                            <AppConnection app={app} key={app.worker} />
+                          ))}
+                          {each.value === "all" &&
+                            row.unserved.map((stored) => (
+                              <UnservedRow key={stored.id} row={stored} />
+                            ))}
+                        </li>
+                      ))}
+                    </ul>
                   )}
-                </TabsTrigger>
+                </TabsContent>
               );
             })}
-          </TabsList>
-          {renderMcpProblems?.(under[tab])}
-          {moved?.connecting?.not_yet !== undefined && (
-            <p className="text-destructive text-sm" role="alert">
-              {moved.name} · {moved.connecting.not_yet}
-            </p>
-          )}
-          {TABS.map((each) => {
-            const listed = sorted(under[each.value], places);
-            return (
-              <TabsContent className="mt-2" key={each.value} value={each.value}>
-                {listed.length === 0 ? (
-                  <p className="text-muted-foreground border-t py-8 text-center text-sm">
-                    {search.trim() === ""
-                      ? EMPTY_TAB[each.value]
-                      : "No matches in this tab."}
-                  </p>
-                ) : (
-                  <ul className="flex flex-col divide-y border-t">
-                    {listed.map((row) => (
-                      <li
-                        key={row.name}
-                        ref={
-                          row === target && each.value === "all"
-                            ? destination
-                            : undefined
-                        }
-                        tabIndex={-1}
-                      >
-                        {row.suites.map(renderRow)}
-                        {row.steps.map((step, index): ReactNode =>
-                          renderStep(step, row.suites.length + index > 0)
-                        )}
-                        {row.mcp.map((entry): ReactNode =>
-                          renderMcp(entry, () => startMcp(entry.id))
-                        )}
-                        {row.apps.map((app) => (
-                          <AppConnection app={app} key={app.worker} />
-                        ))}
-                        {each.value === "all" &&
-                          row.unserved.map((stored) => (
-                            <UnservedRow key={stored.id} row={stored} />
-                          ))}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </TabsContent>
-            );
-          })}
-        </Tabs>
-      </CardContent>
-    </Card>
+          </Tabs>
+        </CardContent>
+      </Card>
+    </>
   );
 };
