@@ -4514,7 +4514,7 @@ export const signInHereFn = defineFunction({
       attempt: AttemptId,
       expires_at: Schema.String.annotate({
         description:
-          "When the sign-in runs out (ISO 8601): the tab closes then and the sign-in is forgotten. A connect that restarts forgets it at once.",
+          "When the sign-in runs out (ISO 8601), with the time of every page it goes through: the tab closes then and the sign-in is forgotten. A connect that restarts meanwhile keeps it.",
       }),
       outcome: Schema.Literal("opened"),
       tab: Schema.String.annotate({
