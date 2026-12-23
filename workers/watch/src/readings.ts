@@ -77,6 +77,20 @@ export const observedInTime = (
   );
 };
 
+const week = 604_800_000;
+/** Every limit on this subscription lasts at least a week. Its readings
+ * cannot tell what the same work would take from a five-hour limit. */
+export const weeklyOnly = (
+  route: Pick<RouteReading, "billing"> & {
+    readonly windows: readonly Pick<WindowReading, "cadence" | "periodMs">[];
+  }
+) =>
+  route.billing === "quota" &&
+  route.windows.length > 0 &&
+  route.windows.every(
+    (w) => w.cadence === "fixed" && w.periodMs !== null && w.periodMs >= week
+  );
+
 // Unambiguous ownership is enough to count fresh, usable routes and to
 // detect saturation. Sizing also needs to attribute demand across limits.
 export const consistentOwnership = (routes: readonly RouteReading[]) => {

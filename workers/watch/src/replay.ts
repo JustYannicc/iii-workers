@@ -21,6 +21,7 @@ import {
   DEFAULT_MAX_SAMPLE_GAP_MS,
   consistentScopes,
   observedInTime,
+  weeklyOnly,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import { fitsIndependent } from "./replay-independent.ts";
@@ -75,6 +76,9 @@ const consumedAt = (
   boundary?.split.get(w.bucket)?.next ??
   (crossed ? w.limit : last.remaining) - w.remaining;
 
+const accepts = (route: ObservedRoute, load: Load) =>
+  route.model === load.model && (load.weeklyOnly !== true || weeklyOnly(route));
+
 const workload = (
   before: Frame,
   after: Frame,
@@ -127,7 +131,11 @@ const workload = (
     if (units.some((n) => n === 0)) {
       return;
     }
-    work.push({ model: route.model, amount: Object.fromEntries(amounts) });
+    work.push({
+      model: route.model,
+      weeklyOnly: weeklyOnly(route),
+      amount: Object.fromEntries(amounts),
+    });
   }
   return work;
 };
@@ -349,7 +357,7 @@ export const admits = (
     }
     const { inventory, occupied, slots, charges } = supply;
     for (const load of step.work) {
-      const matching = inventory.filter((r) => r.model === load.model);
+      const matching = inventory.filter((r) => accepts(r, load));
       // Scale both sides by enrollment so every fractional burst can pass
       // through the same integer selector without rounding up every minute.
       let members = request.headcount ?? step.enrolled;
@@ -409,11 +417,13 @@ export const admits = (
               )
             );
           // Observed occupancy precedes replay. A template for another
-          // model cannot free an already occupied stream.
+          // model cannot free an already occupied stream. Nor can one with
+          // a shorter limit take work measured without it.
           const saturated =
-            matching.every((route) => route.streams >= route.maxStreams) &&
+            (load.weeklyOnly === true ||
+              matching.every((route) => route.streams >= route.maxStreams)) &&
             !step.routes.some(
-              (r) => r.account === reference && r.model === load.model
+              (r) => r.account === reference && accepts(r, load)
             );
           return { at: step.at, indivisible, shared, saturated };
         }

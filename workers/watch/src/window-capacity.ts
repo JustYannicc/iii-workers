@@ -1,3 +1,4 @@
+import { weeklyOnly } from "./readings.ts";
 import type { RouteReading } from "./readings.ts";
 
 interface Slot {
@@ -119,22 +120,49 @@ export const supply = (
   return { total, renewed };
 };
 
+const week = 604_800_000;
+
+const signatures = (route: RouteReading) => {
+  const lasting: string[] = [];
+  const short: string[] = [];
+  for (const w of route.windows) {
+    if (w.kind !== "quota" || w.shared) {
+      continue;
+    }
+    const brief = w.cadence === "fixed" && w.periodMs !== null;
+    (brief && w.periodMs < week ? short : lasting).push(
+      JSON.stringify(
+        w.cadence === "fixed"
+          ? [w.unit, w.cadence, w.periodMs]
+          : [w.unit, w.cadence, w.timeZone, w.limit, w.resetAt]
+      )
+    );
+  }
+  return {
+    lasting: lasting.toSorted().join(" "),
+    // An empty list differs from a plan that reports no limits at all.
+    short: weeklyOnly(route) ? undefined : short.toSorted().join(" "),
+  };
+};
+
 // Compare alternatives for one model only. Fixed allowances may differ
 // in amount and phase. Calendar credits need the same cap and local
 // boundary, even on days whose elapsed length changes with the clock.
+// An account may lack the shorter limits altogether. Replay then keeps its
+// own work on accounts like it.
 export const comparableWindows = (routes: readonly RouteReading[]) => {
   const counters = new Set<string>();
-  const plansByModel = new Map<string, string>();
+  const plansByModel = new Map<string, ReturnType<typeof signatures>>();
   for (const route of routes) {
     if (route.billing !== "quota") {
       continue;
     }
-    const independent = route.windows.filter(
-      (w) => w.kind === "quota" && !w.shared
-    );
     // Two simultaneous caps on one account are constraints on the
     // same work. Treating them as two accounts would invent credit.
-    for (const w of independent) {
+    for (const w of route.windows) {
+      if (w.kind !== "quota" || w.shared) {
+        continue;
+      }
       const id = JSON.stringify([
         route.account,
         route.model,
@@ -146,22 +174,20 @@ export const comparableWindows = (routes: readonly RouteReading[]) => {
       }
       counters.add(id);
     }
-    const signature = JSON.stringify(
-      independent
-        .map((w) =>
-          JSON.stringify(
-            w.cadence === "fixed"
-              ? [w.unit, w.cadence, w.periodMs]
-              : [w.unit, w.cadence, w.timeZone, w.limit, w.resetAt]
-          )
-        )
-        .toSorted()
-    );
+    const plan = signatures(route);
     const prior = plansByModel.get(route.model);
-    if (prior !== undefined && prior !== signature) {
+    if (
+      prior &&
+      (prior.lasting !== plan.lasting ||
+        (prior.short !== undefined &&
+          plan.short !== undefined &&
+          prior.short !== plan.short))
+    ) {
       return false;
     }
-    plansByModel.set(route.model, signature);
+    if (prior?.short === undefined) {
+      plansByModel.set(route.model, plan);
+    }
   }
   return true;
 };

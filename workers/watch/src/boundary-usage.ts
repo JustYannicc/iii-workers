@@ -1,3 +1,4 @@
+import { weeklyOnly } from "./readings.ts";
 import type { Reading, RouteReading } from "./readings.ts";
 import { matchedMeters, routeId } from "./refill-meters.ts";
 import type { ReadingPair } from "./refill-meters.ts";
@@ -217,7 +218,8 @@ export const boundaryUsage = (
   before: Reading,
   after: Reading,
   provider: string,
-  at: number
+  at: number,
+  weekStart = true
 ) => {
   const matches = matchedMeters(before, after, provider, at);
   if (!matches) {
@@ -240,7 +242,11 @@ export const boundaryUsage = (
       continue;
     }
     if (meters.every((m) => !m.reset && !m.current.shared)) {
-      independent.push(meters);
+      // Work measured without a shorter limit cannot use another account's
+      // refill. Within a reporting week its side of the cut has no effect.
+      if (weekStart || !weeklyOnly(route)) {
+        independent.push(meters);
+      }
       continue;
     }
     const sibling = continuingSibling(meters);

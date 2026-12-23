@@ -1,7 +1,7 @@
 import { reserveUnits, scaledBalance } from "./projection.ts";
 import type { Balance, ProjectionReplayRequest } from "./projection.ts";
 import { replayPosition } from "./reading-order.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, weeklyOnly } from "./readings.ts";
 import { candidates } from "./replay-inventory.ts";
 import type { ObservedRoute, Step } from "./replay-inventory.ts";
 
@@ -14,6 +14,7 @@ interface Credit extends Balance {
 interface Slot {
   readonly source: number;
   readonly credits: Credit[];
+  readonly weekly: boolean;
   rank: number;
   streams: number;
   score: number;
@@ -61,6 +62,7 @@ const independentSlots = (
     slots.push({
       source: index < first.routes.length ? index : template,
       credits,
+      weekly: weeklyOnly(route),
       rank: index,
       streams: 0,
       score: 0,
@@ -206,6 +208,21 @@ const sink = (heap: Slot[], start: number) => {
   heap[index] = slot;
 };
 
+// Work measured without a shorter limit fits only accounts without one.
+const bestFor = (heap: readonly Slot[], weekly: boolean) => {
+  if (!weekly) {
+    return 0;
+  }
+  let found = -1;
+  for (const [index, slot] of heap.entries()) {
+    const best = heap[found];
+    if (slot.weekly && (!best || ahead(slot, best))) {
+      found = index;
+    }
+  }
+  return found;
+};
+
 const place = (
   heap: Slot[],
   step: Step,
@@ -233,7 +250,8 @@ const place = (
         }
         previous = units;
       }
-      const [best] = heap;
+      const index = bestFor(heap, load.weeklyOnly === true);
+      const best = heap[index];
       if (!best || best.score <= 0) {
         return false;
       }
@@ -241,7 +259,7 @@ const place = (
         credit.remaining -= units;
       }
       best.score = score(best, units);
-      sink(heap, 0);
+      sink(heap, index);
     }
   }
   return true;
