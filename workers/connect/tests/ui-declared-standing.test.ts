@@ -97,9 +97,19 @@ const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
   [
     "one_time, a key kept by hand where it goes",
     row({ ...ONCE, keptElsewhere: true }),
-    "available",
+    "done",
+  ],
+  [
+    "one_time, a key kept by hand, its worker stopped",
+    row({ ...ONCE, keptElsewhere: true, owner: "not_running" }),
+    "done",
   ],
   ["key, no account yet", row(KEY), "available"],
+  [
+    "key, no account yet, a key kept by hand where its copy goes",
+    row({ ...KEY, keptElsewhere: true }),
+    "available",
+  ],
   ["key, connected", row(KEY, [ACCOUNT]), "done"],
   ["kept", row(KEPT, [ACCOUNT]), "done"],
   [
