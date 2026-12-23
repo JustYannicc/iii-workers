@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription } from "person-approval";
 
-import { asAccount, heldTo, quoted } from "./approved.ts";
+import { heldTo } from "./approved.ts";
 import {
   createReminder,
   deleteReminder,
@@ -21,6 +21,7 @@ import {
 } from "./contracts.ts";
 import { todoist } from "./service.ts";
 import { saysDue } from "./when.ts";
+import { fitted, plain, quoted } from "./words.ts";
 
 // Todoist calls the task an item here.
 const { task_id: _task, when: _when, ...kept } = Reminder.fields;
@@ -184,7 +185,12 @@ export const deleteReminderLive = implement(deleteReminder, (input) =>
 export const describeDeleteReminderLive = implementDescription(
   describeDeleteReminder,
   ({ account, id, task_now, when_now }: typeof deleteReminder.input.Type) =>
-    `Delete your Todoist reminder of ${quoted(task_now)}, ${when_now} (${id}), of ${asAccount(account)} for good; the task stays`
+    fitted(
+      (most) =>
+        `Delete your Todoist reminder of ${quoted(task_now, most)} for good; the task stays. It goes off ${plain(when_now, most)}`,
+      account,
+      id
+    )
 );
 
 export const remindersLive = [

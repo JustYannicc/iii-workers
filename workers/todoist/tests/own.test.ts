@@ -25,6 +25,7 @@ import {
   listCollaborators,
   listFilters,
   listReminders,
+  NotWhatWasApproved,
   updateFilter,
   updateReminder,
 } from "../src/contracts.ts";
@@ -67,6 +68,8 @@ const Commands = Schema.Struct({
     }),
   ]),
 });
+/** Whether a sync request only reads. */
+const isRead = (sent: Sent) => !Schema.is(Commands)(sent.body);
 const commandIn = (sent: Sent | undefined) =>
   Schema.decodeUnknownSync(Commands)(sent?.body).commands[0];
 
@@ -250,11 +253,11 @@ test("a deletion of the person's own carries a line to ask them with", async () 
   assert.ok(ofReminder._tag === "Success" && ofFilter._tag === "Success");
   assert.equal(
     ofReminder.success.summary,
-    'Delete your Todoist reminder of "Water the plants", 30 minutes before the task is due (6XGgmFQrx44wfGHr), of the default account for good; the task stays'
+    'Delete your Todoist reminder of "Water the plants" for good; the task stays. It goes off 30 minutes before the task is due. As default account (6XGgmFQrx44wfGHr)'
   );
   assert.equal(
     ofFilter.success.summary,
-    'Delete your saved Todoist filter "Important" (4638878) of account work for good; the tasks it showed stay'
+    'Delete your saved Todoist filter "Important" for good; the tasks it showed stay. As account "work" (4638878)'
   );
   assert.equal(
     deleteReminder.approvalDescribe,
@@ -437,34 +440,68 @@ test("saving a filter sends one command and hands back the id Todoist gave it", 
 
 test("changing a filter sends one command with the fields given", async () => {
   const { run, sent } = standIn((asked) =>
+    ok(
+      isRead(asked)
+        ? { filters: [FILTER] }
+        : { sync_status: { [commandIn(asked).uuid]: "ok" } }
+    )
+  );
+  const result = await run(
+    call(updateFilter, { id: "4638878", query: "priority 4" })
+  );
+  assert.equal(sent.length, 2);
+  const { args, type } = commandIn(sent[1]);
+  assert.equal(type, "filter_update");
+  assert.deepEqual(args, { id: "4638878", query: "priority 4" });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    before: { query: "priority 1" },
+    id: "4638878",
+  });
+});
+
+test("a filter's color is changed without reading it first", async () => {
+  const { run, sent } = standIn((asked) =>
     ok({ sync_status: { [commandIn(asked).uuid]: "ok" } })
   );
+  const result = await run(call(updateFilter, { color: "red", id: "4638878" }));
+  assert.equal(sent.length, 1);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { id: "4638878" });
+});
+
+test("a filter the account does not have is not changed", async () => {
+  const { run, sent } = standIn(ok({ filters: [FILTER] }));
   const result = await run(
     call(updateFilter, { id: "4638879", query: "priority 4" })
   );
-  const { args, type } = commandIn(sent[0]);
-  assert.equal(type, "filter_update");
-  assert.deepEqual(args, { id: "4638879", query: "priority 4" });
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { id: "4638879" });
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+  );
+  assert.equal(result.failure.reason, "not_there");
+  assert.ok(sent.every(isRead));
 });
 
 test("a command Todoist refuses inside a 200 is a refusal with its status, without its words", async () => {
   const { run } = standIn((asked) =>
-    ok({
-      sync_status: {
-        [commandIn(asked).uuid]: {
-          error: "Invalid argument value",
-          error_code: 20,
-          error_extra: { argument: "query", explanation: "priority 9" },
-          error_tag: "INVALID_ARGUMENT_VALUE",
-          http_code: 400,
-        },
-      },
-    })
+    ok(
+      isRead(asked)
+        ? { filters: [FILTER] }
+        : {
+            sync_status: {
+              [commandIn(asked).uuid]: {
+                error: "Invalid argument value",
+                error_code: 20,
+                error_extra: { argument: "query", explanation: "priority 9" },
+                error_tag: "INVALID_ARGUMENT_VALUE",
+                http_code: 400,
+              },
+            },
+          }
+    )
   );
   const result = await run(
-    call(updateFilter, { id: "4638879", query: "priority 9" })
+    call(updateFilter, { id: "4638878", query: "priority 9" })
   );
   assert.ok(result._tag === "Failure");
   assert.deepEqual(refusedWith(result.failure), { code: "other", status: 400 });

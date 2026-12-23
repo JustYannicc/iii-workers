@@ -3,22 +3,27 @@
 // once both hold. No engine, no gate, no Todoist.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
   archiveWholeProject,
+  archiveWholeSection,
   assignTask,
   deleteComment,
   deleteProject,
   deleteTask,
   describeArchiveWholeProject,
+  describeArchiveWholeSection,
   describeAssignTask,
   describeDeleteComment,
   describeDeleteProject,
+  describeDeleteTask,
   getComment,
   NotWhatWasApproved,
+  unarchiveSharedProject,
   updateLabel,
   updateProject,
   updateSection,
@@ -36,6 +41,7 @@ import {
   SESSION,
   standIn,
   TASK,
+  TEAM_PROJECT,
 } from "./fixtures.ts";
 
 const project = { account: "work", id: PROJECT.id, name_now: PROJECT.name };
@@ -116,6 +122,122 @@ test("a project goes only with the sub-projects the person read about", async ()
   assert.ok(gone._tag === "Success", JSON.stringify(gone));
 });
 
+const { parent_id: _none, ...NOWHERE } = PROJECT;
+
+test("a project is left alone when Todoist's lists leave open what goes along", async () => {
+  gate.clear();
+  const input = { ...project, sub_projects: [] };
+  gate.allow(deleteProject, input, SESSION);
+  gate.allow(archiveWholeProject, input, SESSION);
+  const { run, sent } = standIn(({ path }) =>
+    ok(
+      path.endsWith(PROJECT.id)
+        ? PROJECT
+        : { next_cursor: null, results: [{ ...NOWHERE, id: "p2" }] }
+    )
+  );
+  for (const result of [
+    await run(call(deleteProject, input, fromSession)),
+    await run(call(archiveWholeProject, input, fromSession)),
+  ]) {
+    assert.ok(result._tag === "Failure");
+    assert.equal(refusedWith(result.failure)?.status, 409);
+  }
+  assert.ok(sent.every(({ method }) => method === "GET"));
+});
+
+test("a workspace's project has none below it, so none is looked for", async () => {
+  gate.clear();
+  const input = { ...project, sub_projects: [] };
+  gate.allow(deleteProject, input, SESSION);
+  const { run, sent } = standIn(({ method }) =>
+    method === "GET" ? ok(TEAM_PROJECT) : NOTHING
+  );
+  const result = await run(call(deleteProject, input, fromSession));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    sent.map(({ method }) => method),
+    ["GET", "DELETE"]
+  );
+});
+
+for (const [found, said] of [
+  ["public", "team"],
+  [undefined, "restricted"],
+] as const) {
+  test(`a project is not brought back when ${found ?? "nobody knows who"} sees it and the person read ${said}`, async () => {
+    gate.clear();
+    const input = { ...project, visibility_now: said };
+    gate.allow(unarchiveSharedProject, input, SESSION);
+    const { run, sent } = standIn(
+      ok({
+        ...TEAM_PROJECT,
+        access: found === undefined ? null : { visibility: found },
+      })
+    );
+    const result = await run(call(unarchiveSharedProject, input, fromSession));
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+    );
+    assert.equal(result.failure.reason, "seen_by_others");
+    assert.ok(sent.every(({ method }) => method === "GET"));
+  });
+}
+
+test("a section is archived only with as many open tasks as the person read about", async () => {
+  gate.clear();
+  const input = { id: SECTION.id, name_now: SECTION.name, open_tasks: 0 };
+  gate.allow(archiveWholeSection, input, SESSION);
+  const { run, sent } = standIn(({ path }) =>
+    ok(
+      path === "/api/v1/tasks"
+        ? {
+            next_cursor: null,
+            results: [{ ...TASK, section_id: SECTION.id }],
+          }
+        : SECTION
+    )
+  );
+  const result = await run(call(archiveWholeSection, input, fromSession));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+  );
+  assert.equal(result.failure.reason, "open_tasks_differ");
+  assert.ok(sent.every(({ method }) => method === "GET"));
+});
+
+for (const [number, section, task] of [
+  [0, "No open task is in it", "any completed tasks below it"],
+  [
+    1,
+    "The open task in it is completed and stays so when it comes back",
+    "the open task and any completed ones below it",
+  ],
+] as const) {
+  test(`${number} open tasks are said in a sentence`, async () => {
+    const { run } = standIn(NOTHING);
+    const archived = await run(
+      call(describeArchiveWholeSection, {
+        arguments: { id: "s1", name_now: "Food", open_tasks: number },
+      })
+    );
+    const deleted = await run(
+      call(describeDeleteTask, {
+        arguments: { id: "t1", sub_tasks: number, task_now: "Buy Milk" },
+      })
+    );
+    assert.ok(archived._tag === "Success" && deleted._tag === "Success");
+    assert.equal(
+      archived.success.summary,
+      `Archive the Todoist section "Food" for everyone in the project. ${section}. As default account (s1)`
+    );
+    assert.equal(
+      deleted.success.summary,
+      `Delete the Todoist task "Buy Milk" for good, for everyone who shares it, with ${task}. As default account (t1)`
+    );
+  });
+}
+
 test("an account without the right to delete projects is sent to sign in, and Todoist is not asked", async () => {
   gate.clear();
   const input = { ...project, sub_projects: [] };
@@ -153,8 +275,18 @@ test("a task is deleted only with as many below it as the person read about", as
 });
 
 for (const [name, person] of [
-  ["someone the project is not shared with", { id: "99", name: "Jane Doe" }],
-  ["another's id", { id: "1234567", name: "Jane Doe" }],
+  [
+    "someone the project is not shared with",
+    { email: "jane@example.com", id: "99", name: "Jane Doe" },
+  ],
+  [
+    "another's id",
+    { email: "jane@example.com", id: "1234567", name: "Jane Doe" },
+  ],
+  [
+    "someone of that name with another email",
+    { email: "jane@example.org", id: "7654321", name: "Jane Doe" },
+  ],
 ] as const) {
   test(`a task is not assigned to ${name}`, async () => {
     gate.clear();
@@ -198,7 +330,7 @@ test("a task is taken from whoever has it without looking for anyone", async () 
   assert.ok(line._tag === "Success");
   assert.equal(
     line.success.summary,
-    'Take the Todoist task "Buy Milk" (6XGgmFVcrG5RRjVr) of the default account from whoever it is assigned to'
+    'Take the Todoist task "Buy Milk" from whoever has it. Todoist may tell whoever made it. As default account (6XGgmFVcrG5RRjVr)'
   );
 });
 
@@ -288,7 +420,7 @@ test("a comment that is only a file is deleted by the file's name", async () => 
   assert.ok(said._tag === "Success");
   assert.equal(
     said.success.summary,
-    'Delete the Todoist comment that is only the file "File1.txt" (6XGgmFQrx44wfGHr) of the default account for good, for everyone who sees it'
+    'Delete the Todoist comment that is only the file "File1.txt" for good, for everyone who sees it. As default account (6XGgmFQrx44wfGHr)'
   );
 });
 
@@ -328,7 +460,7 @@ test("a comment longer than what is shown says how much follows, and is deleted 
   assert.ok(line._tag === "Success");
   assert.equal(
     line.success.summary,
-    `Delete the Todoist comment that begins "${starts_with}" (2 more characters) (6XGgmFQrx44wfGHr) of the default account for good, for everyone who sees it`
+    `Delete the Todoist comment "${"🙂".repeat(28)}…" (202 characters) for good, for everyone who sees it. As default account (6XGgmFQrx44wfGHr)`
   );
   const result = await run(call(deleteComment, input, fromSession));
   assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -342,11 +474,11 @@ test("a project with none below it says so in a sentence", async () => {
   assert.ok(archived._tag === "Success" && deleted._tag === "Success");
   assert.equal(
     archived.success.summary,
-    `Archive the Todoist project "Launch" (6XGgm6PHrGgMpCFX) of account work. No project is below it. A workspace's project is archived for everyone in it.`
+    `Archive the Todoist project "Launch", a workspace's for everyone in it. No project is below it. What comes back comes back alone, below no other. As account "work" (6XGgm6PHrGgMpCFX)`
   );
   assert.equal(
     deleted.success.summary,
-    'Delete the Todoist project "Launch" (6XGgm6PHrGgMpCFX) of account work for good. No project is below it. Every section and task goes too, for everyone who shares them.'
+    'Delete the Todoist project "Launch" for good, with every section and task, for everyone who shares it. No project is below it. As account "work" (6XGgm6PHrGgMpCFX)'
   );
 });
 

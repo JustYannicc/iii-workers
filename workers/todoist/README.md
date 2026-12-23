@@ -55,9 +55,17 @@ What may tell somebody else is a function of its own. In a shared project (or a 
 
 The `-shared` function beside each of those three does it there, once per call the person approved: they read the project's name and the task's title, which the call gives and the worker checks against Todoist before it does anything.
 
-What reaches a person, or takes something others share away for good, is a send (`onBehalf: "sends"`, marked **asks** below): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and sends nothing. An id says nothing to a person, so each of those calls also carries what the thing is called now: `name_now`, `task_now`, the names of every project below one (`sub_projects`), how many open tasks are below one (`sub_tasks`), or how a comment begins, how much follows and the file attached to it (`starts_with`, `more_characters` and `file_name`, as `todoist::comments::get` gives them). The person reads it, and the worker checks it against Todoist before it changes anything. Put these functions in approval-gate's `always_ask`.
+What reaches a person, lets others see something, or takes something others share away for good, is a send (`onBehalf: "sends"`, marked **asks** below): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and sends nothing. An id says nothing to a person, so each of those calls also carries what the thing is called now: `name_now`, `task_now`, the names of every project below one (`sub_projects`), how many open tasks are below one (`sub_tasks`) or in a section (`open_tasks`), who will see a project (`visibility_now`), or how a comment begins, how much follows and the file attached to it (`starts_with`, `more_characters` and `file_name`, as `todoist::comments::get` gives them). The person reads it, and the worker checks it against Todoist before it changes anything. The gate shows 256 characters of a line, so a long text is shortened there, with what the call does first; the name and email of who gets a task are never shortened, and `todoist::tasks::assign` refuses the few that are too long to show. Put these functions in approval-gate's `always_ask`.
 
-Every other write can be taken back and runs without asking, though others in a shared project may notice it. `todoist::projects::archive` looks first whether projects are below the one it is given, and fails with `AsksFirst`, naming `todoist::projects::archive-whole`, before anything is changed. `todoist::reminders::delete` and `todoist::filters::delete` reach nobody else but delete for good, so they carry a line for the gate to ask with, and check the words in it the same way: put them in `always_ask` too.
+Every other write can be taken back and runs without asking, though others in a shared project may notice it. An update that replaces a name, a text, notes, a task's labels (all of them) or its date hands the old one back as `before`, empty where there was none: give it back to undo the change. An answer that is lost loses them too, so read the thing first when its old words matter. Todoist documents the empty text as clearing a filter's notes and `null` as clearing a section's, which this worker sends for an empty text; for the notes of a project or a task it does not say, so look at the `description` in the answer. A comment cannot be made empty.
+
+Three functions look first, and fail with `AsksFirst` before anything is changed, naming the one that asks:
+
+- `todoist::projects::archive`, when projects are below the one it is given, or it is below another and would lose its place: `todoist::projects::archive-whole`. When Todoist's list does not have the project, or does not say what one in it is below, neither of them does anything (`ServiceRefused`, 409).
+- `todoist::projects::unarchive`, for a workspace's project, which others see again, and when Todoist does not say whose it is: `todoist::projects::unarchive-shared`. A personal project comes back for the person alone.
+- `todoist::sections::archive`, when the section has open tasks and is not in a project only the person sees: `todoist::sections::archive-whole`. Archiving a section completes its open tasks, and [they stay completed when it comes back](https://www.todoist.com/help/articles/introduction-to-sections-rOrK0aEn). The answer names them as `completed_tasks`, so that they can be reopened.
+
+`todoist::reminders::delete` and `todoist::filters::delete` reach nobody else but delete for good, so they carry a line for the gate to ask with, and check the words in it the same way: put them in `always_ask` too.
 
 | Function | Does |
 | --- | --- |
@@ -69,18 +77,21 @@ Every other write can be taken back and runs without asking, though others in a 
 | `todoist::tasks::close`, `todoist::tasks::reopen` | Complete a task, or undo that |
 | `todoist::tasks::close-shared`, `::reopen-shared` | The same in a shared project where Todoist may tell somebody else (**asks**) |
 | `todoist::tasks::assign` | Give a task in a shared project to someone, or to nobody (**asks**) |
-| `todoist::tasks::delete` | Remove a task for good, with those below it, in any project (**asks**) |
+| `todoist::tasks::delete` | Remove a task for good, with those below it, open and completed, in any project (**asks**) |
 | `todoist::projects::list`, `todoist::projects::get`, `todoist::projects::list-archived` | Projects, and the archived ones |
 | `todoist::projects::create` | Make a project of the person's own |
 | `todoist::projects::update` | Rename a project, or change its notes, color, view or favorite |
-| `todoist::projects::archive` | Put away a project that has none below it |
-| `todoist::projects::archive-whole` | Put away a project with every project below it (**asks**) |
-| `todoist::projects::unarchive` | Take one project out of the archive, alone and below no other |
+| `todoist::projects::archive` | Put away a project that has none below it and is below none |
+| `todoist::projects::archive-whole` | Put away a project, a sub-project too, with every project below it (**asks**) |
+| `todoist::projects::unarchive` | Take one personal project out of the archive, alone and below no other |
+| `todoist::projects::unarchive-shared` | Take a workspace's project out of the archive, where others see it again (**asks**) |
 | `todoist::projects::delete` | Remove a project for good, with every project below it and all their sections and tasks (**asks**) |
 | `todoist::collaborators::list` | Who a project is shared with |
 | `todoist::sections::list`, `todoist::sections::get`, `todoist::sections::list-archived` | Sections, of one project or all, and a project's archived ones |
 | `todoist::sections::create`, `todoist::sections::update` | Add a section to a project, or change its name or notes |
-| `todoist::sections::archive`, `todoist::sections::unarchive` | Put a section away, or bring it back |
+| `todoist::sections::archive` | Put a section away, completing its open tasks |
+| `todoist::sections::archive-whole` | The same with open tasks where others may see it (**asks**) |
+| `todoist::sections::unarchive` | Bring a section back; its tasks stay completed |
 | `todoist::sections::delete` | Remove a section for good, with its tasks (**asks**) |
 | `todoist::labels::list`, `todoist::labels::get` | Personal labels |
 | `todoist::labels::create` | Make a personal label |
@@ -149,11 +160,11 @@ What a subscriber may rely on:
 | --- | --- | --- |
 | `AccountNotFound` | No Todoist account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked or can no longer be renewed | A person opens its `sign_in_url` |
-| `ServiceUnavailable` | Todoist or connect could not be reached; the sign-in is kept | Try again later |
-| `ServiceRefused` | Todoist answered with an error, such as 404 for an unknown task; or somebody else may be told (403), or the title or name given is not Todoist's (409), and nothing was done | Read its `reason` |
+| `ServiceUnavailable` | Todoist or connect could not be reached; the sign-in is kept | Try a read again later. A change may have happened: look first, and only then make it again |
+| `ServiceRefused` | Todoist answered with an error, such as 404 for an unknown task; or somebody else may be told (403), or the title or name given is not Todoist's, or it does not say what is below a project (409), and nothing was done | Read its `reason` |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
-| `NotWhatWasApproved` | The id names something else than the call says; nothing was changed. `reason`: `reads_otherwise`, `sub_projects_differ`, `sub_tasks_differ`, `not_among_collaborators`, or `not_there` for a filter the account does not have | Read it again and ask with what it is called now |
-| `AsksFirst` | Projects are below the one to archive; nothing was changed | Call the function in `function_id`, which asks the person |
+| `NotWhatWasApproved` | The id names something else than the call says; nothing was changed. `reason`: `reads_otherwise`, `sub_projects_differ`, `sub_tasks_differ`, `open_tasks_differ`, `seen_by_others`, `not_among_collaborators`, or `not_there` for a filter the account does not have | Read it again and ask with what it is called now |
+| `AsksFirst` | The change belongs to a function that asks; nothing was changed. `reason`: `projects_below`, `below_another`, `tasks_open` or `others_see_it` | Call the function in `function_id`, which asks the person |
 | `NotTheirReminder` | The reminder goes to someone else in a shared project; nothing was changed | The person changes it in Todoist |
 | `OtherKindOfReminder` | Minutes were given for a reminder at a set time, or a time for one before its task; nothing was changed | Make a new one and delete this one |
 | `UnexpectedAnswer` | Todoist answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
@@ -178,7 +189,8 @@ What a subscriber may rely on:
 | `src/project-changes.ts` and its siblings, `src/reminders.ts`, `src/filters.ts` | The handlers of the changes |
 | `src/when.ts` | When a reminder goes off, in plain words |
 | `src/asks-first.ts` | How a function that runs refuses what belongs to one that asks |
-| `src/approved.ts` | Checking that an approved call's id names what the person read, and the words they read |
+| `src/approved.ts` | Checking that an approved call's id names what the person read, and the words an update replaces |
+| `src/words.ts` | The line the person reads, shortened until the gate shows all of it |
 | `src/places.ts` | Who may be told of a change, and the refusal when that is somebody else |
 | `src/shared.ts` | What may tell somebody else, and the line the person approving one reads |
 | `src/events.ts` | `todoist::on-task-changed` and the sync poll behind it |

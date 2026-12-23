@@ -95,15 +95,35 @@ const create = ({ account, ...fields }: typeof createTask.input.Type) =>
   });
 
 const update = ({ account, id, ...fields }: typeof updateTask.input.Type) =>
-  todoist
-    .send({
-      account,
-      body: given(fields),
-      method: "POST",
-      params: { task: id },
-      path: "/api/v1/tasks/{task}",
-    })
-    .pipe(todoist.as(Task));
+  Effect.gen(function* updateIt() {
+    const { content, description, due_date, due_string, labels } = fields;
+    const dated = due_date !== undefined || due_string !== undefined;
+    // Only what is replaced is handed back, and only then is the task read first.
+    const before =
+      dated || [content, description, labels].some((one) => one !== undefined)
+        ? yield* taskAt(account, id).pipe(
+            Effect.map((now) => ({
+              before: given({
+                content: content === undefined ? undefined : now.content,
+                description:
+                  description === undefined ? undefined : now.description,
+                due: dated ? now.due : undefined,
+                labels: labels === undefined ? undefined : now.labels,
+              }),
+            }))
+          )
+        : {};
+    const changed = yield* todoist
+      .send({
+        account,
+        body: given(fields),
+        method: "POST",
+        params: { task: id },
+        path: "/api/v1/tasks/{task}",
+      })
+      .pipe(todoist.as(Task));
+    return { ...changed, ...before };
+  });
 
 // Finishing and reopening a task answer with nothing; the task's id is handed back. The
 // action's own segment is part of the template, never a param: a param is one encoded segment, so

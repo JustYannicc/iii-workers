@@ -2,8 +2,8 @@
 // was written, since Todoist's `string` may be years old ("tomorrow at 9am") and says no day.
 import { DateTime, Option } from "effect";
 
-import { quoted } from "./approved.ts";
 import type { Due } from "./shapes.ts";
+import { whole } from "./words.ts";
 
 const MONTHS = [
   "January",
@@ -57,5 +57,5 @@ export const saysDue = (due: typeof Due.Type): string => {
   const written = due.string ?? "";
   return written === ""
     ? plainly(due)
-    : `${plainly(due)}, written as ${quoted(written)}`;
+    : `${plainly(due)}, written as ${whole(written)}`;
 };

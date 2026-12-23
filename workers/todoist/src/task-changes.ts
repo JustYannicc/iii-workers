@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { all, asAccount, below, heldTo, PAGE, quoted } from "./approved.ts";
+import { all, below, heldTo, openIn, PAGE } from "./approved.ts";
 import {
   assignTask,
   Collaborator,
@@ -16,19 +16,7 @@ import {
 } from "./contracts.ts";
 import { taskAt } from "./places.ts";
 import { todoist } from "./service.ts";
-
-/** The open tasks of a project. */
-const openIn = (account: string | undefined, project_id: string) =>
-  all((cursor) =>
-    todoist
-      .send({
-        account,
-        method: "GET",
-        path: "/api/v1/tasks",
-        query: { cursor, limit: PAGE, project_id },
-      })
-      .pipe(todoist.as(page(Task)))
-  );
+import { fitted, quoted, whole } from "./words.ts";
 
 export const assignTaskLive = implement(
   assignTask,
@@ -53,7 +41,7 @@ export const assignTaskLive = implement(
         yield* heldTo(
           "person",
           assignee.id,
-          person?.name === assignee.name,
+          person?.name === assignee.name && person.email === assignee.email,
           "not_among_collaborators"
         );
       }
@@ -89,31 +77,37 @@ export const deleteTaskLive = implement(
     })
 );
 
-/** The task a call names, as the person reads it. */
-const named = ({
-  account,
-  id,
-  task_now,
-}: Pick<typeof assignTask.input.Type, "account" | "id" | "task_now">) =>
-  `the Todoist task ${quoted(task_now)} (${id}) of ${asAccount(account)}`;
+/** What goes along with a deleted task: the open ones by number, the completed ones uncounted. */
+const under = (sub_tasks: number) => {
+  if (sub_tasks === 0) {
+    return "any completed tasks below it";
+  }
+  return `the ${sub_tasks === 1 ? "open task" : `${sub_tasks} open tasks`} and any completed ones below it`;
+};
 
 export const describeDeleteTaskLive = implementDescription(
   describeDeleteTask,
-  ({ sub_tasks, ...task }: typeof deleteTask.input.Type) => {
-    const under =
-      sub_tasks === 1
-        ? "the open task below it"
-        : `the ${sub_tasks} open tasks below it`;
-    return `Delete ${named(task)} for good${sub_tasks === 0 ? "" : `, with ${under}`}, for everyone who shares it`;
-  }
+  ({ account, id, sub_tasks, task_now }: typeof deleteTask.input.Type) =>
+    fitted(
+      (most) =>
+        `Delete the Todoist task ${quoted(task_now, most)} for good, for everyone who shares it, with ${under(sub_tasks)}`,
+      account,
+      id
+    )
 );
 
+// Whom it goes to is shown whole: the contract takes no name and email the line has no room for.
 export const describeAssignTaskLive = implementDescription(
   describeAssignTask,
-  ({ assignee, ...task }: typeof assignTask.input.Type) =>
-    assignee === null
-      ? `Take ${named(task)} from whoever it is assigned to`
-      : `Assign ${named(task)} to ${quoted(assignee.name)} (${assignee.id}), whom Todoist tells`
+  ({ account, assignee, id, task_now }: typeof assignTask.input.Type) =>
+    fitted(
+      (most) =>
+        assignee === null
+          ? `Take the Todoist task ${quoted(task_now, most)} from whoever has it. Todoist may tell whoever made it`
+          : `Assign the Todoist task ${quoted(task_now, most)} to ${whole(assignee.name)}, ${whole(assignee.email)}. Todoist tells them, and maybe whoever made it`,
+      account,
+      id
+    )
 );
 
 export const taskChangesLive = [

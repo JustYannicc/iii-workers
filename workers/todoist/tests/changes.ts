@@ -3,6 +3,7 @@ import type { Sent } from "connect/testing";
 
 import {
   archiveWholeProject,
+  archiveWholeSection,
   assignTask,
   deleteComment,
   deleteLabel,
@@ -10,13 +11,16 @@ import {
   deleteSection,
   deleteTask,
   describeArchiveWholeProject,
+  describeArchiveWholeSection,
   describeAssignTask,
   describeDeleteComment,
   describeDeleteLabel,
   describeDeleteProject,
   describeDeleteSection,
   describeDeleteTask,
+  describeUnarchiveSharedProject,
   describeUpdateComment,
+  unarchiveSharedProject,
   updateComment,
 } from "../src/contracts.ts";
 import { always, change } from "./change.ts";
@@ -30,8 +34,10 @@ import {
   PROJECT,
   PROJECT_KEPT,
   SECTION,
+  SECTION_KEPT,
   TASK,
   TASK_KEPT,
+  TEAM_PROJECT,
   THEIRS,
 } from "./fixtures.ts";
 import type { Json } from "./fixtures.ts";
@@ -61,6 +67,14 @@ const BELOW = [
   { ...TASK, id: "t2", parent_id: TASK.id },
   { ...TASK, id: "t3", parent_id: "t2" },
 ];
+
+/** Two open tasks in the section, one of them below the other. */
+const IN_SECTION = [
+  { ...TASK, id: "in1", section_id: SECTION.id },
+  { ...TASK, id: "in2", parent_id: "in1", section_id: SECTION.id },
+];
+const { inbox_project: _personal, parent_id: _none, ...KEPT } = PROJECT_KEPT;
+const TEAM_KEPT = { ...KEPT, access: { visibility: "team" } };
 
 /** Projects below Launch: one, one below that, and one that is archived. */
 const SUB = [
@@ -97,7 +111,7 @@ export const changes: readonly Change[] = [
     describe: describeArchiveWholeProject,
     expected: {
       answer: { ...PROJECT_KEPT, is_archived: true },
-      line: 'Archive the Todoist project "Launch" (6XGgm6PHrGgMpCFX) of account work. The 2 projects below it go too: "Print shop", "Posters". A workspace\'s project is archived for everyone in it.',
+      line: 'Archive the Todoist project "Launch", a workspace\'s for everyone in it. The 2 projects below it go too: "Print shop", "Posters". What comes back comes back alone, below no other. As account "work" (6XGgm6PHrGgMpCFX)',
       paths: [
         "GET /api/v1/projects/6XGgm6PHrGgMpCFX",
         "GET /api/v1/projects?limit=200",
@@ -109,12 +123,55 @@ export const changes: readonly Change[] = [
     other: withSubProjects(otherProject),
   }),
   change({
+    answers: ok({ ...TEAM_PROJECT }),
+    contract: unarchiveSharedProject,
+    describe: describeUnarchiveSharedProject,
+    expected: {
+      answer: TEAM_KEPT,
+      line: 'Bring the archived Todoist project "Launch" back. Everyone in its workspace can see it again. As account "work" (6XGgm6PHrGgMpCFX)',
+      paths: [
+        "GET /api/v1/projects/6XGgm6PHrGgMpCFX",
+        "POST /api/v1/projects/6XGgm6PHrGgMpCFX/unarchive",
+      ],
+    },
+    found: always({ ...TEAM_PROJECT, is_archived: true }),
+    input: { ...project, visibility_now: "team" },
+    other: always({ ...TEAM_PROJECT, name: "Holidays" }),
+  }),
+  change({
+    answers: ok({ ...SECTION, is_archived: true }),
+    contract: archiveWholeSection,
+    describe: describeArchiveWholeSection,
+    expected: {
+      answer: {
+        ...SECTION_KEPT,
+        completed_tasks: [
+          { content: "Buy Milk", id: "in1" },
+          { content: "Buy Milk", id: "in2" },
+        ],
+        is_archived: true,
+      },
+      line: 'Archive the Todoist section "Groceries" for everyone in the project. The 2 open tasks in it are completed and stay so when it comes back. As account "work" (6fFPHV272WWh3gpW)',
+      paths: [
+        "GET /api/v1/sections/6fFPHV272WWh3gpW",
+        "GET /api/v1/tasks?limit=200&project_id=6XGgm6PHrGgMpCFX",
+        "POST /api/v1/sections/6fFPHV272WWh3gpW/archive",
+      ],
+    },
+    found: ({ path }) =>
+      path === "/api/v1/tasks"
+        ? { next_cursor: null, results: [TASK, ...IN_SECTION] }
+        : SECTION,
+    input: { ...section, open_tasks: 2 },
+    other: always(otherSection),
+  }),
+  change({
     answers: NOTHING,
     contract: deleteProject,
     describe: describeDeleteProject,
     expected: {
       answer: { id: PROJECT.id },
-      line: 'Delete the Todoist project "Launch" (6XGgm6PHrGgMpCFX) of account work for good. The 3 projects below it go too: "Posters", "Print shop", "Old drafts". Every section and task goes too, for everyone who shares them.',
+      line: 'Delete the Todoist project "Launch" for good, with every section and task, for everyone who shares it. The 3 projects below it go too: "Posters", "Print shop", "Old drafts". As account "work" (6XGgm6PHrGgMpCFX)',
       paths: [
         "GET /api/v1/projects/6XGgm6PHrGgMpCFX",
         "GET /api/v1/projects?limit=200",
@@ -135,7 +192,7 @@ export const changes: readonly Change[] = [
     describe: describeDeleteSection,
     expected: {
       answer: { id: SECTION.id },
-      line: 'Delete the Todoist section "Groceries" (6fFPHV272WWh3gpW) of account work for good, with all its tasks, for everyone in the project',
+      line: 'Delete the Todoist section "Groceries" for good, with all its tasks, for everyone in the project. As account "work" (6fFPHV272WWh3gpW)',
       paths: [
         "GET /api/v1/sections/6fFPHV272WWh3gpW",
         "DELETE /api/v1/sections/6fFPHV272WWh3gpW",
@@ -151,7 +208,7 @@ export const changes: readonly Change[] = [
     describe: describeDeleteLabel,
     expected: {
       answer: { id: LABEL.id },
-      line: 'Delete the Todoist label "Priority" (2147509004) of account work for good and take it off every task, shared ones too',
+      line: 'Delete the Todoist label "Priority" for good and take it off every task, shared ones too. As account "work" (2147509004)',
       paths: [
         "GET /api/v1/labels/2147509004",
         "DELETE /api/v1/labels/2147509004",
@@ -166,8 +223,12 @@ export const changes: readonly Change[] = [
     contract: updateComment,
     describe: describeUpdateComment,
     expected: {
-      answer: { ...COMMENT_KEPT, content: "Ship it" },
-      line: 'Change the Todoist comment "Looks good to me." (6XGgmFQrx44wfGHr) of account work to say "Ship it", for everyone who sees it',
+      answer: {
+        ...COMMENT_KEPT,
+        before: { content: "Looks good to me." },
+        content: "Ship it",
+      },
+      line: 'Change the Todoist comment "Looks good to me." to say "Ship it", for everyone who sees it. As account "work" (6XGgmFQrx44wfGHr)',
       body: { content: "Ship it" },
       paths: [
         "GET /api/v1/comments/6XGgmFQrx44wfGHr",
@@ -184,7 +245,7 @@ export const changes: readonly Change[] = [
     describe: describeDeleteComment,
     expected: {
       answer: { id: COMMENT.id },
-      line: 'Delete the Todoist comment "Looks good to me." (6XGgmFQrx44wfGHr) of account work for good, for everyone who sees it',
+      line: 'Delete the Todoist comment "Looks good to me." for good, for everyone who sees it. As account "work" (6XGgmFQrx44wfGHr)',
       paths: [
         "GET /api/v1/comments/6XGgmFQrx44wfGHr",
         "DELETE /api/v1/comments/6XGgmFQrx44wfGHr",
@@ -200,7 +261,7 @@ export const changes: readonly Change[] = [
     describe: describeAssignTask,
     expected: {
       answer: TASK_KEPT,
-      line: 'Assign the Todoist task "Buy Milk" (6XGgmFVcrG5RRjVr) of account work to "Jane Doe" (7654321), whom Todoist tells',
+      line: 'Assign the Todoist task "Buy Milk" to "Jane Doe", "jane@example.com". Todoist tells them, and maybe whoever made it. As account "work" (6XGgmFVcrG5RRjVr)',
       body: { assignee_id: 7_654_321 },
       paths: [
         "GET /api/v1/tasks/6XGgmFVcrG5RRjVr",
@@ -210,7 +271,7 @@ export const changes: readonly Change[] = [
     },
     found: ({ path }) =>
       path.endsWith("/collaborators") ? listed(JANE) : TASK,
-    input: { ...task, assignee: { id: JANE.id, name: JANE.name } },
+    input: { ...task, assignee: JANE },
     other: always(otherTask),
   }),
   change({
@@ -219,7 +280,7 @@ export const changes: readonly Change[] = [
     describe: describeDeleteTask,
     expected: {
       answer: { id: TASK.id },
-      line: 'Delete the Todoist task "Buy Milk" (6XGgmFVcrG5RRjVr) of account work for good, with the 2 open tasks below it, for everyone who shares it',
+      line: 'Delete the Todoist task "Buy Milk" for good, for everyone who shares it, with the 2 open tasks and any completed ones below it. As account "work" (6XGgmFVcrG5RRjVr)',
       paths: [
         "GET /api/v1/tasks/6XGgmFVcrG5RRjVr",
         "GET /api/v1/tasks?limit=200&project_id=6XGgm6PHrGgMpCFX",

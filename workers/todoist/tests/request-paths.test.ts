@@ -32,7 +32,7 @@ import {
   updateTaskLive,
 } from "../src/tasks.ts";
 import { changes } from "./changes.ts";
-import { NOTHING, ok, PROJECT, REMINDER, standIn } from "./fixtures.ts";
+import { NOTHING, ok, OWN_PROJECT, REMINDER, standIn } from "./fixtures.ts";
 
 type Case = readonly [
   effect: Effect.Effect<unknown, unknown, IIIWorker>,
@@ -57,17 +57,13 @@ const MINE = {
   section_id: null,
   updated_at: null,
 };
-/** A project only the person sees. */
-const OWN_PROJECT = {
-  ...PROJECT,
-  access: { visibility: "restricted" },
-  id: "p1",
-  is_shared: false,
-};
 
 const tasks: readonly Case[] = [
   [call(getTask, { id: "t1" }), ["GET /api/v1/tasks/t1"]],
-  [call(updateTask, { content: "a b/c", id: "t1" }), ["POST /api/v1/tasks/t1"]],
+  [
+    call(updateTask, { content: "a b/c", id: "t1" }),
+    ["GET /api/v1/tasks/t1", "POST /api/v1/tasks/t1"],
+  ],
   [call(closeTask, { id: "t1" }), [...LOOKED, "POST /api/v1/tasks/t1/close"]],
   [call(reopenTask, { id: "t1" }), [...LOOKED, "POST /api/v1/tasks/t1/reopen"]],
   [call(getProject, { id: "p1" }), ["GET /api/v1/projects/p1"]],

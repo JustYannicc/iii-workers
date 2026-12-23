@@ -37,15 +37,18 @@ export const listProjectsLive = implement(
       )
 );
 
-export const getProjectLive = implement(getProject, ({ account, id }) =>
+export const projectAt = (account: string | undefined, id: string) =>
   todoist
     .send({
       account,
       method: "GET",
       params: { id },
-      path: `/api/v1/projects/{id}`,
+      path: "/api/v1/projects/{id}",
     })
-    .pipe(todoist.as(Project))
+    .pipe(todoist.as(Project));
+
+export const getProjectLive = implement(getProject, ({ account, id }) =>
+  projectAt(account, id)
 );
 
 export const listSectionsLive = implement(

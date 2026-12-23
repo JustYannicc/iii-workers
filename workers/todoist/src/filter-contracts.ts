@@ -13,9 +13,11 @@ import {
   Color,
   Done,
   Failure,
+  HANDS_BACK,
   nameNow,
   optional,
   OwnFailure,
+  replaced,
 } from "./fields.ts";
 
 export const Filter = Schema.Struct({
@@ -68,9 +70,8 @@ export const createFilter = defineFunction({
 });
 
 export const updateFilter = defineFunction({
-  description:
-    "Changes one saved filter of a Todoist account; fields left out stay.",
-  error: Failure,
+  description: `Changes one saved filter of a Todoist account; fields left out stay. ${HANDS_BACK}`,
+  error: OwnFailure,
   id: "todoist::filters::update",
   input: Schema.Struct({
     ...looks,
@@ -82,7 +83,14 @@ export const updateFilter = defineFunction({
     changesSomething("name", "query", "description", "color", "is_favorite")
   ),
   onBehalf: "nobody_else",
-  output: Done,
+  output: Schema.Struct({
+    ...Done.fields,
+    before: replaced({
+      description: Schema.optionalKey(Schema.String),
+      name: Schema.optionalKey(Schema.String),
+      query: Schema.optionalKey(Schema.String),
+    }),
+  }),
 });
 
 export const deleteFilter = defineFunction({

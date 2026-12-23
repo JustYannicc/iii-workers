@@ -32,10 +32,14 @@ export const Done = Schema.Struct({ id: Id });
 const WHY = {
   not_there:
     "is not among the ones the account has. List them again; it may be deleted already",
+  open_tasks_differ:
+    "has another number of open tasks in it than this call says. Read them again",
   reads_otherwise:
     "is called otherwise than this call says. Read it again and ask with the words it has now",
   not_among_collaborators:
-    "is not one of the people the project is shared with, or is called otherwise than this call says. Read todoist::collaborators::list again",
+    "is not one of the people the project is shared with, or has another name or email than this call says. Read todoist::collaborators::list again",
+  seen_by_others:
+    "is seen by others than this call says. Read its access again with todoist::projects::get",
   sub_projects_differ:
     "has other sub-projects than this call names. Read the projects again, archived ones too, and name every one below it",
   sub_tasks_differ:
@@ -54,12 +58,14 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
     reason: Schema.Literals([
       "not_among_collaborators",
       "not_there",
+      "open_tasks_differ",
       "reads_otherwise",
+      "seen_by_others",
       "sub_projects_differ",
       "sub_tasks_differ",
     ]).annotate({
       description:
-        "reads_otherwise: its name or words are not the ones given. not_there: the account has none with this id. sub_projects_differ, sub_tasks_differ: other projects, or another number of tasks, are below it. not_among_collaborators: the project is not shared with the one named.",
+        "reads_otherwise: its name or words are not the ones given. not_there: the account has none with this id. sub_projects_differ, sub_tasks_differ: other projects, or another number of tasks, are below it. open_tasks_differ: another number of open tasks is in the section. seen_by_others: the project has another visibility. not_among_collaborators: the project is not shared with the one named.",
     }),
     what: Schema.Literals([
       "comment",
@@ -87,6 +93,21 @@ export const SendFailure = Schema.Union([
   NeedsPersonApproval,
   NotWhatWasApproved,
 ]);
+
+/** The words an update replaced; `fields` are those it may. */
+export const replaced = <F extends Schema.Struct.Fields>(fields: F) =>
+  optional(
+    Schema.Struct(fields),
+    "The words this call replaced, as they were just before, empty where there were none: give them back to undo it."
+  );
+
+/** What an update that replaces a text says of it. */
+export const HANDS_BACK =
+  "What it replaces comes back as before; read it first when the old words matter, since an answer that is lost loses them too.";
+
+/** What Todoist leaves open of notes: its reference takes an empty text and does not say what it does. */
+export const EMPTY_UNSAID =
+  "Todoist's reference does not say that an empty text clears them: the answer's description shows whether it did.";
 
 /** The name of the thing an id points to, which the person reads when approving. */
 export const nameNow = (what: string) =>

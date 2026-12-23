@@ -2,15 +2,36 @@
 // changed, naming that one.
 import { Schema } from "effect";
 
-/** Projects are below the one to archive; what goes with it cannot be brought back whole. */
+/** Why each asks, in words that hold nothing of the person's. */
+const WHY = {
+  below_another:
+    "is below another project, and comes back below none: its place there is lost",
+  others_see_it:
+    "is a workspace's project, or Todoist does not say whose it is, so others would see it again",
+  projects_below:
+    "has projects below it, and what is archived with it cannot be brought back whole",
+  tasks_open:
+    "has open tasks and others may see it: archiving completes them, and they stay completed when it comes back",
+} as const;
+
+/** What the call would do reaches others, or cannot be taken back whole. */
 export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
   function_id: Schema.String.annotate({
     description:
       "The function that does it, once the person approved exactly that call.",
   }),
   id: Schema.String,
+  reason: Schema.Literals([
+    "below_another",
+    "others_see_it",
+    "projects_below",
+    "tasks_open",
+  ]).annotate({
+    description:
+      "below_another: the project to archive is a sub-project. projects_below: other projects are below the one to archive. tasks_open: the section to archive has open tasks, in a project others may see. others_see_it: the project to unarchive is a workspace's, or may be.",
+  }),
 }) {
   override get message() {
-    return `Nothing was changed: projects are below ${this.id}, and what is archived with it cannot be brought back whole. ${this.function_id} does it, once the person approved exactly that call.`;
+    return `Nothing was changed: ${this.id} ${WHY[this.reason]}. ${this.function_id} does it, once the person approved exactly that call.`;
   }
 }

@@ -10,7 +10,9 @@ import {
   ById,
   Done,
   Failure,
+  HANDS_BACK,
   optional,
+  replaced,
   SendFailure,
 } from "./fields.ts";
 import { Comment } from "./shapes.ts";
@@ -71,8 +73,7 @@ export const getComment = defineFunction({
 
 export const updateComment = defineFunction({
   approvalDescribe: describeId({ id: "todoist::comments::update" }),
-  description:
-    "Replaces the text of one comment of a Todoist account. Others see it when the project is shared, so it runs only after the person approves exactly this call; a text over 256 characters has to be approved where the whole call is shown.",
+  description: `Replaces the text of one comment of a Todoist account. Others see it when the project is shared, so it runs only after the person approves exactly this call. Of a long text they read how it begins and how long it is: let them approve it where the whole call is shown. ${HANDS_BACK} Todoist takes no empty text, so one that was only a file cannot be made so again.`,
   error: SendFailure,
   id: "todoist::comments::update",
   input: Schema.Struct({
@@ -84,7 +85,10 @@ export const updateComment = defineFunction({
     ...seen,
   }).check(namesIt),
   onBehalf: "sends",
-  output: Comment,
+  output: Schema.Struct({
+    ...Comment.fields,
+    before: replaced({ content: Schema.String }),
+  }),
 });
 
 export const deleteComment = defineFunction({

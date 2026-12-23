@@ -206,7 +206,7 @@ test("in a project only the person sees, everything runs, whoever a task names",
   ]);
 });
 
-test("adding and changing a task runs in a shared project too, and looks at nothing", async () => {
+test("adding and changing a task runs in a shared project too, and looks only at the words it replaces", async () => {
   const { run, sent } = worker();
   const results = [
     await run(call(createTask, { content: "x", project_id: "shared" })),
@@ -224,6 +224,7 @@ test("adding and changing a task runs in a shared project too, and looks at noth
       ["POST /api/v1/tasks", { content: "x", project_id: "shared" }],
       ["POST /api/v1/tasks", { content: "x", parent_id: "in-shared" }],
       ["POST /api/v1/tasks", { content: "x" }],
+      ["GET /api/v1/tasks/in-shared", undefined],
       ["POST /api/v1/tasks/in-shared", { content: "x" }],
     ]
   );

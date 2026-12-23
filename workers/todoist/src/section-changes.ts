@@ -5,11 +5,21 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, isSection, quoted } from "./approved.ts";
+import {
+  below,
+  heldTo,
+  isSection,
+  openIn,
+  sectionAt,
+  wordsBefore,
+} from "./approved.ts";
+import { AsksFirst } from "./asks-first.ts";
 import {
   archiveSection,
+  archiveWholeSection,
   createSection,
   deleteSection,
+  describeArchiveWholeSection,
   describeDeleteSection,
   getSection,
   listArchivedSections,
@@ -17,7 +27,9 @@ import {
   unarchiveSection,
   updateSection,
 } from "./contracts.ts";
+import { onlyMine, placeAt } from "./places.ts";
 import { todoist } from "./service.ts";
+import { fitted, quoted } from "./words.ts";
 
 /** One page of a project's archived sections; the last leaves `next_cursor` out. */
 const ArchivedPage = Schema.Struct({
@@ -26,14 +38,7 @@ const ArchivedPage = Schema.Struct({
 });
 
 export const getSectionLive = implement(getSection, ({ account, id }) =>
-  todoist
-    .send({
-      account,
-      method: "GET",
-      params: { section: id },
-      path: "/api/v1/sections/{section}",
-    })
-    .pipe(todoist.as(Section))
+  sectionAt(account, id)
 );
 
 export const listArchivedSectionsLive = implement(
@@ -76,18 +81,52 @@ export const createSectionLive = implement(
 export const updateSectionLive = implement(
   updateSection,
   ({ account, id, ...fields }) =>
-    todoist
-      .send({
-        account,
-        body: given(fields),
-        method: "POST",
-        params: { section: id },
-        path: "/api/v1/sections/{section}",
-      })
-      .pipe(todoist.as(Section))
+    Effect.gen(function* updating() {
+      const before = yield* wordsBefore(
+        fields,
+        ["name", "description"],
+        sectionAt(account, id)
+      );
+      const { description } = fields;
+      const changed = yield* todoist
+        .send({
+          account,
+          // "Pass null to clear the value", as Todoist's reference says of a section's notes.
+          body: given({
+            ...fields,
+            description: description === "" ? null : description,
+          }),
+          method: "POST",
+          params: { section: id },
+          path: "/api/v1/sections/{section}",
+        })
+        .pipe(todoist.as(Section));
+      return { ...changed, ...before };
+    })
 );
 
-export const archiveSectionLive = implement(archiveSection, ({ account, id }) =>
+/** The open tasks in a section, with those below them. */
+const openInSection = (
+  account: string | undefined,
+  { id, project_id }: typeof Section.Type
+) =>
+  openIn(account, project_id).pipe(
+    Effect.map((tasks) => {
+      const inIt = tasks.filter(({ section_id }) => section_id === id);
+      const all = new Set(
+        inIt.flatMap((task) => [task, ...below(task.id, tasks)])
+      );
+      return [...all].map((task) => ({ content: task.content, id: task.id }));
+    })
+  );
+
+type Open = Effect.Success<ReturnType<typeof openInSection>>;
+
+const sendArchive = (
+  account: string | undefined,
+  id: string,
+  completed_tasks: Open
+) =>
   todoist
     .send({
       account,
@@ -95,7 +134,46 @@ export const archiveSectionLive = implement(archiveSection, ({ account, id }) =>
       params: { section: id },
       path: "/api/v1/sections/{section}/archive",
     })
-    .pipe(todoist.as(Section))
+    .pipe(
+      todoist.as(Section),
+      Effect.map((section) => ({ ...section, completed_tasks }))
+    );
+
+// Todoist's help says of an unarchived section that "tasks saved to it will remain completed":
+// https://www.todoist.com/help/articles/introduction-to-sections-rOrK0aEn
+export const archiveSectionLive = implement(archiveSection, ({ account, id }) =>
+  Effect.gen(function* archiving() {
+    const section = yield* sectionAt(account, id);
+    const open = yield* openInSection(account, section);
+    if (
+      open.length > 0 &&
+      !onlyMine(yield* placeAt(account, section.project_id))
+    ) {
+      yield* new AsksFirst({
+        function_id: archiveWholeSection.id,
+        id,
+        reason: "tasks_open",
+      });
+    }
+    return yield* sendArchive(account, id, open);
+  })
+);
+
+export const archiveWholeSectionLive = implement(
+  archiveWholeSection,
+  ({ account, id, name_now, open_tasks }) =>
+    Effect.gen(function* archiving() {
+      yield* requirePersonApproval(archiveWholeSection);
+      const section = yield* isSection({ account, id, name: name_now });
+      const open = yield* openInSection(account, section);
+      yield* heldTo(
+        "section",
+        id,
+        open.length === open_tasks,
+        "open_tasks_differ"
+      );
+      return yield* sendArchive(account, id, open);
+    })
 );
 
 export const unarchiveSectionLive = implement(
@@ -127,10 +205,41 @@ export const deleteSectionLive = implement(
     })
 );
 
+/** What becomes of the open tasks in a section that is archived. */
+const completes = (open_tasks: number) => {
+  if (open_tasks === 0) {
+    return "No open task is in it";
+  }
+  return open_tasks === 1
+    ? "The open task in it is completed and stays so when it comes back"
+    : `The ${open_tasks} open tasks in it are completed and stay so when it comes back`;
+};
+
+export const describeArchiveWholeSectionLive = implementDescription(
+  describeArchiveWholeSection,
+  ({
+    account,
+    id,
+    name_now,
+    open_tasks,
+  }: typeof archiveWholeSection.input.Type) =>
+    fitted(
+      (most) =>
+        `Archive the Todoist section ${quoted(name_now, most)} for everyone in the project. ${completes(open_tasks)}`,
+      account,
+      id
+    )
+);
+
 export const describeDeleteSectionLive = implementDescription(
   describeDeleteSection,
   ({ account, id, name_now }: typeof deleteSection.input.Type) =>
-    `Delete the Todoist section ${quoted(name_now)} (${id}) of ${asAccount(account)} for good, with all its tasks, for everyone in the project`
+    fitted(
+      (most) =>
+        `Delete the Todoist section ${quoted(name_now, most)} for good, with all its tasks, for everyone in the project`,
+      account,
+      id
+    )
 );
 
 export const sectionChangesLive = [
@@ -139,7 +248,9 @@ export const sectionChangesLive = [
   createSectionLive,
   updateSectionLive,
   archiveSectionLive,
+  archiveWholeSectionLive,
   unarchiveSectionLive,
   deleteSectionLive,
+  describeArchiveWholeSectionLive,
   describeDeleteSectionLive,
 ] as const;

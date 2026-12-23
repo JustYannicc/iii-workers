@@ -14,8 +14,10 @@ import {
   Color,
   Done,
   Failure,
+  HANDS_BACK,
   nameNow,
   optional,
+  replaced,
   SendFailure,
 } from "./fields.ts";
 import { Label } from "./shapes.ts";
@@ -50,8 +52,7 @@ export const createLabel = defineFunction({
 });
 
 export const updateLabel = defineFunction({
-  description:
-    "Renames one personal label of a Todoist account or changes its color or favorite; fields left out stay.",
+  description: `Renames one personal label of a Todoist account or changes its color or favorite; fields left out stay. ${HANDS_BACK}`,
   error: Failure,
   id: "todoist::labels::update",
   input: Schema.Struct({
@@ -61,7 +62,10 @@ export const updateLabel = defineFunction({
     name: optional(LabelName, "The label's new name."),
   }).check(changesSomething("name", "color", "is_favorite")),
   onBehalf: "nobody_else",
-  output: Label,
+  output: Schema.Struct({
+    ...Label.fields,
+    before: replaced({ name: Schema.optionalKey(Schema.String) }),
+  }),
 });
 
 export const deleteLabel = defineFunction({

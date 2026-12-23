@@ -16,6 +16,7 @@ import {
 import { inProject, sameTask } from "./places.ts";
 import { comment } from "./projects.ts";
 import { close, reopen } from "./tasks.ts";
+import { asAccount, quoted, shrunk, sized } from "./words.ts";
 
 export const closeSharedTaskLive = implement(
   closeSharedTask,
@@ -51,57 +52,37 @@ export const createSharedCommentLive = implement(
     })
 );
 
-const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const TURNING =
-  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
-
-/** A text as the line shows it: in quotes, with what could pass for the end of it escaped. */
-const escaped = (words: string) =>
-  JSON.stringify(words).replaceAll(
-    TURNING,
-    (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
-  );
-
-/** The start of a text in quotes, at most `most` characters as shown, cut between characters. */
-const quoted = (words: string, most = 60) => {
-  if (words.length <= most && escaped(words).length <= most) {
-    return escaped(words);
-  }
-  let start = "";
-  // One more than fits, so a long text is not taken apart to its end.
-  for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (escaped(`${start}${segment}…`).length > most) {
-      break;
-    }
-    start += segment;
-  }
-  return escaped(`${start}…`);
-};
-
-/** Where it happens. It comes first: the gate cuts a long line at its end, never this. */
-const where = (input: {
-  readonly account?: string;
-  readonly project_name: string;
-}) =>
-  `In the shared Todoist project ${quoted(input.project_name)}, ${input.account === undefined ? "default account" : `account ${quoted(input.account, 30)}`}`;
+/** Where it happens. It comes first, and is shown whatever the texts are. */
+const where = (
+  input: { readonly account?: string; readonly project_name: string },
+  most: number
+) =>
+  `In the shared Todoist project ${quoted(input.project_name, most)}, ${asAccount(input.account)}`;
 
 export const describeCloseSharedLive = implementDescription(
   describeCloseShared,
   ({ title, ...input }: typeof closeSharedTask.input.Type) =>
-    `${where(input)}: complete the task ${quoted(title)}`
+    shrunk(
+      (most) =>
+        `${where(input, most)}: complete the task ${quoted(title, most)}`
+    )
 );
 
 export const describeReopenSharedLive = implementDescription(
   describeReopenShared,
   ({ title, ...input }: typeof reopenSharedTask.input.Type) =>
-    `${where(input)}: reopen the task ${quoted(title)}`
+    shrunk(
+      (most) => `${where(input, most)}: reopen the task ${quoted(title, most)}`
+    )
 );
 
 export const describeCommentSharedLive = implementDescription(
   describeCommentShared,
   ({ content, title, ...input }: typeof createSharedComment.input.Type) =>
-    `${where(input)}: comment on ${title === undefined ? "the project" : `the task ${quoted(title)}`}: ${quoted(content)}`
+    shrunk(
+      (most) =>
+        `${where(input, most)}: comment on ${title === undefined ? "the project" : `the task ${quoted(title, most)}`}: ${sized(content, most)}`
+    )
 );
 
 export const sharedHandlers = [

@@ -64,7 +64,7 @@ const hasOpenSubtasks = (account: Account, id: string) =>
       )
     );
 
-const placeAt = (account: Account, id: string) =>
+export const placeAt = (account: Account, id: string) =>
   todoist
     .send({
       account,
@@ -74,7 +74,7 @@ const placeAt = (account: Account, id: string) =>
     })
     .pipe(todoist.as(Place));
 
-const refuse = (status: number, reason: string) =>
+export const refuse = (status: number, reason: string) =>
   new ServiceRefused({ reason, service: "Todoist", status });
 
 /** Where a comment is asked to go. */
@@ -96,17 +96,23 @@ const projectsOf = (account: Account, where: Where) =>
     return [...found];
   });
 
+/** A personal project, shared or not: only those say whether they are the Inbox. */
+export const isPersonal = ({
+  inbox_project,
+  workspace_id,
+}: typeof Place.Type) =>
+  inbox_project !== undefined && (workspace_id ?? null) === null;
+
 /**
- * Only the person sees it: a personal project (only those say whether they are the Inbox), not
- * shared, and with access restricted to its people. Anything Todoist leaves out counts as shared.
+ * Only the person sees it: a personal project, not shared, and with access restricted to its
+ * people. Anything Todoist leaves out counts as shared.
  * Its `public_key` says nothing here: Todoist gives one for restricted projects too.
  * https://developer.todoist.com/api/v1/#tag/Projects
  */
-const onlyMine = (place: typeof Place.Type) =>
+export const onlyMine = (place: typeof Place.Type) =>
   place.is_shared === false &&
   place.access?.visibility === "restricted" &&
-  place.inbox_project !== undefined &&
-  (place.workspace_id ?? null) === null;
+  isPersonal(place);
 
 /** Fails when any of those places is in a project others may see; `instead` is what asks first. */
 export const notShared = (account: Account, where: Where, instead: string) =>
