@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from managed import launch
+from managed import console_port, launch
 from managed.trace_policy import InstalledPolicy, POLICY
 from managed.task_files import RESERVATION, RESERVED_PORTS, UID, bind, require
 from supervise import unique_fields
@@ -77,8 +77,8 @@ def checking(code):
         raise InvalidStart(code) from None
 
 
-def base(images, backend, root, origin, limits, *, supervised_front=False):
-    require(type(supervised_front) is bool)
+def base(images, backend, root, origin, limits, *, supervised_front=False, console=False):
+    require(type(supervised_front) is bool and type(console) is bool and (supervised_front or not console))
     with checking("origin_invalid"):
         url = urlsplit(origin)
         require(url.scheme == "https" and url.hostname and re.fullmatch(r"[a-z0-9][a-z0-9.-]*", url.hostname))
@@ -121,6 +121,10 @@ def base(images, backend, root, origin, limits, *, supervised_front=False):
             "III_DISABLE_TRACE_PAYLOADS": "1",
             "III_EFFECT_FAILURE_WIRE_MODE": "redacted",
         }
+    if console:
+        services["engine"]["ports"].append(dict(console_port.PUBLISHED))
+        services["engine"]["environment"] = dict(console_port.ENGINE_ENV)
+        services["gateway"]["environment"].update(console_port.GATEWAY_ENV)
     return {"services": services}
 
 
@@ -201,6 +205,8 @@ def main():
     start.add_argument("--drain-ms", type=int, default=90000)
     start.add_argument("--profile", choices=("supervised-front",),
                        help="start the ordinary Gateway behind the supervised loopback listener")
+    start.add_argument("--console", action="store_true",
+                       help="with supervised-front, publish the restricted console port on host loopback")
     launch.sampling_options(start)
     commands.add_parser("start", parents=[start])
     upgrade = commands.add_parser("upgrade", parents=[start])
@@ -236,10 +242,13 @@ def main():
         require(manifest["engineTracePolicy"] == POLICY)
     with checking("supervised-front requires managedGateway=true in the verified release"):
         supervised_front = profile_enabled(args.profile, manifest)
+    with checking("console requires --profile supervised-front"):
+        require(supervised_front or not args.console)
     previous = (partial(legacy_archive, args.previous_archive, args.previous_sha256)
                 if args.action == "upgrade" else None)
     try:
-        plan = base(images, backend, args.engine, args.origin, limits, supervised_front=supervised_front)
+        plan = base(images, backend, args.engine, args.origin, limits,
+                    supervised_front=supervised_front, console=args.console)
     except InvalidStart:
         raise
     except (OSError, ValueError):
@@ -254,7 +263,8 @@ def main():
                        *(["--sampling-inputs"] if args.sampling_inputs else [])]
         policy = InstalledPolicy(args.engine, previous)
         if supervised_front:
-            return launch.main(launch_args, backend=backend, trace_policy=policy, supervised_front=True)
+            return launch.main(launch_args, backend=backend, trace_policy=policy, supervised_front=True,
+                               **({"console": True} if args.console else {}))
         return launch.main(launch_args, backend=backend, trace_policy=policy)
 
 

@@ -25,7 +25,7 @@ class Supervision(unittest.TestCase):
         self.ident = "a" * 64
         self.plan = rendered_plan(True)["services"]["gateway"]
         self.plan.update(cpus=1, mem_limit="536870912")
-        self.driver = SimpleNamespace(started=self.started, project="managed-example", host={},
+        self.driver = SimpleNamespace(started=self.started, project="managed-example", host={}, console=False,
                                       socket_monitor=SimpleNamespace(gateway=None),
                                       gateway_plan=self.plan, verified_exit=docker_task.DockerTask.verified_exit)
         self.ops = container.GatewayContainer(self.driver)
@@ -226,6 +226,7 @@ class Supervision(unittest.TestCase):
     def test_registration_faults_do_not_become_core_faults(self):
         driver = docker_task.DockerTask.__new__(docker_task.DockerTask)
         driver.backend = "backend"
+        driver.console = False
         driver.gateway = None
         names = driver.expected().union(WORKERS)
         rows = [{"name": name, "status": "connected"} for name in names]

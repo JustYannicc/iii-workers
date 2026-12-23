@@ -17,7 +17,10 @@ import type { Target } from "./exchange.ts";
 import { models } from "./models.ts";
 import type { startup } from "./transport.ts";
 
-type Managed = Extract<ReturnType<typeof startup>, { page: "team" }>;
+type Managed = Omit<
+  Extract<ReturnType<typeof startup>, { page: "team" }>,
+  "console"
+>;
 interface Event {
   readonly managed: true;
   readonly route: "inference" | "models" | "ws" | "access";
