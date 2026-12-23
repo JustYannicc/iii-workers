@@ -1,7 +1,6 @@
 import type { useConfirm } from "@iii-dev/console-ui";
 
 import type { signIn, signInTab } from "../../src/contracts.ts";
-import { isOwnLabel } from "../../src/own-label.ts";
 import { signInAddress } from "../../src/sign-in-address.ts";
 import { GENERIC, SaidHere } from "./failure-words.ts";
 import {
@@ -70,6 +69,8 @@ export interface ProviderCheck {
   pending?: RedirectConfirmation;
   readonly confirm: ConfirmProvider;
   readonly suite: string;
+  /** The account signed in again, as its row shows it; none for a new one. */
+  readonly who?: string | undefined;
   readonly ask: (
     input: typeof signInTab.input.Type
   ) => Promise<typeof signInTab.output.Type>;
@@ -81,7 +82,7 @@ export const reviewProvider = async (
   provider: ProviderCheck,
   externalHost?: string
 ) => {
-  const { confirm, suite, ask } = provider;
+  const { confirm, suite, ask, who } = provider;
   const review = action.first ?? (await ask(action.input));
   if (
     !("confirm" in review) ||
@@ -107,9 +108,9 @@ export const reviewProvider = async (
     return await confirm({
       title: `Sign in at ${review.address}?`,
       description: [
-        isOwnLabel(review.account)
+        who === undefined
           ? `Connect ${services} using ${review.client}.`
-          : `Connect ${services} as ${review.account} using ${review.client}.`,
+          : `Connect ${services} as ${who} using ${review.client}.`,
         ...changes,
         check
           ? `Confirm that client ${review.registration?.id} allows this exact redirect URI for sign-in now: ${review.callback}`
