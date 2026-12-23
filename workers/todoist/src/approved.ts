@@ -48,7 +48,7 @@ export const requireScope = Effect.fnUntraced(function* requireScope(
 ) {
   const { account, scopes, sign_in_url } = yield* todoist.find(named);
   if (!scopes.includes(scope)) {
-    yield* new SignInRequired({
+    return yield* new SignInRequired({
       account,
       reason: `the sign-in did not grant ${scope}, which this needs; signing in again asks for it.`,
       service: todoist.id,

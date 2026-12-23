@@ -90,7 +90,7 @@ export const archiveProjectLive = implement(archiveProject, ({ account, id }) =>
   Effect.gen(function* archiving() {
     const reason = yield* lostInArchive(account, id);
     if (reason !== undefined) {
-      yield* new AsksFirst({
+      return yield* new AsksFirst({
         function_id: archiveWholeProject.id,
         id,
         reason,
@@ -133,7 +133,7 @@ export const unarchiveProjectLive = implement(
   ({ account, id }) =>
     Effect.gen(function* unarchiving() {
       if (!isPersonal(yield* placeAt(account, id))) {
-        yield* new AsksFirst({
+        return yield* new AsksFirst({
           function_id: unarchiveSharedProject.id,
           id,
           reason: "others_see_it",
