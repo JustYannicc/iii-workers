@@ -16,6 +16,8 @@ export type NamedService = Pick<Entry, "key_labels" | "suite_name" | "takes">;
 export interface Offers {
   /** The form the client secret of the app the account signed in with is given in. */
   readonly appSetup: boolean;
+  /** The name of the row that has that form, where it isn't the account's own. */
+  readonly appSetupOn?: string | undefined;
   readonly checkNow: boolean;
   /** Signing in again, or for a key, pasting another. */
   readonly signInAgain: boolean;
@@ -126,7 +128,9 @@ const TROUBLES: Record<
   app_secret_missing: ({ name, offers }) =>
     line(
       `iii no longer has the client secret of ${name}'s app.`,
-      offers.appSetup && "Give it again under Sign-in setup."
+      offers.appSetup && "Give it again under Sign-in setup.",
+      offers.appSetupOn !== undefined &&
+        `Give it again under Sign-in setup on ${offers.appSetupOn}'s row.`
     ),
   key_refused: ({ given, name, offers }) =>
     line(
@@ -143,7 +147,7 @@ const TROUBLES: Record<
       : `${again}.`;
   },
   saved_unreadable: ({ given }) =>
-    `iii isn't allowed to read this account's ${given.saved}, so it can't check it.`,
+    `iii isn't allowed to read this account's ${given.saved}, so it can't check it. Whoever runs this server needs to allow that.`,
   sign_in_check_refused: ({ name, offers }) =>
     line(
       `${name} refused the check of this sign-in.`,

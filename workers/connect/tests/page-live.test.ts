@@ -734,3 +734,30 @@ test.each([
     assert.match(registry.get(announcement)?.text ?? "", said);
   }
 );
+
+test.each([
+  ["key", "Service 1: Main needs a new key."],
+  ["sign_in", "Service 1: Main needs you to sign in again."],
+] as const)(
+  "a check that finds a %s over says what the person gives: %s",
+  async (takes, said) => {
+    const { accounts, registry } = await open();
+    const read = registry.get(snapshot);
+    assert.ok(AsyncResult.isSuccess(read));
+    const found = suitesOf(
+      read.value.services,
+      read.value.accounts,
+      read.value.clients
+    ).find(({ id }) => id === "service-1");
+    const [current] = accounts;
+    assert.ok(found && current);
+    accounts[0] = { ...current, status: "needs_sign_in" };
+    const suite = { ...found, takes };
+    const check = checkNow({ account: "main", service: suite.id });
+    registry.mount(check);
+    registry.mount(announcement);
+    registry.set(check, { suite, who: "Main" });
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(registry.get(announcement)?.text, said);
+  }
+);
