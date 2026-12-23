@@ -263,7 +263,7 @@ test("a failed consent handoff closes the empty tab and leaves its address out o
   await page.press("Connect notes-work");
   assert.equal(page.tabs[0]?.closed, true);
   assert.deepEqual(page.tabs[0]?.sent, []);
-  assert.match(page.container.textContent, /not https/u);
+  assert.match(page.container.textContent, /isn't an https address/u);
   assert.doesNotMatch(page.container.innerHTML, /unusable\.example/u);
 });
 
