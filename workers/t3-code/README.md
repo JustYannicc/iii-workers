@@ -70,7 +70,7 @@ T3 Code is one of the agents a chat can run on, beside iii's own.
 - **After a Stop** your next message also sends on what T3 Code held back, as in T3 Code itself.
 - **Archived threads:** a message in the chat of one brings the thread back into T3 Code's list.
 - **The title** follows T3 Code's until you give the chat a name of your own.
-- **Questions** become a card with up to four questions of two to four choices. It can be answered on either side. Any other question is answered in T3 Code, and the chat says so. So is a permission unless its card shows all that T3 Code says about it without folding: 240 characters for what is asked, by which app and why. A push whose hooks would run, or a permission with a warning, is always answered there.
+- **Questions** become a card with up to four questions of two to four choices. It can be answered on either side. Any other question is answered in T3 Code, and the chat says so. **A permission** the agent asks for, such as to run a command, is always answered in T3 Code: iii cannot show for sure all of what would be allowed. The chat says that one waits.
 - **Deleting a chat** removes it from iii for good. The thread stays in T3 Code. An agent at work in it is stopped first, as iii does for every chat it deletes.
 - **When this worker was away,** the chat catches up with what happened meanwhile. After 30 seconds iii calls the turn failed; the worker opens a new one while the agent still works, and does the same for any other turn iii ended by itself.
 

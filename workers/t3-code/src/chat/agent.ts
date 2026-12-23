@@ -459,7 +459,7 @@ export const answerLive = implement(answerCard, (given) =>
       view === undefined
         ? undefined
         : questionOf(view, given.turn_id, given.question_id);
-    if (item === undefined) {
+    if (item?.type !== "user_input_request") {
       return { delivered: false };
     }
     const link = yield* t3.link;
@@ -469,7 +469,7 @@ export const answerLive = implement(answerCard, (given) =>
       threadId,
     };
     yield* link.dispatch(
-      given.dismissed && item.type === "user_input_request"
+      given.dismissed
         ? { ...command, type: "thread.user-input.dismiss" }
         : {
             ...command,

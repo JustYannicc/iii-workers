@@ -405,6 +405,77 @@ test("a sub-agent's question outlives the turn, once, and goes when T3 has its a
   );
 });
 
+test("what is asked between two turns is said, and a card goes with its thread", async () => {
+  await run(
+    Effect.gen(function* between() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Paint it");
+      one.item("ask-0", "run-1", { ...ask(0), runId: null });
+      const stock = harness();
+      const state = memoryState();
+      const session = sessionOf(one.id);
+      let isGone = false;
+      const usual = answering([one], () => null);
+      const t3 = yield* standIn({
+        answer: (asked) =>
+          isGone && asked.tag === "orchestration.subscribeThread"
+            ? { fail: { _tag: "OrchestrationV2ThreadNotFoundError" } }
+            : usual(asked),
+        token: () => "good",
+      });
+      const states = () => [
+        ...(stock.sessions.get(session)?.cards.values() ?? []),
+      ];
+      yield* Effect.gen(function* living() {
+        yield* waitFor("the card", () => states().length === 1);
+        t3.sendTo(one.id, one.run("run-1", "completed", "web:1"));
+        yield* waitFor(
+          "the end",
+          () => statusIn(stock, session) === "completed"
+        );
+        one.item("may-1", "run-1", {
+          prompt: "rm -r build",
+          requestId: "may-1",
+          requestKind: "command",
+          runId: null,
+          status: "waiting",
+          type: "approval_request",
+        });
+        t3.send({
+          kind: "thread.updated",
+          location: "active",
+          sequence: 60,
+          thread: {
+            ...listed(one, null),
+            pendingRuntimeRequest: { id: "may-1", kind: "command" },
+          },
+        });
+        yield* waitFor("the word about it", () =>
+          textsIn(stock, session).some((text) =>
+            text.includes("asks for a permission")
+          )
+        );
+        assert.deepEqual(states(), ["open"]);
+        // The person has made the chat their own, so it stays without its thread.
+        state("state::set", {
+          key: session,
+          scope: "t3-code-chats",
+          value: "kept",
+        });
+        isGone = true;
+        t3.send({
+          kind: "thread.removed",
+          location: "active",
+          sequence: 61,
+          threadId: one.id,
+        });
+        yield* waitFor("the card to go", () => states()[0] === "withdrawn");
+      }).pipe(Effect.provide(worker(t3.url, stock, state)));
+    })
+  );
+});
+
 test("cards have an end in bytes, which a deleted chat gives back", async () => {
   await Effect.runPromise(
     Effect.gen(function* filling() {

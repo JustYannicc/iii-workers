@@ -8,7 +8,7 @@ import { memoryState } from "iii-effect/state";
 import { test } from "vitest";
 
 import { cancelTurn, describeAgent } from "../src/chat/contracts.ts";
-import { messageFromChat, sessionOf } from "../src/chat/ids.ts";
+import { entryOf, messageFromChat, sessionOf } from "../src/chat/ids.ts";
 import {
   answering,
   dispatched,
@@ -553,6 +553,46 @@ test("only a message a person wrote is said to be unsent, whatever T3 names so",
           textsIn(stock, session).includes("assistant: Still")
         );
         assert.equal(textsIn(stock, session).length, before + 1);
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
+test("a line about an unsent message does not count as a message", async () => {
+  await run(
+    Effect.gen(function* chained() {
+      const one = thread3("iii:chat:s_1");
+      const stock = harness();
+      const t3 = yield* standIn({
+        answer: answering([one], () => null),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* talking() {
+        yield* ready;
+        const { entryId } = yield* stock.write("s_1", "Mine", 1);
+        yield* waitFor("the thread to be followed", () =>
+          t3.asked.some(({ tag }) => tag === "orchestration.subscribeThread")
+        );
+        one.run("run-0", "running", "web:0");
+        t3.sendTo(one.id, null, one.snapshot());
+        const unsent = () =>
+          textsIn(stock, "s_1").filter((text) => text.includes("was not sent"));
+        yield* call(cancelTurn, turnOf(stock, "s_1"));
+        let named = entryId;
+        for (let at = 1; at < 20; at += 1) {
+          t3.sendTo(
+            one.id,
+            one.run(`run-${at}`, "queued", messageFromChat(named), {
+              restartContinuationOfRunId: `run-${at - 1}`,
+            })
+          );
+          yield* waitFor(
+            `run ${at} to be taken back`,
+            () => commands(t3, "queued-run.cancel").length === at
+          );
+          named = entryOf(named, "not-sent");
+        }
+        assert.equal(unsent().length, 1);
       }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
     })
   );

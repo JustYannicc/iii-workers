@@ -56,6 +56,13 @@ export const isOwnEntry = (entryId: string) =>
 export const entryOf = (itemId: string, part = "") =>
   `t3_${hash(itemId, part)}`;
 
+/**
+ * Whether this worker made the entry: an answer, a note, a card or a message of T3's. T3 can work
+ * out what those are called.
+ */
+export const isMadeHere = (entryId: string) =>
+  entryId.startsWith("t3_") || entryId.includes("_t3_") || isOwnEntry(entryId);
+
 /** The question card of a request of T3's in this turn: a turn that ended took its cards along. */
 export const cardOf = (turnId: string, requestId: string) =>
   `t3_${hash(`${turnId}:${requestId}`)}`;

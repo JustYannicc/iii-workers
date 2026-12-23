@@ -290,14 +290,19 @@ export const chatsLayer = Layer.effect(
       );
 
     /**
-     * Ends what iii still shows at work though T3's list no longer has its thread, as after a
+     * Ends what iii still shows at work, or with an open card, though T3's list no longer has its thread, as after a
      * restart: T3 says of each whether it is archived or gone.
      */
     const followLeft = (list: T3List, link: T3Link) =>
       Effect.gen(function* following() {
         for (const { isWorking, sessionId } of yield* chatsListed) {
           const threadId = threadOf(sessionId);
-          if (isWorking && !list.threads.has(threadId) && !isInUse(threadId)) {
+          const waits = (chats.get(threadId)?.open?.size ?? 0) > 0;
+          if (
+            (isWorking || waits) &&
+            !list.threads.has(threadId) &&
+            !isInUse(threadId)
+          ) {
             start(chatFor(threadId), link, true);
           }
         }

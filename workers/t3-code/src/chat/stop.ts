@@ -9,7 +9,7 @@ import { BROKE } from "../t3/link.ts";
 import type { T3Link } from "../t3/link.ts";
 import { isHeld, isOver, say } from "./chat.ts";
 import type { Chat, Stop } from "./chat.ts";
-import { entryFromChat, entryOf, messageFromChat } from "./ids.ts";
+import { entryFromChat, entryOf, isMadeHere, messageFromChat } from "./ids.ts";
 import { dropStop, keepStop } from "./record.ts";
 import { isWaitingBehind, isWorking, runOfMessage } from "./thread.ts";
 import type { Run, ThreadView } from "./thread.ts";
@@ -162,7 +162,8 @@ const reach = (
       answer === "taken" &&
       isWaiting &&
       !chat.deleted &&
-      // Once for each message a person wrote here; T3 can name any number of others so.
+      // Once for each message that was written here; T3 can name any number of others so.
+      !isMadeHere(own) &&
       chat.shown?.has(own) === true &&
       !chat.shown.has(note)
     ) {

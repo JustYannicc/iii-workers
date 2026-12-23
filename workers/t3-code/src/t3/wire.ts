@@ -194,8 +194,6 @@ export const command = Schema.Union([
         Schema.Union([Schema.String, Schema.Array(Schema.String)])
       )
     ),
-    // For a permission instead of a question.
-    decision: Schema.optionalKey(Schema.Literals(["accept", "decline"])),
     requestId: Schema.String,
     type: Schema.Literal("runtime-request.respond"),
   }),

@@ -34,8 +34,11 @@ const isRefused = ({ code }: CallFailed) => code === "invocation_failed";
 /** The turn is over: the run's next turn gets the card. */
 const isStale = ({ message }: CallFailed) => message.includes("stale_turn");
 
-const ONLY_THERE =
-  "The agent asks something that can only be answered in T3 Code.";
+/** For the person, when the question has no card here. */
+const askedThere = ({ type }: Asking) =>
+  type === "approval_request"
+    ? "The agent asks for a permission. Look at it and answer it in T3 Code."
+    : "The agent asks something that can only be answered in T3 Code.";
 
 const sizeOf = (asked: ReturnType<typeof cardFor>) =>
   Buffer.byteLength(JSON.stringify(asked));
@@ -57,7 +60,7 @@ const showCard = (
           !(yield* mayOpen(chat.sessionId, sizeOf(asked)))))
     ) {
       chat.settled.add(id);
-      yield* remark(chat, entryOf(item.id), ONLY_THERE);
+      yield* remark(chat, entryOf(item.id), askedThere(item));
       return;
     }
     const card = yield* call(openCard, {
@@ -70,7 +73,7 @@ const showCard = (
         Effect.gen(function* refused() {
           yield* Effect.logWarning("iii did not take a question of T3 Code");
           if (!isStale(refusal)) {
-            yield* remark(chat, entryOf(item.id), ONLY_THERE);
+            yield* remark(chat, entryOf(item.id), askedThere(item));
           }
         })
       )
@@ -101,21 +104,36 @@ const showCard = (
 /** The cards of the chat that are open in iii, which knows it best: a restart forgets them. */
 const openIn = (chat: Chat): Work<Map<string, string>> =>
   Effect.gen(function* reading() {
-    if (chat.open === undefined) {
-      const { entries } = yield* call(openCardsOf, {
-        session_id: chat.sessionId,
-        state: "open",
-      });
-      chat.open = new Map(
-        entries.map(({ question_id: id, turn_id: turnId }) => [id, turnId])
-      );
+    if (chat.open !== undefined) {
+      return chat.open;
     }
-    return chat.open;
+    const { turn } = chat;
+    const { entries } = yield* call(openCardsOf, {
+      session_id: chat.sessionId,
+      state: "open",
+    });
+    const open = new Map(
+      entries.map(({ question_id: id, turn_id: turnId }) => [id, turnId])
+    );
+    if (chat.turn === turn) {
+      chat.open = open;
+    }
+    return open;
   });
 
 /** The open card of this question, whichever turn it was opened in. */
 const cardAmong = (open: ReadonlyMap<string, string>, { requestId }: Asking) =>
   [...open].find(([id, turnId]) => cardOf(turnId, requestId) === id)?.[0];
+
+/** Between two turns iii takes no card: says what T3 waits on and has none. */
+export const sayAsked = (chat: Chat, view: ThreadView): Work<void> =>
+  Effect.gen(function* saying() {
+    for (const { item, waits } of questions(view)) {
+      if (waits && cardAmong(yield* openIn(chat), item) === undefined) {
+        yield* remark(chat, entryOf(item.id), askedThere(item));
+      }
+    }
+  });
 
 /** Opens a card for each question T3 waits on. */
 export const openCards = (chat: Chat, view: ThreadView): Work<void> =>
