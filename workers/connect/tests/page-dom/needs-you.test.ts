@@ -10,7 +10,13 @@ import { onTestFinished, test, vi } from "vitest";
 import type { McpAccountRow } from "../../ui/src/mcp-accounts.ts";
 import type { StepRow } from "../../ui/src/steps.ts";
 import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
-import { answers, chat, keyAccount, service } from "../service-answers.ts";
+import {
+  answers,
+  chat,
+  keyAccount,
+  service,
+  withReadiness,
+} from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
 
 const ENDS = {
@@ -81,58 +87,63 @@ const STARTS = new Set([
 
 const mounted = async (world: World) => {
   const reply = answers([]);
-  const client = fakeConsole(async (id, payload) => {
-    if (id === "connect::mcp-accounts::sign-in-again") {
-      await world.startsAfter;
-      if (world.refused === true) {
-        throw typedFailure(id, { _tag: "McpAccountRefused", code: "changed" });
-      }
-      return {
-        attempt: "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11",
-        authorize_url: "https://mcp.example.com/authorize",
-      };
-    }
-    if (STARTS.has(id) || id === "connect::accounts::attempt") {
-      return await Promise.withResolvers<never>().promise;
-    }
-    switch (id) {
-      case "connect::services::list": {
-        return { services: world.services ?? [] };
-      }
-      case "connect::accounts::list": {
-        await world.accountsAfter;
-        return { accounts: world.accounts ?? [] };
-      }
-      case "connect::steps::list": {
-        await world.stepsAfter;
-        return { services: world.steps ?? [] };
-      }
-      case "connect::accounts::can-sign-in-here": {
-        return world.here === true
-          ? { ready: true }
-          : { ready: false, reason: "Not here.", why: "not_oauth" };
-      }
-      case "connect::mcp-accounts::list": {
+  const client = fakeConsole(
+    withReadiness(async (id, payload) => {
+      if (id === "connect::mcp-accounts::sign-in-again") {
+        await world.startsAfter;
+        if (world.refused === true) {
+          throw typedFailure(id, {
+            _tag: "McpAccountRefused",
+            code: "changed",
+          });
+        }
         return {
-          services:
-            world.mcp === undefined
-              ? []
-              : [
-                  {
-                    accounts: world.mcp,
-                    guard: "ready",
-                    guard_glob: "mcp::cloud-*::*",
-                    mcp_client: "ready",
-                    service: "cloud",
-                  },
-                ],
+          attempt: "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11",
+          authorize_url: "https://mcp.example.com/authorize",
         };
       }
-      default: {
-        return reply(id, payload);
+      if (STARTS.has(id) || id === "connect::accounts::attempt") {
+        return await Promise.withResolvers<never>().promise;
       }
-    }
-  });
+      switch (id) {
+        case "connect::services::list": {
+          return { services: world.services ?? [] };
+        }
+        case "connect::accounts::list": {
+          await world.accountsAfter;
+          return { accounts: world.accounts ?? [] };
+        }
+        case "connect::steps::list": {
+          await world.stepsAfter;
+          return { services: world.steps ?? [] };
+        }
+        case "connect::accounts::can-sign-in-here": {
+          return world.here === true
+            ? { ready: true }
+            : { ready: false, reason: "Not here.", why: "not_oauth" };
+        }
+        case "connect::mcp-accounts::list": {
+          return {
+            services:
+              world.mcp === undefined
+                ? []
+                : [
+                    {
+                      accounts: world.mcp,
+                      guard: "ready",
+                      guard_glob: "mcp::cloud-*::*",
+                      mcp_client: "ready",
+                      service: "cloud",
+                    },
+                  ],
+          };
+        }
+        default: {
+          return reply(id, payload);
+        }
+      }
+    })
+  );
   const page = await mountConnections(client, { panels: true });
   const { container } = page;
   await vi.waitFor(async () => {
