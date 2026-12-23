@@ -29,7 +29,7 @@ iii call planetscale::metrics::get organization=acme database=app-db branch=main
 
 No settings: PlanetScale accounts are connected through `connect`.
 
-With both workers running, open the Connections page in iii's console, name the account and press **Connect PlanetScale**, or hand a person the link from `connect::accounts::sign-in` with `{"service":"planetscale"}`. They sign in at PlanetScale and choose which organizations and databases to allow.
+With both workers running, open the Connections page in iii's console and press **Connect PlanetScale**, or hand a person the link from `connect::accounts::sign-in` with `{"service":"planetscale"}`. They sign in at PlanetScale and choose which organizations and databases to allow.
 
 Connect uses a configured operator app for new sign-ins. Otherwise it tries to register a public client with `token_endpoint_auth_method` set to `none` and uses PKCE (S256). PlanetScale's [server metadata](https://api.planetscale.com/.well-known/oauth-authorization-server) advertises a registration endpoint and both `none` and `client_secret_post` for token requests. Its [MCP guide](https://planetscale.com/docs/mcp-server) describes registration for MCP clients. Neither guarantees that PlanetScale will accept this worker's callback or grant the requested access.
 
