@@ -1,7 +1,7 @@
 // How the wait for a person ends, with a browser that cuts it short, refuses it or loses the tab.
 import assert from "node:assert/strict";
 
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
@@ -46,8 +46,7 @@ const endWith = async (
       return yield* Fiber.join(fiber);
     }).pipe(
       Effect.scoped,
-      Effect.provide(browser.layer),
-      Effect.provide(TestClock.layer())
+      Effect.provide(Layer.merge(browser.layer, TestClock.layer()))
     )
   );
   return { asked, end };
