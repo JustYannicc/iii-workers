@@ -150,6 +150,11 @@ export interface AccountRow {
   readonly checkEnded?: true;
   /** When its service last answered a real call with this sign-in or key. */
   readonly provedAt?: string;
+  /**
+   * When that was, where it can be said. A record from before connect kept it, whose last check
+   * missed, is known to have worked only when it was connected: nobody last checked it then.
+   */
+  readonly seenAt?: string;
   readonly isDefault: boolean;
   readonly delivers?: true;
   readonly deliveryPending?: true;
@@ -577,19 +582,28 @@ export const proven = ({
  * What an account's row takes of its proof. A connect from before proofs answers none: the account
  * then reads as that connect meant it, connected but for a key it says nothing has checked.
  */
-const proofOf = (account: Account): Pick<AccountRow, "proof" | "provedAt"> => {
+const proofOf = (
+  account: Account
+): Pick<AccountRow, "proof" | "provedAt" | "seenAt"> => {
   const { checked_at: checkedAt, connected_at: connectedAt } = account;
   if (account.proof === undefined) {
     if (account.key_unchecked === true) {
       return { proof: "none" };
     }
-    return account.check_pending === true
-      ? { proof: "unreachable", provedAt: checkedAt ?? connectedAt }
-      : { proof: "proved" };
+    if (account.check_pending !== true) {
+      return { proof: "proved" };
+    }
+    return checkedAt === undefined
+      ? { proof: "unreachable", provedAt: connectedAt }
+      : { proof: "unreachable", provedAt: checkedAt, seenAt: checkedAt };
   }
-  return account.proved_at === undefined
-    ? { proof: account.proof }
-    : { proof: account.proof, provedAt: account.proved_at };
+  const { proof, proved_at: provedAt } = account;
+  if (provedAt === undefined) {
+    return { proof };
+  }
+  return proof !== "proved" && provedAt === connectedAt
+    ? { proof, provedAt }
+    : { proof, provedAt, seenAt: provedAt };
 };
 
 const checkEndedOf = (account: Account): Pick<AccountRow, "checkEnded"> =>

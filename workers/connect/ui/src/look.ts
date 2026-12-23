@@ -279,20 +279,20 @@ export const checkLine = (
   }
   // What stops its checks is said under it (noteOf), so this line has only since when.
   if (row.trouble === "saved_unreadable") {
-    return row.provedAt === undefined
+    return row.seenAt === undefined
       ? undefined
-      : `Last checked ${agoOf(row.provedAt, now)}.`;
+      : `Last checked ${agoOf(row.seenAt, now)}.`;
   }
   if (failsUntilFixed(row)) {
-    return row.provedAt === undefined
+    return row.seenAt === undefined
       ? undefined
-      : `Last worked ${agoOf(row.provedAt, now)}.`;
+      : `Last worked ${agoOf(row.seenAt, now)}.`;
   }
   if (row.proof === "unreachable" && row.provedAt === undefined) {
     return row.trouble === undefined ? unconfirmedLine(suite, row) : undefined;
   }
   return row.proof === "proved" || row.proof === "unreachable"
-    ? checkedWords(row.provedAt, now, row.proof === "unreachable")
+    ? checkedWords(row.seenAt, now, row.proof === "unreachable")
     : undefined;
 };
 
