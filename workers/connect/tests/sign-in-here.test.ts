@@ -450,8 +450,16 @@ test("one tab goes through every page of a press, says between them what comes n
         services: [mail.id, sleep.id],
       });
       assert.ok(opened.outcome === "opened");
+      // The tab has the time of both pages.
+      const lifetime = seen.started[0]?.ttl_ms ?? 0;
+      assert.ok(lifetime > 15 * 60_000 && lifetime <= 20 * 60_000);
       const first = provider.consent(seen.started[0]?.url ?? "");
-      const between = yield* cameBack(first, opened.tab);
+      // The same answer twice at once, as a reload sends it: one finishes, the other waits.
+      const [between, twice] = yield* Effect.all(
+        [cameBack(first, opened.tab), cameBack(first, opened.tab)],
+        { concurrency: "unbounded" }
+      );
+      assert.match(twice.body, /Finishing the sign-in/u);
       assert.equal(between.status_code, 302);
       const step = yield* landed(between);
       assert.match(step.body, /google is connected/u);

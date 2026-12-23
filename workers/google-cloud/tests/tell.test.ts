@@ -23,7 +23,7 @@ test("the owner is asked for once, not again after a restart, and again after it
   await google.run(start, true);
   assert.deepEqual(google.told, [
     {
-      body: `Our Google services need APIs switched on in Google Cloud project ${NUMBER}, and no connected account may do that. Connect the Google account that owns the project on Connections. The link shows who that is.`,
+      body: `Our Google services need APIs switched on in Google Cloud project ${NUMBER}, and no connected account may do that. Connect the Google account that owns the project on Connections. The link shows who that is. If that account is connected already, switch on the Service Usage API in the project once: https://console.cloud.google.com/apis/library/serviceusage.googleapis.com?project=${NUMBER}`,
       link: `https://console.cloud.google.com/iam-admin/iam?project=${NUMBER}`,
       title: "Connect the owner of your Google Cloud project",
     },

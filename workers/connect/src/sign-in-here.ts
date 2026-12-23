@@ -542,7 +542,8 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       allow: [allowedPath(base.value)],
       incognito: input.private === true,
       preview: true,
-      ttl_ms: Math.max(1, Math.ceil(started.expiresAt - at)),
+      // The one tab goes through every page of the press, each with its own time.
+      ttl_ms: Math.max(1, Math.ceil(started.expiresAt - at) * started.pages),
       url: started.url,
     }).pipe(
       Effect.option,

@@ -80,7 +80,7 @@ const ReviewLines = ({
   if (review === undefined) {
     return null;
   }
-  const pages = pagesOf(suite, asked);
+  const pages = pagesOf(suite, asked, row);
   return (
     <div className={`flex flex-col gap-1 ${QUIET}`}>
       <p className="[overflow-wrap:anywhere]">
@@ -423,13 +423,15 @@ const RefusalOffer = ({
 const RowLines = ({
   asked,
   review,
+  row,
   suite,
 }: {
   asked: SignInInput;
+  row: AccountRow;
   review: ProviderReview;
   suite: SuiteRow;
 }) => {
-  const { count } = pagesOf(suite, asked);
+  const { count } = pagesOf(suite, asked, row);
   return (
     <div className={`order-last basis-full ${QUIET} [overflow-wrap:anywhere]`}>
       <p>
@@ -503,7 +505,7 @@ export const AddMissing = ({
         </Button>
       )}
       {review !== undefined && (
-        <RowLines asked={input} review={review} suite={suite} />
+        <RowLines asked={input} review={review} row={row} suite={suite} />
       )}
     </>
   );

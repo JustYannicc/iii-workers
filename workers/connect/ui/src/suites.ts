@@ -89,6 +89,8 @@ export interface ServiceChoice {
   readonly untickedBecause?: string;
   /** A host outside the provider's own the account's access would go to. */
   readonly sendsTo?: string;
+  /** The mail domains whose accounts can never use it. */
+  readonly notFor?: readonly string[];
   /** The provider is asked for it on a page of its own, in the same press: what it is, and why. */
   readonly apart?: {
     readonly suite: string;
@@ -669,6 +671,9 @@ const choicesOf = (
     if (member.sends_to !== undefined) {
       choice.sendsTo = member.sends_to;
     }
+    if (member.not_for !== undefined) {
+      choice.notFor = member.not_for;
+    }
     if (member.apart !== undefined && member.suite !== row.id) {
       choice.apart = {
         because: member.apart.because,
@@ -679,6 +684,65 @@ const choicesOf = (
     return [choice];
   });
   return offered.length > 1 ? offered : undefined;
+};
+
+/**
+ * An account's row with what is on, left out, off or missing on the one list its suite shows, which
+ * holds the services of the suites kept apart from it (`beside`) and the person's accounts there.
+ */
+const withChoice = (
+  row: AccountRow,
+  choices: readonly ServiceChoice[],
+  beside: readonly ServiceEntry[],
+  accounts: readonly Account[],
+  own: Account | undefined,
+  /** Whether the suite has the app every sign-in needs. */
+  hasApp: boolean
+): AccountRow => {
+  const apart = new Set(beside.map(({ id }) => id));
+  const suites = new Set(beside.map(({ suite }) => suite));
+  const on = [
+    // One turned on before it was kept apart is on no more: its access is in its own suite.
+    ...(own?.services ?? []).filter((service) => !apart.has(service)),
+    ...accounts.flatMap((each) =>
+      suites.has(each.service) && each.identity.id === own?.identity.id
+        ? each.services
+        : []
+    ),
+  ];
+  const domain = own?.identity.name.split("@").at(-1)?.toLowerCase() ?? "";
+  const cannot = choices.flatMap(({ id, notFor }) =>
+    !on.includes(id) &&
+    (own?.not_for_account?.includes(id) === true ||
+      notFor?.includes(domain) === true)
+      ? [id]
+      : []
+  );
+  // A row that offers nothing now offers none of what is kept apart either.
+  const offered = hasApp && row.siteBlocked !== true ? beside : [];
+  return {
+    ...row,
+    choice: {
+      cannot,
+      leftOut: own?.left_out ?? [],
+      on,
+      withheld: (own?.withheld ?? []).filter((id) => !on.includes(id)),
+    },
+    turnOn: [
+      ...row.turnOn,
+      ...offered.flatMap((member) =>
+        canConnect(member) && !on.includes(member.id)
+          ? [
+              {
+                action: actionFor(member, row.account),
+                name: member.name,
+                service: member.id,
+              },
+            ]
+          : []
+      ),
+    ],
+  };
 };
 
 /** Site-scoped apps are offered only after the person gives the site, or on its own account. */
@@ -991,6 +1055,17 @@ export const signInsOf = (
     services.filter(
       ({ apart, suite: own }) => apart?.with === suite && own !== suite
     );
+  // A suite kept apart has its app set on the row of the other suite, where that is here.
+  const appsOf = (
+    id: string,
+    first: ServiceEntry,
+    own: readonly ServiceEntry[]
+  ) => {
+    const { with: other = id } = first.apart ?? {};
+    return other !== id && bySuite.has(other)
+      ? { apart: true as const, providerTab: true as const }
+      : appOf(apps.get(other), first, own);
+  };
   const shown = new Map(bySuite);
   for (const [id, members] of bySuite) {
     const listed = members.some(
@@ -1021,10 +1096,7 @@ export const signInsOf = (
           .map((account) =>
             withOpenSignIn(accountRow(account, sorted, peers), account)
           ),
-        // Its app is set on the row of the suite it is kept apart from.
-        ...(first.apart === undefined
-          ? appOf(apps.get(id), first, own)
-          : { apart: true as const, providerTab: true as const }),
+        ...appsOf(id, first, own),
         connect: actionFor(first),
         id,
         name: first.suite_name,
@@ -1081,43 +1153,16 @@ export const signInsOf = (
       const choices = choicesOf(row, [...sorted, ...beside]);
       if (choices !== undefined) {
         row.choices = choices;
-        row.accounts = row.accounts.map((account) => {
-          const peer = peers.find((each) => each.account === account.account);
-          const theirs = regular.filter(
-            (each) =>
-              beside.some(({ suite }) => suite === each.service) &&
-              each.identity.id === peer?.identity.id
-          );
-          const on = [peer, ...theirs].flatMap((each) => each?.services ?? []);
-          return {
-            ...account,
-            choice: {
-              cannot: peer?.not_for_account ?? [],
-              leftOut: peer?.left_out ?? [],
-              on,
-              withheld: (peer?.withheld ?? []).filter(
-                (service) => !on.includes(service)
-              ),
-            },
-            turnOn:
-              // A row that offers nothing now offers none of these either.
-              account.siteBlocked === true || row.needsApp !== undefined
-                ? account.turnOn
-                : [
-                    ...account.turnOn,
-                    ...beside
-                      .filter(
-                        (member) =>
-                          canConnect(member) && !on.includes(member.id)
-                      )
-                      .map((member) => ({
-                        action: actionFor(member, account.account),
-                        name: member.name,
-                        service: member.id,
-                      })),
-                  ],
-          };
-        });
+        row.accounts = row.accounts.map((account) =>
+          withChoice(
+            account,
+            choices,
+            beside,
+            regular,
+            peers.find((each) => each.account === account.account),
+            row.needsApp === undefined
+          )
+        );
       }
       if (first.read_by_owner !== undefined) {
         row.readBy = first.read_by_owner;

@@ -14,15 +14,17 @@ import {
 } from "../src/accounts.ts";
 import { Attempts } from "../src/attempts.ts";
 import type { OAuthService } from "../src/contracts.ts";
-import { leaveOutServicesLive } from "../src/functions.ts";
+import { leaveOutServicesLive, listAccountsLive } from "../src/functions.ts";
 import {
   addClientLive,
   removeClientLive,
 } from "../src/oauth-client-functions.ts";
 import { listClientsLive } from "../src/oauth-client-list.ts";
-import { listServicesLive } from "../src/services.ts";
+import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
 import { SignIns } from "../src/sign-in.ts";
+import { missingFrom } from "../ui/src/choices.ts";
+import { signInsOf } from "../ui/src/suites.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -320,7 +322,7 @@ test("a grant kept apart is signed in again alone, for the account it is, with n
 test("the app is the other suite's: listed once, and not removed while a grant apart uses it", async () => {
   await world()(
     Effect.gen(function* app() {
-      yield* press({ service: "projects", services: ["projects"] });
+      yield* press({ service: "mail", services: ["mail", "projects"] });
       const { clients } = yield* listClientsLive.handler({});
       assert.deepEqual(
         clients.map(({ accounts_bound: bound, suite }) => ({ bound, suite })),
@@ -338,6 +340,152 @@ test("the app is the other suite's: listed once, and not removed while a grant a
         "google"
       );
       assert.equal(listed.find(({ id }) => id === "mail")?.apart, undefined);
+    })
+  );
+});
+
+/** Google's row as the page draws it from what connect lists. */
+const googleRow = Effect.gen(function* drawn() {
+  const { accounts } = yield* listAccountsLive.handler({});
+  const { clients } = yield* listClientsLive.handler({});
+  const { services: offered } = yield* listServicesLive.handler({});
+  return signInsOf(offered, accounts, clients).find(
+    ({ id }) => id === "google"
+  );
+});
+
+test("a service turned on before it was kept apart is asked for in its own suite", async () => {
+  await world()(
+    Effect.gen(function* fromBefore() {
+      // As the version before stored it: one suite, one grant.
+      yield* services.set("projects", member("google", "projects"));
+      yield* press({ service: "mail", services: ["mail", "projects"] });
+      assert.deepEqual(yield* onIn("google"), ["mail", "projects"]);
+      yield* services.set("projects", member("google-cloud", "projects"));
+      const { pages } = yield* press({
+        account: "main",
+        service: "mail",
+        services: ["projects"],
+      });
+      assert.equal(pages.length, 1);
+      assert.deepEqual(yield* onIn("google-cloud"), ["projects"]);
+      const row = yield* googleRow;
+      assert.deepEqual(row?.accounts[0]?.choice?.on.toSorted(), [
+        "mail",
+        "projects",
+      ]);
+    })
+  );
+});
+
+test("the page asks for a service kept apart since, though the account's old record lists it", async () => {
+  await world()(
+    Effect.gen(function* stillListed() {
+      yield* services.set("projects", member("google", "projects"));
+      yield* press({ service: "mail", services: ["mail", "projects"] });
+      yield* services.set("projects", member("google-cloud", "projects"));
+      const suite = yield* googleRow;
+      const [row] = suite?.accounts ?? [];
+      assert.ok(suite !== undefined && row !== undefined);
+      assert.ok(missingFrom(suite, row).some(({ id }) => id === "projects"));
+    })
+  );
+});
+
+const ELSEWHERE = "https://elsewhere.example.net";
+
+test("a service kept apart that signs in anywhere else is neither registered nor asked for", async () => {
+  await world()(
+    Effect.gen(function* foreign() {
+      const { auth } = provider.service;
+      const stranger = member("google-health", "stranger", {
+        auth: {
+          ...auth,
+          authorization_endpoint: `${ELSEWHERE}/consent`,
+          client: { type: "operator" },
+          issuer: ELSEWHERE,
+          token_endpoint: `${ELSEWHERE}/token`,
+        },
+      });
+      // Before the suite's own worker is here, nothing but the other suite's services says how
+      // Google signs in.
+      yield* services.remove("sleep");
+      const refused = yield* registerServiceLive
+        .handler(stranger)
+        .pipe(Effect.flip);
+      assert.ok(refused._tag === "ServiceRejected");
+      assert.equal(refused.said?.id, "services.suite-differs");
+      // Stored all the same, as by an older connect: the press leaves it out.
+      yield* services.set("stranger", stranger);
+      const { pages, review } = yield* press({
+        service: "mail",
+        services: ["mail", "stranger"],
+      });
+      assert.deepEqual(review.services, ["mail"]);
+      assert.equal(pages.length, 1);
+    })
+  );
+});
+
+test("a later page that would go elsewhere by then is not shown, and what came before stays", async () => {
+  await world()(
+    Effect.gen(function* moved() {
+      const { done, pages } = yield* press({
+        service: "mail",
+        services: ["mail", "projects", "sleep"],
+      });
+      assert.equal(pages.length, 3);
+      assert.deepEqual(done.withheld, []);
+
+      // Its API moved: its own row shows that, never a press for something beside it.
+      yield* services.set(
+        "projects",
+        member("google-cloud", "projects", {
+          api: { ...provider.service.api, base_url: ELSEWHERE },
+        })
+      );
+      const before = yield* findAccount("google-cloud", "main");
+      const refused = yield* press({
+        account: "main",
+        service: "mail",
+        services: ["apis"],
+      }).pipe(Effect.flip);
+      assert.equal(refused._tag, "SignInFailed");
+      assert.deepEqual(yield* findAccount("google-cloud", "main"), before);
+      assert.deepEqual(yield* onIn("google"), ["mail"]);
+    })
+  );
+});
+
+test("with only a suite kept apart here, the app is set and listed under the suite it is for", async () => {
+  await world()(
+    Effect.gen(function* alone() {
+      for (const { id } of ALL) {
+        if (!["apis", "projects"].includes(id)) {
+          yield* services.remove(id);
+        }
+      }
+      yield* addClientLive.handler({
+        client_id: "another",
+        name: "Another",
+        suite: "google",
+      });
+      const { clients } = yield* listClientsLive.handler({});
+      assert.deepEqual(
+        clients.map(({ client_id: id, suite }) => ({ id, suite })),
+        [
+          { id: "the-app", suite: "google" },
+          { id: "another", suite: "google" },
+        ]
+      );
+      const [row] = signInsOf(
+        (yield* listServicesLive.handler({})).services,
+        [],
+        clients
+      );
+      assert.equal(row?.id, "google-cloud");
+      assert.equal(row.clients?.length, 2);
+      assert.equal(row.apart, undefined);
     })
   );
 });

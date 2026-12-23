@@ -647,6 +647,21 @@ export const membersOf = Effect.fnUntraced(function* membersOf(suite: string) {
 });
 
 /**
+ * The services an OAuth app is set for under a suite's name: the suite's own, or, while none of them
+ * runs, those of the suites kept apart that sign in through it.
+ */
+export const membersOfApp = Effect.fnUntraced(function* membersOfApp(
+  suite: string
+) {
+  const own = yield* membersOf(suite);
+  return own.length > 0
+    ? own
+    : (yield* services.list)
+        .filter((service) => appSuite(suiteOf(service)) === suite)
+        .toSorted((a, b) => a.id.localeCompare(b.id));
+});
+
+/**
  * The suite an id means, for functions that take either: a suite such as google, or any service,
  * which means its suite. Answers the suite and a service of it to name it by.
  */
@@ -658,7 +673,7 @@ export const findSuite = Effect.fnUntraced(function* findSuite(
   if (Option.isSome(named)) {
     return { service: named.value, suite: suiteOf(named.value) };
   }
-  const members = yield* membersOf(id);
+  const members = yield* membersOfApp(id);
   const preferred = prefer === undefined ? undefined : members.find(prefer);
   const service = preferred ?? members[0] ?? (yield* findService(id));
   return { service, suite: suiteOf(service) };

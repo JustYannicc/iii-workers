@@ -187,6 +187,7 @@ export const wordsOf = (service: Words): Words => {
 
 interface ChoiceShown extends Words {
   readonly sends_to?: string;
+  readonly not_for?: readonly string[];
   readonly apart?: NonNullable<ReturnType<typeof apartOf>>;
 }
 
@@ -199,6 +200,9 @@ export const choiceShown = (service: Service, shared: boolean) => {
   const shown: Types.Mutable<ChoiceShown> = { ...words };
   if (outside !== undefined) {
     shown.sends_to = outside;
+  }
+  if (service.not_for !== undefined && service.not_for.length > 0) {
+    shown.not_for = service.not_for;
   }
   if (apart !== undefined) {
     shown.apart = apart;
