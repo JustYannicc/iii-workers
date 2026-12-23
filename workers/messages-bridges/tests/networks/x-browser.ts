@@ -25,6 +25,7 @@ import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import {
   call,
+  CallFailed,
   defineFunction,
   implement,
   memoryState,
@@ -81,6 +82,18 @@ export const enterCookies = {
   type: "cookies",
 };
 
+/**
+ * v0.2612.0's cookies step (login.go L595-L629) as bridgev2 v0.34.0's /v3 answers it: the same
+ * cookies, and a script that only hides X's Google and Apple buttons (L555-L585).
+ */
+export const enterCookies2612 = {
+  ...enterCookies,
+  cookies: {
+    ...enterCookies.cookies,
+    extract_js: "(() => Promise.resolve({}))()",
+  },
+};
+
 /** The PIN step after the cookies (login.go L643-L670), for a person with an X Chat PIN. */
 const pinStep = {
   instructions:
@@ -101,6 +114,17 @@ const pinStep = {
         type: "2fa_code",
       },
     ],
+  },
+};
+
+/** v0.2612.0's PIN step (login.go L944-L960): the field is a password now. */
+export const pinStep2612 = {
+  ...pinStep,
+  user_input: {
+    fields: pinStep.user_input.fields.map((field) => ({
+      ...field,
+      type: "password",
+    })),
   },
 };
 
@@ -201,8 +225,23 @@ export interface XBrowser {
     readonly complete?: { readonly user_login_id: string };
   };
   /** What the bridge answers the cookies with: X's PIN step, done, or a refusal of the cookies. */
-  readonly afterCookies?: "pin" | "complete" | "bad_cookies";
+  readonly afterCookies?:
+    | "pin"
+    | "pin_2612"
+    | "complete"
+    | "bad_cookies"
+    | "cookies_again";
+  /** What the bridge refuses the cookies with instead, by status and code. */
+  readonly cookiesFailure?: {
+    readonly status: number;
+    readonly errcode: string;
+  };
+  /** The person's own sign-in waiting in iii's secrets: its text, or the code its read fails with. */
+  readonly own?: string | { readonly code: string };
 }
+
+/** Where a sign-in from the person's own browser waits (src/sign-in-waiting.ts). */
+export const OWN = "MESSAGES_BRIDGES_TWITTER_SIGN_IN";
 
 export const xBrowser = async ({
   first = enterCookies,
@@ -214,7 +253,12 @@ export const xBrowser = async ({
   retryInstructions = wrongPinStep.instructions,
   pinComplete,
   afterCookies = "pin",
+  cookiesFailure,
+  own,
 }: XBrowser = {}) => {
+  /** What waits in iii's secrets now, and every name deleted there, in order. */
+  let held = own;
+  const deleted: string[] = [];
   const paths: string[] = [];
   /** What reached the bridge's cookies submit, in order. */
   const cookiesSent: Record<string, string>[] = [];
@@ -266,17 +310,21 @@ export const xBrowser = async ({
     }
     if (
       path === `/login/step/attempt/${PREFIX}enter_cookies/cookies` &&
-      txn === enterCookies.txn_id
+      // Optional at the bridge: checked only when given (provisioninglogin.go L372-L386).
+      (txn === null || txn === enterCookies.txn_id)
     ) {
       // Asked again by the same txn_id, the bridge answers what it went on to, once more.
       if (!pinAsked) {
         cookiesSent.push(body);
         pinAsked = true;
       }
-      if (afterCookies === "bad_cookies") {
-        return badCookies;
-      }
-      return afterCookies === "complete" ? completeStep : pinStep;
+      return {
+        bad_cookies: badCookies,
+        complete: completeStep,
+        cookies_again: first,
+        pin: pinStep,
+        pin_2612: pinStep2612,
+      }[afterCookies];
     }
     if (
       pinAsked &&
@@ -294,6 +342,21 @@ export const xBrowser = async ({
     }
     return null;
   };
+  /** The refusal a test asked for at this path, as things stand; none otherwise. */
+  const failureAt = (path: string) => {
+    if (path === "/login/flows") {
+      return flowsFailure;
+    }
+    if (!active) {
+      return;
+    }
+    if (path.endsWith("enter_cookies/cookies")) {
+      return cookiesFailure;
+    }
+    return pinAsked && path.endsWith("juicebox_pin/user_input")
+      ? pinFailure
+      : undefined;
+  };
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const path = url.pathname.replace(/^\/_matrix\/provision\/v3/u, "");
@@ -308,14 +371,7 @@ export const xBrowser = async ({
       const allowed =
         request.headers.authorization === `Bearer ${SECRET}` &&
         url.searchParams.get("user_id") === USER;
-      let failure = path === "/login/flows" ? flowsFailure : undefined;
-      if (
-        active &&
-        pinAsked &&
-        path === `/login/step/attempt/${PREFIX}juicebox_pin/user_input`
-      ) {
-        failure = pinFailure;
-      }
+      const failure = failureAt(path);
       if (failure !== undefined) {
         active = false;
         response.writeHead(failure.status, {
@@ -543,6 +599,29 @@ export const xBrowser = async ({
     Layer.provideMerge(
       testLayer({
         caller: { worker: "connect" },
+        // iii's secrets worker for the waiting sign-in, with the codes the real one answers: a name
+        // it does not hold is SECRET_NOT_FOUND (iii-hq/workers secrets/src/store.rs,
+        // `authorized_record`); a worker deletes one it alone reads (functions.rs, `delete`).
+        intercept: ({ functionId, payload }, proceed) => {
+          const asked = JSON.stringify(payload);
+          if (functionId === "secrets::delete") {
+            deleted.push(asked);
+            held = undefined;
+            return Effect.succeed({ deleted: true });
+          }
+          if (functionId !== "secrets::resolve" || !asked.includes(OWN)) {
+            return proceed;
+          }
+          return Predicate.isString(held)
+            ? Effect.succeed({ name: OWN, value: held })
+            : Effect.fail(
+                new CallFailed({
+                  code: held?.code ?? "SECRET_NOT_FOUND",
+                  functionId,
+                  message: "stand-in",
+                })
+              );
+        },
         onEvent: (event) => {
           events.push(event);
         },
@@ -573,6 +652,7 @@ export const xBrowser = async ({
     closeBridge,
     connected: () => connected,
     cookiesSent,
+    deleted,
     events,
     paths,
     pinsSent,

@@ -131,11 +131,30 @@ For [mautrix-twitter](https://github.com/mautrix/twitter), use the network id `t
 
 In the **web-sessions** worker's environment, add `"messages-bridges-twitter":"messages-bridges"` to the JSON object in `WEB_SESSIONS_SITE_OWNERS`. In `WEB_SESSIONS_HAND_OVER`, include the bridge's exact provisioning origin in the array for `messages-bridges`. The scheme, host and port must match. These settings reserve the site and limit where the hand-over can go. The worker registers the site (`messages-bridges-twitter`, on `https://x.com`) with web-sessions as it starts, when `MESSAGES_BRIDGES_NETWORKS` names a `twitter` bridge.
 
-Connect opens [X’s sign-in page](https://github.com/mautrix/twitter/blob/v0.2609.0/pkg/connector/login.go#L462-L490) in iii’s Browser panel. When the tab reaches X’s home page, web-sessions sends the requested cookies straight to the bridge. Connect and messages-bridges receive no cookies. The hand-over takes a `secret://` reference. For direct requests, messages-bridges briefly holds the resolved provisioning secret.
+Connect opens [X’s sign-in page](https://github.com/mautrix/twitter/blob/v0.2609.0/pkg/connector/login.go#L462-L490) in iii’s Browser panel. When the tab reaches X’s home page, web-sessions sends the requested cookies straight to the bridge. Connect and messages-bridges receive no cookies this way. The hand-over takes a `secret://` reference. For direct requests, messages-bridges briefly holds the resolved provisioning secret.
+
+#### Using a sign-in the person already has
+
+X may refuse a new sign-in in a browser it does not know ("We've temporarily limited your login"). The worker can take over the sign-in of a browser where the person is already signed in instead, which is what [mautrix-twitter's own guide](https://docs.mau.fi/bridges/go/twitter/authentication.html) does by hand. Store X's `auth_token` and `ct0` cookies in iii's secrets as `MESSAGES_BRIDGES_TWITTER_SIGN_IN`, with `messages-bridges` as the only consumer and a JSON object as the value:
+
+```json
+{ "auth_token": "…", "ct0": "…" }
+```
+
+Whoever runs the machine writes it from a file or a pipe, never on a command line. The next **Connect** or **Reconnect** on X's row finds it, submits the cookies the bridge asks for, opens no page of X's and asks for the X Chat PIN. With no such secret, X's page opens in iii's Browser panel as described above.
+
+- **Used once.** The worker deletes the secret once X took the cookies or no longer accepts them, or when one is missing. It stays when X holds sign-ins back, when the account is locked, or when the bridge did not answer, so the next try can use it. A secret that could not be deleted is logged as a warning.
+- **In this worker's memory for one request.** On this path messages-bridges does hold the cookies, from reading the secret to submitting them to the bridge on loopback. They are in no answer, wide event, trace or state.
+- **The same session as the browser's.** Signing out of X in that browser signs iii out too.
+- **X's rules.** X's [automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid automating X outside its API and it may suspend an account for it. That holds for either way of signing the bridge in.
+
+#### The PIN
 
 On the usual path, messages-bridges reads the [pending PIN step by transaction id](https://github.com/mautrix/go/blob/v0.31.0/bridgev2/matrix/provisioninglogin.go#L372-L380). Connect masks the existing X Chat PIN. If the person needs to create one, they do that in X. After a [wrong PIN](https://github.com/mautrix/twitter/blob/v0.2609.0/pkg/connector/login.go#L919-L939), the prompt shows the guesses left when X provides a count. If X Chat is locked, check it in X first.
 
 The [PIN response](https://github.com/mautrix/twitter/blob/v0.2609.0/pkg/connector/login.go#L1694-L1701) supplies `complete.user_login_id` directly. If the cookies alone complete a login, web-sessions passes the id from that response instead. [Completion deletes the process](https://github.com/mautrix/go/blob/v0.31.0/bridgev2/matrix/provisioninglogin.go#L552-L560), so the worker never replays a completed step.
+
+mautrix-twitter v0.2612.0 adds a script to its sign-in page that only [hides X's Google and Apple buttons](https://github.com/mautrix/twitter/blob/v0.2612.0/pkg/connector/login.go#L555-L585), and asks for the PIN as a password field. The worker takes both. It never runs the script: a step whose required fields are all cookies does not need it, and any other step with a script is refused.
 
 #### How the sign-in can end
 

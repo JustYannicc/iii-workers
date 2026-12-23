@@ -17,10 +17,13 @@
 // A network that signs in in a browser (X) has its cookies step handed over at web-sessions
 // (sign-in-browser.ts): connect's page opens the tab in iii's Browser panel and asks again until
 // the tab's cookies reached the bridge; the bridge's next step (X's PIN) is then asked as any other.
+// Where a sign-in from the person's own browser waits in iii's secrets (sign-in-waiting.ts), it
+// goes to the bridge instead, and no tab opens.
 import { randomUUID } from "node:crypto";
 
 import { fromConnect, StepUnavailable } from "connect/worker-steps";
-import { Cause, Effect, Exit, Fiber, Option } from "effect";
+import { Cause, Effect, Exit, Fiber, Option, Result } from "effect";
+import type { Redacted } from "effect";
 import { implement } from "iii-effect";
 
 import {
@@ -65,7 +68,8 @@ import {
   recordAtStart,
   sharesRooms,
 } from "./sign-in-state.ts";
-import { ENDS, sameLogin, secondAccount } from "./sign-in-words.ts";
+import { answersFrom, dropWaiting, waitingFor } from "./sign-in-waiting.ts";
+import { ENDS, ownRefusal, sameLogin, secondAccount } from "./sign-in-words.ts";
 
 /** How long a background wait at the bridge may hold its request. */
 const WAIT_SECONDS = 120;
@@ -169,18 +173,91 @@ const inBrowser = (id: string, sign: SignIn, bridge: Bridge, next: Step) =>
     return sign.shown;
   });
 
+/**
+ * The cookies of a sign-in the person already has, submitted to the bridge in place of a tab: what
+ * the bridge went on to, or the end of the sign-in. Nothing here says what they are.
+ */
+const withOwn = (
+  id: string,
+  sign: SignIn,
+  bridge: Bridge,
+  asked: Step,
+  value: Redacted.Redacted
+) =>
+  Effect.gen(function* takingOver() {
+    const { label } = networkOf(bridge.network);
+    const answers = answersFrom(asked, value);
+    if (answers === undefined) {
+      yield* note({ waiting_sign_in: "incomplete" });
+      yield* dropWaiting(bridge.network);
+      return { ended: yield* end(id, sign, ENDS.ownIncomplete(label)) };
+    }
+    const { user } = yield* Machine;
+    const where = yield* provisioning(bridge);
+    const sent = yield* submitStep(
+      bridge,
+      { user, where },
+      asked,
+      answers,
+      SUBMIT_SECONDS
+    ).pipe(Effect.result);
+    if (Result.isFailure(sent)) {
+      const { failure } = sent;
+      if (failure._tag === "BackendUnavailable") {
+        yield* note({ waiting_sign_in: "unreached" });
+        return { ended: yield* end(id, sign, ENDS.unreachable(label)) };
+      }
+      const { usedUp, why } = ownRefusal(
+        label,
+        failure.status,
+        "errcode" in failure ? failure.errcode : undefined
+      );
+      yield* note({
+        refused_status: failure.status ?? "none",
+        waiting_sign_in: usedUp ? "refused" : "held_back",
+      });
+      if (usedUp) {
+        yield* dropWaiting(bridge.network);
+      }
+      return { ended: yield* end(id, sign, why) };
+    }
+    yield* dropWaiting(bridge.network);
+    // The network's sign-in page again: it did not go on with these cookies.
+    if (sent.success.type === "cookies") {
+      yield* note({ waiting_sign_in: "asked_again" });
+      return { ended: yield* end(id, sign, ENDS.ownRefused(label)) };
+    }
+    yield* note({ waiting_sign_in: "taken" });
+    return { next: sent.success };
+  });
+
 /** The bridge's answer to a step: the next one drawn, done, or the end of the sign-in. */
-const answerFor = (id: string, sign: SignIn, next: Step) =>
+const answerFor = (id: string, sign: SignIn, answered: Step) =>
   Effect.gen(function* answering() {
     const { bridge } = sign;
     if (bridge === undefined) {
       return yield* end(id, sign, ENDED);
     }
+    let next = answered;
     if (
       next.type === "cookies" &&
       networkOf(bridge.network).browserSignIn !== undefined
     ) {
-      return yield* inBrowser(id, sign, bridge, next);
+      const waiting = yield* waitingFor(bridge.network);
+      if (waiting.kind === "none") {
+        return yield* inBrowser(id, sign, bridge, next);
+      }
+      sign.step = next;
+      sign.fields = new Map();
+      if (waiting.kind === "unread") {
+        const { label } = networkOf(bridge.network);
+        return yield* end(id, sign, ENDS.ownUnread(label));
+      }
+      const own = yield* withOwn(id, sign, bridge, next, waiting.value);
+      if ("ended" in own) {
+        return own.ended;
+      }
+      ({ next } = own);
     }
     if (next.type !== "complete") {
       const shown = shownFor(id, sign, next, networkOf(bridge.network));
