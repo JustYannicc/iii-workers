@@ -28,7 +28,9 @@ def configure(host):
     policy = config["policy"]
     assert policy["zone"] == "UTC"
     policy["weekStartsOn"] = (time.gmtime(cutoff // 1000).tm_wday + 1) % 7
-    policy["prices"] = [{"provider": "codex", "equivalentAccount": "a1", "priceAsOf": now,
+    # Prices are read once at start, so a running pool soon has only an old one.
+    # It hides costs and must not hide the forecast or the dial.
+    policy["prices"] = [{"provider": "codex", "equivalentAccount": "a1", "priceAsOf": now - 2 * DAY,
                          "monthlyUsdPerAccount": 25, "fixedMonthlyUsd": 0}]
     path.write_text(json.dumps(config, separators=(",", ":")) + "\n")
     return cutoff
