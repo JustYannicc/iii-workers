@@ -7,7 +7,19 @@ export const exa = defineService({
   api: {
     // The only origin the account's key is ever sent to. check-public: allow Exa's public API
     base_url: "https://api.exa.ai",
-    // https://docs.exa.ai/reference/error-codes — INVALID_API_KEY is HTTP 401.
+    // A page read that names no page. Exa looks at the key first: one it does not know gets 401
+    // INVALID_API_KEY, and one it takes 400 INVALID_REQUEST_BODY for the missing `ids`, as a working
+    // and a made-up key both showed. Told by status and tag alone: the message is worded otherwise
+    // than in Exa's documentation. Exa prices a page read by the page, and this one names none.
+    // https://exa.ai/docs/admin/error-codes, https://exa.ai/docs/admin/pricing
+    check: {
+      accepted: { field: "tag", values: ["INVALID_REQUEST_BODY"] },
+      body: {},
+      method: "POST",
+      path: "/contents",
+      status: 400,
+    },
+    // https://exa.ai/docs/admin/error-codes — INVALID_API_KEY is HTTP 401.
     key_check: { paths: ["/search", "/answer", "/contents"] },
   },
   // Exa takes its key in x-api-key; it also accepts Authorization: Bearer.
@@ -21,9 +33,7 @@ export const exa = defineService({
   },
   id: "exa",
   // No identity. Exa's only "whose is this key" request, the team under its Websets API, refuses
-  // an ordinary key with the same 401 INVALID_API_KEY as a made-up one, and every other request
-  // spends credits or answers a made-up key and a real one alike, so no request tells a working
-  // key from a refused one for free. A key is linked untested, two keys are told apart by the
-  // names the person gives them, and a refused key shows on its first call, as SignInRequired.
+  // an ordinary key with the same 401 INVALID_API_KEY as a made-up one. Two keys are told apart by
+  // the names the person gives them; api.check above is what shows that one works.
   name: "Exa",
 });

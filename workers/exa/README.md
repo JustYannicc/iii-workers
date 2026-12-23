@@ -49,9 +49,9 @@ iii call configuration::set id=default-exa value='{"searchType":"lite"}'
 
 Create a key under [API Keys](https://dashboard.exa.ai/api-keys) in Exa's dashboard. In the iii console, open **Connections**, find **Exa** and enter the key there. Connect stores it and adds an account. Repeat for another key. Connect gives each account a distinct name. You can rename it afterwards. Pass its name as `account` to select it. Keep keys out of chat and commands.
 
-**Key saved, not checked** means Connect has stored the key. Even a row with `status: "connected"` in `connect::accounts::list` can still have `key_unchecked: true`. Older versions of Connect do not report this flag, so a connected row alone cannot prove the key worked. Linking makes no request to Exa. A 401 from the Websets team endpoint says nothing conclusive about an ordinary search key, so Connect skips that check.
+Connect tries the key as you paste it and keeps only one Exa accepts. The check asks for a page read without naming a page, which Exa refuses for what is missing only once it has accepted the key. Exa prices page reads by the page, so there is nothing in it to charge for. It runs when the key is given and with Connect's other checks. **Check now** on the account's row makes one at once.
 
-Wait for a search, answer or page read you actually need. A successful JSON response clears `key_unchecked` for that account. HTTP 401 on one of those calls raises `SignInRequired` and marks that account `needs_sign_in`. Choose **Reconnect** on that row to enter a new key for the same account. The replacement starts unchecked. A 402 or 403 leaves an unchecked key unverified.
+HTTP 401 on a call raises `SignInRequired` and marks that account `needs_sign_in`. Choose **Reconnect** on that row to enter a new key for the same account. A 402 on the check, or a second 403 minutes after the first, keeps the key and says what Exa answered, until a call works again.
 
 ## Functions
 
