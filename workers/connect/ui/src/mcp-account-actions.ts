@@ -13,9 +13,10 @@ import type { McpAccountRow, McpServiceShown } from "./mcp-accounts.ts";
 import type { Opener } from "./sign-in-tab.ts";
 import type { McpStart } from "./state.ts";
 import {
-  addMcpAccount,
+  connectMcpAccount,
   removeMcpAccount,
   renameMcpAccount,
+  resumeMcpAccount,
   signInMcpAccount,
   signOutMcpAccount,
   waitState,
@@ -37,6 +38,13 @@ export type OpenTab = () => Opener;
 /** How the page asks once before a removal: the console's confirm. */
 export type Confirm = ReturnType<typeof useConfirm>["confirm"];
 
+/** Starts an account's sign-in: its address, and the label it got when connect picked another. */
+type Ask = (asked: McpStart) => Promise<{
+  readonly attempt: string;
+  readonly authorize_url: string;
+  readonly label?: string;
+}>;
+
 export const useMcpActions = ({
   accounts,
   confirm,
@@ -50,7 +58,8 @@ export const useMcpActions = ({
   openTab: OpenTab;
   service: McpServiceShown;
 }) => {
-  const add = useAtomSet(addMcpAccount(id), { mode: "promise" });
+  const add = useAtomSet(connectMcpAccount(id), { mode: "promise" });
+  const resume = useAtomSet(resumeMcpAccount(id), { mode: "promise" });
   const signIn = useAtomSet(signInMcpAccount(id), { mode: "promise" });
   const rename = useAtomSet(renameMcpAccount, { mode: "promise" });
   const signOut = useAtomSet(signOutMcpAccount, { mode: "promise" });
@@ -76,7 +85,8 @@ export const useMcpActions = ({
     setBusy(false);
   };
   /** Opens an account's sign-in in the tab of this click, then waits on the row for how it ends. */
-  const signInTo = async (label: string, tab: Opener, ask: typeof signIn) => {
+  const signInTo = async (wanted: string, tab: Opener, ask: Ask) => {
+    let label = wanted;
     let attempt: string | undefined;
     await openInTab(
       tab,
@@ -87,6 +97,7 @@ export const useMcpActions = ({
         }
         const started = await ask(asked);
         ({ attempt } = started);
+        label = started.label ?? wanted;
         return started.authorize_url;
       },
       onStart
@@ -111,7 +122,7 @@ export const useMcpActions = ({
       });
     }
   };
-  const start = (label: string, ask: typeof signIn) => {
+  const start = (label: string, ask: Ask) => {
     const tab = openTab();
     void run(async () => {
       await signInTo(label, tab, ask);
@@ -145,7 +156,7 @@ export const useMcpActions = ({
     },
     // One whose adding stopped halfway is finished first, under the label it has.
     signIn: (account) => {
-      start(account.label, unfinished(account) ? add : signIn);
+      start(account.label, unfinished(account) ? resume : signIn);
     },
     signOut: ({ label }) => {
       const title = titled(label);
@@ -158,9 +169,9 @@ export const useMcpActions = ({
   return {
     actions,
     busy,
-    /** Connects a new account under this label. */
-    connect: (label: string) => {
-      start(label, add);
+    /** Connects a new account under this label, or the next one nothing has. */
+    connect: (label: string, taken: readonly string[]) => {
+      start(label, async (asked) => await add({ ...asked, taken }));
     },
     run,
     said,

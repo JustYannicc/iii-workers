@@ -11,7 +11,7 @@ import type {
   McpAccountState,
 } from "../../src/contracts.ts";
 import { labelFits, labelOf } from "../../src/mcp-names.ts";
-import { mcpTitles } from "../../src/mcp-titles.ts";
+import { mcpTitles, whyNotTitle } from "../../src/mcp-titles.ts";
 import { freeName, isOwnLabel } from "../../src/own-label.ts";
 import { signInAddress } from "../../src/sign-in-address.ts";
 import { attemptWords, SaidHere } from "./failure-words.ts";
@@ -39,6 +39,24 @@ export const freeLabel = (
   const label = freeName(taken);
   return labelFits(service, label) ? label : null;
 };
+
+/** How many labels a click tries before it gives up. */
+const MOST_LABELS = 8;
+
+/**
+ * The next label to try once connect refused one: the list can leave out a name set up outside
+ * this page, or an account another page just added. None for any other refusal.
+ */
+export const nextLabel = (
+  service: string,
+  taken: readonly string[],
+  refused: readonly string[],
+  code: McpAccountRefused["code"]
+): string | null =>
+  (code === "set_up_by_hand" || code === "label_taken") &&
+  refused.length < MOST_LABELS
+    ? freeLabel(service, [...taken, ...refused])
+    : null;
 
 /** What an account is called, one the list does not hold yet included. */
 export const titleOf = (
@@ -97,12 +115,13 @@ export const whyNotMcpTitle = (
   if (title === titleOf(name, accounts, row.label)) {
     return "It has that name already.";
   }
-  return accounts.some(
-    ({ label }) =>
-      label !== row.label && titleOf(name, accounts, label) === title
-  )
-    ? `${name} has an account called ${title} already.`
-    : null;
+  const problem = whyNotTitle(name, accounts, row.label, title);
+  if (problem === "title_reserved") {
+    return `The page itself uses names like ${title}. Pick another.`;
+  }
+  return problem === undefined
+    ? null
+    : `${name} has an account called ${title} already.`;
 };
 
 /** What Rename starts from: the name the person chose, a label they typed included. */
@@ -275,6 +294,7 @@ const REFUSAL_WORDS: Readonly<
   set_up_by_hand:
     "Something set up outside this page uses this account's name, so it's left alone.",
   sign_in_unavailable: START_AGAIN,
+  title_reserved: "The page uses that name itself. Pick another.",
   title_taken: "Another account already has that name. Pick another.",
   unsupported: "Accounts can't be added or removed here yet.",
 };

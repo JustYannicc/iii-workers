@@ -37,16 +37,21 @@ interface Shown {
   readonly removal_incomplete?: typeof McpRemovalStep.Type;
 }
 
-/** Who an entry is: added here, set up by hand, or added here with a hand-made entry on its name. */
+/**
+ * Who an entry is: added here, set up by hand, or added here with a hand-made entry on its name.
+ * While mcp-client does not say which entries it keeps for connect (`known`), connect's own record
+ * says it.
+ */
 const byOf = (
   mine: Managed | undefined,
   record: KeptMcpAccountRecord | undefined,
-  listed: boolean
+  listed: boolean,
+  known: boolean
 ): Shown["by"] => {
   if (mine?.conflict === true) {
     return "conflict";
   }
-  return mine !== undefined || (record !== undefined && !listed)
+  return mine !== undefined || (record !== undefined && !(listed && known))
     ? "connect"
     : "hand";
 };
@@ -57,8 +62,9 @@ export const accountsOf = (
   ids: readonly string[],
   records: readonly KeptMcpAccountRecord[],
   listed: Option.Option<ReadonlyMap<string, string>>,
-  kept: readonly Managed[]
+  managed: readonly Managed[] | undefined
 ): Shown[] => {
+  const kept = managed ?? [];
   const names = new Set([
     ...records.map(({ server }) => server),
     ...kept.map(({ server }) => server),
@@ -77,7 +83,8 @@ export const accountsOf = (
         by: byOf(
           mine,
           record,
-          Option.exists(listed, (servers) => servers.has(name))
+          Option.exists(listed, (servers) => servers.has(name)),
+          managed !== undefined
         ),
         label: record?.label ?? labelOf(name, service.id),
         server: name,
@@ -145,13 +152,17 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
         snapshot?.templates
       );
       const issue = problem === "changed" ? "not_managing" : problem;
-      const kept = snapshot?.servers ?? [];
       const local = records.filter((record) => record.service === service.id);
-      const shown = accountsOf(service, ids, local, listed, kept).map(
-        (row): Shown =>
-          conflicts.has(row.server)
-            ? { ...row, by: "conflict", state: "unknown" }
-            : row
+      const shown = accountsOf(
+        service,
+        ids,
+        local,
+        listed,
+        snapshot?.servers
+      ).map((row): Shown =>
+        conflicts.has(row.server)
+          ? { ...row, by: "conflict", state: "unknown" }
+          : row
       );
       // Bound the entire batch. Slow binding reads must leave sign-in and Stop available.
       const checked = yield* Effect.forEach(

@@ -43,3 +43,43 @@ export const mcpTitles = (
   }
   return titles;
 };
+
+const plain = (text: string): string =>
+  text.trim().replaceAll(/\s+/gu, " ").toLowerCase();
+
+/** Whether a title is one the page gives by itself: the service's name, alone or with a number. */
+const automatic = (service: string, title: string): boolean => {
+  const [name, given] = [plain(service), plain(title)];
+  return (
+    given === name ||
+    (given.startsWith(`${name} `) &&
+      /^\d+$/u.test(given.slice(name.length + 1)))
+  );
+};
+
+/**
+ * Why an account can't be given this title: another account shows it, or the page gives it by
+ * itself to accounts nobody named, unless it is the one this account would have.
+ */
+export const whyNotTitle = (
+  service: string,
+  accounts: readonly Named[],
+  label: string,
+  title: string
+): "title_taken" | "title_reserved" | undefined => {
+  const shown = mcpTitles(service, accounts);
+  if (
+    accounts.some(
+      (each) => each.label !== label && shown.get(each.label) === title
+    )
+  ) {
+    return "title_taken";
+  }
+  const unnamed = accounts.map((each) =>
+    each.label === label ? { label } : each
+  );
+  return automatic(service, title) &&
+    mcpTitles(service, unnamed).get(label) !== title
+    ? "title_reserved"
+    : undefined;
+};

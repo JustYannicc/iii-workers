@@ -375,6 +375,8 @@ test("right after a sign-in the row says Checking… until the list has answered
   await vi.waitFor(() => {
     assert.match(page.text(), /CloudflareChecking….*CloudflareChecking…/u);
   });
+  // The list may miss an account until it has answered.
+  assert.equal(page.button("Add another Cloudflare account").disabled, true);
   assert.doesNotMatch(page.text(), /Not connected|Needs sign-in/u);
   await page.listed("connected");
   await vi.waitFor(() => {

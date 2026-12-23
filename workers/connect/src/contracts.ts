@@ -3074,6 +3074,7 @@ export const McpAccountWhy = Schema.Literals([
   "sign_in_unavailable",
   "removal_incomplete",
   "title_taken",
+  "title_reserved",
 ]);
 export type McpAccountWhy = typeof McpAccountWhy.Type;
 
@@ -3109,6 +3110,8 @@ const MCP_ACCOUNT_WORDS: Readonly<Record<McpAccountWhy, string>> = {
   set_up_by_hand:
     "An entry of that name was set up by hand in mcp-client, so connect leaves it alone.",
   sign_in_unavailable: "The sign-in could not be started.",
+  title_reserved:
+    "The page itself gives that name to an account nobody named, so no other can take it.",
   title_taken: "Another account of this service already has that name.",
   unsupported:
     "This server's mcp-client can't add or remove accounts yet: it needs a newer mcp-client.",
@@ -3350,10 +3353,16 @@ export const mcpAccountsList = defineFunction({
 export const mcpAccountsAdd = defineFunction({
   callers: "app",
   description:
-    "For connect's own page: adds an account of a declared MCP server as an entry mcp-client keeps for connect, approves exactly that entry once agent-guard denies agents its tools, and answers the address where the person signs it in. Trying again after it stopped picks up where it was.",
+    "For connect's own page: adds an account of a declared MCP server as an entry mcp-client keeps for connect, approves exactly that entry once agent-guard denies agents its tools, and answers the address where the person signs it in. A label that has an account already is refused as label_taken, so two pages never sign in to one account; with resume, an account whose adding stopped picks up where it was.",
   error: Schema.Union([UnknownService, McpAccountRefused, SignInFailed]),
   id: "connect::mcp-accounts::add",
-  input: McpSignInInput,
+  input: Schema.Struct({
+    ...McpSignInInput.fields,
+    resume: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        "true: go on with an account the list shows, whose adding stopped halfway. Without it, only a label no account has.",
+    }),
+  }),
   internal: true,
   // The person's own setup: an entry in mcp-client for their account, reaching nobody else.
   onBehalf: "nobody_else",
@@ -3401,7 +3410,7 @@ export const mcpAccountsSignOut = defineFunction({
 export const mcpAccountsRename = defineFunction({
   callers: "app",
   description:
-    "For connect's own page: keeps the name the page shows for an account connect added. Its label, its entry in mcp-client and its sign-in stay as they are. title_taken when another account of the service shows that name already.",
+    "For connect's own page: keeps the name the page shows for an account connect added. Its label, its entry in mcp-client and its sign-in stay as they are. title_taken when another account of the service shows that name already, title_reserved for the service's own name, alone or with a number, unless it is this account's automatic one.",
   error: Schema.Union([UnknownService, McpAccountRefused]),
   id: "connect::mcp-accounts::rename",
   input: Schema.Struct({ ...McpAccountRef.fields, title: ShownTitle }),

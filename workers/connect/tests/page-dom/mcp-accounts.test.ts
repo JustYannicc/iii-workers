@@ -41,7 +41,7 @@ import { catalogue } from "../../ui/src/service-list.ts";
 import { Services } from "../../ui/src/services.tsx";
 import type { Opener, SignInTab } from "../../ui/src/sign-in-tab.ts";
 import {
-  addMcpAccount,
+  connectMcpAccount,
   mcpAccountRows,
   shown,
   signOutMcpAccount,
@@ -461,6 +461,56 @@ test("another account gets the next free label, past one set up outside this pag
   });
 });
 
+test.each(["set_up_by_hand", "label_taken"] as const)(
+  "Connect goes on to the next free label when one the list leaves out is %s",
+  async (code) => {
+    const page = draw(EMPTY, (id, payload) => {
+      if (id !== "connect::mcp-accounts::add") {
+        return {};
+      }
+      const { label } = Schema.decodeUnknownSync(mcpAccountsAdd.input)(payload);
+      if (label !== "main-3") {
+        throw typedFailure(id, { _tag: "McpAccountRefused", code });
+      }
+      return { attempt: ATTEMPT, authorize_url: authorize, label };
+    });
+    page.press("Connect Cloudflare");
+    await settled(() => {
+      assert.deepEqual(page.tab.sent, [authorize]);
+    });
+    assert.equal(page.tab.opened(), 1);
+    assert.deepEqual(
+      started(page.calls).map(({ payload }) => payload),
+      ["main", "main-2", "main-3"].map((label) => ({
+        label,
+        service: "cloudflare",
+      }))
+    );
+    assert.equal(page.container.querySelector('[role="alert"]'), null);
+  }
+);
+
+test("Connect tries no other label after any other refusal, and stops in the end", async () => {
+  const other = draw(
+    EMPTY,
+    refusing({ _tag: "McpAccountRefused", code: "changed" })
+  );
+  other.press("Connect Cloudflare");
+  await alertOf(other);
+  assert.equal(started(other.calls).length, 1);
+  const always = draw(
+    EMPTY,
+    refusing({ _tag: "McpAccountRefused", code: "label_taken" })
+  );
+  always.press("Connect Cloudflare");
+  assert.equal(
+    await alertOf(always),
+    "The account couldn't be added just now. Try again."
+  );
+  assert.equal(started(always.calls).length, 8);
+  assert.ok(always.tab.isClosed());
+});
+
 test("a service whose name leaves no room for a label offers no Connect", () => {
   const page = draw(EMPTY, () => ({}), undefined, [], "a".repeat(20));
   assert.equal(page.container.querySelector("button"), null);
@@ -494,6 +544,12 @@ test("Rename sends the account's label and the name typed, and refuses one anoth
   assert.match(
     document.body.textContent,
     /Cloudflare has an account called work already\./u
+  );
+  assert.deepEqual(page.calls, []);
+  await page.rename("Cloudflare", "Cloudflare 3");
+  assert.match(
+    document.body.textContent,
+    /The page itself uses names like Cloudflare 3\. Pick another\./u
   );
   assert.deepEqual(page.calls, []);
   await page.rename("Cloudflare", " Office ");
@@ -994,7 +1050,7 @@ test.each(["not_listed", "unapproved"] as const)(
     assert.deepEqual(started(page.calls), [
       {
         functionId: "connect::mcp-accounts::add",
-        payload: { label: "main", service: "cloudflare" },
+        payload: { label: "main", resume: true, service: "cloudflare" },
       },
     ]);
   }
@@ -1186,6 +1242,10 @@ test("the visible list follows mcp-client restarts and still refreshes on OAuth 
   assert.equal(reads(), 4);
 });
 
+/** Whether an account can be connected: the button is there and not inert. */
+const connects = (page: ReturnType<typeof draw>) =>
+  page.offers(page.addName()) && !page.button(page.addName()).disabled;
+
 const advance = async (ms: number) => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -1198,10 +1258,14 @@ test.each([
   "closed",
   "slow reply",
   "already ready",
+  "still starting",
 ] as const)(
   "worker announcements before the list is ready get one delayed check while mounted (%s)",
   async (outcome) => {
     usePageClock();
+    // A client that is just starting does not count connect among its managers yet.
+    const unready =
+      outcome === "still starting" ? "not_managing" : "cant_check";
     let ready = true;
     let reads = 0;
     const slow = Promise.withResolvers<{ services: McpRow[] }>();
@@ -1212,7 +1276,7 @@ test.each([
           return await slow.promise;
         }
         return {
-          services: [ready ? ROW : { ...ROW, mcp_client: "cant_check" }],
+          services: [ready ? ROW : { ...ROW, mcp_client: unready }],
         };
       }
       if (id === "connect::services::list") {
@@ -1234,7 +1298,7 @@ test.each([
       });
       await advance(500);
       assert.equal(reads, count);
-      assert.equal(page.button(page.addName()).disabled, !ready);
+      assert.equal(connects(page), ready);
     };
     // The connection and metadata can both arrive before the list functions.
     ready = false;
@@ -1259,7 +1323,7 @@ test.each([
       assert.equal(reads, 3);
       return;
     }
-    assert.equal(page.button(page.addName()).disabled, !ready);
+    assert.equal(connects(page), ready);
     assert.equal(reads, outcome === "already ready" ? 3 : 4);
     await advance(60_000);
     assert.equal(reads, outcome === "already ready" ? 3 : 4);
@@ -1366,9 +1430,9 @@ test("starting one service's sign-in does not stop another's", async () => {
     registry.dispose();
   });
   const start = async (id: string) => {
-    const ask = addMcpAccount(id);
+    const ask = connectMcpAccount(id);
     registry.mount(ask);
-    registry.set(ask, { label: "main", service: id });
+    registry.set(ask, { label: "main", service: id, taken: [] });
     const { authorize_url } = await Effect.runPromise(
       AtomRegistry.getResult(registry, ask, { suspendOnWaiting: true })
     );

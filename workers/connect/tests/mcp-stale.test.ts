@@ -16,6 +16,7 @@ import { CLOUDFLARE, MCP_URL, mcpWorld, refusalOf } from "./mcp-world.ts";
 const account = { label: "work", service: "cloudflare" };
 const server = "cloudflare-work";
 const add = mcpAccountsAddLive.handler(account);
+const resume = mcpAccountsAddLive.handler({ ...account, resume: true });
 const remove = mcpAccountsRemoveLive.handler(account);
 const again = mcpAccountsSignInLive.handler(account);
 
@@ -76,7 +77,7 @@ test("dropping all pinned scopes requires removing the account before a plain OA
   configure(world, {});
   mcp.calls.length = 0;
   assert.equal(refusalOf(await run(again)).code, "changed");
-  assert.equal(refusalOf(await run(add)).code, "changed");
+  assert.equal(refusalOf(await run(resume)).code, "changed");
   assert.ok(!mcp.calls.includes("mcp-client::managed::put"));
   assert.ok(!mcp.calls.includes("mcp-client::login::start"));
   const listed = await run(mcpAccountsListLive.handler({}));

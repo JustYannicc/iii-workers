@@ -161,10 +161,11 @@ export const McpAccountsCard = ({
     waiting: waited !== undefined,
   };
   const { label = "", status } = serviceLook({ notYet, row }, now);
-  const free = freeLabel(id, [
+  const taken = [
     ...accounts.map((account) => account.label),
     ...(service.taken ?? []),
-  ]);
+  ];
+  const free = freeLabel(id, taken);
   // By the account itself, never by the sentence, which two accounts may share.
   const unconfirmed = useAtomValue(mcpUnconfirmed)[id];
   const ended = accounts.some(
@@ -176,9 +177,9 @@ export const McpAccountsCard = ({
   const adds = (first: boolean) =>
     notYet !== undefined || notHereYet(row) || free === null ? null : (
       <Button
-        disabled={!canSignIn || busy}
+        disabled={!canSignIn || busy || now.checking}
         onClick={() => {
-          connect(free);
+          connect(free, taken);
         }}
         size="sm"
         variant={first ? "default" : "outline"}
