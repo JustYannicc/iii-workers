@@ -178,6 +178,15 @@ const routes: Record<string, Route> = {
       response: { message: "Data fetched successfully", result, status: 0 },
     });
   },
+  "GET /api/views": () =>
+    json({
+      response: {
+        message: "Data fetched successfully",
+        result: [{ displayName: "Employee View", formLinkName: "employee" }],
+        status: 0,
+        uri: "/api/views",
+      },
+    }),
   "POST /api/timetracker/addtimelog": (query) => {
     const job = query.get("jobId") ?? "";
     if (!jobs.some((known) => known.id === job)) {

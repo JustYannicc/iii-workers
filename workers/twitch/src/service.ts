@@ -15,6 +15,9 @@ export const twitch = {
     authorization_endpoint: "https://id.twitch.tv/oauth2/authorize",
     client: { type: "operator" },
     issuer: "https://id.twitch.tv",
+    // A refresh token that is over gets 400 {"error":"Bad Request","message":"Invalid refresh token"}.
+    // https://dev.twitch.tv/docs/authentication/refresh-tokens/
+    renewal_refused: { field: "message", values: ["Invalid refresh token"] },
     // Enough for the functions here and nothing else. Adding one means every connected account
     // signs in again.
     scopes: [

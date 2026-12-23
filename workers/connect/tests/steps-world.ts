@@ -6,11 +6,12 @@ import type { Exit } from "effect";
 import type { WideEvent } from "evlog";
 import { call, eventText, serve } from "iii-effect";
 
-import { stepsList } from "../src/contracts.ts";
+import { checksFinished, stepsList } from "../src/contracts.ts";
 import { getAccountLive, listAccountsLive } from "../src/functions.ts";
 import { reportAccountLive } from "../src/report.ts";
 import {
   stepsCancelLive,
+  stepsCheckLive,
   stepsForgetLive,
   stepsListLive,
   stepsRenameLive,
@@ -37,6 +38,8 @@ export interface StepsWorld {
   readonly worker: StandIn;
   readonly events: WideEvent[];
   readonly logs: string[];
+  /** How often open pages were told to read the accounts again, though none changed. */
+  readonly rereads: () => number;
   /** Runs `effect` on connect as it runs now. */
   readonly run: <A, E>(
     effect: Effect.Effect<A, E, Connect>
@@ -73,15 +76,25 @@ export const stepsWorld = (
   const events: WideEvent[] = [];
   const logs: string[] = [];
   const worker = given.worker ?? standIn();
-  const world = makeWorld({
-    caller: { worker: given.caller ?? "browser:tab-1" },
-    onEvent: (event) => {
-      events.push(event);
+  let rereads = 0;
+  const world = makeWorld(
+    {
+      caller: { worker: given.caller ?? "browser:tab-1" },
+      onEvent: (event) => {
+        events.push(event);
+      },
+      onLog: (_level, message) => {
+        logs.push(message);
+      },
     },
-    onLog: (_level, message) => {
-      logs.push(message);
-    },
-  });
+    ({ functionId }, proceed) => {
+      if (functionId !== checksFinished.id) {
+        return proceed;
+      }
+      rereads += 1;
+      return Effect.succeed({});
+    }
+  );
   const served = Layer.mergeAll(
     standInLayer(worker),
     serve(
@@ -89,6 +102,7 @@ export const stepsWorld = (
       listAccountsLive,
       stepsStepLive,
       stepsCancelLive,
+      stepsCheckLive,
       stepsForgetLive,
       stepsListLive,
       stepsRenameLive,
@@ -115,6 +129,7 @@ export const stepsWorld = (
         ...SCOPES.map((scope) => JSON.stringify(world.records(scope))),
       ].join("\n"),
     logs,
+    rereads: () => rereads,
     restart: async () => {
       await runtime.dispose();
       runtime = start();
@@ -140,3 +155,9 @@ export const accountsNow = async (
   const row = await rowNow(steps);
   return row?.accounts.map((each) => each.account) ?? [];
 };
+
+type ListedStep = NonNullable<Awaited<ReturnType<typeof rowNow>>>["accounts"];
+
+/** Accounts as listed, without when each was last checked: a time every test makes anew. */
+export const undated = (accounts: ListedStep | undefined) =>
+  accounts?.map(({ checked_at: _checked, ...account }) => account);

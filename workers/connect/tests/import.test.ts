@@ -84,6 +84,8 @@ test("an exported sign-in becomes an account without signing in again", async ()
   assert.equal(account.identity.name, "ada@example.com");
   assert.deepEqual(account.labels, ["personal"]);
   assert.equal(stored.client_id, clientId);
+  // Asked who signed in, its service answered: that is a call that went through.
+  assert.equal(stored.proved_at, stored.checked_at);
   assert.equal(answer.status, 200);
   assert.equal(
     provider.registrations,

@@ -39,8 +39,9 @@ export const service = defineService({
   errors: { at: "/error/code", codes: ["item_not_found", "out_of_stock"] },
   ...named,
   // A request that says whose the key is. It is how connect tells two accounts apart and checks
-  // that a key still works. Leave it out for an API that has none: the key is then linked
-  // untested, and README.md and SKILL.md should not promise that a bad key is caught at linking.
+  // that a key still works. An API that has none gives api.check instead, a small read that needs
+  // the key and changes nothing (check: { path: "/v1/items", query: { limit: "1" } }): an account
+  // shows as connected only after one of the two went through.
   identity: { id: "id", name: "email", path: "/v1/me" },
   // The vendor's public home page, which connect fetches the row's icon from: for a service
   // service-logos has no mark for (packages/service-logos/README.md). Leave it out when it has.

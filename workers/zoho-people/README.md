@@ -47,7 +47,7 @@ Zoho People takes OAuth only: its [API guide](https://www.zoho.com/people/api/oa
 
 A [Self Client](https://www.zoho.com/accounts/protocol/oauth/self-client/authorization-code-flow.html) needs no redirect address, but a code to generate and paste within minutes for each account, so this worker does not use one.
 
-Connect reads [Zoho’s OpenID Connect ID token](https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html) directly from the token endpoint. The stable `sub` claim identifies the account. The worker uses `email` to find the employee record.
+Connect reads [Zoho’s OpenID Connect ID token](https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html) directly from the token endpoint. The stable `sub` claim identifies the account. The worker uses `email` to find the employee record. The account shows as connected once Zoho People itself has answered: Connect reads [the form views](https://www.zoho.com/people/api/default-custom-views.html) the person can see, right after the sign-in and on its schedule. That needs `ZOHOPEOPLE.forms.READ` and changes nothing.
 
 Access tokens last one hour and are renewed by Connect. [Refresh tokens](https://www.zoho.com/people/api/oauth-tokenvalidity.html) have no fixed expiry and can be revoked. Zoho [keeps up to 20 per user per client](https://www.zoho.com/accounts/protocol/oauth/token-limits.html) and invalidates the oldest when another is issued.
 

@@ -12,7 +12,7 @@ import { onTestFinished, test } from "vitest";
 
 import { services, storedAccount } from "../src/accounts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
-import { reportAccount } from "../src/contracts.ts";
+import { checksFinished, reportAccount } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { link, linkNewKeyLive } from "../src/keys.ts";
@@ -59,8 +59,11 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
 };
 
 /** A world that lists `owners` in CONNECT_OWNER_READS, with the key given to connect alone. */
-const world = (owners: readonly string[]) => {
-  const made = makeWorld({ owner_reads: owners });
+const world = (
+  owners: readonly string[],
+  intercept?: Parameters<typeof makeWorld>[1]
+) => {
+  const made = makeWorld({ owner_reads: owners }, intercept);
   made.secrets.set("VAULTKEEPER_MAIN_KEY", KEY);
   const opened = open(made);
   onTestFinished(opened.close);
@@ -144,6 +147,43 @@ test("auth::get_token hands the key and its fields to the service's own worker, 
   });
   assert.deepEqual(exit.value.named, exit.value.own);
   assert.equal(exit.value.other, null);
+});
+
+test("a report that only says again that the key works tells an open page, and nobody else", async () => {
+  let told = 0;
+  const { made, run } = world(["vaultkeeper"], ({ functionId }, proceed) => {
+    if (functionId !== checksFinished.id) {
+      return proceed;
+    }
+    told += 1;
+    return Effect.succeed({});
+  });
+  const exit = await run(
+    Effect.gen(function* again() {
+      yield* registerServiceLive.handler(vault).pipe(as("vaultkeeper"));
+      yield* link({
+        secret: "secret://VAULTKEEPER_MAIN_KEY",
+        service: "vaultkeeper",
+      }).pipe(as("vaultkeeper"));
+      const key_revision = yield* revisionOfKey;
+      const works = reportAccountLive
+        .handler({
+          account: "main",
+          key_revision,
+          ok: true,
+          service: "vaultkeeper",
+        })
+        .pipe(as("vaultkeeper"));
+      yield* works;
+      const announced = made.events.length;
+      assert.equal(told, 0, "the announcement tells the page already");
+      yield* works;
+      return { announced };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(told, 1);
+  assert.equal(made.events.length, exit.value.announced);
 });
 
 test("the worker's report is the account's state, it still reads the key after a refusal, and nobody else may report", async () => {
@@ -463,7 +503,7 @@ test("late and revisionless reports leave a replacement unchecked until its own 
       ]) {
         assert.equal((yield* ignored).key_unchecked, true);
         assert.deepEqual(yield* storedAccount(name), before);
-        assert.equal((yield* page).label, "Key saved, not checked");
+        assert.equal((yield* page).label, "Not checked");
       }
       assert.equal(made.events.length, count);
       yield* report(true, current);

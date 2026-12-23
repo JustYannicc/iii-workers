@@ -7,7 +7,12 @@ import { Effect, Exit, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { onTestFinished, test } from "vitest";
 
-import { deleteAccount, services, storedAccount } from "../src/accounts.ts";
+import {
+  deleteAccount,
+  findAccount,
+  services,
+  storedAccount,
+} from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
@@ -338,6 +343,76 @@ test("AWS asking a renewal to slow down does not ask the person to sign in again
   assert.equal(exit.value.record.value.status, "connected");
 });
 
+// A limit and a timeout are said with a 400 and a 408 that name their exception in __type alone.
+// https://docs.aws.amazon.com/singlesignon/latest/OIDCAPIReference/CommonErrors.html
+test.each([
+  [{ status: 403 }, "ServiceUnavailable", "connected"],
+  [{ status: 400 }, "ServiceUnavailable", "connected"],
+  [{ status: 404 }, "ServiceUnavailable", "connected"],
+  [{ status: 408 }, "ServiceUnavailable", "connected"],
+  [
+    { status: 400, type: "ThrottlingException" },
+    "ServiceUnavailable",
+    "connected",
+  ],
+  [
+    { status: 408, type: "RequestTimeoutException" },
+    "ServiceUnavailable",
+    "connected",
+  ],
+  [
+    { code: "invalid_request", status: 400, type: "InvalidRequestException" },
+    "ServiceUnavailable",
+    "connected",
+  ],
+  [{ status: 401 }, "SignInRequired", "needs_sign_in"],
+  [
+    { code: "invalid_grant", status: 400, type: "InvalidGrantException" },
+    "SignInRequired",
+    "needs_sign_in",
+  ],
+  [
+    { status: 400, type: "com.amazonaws.ssooidc#ExpiredTokenException" },
+    "SignInRequired",
+    "needs_sign_in",
+  ],
+  [
+    { code: "InvalidGrantException", status: 403 },
+    "SignInRequired",
+    "needs_sign_in",
+  ],
+] as const)(
+  "AWS refusing a renewal with %j ends in %s: only one that names its error ends the sign-in",
+  async (refusal, tag, status) => {
+    const { aws, run, stand } = await setUp();
+    const exit = await run(
+      Effect.gen(function* refused() {
+        yield* signIn(aws);
+        for (const token of stand.tokens) {
+          stand.deadTokens.add(token);
+        }
+        stand.refusal = { at: "/token", ...refusal };
+        const answer = yield* requestLive
+          .handler({
+            method: "GET",
+            path: "/assignment/accounts",
+            service: "aws",
+          })
+          .pipe(Effect.exit);
+        const record = yield* storedAccount({
+          account: "work",
+          service: "aws",
+        });
+        return { answer, record };
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.equal(failure(exit.value.answer)._tag, tag);
+    assert.ok(Option.isSome(exit.value.record));
+    assert.equal(exit.value.record.value.status, status);
+  }
+);
+
 test("a signed request goes as the role, signed, with only declared headers, and the role's keys never come back", async () => {
   const { aws, run, stand } = await setUp();
   const sign = {
@@ -456,6 +531,65 @@ test.each(["portal", "origin"])(
     assert.equal(stand.last.verified, !portal);
   }
 );
+
+test("a signed request that goes through shows that a sign-in nothing proved yet works", async () => {
+  const { aws, run } = await setUp();
+  const exit = await run(
+    Effect.gen(function* firstUse() {
+      yield* signIn(aws);
+      const before = yield* findAccount("aws", "work");
+      yield* requestLive.handler({
+        method: "POST",
+        path: "/mcp",
+        service: "aws",
+        sign: {
+          account_id: "123456789012",
+          origin: "mcp",
+          role: "ReadOnly",
+          wait_seconds: 5,
+        },
+      });
+      return [before, yield* findAccount("aws", "work")] as const;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [before, after] = exit.value;
+  assert.equal(before.proved_at, undefined);
+  assert.ok(after.proved_at !== undefined);
+});
+
+test("a signed request that goes through takes back what the portal said against the account", async () => {
+  const { aws, run, world } = await setUp();
+  const exit = await run(
+    Effect.gen(function* takenBack() {
+      yield* signIn(aws);
+      const at = "2026-01-01T00:00:00.000Z";
+      world.changeAccount("aws", "work", (stored) => ({
+        ...stored,
+        first_no: { at, of: "account" },
+        last_error: { args: { service: aws.id }, id: "check.refused" },
+      }));
+      const before = yield* findAccount("aws", "work");
+      yield* requestLive.handler({
+        method: "POST",
+        path: "/mcp",
+        service: "aws",
+        sign: {
+          account_id: "123456789012",
+          origin: "mcp",
+          role: "ReadOnly",
+          wait_seconds: 5,
+        },
+      });
+      return [before, yield* findAccount("aws", "work")] as const;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [before, after] = exit.value;
+  assert.equal(before.last_error?.id, "check.refused");
+  assert.equal(after.last_error, undefined);
+  assert.equal(after.first_no, undefined);
+});
 
 test("a role the portal refuses is a 403 answer, and an undeclared header is refused before anything goes", async () => {
   const { aws, run, stand } = await setUp();

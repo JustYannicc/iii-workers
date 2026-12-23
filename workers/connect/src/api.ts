@@ -31,6 +31,7 @@ import { rateLimitObserver } from "./limits.ts";
 import type { RateLimitObserver } from "./limits.ts";
 import { allowsMediaOrigin, atMediaOrigin } from "./media.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
+import { costsToProve, heedsUse } from "./proof.ts";
 import { passedNames, sentHeaders } from "./request-headers.ts";
 import { kindSaid, nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -81,6 +82,10 @@ export interface SentAnswer extends ApiResponse {
    */
   readonly refusedInBody?: true;
   readonly keyCheck?: "accepted" | "refused";
+  /** A caller's request went through with the account's own credential, answered directly. */
+  readonly worked?: true;
+  /** A 401 whose confirmation did not answer: whether the token or the request was refused is not known. */
+  readonly unconfirmed?: true;
 }
 
 // Headers passed back to the caller. A link or a location may echo a key in the query, so their
@@ -296,6 +301,77 @@ export const identityRequest = (service: Service): ApiRequest | undefined => {
     : { method: "GET", path: identity.path };
 };
 
+/**
+ * The request that shows an account works: who is signed in where the service says, else the small
+ * read its description names (api.check).
+ */
+export const provingRequest = (service: Service): ApiRequest | undefined => {
+  const { check } = service.api;
+  return (
+    identityRequest(service) ??
+    (check === undefined
+      ? undefined
+      : {
+          body: check.body,
+          method: check.method ?? "GET",
+          path: check.path,
+          query: check.query,
+        })
+  );
+};
+
+/** Whether a status is one the service answers a credential it does not know with (api.check.refused). */
+export const unknownCredential = (service: Service, status: number): boolean =>
+  identityRequest(service) === undefined &&
+  service.api.check?.refused?.includes(status) === true;
+
+type Accepted = NonNullable<NonNullable<Service["api"]["check"]>["accepted"]>;
+
+/** Whether a body says that it went through, in any of the ways its description names. */
+const saysOk = (
+  accepted: Accepted,
+  { judged }: Pick<Answered, "judged">
+): boolean => {
+  const ways = "field" in accepted ? [accepted] : accepted;
+  return ways.some(({ field: path, values }) => {
+    // What is there, where a * is any key: own properties only, as in `field`.
+    let found: readonly unknown[] = [judged];
+    for (const part of path.split(".")) {
+      found = found.flatMap((value) =>
+        Predicate.isObjectOrArray(value)
+          ? Object.entries(value).flatMap(([key, held]): readonly unknown[] =>
+              part === "*" || key === part ? [held] : []
+            )
+          : []
+      );
+    }
+    return found.some((value) =>
+      values === undefined
+        ? value !== undefined && value !== null
+        : (Predicate.isString(value) || Predicate.isNumber(value)) &&
+          values.includes(String(value))
+    );
+  });
+};
+
+/** Whether the answer to that request says it went through: a 2xx, or api.check's status, and what it accepts. */
+export const wentThrough = (
+  service: Service,
+  answer: Pick<ApiResponse, "body" | "status">
+): boolean => {
+  const { accepted, status } =
+    (identityRequest(service) === undefined ? service.api.check : undefined) ??
+    {};
+  const passed =
+    status === undefined
+      ? answer.status >= 200 && answer.status < 300
+      : answer.status === status;
+  if (!passed) {
+    return false;
+  }
+  return accepted === undefined || saysOk(accepted, { judged: answer.body });
+};
+
 /** The origin of the service's own identity address, when it has one. */
 export const identityOrigin = (service: Service): string | undefined => {
   const address = identityAddress(service);
@@ -390,6 +466,53 @@ export const whoIs = (
         })
       );
 };
+
+/**
+ * What the small read a service's description names says of a credential no account holds yet:
+ * proved, refused as the credential itself, or neither, when it did not answer or answered
+ * something else. `unknown` too for a service that names none, and for a machine client's.
+ */
+export const tryProof = Effect.fnUntraced(function* tryProof(
+  service: Service,
+  token: Redacted.Redacted,
+  clientId?: string
+) {
+  const asked =
+    service.api.check === undefined ? undefined : provingRequest(service);
+  if (asked === undefined) {
+    return "unknown" as const;
+  }
+  const answer = yield* send(
+    withClientId(service, clientId),
+    token,
+    asked,
+    undefined,
+    undefined,
+    undefined,
+    "identity-check"
+  ).pipe(
+    Effect.tapError(({ _tag }) =>
+      Effect.logInfo(`the check of a new ${service.id} account got no answer`, {
+        failure: _tag,
+      })
+    ),
+    Effect.option
+  );
+  if (Option.isNone(answer)) {
+    return "unknown" as const;
+  }
+  const { keyCheck, status } = answer.value;
+  if (
+    keyCheck === "refused" ||
+    status === 401 ||
+    unknownCredential(service, status)
+  ) {
+    return "refused" as const;
+  }
+  return wentThrough(service, answer.value)
+    ? ("proved" as const)
+    : ("unknown" as const);
+});
 
 export interface WhoAnswer {
   readonly status: number;
@@ -1168,7 +1291,7 @@ const refusesKey = (
     check.refused?.some((rule) =>
       Predicate.isNumber(rule)
         ? clientError && raw === rule
-        : from === "request" &&
+        : (from === "request" || from === "identity-check") &&
           (clientError || (raw >= 200 && raw < 300)) &&
           matchesField(answer, rule) &&
           (rule.when === undefined || matchesField(answer, rule.when))
@@ -1189,7 +1312,7 @@ const checkKey = (
   if (
     service.auth.type !== "api_key" ||
     check === undefined ||
-    !check.paths.includes(path)
+    !(check.paths.includes(path) || path === service.api.check?.path)
   ) {
     return {};
   }
@@ -1202,6 +1325,30 @@ const checkKey = (
   }
   return from === "request" && status >= 200 && status < 300
     ? { keyCheck: "accepted" }
+    : {};
+};
+
+/**
+ * Whether a caller's request went through: a 2xx, and, from a service that answers failures with
+ * 200, with what its description accepts. Read from the answer as it came, also where the caller
+ * takes its bytes.
+ */
+const requestWorked = (
+  service: Service,
+  from: "request" | "identity-check" | "confirmation",
+  status: number,
+  read: Answered
+): Pick<SentAnswer, "worked"> => {
+  const { check, key_check: keyCheck } = service.api;
+  return from === "request" &&
+    status >= 200 &&
+    status < 300 &&
+    keyCheck?.accepted === undefined &&
+    // What a check that is refused on purpose accepts says nothing of an ordinary answer.
+    (check?.accepted === undefined ||
+      check.status !== undefined ||
+      saysOk(check.accepted, read))
+    ? { worked: true }
     : {};
 };
 
@@ -1309,7 +1456,17 @@ export const send = Effect.fn("connect.send")(function* send(
         ? statusOf(service, read.judged, 400, from) === 401
         : response.status !== 401);
     const evidence = direct
-      ? checkKey(service, request.path, response.status, status, judgedAs, read)
+      ? {
+          ...checkKey(
+            service,
+            request.path,
+            response.status,
+            status,
+            judgedAs,
+            read
+          ),
+          ...requestWorked(service, from, status, read),
+        }
       : {};
     const answer = {
       body:
@@ -1341,23 +1498,68 @@ export const send = Effect.fn("connect.send")(function* send(
 });
 
 /**
- * A request that went through with the account's credential: for a key nobody could check, the
- * first sign it works, recorded once (keyWorked).
+ * A request that went through with the account's credential. For a key, at a path its description
+ * names, it is a sign the key works, recorded once a day (keyWorked). Any other says nothing new of
+ * an account in order: it takes back what its service said against one that is not, and shows that a
+ * sign-in nothing proved yet works. It never shows that of a key, which a public address ignores.
  */
 const workedOnce = (
   service: Service,
   record: AccountRecord,
+  request: ApiRequest,
   response: SentAnswer
 ) =>
-  response.keyCheck === "accepted" ? keyWorked(service, record) : Effect.void;
+  response.keyCheck === "accepted" ||
+  (response.worked === true &&
+    request.media === undefined &&
+    heedsUse(record, service))
+    ? keyWorked(service, record)
+    : Effect.void;
+
+/**
+ * What the service's own identity address, asked with the same credential, makes of a refusal: a 401
+ * there confirms it, a 2xx says the credential works, and anything else, or no answer, leaves open
+ * which of the two was refused.
+ */
+const confirmedBy = (
+  service: Service,
+  check: SentAnswer | undefined,
+  keyRefused: boolean,
+  response: SentAnswer
+) => {
+  const confirmed = check?.status === 401 || check?.keyCheck === "refused";
+  // A key's own check is judged as one. Who is signed in answers in a form of its own.
+  const works =
+    check !== undefined &&
+    (service.auth.type === "api_key"
+      ? wentThrough(service, check)
+      : check.status >= 200 && check.status < 300);
+  return {
+    keyRefused: keyRefused && confirmed,
+    refused: confirmed,
+    response:
+      confirmed || works
+        ? response
+        : { ...response, unconfirmed: true as const },
+  };
+};
 
 /** ID token services can confirm a direct HTTP 401 without using the reply for identity. */
 const confirmationRequest = (
   service: Service,
+  request: ApiRequest,
   response: SentAnswer
 ): ApiRequest | undefined => {
   if (service.identity?.from !== "id_token") {
-    return identityRequest(service);
+    // A key has nothing to renew, so one request's 401 would end it: its own check is asked first,
+    // where that is free. A refusal its description names as the key's own needs no second word.
+    const byCheck =
+      service.auth.type === "api_key" &&
+      response.keyCheck !== "refused" &&
+      // That very call says the same again.
+      request.path !== service.api.check?.path &&
+      !costsToProve(service);
+    return byCheck ? provingRequest(service) : identityRequest(service);
   }
   const url = service.identity.confirm_url;
   return url === undefined || response.refusedInBody === true
@@ -1460,12 +1662,17 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
     if (!(keyRefused || tokenRefused)) {
       return { keyRefused: false, refused: false, response };
     }
-    if (from === "identity-check") {
+    const asked = confirmationRequest(service, request, response);
+    // Connect's own request speaks for itself, except where only another address of the service
+    // can tell a refused token from an API that refuses for a reason of its own (confirm_url).
+    if (
+      from === "identity-check" &&
+      (service.identity?.from !== "id_token" || asked === undefined)
+    ) {
       return { keyRefused, refused: true, response };
     }
     // A caller's path can echo its input. Only the account's own identity request, with
     // the very same token, can confirm this refusal before a renewal or a sign-in ends.
-    const asked = confirmationRequest(service, response);
     if (asked === undefined) {
       // Some sign-ins (Amazon devices, Identity Center, Maps keys) have no identity endpoint:
       // a declared key-specific refusal speaks, and a plain 401 does, but not a refusal read
@@ -1497,12 +1704,12 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       // Swallowed on purpose: a failed identity check cannot confirm a refusal. The caller still gets the original response.
       Effect.option
     );
-    const confirmed = Option.isSome(check) && check.value.status === 401;
-    return {
-      keyRefused: keyRefused && confirmed,
-      refused: confirmed,
-      response,
-    };
+    return confirmedBy(
+      service,
+      Option.getOrUndefined(check),
+      keyRefused,
+      response
+    );
   });
   const brokenAs = Effect.fnUntraced(function* brokenAs(key: boolean) {
     const reason = key
@@ -1524,7 +1731,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   });
   const first = yield* attempt(token);
   if (!first.refused) {
-    yield* workedOnce(service, record, first.response);
+    yield* workedOnce(service, record, request, first.response);
     return yield* answered(first.response);
   }
   // A key the service refused by name is not renewed: renewing hands back the same key.
@@ -1534,7 +1741,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   const renewed = yield* credentials.token(service, record, token, exact);
   const second = yield* attempt(renewed);
   if (!second.refused) {
-    yield* workedOnce(service, record, second.response);
+    yield* workedOnce(service, record, request, second.response);
     return yield* answered(second.response);
   }
   return yield* brokenAs(second.keyRefused);

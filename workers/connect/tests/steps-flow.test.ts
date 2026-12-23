@@ -25,6 +25,7 @@ import {
   PAGE,
   rowNow,
   stepsWorld,
+  undated,
 } from "./steps-world.ts";
 import type { StepsWorld } from "./steps-world.ts";
 
@@ -67,7 +68,7 @@ test("a QR code reaches the page that asked and nothing else; done keeps the acc
   const done = await step(steps, { page: PAGE, sign_in_id: id });
   assert.deepEqual(done, { account: "main", done: { name: IDENTITY.name } });
   const row = await rowNow(steps);
-  assert.deepEqual(row?.accounts, [
+  assert.deepEqual(undated(row?.accounts), [
     {
       account: "main",
       display_name: IDENTITY.name,

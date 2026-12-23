@@ -60,12 +60,15 @@ export const zoho = (product: {
   readonly scopes: readonly string[];
   /** What it is for, in a few words, for connect's list of the suite's services. */
   readonly about: string;
+  /** A small read of the product's own API that shows an account works: connect's `api.check`. */
+  readonly check: NonNullable<Service["api"]["check"]>;
   /** A product few accounts need: an import turns it on only when it names it. */
   readonly opt_in?: boolean;
 }): Service => ({
   about: product.about,
   api: {
     base_url: `https://${product.host}.{site}`,
+    check: product.check,
   },
   auth: {
     authorization_endpoint: "https://accounts.{site}/oauth/v2/auth",

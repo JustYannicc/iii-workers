@@ -954,7 +954,7 @@ test("a client's secret goes only to the token endpoint it was linked with", asy
   assert.equal(exit.value.asked, 0);
   assert.match(
     failure(exit.value.result).message,
-    /now asks for tokens at another address\. Link it again only if that is Fleet/u
+    /now takes this key at another address\. Link it again only if that is Fleet/u
   );
 });
 

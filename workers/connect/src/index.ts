@@ -25,7 +25,11 @@ import { amazonStandIn } from "./amazon-sites.ts";
 import { amazonLayer } from "./amazon.ts";
 import { accountAttemptLive, attemptsLive } from "./attempts.ts";
 import { authGetTokenLive } from "./auth-token.ts";
-import { checksFinishedLive, retryMissedChecks } from "./check-recovery.ts";
+import {
+  checkAsConnected,
+  checksFinishedLive,
+  retryMissedChecks,
+} from "./check-recovery.ts";
 import { recover, recoverKeys } from "./check.ts";
 import { codeSignInLive } from "./code-sign-in.ts";
 import { listConnectionsLive } from "./connections-list.ts";
@@ -167,6 +171,7 @@ import {
   stepsCancelLive,
   stepsForgetLive,
   stepsListLive,
+  stepsCheckLive,
   stepsRenameLive,
   stepsWorkersChangedLive,
 } from "./steps-manage.ts";
@@ -352,6 +357,7 @@ const functions = serve(
   stepsStepLive,
   stepsCancelLive,
   stepsForgetLive,
+  stepsCheckLive,
   stepsRenameLive,
   stepsWorkersChangedLive,
   engineWorkersChangedLive,
@@ -463,6 +469,7 @@ const observers = Layer.effectDiscard(
 const recovery = Layer.effectDiscard(
   Effect.gen(function* recovery() {
     yield* retryMissedChecks.pipe(Effect.forkScoped);
+    yield* checkAsConnected.pipe(Effect.forkScoped);
     const store = yield* TokenStore;
     yield* store.changes.pipe(
       Stream.tap(forgetKeyLimits),

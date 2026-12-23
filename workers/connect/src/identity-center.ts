@@ -4,12 +4,13 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { isRegion } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
 import { deviceLink, isUserCode, leftOut, refusedLink } from "./aws-link.ts";
-import { offline } from "./check-retry.ts";
-import { oauthRejected, oauthUnavailable } from "./failures.ts";
+import { offline, limitsCallers } from "./check-retry.ts";
+import { oauthRejected, oauthUnavailable, renewalRefused } from "./failures.ts";
 import type { RateLimitObserver } from "./limits.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { Tokens } from "./oauth.ts";
+import { errorName, judgeRenewal } from "./renewal-answer.ts";
 import { codeOf, codeSaid, kindSaid, say, statusSaid } from "./said.ts";
 import type { Said } from "./said.ts";
 // AWS IAM Identity Center as connect speaks to it: the device sign-in at its OIDC endpoint
@@ -61,6 +62,8 @@ const readCreated = reading(
 );
 const readRefusal = reading(
   Schema.Struct({
+    // The exception's name: a limit and a timeout are said here alone, with a 400 and a 408.
+    __type: Schema.optionalKey(Schema.String),
     error: Schema.optionalKey(Schema.String),
     error_description: Schema.optionalKey(Schema.String),
     message: Schema.optionalKey(Schema.String),
@@ -172,9 +175,16 @@ const tokensOf = (created: {
   scopes: Option.none(),
 });
 
+/** The error AWS's refusal names, as AWS writes it. */
+const nameIn = (text: string): string | undefined => {
+  const refusal = Option.getOrUndefined(readRefusal(text));
+  return refusal?.error ?? refusal?.__type;
+};
+
 /** What AWS's refusal says, by its code alone: its description and message are AWS's words. */
 const refusalOf = (text: string) => {
-  const code = codeOf(Option.getOrUndefined(readRefusal(text))?.error);
+  const name = nameIn(text);
+  const code = codeOf(name === undefined ? undefined : errorName(name));
   return { code, reason: codeSaid(code) };
 };
 
@@ -250,7 +260,11 @@ export const identityCenterLayer = (
           ),
           Effect.flatMap((response) =>
             response.text.pipe(
-              Effect.map((text) => ({ status: response.status, text }))
+              Effect.map((text) => ({
+                limited: limitsCallers(response.headers),
+                status: response.status,
+                text,
+              }))
             )
           ),
           Effect.timeout(TIMEOUT),
@@ -332,14 +346,26 @@ export const identityCenterLayer = (
           return yield* failed(status, text);
         }),
         refresh: Effect.fnUntraced(function* refresh(input) {
-          const { status, text } = yield* post(input.region, "/token", {
-            clientId: input.clientId,
-            clientSecret: Redacted.value(input.clientSecret),
-            grantType: "refresh_token",
-            refreshToken: Redacted.value(input.refreshToken),
-          });
+          const { limited, status, text } = yield* post(
+            input.region,
+            "/token",
+            {
+              clientId: input.clientId,
+              clientSecret: Redacted.value(input.clientSecret),
+              grantType: "refresh_token",
+              refreshToken: Redacted.value(input.refreshToken),
+            }
+          );
           if (status !== 200) {
-            return yield* failed(status, text);
+            const { code, reason } = refusalOf(text);
+            return yield* renewalRefused(
+              judgeRenewal({ error: nameIn(text), limited, status }),
+              code,
+              say("identity-center.answered", {
+                answer: statusSaid(status),
+                reason,
+              })
+            );
           }
           const created = readCreated(text);
           return Option.isSome(created)

@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit } from "effect";
+import { Deferred, Effect, Exit, Fiber } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
-import { onTestFinished, test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { findAccount, services } from "../src/accounts.ts";
 import { retryMissedChecks } from "../src/check-recovery.ts";
 import { offline } from "../src/check-retry.ts";
 import { checkAll, retryChecks } from "../src/check.ts";
-import { checksFinished } from "../src/contracts.ts";
+import { checksFinished, isServiceAccount } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
-import { listAccountsLive } from "../src/functions.ts";
+import { checkAccountsLive, listAccountsLive } from "../src/functions.ts";
 import { keeperStatusLive } from "../src/keeper.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { say, sayingOf } from "../src/said.ts";
@@ -179,7 +179,7 @@ test.each(["credentials.store-silent", "oauth.store-silent"] as const)(
   }
 );
 
-test("a server without a route retries, a service error waits for tomorrow", async () => {
+test("a server without a route retries, a service error waits for the next round", async () => {
   const { world, run } = setup();
   const exit = await run(
     Effect.gen(function* network() {
@@ -205,7 +205,7 @@ test("a server without a route retries, a service error waits for tomorrow", asy
       const failed = yield* findAccount(service.id, before.account);
       assert.equal(failed.check_retry, undefined);
       assert.equal(failed.last_error?.id, "check.answered");
-      yield* TestClock.adjust("23 hours");
+      yield* TestClock.adjust("5 hours");
       const calls = provider.apiCalls.length;
       yield* retryChecks("start");
       yield* retryChecks("store");
@@ -334,3 +334,56 @@ test.each(["blocked site", "disabled member"])(
     assert.ok(Exit.isSuccess(exit), String(exit));
   }
 );
+
+test("50 accounts nothing has proved, checked after a start or by the schedule, tell the open page once", async () => {
+  let notices = 0;
+  const { run, world } = setup(({ functionId }, proceed) => {
+    if (functionId !== checksFinished.id) {
+      return proceed;
+    }
+    notices += 1;
+    return Effect.succeed({});
+  });
+  const { identity: _identity, ...unnamed } = service;
+  const many = Array.from({ length: 50 }, (_, index): Service => ({
+    ...unnamed,
+    api: { ...service.api, check: { path: "/api/me" } },
+    id: `search-${index}`,
+  }));
+  const exit = await run(
+    Effect.gen(function* started() {
+      for (const each of many) {
+        yield* services.set(each.id, each);
+        yield* linkNewKeyLive.handler({ key, service: each.id });
+      }
+      const { accounts } = yield* listAccountsLive.handler({});
+      for (const { account, service: of } of accounts.filter(
+        isServiceAccount
+      )) {
+        world.changeAccount(
+          of,
+          account,
+          ({ key_worked_at: _worked, proved_at: _proved, ...old }) => old
+        );
+      }
+      const before = provider.apiCalls.length;
+      notices = 0;
+      const running = yield* Effect.forkChild(retryMissedChecks);
+      yield* Effect.promise(async () => {
+        await vi.waitFor(() => {
+          assert.equal(notices, 1);
+        });
+      });
+      yield* Fiber.interrupt(running);
+      assert.equal(provider.apiCalls.length - before, 50);
+      const checked = yield* checkAccountsLive.handler({ force: true });
+      assert.equal(checked.checked.length, 50);
+      assert.equal(notices, 2);
+      // A round that found nothing due says so too: the page's other reads live off it.
+      const none = yield* checkAccountsLive.handler({});
+      assert.deepEqual(none.checked, []);
+      assert.equal(notices, 3);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});

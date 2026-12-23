@@ -157,6 +157,7 @@ export const finished = (
     // A sign-in again keeps the name the person gave the account.
     yield* keepAccount(accountKey(service.id, account), (before) => ({
       account,
+      checked_at: at,
       connected_at: at,
       identity: kept,
       ...keptNames(before, named),

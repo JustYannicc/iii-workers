@@ -82,7 +82,7 @@ Each calendar needs its own key and gets its own account. An organization key ha
 
 For changes to events you host or attend, open **Other ways** and choose **Luma personal calendar feed** (`luma-feed`). In Luma, **Settings → Calendar Syncing → Add iCal Subscription** gives you a private link. Give just the value of its `id` parameter as the key.
 
-The feed has no who-am-I, so a link is taken untested. A wrong one shows in the next look's `skipped`.
+Connect tries the link as you give it by reading the feed, and keeps only one Luma knows. It reads it again every few hours, and with **Check now** on the account's row.
 
 ### Beside Luma's MCP server
 

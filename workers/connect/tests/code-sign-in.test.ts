@@ -10,12 +10,20 @@ import { implement, serve, waitFor } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { accountsOf, services } from "../src/accounts.ts";
+import {
+  accountsOf,
+  findAccount,
+  services,
+  suiteOf,
+  updateAccount,
+} from "../src/accounts.ts";
 import { accountAttemptLive, Attempts } from "../src/attempts.ts";
+import { checkFirst } from "../src/check.ts";
 import { codeSignInLive } from "../src/code-sign-in.ts";
 import { attemptEnded } from "../src/contracts.ts";
+import { nextFirstCheck } from "../src/first-checks.ts";
 import { callbackPageLive } from "../src/routes.ts";
-import { say } from "../src/said.ts";
+import { nameOf, say, sayingOf } from "../src/said.ts";
 import { whileSaving } from "../src/saving-sign-in.ts";
 import { listServicesLive } from "../src/services.ts";
 import { POLL_SECONDS, PUBLIC_CODE } from "./amazon-stand-in.ts";
@@ -172,6 +180,32 @@ for (const first of ["the row's", "connect's own"] as const) {
     assert.deepEqual(news, ["connected"], "said once");
   });
 }
+
+test("the later of two codes has an account checked that its service refused since the first", async () => {
+  await pin(({ plex, stand }) =>
+    Effect.gen(function* refusedMeanwhile() {
+      const suite = suiteOf(plex);
+      const { own, row } = yield* twoCodes(plex.id);
+      stand.confirmedOne.add(0);
+      yield* ended(row);
+      const record = yield* findAccount(suite, "home");
+      yield* updateAccount(record, (current) => ({
+        ...current,
+        last_error: sayingOf(say("check.refused", { service: nameOf(plex) })),
+      }));
+      stand.confirmedOne.add(1);
+      yield* ended(own);
+      // The code just confirmed is not kept: only a check says whether the account works again.
+      const { last_error: said } = yield* findAccount(suite, "home");
+      assert.equal(said?.id, "check.refused");
+      const named = yield* nextFirstCheck;
+      assert.deepEqual(named, { account: "home", service: suite });
+      yield* checkFirst(named);
+      const after = yield* findAccount(suite, "home");
+      assert.equal(after.last_error, undefined);
+    })
+  );
+});
 
 test("of two codes for one new account confirmed at the same moment, both are connected", async () => {
   // The first to write the account waits there until the other knows whose code it has, and then

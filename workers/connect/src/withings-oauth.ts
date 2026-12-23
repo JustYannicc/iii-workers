@@ -81,6 +81,16 @@ const refused = (final = false) =>
     { status: 400 }
   );
 
+/** Its statuses that say the sign-in is over, and those that say only to come back later. */
+const OVER = new Set([100, 101, 102, 200, 401]);
+const LATER = new Set([522, 601]);
+
+/** A refusal said in the body of a 200, by its status: any other may be a mistake that passes. */
+const refusedBy = (status: number) =>
+  OVER.has(status) || LATER.has(status)
+    ? refused(OVER.has(status))
+    : Response.json({ error: "refused" }, { status: 400 });
+
 const withingsIdentity = (body: typeof Grant.Type, form: URLSearchParams) => {
   const id = String(body.userid);
   return (
@@ -111,17 +121,29 @@ export const withingsTransport = (
       }
       const response = await send(url, options);
       const parsed = readAnswerJson(await response.text());
+      if (!response.redirected && response.status === 403) {
+        // Not Withings' way to refuse, which is a status in a 200's body: a firewall may have
+        // answered, so it is told as it came, with what it says of coming back.
+        const later = response.headers.get("retry-after");
+        return Response.json(
+          {},
+          {
+            headers: later === null ? {} : { "retry-after": later },
+            status: 403,
+          }
+        );
+      }
       if (
         response.redirected ||
         response.status !== 200 ||
         "unread" in parsed ||
         !envelope(parsed.json)
       ) {
-        return refused(response.status === 401 || response.status === 403);
+        return refused(response.status === 401);
       }
       const { status, body } = parsed.json;
       if (status !== 0) {
-        return refused([100, 101, 102, 200, 401].includes(status));
+        return refusedBy(status);
       }
       if (!grant(body)) {
         // Success can have spent the previous refresh token. Never retry a partial grant.

@@ -94,6 +94,7 @@ import { refusingMarkProblems } from "./refusing-rule.ts";
 import { PENDING_FILE, readPending } from "./request-paths-pending.ts";
 import { requestPathProblems } from "./request-paths.ts";
 import { secretAnswerProblems, secretDoorProblems } from "./secret-answers.ts";
+import { readPendingChecks, serviceCheckProblems } from "./service-checks.ts";
 import pendingSettings from "./settings-pending.json" with { type: "json" };
 import { settingsProblems } from "./settings-problems.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
@@ -274,6 +275,8 @@ const REQUIRED = [
 const baseline = readBaseline();
 // The private workers whose request paths still hold values, until they move to params.
 const pending = readPending(root);
+// The services nothing can prove an account of yet, each with why.
+const pendingChecks = readPendingChecks();
 // The services that do not yet say where a person gets what they ask for.
 const pendingSources = readPendingSources();
 // The files where a call's failure was swallowed inside a loop before the rule, by how many.
@@ -692,6 +695,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       networks: await networksOf(dir, name),
       services: [...services, ...(await byHandOf(dir))],
     }),
+    ...serviceCheckProblems(services, pendingChecks[folder] ?? {}),
     ...connectionsProblems({
       declared: pkg.connections,
       dependencies: isRecord(pkg.dependencies)

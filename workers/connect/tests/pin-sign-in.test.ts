@@ -170,6 +170,8 @@ test("a sign-in by code shows the code and the link, asks until the person confi
     name: "someone",
   });
   assert.equal(record.value.client_id, client);
+  // Asked who signed in, its service answered: that is a call that went through.
+  assert.equal(record.value.proved_at, record.value.checked_at);
   assert.deepEqual(Object.keys(record.value.on ?? {}).toSorted(), [
     "plex-discover",
     "plex-tv",

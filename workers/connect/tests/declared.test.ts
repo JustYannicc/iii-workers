@@ -908,6 +908,7 @@ const ACCOUNT = {
   default: true,
   identity: { id: "x", name: "x" },
   labels: [],
+  proof: "proved" as const,
   scopes: [],
   service: "x",
   services: ["x"],
