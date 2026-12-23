@@ -150,9 +150,10 @@ test("Make active waits for check-all to confirm the switch after a failed copy"
     (item) => item.textContent === "Make active"
   );
   assert.ok(activate instanceof HTMLElement);
-  assert.match(
+  // The menu is what the person can do, never a list of what is not known.
+  assert.doesNotMatch(
     activate.closest('[role="menu"]')?.textContent ?? "",
-    /Limit unknown/u
+    /limit/iu
   );
   await act(async () => {
     activate.click();
