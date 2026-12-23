@@ -2,6 +2,7 @@
 // the announcements. Nothing of connect itself is replaced. The service is in provider.ts.
 
 import {
+  Context,
   Effect,
   Layer,
   Logger,
@@ -40,6 +41,9 @@ import { declaredAttemptsLive } from "../src/declared-attempts.ts";
 import { deviceSignInsLive } from "../src/device-sign-in.ts";
 import { discoveryLive } from "../src/discovered.ts";
 import { tokenStoreFailed } from "../src/failures.ts";
+import { gitHubCliLayer } from "../src/github-cli.ts";
+import { gitHubSignInsLive } from "../src/github-sign-in.ts";
+import { gitHubTokensLive } from "../src/github-tokens.ts";
 import { identityCenterLayer } from "../src/identity-center.ts";
 import { oauthLive } from "../src/oauth.ts";
 import { Operator } from "../src/operator.ts";
@@ -380,14 +384,19 @@ const makeLayer = (
       ? Layer.empty
       : Logger.layer(
           [
-            Logger.make(({ logLevel, message }) => {
-              changed.onLog?.(logLevel, String(message));
+            Logger.make(({ fiber, logLevel, message }) => {
+              changed.onLog?.(
+                logLevel,
+                String(message),
+                Context.getOrUndefined(fiber.context, EvlogLogger)
+              );
             }),
           ],
           { mergeWithExisting: true }
         )
   );
-  return amazonSignInsLive.pipe(
+  return Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
+    Layer.provideMerge(gitHubTokensLive),
     Layer.provideMerge(deviceSignInsLive),
     Layer.provideMerge(pinSignInsLive),
     Layer.provideMerge(rolesLive),
@@ -398,6 +407,7 @@ const makeLayer = (
     Layer.provideMerge(identityCenterLayer(changed.oidc)),
     Layer.provideMerge(amazonLayer(changed.amazon)),
     Layer.provideMerge(oauthLive),
+    Layer.provideMerge(gitHubCliLayer(changed.github_cli ?? "/nowhere/gh")),
     Layer.provideMerge(base)
   );
 };
@@ -441,11 +451,18 @@ export type WorldOptions = Partial<Settings> & {
   /** Each wide event of a function served on the stand-in engine. */
   readonly onEvent?: TestLayerOptions["onEvent"];
   /** Each line connect logs, fibers of its own included, with its level. */
-  readonly onLog?: (level: string, message: string) => void;
+  readonly onLog?: (
+    level: string,
+    message: string,
+    /** The wide event the line belongs to. */
+    event: typeof EvlogLogger.Service | undefined
+  ) => void;
   /** Who calls from outside any invocation: another worker, or the console page (browser:…). */
   readonly caller?: { readonly worker: string };
   /** Where Identity Center's OIDC API is for a region: a stand-in's, in a test. */
   readonly oidc?: (region: string) => string;
+  /** GitHub's command line tool (CONNECT_GITHUB_CLI): a stand-in's, in a test. */
+  readonly github_cli?: string;
   /** Where Amazon's device API is for a domain: a stand-in's, in a test. */
   readonly amazon?: (domain: string) => string;
   /** The address connect is at, as PublicUrl answers it; the stand-in's own unless given. */
@@ -454,6 +471,7 @@ export type WorldOptions = Partial<Settings> & {
 
 const settingsOnly = ({
   amazon: _amazon,
+  github_cli: _githubCli,
   oidc: _oidc,
   allow_logins: _logins,
   deliver_to: _deliver,

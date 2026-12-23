@@ -48,6 +48,7 @@ import {
   leaveOutServices,
   listAccounts,
   isAmazon,
+  isGitHubCli,
   isServiceAccount,
   NameTaken,
   removeAccount,
@@ -72,6 +73,7 @@ import {
   requestRefused,
   signInFailed,
 } from "./failures.ts";
+import { GitHubTokens } from "./github-tokens.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { beginObservation, observeAnswer } from "./limits.ts";
 import { whyNotMedia } from "./media.ts";
@@ -161,6 +163,13 @@ export const signInLive = implement(signIn, (input) =>
     const service = yield* findForStart(input.service);
     const account = yield* accountFor(suiteOf(service), input.account);
     log.set({ connect: { account, service: service.id } });
+    // Its row shows a code (code-sign-in.ts); no link leads anywhere.
+    if (isGitHubCli(service)) {
+      return yield* signInFailed(
+        "not_set_up",
+        say("declared.start-in-console", { service: nameOf(service) })
+      );
+    }
     // A sign-in that ends in writing a declared copy begins only here, for connect's own page:
     // its link carries an id the page alone was given, and nothing else.
     // Refused for anyone but connect's page (appCaller: the worker itself or a console page),
@@ -341,6 +350,9 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     if (deregistered !== "none") {
       log.set({ connect: { deregistered } });
     }
+    // A token gh got ends at GitHub too, once nothing here holds it (below).
+    const tokens = yield* GitHubTokens;
+    const tokenGoes = yield* tokens.remember(service, record);
     // Then the record: an account without a saved sign-in asks for a new one, while a saved
     // sign-in without an account would be a token nothing lists. A key the account pointed at is
     // the person's and stays where it is.
@@ -383,6 +395,8 @@ export const removeAccountLive = implement(removeAccount, (input) =>
         )
       )
     );
+    yield* tokenGoes;
+    yield* tokens.soon;
     // web-sessions forgets the session connect deleted.
     yield* forgetAtWebSessions(sites, record.account);
     yield* removed(name, suite, record.account);

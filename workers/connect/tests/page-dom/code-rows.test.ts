@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Plex's and Audible's sign-ins by code on their Connections rows: the code, what to do with it on
+// Plex's, Audible's and GitHub's sign-ins by code on their Connections rows: the code, what to do with it on
 // the provider's page, the tab this page opens for it, and a console that tab came back to.
 import assert from "node:assert/strict";
 
@@ -27,6 +27,17 @@ const AUDIBLE = {
   sign_in_with: "Amazon",
 };
 
+// Declared, with a copy for its worker: connected from its row like any other.
+const GITHUB = {
+  ...service("github", "GitHub", "sign_in"),
+  declared: {
+    kind: "key" as const,
+    owner: "running" as const,
+    readers: "owner" as const,
+  },
+  sign_in_by_code: true as const,
+};
+
 const started = (use: Started["use"], link: string): Started => ({
   account: "main",
   attempt: ATTEMPT,
@@ -36,7 +47,7 @@ const started = (use: Started["use"], link: string): Started => ({
 });
 
 const mounted = async (
-  row: typeof PLEX | typeof AUDIBLE,
+  row: typeof PLEX | typeof AUDIBLE | typeof GITHUB,
   answer: Started | Error,
   context?: Readonly<Record<string, string>>
 ) => {
@@ -96,6 +107,15 @@ for (const [row, press, opens, use, link, does, says] of [
     "https://www.example.com/a/code",
     /sign in there and enter this code\.CB7XK/u,
     /Enter the code CB7XK on Amazon's page\./u,
+  ],
+  [
+    GITHUB,
+    "Connect GitHub",
+    "Open GitHub's page",
+    "enter",
+    "https://github.com/login/device",
+    /sign in there and enter this code\.CB7XK/u,
+    /Enter the code CB7XK on GitHub's page\./u,
   ],
 ] as const) {
   test(`${row.name}'s code is on its row, and only the provider's page opens`, async () => {

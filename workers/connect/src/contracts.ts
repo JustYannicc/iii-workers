@@ -60,6 +60,12 @@ export const OAuthClient = Schema.Union([
         "An OAuth app registered at the service once by whoever runs the engine, and given to connect with connect::clients::set. Everyone on that engine then signs in with one click.",
     }),
   }),
+  Schema.Struct({
+    type: Schema.Literal("github_cli").annotate({
+      description:
+        "GitHub's own command line tool, gh, which connect runs to sign the person in with these scopes: they enter a code at GitHub, and nobody registers an app. For a declared service at GitHub alone. The token acts as the person everywhere, so only the declared copy hands it on.",
+    }),
+  }),
 ]);
 
 /** The longest sentence a description gives a person about connecting. */
@@ -1161,6 +1167,15 @@ export const isStepsDescription = Schema.is(StepsDescription);
 export type OAuthService = Service & { readonly auth: typeof OAuth2.Type };
 export const isOAuth = (service: Service): service is OAuthService =>
   service.auth.type === "oauth2";
+/** GitHub, signed in to with gh (client.type github_cli). */
+export type GitHubCliService = OAuthService & {
+  readonly auth: { readonly client: { readonly type: "github_cli" } };
+};
+export const isGitHubCli = (service: Service): service is GitHubCliService =>
+  isOAuth(service) && service.auth.client.type === "github_cli";
+/** A service whose sign-in is a consent page that sends the browser back to connect. */
+export const hasConsentPage = (service: Service): service is OAuthService =>
+  isOAuth(service) && !isGitHubCli(service);
 /** A service people sign in to through AWS IAM Identity Center. */
 export type CenterService = Service & {
   readonly auth: typeof IdentityCenter.Type;
@@ -1720,6 +1735,7 @@ export const DeclaredReason = Schema.Literals([
   "suite_shared",
   "not_registered_yet",
   "mcp_client_owner",
+  "github_cli_address",
   "client_metadata_url_invalid",
   "mcp_scopes_invalid",
 ]);
@@ -1956,6 +1972,12 @@ export const listServices = defineFunction({
           Schema.String.annotate({
             description:
               "The worker that registered it: a suite's row takes its forms and links from its own worker's services.",
+          })
+        ),
+        removal_ends_sign_in: Schema.optionalKey(
+          Schema.Literal(true).annotate({
+            description:
+              "Removing an account also ends its sign-in at the provider (GitHub signed in to with gh), so nothing that got it from here can use it any more.",
           })
         ),
         sign_in_by_code: Schema.optionalKey(
