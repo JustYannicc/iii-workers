@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
@@ -8,11 +8,13 @@ import { test } from "vitest";
 import { accountsOf, services } from "../src/accounts.ts";
 import { checkAccount } from "../src/check.ts";
 import { callbackPage } from "../src/contracts.ts";
+import { tokenIdentity } from "../src/id-token.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { TokenFetch } from "../src/oauth.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { whyNot } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
+import { atSite } from "../src/sites.ts";
 import { signsInAlike } from "../src/suite-replaced.ts";
 import { landed } from "./attempt-checks.ts";
 import { makeWorld, SCOPES } from "./harness.ts";
@@ -29,7 +31,8 @@ import {
 const signIn = async (
   first: string | undefined,
   renewals: readonly (string | undefined)[] = [],
-  problem?: "http" | "redirect" | "access" | "refresh"
+  problem?: "http" | "redirect" | "access" | "refresh",
+  scope?: string
 ) => {
   const events: WideEvent[] = [];
   const lines: string[] = [];
@@ -64,6 +67,7 @@ const signIn = async (
       expires_in: 1,
       id_token: responses.shift(),
       refresh_token: problem === "refresh" ? first : "private-refresh-key",
+      scope,
       token_type: "Bearer",
     });
     if (problem === "redirect") {
@@ -126,6 +130,20 @@ test("sign-in uses the ID token, and health checks renew with or without one", a
     id: "user-42",
     name: "new@example.com",
   });
+});
+
+test("an ID token shows its own scopes, and email only when it carries one", async () => {
+  const listed = await signIn(jwt(), [], undefined, "tasks:read");
+  assert.equal(listed.page.status_code, 200);
+  assert.deepEqual(listed.accounts[0]?.scopes, ["openid", "email"]);
+  const nameless = await signIn(
+    jwt({ email: [] }),
+    [],
+    undefined,
+    "tasks:read"
+  );
+  assert.equal(nameless.page.status_code, 400);
+  assert.deepEqual(nameless.accounts, []);
 });
 
 test("a name that echoes the access key is withheld", async () => {
@@ -212,6 +230,33 @@ for (const problem of ["http", "redirect", "access", "refresh"] as const) {
     assert.equal(result.writes, 0);
   });
 }
+
+test("an ID token names an account only at the site it is from, in either spelling", () => {
+  const { identity: here } = atSite(
+    {
+      ...service,
+      auth: { ...service.auth, issuer: "https://accounts.{site}" },
+      identity: {
+        ...identity,
+        issuer: ["accounts.{site}", "https://accounts.{site}"],
+      },
+      site: { example: "example.com", kind: "host", name: "Your region" },
+    },
+    "example.com"
+  );
+  const tokens = {
+    accessToken: Redacted.make("access"),
+    expiresIn: Option.none(),
+    refreshToken: Option.none(),
+    scopes: Option.none(),
+  };
+  const named = (iss: string) =>
+    tokenIdentity(here, jwt({ iss }), clientId, 0, tokens)?.id;
+  assert.equal(named("accounts.example.com"), "user-42");
+  assert.equal(named("https://accounts.example.com"), "user-42");
+  assert.equal(named("accounts.example.org"), undefined);
+  assert.equal(named("https://accounts.example.org"), undefined);
+});
 
 test("suite members must agree on the ID token issuer and claims", () => {
   assert.equal(

@@ -682,7 +682,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         // What the answer says was granted is kept only where it was asked for.
         const granted = Option.match(tokens.scopes, {
           onNone: () => attempt.scopes,
-          onSome: (said) => askedOnly(said, attempt.scopes),
+          onSome: (said) =>
+            askedOnly([...said, ...(tokens.shown ?? [])], attempt.scopes),
         });
         const on = attempt.services.filter((member) => grants(member, granted));
         const left = attempt.services.filter((member) => !on.includes(member));
