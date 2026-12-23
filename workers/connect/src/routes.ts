@@ -64,6 +64,7 @@ import {
   backOr,
   comeBack,
   comesBack,
+  expiredPage,
   fromProvider,
   leaveCallback,
   ownPage,
@@ -833,7 +834,17 @@ export const callbackPageLive = implement(
       const log = yield* EvlogLogger;
       // A sign-in started in iii's browser finishes only from the tab connect opened for it; a
       // callback from anywhere else leaves the sign-in waiting for its own.
-      const fromTab = yield* fromItsTab(query_params.state, headers);
+      const { state } = query_params;
+      const tabs = yield* SignInTabs;
+      const kept = yield* (yield* SignIns).revive(
+        state,
+        ({ tab, ...of }, until) => tabs.restore(state ?? "", of, tab, until)
+      );
+      if (kept !== undefined) {
+        // Started before connect restarted.
+        log.set({ connect: { kept: true, service: kept } });
+      }
+      const fromTab = yield* fromItsTab(state, headers);
       const waits = yield* waitsFor(fromTab, query_params.state);
       if (waits !== undefined) {
         // This page asks again by itself, and the sign-in waits, not used up.
@@ -848,10 +859,7 @@ export const callbackPageLive = implement(
       if (fromTab === "no") {
         // Said exactly as a sign-in connect does not know: nothing tells the two apart.
         log.set({ connect: { refused: "not_its_tab" } });
-        return yield* leaveCallback(
-          undefined,
-          pages.failedPage(400, say("sign-in.expired").text)
-        );
+        return yield* leaveCallback(undefined, yield* expiredPage);
       }
       const signIns = yield* SignIns;
       const attempt = signIns.attemptOf(query_params.state);

@@ -94,6 +94,7 @@ export const SCOPES = [
   "connect.accounts",
   "connect.defaults",
   "connect.clients",
+  "connect.sign-ins",
   "connect.operator-clients",
   "connect.oauth-clients",
   "connect.key-bindings",

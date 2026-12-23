@@ -33,6 +33,11 @@ export const ownPage = Effect.fnUntraced(function* ownPage(page: PageResponse) {
 /** The outcome of a sign-in connect does not know, or no longer: it ran out, or connect restarted. */
 const EXPIRED = "expired";
 
+/** Says that a sign-in ran out, with Connections, where it is started again, one press away. */
+export const expiredPage = Effect.gen(function* expiredPage() {
+  return pages.expiredPage(say("sign-in.expired").text, yield* mainConnections);
+});
+
 /**
  * Says that a sign-in ended, and whether the page that started it is still open: an open one asks
  * how it ended at once.
@@ -136,7 +141,7 @@ export const comeBack = Effect.fnUntraced(function* comeBack({
     }
     if (attempt === undefined && outcome === EXPIRED) {
       log.set({ connect: { back: "expired" } });
-      return yield* ownPage(pages.failedPage(400, say("sign-in.expired").text));
+      return yield* expiredPage;
     }
     // Which sign-in it was is not known any more: Connections shows where each account stands.
     log.set({ connect: { back: "unknown" } });

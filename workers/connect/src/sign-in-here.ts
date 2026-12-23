@@ -35,7 +35,7 @@ import { servedBy } from "./redirects.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
-import { SignIns } from "./sign-in.ts";
+import { SignIns, StartedFrom } from "./sign-in.ts";
 import { notYet, findForStart } from "./start-service.ts";
 
 /**
@@ -224,12 +224,19 @@ interface Tabs {
    */
   readonly replaceEarlier: (
     state: string,
-    forget: (earlier: string) => Effect.Effect<void>
-  ) => Effect.Effect<void>;
+    forget: (earlier: string) => Effect.Effect<void, never, IIIWorker>
+  ) => Effect.Effect<void, never, IIIWorker>;
   /** The next sign-in of the same press takes over the tab of the one that finished. */
   readonly move: (
     from: string | undefined,
     to: string,
+    until: number
+  ) => Effect.Effect<void>;
+  /** The tab of a sign-in started before connect restarted; none when the browser had not said. */
+  readonly restore: (
+    state: string,
+    of: SignInOf,
+    tab: string | undefined,
     until: number
   ) => Effect.Effect<void>;
   /** A sign-in whose tab never opened: forgotten. */
@@ -249,7 +256,7 @@ interface Tabs {
   ) => Effect.Effect<Option.Option<SignInOf & { readonly tab?: string }>>;
 }
 
-/** The tabs of sign-ins started here, by the sign-in's state. In memory, as the sign-ins are. */
+/** The tabs of sign-ins started here, by the sign-in's state. In memory; one kept through a restart puts its own back. */
 export class SignInTabs extends Context.Service<SignInTabs, Tabs>()(
   "connect/SignInTabs"
 ) {}
@@ -387,6 +394,12 @@ export const signInTabsLayer = (
               held.until = until;
               pending.set(to, held);
             }
+          }),
+        restore: (state, of, tab, until) =>
+          Effect.gen(function* restore() {
+            const arrived = yield* Deferred.make<string | undefined>();
+            yield* Deferred.succeed(arrived, tab);
+            pending.set(state, { arrived, ended: false, of, tab, until });
           }),
         forget: (state) =>
           Effect.gen(function* forget() {
@@ -566,7 +579,10 @@ export const signInHereLive = implement(signInHereFn, (input) =>
         input.confirm,
         input.left_out
       )
-      .pipe(Effect.provideService(BegunOnPage, true));
+      .pipe(
+        Effect.provideService(BegunOnPage, true),
+        Effect.provideService(StartedFrom, { here: { account, suite } })
+      );
     // Known before the browser answers, so a callback that comes first still finds its tab.
     yield* tabs.opening(
       started.state,
@@ -618,6 +634,7 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       )
     );
     yield* tabs.bind(started.state, tab);
+    yield* signIns.inTab(started.state, tab);
     log.set({ connect: { here: "opened", private: input.private === true } });
     return {
       account,
