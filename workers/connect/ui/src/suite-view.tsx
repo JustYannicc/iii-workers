@@ -22,7 +22,7 @@ import { ReadinessContext, goesHere, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import { QUIET, suiteLook } from "./look.ts";
 import type { Manage } from "./manage.tsx";
-import { nextStep, rowOffers } from "./next-step.ts";
+import { nextStep, rightsWords, rowOffers } from "./next-step.ts";
 import { OAuthApps } from "./oauth-apps.tsx";
 import { OAuthClientPicker, useClientChoice } from "./oauth-client-picker.tsx";
 import { useOneSend } from "./one-send.ts";
@@ -473,6 +473,14 @@ const SuiteAccounts = ({
   );
 };
 
+/** What the sign-in gives iii, in the row's own text colour: it is read before the code is used. */
+const Rights = ({ suite, waiting }: { suite: SuiteRow; waiting: boolean }) => {
+  const words = rightsWords(suite, waiting);
+  return words === undefined ? null : (
+    <p className="text-sm text-pretty">{words}</p>
+  );
+};
+
 export const SuiteView = ({
   routeAction,
   secondary,
@@ -619,6 +627,7 @@ export const SuiteView = ({
         ))}
         {step !== null && <p className={QUIET}>{step}</p>}
         {why !== undefined && <p className={QUIET}>{why}</p>}
+        <Rights suite={suite} waiting={code !== undefined} />
       </ConnectionRow>
       <WebChoices
         choices={choices}

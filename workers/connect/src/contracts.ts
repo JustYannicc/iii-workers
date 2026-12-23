@@ -1977,6 +1977,12 @@ export const listServices = defineFunction({
               "The worker that registered it: a suite's row takes its forms and links from its own worker's services.",
           })
         ),
+        acts_as_person: Schema.optionalKey(
+          Schema.Struct({ deletes_repositories: Schema.Boolean }).annotate({
+            description:
+              "The sign-in lets iii act as the person everywhere on the service (GitHub signed in to with gh), and whether that includes deleting repositories. Connections says so on the row before the person approves it.",
+          })
+        ),
         removal_ends_sign_in: Schema.optionalKey(
           Schema.Literal(true).annotate({
             description:

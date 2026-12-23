@@ -101,3 +101,22 @@ export const rowOffers = (
   // Another account can sign in only once the app is set.
   return suite.needsApp === undefined ? "another" : "set-up";
 };
+
+/**
+ * What a sign-in gives iii, said before the person approves it: on a row whose first account can be
+ * connected, and wherever a code waits. Nothing for a sign-in that asks for less than everything.
+ */
+export const rightsWords = (
+  suite: SuiteRow,
+  waiting: boolean
+): string | undefined => {
+  if (
+    suite.actsAsPerson === undefined ||
+    !(waiting || rowOffers(suite) === "first")
+  ) {
+    return;
+  }
+  return suite.actsAsPerson.deletes_repositories
+    ? `iii can then do everything you can on ${suite.name}, deleting repositories included.`
+    : `iii can then act as you everywhere on ${suite.name}.`;
+};

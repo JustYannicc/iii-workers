@@ -45,6 +45,9 @@ test("the row shows gh's code, and entering it at GitHub connects the person", a
   const { services } = await run(listServicesLive.handler({}));
   assert.equal(services[0]?.sign_in_by_code, true);
   assert.equal(services[0]?.removal_ends_sign_in, true);
+  assert.deepEqual(services[0]?.acts_as_person, {
+    deletes_repositories: false,
+  });
   const started = await click();
   assert.equal(started.code, CODE);
   assert.equal(started.link, "https://github.com/login/device");
