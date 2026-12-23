@@ -11,7 +11,7 @@ import { apiSignIn, hostsOf, ownPage, pathMatches } from "./rules.ts";
 import { classify } from "./session.ts";
 import { onTheWay, signingInChecks } from "./signing-in.ts";
 import type { Saved } from "./store.ts";
-import { readApp } from "./whole-session.ts";
+import { lookInApp, readApp } from "./whole-session.ts";
 
 const EVERY = "2 seconds";
 /** How many looks in a row must say it: a page that shows it, or one that only follows the form. */
@@ -93,12 +93,13 @@ export const noticing = (tab: Tab, site: Site) => {
       if (page === heldAt && since < 5) {
         return;
       }
-      const app = yield* readApp(tab, site, 1);
-      if (app === undefined) {
+      const app = yield* lookInApp(tab, site);
+      if (app.found === "no_keys") {
         // Without the keys the app holds for a person, nobody is in. Read again at the next look.
         held = undefined;
         heldAt = "";
-      } else {
+      }
+      if (app.found === "page") {
         const at = new Date(yield* Clock.currentTimeMillis).toISOString();
         held = {
           seemsIn: says !== "neither",

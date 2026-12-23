@@ -82,8 +82,8 @@ export const stillSigningIn = (tab: Tab, site: Site) =>
         ? {
             /**
              * Nobody is in there, whatever they press: a page that is not the app's own, one the
-             * site stops them at, or one that asks for a password, a code or a security check. An address asked for on the
-             * app's own page can be a newsletter's.
+             * site stops them at, or one that asks for a password, a code or a security check. An
+             * address asked for on the app's own page can be a newsletter's.
              */
             asks:
               !isOwn(site, seen.origin) ||

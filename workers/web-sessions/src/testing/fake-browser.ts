@@ -755,6 +755,9 @@ export const fakeBrowser = (
           if (next !== undefined) {
             await load("GET", next);
           }
+          if (!tabs.has(id)) {
+            throw new Error("tab closed");
+          }
           return origin() === expected
             ? { ...storage.get(`${area} ${origin()}`) }
             : undefined;

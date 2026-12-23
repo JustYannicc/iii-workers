@@ -66,10 +66,13 @@ const placeOf = ({ area, key, of, origin }: Omit<Entry, "size">) =>
 const CACHE_BYTES = 8192;
 const CREDENTIAL = /auth|credential|csrf|jwt|oidc|session|token|user/iu;
 
+/** The rank of what is named like a credential. */
+const NAMED = 2;
+
 /** What goes first when not everything fits: large caches, and last what is named like a credential. */
 const rank = ({ key, size }: Entry) => {
   if (CREDENTIAL.test(key)) {
-    return 2;
+    return NAMED;
   }
   return size > CACHE_BYTES ? 0 : 1;
 };
@@ -165,13 +168,14 @@ export const fitted = (
   }
   const named = new Set(keys);
   const both = held.session !== undefined && held.unconfirmed !== undefined;
-  // One that works gives up nothing for a sign-in nobody could confirm. One that no longer does
-  // gives way to it first.
+  // One that works gives up nothing for a sign-in nobody could confirm. One not known to work
+  // gives way first, but for what is named like a credential: a later check may still try it.
   const spared = both && ownWorks;
   const order = entriesOf(held)
     .filter(({ key, of }) => !named.has(key) && !(spared && of === "session"))
     .toSorted(
       (a, b) =>
+        Number(rank(a) === NAMED) - Number(rank(b) === NAMED) ||
         Number(a.of === "unconfirmed") - Number(b.of === "unconfirmed") ||
         rank(a) - rank(b) ||
         b.size - a.size
