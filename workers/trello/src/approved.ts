@@ -241,6 +241,12 @@ type Compared = Readonly<
   >
 >;
 
+/** A moment in one form, so that Trello's milliseconds are no difference. */
+export const momentOf = (due: string | null | undefined) => {
+  const ms = Date.parse(due ?? "");
+  return Number.isNaN(ms) ? due : new Date(ms).toISOString();
+};
+
 /** Text as Trello may hand it back: without the blanks around it, its line ends either way. */
 const plain = (value: string | boolean | null | undefined) =>
   String(value ?? "")

@@ -215,33 +215,35 @@ export const listBoardMembers = defineFunction({
   readOnly: true,
 });
 
+/** What it takes, whether or not its line can show everyone it names. */
+const InviteInput = Schema.Struct({
+  ...onBoard,
+  email: optional(
+    Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u)),
+    "Who to invite, by email address. Give this or username."
+  ),
+  role: optional(
+    Role,
+    "What they may do: normal (change cards, unless given), observer (look and comment) or admin (everything, other members included)."
+  ),
+  username: optional(
+    Username,
+    "Who to invite, by Trello username, never an id. Give this or email."
+  ),
+}).check(
+  Schema.makeFilter(({ email, username }) =>
+    (email === undefined) === (username === undefined)
+      ? "give exactly one of email and username"
+      : true
+  )
+);
+
 export const invite = defineFunction({
   approvalDescribe: describeId({ id: "trello::board-members::invite" }),
   description: `Invites someone to a Trello board, by email or by their Trello username: they are told, and can see the whole board. By username, someone who is on the board already is refused with AlreadyOnBoard; by email Trello gives no way to tell beforehand, so theirs would change to the role given. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, AlreadyOnBoard]),
   id: "trello::board-members::invite",
-  input: Schema.Struct({
-    ...onBoard,
-    email: optional(
-      Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u)),
-      "Who to invite, by email address. Give this or username."
-    ),
-    role: optional(
-      Role,
-      "What they may do: normal (change cards, unless given), observer (look and comment) or admin (everything, other members included)."
-    ),
-    username: optional(
-      Username,
-      "Who to invite, by Trello username, never an id. Give this or email."
-    ),
-  }).check(
-    Schema.makeFilter(({ email, username }) =>
-      (email === undefined) === (username === undefined)
-        ? "give exactly one of email and username"
-        : true
-    ),
-    showsEveryone(inviteLine)
-  ),
+  input: InviteInput.check(showsEveryone(inviteLine)),
   onBehalf: "sends",
   output: Schema.Struct({
     board_id: Id,
@@ -257,18 +259,21 @@ export const invite = defineFunction({
   }),
 });
 
+/** What it takes, whether or not its line can show everyone it names. */
+const RemoveInput = Schema.Struct({
+  ...onBoard,
+  username: Username.annotate({
+    description:
+      "Who, by the username trello::board-members::list gives, never an id.",
+  }),
+});
+
 export const removeBoardMember = defineFunction({
   approvalDescribe: describeId({ id: "trello::board-members::remove" }),
   description: `Takes someone off a Trello board, by their Trello username: a private board closes to them. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
   error: SendFailure,
   id: "trello::board-members::remove",
-  input: Schema.Struct({
-    ...onBoard,
-    username: Username.annotate({
-      description:
-        "Who, by the username trello::board-members::list gives, never an id.",
-    }),
-  }).check(showsEveryone(removeMemberLine)),
+  input: RemoveInput.check(showsEveryone(removeMemberLine)),
   onBehalf: "sends",
   output: Schema.Struct({ board_id: Id, username: Id }),
 });
@@ -297,5 +302,11 @@ export const describeSetBoardVisibility = describeContract(setBoardVisibility);
 export const describeReopenBoard = describeContract(reopenBoard);
 export const describeMoveBoard = describeContract(moveBoard);
 export const describeDeleteBoard = describeContract(deleteBoard);
-export const describeInvite = describeContract(invite);
-export const describeRemoveBoardMember = describeContract(removeBoardMember);
+export const describeInvite = describeContract({
+  ...invite,
+  input: InviteInput,
+});
+export const describeRemoveBoardMember = describeContract({
+  ...removeBoardMember,
+  input: RemoveInput,
+});

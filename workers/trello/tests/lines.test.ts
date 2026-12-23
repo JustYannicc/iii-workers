@@ -8,6 +8,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
 import {
+  createComment,
   describeCopyCard,
   describeCreateComment,
   describeInvite,
@@ -18,6 +19,7 @@ import {
   describeUpdateCheckItemTelling,
   describeUpdateComment,
   invite,
+  setCardMembers,
 } from "../src/contracts.ts";
 import { changes } from "./changes.ts";
 import { fromSession, NOTHING, standIn } from "./fixtures.ts";
@@ -277,7 +279,7 @@ for (const [given, told] of [
   });
 }
 
-test("an invitation whose address the line has no room for is refused before anyone is asked", async () => {
+test("an invitation whose address the line has no room for is refused, and its line says so", async () => {
   const { run, sent } = standIn(NOTHING);
   const input = {
     ...board,
@@ -286,6 +288,34 @@ test("an invitation whose address the line has no room for is refused before any
   const asked = await run(call(invite, input, fromSession));
   const said = await run(call(describeInvite, { arguments: input }));
   assert.equal(asked._tag, "Failure");
-  assert.equal(said._tag, "Failure");
+  assert.ok(said._tag === "Success", JSON.stringify(said));
+  assert.equal(
+    said.success.summary,
+    "Too long an address to show: this will be refused"
+  );
   assert.deepEqual(sent, []);
+});
+
+test("too many people for one line are refused, and the line says so", async () => {
+  const { run, sent } = standIn(NOTHING);
+  const many = Array.from({ length: 12 }, (_, at) => `bentleycook${at}`);
+  const members = { ...card, taken_off: [], usernames: many };
+  const comment = {
+    ...card,
+    text: many.map((username) => `@${username}`).join(" "),
+    to_public_board: false,
+    to_workspace_board: false,
+  };
+  const refused = [
+    await run(call(setCardMembers, members, fromSession)),
+    await run(call(createComment, comment, fromSession)),
+  ];
+  assert.deepEqual(
+    refused.map(({ _tag }) => _tag),
+    ["Failure", "Failure"]
+  );
+  assert.deepEqual(sent, []);
+  const says = "Too many people to show: this will be refused";
+  assert.equal(await lineOf(describeSetCardMembers, members), says);
+  assert.equal(await lineOf(describeCreateComment, comment), says);
 });

@@ -24,11 +24,11 @@ import {
   moveCard,
   setCardMembers,
 } from "./contracts.ts";
-import { cardOf, setMembersLine } from "./lines.ts";
+import { cardOf, orRefused, setMembersLine } from "./lines.ts";
 import { note, service } from "./service.ts";
 import { SEERS, seenBy } from "./visibility.ts";
 import { membersOn } from "./who.ts";
-import { fitted, quoted } from "./words.ts";
+import { fitted, isShown, quoted } from "./words.ts";
 
 export const copyCardLive = implement(
   copyCard,
@@ -234,13 +234,19 @@ export const describeCopyCardLive = implementDescription(
     to_board_name,
     to_list_name,
     ...to
-  }: typeof copyCard.input.Type) =>
-    fitted(
-      (most) =>
-        `Copy ${cardOf(to, most)} to ${to_another_board ? "ANOTHER" : "the same"} board, ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}${placed(pos)}${called(name, most)}, ${taking(keep)}: ${SEERS[seenBy(to)]} can then see it`,
-      account,
-      card_id
-    )
+  }: typeof copyCard.input.Type) => {
+    const seenThen = (seers: string) =>
+      fitted(
+        (most) =>
+          `Copy ${cardOf(to, most)} to ${to_another_board ? "ANOTHER" : "the same"} board, ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}${placed(pos)}${called(name, most)}, ${taking(keep)}: ${seers} can then see it`,
+        account,
+        card_id
+      );
+    const seen = seenBy(to);
+    const line = seenThen(SEERS[seen]);
+    // Five texts at their longest leave no room for the admins of a paid Workspace.
+    return isShown(line) || seen !== "private" ? line : seenThen("its members");
+  }
 );
 
 export const describeMoveCardLive = implementDescription(
@@ -263,7 +269,7 @@ export const describeMoveCardLive = implementDescription(
 
 export const describeSetCardMembersLive = implementDescription(
   describeSetCardMembers,
-  setMembersLine
+  orRefused(setMembersLine)
 );
 
 export const describeDeleteCardLive = implementDescription(

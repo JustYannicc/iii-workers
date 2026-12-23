@@ -24,6 +24,7 @@ export const seenBy = ({
 /** Those who see it, as the person reads it. */
 export const SEERS = {
   org: "everyone in its Workspace",
-  private: "its members",
+  // Whether its Workspace is a paid one, whose admins see its private boards, is not known here.
+  private: "its members (and a paid Workspace's admins)",
   public: "ANYONE on the internet",
 } as const;

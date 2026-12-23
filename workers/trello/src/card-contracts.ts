@@ -71,22 +71,25 @@ export const moveCard = defineFunction({
   output: Card,
 });
 
+/** What it takes, whether or not its line can show everyone it names. */
+const MembersInput = Schema.Struct({
+  ...onCard,
+  taken_off: Schema.Array(Id).annotate({
+    description:
+      "Everyone who is on the card now and not among usernames, by username; empty for nobody. idMembers of trello::cards::get says who is on it, and trello::board-members::list what they are called. The person reads them when approving, and nothing changes when they are others.",
+  }),
+  usernames: Schema.Array(Id).annotate({
+    description:
+      "Everyone who is on the card from then on, by the username trello::board-members::list gives, never an id; empty for nobody.",
+  }),
+});
+
 export const setCardMembers = defineFunction({
   approvalDescribe: describeId({ id: "trello::cards::set-members" }),
   description: `Puts exactly these members of the board on a Trello card and takes off whoever else is on it. Trello tells them. ${ASKS}`,
   error: ChangeFailure,
   id: "trello::cards::set-members",
-  input: Schema.Struct({
-    ...onCard,
-    taken_off: Schema.Array(Id).annotate({
-      description:
-        "Everyone who is on the card now and not among usernames, by username; empty for nobody. idMembers of trello::cards::get says who is on it, and trello::board-members::list what they are called. The person reads them when approving, and nothing changes when they are others.",
-    }),
-    usernames: Schema.Array(Id).annotate({
-      description:
-        "Everyone who is on the card from then on, by the username trello::board-members::list gives, never an id; empty for nobody.",
-    }),
-  }).check(showsEveryone(setMembersLine)),
+  input: MembersInput.check(showsEveryone(setMembersLine)),
   onBehalf: "sends",
   output: Card,
 });
@@ -105,5 +108,8 @@ export const deleteCard = defineFunction({
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
 export const describeCopyCard = describeContract(copyCard);
 export const describeMoveCard = describeContract(moveCard);
-export const describeSetCardMembers = describeContract(setCardMembers);
+export const describeSetCardMembers = describeContract({
+  ...setCardMembers,
+  input: MembersInput,
+});
 export const describeDeleteCard = describeContract(deleteCard);

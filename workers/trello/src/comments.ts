@@ -22,6 +22,7 @@ import {
   commentLine,
   commentOf,
   ENOUGH,
+  orRefused,
   rewordCommentLine,
 } from "./lines.ts";
 import { note, service } from "./service.ts";
@@ -225,12 +226,12 @@ export const deleteCommentLive = implement(deleteComment, (comment) =>
 
 export const describeCreateCommentLive = implementDescription(
   describeCreateComment,
-  commentLine
+  orRefused(commentLine)
 );
 
 export const describeUpdateCommentLive = implementDescription(
   describeUpdateComment,
-  rewordCommentLine
+  orRefused(rewordCommentLine)
 );
 
 export const describeDeleteCommentLive = implementDescription(
