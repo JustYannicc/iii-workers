@@ -11,6 +11,7 @@ import { onTestFinished, test, vi } from "vitest";
 import {
   accountChanged,
   attemptEnded,
+  checksFinished,
   clientsChanged,
   listClients,
   listConnections,
@@ -278,6 +279,10 @@ const KINDS = {
     shows: ({ registry }) =>
       JSON.stringify(registry.get(mcpAccountRows)).includes("work"),
     tells: [attemptEnded.id, { attempt: "of-another-tab" }],
+  },
+  "a website's sign-in that opened or closed": {
+    ...connected("service-20"),
+    tells: [checksFinished.id, {}],
   },
   "a worker's own steps (WhatsApp, Signal)": {
     finish: ({ steps }) => {

@@ -150,33 +150,48 @@ const SETTLES_AFTER = "2 seconds";
 /** Something may have changed. */
 interface Signal {
   readonly count: number;
-  /** The tab was away or offline: a read under way may never be answered, so it starts again. */
+  /** The connection was away: a read under way may never be answered, so it starts again. */
   readonly back: boolean;
 }
 
 /**
  * When what `sources` say may have changed, at most once a second and never while the tab is hidden:
- * a burst is one signal at once and one for the rest. The engine tells an observer that is away
- * nothing later, so a reconnect is a signal too. With `everyReturn` so is each time the tab is shown;
- * without it, only one that had something held back while it was hidden.
+ * a burst is one signal at once and one for the rest, and what is held back while the tab is hidden
+ * is one signal when it is shown. The engine tells an observer that is away nothing later, so a
+ * reconnect is a signal too.
  */
 const signals = (
-  sources: readonly Source[],
-  everyReturn: boolean
+  sources: readonly Source[]
 ): Stream.Stream<Signal, never, IIIWorker> =>
   Stream.callback<Signal, never, IIIWorker>((queue) =>
     Effect.gen(function* watchSignals() {
       const worker = yield* IIIWorker;
       const clock = yield* Clock.Clock;
-      const woken = yield* Queue.sliding<undefined>(1);
+      const tab = (yield* BrowserTab)();
+      const told = yield* Queue.sliding<undefined>(1);
       let count = 0;
       let back = false;
-      let held = false;
+      /** Whether a second has passed since the last signal. */
+      let open = true;
+      /** Whether something changed since it. */
+      let due = false;
       let lastReturn = Number.NEGATIVE_INFINITY;
+      // Told in the call that changed something, not a turn later.
+      const tell = () => {
+        if (!open || !due || tab?.doc.hidden === true) {
+          return;
+        }
+        open = false;
+        due = false;
+        Queue.offerUnsafe(queue, { back, count });
+        back = false;
+        Queue.offerUnsafe(told, undefined);
+      };
       const changed = (away: boolean) => {
         count += 1;
         back ||= away;
-        Queue.offerUnsafe(woken, undefined);
+        due = true;
+        tell();
       };
       const functions = functionsOf(sources);
       const observed =
@@ -188,13 +203,13 @@ const signals = (
       const cameBack = () => {
         // Coming back to the tab fires both events; one read is enough.
         const now = clock.currentTimeMillisUnsafe();
-        const another = now - lastReturn > RETURN_WINDOW_MS;
-        if (held || (another && (returns || everyReturn))) {
+        if (returns && now - lastReturn > RETURN_WINDOW_MS) {
           lastReturn = now;
-          changed(true);
+          changed(false);
+          return;
         }
+        tell();
       };
-      const tab = (yield* BrowserTab)();
       if (tab !== undefined) {
         yield* onReturn(tab, cameBack, returns);
       }
@@ -209,13 +224,10 @@ const signals = (
         Effect.forkScoped
       );
       for (;;) {
-        yield* Queue.take(woken);
-        held = tab?.doc.hidden === true;
-        if (!held) {
-          Queue.offerUnsafe(queue, { back, count });
-          back = false;
-          yield* Effect.sleep(PACE);
-        }
+        yield* Queue.take(told);
+        yield* Effect.sleep(PACE);
+        open = true;
+        tell();
       }
     })
   );
@@ -230,7 +242,7 @@ const signals = (
 export const changes = (
   sources: readonly Source[]
 ): Stream.Stream<number, never, IIIWorker> =>
-  signals(sources, false).pipe(Stream.map(({ count }) => count));
+  signals(sources).pipe(Stream.map(({ count }) => count));
 
 /**
  * Observe `sources` while the scope lives, handing `onCall` what each call returned (an event
@@ -267,8 +279,8 @@ export const observeCalls = (
   });
 
 /**
- * A read as an atom that keeps itself current: it reads again when one of `refreshOn` runs, when
- * the tab is shown again and when its connection comes back, as `changes` paces it. What it
+ * A read as an atom that keeps itself current: it reads again when one of `refreshOn` runs and when
+ * the tab's connection comes back, as `changes` paces it. What it
  * observes outlives each read, so no change falls between two of them. A change during a read waits
  * for it and is read after: a read that is slower than the changes still ends. Refreshing it reads
  * again at once.
@@ -279,7 +291,7 @@ export const live = <A, E>(
   ) => Effect.Effect<A, E, AtomRegistry | IIIWorker | Scope.Scope>,
   refreshOn: readonly Source[]
 ): Atom.Atom<AsyncResult.AsyncResult<A, E>> => {
-  const changed = consoleRuntime.atom(signals(refreshOn, true));
+  const changed = consoleRuntime.atom(signals(refreshOn));
   const current = consoleRuntime.atom(read);
   const keeper = Atom.make((get) => {
     let again = false;
