@@ -8,7 +8,7 @@ import {
   listTopArtists,
   listTopTracks,
 } from "./contracts.ts";
-import { service } from "./service.ts";
+import { requireScope, service } from "./service.ts";
 import { Artist, nextOffset, pageOf, Track } from "./shapes.ts";
 
 /** Where a list goes on, as Spotify says it for the lists it does not count through. */
@@ -30,6 +30,7 @@ export const listFollowedArtistsLive = implement(
   ({ account, after, limit }) =>
     Effect.gen(function* following() {
       const log = yield* EvlogLogger;
+      yield* requireScope(account, "user-follow-read");
       const { artists } = yield* service
         .send({
           account,
@@ -48,6 +49,7 @@ export const listFollowedArtistsLive = implement(
 
 const PlayedAnswer = Schema.Struct({
   cursors: Cursors,
+  next: Schema.optionalKey(Schema.NullOr(Schema.String)),
   items: Schema.Array(
     Schema.Struct({
       context: Schema.optionalKey(
@@ -64,7 +66,8 @@ export const listRecentlyPlayedLive = implement(
   ({ account, after, before, limit }) =>
     Effect.gen(function* recently() {
       const log = yield* EvlogLogger;
-      const { cursors, items } = yield* service
+      yield* requireScope(account, "user-read-recently-played");
+      const { cursors, items, next } = yield* service
         .send({
           account,
           method: "GET",
@@ -73,7 +76,8 @@ export const listRecentlyPlayedLive = implement(
         })
         .pipe(service.as(PlayedAnswer));
       log.set({ spotify: { played: items.length } });
-      const earlier = cursors?.before ?? undefined;
+      const more = (next ?? undefined) !== undefined && after === undefined;
+      const earlier = more ? (cursors?.before ?? undefined) : undefined;
       return {
         next_before: earlier === undefined ? null : Number(earlier),
         played: items.map(({ context, played_at, track }) => ({
@@ -97,21 +101,22 @@ const TopTracks = pageOf(Track);
 export const listTopTracksLive = implement(
   listTopTracks,
   ({ account, limit, offset, over = "six_months" }) =>
-    service
-      .send({
-        account,
-        method: "GET",
-        path: "/v1/me/top/tracks",
-        query: { limit, offset, time_range: RANGES[over] },
-      })
-      .pipe(
-        service.as(TopTracks),
-        Effect.map((page) => ({
-          next_offset: nextOffset(page),
-          total: page.total,
-          tracks: page.items,
-        }))
-      )
+    requireScope(account, "user-top-read").pipe(
+      Effect.andThen(
+        service.send({
+          account,
+          method: "GET",
+          path: "/v1/me/top/tracks",
+          query: { limit, offset, time_range: RANGES[over] },
+        })
+      ),
+      service.as(TopTracks),
+      Effect.map((page) => ({
+        next_offset: nextOffset(page),
+        total: page.total,
+        tracks: page.items,
+      }))
+    )
 );
 
 const TopArtists = pageOf(Artist);
@@ -119,21 +124,22 @@ const TopArtists = pageOf(Artist);
 export const listTopArtistsLive = implement(
   listTopArtists,
   ({ account, limit, offset, over = "six_months" }) =>
-    service
-      .send({
-        account,
-        method: "GET",
-        path: "/v1/me/top/artists",
-        query: { limit, offset, time_range: RANGES[over] },
-      })
-      .pipe(
-        service.as(TopArtists),
-        Effect.map((page) => ({
-          artists: page.items,
-          next_offset: nextOffset(page),
-          total: page.total,
-        }))
-      )
+    requireScope(account, "user-top-read").pipe(
+      Effect.andThen(
+        service.send({
+          account,
+          method: "GET",
+          path: "/v1/me/top/artists",
+          query: { limit, offset, time_range: RANGES[over] },
+        })
+      ),
+      service.as(TopArtists),
+      Effect.map((page) => ({
+        artists: page.items,
+        next_offset: nextOffset(page),
+        total: page.total,
+      }))
+    )
 );
 
 export const listeningLive = [

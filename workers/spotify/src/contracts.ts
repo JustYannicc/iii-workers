@@ -175,7 +175,7 @@ export const createPlaylist = defineFunction({
     name: Schema.NonEmptyString,
     public: optional(
       Schema.Boolean,
-      "Whether it shows on the person's profile. Private unless given."
+      "true makes it public: anyone with the link can open it. Private unless given: only the person and people they invite can."
     ),
   }),
   output: Playlist,
@@ -192,7 +192,7 @@ export const removePlaylist = defineFunction({
 
 export const listPlaylistItems = defineFunction({
   description:
-    "Lists the tracks and episodes of a playlist, in order. Spotify allows this for the person's own playlists and those they collaborate on.",
+    "Lists the tracks and episodes of a playlist, in order. It works for any playlist the person can open, but not for one Spotify itself owns.",
   error: Failure,
   id: "spotify::playlist-items::list",
   input: Schema.Struct({

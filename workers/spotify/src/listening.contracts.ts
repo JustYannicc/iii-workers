@@ -64,7 +64,7 @@ export const listRecentlyPlayed = defineFunction({
   output: Schema.Struct({
     next_before: Schema.NullOr(Schema.Int).annotate({
       description:
-        "Pass as before to read what was played earlier; null when Spotify has no more.",
+        "Pass as before to read what was played earlier; null when Spotify has no more, and when after was given.",
     }),
     played: Schema.Array(
       Schema.Struct({

@@ -14,7 +14,7 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 
 - A person asks for a song, album or artist: `spotify::catalog::search`, then play or add its `uri`.
 - A person wants a playlist made or changed: `spotify::playlists::create`, then `spotify::playlist-items::add`; read the order with `spotify::playlist-items::list` before `reorder`, and pass the `snapshot_id` from `spotify::playlists::get` so Spotify applies the move to that version.
-- Music should start on a particular speaker: `spotify::devices::list` for its `id`, then `spotify::playback::play` with `device_id` and the album or playlist as `context_uri`. To start somewhere random in a playlist, read its `items_total` with `spotify::playlists::get` and pass a random `offset.position` (Spotify gives no count for a playlist the person neither owns nor collaborates on).
+- Music should start on a particular speaker: `spotify::devices::list` for its `id`, then `spotify::playback::play` with `device_id` and the album or playlist as `context_uri`. To start somewhere random in a playlist, read its `items_total` with `spotify::playlists::get` and pass a random `offset.position` (Spotify gives no count for some playlists).
 - Something should pause, skip, shuffle, repeat or get louder: the matching `spotify::playback::*` function.
 - A person likes what plays, or wants an album or podcast kept: `spotify::library::save` with its `uri`.
 - A person wants music like what they already play: `spotify::top-artists::list`, `spotify::top-tracks::list` or `spotify::recently-played::list`, then a search.
@@ -30,15 +30,16 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 - Removing a playlist removes it from the person's library, as Delete does in Spotify's apps; others who follow it keep it.
 - Search returns at most 10 per kind per page. Lists come in pages: pass `next_offset` back as `offset` until it is null.
 - `spotify::artists::follow`, `spotify::artists::unfollow` and `spotify::playlists::update` ask the person about exactly that call, and fail with `NeedsPersonApproval` otherwise. Each takes the name the artist or playlist has now as `name_now`, which the person reads; `NotWhatWasApproved` means the id names another, so read it again. Only the person's own playlists can be changed.
-- The library, followed artists, recent and top reads refused with 401 or 403: the account may have been connected before those rights were asked for, and signing in again gives them.
-- Spotify no longer offers apps like this one new releases, an artist's top tracks, or other people's profiles and playlists.
+- Reading the library, followed artists, recent and top music fails with `SignInRequired` for an account connected before those rights were asked for: its link gives them.
+- Saving something again after `spotify::library::remove` gives it a new date, so its place in Liked Songs is lost.
+- Spotify no longer offers apps like this one new releases, an artist's top tracks, other people's profiles, or a list of someone's playlists. The items of any playlist the person can open can be read, but not of one Spotify itself owns.
 
 ## Functions
 
 - `spotify::catalog::search` — tracks, albums, artists or playlists matching a query.
 - `spotify::playlists::list` / `spotify::playlists::get` — the person's playlists; one playlist's details and how many items it holds.
 - `spotify::playlists::create` / `spotify::playlists::remove` — make an empty playlist, private unless asked; remove one from the library.
-- `spotify::playlists::update` — rename one of the person's own playlists, or change its description or who sees it; asks the person.
+- `spotify::playlists::update` — rename one of the person's own playlists, change its description, or make it public (anyone with the link) or private; asks the person.
 - `spotify::playlist-items::list` — a playlist's tracks and episodes, in order.
 - `spotify::playlist-items::add` / `spotify::playlist-items::remove` — add items at a position or the end; remove every place an item appears.
 - `spotify::playlist-items::reorder` / `spotify::playlist-items::replace` — move a run of items; set the whole list at once.

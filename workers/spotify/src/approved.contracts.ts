@@ -74,7 +74,7 @@ export const unfollowArtist = defineFunction({
 export const updatePlaylist = defineFunction({
   approvalDescribe: describeId({ id: "spotify::playlists::update" }),
   description:
-    "Renames one of the person's own playlists, changes its description, or whether it shows on their profile or others may change it; fields left out stay. Others may see the playlist, so it runs only after the person approves exactly this call.",
+    "Renames one of the person's own playlists, changes its description, makes it public (anyone with the link can open it) or private (only the person and people they invite can), or lets others change it; fields left out stay. Others may see the playlist, so it runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "spotify::playlists::update",
   input: Schema.Struct({
@@ -92,7 +92,7 @@ export const updatePlaylist = defineFunction({
     name_now: nameNow("playlist"),
     public: optional(
       Schema.Boolean,
-      "Whether it shows on the person's profile."
+      "true makes it public: anyone with the link can open it. false makes it private: only the person and people they invite can."
     ),
   }).check(
     Schema.makeFilter(({ collaborative, description, name, public: shown }) => {

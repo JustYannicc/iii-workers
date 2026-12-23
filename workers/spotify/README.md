@@ -46,7 +46,7 @@ Every function takes `account`, the name of a connected Spotify account, and use
 | `spotify::playlists::list` | The playlists in the account's library |  |
 | `spotify::playlists::get` | One playlist's details, its version (`snapshot_id`) and how many items it holds |  |
 | `spotify::playlists::create` | An empty playlist, private unless `public` is given | yes |
-| `spotify::playlists::update` | Renames one of the person's own playlists, or changes its description, whether their profile shows it, or whether others may change it | **asks** |
+| `spotify::playlists::update` | Renames one of the person's own playlists, changes its description, makes it public (anyone with the link can open it) or private (only the person and people they invite can), or lets others change it | **asks** |
 | `spotify::playlists::remove` | Removes a playlist from the library (Spotify's Delete) | yes |
 | `spotify::playlist-items::list` | A playlist's tracks and episodes, in order |  |
 | `spotify::playlist-items::add` | Adds up to 100 items at a position or at the end | yes |
@@ -75,9 +75,9 @@ Functions that change nothing are marked `readOnly` in their contracts.
 
 Others can see whom the person follows and what their playlists are called, so the functions marked **asks** are sends (`onBehalf: "sends"`): each runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Each also carries the artist's or playlist's name as it is now (`name_now`), which the person reads and the worker checks against Spotify before it changes anything. Put them in approval-gate's `always_ask`.
 
-Reading the library, the artists followed, what was played last and what is played most, and `spotify::library::check`, need rights connect has asked Spotify for only since this worker had them: an account connected before may have to sign in again.
+Reading the library, the artists followed, what was played last and what is played most, and `spotify::library::check`, need rights connect has asked Spotify for only since this worker had them: for an account connected before, they fail with `SignInRequired` and its link before Spotify is asked.
 
-In February 2026 Spotify took several endpoints away from personal apps ([its changelog](https://developer.spotify.com/personal/documentation/web-api/references/changes/february-2026)). Saving, removing and following all go through `PUT` and `DELETE /me/library` since then. New releases, an artist's top tracks, browse categories and other people's profiles and playlists are gone, so nothing here offers them. Following a person or a playlist, saved audiobooks and a playlist's cover image are still there and not offered yet.
+In February 2026 Spotify took several endpoints away from personal apps ([its changelog](https://developer.spotify.com/personal/documentation/web-api/references/changes/february-2026)). Saving, removing and following all go through `PUT` and `DELETE /me/library` since then. New releases, an artist's top tracks, browse categories, other people's profiles and the lists of their playlists are gone, so nothing here offers them. The items of any playlist the person can open can be read, as Spotify [corrected in December 2026](https://developer.spotify.com/personal/documentation/web-api/references/changes/december-2026), except those of playlists Spotify itself owns. Following a person or a playlist, saved audiobooks and a playlist's cover image are still there and not offered yet.
 
 Playback commands answer `{ "accepted": true }` once Spotify took them. Spotify applies them on the device a moment later and does not promise to apply two in the order they were sent, so read `spotify::playback::get` when the result matters. They need Spotify Premium.
 
@@ -93,7 +93,7 @@ pnpm call spotify::devices::list
 | Failure | Means | What helps |
 | --- | --- | --- |
 | `AccountNotFound` | No Spotify account is connected, or none has that name | A person opens its `sign_in_url` |
-| `SignInRequired` | The sign-in was revoked or has lapsed | A person signs in again at its `sign_in_url` |
+| `SignInRequired` | The sign-in was revoked or has lapsed, or does not have a right this needs | A person signs in again at its `sign_in_url` |
 | `ServiceUnavailable` | Spotify or connect could not be reached | Try again later |
 | `ServiceRefused` | Spotify answered with an error. 404 "No active device found": nothing plays and no `device_id` was given. 403: playback control needs Premium, or the Personal app's owner hasn't added the user in **User Management**. Spotify can allow sign-in and still refuse API calls | Read its `reason` |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
@@ -102,7 +102,7 @@ pnpm call spotify::devices::list
 
 ## Permissions
 
-Reads may run without approval; everything that changes a playlist or what plays needs it ([`iii-permissions.yaml`](iii-permissions.yaml)). A playlist change acts in the person's name where others may see it, and a playback command makes or stops sound in a room someone may be in.
+Reads may run without approval ([`iii-permissions.yaml`](iii-permissions.yaml)). Following and unfollowing an artist and `spotify::playlists::update` refuse without the person's approval of exactly that call. No other write asks by itself: whether an agent's call of one waits is the deployment's gate to say, among them `spotify::library::save`, `spotify::library::remove` and `spotify::playback::seek`, which touch only the person's own library and what they hear. A playlist change acts in the person's name where others may see it, and a playback command makes or stops sound in a room someone may be in.
 
 ## What proves it
 
