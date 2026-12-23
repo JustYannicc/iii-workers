@@ -60,6 +60,23 @@ export const person = (user: typeof User.Type) => ({
 
 export const SHORTCUT = "application/vnd.google-apps.shortcut";
 export const FOLDER = "application/vnd.google-apps.folder";
+export const FORM = "application/vnd.google-apps.form";
+export const SPREADSHEET = "application/vnd.google-apps.spreadsheet";
+
+/** A refusal of this worker's own, before anything was done. */
+export const refuse = (status: number, reason: string) =>
+  new ServiceRefused({
+    reason: `${reason}, and nothing was done`,
+    service: "Google Drive",
+    status,
+  });
+
+/** The types Drive converts a file to. */
+export const CONVERT = {
+  document: "application/vnd.google-apps.document",
+  presentation: "application/vnd.google-apps.presentation",
+  spreadsheet: SPREADSHEET,
+} as const;
 
 /**
  * An organisation can have new files start visible to all of it. A new file is made for the person
@@ -185,7 +202,7 @@ export const notShared = (account: string | undefined, id: string) =>
     if (folder.driveId !== undefined || folder.shared !== false) {
       return yield* new ServiceRefused({
         reason:
-          "the folder is shared, so others would get the file, and nothing was done: put it in a folder that is not shared (root is My Drive), then move it with google-drive::files::update",
+          "the folder is shared, so others would get the file, and nothing was done: put it in a folder that is not shared (root is My Drive), then copy it here with google-drive::files::copy-any, which needs the person's approval",
         service: "Google Drive",
         status: 403,
       });

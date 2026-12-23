@@ -265,17 +265,6 @@ const cases: readonly Case[] = [
     ],
   ],
   [
-    "uploading a new version",
-    call(uploadFile, {
-      base64: "SGk=",
-      content_type: "text/plain",
-      replace_id: FILE,
-    }),
-    [
-      `PATCH /upload/drive/v3/files/1Fi_le-A?fields=${DETAILS}&supportsAllDrives=true&uploadType=multipart`,
-    ],
-  ],
-  [
     "downloading a version",
     call(downloadRevision, onFile),
     [

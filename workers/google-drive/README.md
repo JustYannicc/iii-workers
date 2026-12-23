@@ -81,7 +81,8 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | --- | --- |
 | `google-drive::files::create` | An empty folder, Google Doc, Sheet, Slides or Drawing, or a shortcut to a file (`target_id`), in a folder or My Drive. |
 | `google-drive::files::update` | Rename, describe, star, color a folder, move between folders, trash or untrash, lock against edits, let editors share or not, let viewers download, print and copy or not |
-| `google-drive::files::copy` | A copy, under a new name or in another folder that is [not shared](#shared-folders) |
+| `google-drive::files::copy` | A copy, under a new name or in another folder that is [not shared](#what-asks-first); not of a Google Sheet, a Google Form or a shortcut |
+| `google-drive::files::copy-any` | Any copy, into a shared folder too, optionally made a Google Doc, Sheet or Slides. [Asks the person first](#what-asks-first) |
 | `google-drive::files::delete` | Delete for good, skipping the trash (`update` with `trashed` can be undone) |
 | `google-drive::files::empty-trash` | Empty the trash of My Drive or a shared drive, for good |
 | `google-drive::files::generate-ids` | Ids to give files on a later create or copy |
@@ -93,15 +94,29 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | Function | Does |
 | --- | --- |
 | `google-drive::files::download` | A file as it is, by id or link; a Google Doc as PDF or Word, a Sheet as Excel or PDF, Slides as PDF or PowerPoint, a Drawing as PDF or PNG. Forms, Sites and folders fail with `NotDownloadable`. With `range` (`offset`, `length`), only those bytes of a file stored in Drive, with `part` saying where they are, so a file of any size is read in parts |
-| `google-drive::files::upload` | A new file into My Drive or a folder that is [not shared](#shared-folders), optionally made a Google Doc, Sheet or Slides; or, with `replace_id`, a new version of a file. One multipart request, so a file never exists without its name |
+| `google-drive::files::upload` | A new file into My Drive or a folder that is [not shared](#what-asks-first), optionally made a Google Doc, Sheet or Slides. One multipart request, so a file never exists without its name |
+| `google-drive::files::replace` | A new version of a file, from the bytes of another file of the person's. [Asks the person first](#what-asks-first) |
 | `google-drive::revisions::download` | An earlier version of a file with bytes |
 | `google-drive::revisions::restore` | Make an earlier version current, by uploading it again as the newest; a Google Doc, Sheet or Slides refuses with `NotOffered` and its route |
 
-### Shared folders
+### What asks first
 
-What is put into a folder goes to everyone the folder is shared with. So `google-drive::files::upload` and `google-drive::files::copy` first ask Drive about the folder and refuse one that is shared, is in a shared drive, or that Drive says nothing of, with `ServiceRefused` (403) and before anything is made. A Google Form is refused too, unless `google-forms` asks: Google doesn't say whether the copy of a published form starts out public. A copy without `parent_id` goes next to its original, so that folder is looked at, and named to Drive, so the copy lands there. A new file or copy is also kept from an organisation's default of showing new files to everyone in it (`ignoreDefaultVisibility`). To put something into a shared folder, put it in My Drive (`root`) and move it with `google-drive::files::update`, a function a deployment can hold for the person. Between the look and the write somebody could still share the folder.
+An upload and a copy that stay the person's own run without asking. What reaches others, or may, is refused there with `ServiceRefused` (403) before anything is made, and has a function of its own that runs once the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/blob/main/packages/person-approval/README.md)).
 
-`google-docs`, `google-sheets`, `google-slides` and `google-forms` copy and import through these two, so the same holds there. A `replace_id` gives an existing file a new version where it is, for everyone who can open that file already, its public link included; Drive keeps the version before. That is an edit of the file, as writing into a shared document is, so it is not refused.
+| Refused by `::upload` and `::copy` | Why | Instead |
+| --- | --- | --- |
+| A folder that is shared, is in a shared drive, or that Drive says nothing of | Everyone the folder is shared with gets the file. A copy without `parent_id` goes next to its original, so that folder is looked at | `google-drive::files::copy-any` from My Drive |
+| A new version of an existing file (`replace_id`) | Everyone who can open the file gets it, through its public link too | `google-drive::files::replace` |
+| Copying a Google Sheet | The copy brings a copy of the form it collects answers from. Google says which sheet a form fills, not the other way round, so every Sheet counts | `google-drive::files::copy-any` |
+| Copying a Google Form | Google doesn't say whether the copy of a published form starts out taking answers. `google-forms` may, for its own `google-forms::forms::copy` | `google-drive::files::copy-any` |
+| Copying a shortcut | It may point to any of these | The file it points to, by its own id |
+| Converting to a Google Sheet, unless the file is UTF-8 CSV or TSV without a function in it | A formula such as `=IMAGE(…)` sends what is in the sheet to an address. An Office file isn't looked into. `google-sheets` may, for its own `google-sheets::spreadsheets::import` | Upload it unconverted, then `google-drive::files::copy-any` with `convert_to` |
+
+To replace a file's content or put new content into a shared folder, upload it to My Drive first, then name that file. So the bytes are never among the arguments the person approves: they read both names, the type and the size, and can open the file in Drive before they decide. The call gives names, types and sizes as `google-drive::files::get` does, and the worker refuses (409) when Drive has others. For a new version the content has to come from a file of the person's own that isn't shared, so nobody else can change it in between.
+
+A new file or copy is visible to the person alone, whatever their organisation's default for new files (`ignoreDefaultVisibility`). Drive keeps the version before a replaced one [for 30 days, or until there are 100 newer ones](https://support.google.com/drive/answer/2409045).
+
+`google-docs`, `google-sheets`, `google-slides` and `google-forms` copy and import through `::upload` and `::copy`, so the same holds there.
 
 **Sharing**
 

@@ -143,7 +143,7 @@ test("an upload is one multipart request: metadata, then the bytes", async () =>
   assert.ok(text.endsWith(`--${boundary}--`));
 });
 
-test("a new version replaces a file's bytes, and a Google conversion is asked by type", async () => {
+test("a Google conversion is asked by type", async () => {
   const { run, sent } = withConnect(
     served,
     { body: DOC, status: 200 },
@@ -154,11 +154,9 @@ test("a new version replaces a file's bytes, and a Google conversion is asked by
       base64: PNG,
       content_type: "application/msword",
       convert_to: "document",
-      replace_id: ID,
+      name: "letter",
     })
   );
-  assert.equal(sent[0]?.method, "PATCH");
-  assert.equal(sent[0]?.path, `/upload/drive/v3/files/${ID}`);
   const text = Buffer.from(sent[0]?.body_base64 ?? "", "base64").toString(
     "latin1"
   );
@@ -172,7 +170,7 @@ test("a new file needs a name", async () => {
     { service: service.service }
   );
   const result = await run(
-    call(uploadFile, { base64: PNG, content_type: "image/png" })
+    call(uploadFile, { base64: PNG, content_type: "image/png", name: "" })
   );
   assert.equal(result._tag, "Failure");
   assert.equal(sent.length, 0);
@@ -238,7 +236,7 @@ test("an upload refuses what would break it before anything is sent", async () =
     { service: service.service }
   );
   for (const input of [
-    { base64: PNG, content_type: "image/png", parent_id: "f1", replace_id: ID },
+    { base64: PNG, content_type: "image/png", name: "a.png", replace_id: ID },
     { base64: PNG, content_type: "image/png\r\nX: y", name: "a.png" },
     { base64: PNG, content_type: "", name: "a.png" },
     { base64: "abcde", content_type: "image/png", name: "a.png" },

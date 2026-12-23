@@ -14,4 +14,5 @@ export * from "./contracts/account.ts";
 export * from "./contracts/planned.ts";
 export * from "./contracts/browser.ts";
 export * from "./contracts/bytes.ts";
+export * from "./contracts/asked.ts";
 export * from "./contracts/whole-only.ts";

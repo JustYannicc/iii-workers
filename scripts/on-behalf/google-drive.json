@@ -25,13 +25,11 @@
     "google-drive::drives::hide",
     "google-drive::drives::unhide",
     "google-drive::drives::update",
-    "google-drive::files::copy",
     "google-drive::files::create",
     "google-drive::files::create-app",
     "google-drive::files::delete",
     "google-drive::files::empty-trash",
     "google-drive::files::update",
-    "google-drive::files::upload",
     "google-drive::labels::modify",
     "google-drive::permissions::delete",
     "google-drive::replies::delete",
@@ -40,5 +38,9 @@
     "google-drive::revisions::update",
     "google-drive::settings::update",
     "google-drive::users::block"
+  ],
+  "exits": [
+    {"id":"google-drive::files::copy","to":"nobody_else","why":"refuses a shared folder, a Google Sheet, a Google Form and a shortcut, so the copy is the person's alone; google-drive::files::copy-any asks"},
+    {"id":"google-drive::files::upload","to":"nobody_else","why":"makes a new file only, refuses a shared folder and a Google Sheet that may fetch an address; google-drive::files::replace and ::copy-any ask"}
   ]
 }

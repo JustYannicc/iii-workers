@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
-import { implement } from "iii-effect";
+import { callerIs, implement } from "iii-effect";
 
 import {
   downloadFile,
@@ -19,6 +19,7 @@ import {
 import {
   ask,
   below,
+  CONVERT,
   DETAIL_FIELDS,
   detailed,
   DriveFile,
@@ -28,11 +29,13 @@ import {
   note,
   notShared,
   ONLY_MINE,
+  refuse,
   SHORTCUT,
 } from "./drive.ts";
 import { fileIdOf } from "./links.ts";
 import { partOf, rangeHeader } from "./parts.ts";
 import { service } from "./service.ts";
+import { isPlainTable } from "./table-text.ts";
 
 const GOOGLE = "application/vnd.google-apps.";
 const PDF = "application/pdf";
@@ -150,12 +153,6 @@ export const downloadFileLive = implement(downloadFile, (input) =>
   })
 );
 
-const CONVERT: Readonly<Record<string, string>> = {
-  document: `${GOOGLE}document`,
-  presentation: `${GOOGLE}presentation`,
-  spreadsheet: `${GOOGLE}spreadsheet`,
-};
-
 /** One multipart/related body: the file's metadata as JSON, then its bytes. */
 const multipart = (
   metadataJson: string,
@@ -174,12 +171,37 @@ const multipart = (
   };
 };
 
-// https://developers.google.com/workspace/drive/api/guides/manage-uploads#multipart
-export const uploadFileLive = implement(uploadFile, (input) =>
-  Effect.gen(function* upload() {
+/** google-sheets' own import has its place in a deployment's lists, as this function has. */
+const isSheets = (worker: string) => worker === "google-sheets";
+
+/** Fails for what only the person may let happen: google-drive::files::upload is for the rest. */
+const onlyNewAndOwn = (input: typeof uploadFile.input.Type) =>
+  Effect.gen(function* newAndOwn() {
+    if (input.replace_id !== undefined) {
+      return yield* refuse(
+        403,
+        "a new version goes to everyone who can open the file: upload the content as a file of its own, then use google-drive::files::replace, which needs the person's approval"
+      );
+    }
+    if (
+      input.convert_to === "spreadsheet" &&
+      !isPlainTable(input.content_type, input.base64) &&
+      !(yield* callerIs(isSheets))
+    ) {
+      return yield* refuse(
+        403,
+        "a formula in the Google Sheet may fetch an address: upload the file as it is, without convert_to, then make it a Sheet with google-drive::files::copy-any, which needs the person's approval"
+      );
+    }
     if (input.parent_id !== undefined) {
       yield* notShared(input.account, input.parent_id);
     }
+  });
+
+// https://developers.google.com/workspace/drive/api/guides/manage-uploads#multipart
+export const uploadFileLive = implement(uploadFile, (input) =>
+  Effect.gen(function* upload() {
+    yield* onlyNewAndOwn(input);
     const meta = given({
       description: input.description,
       mimeType:
@@ -190,20 +212,11 @@ export const uploadFileLive = implement(uploadFile, (input) =>
     const uploaded = yield* ask(DriveFileDetails, {
       account: input.account,
       bytes: multipart(JSON.stringify(meta), input.content_type, input.base64),
-      method: input.replace_id === undefined ? "POST" : "PATCH",
-      ...(input.replace_id === undefined
-        ? { path: "/upload/drive/v3/files" }
-        : {
-            params: { id: input.replace_id },
-            path: "/upload/drive/v3/files/{id}",
-          }),
+      method: "POST",
+      path: "/upload/drive/v3/files",
       query: {
         fields: DETAIL_FIELDS,
-        // Left out of a new version: its file keeps the visibility it has.
-        ignoreDefaultVisibility:
-          input.replace_id === undefined
-            ? ONLY_MINE.ignoreDefaultVisibility
-            : undefined,
+        ...ONLY_MINE,
         supportsAllDrives: true,
         uploadType: "multipart",
       },
@@ -212,13 +225,31 @@ export const uploadFileLive = implement(uploadFile, (input) =>
       file: {
         converted: input.convert_to ?? null,
         id: uploaded.id,
-        new_version: input.replace_id !== undefined,
         size: sizeOf(input.base64),
       },
     });
     return detailed(uploaded);
   })
 );
+
+/** Bytes as a file's newest version, where the file is; Drive keeps the versions before. */
+export const newVersion = (
+  account: string | undefined,
+  id: string,
+  bytes: { readonly base64: string; readonly content_type: string }
+) =>
+  ask(DriveFileDetails, {
+    account,
+    bytes,
+    method: "PATCH",
+    params: { id },
+    path: "/upload/drive/v3/files/{id}",
+    query: {
+      fields: DETAIL_FIELDS,
+      supportsAllDrives: true,
+      uploadType: "media",
+    },
+  });
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/get
 const Revision = Schema.Struct({ id: Schema.String, mimeType: Schema.String });
@@ -285,17 +316,9 @@ export const restoreRevisionLive = implement(restoreRevision, (input) =>
         )
       )
     );
-    const restored = yield* ask(DriveFileDetails, {
-      account: input.account,
-      bytes: { base64: got.base64, content_type: got.mime_type },
-      method: "PATCH",
-      params: { id: input.file_id },
-      path: "/upload/drive/v3/files/{id}",
-      query: {
-        fields: DETAIL_FIELDS,
-        supportsAllDrives: true,
-        uploadType: "media",
-      },
+    const restored = yield* newVersion(input.account, input.file_id, {
+      base64: got.base64,
+      content_type: got.mime_type,
     });
     yield* note({
       revision: { file_id: input.file_id, id: input.id, restored: true },
