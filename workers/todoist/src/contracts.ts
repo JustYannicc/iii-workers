@@ -10,7 +10,15 @@ import {
   NeedsPersonApproval,
 } from "person-approval/contract";
 
-import { todoist } from "./service.ts";
+import {
+  account,
+  ById,
+  cursor,
+  Done,
+  Failure,
+  limit,
+  optional,
+} from "./fields.ts";
 import {
   Comment,
   Label,
@@ -20,25 +28,81 @@ import {
   Task,
 } from "./shapes.ts";
 
-export { Comment, Due, Label, Project, Section, Task, page } from "./shapes.ts";
+export {
+  createProject,
+  archiveProject,
+  deleteProject,
+  archiveWholeProject,
+  describeArchiveWholeProject,
+  describeDeleteProject,
+  listArchivedProjects,
+  listCollaborators,
+  unarchiveProject,
+  updateProject,
+} from "./project-contracts.ts";
+export {
+  archiveSection,
+  createSection,
+  deleteSection,
+  describeDeleteSection,
+  getSection,
+  listArchivedSections,
+  unarchiveSection,
+  updateSection,
+} from "./section-contracts.ts";
+export {
+  createLabel,
+  deleteLabel,
+  describeDeleteLabel,
+  getLabel,
+  updateLabel,
+} from "./label-contracts.ts";
+export {
+  deleteComment,
+  describeDeleteComment,
+  describeUpdateComment,
+  getComment,
+  updateComment,
+} from "./comment-contracts.ts";
+export {
+  createReminder,
+  deleteReminder,
+  describeDeleteReminder,
+  getReminder,
+  listReminders,
+  NotTheirReminder,
+  OtherKindOfReminder,
+  updateReminder,
+} from "./reminder-contracts.ts";
+export {
+  createFilter,
+  deleteFilter,
+  describeDeleteFilter,
+  Filter,
+  listFilters,
+  updateFilter,
+} from "./filter-contracts.ts";
+export {
+  assignTask,
+  deleteTask,
+  describeAssignTask,
+  describeDeleteTask,
+} from "./task-contracts.ts";
+export { AsksFirst } from "./asks-first.ts";
+export { Failure, NotWhatWasApproved } from "./fields.ts";
+export {
+  Collaborator,
+  Comment,
+  Due,
+  Label,
+  Project,
+  Reminder,
+  Section,
+  Task,
+  page,
+} from "./shapes.ts";
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NeedsPersonApproval } from "person-approval/contract";
-
-/** What any Todoist function can fail with. The first two say what a person has to do. */
-export const { Failure } = todoist;
-const { account } = todoist;
-const optional = <S extends Schema.Top>(schema: S, description: string) =>
-  Schema.optionalKey(schema.annotate({ description }));
-
-const cursor = optional(
-  Schema.String,
-  "next_cursor of the previous page, to read the page after it."
-);
-const limit = optional(
-  Schema.Int.check(Schema.isBetween({ maximum: 200, minimum: 1 })),
-  "Most items to return, 50 unless given."
-);
-const ById = Schema.Struct({ account, id: Id });
 
 const priority = optional(
   Schema.Int.check(Schema.isBetween({ maximum: 4, minimum: 1 })),
@@ -171,8 +235,6 @@ export const updateTask = defineFunction({
   output: Task,
 });
 
-const Done = Schema.Struct({ id: Id });
-
 export const closeTask = defineFunction({
   description:
     "Completes one task of a Todoist account. A recurring task moves to its next date instead. In a shared project it refuses a task somebody else made, assigned or has, and one with sub-tasks, since Todoist may tell them: todoist::tasks::close-shared is for those.",
@@ -190,15 +252,6 @@ export const reopenTask = defineFunction({
   id: "todoist::tasks::reopen",
   input: ById,
   onBehalf: "nobody_else",
-  output: Done,
-});
-
-export const deleteTask = defineFunction({
-  description:
-    "Deletes one task of a Todoist account for good, with its sub-tasks. To finish a task, use todoist::tasks::close.",
-  error: Failure,
-  id: "todoist::tasks::delete",
-  input: ById,
   output: Done,
 });
 

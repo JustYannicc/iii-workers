@@ -1,0 +1,79 @@
+// The person's own labels. Making and changing one can be taken back, so both run
+// (`onBehalf: "nobody_else"`), though a task others share may carry it. Deleting one takes it off
+// every such task for good: only on the person's approval of exactly that call
+// (`onBehalf: "sends"`).
+import { Id } from "connect/service";
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
+
+import {
+  account,
+  ById,
+  changesSomething,
+  Color,
+  Done,
+  Failure,
+  nameNow,
+  optional,
+  SendFailure,
+} from "./fields.ts";
+import { Label } from "./shapes.ts";
+
+const LabelName = Schema.NonEmptyString.check(Schema.isMaxLength(128));
+
+const looks = {
+  color: optional(Color, "The label's color."),
+  is_favorite: optional(
+    Schema.Boolean,
+    "Whether it is among the person's favorites."
+  ),
+};
+
+export const getLabel = defineFunction({
+  description: "Reads one personal label of a Todoist account by its id.",
+  error: Failure,
+  id: "todoist::labels::get",
+  input: ById,
+  output: Label,
+  readOnly: true,
+});
+
+export const createLabel = defineFunction({
+  description:
+    "Makes a personal label in a Todoist account. A task takes it by name, in labels of todoist::tasks::update.",
+  error: Failure,
+  id: "todoist::labels::create",
+  input: Schema.Struct({ ...looks, account, name: LabelName }),
+  onBehalf: "nobody_else",
+  output: Label,
+});
+
+export const updateLabel = defineFunction({
+  description:
+    "Renames one personal label of a Todoist account or changes its color or favorite; fields left out stay.",
+  error: Failure,
+  id: "todoist::labels::update",
+  input: Schema.Struct({
+    ...looks,
+    account,
+    id: Id,
+    name: optional(LabelName, "The label's new name."),
+  }).check(changesSomething("name", "color", "is_favorite")),
+  onBehalf: "nobody_else",
+  output: Label,
+});
+
+export const deleteLabel = defineFunction({
+  approvalDescribe: describeId({ id: "todoist::labels::delete" }),
+  description:
+    "Deletes one personal label of a Todoist account for good and takes it off every task, those in shared projects included. It runs only after the person approves exactly this call.",
+  error: SendFailure,
+  id: "todoist::labels::delete",
+  input: Schema.Struct({ account, id: Id, name_now: nameNow("label") }),
+  onBehalf: "sends",
+  output: Done,
+});
+
+/** What the person approving a deletion reads; approval-gate calls it. It changes nothing. */
+export const describeDeleteLabel = describeContract(deleteLabel);

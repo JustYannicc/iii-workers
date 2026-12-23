@@ -1,6 +1,6 @@
 # todoist
 
-Todoist's tasks, projects, sections, labels and comments as functions on the engine, for any Todoist account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). It is the first service built on connect and the one to copy for the next.
+Todoist's tasks, projects, sections, labels, comments, reminders and filters as functions on the engine, for any Todoist account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). It is the first service built on connect and the one to copy for the next.
 
 The worker holds no token. It tells connect how Todoist signs people in, and sends every request through `connect::request`, which adds the account's token and renews it.
 
@@ -45,7 +45,7 @@ iii call connect::accounts::sign-in service=todoist account=work   # the link to
 
 ## Functions
 
-Every function takes `account`, the name of a connected Todoist account, and uses the default account without it. Reads are marked `readOnly` on their contracts and listed in `iii-permissions.yaml`; everything else writes to the person's Todoist.
+Every function takes `account`, the name of a connected Todoist account, and uses the default account without it. Reads are marked `readOnly` on their contracts and listed in `iii-permissions.yaml`.
 
 What may tell somebody else is a function of its own. In a shared project (or a team's, a public one, or any Todoist says too little about) everyone sees what is done, but Todoist tells people only of some of it:
 
@@ -55,6 +55,10 @@ What may tell somebody else is a function of its own. In a shared project (or a 
 
 The `-shared` function beside each of those three does it there, once per call the person approved: they read the project's name and the task's title, which the call gives and the worker checks against Todoist before it does anything.
 
+What reaches a person, or takes something others share away for good, is a send (`onBehalf: "sends"`, marked **asks** below): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and sends nothing. An id says nothing to a person, so each of those calls also carries what the thing is called now: `name_now`, `task_now`, the names of every project below one (`sub_projects`), how many open tasks are below one (`sub_tasks`), or how a comment begins, how much follows and the file attached to it (`starts_with`, `more_characters` and `file_name`, as `todoist::comments::get` gives them). The person reads it, and the worker checks it against Todoist before it changes anything. Put these functions in approval-gate's `always_ask`.
+
+Every other write can be taken back and runs without asking, though others in a shared project may notice it. `todoist::projects::archive` looks first whether projects are below the one it is given, and fails with `AsksFirst`, naming `todoist::projects::archive-whole`, before anything is changed. `todoist::reminders::delete` and `todoist::filters::delete` reach nobody else but delete for good, so they carry a line for the gate to ask with, and check the words in it the same way: put them in `always_ask` too.
+
 | Function | Does |
 | --- | --- |
 | `todoist::tasks::list` | Open tasks, by project, section, label or Todoist filter |
@@ -63,13 +67,39 @@ The `-shared` function beside each of those three does it there, once per call t
 | `todoist::tasks::create` | Add a task |
 | `todoist::tasks::update` | Change a task's fields |
 | `todoist::tasks::close`, `todoist::tasks::reopen` | Complete a task, or undo that |
-| `todoist::tasks::close-shared`, `::reopen-shared` | The same in a shared project where Todoist may tell somebody else, each call approved by the person |
-| `todoist::tasks::delete` | Remove a task for good, in any project: a deployment that lets agents change tasks without asking should still ask before this |
-| `todoist::projects::list`, `todoist::projects::get` | Projects |
-| `todoist::sections::list` | Sections, of one project or all |
-| `todoist::labels::list` | Personal labels |
-| `todoist::comments::list`, `todoist::comments::create` | Comments on a task or a project |
-| `todoist::comments::create-shared` | Comment on a shared project or a task in one, approved by the person |
+| `todoist::tasks::close-shared`, `::reopen-shared` | The same in a shared project where Todoist may tell somebody else (**asks**) |
+| `todoist::tasks::assign` | Give a task in a shared project to someone, or to nobody (**asks**) |
+| `todoist::tasks::delete` | Remove a task for good, with those below it, in any project (**asks**) |
+| `todoist::projects::list`, `todoist::projects::get`, `todoist::projects::list-archived` | Projects, and the archived ones |
+| `todoist::projects::create` | Make a project of the person's own |
+| `todoist::projects::update` | Rename a project, or change its notes, color, view or favorite |
+| `todoist::projects::archive` | Put away a project that has none below it |
+| `todoist::projects::archive-whole` | Put away a project with every project below it (**asks**) |
+| `todoist::projects::unarchive` | Take one project out of the archive, alone and below no other |
+| `todoist::projects::delete` | Remove a project for good, with every project below it and all their sections and tasks (**asks**) |
+| `todoist::collaborators::list` | Who a project is shared with |
+| `todoist::sections::list`, `todoist::sections::get`, `todoist::sections::list-archived` | Sections, of one project or all, and a project's archived ones |
+| `todoist::sections::create`, `todoist::sections::update` | Add a section to a project, or change its name or notes |
+| `todoist::sections::archive`, `todoist::sections::unarchive` | Put a section away, or bring it back |
+| `todoist::sections::delete` | Remove a section for good, with its tasks (**asks**) |
+| `todoist::labels::list`, `todoist::labels::get` | Personal labels |
+| `todoist::labels::create` | Make a personal label |
+| `todoist::labels::update` | Rename a label, or change its color or favorite |
+| `todoist::labels::delete` | Remove a label for good, from every task too (**asks**) |
+| `todoist::comments::list`, `todoist::comments::get`, `todoist::comments::create` | Comments on a task or a project |
+| `todoist::comments::create-shared` | Comment on a shared project or a task in one (**asks**) |
+| `todoist::comments::update` | Replace a comment's text (**asks**) |
+| `todoist::comments::delete` | Remove a comment for good (**asks**) |
+| `todoist::reminders::list`, `todoist::reminders::get` | Reminders, of one task or all |
+| `todoist::reminders::create`, `todoist::reminders::update` | Remind the person of a task, or change when |
+| `todoist::reminders::delete` | Remove one of the person's reminders for good |
+| `todoist::filters::list` | Saved filters, each with its query |
+| `todoist::filters::create`, `todoist::filters::update` | Save a filter, or change it |
+| `todoist::filters::delete` | Remove a saved filter for good |
+
+Deleting a project needs the right `project:delete`, which connect has asked Todoist for only since this worker had the function: an account connected before gets `SignInRequired` with the link to sign in again. Todoist deletes a workspace's project only for its admin and only once it is archived. Reminders, filters and the number of labels depend on the person's Todoist plan; Todoist refuses what it does not include (`ServiceRefused`, 403).
+
+Not here: reminders at a place, reminding someone else, a workspace's shared filters, folders, inviting people to a project (Todoist takes it only on its sync endpoint), and changing the order of projects, sections and labels.
 
 ```sh
 pnpm --filter connect dev
@@ -121,7 +151,11 @@ What a subscriber may rely on:
 | `SignInRequired` | The sign-in was revoked or can no longer be renewed | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Todoist or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Todoist answered with an error, such as 404 for an unknown task; or somebody else may be told (403), or the title or name given is not Todoist's (409), and nothing was done | Read its `reason` |
-| `NeedsPersonApproval` | A `-shared` function was called without the person's approval of exactly that call | Ask them |
+| `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
+| `NotWhatWasApproved` | The id names something else than the call says; nothing was changed. `reason`: `reads_otherwise`, `sub_projects_differ`, `sub_tasks_differ`, `not_among_collaborators`, or `not_there` for a filter the account does not have | Read it again and ask with what it is called now |
+| `AsksFirst` | Projects are below the one to archive; nothing was changed | Call the function in `function_id`, which asks the person |
+| `NotTheirReminder` | The reminder goes to someone else in a shared project; nothing was changed | The person changes it in Todoist |
+| `OtherKindOfReminder` | Minutes were given for a reminder at a set time, or a time for one before its task; nothing was changed | Make a new one and delete this one |
 | `UnexpectedAnswer` | Todoist answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Writing the next service
@@ -137,9 +171,14 @@ What a subscriber may rely on:
 | File | For |
 | --- | --- |
 | `src/service.ts` | How Todoist signs people in and where its API lives |
-| `src/contracts.ts` | The functions' contracts |
-| `src/shapes.ts` | What Todoist answers: a task, a project, a section, a label, a comment, a page |
-| `src/tasks.ts`, `src/projects.ts` | The handlers: tasks; projects, sections, labels and comments |
+| `src/contracts.ts` | The functions' contracts, those in the files below included |
+| `src/project-contracts.ts` and its siblings for tasks given or deleted, sections, labels, comments, reminders and filters | The contracts of the changes, one file per thing |
+| `src/fields.ts`, `src/shapes.ts` | The fields and failures the contracts share; what Todoist answers |
+| `src/tasks.ts`, `src/projects.ts` | The handlers: tasks; the lists of projects, sections, labels and comments |
+| `src/project-changes.ts` and its siblings, `src/reminders.ts`, `src/filters.ts` | The handlers of the changes |
+| `src/when.ts` | When a reminder goes off, in plain words |
+| `src/asks-first.ts` | How a function that runs refuses what belongs to one that asks |
+| `src/approved.ts` | Checking that an approved call's id names what the person read, and the words they read |
 | `src/places.ts` | Who may be told of a change, and the refusal when that is somebody else |
 | `src/shared.ts` | What may tell somebody else, and the line the person approving one reads |
 | `src/events.ts` | `todoist::on-task-changed` and the sync poll behind it |

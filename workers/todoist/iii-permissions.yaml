@@ -1,11 +1,23 @@
 # Agent permissions for the todoist worker. First match wins.
 #
-# Reading a person's tasks, projects, sections, labels and comments changes nothing, so an agent
-# may do it without approval. Everything that writes to Todoist is left out and needs approval.
-# What may tell somebody else is a function of its own (`…-shared`), which asks the person itself:
-# comment, close and reopen refuse where that can happen. Creating and changing a task tells nobody,
-# in a shared project either, so a deployment may let agents call these five without asking.
-# Deleting is for good in any project.
+# Reading a person's tasks, projects, sections, labels, comments, reminders and filters changes
+# nothing, so an agent may do it without approval. No write is listed: whether an agent's call of one
+# waits for the person is then up to the deployment's gate and its mode.
+#
+# The worker itself holds these to the person's approval of exactly that call (package
+# person-approval), and refuses without it, since they reach someone or take something others share
+# away for good: the `…-shared` functions, todoist::tasks::assign and ::delete,
+# todoist::comments::update and ::delete, todoist::projects::archive-whole and ::delete,
+# todoist::sections::delete and todoist::labels::delete. Keep them in approval-gate's always_ask,
+# where no mode or grant lifts it.
+#
+# Keep todoist::reminders::delete and todoist::filters::delete there too: they reach nobody else, so
+# the worker does not refuse without an approval, but they delete for good.
+#
+# Every other write can be taken back and runs without asking; todoist::tasks::close and ::reopen
+# and todoist::comments::create refuse where Todoist may tell somebody else.
+#
+# The ::describe functions are what the person reads there; they change nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for. The same reads,
@@ -23,6 +35,28 @@ rules:
   - todoist::tasks::list-completed
   - todoist::projects::list
   - todoist::projects::get
+  - todoist::projects::list-archived
+  - todoist::collaborators::list
   - todoist::sections::list
+  - todoist::sections::get
+  - todoist::sections::list-archived
   - todoist::labels::list
+  - todoist::labels::get
   - todoist::comments::list
+  - todoist::comments::get
+  - todoist::reminders::list
+  - todoist::reminders::get
+  - todoist::filters::list
+  - todoist::tasks::assign::describe
+  - todoist::tasks::delete::describe
+  - todoist::projects::archive-whole::describe
+  - todoist::projects::delete::describe
+  - todoist::sections::delete::describe
+  - todoist::labels::delete::describe
+  - todoist::comments::update::describe
+  - todoist::comments::delete::describe
+  - todoist::tasks::close-shared::describe
+  - todoist::tasks::reopen-shared::describe
+  - todoist::comments::create-shared::describe
+  - todoist::reminders::delete::describe
+  - todoist::filters::delete::describe

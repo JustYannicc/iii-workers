@@ -5,7 +5,11 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { commentChangesLive } from "./comment-changes.ts";
 import { taskEvents } from "./events.ts";
+import { filtersLive } from "./filters.ts";
+import { labelChangesLive } from "./label-changes.ts";
+import { projectChangesLive } from "./project-changes.ts";
 import {
   createCommentLive,
   getProjectLive,
@@ -14,13 +18,15 @@ import {
   listProjectsLive,
   listSectionsLive,
 } from "./projects.ts";
+import { remindersLive } from "./reminders.ts";
+import { sectionChangesLive } from "./section-changes.ts";
 import { todoist } from "./service.ts";
 import { settings } from "./settings.ts";
 import { sharedHandlers } from "./shared.ts";
+import { taskChangesLive } from "./task-changes.ts";
 import {
   closeTaskLive,
   createTaskLive,
-  deleteTaskLive,
   getTaskLive,
   listCompletedTasksLive,
   listTasksLive,
@@ -31,7 +37,7 @@ import {
 const worker = layer({
   connections: manifest.connections,
   description:
-    "Todoist's tasks, projects, sections, labels and comments as functions.",
+    "Todoist's tasks, projects, sections, labels, comments, reminders and filters as functions.",
   name: manifest.name,
   version: manifest.version,
 });
@@ -44,13 +50,19 @@ const functions = serve(
   updateTaskLive,
   closeTaskLive,
   reopenTaskLive,
-  deleteTaskLive,
   listProjectsLive,
   getProjectLive,
   listSectionsLive,
   listLabelsLive,
   listCommentsLive,
   createCommentLive,
+  ...taskChangesLive,
+  ...projectChangesLive,
+  ...sectionChangesLive,
+  ...labelChangesLive,
+  ...commentChangesLive,
+  ...remindersLive,
+  ...filtersLive,
   ...sharedHandlers
 );
 

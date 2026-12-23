@@ -5,7 +5,6 @@ import { EvlogLogger, implement } from "iii-effect";
 import {
   closeTask,
   createTask,
-  deleteTask,
   getTask,
   listCompletedTasks,
   listTasks,
@@ -106,18 +105,18 @@ const update = ({ account, id, ...fields }: typeof updateTask.input.Type) =>
     })
     .pipe(todoist.as(Task));
 
-// Finishing, reopening and deleting a task answer with nothing; the task's id is handed back. The
+// Finishing and reopening a task answer with nothing; the task's id is handed back. The
 // action's own segment is part of the template, never a param: a param is one encoded segment, so
 // "/close" would go out as %2Fclose, and an empty one is refused.
 const act =
-  (method: "POST" | "DELETE", path: string) =>
+  (path: string) =>
   ({ account, id }: typeof closeTask.input.Type) =>
     todoist
-      .send({ account, method, params: { task: id }, path })
+      .send({ account, method: "POST", params: { task: id }, path })
       .pipe(Effect.as({ id }));
 
-export const close = act("POST", "/api/v1/tasks/{task}/close");
-export const reopen = act("POST", "/api/v1/tasks/{task}/reopen");
+export const close = act("/api/v1/tasks/{task}/close");
+export const reopen = act("/api/v1/tasks/{task}/reopen");
 
 // What others in a shared project may see and can be taken back runs; Todoist tells nobody of it.
 export const createTaskLive = implement(createTask, create);
@@ -141,10 +140,4 @@ export const reopenTaskLive = implement(reopenTask, (input) =>
     "reopen",
     "todoist::tasks::reopen-shared"
   ).pipe(Effect.andThen(reopen(input)))
-);
-
-// Gone for good wherever the task is, so it has no variant of its own: it is always to be asked.
-export const deleteTaskLive = implement(
-  deleteTask,
-  act("DELETE", "/api/v1/tasks/{task}")
 );

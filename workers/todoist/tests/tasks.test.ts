@@ -9,17 +9,11 @@ import { test } from "vitest";
 
 import {
   createTask,
-  deleteTask,
   getTask,
   listTasks,
   ServiceRefused,
 } from "../src/contracts.ts";
-import {
-  createTaskLive,
-  deleteTaskLive,
-  getTaskLive,
-  listTasksLive,
-} from "../src/tasks.ts";
+import { createTaskLive, getTaskLive, listTasksLive } from "../src/tasks.ts";
 
 const TASK = {
   added_at: "2026-12-04T10:00:00Z",
@@ -39,10 +33,7 @@ const TASK = {
 };
 
 const withConnect = (answer: Answer | ((sent: Sent) => Answer)) =>
-  connectStandIn(
-    serve(listTasksLive, createTaskLive, getTaskLive, deleteTaskLive),
-    answer
-  );
+  connectStandIn(serve(listTasksLive, createTaskLive, getTaskLive), answer);
 
 test("listing tasks asks connect for the account's tasks and keeps the contract's fields", async () => {
   const { run, sent } = withConnect({
@@ -137,15 +128,4 @@ test("an id that is not an id never becomes part of the address", async () => {
   const result = await run(call(getTask, { id: ".." }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
-});
-
-test("deleting a task sends one request and hands its id back", async () => {
-  const { run, sent } = withConnect({ body: null, status: 204 });
-  const result = await run(call(deleteTask, { id: "t1" }));
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.deepEqual(result.success, { id: "t1" });
-  assert.deepEqual(
-    sent.map((one) => [one.method, one.path]),
-    [["DELETE", "/api/v1/tasks/t1"]]
-  );
 });
