@@ -121,8 +121,9 @@ export interface FunctionSpec<I, O, E> {
  * What a function does in a person's name, for `person-approval` and `pnpm check:worker`:
  * `spends` their money, `sends` something to someone else as them, `acts_physically` in the
  * world (a lock, a heater, a garage door), `sends_to_person`, to the person themselves at the
- * account's own address, or `nobody_else`: it changes only the person's own things or the
- * worker's own state, costs nothing and reaches nobody else. The first three run only on a
+ * account's own address, or `nobody_else`: it changes the person's own things, shared ones in a
+ * way that can be taken back, or the worker's own state, costs nothing, reaches nobody and shows
+ * nobody anything new. The first three run only on a
  * person's approval of exactly that call (`requirePersonApproval`); `sends_to_person` takes its
  * recipient from the account (`thePerson`), never from an argument. `administers` is a write no
  * single approval bounds: running arbitrary code with an account's rights, replacing a whole
@@ -379,8 +380,8 @@ export const defineFunction = <I, O, E = never>(spec: {
   /**
    * What it does in a person's name: `spends` money, `sends` to someone else, `acts_physically`,
    * `administers` (what no single approval bounds; never through an agent, refuses for now),
-   * `sends_to_person`, or `nobody_else` (changes only the person's own things or the worker's own state, costs
-   * nothing, reaches nobody else). See `OnBehalf`; `pnpm check:worker` holds the handler to it.
+   * `sends_to_person`, or `nobody_else` (costs nothing, reaches nobody and shows nobody anything
+   * new). See `OnBehalf`; `pnpm check:worker` holds the handler to it.
    */
   readonly onBehalf?: OnBehalf | undefined;
   /**
