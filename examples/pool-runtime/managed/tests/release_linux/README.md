@@ -91,6 +91,18 @@ Pause the disposable database for 11 seconds and separately interrupt the Gatewa
 
 After each of exits 81 and 82, check the old IDs and socket volumes are gone and a new Gateway serves. Record writer exit to writer readiness separately from readiness to the first successful turn. Exercise TERM at each startup phase and during service, including with a stopped Gateway process. Require 502 and `x-should-retry: false` on both a silent request and an upgrade pending its 101. Repeat with a tools panel read held at its database query. Report each client outcome and the time from supervisor TERM until Gateway exits. A reset, timeout, forced kill or exit at five seconds or later fails the rehearsal. Roll back to six services, then refuse removal of the exact Gateway ID during a writer failure. The host must block with its original project and no new launch. Discard the runner.
 
+### Check the console port
+
+```sh
+python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build-supervised-front-console "$EARLIER_SHA" "$LATER_SHA"
+```
+
+Allow 45 minutes on a fresh hosted ARM64 runner with the same release pair as `--build-supervised-front`. The harness upgrades with `--console`, checks the exact two published ports and connects from the host to `127.0.0.1:18375` under a console tab's name. Every panel must answer or give the wait that `panels.json` allows a young pool. One function of each denied group must exist on the pool engine and be refused. The client tries to observe every function the pool has and may only succeed on the engine's worker changes. It then connects as `pools`, `gateway`, `secrets` and the vault backend, registers their function ids and stays connected across several serving checks. The pool's registrations must keep their owners and the supervisor must see no fault.
+
+One client stays open through writer exit 81 and must read the replaced pool without being restarted. The checks repeat on the new generation. After the Gateway container is killed, a new connection must be refused. A final start without the option must leave the port unpublished.
+
+On a development machine, prove the same access list and all three checks against the pinned engine with `node examples/pool-runtime/managed/tests/console_engine.mjs`. It takes the frozen engine entry, moves it to free loopback ports in a temporary home and runs Gateway's real checks and the supervisor's own reading of the engine. It needs Python 3.10 (`PYTHON` names one). The pool's workers are stand-ins and no container is involved.
+
 ### Check capacity after four complete UTC weeks
 
 Run these commands on **separate fresh hosted ARM64 runners** with the same release pair. The first exercises supervision and shutdown. The second exercises the figures, one automatic writer replacement and a missing quarter. Allow 45 minutes per runner.

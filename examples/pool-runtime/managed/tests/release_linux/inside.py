@@ -46,19 +46,26 @@ def wait_front(child, token, *, phase="serving"):
     raise AssertionError("No expected Gateway state")
 
 
-def private_only(project, child, token):
+def reachable(address, port):
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        return probe.connect_ex((address, port)) == 0
+
+
+def private_only(project, child, token, *, console=False):
     wait_front(child, token, phase="awaiting_configuration")
     members = observe.processes(project)
     assert set(members) == {*observe.IDENTITIES, "gateway"}
     engine = members["engine"]
-    assert engine["HostConfig"]["PortBindings"] == {
-        "8317/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18317"}]}
+    published = {"8317/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18317"}]}
+    if console:
+        published["39875/tcp"] = [{"HostIp": "127.0.0.1", "HostPort": "18375"}]
+    assert engine["HostConfig"]["PortBindings"] == published
+    assert reachable("127.0.0.1", 18375) is console
     for network in engine["NetworkSettings"]["Networks"].values():
         for address in ("127.0.0.1", network["IPAddress"]):
-            for port in (39869, 39874):
-                with socket.socket() as probe:
-                    probe.settimeout(1)
-                    assert probe.connect_ex((address, port)) != 0
+            for port in (39869, 39874, *(() if console else (39875,))):
+                assert not reachable(address, port)
     probe = "fetch('http://127.0.0.1:8317/readyz').then(async r=>console.log(r.status,(await r.json()).ready))"
     end = time.monotonic() + 60
     while True:
@@ -82,7 +89,7 @@ def private_only(project, child, token):
     finally:
         connection.close()
     assert not snapshot(token)["available"]
-    print("Private readiness passed. Default Gateway and both managers unreachable from host.")
+    print("Private readiness passed. Default Gateway and both trusted managers unreachable from host.")
     value = {**config["value"], "listen": "0.0.0.0:8317"}
     trace_checks.call(engine["Id"], "configuration::set", {"id": "gateway", "value": value, "flush": True})
     assert trace_checks.call(engine["Id"], "configuration::get", {"id": "gateway", "raw": True})["value"] == value
@@ -234,7 +241,7 @@ def scenarios(host, tasks, candidate, previous, cluster, supervise, wait_ready, 
         raise AssertionError
 
 
-def exercise(work, host, tasks, install, node_trust, supervise, wait_ready, *, seeded=False):
+def exercise(work, host, tasks, install, node_trust, supervise, wait_ready, *, seeded=False, console=False):
     ca = work / "ca"
     node_trust(host, ca)
     one, two = json.loads((work / "approved.json").read_bytes())
@@ -262,5 +269,9 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready, *, s
             check(project, original.images, directory_only=True, seeded=seeded)
         if seeded:
             seeded_weeks.exercise(host, tasks, candidate, one, cluster, supervise, wait_ready, cutoff)
+            return
+        if console:
+            import inside_console
+            inside_console.exercise(host, tasks, candidate, one, cluster, supervise, wait_ready)
             return
         scenarios(host, tasks, candidate, one, cluster, supervise, wait_ready, rollback, check)

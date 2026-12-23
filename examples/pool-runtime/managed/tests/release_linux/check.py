@@ -61,7 +61,7 @@ def wait_ready(child, task, log, *, supervised_front=False):
 
 @contextmanager
 def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diagnose=True, timing=None, previous=None,
-              supervised_front=False, stop_phase=None):
+              supervised_front=False, console=False, stop_phase=None):
     log = host / (task.name + ".log")
     action = "upgrade" if previous else "start"
     command = [sys.executable, "-IBSu", "managed/installed.py", action, "--engine", host / "engine",
@@ -69,7 +69,7 @@ def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diag
                inputs if inputs is not None else host / "inputs", "--task", task,
                "--pool", "proof", "--origin", "https://console.example.org", mode]
     if supervised_front:
-        command.extend(["--profile", "supervised-front"])
+        command.extend(["--profile", "supervised-front", *(["--console"] if console else [])])
     if stop_phase:
         assert supervised_front and timing is None
         command[2:3] = [HERE / "stop_front.py", stop_phase]
@@ -379,6 +379,7 @@ HOST_MODES = {
     "--build-with-restarts": "--host-restarts",
     "--build-with-gateway": "--host-gateway",
     "--build-supervised-front": "--host-supervised-front",
+    "--build-supervised-front-console": "--host-supervised-front-console",
     "--build-supervised-front-weeks": "--host-supervised-front-weeks",
     **{f"--build-outside-{crash}": f"--host-outside-{crash}" for crash in ("engine", "proxy", "supervisor")},
     **{f"--build-watch-{phase}-{code}": f"--host-watch-{phase}-{code}"
@@ -397,10 +398,11 @@ def exercise_host(mode, work, host, tasks):
     elif mode.startswith("--host-outside-"):
         import outside
         outside.exercise(work, host, tasks, install, node_trust, supervise, wait_ready, mode.split("-")[-1])
-    elif mode in ("--host-supervised-front", "--host-supervised-front-weeks"):
+    elif mode.startswith("--host-supervised-front"):
         import inside
         inside.exercise(work, host, tasks, install, node_trust, supervise, wait_ready,
-                        seeded=mode == "--host-supervised-front-weeks")
+                        seeded=mode == "--host-supervised-front-weeks",
+                        console=mode == "--host-supervised-front-console")
     elif mode == "--host-gateway":
         import gateway
         gateway.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)

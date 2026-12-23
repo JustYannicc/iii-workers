@@ -16,11 +16,18 @@ import {
 import panels from "./panels.json" with { type: "json" };
 
 const browserId = randomUUID();
-const app = registerWorker("ws://127.0.0.1:39869", {
-  enableMetricsReporting: false,
-  otel: { enabled: false },
-  workerName: `browser:${browserId}`,
-});
+// Through the console port a tab lives in the console's namespace and names the pool's.
+const consolePort = process.argv[3] === "--console-port";
+const pool = consolePort ? { namespace: "default" } : {};
+const app = registerWorker(
+  consolePort ? "ws://127.0.0.1:18375" : "ws://127.0.0.1:39869",
+  {
+    ...(consolePort ? { namespace: "console" } : {}),
+    enableMetricsReporting: false,
+    otel: { enabled: false },
+    workerName: `browser:${browserId}`,
+  }
+);
 
 // The browser receives the wire object. The Node SDK prefixes its message
 // with the error code. Remove just that prefix, as iii-effect/sdk-client does.
@@ -71,10 +78,16 @@ const known = new Set([
   "undecodable_failure",
 ]);
 
+// A managed pool withholds a failure's fields from a page and names its code in the message alone.
+const withheld = (error) =>
+  error?.code === "redacted_failure"
+    ? /\(code (?<code>[A-Za-z_]+)\)/u.exec(error.message)?.groups?.code
+    : undefined;
+
 function failure(error) {
   return [
     error?._tag ?? error?.name,
-    error?.code ?? error?.reason ?? error?._tag,
+    withheld(error) ?? error?.code ?? error?.reason ?? error?._tag,
   ].map((part) => (known.has(part) ? part : "unknown"));
 }
 
@@ -180,7 +193,7 @@ try {
     const name = spec.id.split("::").at(-1);
     try {
       const answer = await Effect.runPromise(
-        call(spec, payload, { timeout: 25_000 }).pipe(
+        call(spec, payload, { ...pool, timeout: 25_000 }).pipe(
           Effect.retry({
             schedule: Schedule.spaced("10 seconds"),
             times: 1,
