@@ -33,14 +33,42 @@ export const keepSort = (sort: Sort): void => {
   }
 };
 
-/** Rows as serviceRows gives them, by name, in the order picked. */
+/** Which rows were put first, by name, for the order, tab and search the person chose. */
+export interface Places {
+  readonly chosen: string;
+  readonly first: ReadonlyMap<string, boolean>;
+}
+
+/**
+ * Where each row belongs: a row keeps the place it had when the person chose this order, tab or
+ * search, so one they are signing in on never moves away under them. The same object as `before`
+ * when nothing is new.
+ */
+export const placesOf = (
+  rows: readonly ServiceRow[],
+  sort: Sort,
+  chosen: string,
+  before?: Places
+): Places => {
+  const kept = before?.chosen === chosen ? before : undefined;
+  if (kept !== undefined && rows.every((row) => kept.first.has(row.name))) {
+    return kept;
+  }
+  const now = new Set(sort === "name" ? [] : rowsUnder(rows, sort));
+  return {
+    chosen,
+    first: new Map([
+      ...rows.map((row) => [row.name, now.has(row)] as const),
+      ...(kept?.first ?? []),
+    ]),
+  };
+};
+
+/** Rows as serviceRows gives them, by name, with those put first ahead. */
 export const sorted = (
   rows: readonly ServiceRow[],
-  sort: Sort
-): readonly ServiceRow[] => {
-  if (sort === "name") {
-    return rows;
-  }
-  const first = new Set(rowsUnder(rows, sort));
-  return [...first, ...rows.filter((row) => !first.has(row))];
-};
+  { first }: Places
+): readonly ServiceRow[] => [
+  ...rows.filter((row) => first.get(row.name) === true),
+  ...rows.filter((row) => first.get(row.name) !== true),
+];

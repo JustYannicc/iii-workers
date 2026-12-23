@@ -1491,7 +1491,10 @@ test("a refused sign-in check shows only the status and clears on connection", a
 
 test("an unfinished handoff and a server problem give different next steps", () => {
   assert.match(reasonOf("sign_in_incomplete").text, /closed.*Continue/u);
-  assert.match(reasonOf("sign_in_unavailable").text, /server.*try again/iu);
+  assert.match(
+    reasonOf("sign_in_unavailable").text,
+    /checked or saved.*try again/iu
+  );
 });
 
 for (const [why, words] of [

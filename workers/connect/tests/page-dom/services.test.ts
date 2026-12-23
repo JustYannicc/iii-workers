@@ -212,6 +212,23 @@ test("the order picked puts those first, by name within them, and is there when 
   assert.deepEqual(names(again), ["Example", "Cloudflare 2"]);
 });
 
+test("a row stays where it is when its account changes, until the person picks another tab", () => {
+  localStorage.setItem("connect.services-sort", "attention");
+  onTestFinished(() => {
+    localStorage.clear();
+  });
+  const { show, select, selected } = page(false, true);
+  const names = () =>
+    [...selected().querySelectorAll("li")].map((row) => row.textContent);
+  show([broken], true);
+  assert.deepEqual(names(), ["Example", "Cloudflare 2"]);
+  show([{ ...broken, status: "connected" }], false);
+  assert.deepEqual(names(), ["Example", "Cloudflare 2"]);
+  select("Connected");
+  select("All");
+  assert.deepEqual(names(), ["Cloudflare 2", "Example"]);
+});
+
 test("a kept order this page does not know lists by name", () => {
   onTestFinished(() => {
     localStorage.clear();
