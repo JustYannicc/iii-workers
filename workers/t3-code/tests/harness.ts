@@ -164,6 +164,12 @@ export const harness = () => {
           refusals += 1;
           throw new Error("the session store is away");
         }
+        if (
+          message.role === "assistant" &&
+          (message.model === undefined || message.provider === undefined)
+        ) {
+          throw new Error("invalid request: missing field `model`");
+        }
         const { entries } = sessionOf(session_id);
         if (!entries.has(entry_id)) {
           entries.set(entry_id, message);

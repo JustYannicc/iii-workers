@@ -70,7 +70,7 @@ T3 Code is one of the agents a chat can run on, beside iii's own.
 - **Archived threads:** a message in the chat of one brings the thread back into T3 Code's list.
 - **The title** follows T3 Code's until you give the chat a name of your own.
 - **Questions** become a card with up to four questions of two to four choices. It can be answered on either side. Any other question is answered in T3 Code, and the chat says so.
-- **Deleting a chat** removes it from iii for good. The thread stays in T3 Code.
+- **Deleting a chat** removes it from iii for good. The thread stays in T3 Code. An agent at work in it is stopped first, as iii does for every chat it deletes.
 - **When this worker was away,** the chat catches up with what happened meanwhile. After 30 seconds iii calls the turn failed; the worker opens a new one while the agent still works, and does the same for any other turn iii ended by itself.
 
 What a chat does not show: a thread's pictures and files, the output of commands, in a long thread what lies before its latest part, and in a fork what came before it. iii's harness and session manager write a chat's title and the beginning of its messages into the engine's traces, so those of T3 Code's threads too.

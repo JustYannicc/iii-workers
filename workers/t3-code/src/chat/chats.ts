@@ -12,7 +12,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { reconnects, saidOnce, sayingChanges } from "iii-effect";
+import { reconnects, saidOnce, sayOnChange } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { settings } from "../settings.ts";
@@ -71,6 +71,10 @@ const AGAIN = Schedule.min([
   Schedule.exponential("1 second"),
   Schedule.spaced("15 seconds"),
 ]);
+
+/** What the log calls it. */
+const writing = ({ threadId }: Chat) =>
+  `writing the chat of thread ${threadId}`;
 
 const isPassing = ({ _tag }: { readonly _tag: string }) => _tag !== "T3Away";
 
@@ -175,8 +179,12 @@ export const chatsLayer = Layer.effect(
             chat.nudge = undefined;
           })
         ),
+        Effect.tap(() => sayOnChange(writing(chat), undefined)),
+        Effect.tapErrorTag("CallFailed", ({ code, functionId }) =>
+          // Its message may hold words of the chat.
+          sayOnChange(writing(chat), `${functionId} ${code}`)
+        ),
         // iii was away for a moment: read what the chat shows again and go on from there.
-        sayingChanges("writing a chat of T3 Code", { say: "kind" }),
         Effect.onError(() =>
           Effect.sync(() => {
             readAgain(chat);

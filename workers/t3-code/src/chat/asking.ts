@@ -70,7 +70,16 @@ const showCard = (
     }
     const now = yield* Clock.currentTimeMillis;
     yield* Effect.forEach(
-      cardEntries({ card, id, questions: asked, turnId: turn.id }, now),
+      cardEntries(
+        {
+          card,
+          id,
+          model: chat.view?.model,
+          questions: asked,
+          turnId: turn.id,
+        },
+        now
+      ),
       (entry) => write(chat, entry),
       { discard: true }
     );

@@ -145,50 +145,6 @@ const toolEntries = (item: Item, tool: Tool, at: number): readonly Entry[] => {
   return [call, result];
 };
 
-/**
- * A question card in the conversation. iii's chat draws it from a `harness::ask` call and the
- * result `card`, what the harness answered when it was opened, under the entry id it expects.
- */
-export const cardEntries = (
-  given: {
-    readonly card: Schema.Json;
-    readonly id: string;
-    readonly questions: Schema.Json;
-    readonly turnId: string;
-  },
-  timestamp: number
-): readonly Entry[] => [
-  {
-    id: entryOf(given.id, "ask"),
-    message: {
-      ...answer(
-        [
-          {
-            arguments: { questions: given.questions },
-            function_id: ASK,
-            id: given.id,
-            type: "function_call",
-          },
-        ],
-        timestamp
-      ),
-      stop_reason: "function_call",
-    },
-  },
-  {
-    id: entryOfCard(given.turnId, given.id),
-    message: {
-      content: says("Waits for an answer, here or in T3 Code."),
-      details: given.card,
-      function_call_id: given.id,
-      function_id: ASK,
-      is_error: false,
-      role: "function_result",
-      timestamp,
-    },
-  },
-];
-
 const TICKED = new Map([
   ["completed", "[x]"],
   ["running", "[ ] →"],
@@ -290,18 +246,72 @@ const partsOf = (item: Item): readonly Entry[] => {
   }
 };
 
-/** What the chat shows for `item`, said by `model`; nothing for what only T3 can show. */
-export const entriesFor = (item: Item, model?: ModelChoice): readonly Entry[] =>
-  partsOf(item).map((entry) =>
-    entry.message.role === "assistant" && model !== undefined
+/**
+ * The entry as said by `model`: the console goes on with what the last answer names. iii takes no
+ * answer without both fields.
+ */
+const saidBy =
+  (model: ModelChoice | undefined) =>
+  (entry: Entry): Entry =>
+    entry.message.role === "assistant"
       ? {
           ...entry,
-          // The console goes on with what the last answer names.
           message: {
             ...entry.message,
-            model: model.model,
-            provider: model.instanceId,
+            model: model?.model ?? "",
+            provider: model?.instanceId ?? "",
           },
         }
-      : entry
-  );
+      : entry;
+
+/** What the chat shows for `item`, said by `model`; nothing for what only T3 can show. */
+export const entriesFor = (item: Item, model?: ModelChoice): readonly Entry[] =>
+  partsOf(item).map(saidBy(model));
+
+/**
+ * A question card in the conversation. iii's chat draws it from a `harness::ask` call and the
+ * result `card`, what the harness answered when it was opened, under the entry id it expects.
+ */
+export const cardEntries = (
+  given: {
+    readonly card: Schema.Json;
+    readonly id: string;
+    readonly model: ModelChoice | undefined;
+    readonly questions: Schema.Json;
+    readonly turnId: string;
+  },
+  timestamp: number
+): readonly Entry[] => {
+  const entries: readonly Entry[] = [
+    {
+      id: entryOf(given.id, "ask"),
+      message: {
+        ...answer(
+          [
+            {
+              arguments: { questions: given.questions },
+              function_id: ASK,
+              id: given.id,
+              type: "function_call",
+            },
+          ],
+          timestamp
+        ),
+        stop_reason: "function_call",
+      },
+    },
+    {
+      id: entryOfCard(given.turnId, given.id),
+      message: {
+        content: says("Waits for an answer, here or in T3 Code."),
+        details: given.card,
+        function_call_id: given.id,
+        function_id: ASK,
+        is_error: false,
+        role: "function_result",
+        timestamp,
+      },
+    },
+  ];
+  return entries.map(saidBy(given.model));
+};
