@@ -6,7 +6,7 @@
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 
 import { knownWho, lacksInput } from "./suites.ts";
-import type { AccountRow, Action, SuiteRow } from "./suites.ts";
+import type { AccountRow, Action, DeclaredRow, SuiteRow } from "./suites.ts";
 
 /** A row's status, with the words shown in place of the status's own (look.ts's Look). */
 interface Look {
@@ -72,6 +72,13 @@ export const waitsOnPage = (row: AccountRow): boolean =>
   row.review !== undefined ||
   row.copyBlocked !== undefined;
 
+/**
+ * Whether a key given once is there: given on this page, which has a day, or stored where it goes
+ * by anyone else, which has none. Connect read that one, but never takes it for its own.
+ */
+const isGiven = (declared: DeclaredRow): boolean =>
+  declared.givenAt !== undefined || declared.keptElsewhere;
+
 /** A declared row's status, or none for a row that is not declared or reads as any other. */
 export const declaredLook = (
   suite: SuiteRow,
@@ -105,9 +112,10 @@ export const declaredLook = (
     return NOT_IN_USE;
   }
   if (declared.kind === "one_time") {
-    return declared.givenAt === undefined
-      ? { label: "Not given yet", status: "disconnected" }
-      : { label: "Given", status: "disconnected" };
+    return {
+      label: isGiven(declared) ? "Given" : "Not given yet",
+      status: "disconnected",
+    };
   }
   if (declared.readers !== "none" || working.length === 0) {
     return undefined;
@@ -150,7 +158,7 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
     return "attention";
   }
   if (declared.kind === "one_time") {
-    return declared.givenAt === undefined ? "available" : "done";
+    return isGiven(declared) ? "done" : "available";
   }
   return suite.accounts.length > 0 ? "done" : "available";
 };
@@ -331,11 +339,11 @@ export const declaredLines = (suite: SuiteRow): readonly string[] => {
     lines.push(KEPT_ELSEWHERE);
   }
   if (declared.kind === "one_time") {
-    lines.push(
-      declared.givenAt === undefined
-        ? `Paste the key to give it to ${name}.`
-        : `Given to ${name} on ${dayOf(declared.givenAt)}.`
-    );
+    if (declared.givenAt !== undefined) {
+      lines.push(`Given to ${name} on ${dayOf(declared.givenAt)}.`);
+    } else if (!isGiven(declared)) {
+      lines.push(`Paste the key to give it to ${name}.`);
+    }
   } else if (declared.readers === "none" && suite.accounts.length > 0) {
     lines.push(KEPT_FOR_SETUP);
   }
@@ -375,10 +383,7 @@ export const pasteWords = (
   }
   return suite.declared?.kind === "one_time"
     ? {
-        button:
-          suite.declared.givenAt === undefined
-            ? "Give the key"
-            : "Give a new key",
+        button: isGiven(suite.declared) ? "Give a new key" : "Give the key",
         title: `Give ${suite.name} its key`,
       }
     : { button: `Connect ${suite.name}`, title: `Connect ${suite.name}` };
