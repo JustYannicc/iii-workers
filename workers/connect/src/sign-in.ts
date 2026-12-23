@@ -114,7 +114,7 @@ interface Attempt {
   /** What the same press asks for after this one, each a grant of its own (apart.ts). */
   readonly later: readonly (readonly OAuthService[])[];
   /** What the press came to before this one: absent for the first. */
-  readonly sofar?: Finished;
+  readonly sofar: Finished | undefined;
 }
 
 /** What goes on from one grant of a press to the next. */
@@ -568,7 +568,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           startedOn,
           verifier,
           later: going?.later ?? plan.later,
-          ...(going === undefined ? {} : { sofar: going.sofar }),
+          sofar: going?.sofar,
         });
         const begun: Started = {
           attempt: progress.id,
@@ -928,7 +928,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
        * Starts a press. One that adds only services of suites kept apart asks the provider for
        * those alone: the account's own grant, which has everything else ticked, stays as it is.
        */
-      const press: SignInsShape["start"] = Effect.fnUntraced(
+      const press: (typeof SignIns.Service)["start"] = Effect.fnUntraced(
         function* press(
           given,
           account,

@@ -609,8 +609,9 @@ export const suites = {
     auth: {
       authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
       authorization_params: {
-        // A refresh token comes only with offline access and a fresh consent; granted scopes add
-        // up, so turning on another Google service keeps the ones before.
+        // A refresh token comes only with offline access and a fresh consent. Connect asks for
+        // everything an account has on each time, and turns include_granted_scopes off here, so a
+        // grant never picks up what is kept apart from it (oauth.ts).
         access_type: "offline",
         include_granted_scopes: "true",
         prompt: "select_account consent",
@@ -639,7 +640,7 @@ export const suites = {
     name: service.name,
     ...wordsOf(service),
     ...(service.opt_in === true ? { opt_in: true } : {}),
-    ...(service.workspace_only === true ? { not_for: PRIVATE_GMAIL } : {}),
+    not_for: service.workspace_only === true ? PRIVATE_GMAIL : [],
     suite: GOOGLE_SUITES[service.apart ?? "google"],
   }),
 };
