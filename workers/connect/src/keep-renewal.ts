@@ -9,6 +9,7 @@ import { Effect, Option, Schedule } from "effect";
 
 import {
   accountIdOf,
+  movedSince,
   needsSignIn,
   onOf,
   saveRenewal,
@@ -103,9 +104,10 @@ export const madeMeanwhile = (
   sought: {
     /** The account id it began on (accountStartedOn). */
     readonly startedOn: string | undefined;
-    /** What it would turn on, each with the address it is for (boundOf). */
-    readonly on: Readonly<Record<string, string>>;
+    /** What it would turn on. */
+    readonly on: readonly Service[];
     readonly leftOut?: readonly string[] | undefined;
+    /** What it was granted for those. */
     readonly scopes?: readonly string[];
     readonly site?: string | undefined;
   },
@@ -122,7 +124,11 @@ export const madeMeanwhile = (
   }
   const has = onOf(existing);
   const hasAll =
-    Object.entries(sought.on).every(([id, bound]) => has[id] === bound) &&
+    sought.on.every(
+      (service) =>
+        Object.hasOwn(has, service.id) &&
+        movedSince(service, existing).length === 0
+    ) &&
     (sought.scopes ?? []).every((scope) => existing.scopes.includes(scope));
   const hasLeftOut = (sought.leftOut ?? []).some((id) =>
     Object.hasOwn(has, id)

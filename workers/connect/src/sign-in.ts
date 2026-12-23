@@ -2,8 +2,9 @@
 // happens when the service sends the browser back. A sign-in is to a suite: it asks for what
 // every service a person turns on needs, and turns on those the person granted.
 import type { Redacted } from "effect";
-import { Clock, Context, Effect, Layer, Option, Result } from "effect";
+import { Cause, Clock, Context, Effect, Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
+import { failureKind } from "iii-effect";
 import * as oauth4webapi from "oauth4webapi";
 
 import {
@@ -21,10 +22,12 @@ import {
   personConflict,
   publicUrl,
   renewalWidens,
+  sameAccount,
   services,
   setDefault,
   signsInAt,
   signInBinding,
+  storedAccount,
   suiteName,
   suiteOf,
   updateAccount,
@@ -334,6 +337,64 @@ const noteApart = (
       on: [...Object.keys(onOf(current)), ...(granted ? asked : [])],
     })
   );
+
+/**
+ * The account another sign-in of the same person made meanwhile (madeMeanwhile), with what the
+ * person chose in this one written on it: as it is then, or none when there is no such account, or
+ * it is no longer that one or no longer connected.
+ */
+const madeByAnother = Effect.fnUntraced(function* madeByAnother(
+  attempt: Attempt,
+  existing: AccountRecord | undefined,
+  { cannot, on }: Pick<Turned, "cannot" | "on">,
+  granted: readonly string[],
+  personId: string
+) {
+  const theirs = madeMeanwhile(
+    {
+      leftOut: attempt.leftOut,
+      on,
+      scopes: granted.filter((scope) =>
+        on.some(({ auth }) => askedScopes(auth).includes(scope))
+      ),
+      site: attempt.site,
+      startedOn: attempt.startedOn,
+    },
+    existing,
+    (record) =>
+      record.identity.id === personId &&
+      // What the person chose for this one alone is not dropped unsaid: to replace a key kept
+      // elsewhere, or another OAuth app.
+      !attempt.replace &&
+      record.client_id === attempt.clientId
+  );
+  if (theirs === undefined) {
+    return;
+  }
+  const listed = yield* listedWith(suiteOf(attempt.service));
+  yield* updateAccount(theirs, (current) =>
+    sameAccount(current, theirs)
+      ? rechosen(current, {
+          asked: attempt.services.map(({ id }) => id),
+          leftOut: keptOut(current, attempt.leftOut, listed),
+          notFor: cannot.map(({ id }) => id),
+          on: Object.keys(onOf(current)),
+        })
+      : current
+  ).pipe(
+    Effect.catchDefect((defect) =>
+      Effect.logWarning(
+        `what a person left out at a sign-in was not kept: ${failureKind(Cause.fail(defect))}`
+      )
+    )
+  );
+  const stored = Option.getOrUndefined(yield* storedAccount(theirs));
+  return stored !== undefined &&
+    sameAccount(stored, theirs) &&
+    stored.status === "connected"
+    ? stored
+    : undefined;
+});
 
 /** How long a sign-in with a code waits: GitHub's codes last fifteen minutes. */
 const BY_TOKEN_MINUTES = 15;
@@ -674,35 +735,15 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         // A renewal of an account removed while its consent page was open makes none again.
         const registered = (yield* membersOf(suite)).map(({ id }) => id);
         const listed = yield* listedWith(suite);
-        const theirs = madeMeanwhile(
-          {
-            leftOut: attempt.leftOut,
-            on: Object.fromEntries(
-              on.map((member) => [member.id, boundOf(member)])
-            ),
-            scopes: granted,
-            site: attempt.site,
-            startedOn: attempt.startedOn,
-          },
+        const theirs = yield* madeByAnother(
+          attempt,
           existing,
-          (record) =>
-            record.identity.id === identity.id &&
-            // What the person chose for this one alone is not dropped unsaid: to replace a key
-            // kept elsewhere, or another OAuth app.
-            !attempt.replace &&
-            record.client_id === attempt.clientId
+          { cannot, on },
+          granted,
+          identity.id
         );
         if (theirs !== undefined) {
-          // Its sign-in stays the other's; what the person chose in this one is kept all the same.
-          const withChoice = (current: AccountRecord) =>
-            rechosen(current, {
-              asked: attempt.services.map(({ id }) => id),
-              leftOut: keptOut(current, attempt.leftOut, listed),
-              notFor: cannot.map(({ id }) => id),
-              on: Object.keys(onOf(current)),
-            });
-          yield* savedAfterwards(updateAccount(theirs, withChoice));
-          return { at: undefined, record: withChoice(theirs) };
+          return { at: undefined, record: theirs };
         }
         const lost = lostSince(attempt, existing, registered);
         if (lost !== undefined) {
@@ -961,7 +1002,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           )
         );
         if (at === undefined) {
-          // Announced by the sign-in that made it.
+          // The sign-in that made it announces it.
           const has = onOf(record);
           return {
             overtaken: true,
