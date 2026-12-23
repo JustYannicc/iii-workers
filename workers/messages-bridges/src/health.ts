@@ -1,8 +1,9 @@
 // How each kept account's login is, told to connect (`connect::accounts::report`), whose row for it
 // otherwise stays as the sign-in left it. A login the bridge reports as needing a sign-in (logged
 // out, bad credentials) or no longer has is not ok, `sign_in_again`, and the row asks for a sign-in;
-// one that is connected is ok. Of any other (on its way, a fault the bridge cannot name, held back by
-// its network) nothing is told: it neither works nor needs a sign-in, and connect's row keeps its
+// one that is connected is ok, also while the bridge warns that its network will end it, which goes
+// along as the day. Of any other (on its way, a fault the bridge cannot name, held back by its
+// network) nothing is told: it neither works nor needs a sign-in, and connect's row keeps its
 // last state. Each account is told once per change of that, from what a status read of
 // the bridges' logins saw (the hub's accounts list, and each sweep), and told again every
 // `reportMinutes`; never per message. A bridge that does not answer has nothing told of its

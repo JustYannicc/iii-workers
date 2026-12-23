@@ -180,6 +180,28 @@ test("connect is told when WhatsApp will unlink a phone it has not seen, and whe
   ]);
 });
 
+test("a warned login on its way is left as it is, and one signed out asks for a sign-in with no end day", async () => {
+  const w = await withFoundLogin();
+  await w.keep("main");
+  const [login] = w.wa.logins;
+  assert.ok(login !== undefined);
+  const warned = {
+    error: "wa-phone-offline",
+    timestamp: Date.parse("2026-12-20T08:00:00.000Z") / 1000,
+  };
+  login.state = { ...warned, state_event: "TRANSIENT_DISCONNECT" };
+  await statusRead(w);
+  assert.equal(w.reports.length, 1);
+  login.state = { state_event: "CONNECTING" };
+  await statusRead(w);
+  assert.equal(w.reports.length, 1);
+  login.state = { ...warned, state_event: "BAD_CREDENTIALS" };
+  await statusRead(w);
+  assert.deepEqual(w.reports.slice(1), [
+    { account: "main", kind: "sign_in_again", ok: false, service: WHATSAPP },
+  ]);
+});
+
 test("connect is told again after reportMinutes, though nothing changed", async () => {
   const w = await withFoundLogin();
   await w.keep("main");
