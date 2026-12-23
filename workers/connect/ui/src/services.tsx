@@ -125,6 +125,7 @@ export const Services = ({
   services,
   active,
   rows,
+  settled = true,
   render,
   onStart,
   renderMcp,
@@ -135,6 +136,8 @@ export const Services = ({
   services?: readonly ServiceEntry[];
   active?: ReadonlySet<string>;
   rows: readonly ServiceRow[];
+  /** Whether every list the rows come from has answered: until then their order is not kept. */
+  settled?: boolean;
   render: (suite: SuiteRow, start: Start, secondary: boolean) => ReactNode;
   onStart: Start;
   renderMcp: (service: McpServiceShown, onStart: () => () => void) => ReactNode;
@@ -202,7 +205,7 @@ export const Services = ({
   const places = placesOf(
     rows,
     sort,
-    JSON.stringify([sort, tab, search]),
+    JSON.stringify([sort, tab, search, settled]),
     held
   );
   if (places !== held) {

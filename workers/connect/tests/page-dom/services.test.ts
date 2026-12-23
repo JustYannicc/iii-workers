@@ -85,7 +85,12 @@ const page = (alternative = false, managed = false) => {
   return {
     container,
     selected,
-    show: (accounts: readonly Account[], active: boolean, id?: number) => {
+    show: (
+      accounts: readonly Account[],
+      active: boolean,
+      id?: number,
+      settled = true
+    ) => {
       const { rows } = catalogue(
         { ...listed, accounts, services, unserved: [] },
         [],
@@ -112,6 +117,7 @@ const page = (alternative = false, managed = false) => {
       act(() => {
         root.render(
           createElement(Services, {
+            settled,
             active: new Set(
               active ? [alternative ? "audible" : "example"] : []
             ),
@@ -227,6 +233,23 @@ test("a row stays where it is when its account changes, until the person picks a
   select("Connected");
   select("All");
   assert.deepEqual(names(), ["Cloudflare 2", "Example"]);
+});
+
+test("while the lists are still arriving the kept order follows them, then it holds", () => {
+  localStorage.setItem("connect.services-sort", "attention");
+  onTestFinished(() => {
+    localStorage.clear();
+  });
+  const { show, selected } = page(false, true);
+  const names = () =>
+    [...selected().querySelectorAll("li")].map((row) => row.textContent);
+  const fine = { ...broken, status: "connected" } as const;
+  show([fine], false, undefined, false);
+  assert.deepEqual(names(), ["Cloudflare 2", "Example"]);
+  show([broken], false);
+  assert.deepEqual(names(), ["Example", "Cloudflare 2"]);
+  show([fine], false);
+  assert.deepEqual(names(), ["Example", "Cloudflare 2"]);
 });
 
 test("a kept order this page does not know lists by name", () => {

@@ -61,6 +61,7 @@ import {
   canSignInHere,
   webReadiness,
   hereFallback,
+  installed,
   checkImportHere,
   checkAgain,
   continueSignIn,
@@ -88,6 +89,7 @@ import {
 } from "./state.ts";
 import type { InputGiven, SignInStart } from "./state.ts";
 import { StepRowView, useStepRows } from "./step-rows.tsx";
+import { stepRows } from "./steps-state.ts";
 import type { StepRow } from "./steps.ts";
 import { SuiteView } from "./suite-view.tsx";
 import { retryable } from "./suites.ts";
@@ -134,6 +136,14 @@ const LoadingAccounts = () => (
     </CardContent>
   </Card>
 );
+
+/** Whether every list the rows come from has answered once, or failed to. */
+const useSettled = () => {
+  const apps = AsyncResult.isInitial(useAtomValue(installed));
+  const mcp = AsyncResult.isInitial(useAtomValue(mcpAccountRows));
+  const steps = AsyncResult.isInitial(useAtomValue(stepRows));
+  return !(apps || mcp || steps);
+};
 
 const useMcpInventory = () => {
   const mcp = useAtomValue(mcpAccountRows);
@@ -201,6 +211,7 @@ const Body = ({
   const { inventory, mcpFailed, refreshMcp, checkingMcp, mcpProblems } =
     useMcpInventory();
   const { apps, failed, keeper } = useInstallations();
+  const settled = useSettled();
   const { rows } = useMemo(
     () =>
       data === null
@@ -356,6 +367,7 @@ const Body = ({
       )}
       {hasRows && (
         <Services
+          settled={settled}
           panelContext={panelContext}
           services={data.services}
           active={new Set([...waiting, ...undo].map((entry) => entry.suite))}
