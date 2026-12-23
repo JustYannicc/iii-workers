@@ -21,7 +21,7 @@ import {
 import type { Bridge } from "./environment.ts";
 import { reportHealth } from "./health.ts";
 import { Machine } from "./machine.ts";
-import { serviceIdOf } from "./networks/index.ts";
+import { networkOf, serviceIdOf } from "./networks/index.ts";
 import { settings } from "./settings.ts";
 import { LET_GO_SECONDS, letGoOfHandOver } from "./sign-in-browser.ts";
 import {
@@ -32,6 +32,7 @@ import {
 } from "./sign-in-hand-overs.ts";
 import type { SignIn } from "./sign-in-show.ts";
 import { keepAccount, logOutUnkept, stopProcess } from "./sign-in-state.ts";
+import { dropStale } from "./sign-in-waiting.ts";
 import { sweepOnce } from "./sweep.ts";
 import type { InMemory } from "./sweep.ts";
 
@@ -343,7 +344,15 @@ export const sweeping = Layer.effectDiscard(
         );
         // Connect is told how each kept account's login is, where that changed or is due again.
         yield* reportHealth;
-        const { sweepMinutes } = yield* settings.get;
+        const { ownSignInHours, sweepMinutes } = yield* settings.get;
+        const { bridges } = yield* Machine;
+        yield* Effect.forEach(
+          bridges.filter(
+            ({ network }) => networkOf(network).browserSignIn !== undefined
+          ),
+          ({ network }) => dropStale(network, ownSignInHours, Date.now()),
+          { discard: true }
+        );
         yield* Effect.sleep(Duration.minutes(sweepMinutes));
       })
     )
