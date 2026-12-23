@@ -246,3 +246,29 @@ test("a sign-in named by its portal's address falls back to the suite's name", a
     "the identity is kept as it is"
   );
 });
+
+test("connect's own name is never the person's, even where its form sent it as one", async () => {
+  const run = opened();
+  const exit = await run(
+    Effect.gen(function* listed() {
+      yield* services.set(exa.id, exa);
+      yield* saveAccount({ ...key("main", 1), named: true });
+      yield* saveAccount({ ...key("main-2", 2), named: true });
+      yield* saveAccount({ ...key("work", 3), named: true });
+      return yield* listAccountsLive.handler({ service: exa.id });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value.accounts.map((row) => [
+      row.account,
+      row.display_name,
+      row.named,
+    ]),
+    [
+      ["main", "Exa", false],
+      ["main-2", "Exa 2", false],
+      ["work", "work", true],
+    ]
+  );
+});

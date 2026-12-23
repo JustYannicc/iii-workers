@@ -226,7 +226,7 @@ const click = async (
   if (ordinary) {
     assert.ok(
       container.textContent.includes(
-        `Gmail · main · ${pick ? "Office" : "Google"} · ${address}`
+        `Gmail · ${pick ? "Office" : "Google"} · ${address}`
       ),
       container.textContent
     );
@@ -248,7 +248,7 @@ const click = async (
   } else {
     assert.match(
       prompts.join(" "),
-      /accounts\.google\.com.*Gmail, Drive.*main.*Office.*new\.example\.com/u
+      /accounts\.google\.com.*Gmail, Drive using Office.*new\.example\.com/u
     );
   }
   assert.ok(

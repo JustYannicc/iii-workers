@@ -50,7 +50,7 @@ export interface AskedField {
 
 /** What a row's buttons ask of the page. */
 export interface StepActions {
-  /** A sign-in: of a new account under the name the person gave it, or of `account` again. */
+  /** A sign-in: of a new account, or of `account` again. */
   readonly start: (account?: string, replace?: boolean) => void;
   readonly answer: (values: Readonly<Record<string, string>>) => void;
   readonly instead: (input: Readonly<Record<string, string>>) => void;
@@ -316,19 +316,6 @@ export const stepAccountTitle = (
   return identity === undefined || identity === title
     ? { title }
     : { title, who: identity };
-};
-
-/** Why a name typed for a new account of the row cannot be used, if it cannot. */
-export const whyNotStepName = (
-  row: StepRow,
-  account: string
-): string | null => {
-  if (account === "") {
-    return "Give it a name, such as work or personal.";
-  }
-  return row.accounts.some((each) => each.account === account)
-    ? `${account} is here already.`
-    : null;
 };
 
 /** The most a name Rename gives may hold, as connect takes it. */

@@ -5,6 +5,7 @@ import { test } from "vitest";
 import { waitingPage as amazonPage } from "../src/amazon-route.ts";
 import type { Account } from "../src/contracts.ts";
 import { waitingPage as devicePage } from "../src/device-route.ts";
+import { freeName, isOwnLabel } from "../src/own-label.ts";
 import {
   againPage,
   attemptPage,
@@ -13,7 +14,6 @@ import {
   connectWebPage,
   deliverPage,
   donePage,
-  freeName,
   tidyName,
   failedPage,
   movedPage,
@@ -59,6 +59,12 @@ test("names for new accounts do not collide, and typed names are tidied", () => 
   assert.equal(freeName([]), "main");
   assert.equal(freeName(["main"]), "main-2");
   assert.equal(freeName(["main", "main-2", "work"]), "main-3");
+  assert.deepEqual(
+    ["main", "main-2", "account-3", "work", "main-street", "account"].map(
+      isOwnLabel
+    ),
+    [true, true, true, false, false, false]
+  );
   assert.equal(tidyName("  My Work "), "my-work");
   assert.equal(tidyName("Ünïcode!"), "n-code");
   assert.equal(tidyName("---"), "");
