@@ -1,19 +1,21 @@
-// How long a kept account can be without a word to connect: connect's page calls one unchecked three
-// hours after it was last told of it. However long the two intervals are set, it is told before; and
-// a long one saved is still taken, since a value the worker refused would cost every other setting.
+// How soon connect hears of a kept account, and how long it can go without a word: its page calls one
+// unchecked three hours after it was last told of it. However long the intervals are set, it is told
+// before; and a long one saved is still taken, since a value the worker refused would cost every
+// other setting.
 import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { test, vi } from "vitest";
 
-import { MOST_SWEEP_MINUTES, settings } from "../src/settings.ts";
-import { sweeping } from "../src/sign-in-registry.ts";
+import { watchingHealth } from "../src/health.ts";
+import { settings } from "../src/settings.ts";
 import { LOGIN, PHONE } from "./bridge.ts";
 import { world } from "./world.ts";
+import type { World } from "./world.ts";
 
 const MINUTE = 60_000;
-/** What a person may have saved: both intervals a day long, and choices of their own beside them. */
+/** What a person may have saved before: both intervals a day long, and choices of their own beside them. */
 const SAVED = {
   events: false,
   foundSeconds: 1,
@@ -28,29 +30,46 @@ test("a day saved for both intervals leaves every other setting as it was saved"
   assert.deepEqual(read, { ...usual, ...SAVED });
 });
 
-test("with a day saved for both, connect still hears of an account well within three hours", async () => {
+/** A world with one kept account whose login is connected. */
+const withAccount = async (saved: Partial<typeof settings.schema.Type>) => {
   const w = await world({
-    settings: Schema.decodeUnknownSync(settings.schema)(SAVED),
+    settings: Schema.decodeUnknownSync(settings.schema)(saved),
   });
-  w.wa.logins.push({
+  const login: World["wa"]["logins"][number] = {
     id: LOGIN,
     name: PHONE,
     state: { state_event: "CONNECTED" },
-  });
+  };
+  w.wa.logins.push(login);
   await w.keep("main");
+  return { ...w, login };
+};
+
+/**
+ * Runs the looks as the worker starts them, `looks` of them `every` minutes apart, and gives the
+ * minute each report was heard at. `before` is told each look's minute before it happens.
+ */
+const heardOver = async (
+  w: World,
+  {
+    before = () => {},
+    every,
+    looks,
+  }: { before?: (minute: number) => void; every: number; looks: number }
+) => {
   const heard: number[] = [];
-  const swept = await w.run(
+  const looked = await w.run(
     Effect.scoped(
       Effect.gen(function* aWorkingDay() {
         const clock = yield* TestClock.testClockWith(Effect.succeed);
-        yield* Layer.build(sweeping);
-        for (let sweep = 0; sweep < 8; sweep += 1) {
-          // One sweep is over once it waits for the next.
+        yield* Layer.build(watchingHealth);
+        for (let look = 1; look <= looks; look += 1) {
+          // One look is over once it waits for the next.
           yield* Effect.promise(async () => {
             await vi.waitFor(
               () => {
                 const { sleeps, timestamp } = clock.stateUnsafe();
-                const next = timestamp + MOST_SWEEP_MINUTES * MINUTE;
+                const next = timestamp + every * MINUTE;
                 assert.ok(sleeps.some(([until]) => until === next));
               },
               { timeout: 10_000 }
@@ -59,11 +78,38 @@ test("with a day saved for both, connect still hears of an account well within t
           while (heard.length < w.reports.length) {
             heard.push(clock.stateUnsafe().timestamp / MINUTE);
           }
-          yield* TestClock.adjust(`${MOST_SWEEP_MINUTES} minutes`);
+          before(look * every);
+          yield* TestClock.adjust(`${every} minutes`);
         }
       })
     ).pipe(Effect.provide(TestClock.layer()))
   );
-  assert.equal(swept._tag, "Success", JSON.stringify(swept));
-  assert.deepEqual(heard, [0, 120, 240, 360]);
+  assert.equal(looked._tag, "Success", JSON.stringify(looked));
+  return heard;
+};
+
+test("with the longest intervals, connect still hears of an account well within three hours", async () => {
+  const w = await withAccount({ ...SAVED, healthMinutes: 60 });
+  assert.deepEqual(
+    await heardOver(w, { every: 60, looks: 8 }),
+    [0, 120, 240, 360]
+  );
+});
+
+test("a sign-out is told within five minutes, and an account that stays as it was once an hour", async () => {
+  const w = await withAccount({});
+  const heard = await heardOver(w, {
+    before: (minute) => {
+      if (minute === 65) {
+        w.login.state = { state_event: "LOGGED_OUT" };
+      }
+    },
+    every: 5,
+    looks: 28,
+  });
+  assert.deepEqual(heard, [0, 60, 65, 125]);
+  assert.deepEqual(
+    w.reports.map(({ ok }) => ok),
+    [true, true, false, false]
+  );
 });

@@ -6,6 +6,7 @@ import { layer, runMain, serve } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import { events } from "./events.ts";
 import { functions } from "./functions.ts";
+import { watchingHealth } from "./health.ts";
 import { machineLayer } from "./machine.ts";
 import { registered } from "./registration.ts";
 import { settings } from "./settings.ts";
@@ -27,6 +28,7 @@ runMain(
     serve(...functions),
     events,
     sweeping,
+    watchingHealth,
     registered,
     sitesRegistered
   ).pipe(

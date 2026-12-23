@@ -218,6 +218,7 @@ export const world = async (
         settings.of({
           events: false,
           foundSeconds: 1,
+          healthMinutes: 5,
           logoutSeconds: 10,
           lookGapSeconds: 1,
           mostAttachmentMegabytes: 1,

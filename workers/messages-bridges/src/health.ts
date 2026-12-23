@@ -5,13 +5,14 @@
 // along as the day. Of any other (on its way, a fault the bridge cannot name, held back by its
 // network) nothing is told: it neither works nor needs a sign-in, and connect's row keeps its
 // last state. Each account is told once per change of that, from what a status read of
-// the bridges' logins saw (the hub's accounts list, and each sweep), and told again every
+// the bridges' logins saw (the hub's accounts list, and a look every
+// `healthMinutes`), and told again every
 // `reportMinutes`; never per message. A bridge that does not answer has nothing told of its
 // accounts, so connect's row is left as it is. A report connect did not take is said once per
 // change and told again on the next read. Nothing of who the login is goes with
 // it: connect keeps its own words for the row.
 import { reportAccount } from "connect/contracts";
-import { Clock, Duration, Effect, Option } from "effect";
+import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { call, saidOnce } from "iii-effect";
 
 import { loginsOf } from "./bridges.ts";
@@ -149,3 +150,20 @@ export const reportHealth = Effect.gen(function* reading() {
   }
   yield* reportHealthOf(seen);
 });
+
+/**
+ * When the worker starts and every `healthMinutes`: connect is told how each kept account's login
+ * is, where that changed or is due again. It asks the bridges on this machine, which answer from
+ * memory: no network hears of it.
+ */
+export const watchingHealth = Layer.effectDiscard(
+  Effect.forkScoped(
+    Effect.forever(
+      Effect.gen(function* looking() {
+        yield* reportHealth;
+        const { healthMinutes } = yield* settings.get;
+        yield* Effect.sleep(Duration.minutes(healthMinutes));
+      })
+    )
+  )
+);

@@ -16,13 +16,13 @@ const between = (
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(usual)));
 
 /**
- * The most minutes these two intervals count for, whatever they are set to. Connect's page calls an
- * account unchecked three hours after it was last told of it, and it is told on a sweep: the
- * longest of both together stays under that. A longer one is taken and counts as this, since a
- * setting refused would take every other saved setting with it.
+ * The most minutes connect goes without word of an account, whatever is saved. Its page calls one
+ * unchecked three hours after it was last told of it, and it is told on a look at the connections:
+ * the longest of both together stays under that. A longer one saved is taken and counts as this,
+ * since a setting refused would take every other saved setting with it.
  */
 export const MOST_REPORT_MINUTES = 90;
-export const MOST_SWEEP_MINUTES = 60;
+const MOST_HEALTH_MINUTES = 60;
 
 export const settings = defineSettings({
   description:
@@ -52,6 +52,13 @@ export const settings = defineSettings({
       24,
       "Keep an unused sign-in from your browser (hours)",
       "How long a sign-in sent from your own browser waits for you to press Connect. After that it is deleted and has to be sent again."
+    ),
+    healthMinutes: between(
+      1,
+      MOST_HEALTH_MINUTES,
+      5,
+      "Look at the connections (minutes)",
+      "How often the networks' connections on this machine are asked whether each account still works, so that connect's page soon says so when one doesn't. This asks nothing of the networks themselves. It also runs when the worker starts."
     ),
     logoutSeconds: between(
       1,
@@ -121,7 +128,7 @@ export const settings = defineSettings({
       1440,
       30,
       "Sweep for found logins (minutes)",
-      `How often sign-ins nobody finished in time are let go of, ending what each started by its id, and logins no account keeps are found, to be listed, never logged out. Connect is told of each account then, so more than ${MOST_SWEEP_MINUTES} counts as ${MOST_SWEEP_MINUTES}. It also runs when the worker starts.`
+      "How often sign-ins nobody finished in time are let go of, ending what each started by its id, and logins no account keeps are found, to be listed, never logged out. It also runs when the worker starts."
     ),
     syncSeconds: between(
       1,
