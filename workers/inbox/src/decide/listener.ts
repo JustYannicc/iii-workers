@@ -144,7 +144,11 @@ const takeBack = (request: IncomingMessage, place: Place) =>
     if (id === "") {
       return pages.notFromHere;
     }
-    const found = (yield* grantedNow).find((each) => alwaysId(each) === id);
+    const granted = yield* Effect.option(grantedNow);
+    if (Option.isNone(granted)) {
+      return alwaysNotEnded;
+    }
+    const found = granted.value.find((each) => alwaysId(each) === id);
     if (found === undefined) {
       return alwaysWasOver;
     }
