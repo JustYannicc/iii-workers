@@ -39,6 +39,7 @@ export interface Provider {
   /** Called on each renewal, before it is answered: for a test of what happens meanwhile. */
   onRefresh: (() => void) | undefined;
   registrations: number;
+  readonly registeredNames: unknown[];
   readonly registeredRedirects: unknown[];
   /** Renewals that were granted. */
   refreshes: number;
@@ -186,6 +187,7 @@ export const startProvider = async (): Promise<Provider> => {
     tokenRequests: 0,
     refreshes: 0,
     registrations: 0,
+    registeredNames: Array.of<unknown>(),
     registeredRedirects: Array.of<unknown>(),
     replays: 0,
     revoked: false,
@@ -721,6 +723,7 @@ export const startProvider = async (): Promise<Provider> => {
         });
       } else if (url.pathname === "/register") {
         const registration = fieldsOf(parse(await read(request)));
+        state.registeredNames.push(registration.client_name);
         state.registeredRedirects.push(registration.redirect_uris);
         state.registrations += 1;
         json(response, 201, {

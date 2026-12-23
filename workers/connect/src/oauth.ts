@@ -126,6 +126,8 @@ export class OAuth extends Context.Service<OAuth, OAuthShape>()(
 /** A client this worker registered with a service, kept so every sign-in reuses it. */
 const RegisteredClient = Schema.Struct({
   client_id: Schema.String,
+  /** The name it registered under; none in a record from before it was kept. */
+  client_name: Schema.optionalKey(Schema.String),
   issuer: Schema.String,
   redirect_uri: Schema.String,
   scopes: Schema.String,
@@ -632,6 +634,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       const saved = yield* clients.get(suiteOf(service));
       if (
         Option.isSome(saved) &&
+        saved.value.client_name === appName &&
         saved.value.issuer === as.issuer &&
         saved.value.redirect_uri === redirectUri &&
         saved.value.scopes === scopes
@@ -655,6 +658,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       });
       yield* clients.set(suiteOf(service), {
         client_id: registered.client_id,
+        client_name: appName,
         issuer: as.issuer,
         redirect_uri: redirectUri,
         scopes,

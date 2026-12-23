@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
+import { memoryState } from "iii-effect";
 import { test } from "vitest";
 
-import { PublicUrl, services } from "../src/accounts.ts";
+import { findAccount, PublicUrl, services } from "../src/accounts.ts";
+import { sendAs } from "../src/api.ts";
 import {
   addClientLive,
   setClientLive,
@@ -12,7 +14,7 @@ import {
 import { listClientsLive } from "../src/oauth-client-list.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { SignIns } from "../src/sign-in.ts";
-import { makeWorld, open, PUBLIC_URL } from "./harness.ts";
+import { connect, makeWorld, open, PUBLIC_URL } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -133,6 +135,52 @@ test("dynamic registration follows the actual move once and ignores a planned ad
   );
   const [first, second, third] = urls.map((params) => params.get("client_id"));
   assert.notEqual(first, second);
+  assert.equal(second, third);
+});
+
+test("a new name registers a new app at the next sign-in, and a connected account renews with its own", async () => {
+  const state = memoryState();
+  const before = makeWorld({ app_name: "Signalbox" }, undefined, state);
+  const named = provider.registeredNames.length;
+  const old = open(before);
+  provider.lifetime = 1;
+  const made = await old.run(connect(provider, "main"));
+  provider.lifetime = 3600;
+  await old.close();
+  assert.ok(Exit.isSuccess(made), String(made));
+  const [first] = provider.clientIds.slice(-1);
+
+  // Connect starts again on the same records, under its new default name.
+  const after = makeWorld({}, undefined, state);
+  for (const [name, value] of before.secrets) {
+    after.secrets.set(name, value);
+  }
+  const { close, run } = open(after);
+  const exit = await run(
+    Effect.gen(function* renamed() {
+      const record = yield* findAccount("tasks", "main");
+      const answer = yield* sendAs(service, record, {
+        method: "GET",
+        path: "/api/me",
+      });
+      const renewedAs = provider.clientIds.at(-1);
+      const signIns = yield* SignIns;
+      const urls = [
+        yield* signIns.begin(service, "second"),
+        yield* signIns.begin(service, "third"),
+      ];
+      return { renewedAs, status: answer.status, urls };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status, 200);
+  assert.equal(exit.value.renewedAs, first);
+  assert.deepEqual(provider.registeredNames.slice(named), ["Signalbox", "iii"]);
+  const [second, third] = exit.value.urls.map((url) =>
+    new URL(url).searchParams.get("client_id")
+  );
+  assert.notEqual(second, first);
   assert.equal(second, third);
 });
 
