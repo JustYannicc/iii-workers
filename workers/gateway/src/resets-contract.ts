@@ -126,6 +126,8 @@ export const resetsList = defineFunction({
     "Asks Claude and Codex which limit resets each account has: how many, until when and what each refills. Sends one or two requests per account to the vendor and uses nothing.",
   error: ReadFailure,
   id: "gateway::resets::list",
+  // Its answer can hold an address and an organization's name: no other worker may observe it.
+  observable: false,
   input: Schema.Struct({
     index: Schema.optionalKey(
       Schema.String.annotate({
@@ -177,6 +179,12 @@ export const resetUse = defineFunction({
   }),
   onBehalf: "nobody_else",
   output: Schema.Struct({
+    earlier: Schema.optionalKey(
+      Instant.annotate({
+        description:
+          "This press used nothing, but an earlier use sent at this time got no answer and may have been used.",
+      })
+    ),
     limits: Schema.optionalKey(
       Limits.annotate({ description: "The limits, read after the reset" })
     ),

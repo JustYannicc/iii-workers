@@ -9,7 +9,15 @@ import type { Account } from "../src/types.ts";
 import { stamp } from "./usage-rows.ts";
 
 const DAY = 86_400_000;
-const SCENES = ["available", "lost", "moved", "none", "unknown"] as const;
+const SCENES = [
+  "available",
+  "lost",
+  "moved",
+  "none",
+  // An earlier use got no answer, and its hold is over.
+  "open",
+  "unknown",
+] as const;
 export type ResetScene = (typeof SCENES)[number];
 
 export const sceneOf = (name: string | null): ResetScene =>
@@ -90,14 +98,25 @@ export const fixtureResets = (scene: ResetScene = "available") => {
         ? claudeResets(index === usedOn && scene !== "lost" ? 1 : 2)
         : codexResets;
     const resets = scene === "none" ? [] : all;
-    const entry = { account: "a", index, provider, state: "read" } as const;
+    const entry = {
+      account: `account-${index.slice(0, 6)}`,
+      index,
+      provider,
+      state: "read",
+    } as const;
     return index === usedOn && scene === "lost"
       ? {
           ...entry,
           resets: resets.map(({ offer: _held, ...reset }) => reset),
           unanswered: { at: stamp(0), heldUntil: stamp(180_000) },
         }
-      : { ...entry, resets };
+      : {
+          ...entry,
+          resets,
+          ...(scene === "open" && {
+            unanswered: { at: stamp(-600_000) },
+          }),
+        };
   };
   return {
     list: (accounts: readonly Account[], index?: string) => ({

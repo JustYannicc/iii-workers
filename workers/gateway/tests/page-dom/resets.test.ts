@@ -30,6 +30,8 @@ const click = async (button: HTMLButtonElement | undefined) => {
 const show = async (
   scene: ResetScene,
   given: {
+    /** What the read behind the question answers. */
+    readonly check?: (index: string) => typeof resetsList.output.Type;
     /** The account list as it is after the rows were drawn. */
     readonly now?: typeof sampleList;
     readonly rows?: typeof sampleList;
@@ -50,6 +52,9 @@ const show = async (
       }
       case resetsList.id: {
         const { index } = decodeList(payload);
+        if (index !== undefined && given.check !== undefined) {
+          return given.check(index);
+        }
         return resets.list((given.now ?? rows).accounts, index);
       }
       case resetUse.id: {
@@ -156,7 +161,11 @@ test("a yes uses exactly the offered one, once, then shows the new limits and on
   assert.equal(count(resetUse.id), 1);
   assert.deepEqual(
     host.calls.find(({ functionId }) => functionId === resetUse.id)?.payload,
-    { account: "a", index: "aaaaaa1111111111", offer: "week-2" }
+    {
+      account: "account-aaaaaa",
+      index: "aaaaaa1111111111",
+      offer: "week-2",
+    }
   );
   const text = row("claude-work").textContent;
   assert.match(text, /Reset used\. New limits read \d\d:\d\d\./u);
@@ -192,7 +201,7 @@ test("a lost answer says the reset may have been used and offers no button", asy
   assert.equal(count(resetUse.id), 1);
 });
 
-test("a gateway that refuses says nothing was used, and one that does not answer never does", async () => {
+test("a gateway that refuses says nothing was sent, and one that does not answer never does", async () => {
   const refused = await show("available", {
     use: async () =>
       await Promise.reject(
@@ -202,7 +211,7 @@ test("a gateway that refuses says nothing was used, and one that does not answer
   await refused.press("claude-work");
   assert.match(
     refused.row("claude-work").textContent,
-    /Nothing was used: what is offered has changed/u
+    /Nothing was sent: what is offered has changed/u
   );
   const silent = await show("available", {
     use: async () => await Promise.reject(new Error("TIMEOUT")),
@@ -255,7 +264,7 @@ test("an offer that changed since the row was read is not asked about", async ()
   assert.equal(count(resetUse.id), 0);
   assert.match(
     row("claude-work").textContent,
-    /Nothing was used: what is offered has changed/u
+    /Nothing was sent: what is offered has changed/u
   );
 });
 
@@ -286,7 +295,7 @@ test("two accounts with one address show their tags, and the question names the 
   await answer("Use the reset");
   assert.partialDeepStrictEqual(
     host.calls.find(({ functionId }) => functionId === resetUse.id)?.payload,
-    { index: "aaaaaa1111111111" }
+    { account: "account-aaaaaa", index: "aaaaaa1111111111" }
   );
 });
 
@@ -301,6 +310,50 @@ test("a row drawn before its account was replaced asks nothing and reads the acc
   assert.ok(count(accountsList.id) > reads);
   assert.match(
     row("claude-work").textContent,
-    /Nothing was used: another account is behind this row now/u
+    /Nothing was sent: another account is behind this row now/u
   );
+});
+
+test("a question that fails never hides an unanswered use, and a new reading clears it", async () => {
+  const { ask, container, row } = await show("open", {
+    check: (index) => ({
+      accounts: [
+        { index, provider: "claude", reason: "no_answer", state: "unknown" },
+      ],
+      instance: "fixture",
+      readAt: new Date(SAMPLE_NOW).toISOString(),
+    }),
+  });
+  const warned = /A reset was sent .* and no answer came\./u;
+  const problem = /Nothing was sent\. Unknown: no answer from Claude/u;
+  assert.match(row("claude-work").textContent, warned);
+  await ask("claude-work");
+  assert.match(row("claude-work").textContent, warned);
+  assert.match(row("claude-work").textContent, problem);
+  await click(
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Read resets again"
+    )
+  );
+  assert.match(row("claude-work").textContent, warned);
+  assert.doesNotMatch(row("claude-work").textContent, problem);
+});
+
+test("a yes given while the page is away from iii sends nothing, then or later", async () => {
+  const { answer, ask, count, host, row } = await show("available");
+  await ask("claude-work");
+  await act(async () => {
+    host.connection("disconnected");
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await answer("Use the reset");
+  assert.match(
+    row("claude-work").textContent,
+    /Nothing was sent: this page is not connected to iii right now/u
+  );
+  await act(async () => {
+    host.connection("connected");
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  assert.equal(count(resetUse.id), 0);
 });

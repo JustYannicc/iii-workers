@@ -3,7 +3,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { action, callNow, consoleClient, query } from "iii-effect-ui";
+import {
+  action,
+  callNow,
+  consoleClient,
+  query,
+  requireConnected,
+} from "iii-effect-ui";
 
 import {
   removeAccount,
@@ -53,6 +59,8 @@ export const mode = query(poolMode, {});
 export const accounts = query(accountsList, {}, listChanges, readOptions);
 export const balance = query(balanceExplain, {}, balanceChanges, readOptions);
 export const resets = query(resetsList, {}, resetChanges, readOptions);
+/** How often the person had the resets read again. */
+export const resetReadings = Atom.make(0);
 export const history = query(historyStatus, {}, historyChanges, readOptions);
 
 export const range = Atom.make<RangeChoice>(defaultRange);
@@ -237,6 +245,8 @@ export const useReset = Atom.family((_index: string) => {
   const send = action(resetUse, writeOptions);
   return Atom.fn<typeof resetUse.input.Type>()((input, get) =>
     Effect.gen(function* sendReset() {
+      // A call made while the tab is away would go out once it is back, long after the yes.
+      yield* requireConnected;
       const answered = yield* Effect.exit(get.setResult(send, input));
       get.refresh(resets);
       get.refresh(accounts);

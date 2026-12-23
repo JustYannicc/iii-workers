@@ -84,7 +84,13 @@ const decodeCall = Schema.decodeUnknownSync(ApiCall);
 export type ApiCallSeen = typeof ApiCall.Type;
 
 /** What a vendor said, as the proxy's api-call hands it on. */
-export const said = (body: Schema.Json, status = 200): Answer => ({
+export const said = (
+  body: Schema.Json,
+  status = 200,
+  /** Seconds it takes. */
+  after = 0
+): Answer => ({
+  ...(after > 0 && { after }),
   body: { body: JSON.stringify(body), header: {}, status_code: status },
 });
 

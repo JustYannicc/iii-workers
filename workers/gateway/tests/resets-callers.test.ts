@@ -57,6 +57,8 @@ test("both functions say they are the page's own, and the policy file denies the
     assert.equal(first?.deny, true, spec.id);
   }
   assert.equal(resetUse.onBehalf, "nobody_else");
+  // An observer sees the answer, which can hold an address.
+  assert.equal(resetsList.observable, false);
 });
 
 const ids = (served: readonly { readonly spec: { readonly id: string } }[]) =>

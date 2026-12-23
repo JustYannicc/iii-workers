@@ -166,7 +166,7 @@ Each group tracks the first eight directories with qualifying settlements in its
 | `gateway::accounts::set-enabled` | `{ "index": string, "enabled": boolean, "instance"?: string }` | `{ index, enabled }` | a read failure, `AccountNotFound` |
 | `gateway::accounts::remove` | `{ "index": string, "instance"?: string }` | `{ index, removed }` | a read failure, `AccountNotFound` |
 | `gateway::resets::list` | `{ "index"?: string, "instance"?: string }` | per Claude and Codex account: `state: "read"` with `resets` (`left`, `batches` with `until`, `refills`, `blocked?`, `offer?`), `unanswered?` and, for one `index`, `limits?` and `holder?`; or `state: "unknown"` with `reason` | any read failure |
-| `gateway::resets::use` | `{ "account", "index", "offer", "instance"? }` | `{ provider, outcome, limits?, warning? }` | a read failure, `ResetRefused` |
+| `gateway::resets::use` | `{ "account", "index", "offer", "instance"? }` | `{ provider, outcome, earlier?, limits?, warning? }` | a read failure, `ResetRefused` |
 | `gateway::sign-in::start` | `{ "provider": "claude" \| "codex" \| "xai" \| "antigravity" \| "kimi" \| "devin" \| "meta", "instance"?: string }` | `{ provider, state, url, flow, userCode? }`: `flow` is `redirect` or `device` | a read failure, `SignInRefused` |
 | `gateway::sign-in::finish` | `{ "provider", "state", "redirectUrl", "instance"? }` | `{ status: wait \| ok \| error, error? }` | a read failure, `SignInRefused` |
 | `gateway::sign-in::status` | `{ "state", "instance"? }` | `{ status, error? }` | any read failure |
@@ -235,7 +235,8 @@ Claude and Codex give accounts limit resets: each refills a limit at once, may e
 
 - another account is behind the index, or the account is gone or turned off (a ChatGPT workspace seat counts as an account of its own, and a sign-in without an address is unknown);
 - anything in the offer changed: the count, the date, what it refills, or any press since the question;
-- another use of the account is still open.
+- another use of the account is still open;
+- the page is not connected to iii: a press made then is refused, not sent later.
 
 It then records the press in iii's state (scope `gateway.resets`) by compare-and-set and sends it, once. Two tabs, a double press or a second Gateway on the engine cannot both send.
 
@@ -243,20 +244,20 @@ It then records the press in iii's state (scope `gateway.resets`) by compare-and
 | --- | --- |
 | `reset` | Used. The Gateway clears the proxy's pause for the account (`warning: "cooldown_not_cleared"` when that fails) and reads the limits again. |
 | `already_used` | The vendor says this one was used before. |
-| `not_needed`, `not_offered`, `cooldown`, `signed_out`, `not_allowed`, `rate_limited`, `not_sent` | Nothing was used. |
+| `not_needed`, `not_offered`, `cooldown`, `signed_out`, `not_allowed`, `rate_limited`, `not_sent` | This press used nothing. |
 | `no_answer` | Sent, and nobody knows whether it was used: a timeout, a restart, or an answer that settles nothing. |
 
-**After `no_answer`** nothing is sent again by itself. The account is held for three minutes, longer than the proxy waits for a vendor. After that a new reading brings the button back and the row keeps saying that an earlier use got no answer. If the vendor still lists the same reset with the same count, the next press carries the same request id, so a vendor that honours the id can tell it is the same use. Neither vendor promises that.
+**After `no_answer`** nothing is sent again by itself. The account is held for three minutes from the send, longer than the proxy waits for a vendor. After that a new reading brings the button back and the row keeps saying that an earlier use got no answer. That use stays open until the vendor says the reset is used or no longer lists it with the same count, whatever a later press is told and whichever other reset is used in between: until then every press of that reset carries the same request id, so a vendor that honours the id can tell it is the same use. Neither vendor promises that. A later press that used nothing says so of itself, and names the earlier one (`earlier`).
 
 **Who can use one.** Only a person on the page. Both functions say `callers: "app"`, so an agent's session, `mcp-apps`, a schedule and any other worker are refused; what that check cannot stop is in iii-effect's [Who may call it](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect/README.md#who-may-call-it). `iii-permissions.yaml` and agent-guard's default list deny them to agents too. A deployment with iii's `approval-gate` adds `gateway::resets::*` to the gate's `never` list, which no mode or grant lifts.
 
 **Personal mode only.** A managed Gateway does not register the functions: there Watch's grant coordination owns resets. There is no list of allowed accounts to fill in, since a personal Gateway manages only the accounts its owner signed in to its proxy. Do not sign an account that a team pool coordinates in to a personal proxy as well: neither side sees the other's uses.
 
-**What is kept.** The state holds hashes of the account and the reset, a random request id, a time and whether an answer came. Logs, events and traces get the vendor, what was refilled and the outcome, never an account, a label, an email address or an id.
+**What is kept.** The state holds, per account, the number of presses and, for each one nobody answered, a hash of the reset, a random request id and a time; the account itself is a hash. Logs, events and traces get the vendor, what was refilled and the outcome, never an account, a label, an email address or an id.
 
 ### Account privacy
 
-`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails only to the gateway worker and console callers, never through `mcp-apps`, where every call is an agent's. `gateway::resets::list` does the same for one account's email and Claude organization name, for the question before a reset is used. Both `callers: "app"` and `appCaller` accept any caller whose name starts with `browser:`, so pages from other workers in the same console can read these emails too. Account emails stay out of events, logs, traces and stored history. The worker also keeps the proxy's file paths, raw account IDs and API keys out of function results and wide events. Each account has a label from the instance's `labels` setting or defaults to `<kind>-<first 6 of index>`. The `index` is the proxy's hash for the account. A vendor error keeps its type and message, with email addresses replaced by `[email]`.
+`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails only to the gateway worker and console callers, never through `mcp-apps`, where every call is an agent's. `gateway::resets::list` does the same for one account's email and Claude organization name, for the question before a reset is used, and no other worker may observe it. Both `callers: "app"` and `appCaller` accept any caller whose name starts with `browser:`, so pages from other workers in the same console can read these emails too. Account emails stay out of events, logs, traces and stored history. The worker also keeps the proxy's file paths, raw account IDs and API keys out of function results and wide events. Each account has a label from the instance's `labels` setting or defaults to `<kind>-<first 6 of index>`. The `index` is the proxy's hash for the account. A vendor error keeps its type and message, with email addresses replaced by `[email]`.
 
 ## Balancing
 
