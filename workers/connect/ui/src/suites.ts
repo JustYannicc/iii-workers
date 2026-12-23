@@ -991,13 +991,16 @@ export const signInsOf = (
     services.filter(
       ({ apart, suite: own }) => apart?.with === suite && own !== suite
     );
-  return [...bySuite.entries()]
-    .filter(
-      ([id, members]) =>
-        !members.some(
-          ({ apart }) => apart !== undefined && bySuite.has(apart.with)
-        ) || regular.some((account) => account.service === id)
-    )
+  const shown = new Map(bySuite);
+  for (const [id, members] of bySuite) {
+    const listed = members.some(
+      ({ apart }) => apart !== undefined && bySuite.has(apart.with)
+    );
+    if (listed && !regular.some((account) => account.service === id)) {
+      shown.delete(id);
+    }
+  }
+  return [...shown.entries()]
     .map(([id, members]): SuiteRow | undefined => {
       const sorted = members.toSorted((a, b) => a.name.localeCompare(b.name));
       // The row's forms, links and sign-in come from the suite's own worker's services only: a
