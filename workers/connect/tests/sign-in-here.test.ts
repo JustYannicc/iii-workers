@@ -43,6 +43,7 @@ import {
   signInHereLive,
 } from "../src/sign-in-here.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
+import { SignIns, StartedFrom } from "../src/sign-in.ts";
 import { expectEnded, expectWaiting, landed } from "./attempt-checks.ts";
 import { makeWorld, open } from "./harness.ts";
 import type { WorldOptions } from "./harness.ts";
@@ -129,14 +130,18 @@ const browser = (given: Partial<Browser> = {}): Browser => ({
 });
 
 /** iii's browser as the engine shows it, served by the worker named browser. */
-const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> => {
+const browserAs = (
+  seen: Browser,
+  /** Tabs connect opened in it before. */
+  before: readonly string[] = []
+): Layer.Layer<never, never, IIIWorker> => {
   const offered = [
     browserStart.id,
     browserStop.id,
     browserSessions.id,
     ...(seen.canStart === "absent" ? [] : [browserCanStart.id]),
   ];
-  const tabsOpen = new Set<string>();
+  const tabsOpen = new Set(before);
   const { screens } = seen;
   const shows =
     screens === undefined
@@ -491,6 +496,76 @@ test("one tab goes through every page of a press, says between them what comes n
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, ["google", "google-health"]);
   assert.equal(seen.started.length, 1, "one tab for all of it");
+});
+
+test("a sign-in goes on in its tab after a restart, and in no other", async () => {
+  const seen = browser();
+  const world = makeWorld(CONFIGURED);
+  const before = open(world);
+  const started = await before.run(
+    Effect.gen(function* starts() {
+      yield* services.set(tasks.id, tasks);
+      return yield* signInHereLive.handler({
+        account: "work",
+        service: tasks.id,
+      });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await before.close();
+  assert.ok(Exit.isSuccess(started), String(started));
+  assert.ok(started.value.outcome === "opened");
+  const { tab } = started.value;
+  const answer = provider.consent(seen.started[0]?.url ?? "");
+
+  const after = open(world);
+  onTestFinished(after.close);
+  const exit = await after.run(
+    Effect.gen(function* finishes() {
+      for (const other of [undefined, "another-tab"]) {
+        const page = yield* cameBack(answer, other).pipe(
+          Effect.flatMap(landed)
+        );
+        assert.match(page.body, /took too long/u);
+        assert.equal(yield* work, undefined);
+      }
+      yield* cameBack(answer, tab);
+      yield* waitFor("its tab to close", () => seen.stopped.length > 0);
+      assert.deepEqual(seen.stopped, [tab]);
+      return (yield* work)?.status;
+    }).pipe(Effect.provide(browserAs(seen, [tab])))
+  );
+  assert.deepEqual(exit, Exit.succeed("connected"));
+});
+
+test("a sign-in whose tab the browser had not named before a restart finishes from nowhere", async () => {
+  const seen = browser();
+  const world = makeWorld(CONFIGURED);
+  const before = open(world);
+  const started = await before.run(
+    Effect.gen(function* starts() {
+      yield* services.set(tasks.id, tasks);
+      return yield* (yield* SignIns).start(tasks, "work").pipe(
+        Effect.provideService(StartedFrom, {
+          here: { account: "work", suite: tasks.id },
+        })
+      );
+    })
+  );
+  await before.close();
+  assert.ok(Exit.isSuccess(started), String(started));
+  const after = open(world);
+  onTestFinished(after.close);
+  const exit = await after.run(
+    Effect.gen(function* finishes() {
+      const page = yield* cameBack(
+        provider.consent(started.value.url),
+        "tab-1"
+      ).pipe(Effect.flatMap(landed));
+      assert.match(page.body, /took too long/u);
+      return yield* work;
+    }).pipe(Effect.provide(browserAs(seen, ["tab-1"])))
+  );
+  assert.deepEqual(exit, Exit.succeed(undefined));
 });
 
 test("a callback that comes before the browser answered waits for its tab, finishes, and the tab closes", async () => {

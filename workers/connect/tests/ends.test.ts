@@ -752,7 +752,7 @@ test("an account goes with its sign-in though what was told of it cannot be read
       yield* connect(provider, "main", desk);
       reach.notesFail = true;
       yield* removeAccountLive.handler({ account: "main", service: desk.id });
-      assert.deepEqual([...world.secrets.values()], [DISCARDED]);
+      assert.equal(world.secrets.get(NAME), DISCARDED);
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));

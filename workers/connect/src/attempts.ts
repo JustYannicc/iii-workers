@@ -52,6 +52,8 @@ interface Entry {
 
 export interface Progress {
   readonly id: string;
+  /** The service whose row on Connections follows it. */
+  readonly service: string;
   /**
    * The person approved: it waits for the save, however long, and no longer ends with its code,
    * not even when a read at the deadline had already said so. `done` or `failed` must follow.
@@ -112,6 +114,7 @@ const progress = (id: string, entry: Entry): Progress => {
     });
   return {
     id,
+    service,
     approved: Effect.sync(() => {
       entry.status = { service, state: "waiting" };
       entry.until = Number.POSITIVE_INFINITY;

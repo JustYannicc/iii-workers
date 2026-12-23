@@ -407,3 +407,18 @@ export const failedPage = (
     "Not connected",
     `<h1>Not connected</h1><p>${escape(reason)}</p><p class="muted">Nothing was changed. ${NEXT}</p>${again === undefined ? "" : `<p class="actions"><a class="button" href="${escape(again.href)}">${escape(again.label)}</a></p>`}`
   );
+
+/** A sign-in that ran out: started again from Connections, one press away when a console is listed. */
+export const expiredPage = (
+  reason: string,
+  connections: string | undefined
+): PageResponse => {
+  if (connections === undefined) {
+    return failedPage(400, reason);
+  }
+  const failed = failedPage(400, reason, {
+    href: connections,
+    label: "Try again",
+  });
+  return { ...failed, body: failed.body.replace(NEXT, "") };
+};
