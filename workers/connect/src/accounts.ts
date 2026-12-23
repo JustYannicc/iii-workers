@@ -1650,7 +1650,6 @@ const shown = (
       // A worker's own key for the account: connect::accounts::get and the kit answer it, never
       // a listing or the page.
       "account_id",
-      "title",
       "web_app",
       "web_pending",
       "web_start",
@@ -1686,8 +1685,7 @@ const shown = (
     display_name: displayName(record, peers, suite, placeholder),
     identity: shownIdentity(record, isVendorNumbered(record, registered)),
     labels: record.labels ?? [],
-    // A website account's chosen name is its title, which display_name carries.
-    named: record.title === undefined && isNamed(record),
+    named: isNamed(record),
     services: turnedOn,
     // The link signs the account in again for what it has on.
     ...renewalFor(base, record, registered),
