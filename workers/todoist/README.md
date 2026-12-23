@@ -49,7 +49,7 @@ Every function takes `account`, the name of a connected Todoist account, and use
 
 What may tell somebody else is a function of its own. In a shared project (or a team's, a public one, or any Todoist says too little about) everyone sees what is done, but Todoist tells people only of some of it:
 
-- **Adding and changing a task** tells nobody, so it runs there as anywhere. Neither can assign the task to anyone.
+- **Adding and changing a task** tells nobody, so it runs there as anywhere. Neither can assign the task to anyone. Todoist documents `+name` in a title for its Quick Add only, which this worker doesn't use; should it give a task to someone all the same, the answer says whom in `given_to` and the wide event has `todoist.given_to_someone`.
 - **Completing and reopening** a task may tell whoever made it, assigned it or has it. `::close` and `::reopen` run when all of those are the person. Otherwise they refuse with `ServiceRefused`, status 403, having done nothing; so they do when Todoist does not say, when completing would take sub-tasks along, and when a sub-task to reopen has a task above it.
 - **A comment** reaches everyone in the project, so `todoist::comments::create` refuses a shared one.
 

@@ -43,6 +43,22 @@ export const Task = Schema.Struct({
   updated_at: Schema.NullOr(Schema.String),
 });
 
+/** A task with who has it, which this worker reads of its own changes and hands on only when it is news. */
+export const HeldTask = Schema.Struct({
+  ...Task.fields,
+  responsible_uid: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+/** What creating or changing a task answers besides when Todoist gave it to somebody by itself. */
+export const givenTo = {
+  given_to: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Only when Todoist gave the task to someone though the call named nobody: their id. They may have been told. Say so to the person.",
+    })
+  ),
+};
+
 export const Project = Schema.Struct({
   access: Schema.optionalKey(
     Schema.NullOr(

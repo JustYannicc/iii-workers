@@ -5,7 +5,7 @@ import { Id, ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { todoist } from "./service.ts";
-import { page, Task } from "./shapes.ts";
+import { HeldTask, page, Task } from "./shapes.ts";
 
 /** The parts of a project that say who sees it. */
 const Place = Schema.Struct({
@@ -31,6 +31,10 @@ const readTask = (account: Account, id: string) =>
 
 export const taskAt = (account: Account, id: string) =>
   readTask(account, id).pipe(todoist.as(Task));
+
+/** The task with who has it. */
+export const heldTaskAt = (account: Account, id: string) =>
+  readTask(account, id).pipe(todoist.as(HeldTask));
 
 const Uid = Schema.optionalKey(Schema.NullOr(Schema.String));
 /** A task with the people Todoist may tell of it. */

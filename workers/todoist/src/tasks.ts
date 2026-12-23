@@ -13,8 +13,9 @@ import {
   Task,
   updateTask,
 } from "./contracts.ts";
-import { taskAt, tellsNobody } from "./places.ts";
+import { heldTaskAt, taskAt, tellsNobody } from "./places.ts";
 import { todoist } from "./service.ts";
+import { HeldTask } from "./shapes.ts";
 
 export const listTasksLive = implement(listTasks, (input) =>
   Effect.gen(function* listTasksHandler() {
@@ -77,6 +78,26 @@ export const listCompletedTasksLive = implement(
     })
 );
 
+/**
+ * A task as it is answered, with who has it only when that is news. Creating and changing a task name
+ * nobody. Todoist documents +name in a title for its Quick Add alone, not here
+ * (https://developer.todoist.com/api/v1/), so should it give a task to someone all the same, the
+ * answer and the wide event say so.
+ */
+const answered = (
+  { responsible_uid: holder, ...task }: typeof HeldTask.Type,
+  heldBefore: string | null | undefined
+) =>
+  Effect.gen(function* sayWhoGotIt() {
+    if (holder === undefined || holder === null || holder === heldBefore) {
+      return task;
+    }
+    const log = yield* EvlogLogger;
+    log.set({ todoist: { given_to_someone: true, task: task.id } });
+    log.warn("Todoist gave a task to someone the call did not name");
+    return { ...task, given_to: holder };
+  });
+
 // Each change as Todoist takes it, wherever the task is. What may call it is up to the caller: the
 // functions below look who would be told, those in shared.ts have the person's approval.
 const create = ({ account, ...fields }: typeof createTask.input.Type) =>
@@ -89,9 +110,9 @@ const create = ({ account, ...fields }: typeof createTask.input.Type) =>
         method: "POST",
         path: "/api/v1/tasks",
       })
-      .pipe(todoist.as(Task));
+      .pipe(todoist.as(HeldTask));
     log.set({ todoist: { task: created.id } });
-    return created;
+    return yield* answered(created, null);
   });
 
 const update = ({ account, id, ...fields }: typeof updateTask.input.Type) =>
@@ -99,10 +120,11 @@ const update = ({ account, id, ...fields }: typeof updateTask.input.Type) =>
     const { content, description, due_date, due_string, labels } = fields;
     const dated = due_date !== undefined || due_string !== undefined;
     // Only what is replaced is handed back, and only then is the task read first.
-    const before =
+    const read =
       dated || [content, description, labels].some((one) => one !== undefined)
-        ? yield* taskAt(account, id).pipe(
+        ? yield* heldTaskAt(account, id).pipe(
             Effect.map((now) => ({
+              held: now.responsible_uid,
               before: given({
                 content: content === undefined ? undefined : now.content,
                 description:
@@ -112,7 +134,7 @@ const update = ({ account, id, ...fields }: typeof updateTask.input.Type) =>
               }),
             }))
           )
-        : {};
+        : undefined;
     const changed = yield* todoist
       .send({
         account,
@@ -121,8 +143,16 @@ const update = ({ account, id, ...fields }: typeof updateTask.input.Type) =>
         params: { task: id },
         path: "/api/v1/tasks/{task}",
       })
-      .pipe(todoist.as(Task));
-    return { ...changed, ...before };
+      .pipe(todoist.as(HeldTask));
+    if (read === undefined) {
+      // No word was changed, so there is none Todoist could have read a name in.
+      const { responsible_uid: _held, ...task } = changed;
+      return task;
+    }
+    return {
+      ...(yield* answered(changed, read.held)),
+      before: read.before,
+    };
   });
 
 // Finishing and reopening a task answer with nothing; the task's id is handed back. The
