@@ -8,11 +8,12 @@ import type { StatusReason } from "onepassword/contracts";
 import { configurationGet, configurationList, secretsList } from "./callees.ts";
 import { keeperSettingsChanged, keeperStatus } from "./contracts.ts";
 import { TokenStore } from "./token-store.ts";
+import { VAULT_APP } from "./vault-app.ts";
 
 type Answer = typeof keeperStatus.output.Type;
 
 /** The worker that keeps keys in 1Password. */
-const ONEPASSWORD = "onepassword";
+const ONEPASSWORD = VAULT_APP.worker;
 
 /** How long a read of the engine's settings or the secrets list may take. */
 const READ_WITHIN = "10 seconds";

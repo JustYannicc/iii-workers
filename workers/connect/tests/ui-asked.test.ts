@@ -15,7 +15,6 @@ import {
   signInTab,
 } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
-import { afterClick, hereNotes, NO_READINESS } from "../ui/src/here.ts";
 import {
   askedLast,
   hereFallback,
@@ -240,18 +239,6 @@ test("one that ran out while the accounts cannot be read is still said to have",
   assert.equal(last()?.refused, true);
 });
 
-test("the same sign-in in a new tab instead asks again where it goes", () => {
-  const clicked = afterClick({}, google, several).google;
-  const { instead } = hereNotes(
-    NO_READINESS,
-    google,
-    "It failed.",
-    clicked,
-    true
-  );
-  assert.deepEqual(instead, { input: several.input, kind: "sign-in" });
-});
-
 const gone: Status = { service: "", state: "gone" };
 
 test("a finished sign-in connect has forgotten since is not called run out", async () => {
@@ -266,9 +253,21 @@ test("a finished sign-in connect has forgotten since is not called run out", asy
   assert.equal(problem(), undefined);
 });
 
-test("a forgotten sign-in that brought nothing says so and offers a new tab", async () => {
-  const { fallback, last, problem, start } = page(gone, 600_000, [
+test("a forgotten sign-in whose account was kept under another name is not called run out", async () => {
+  const { last, problem, start } = page(gone, 600_000, [
     { ...main, account: "work" },
+  ]);
+  await start(several);
+  await vi.waitFor(() => {
+    assert.equal(last(), undefined);
+  });
+  assert.equal(problem(), undefined);
+});
+
+test("a forgotten sign-in that brought nothing says so and offers a new tab", async () => {
+  // One of another service that came meanwhile is not this one's.
+  const { fallback, last, problem, start } = page(gone, 600_000, [
+    { ...main, account: "work", service: "slack" },
   ]);
   await start(several);
   await vi.waitFor(() => {

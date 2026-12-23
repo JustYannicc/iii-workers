@@ -12,8 +12,10 @@ import type {
   signIn,
   signInTab,
 } from "../../src/contracts.ts";
+import { IDENTITY_CENTER_REGIONS } from "../../src/identity-center-regions.ts";
 import { freeName } from "../../src/own-label.ts";
 import { accountNames, readable } from "./account-name.ts";
+import type { AccountEnd } from "./ends-words.ts";
 import { appOf } from "./oauth-client-rows.ts";
 import type { Installation } from "./page-lists.ts";
 import type { WebBlock, WebOptions, WebReadiness } from "./web-readiness.ts";
@@ -68,6 +70,11 @@ export interface Action {
    * account's declared copy goes that connect did not write: sent with this sign-in alone.
    */
   readonly replace?: string;
+  /**
+   * Asks for that consent once this has started, so that a tab opens in the click and what is sent
+   * counts as sending from the click on: none when connect gives none, or the person cancelled.
+   */
+  readonly consent?: () => Promise<string | undefined>;
 }
 
 export interface TurnOn {
@@ -103,6 +110,8 @@ export interface ServiceChoice {
 export interface OpenSignInRow {
   readonly service: string;
   readonly tab?: string;
+  /** The account never had a session: removing it ends the sign-in and loses nothing. */
+  readonly first?: true;
   /** This page's person said they are signed in, and the site is being asked. */
   readonly checking?: true;
   /** Starts it over, for a tab that no longer works: the open one ends. */
@@ -122,6 +131,11 @@ export interface AccountRow {
   readonly title?: string;
   readonly displayName?: string | undefined;
   readonly serviceName?: string;
+  /**
+   * For an account that would be called like its service, since nobody named it and the service said
+   * no name: what its own line calls it instead, and since when it is there, to tell it by.
+   */
+  readonly nameless?: { readonly addedAt: string; readonly name: string };
   readonly account: string;
   /**
    * Whether the person chose the name: until then it is connect's tag (main, or a label taken from
@@ -130,6 +144,8 @@ export interface AccountRow {
   readonly named: boolean;
   /** Words the person put on it, such as personal or work. */
   readonly labels: readonly string[];
+  /** When its sign-in or key ends, where connect knows. */
+  readonly ends?: AccountEnd;
   /** The address given with its key: Replace key and Reconnect start from it. */
   readonly keySite?: string;
   /** The address and plain fields given with its key, each with what the form called it. */
@@ -156,7 +172,6 @@ export interface AccountRow {
    */
   readonly seenAt?: string;
   readonly isDefault: boolean;
-  readonly delivers?: true;
   readonly deliveryPending?: true;
   /**
    * The services with a copy a pending switch waits for, while the account has none of them on:
@@ -323,6 +338,25 @@ export interface DeclaredRow {
   readonly keptUnknown?: true;
 }
 
+/** What the key form hands the page: the key as pasted, and the site and fields when it asks for them. */
+export interface KeyInput {
+  /** The key as pasted; left out, the key saved on the page before and never connected. */
+  readonly key?: string;
+  readonly user?: string;
+  readonly site?: string;
+  /** The plain fields beside the key, by name. */
+  readonly fields?: Readonly<Record<string, string>>;
+  /** For a declared service: the consent connect gave, after the person's yes, to replace a key kept where its copy goes. */
+  readonly replace?: string;
+  /**
+   * Asks for that consent once this has started, so that a tab opens in the click and what is sent
+   * counts as sending from the click on: none when connect gives none, or the person cancelled.
+   */
+  readonly consent?: () => Promise<string | undefined>;
+  /** The account whose key this replaces (Replace key on its row). */
+  readonly account?: string;
+}
+
 /** What the app form takes, the client secret as pasted. */
 export interface AppInput {
   readonly name: string;
@@ -336,9 +370,8 @@ export interface AppInput {
 export interface AppRedirects {
   readonly siteFrom?: GetItRow;
   readonly redirect: string;
-  /** Of an app given already: `from` leads to the person's apps, not to the form for a new one. */
-  readonly saved?: true;
-  readonly from?: GetItRow;
+  /** `newUrl` opens the form for a new app filled in; `url` is where the apps there are stand. */
+  readonly from?: GetItRow & { readonly newUrl?: string };
   readonly site?: string;
   /** The sites there are, when they are known: picked from a list. */
   readonly siteOptions?: ServiceEntry["site_options"];
@@ -348,7 +381,6 @@ export interface AppRedirects {
 }
 
 export interface OAuthApp {
-  readonly firstSignIns?: ClientEntry["first_sign_ins"];
   /** The validated host or label. redirects.site is the form prompt. */
   readonly site?: string | undefined;
   readonly ref: string;
@@ -377,12 +409,13 @@ export interface SuiteRow {
   readonly clients?: readonly OAuthApp[];
   /** Separate sign-ins on this row, each keeping its own accounts and actions. */
   readonly otherWays?: readonly SuiteRow[];
-  readonly alternative?: true;
   readonly id: string;
   readonly name: string;
   readonly takes: ServiceEntry["takes"];
   /** Using a key of one of its services shows that the key works. */
   readonly shownByUse?: true;
+  /** What one check of its accounts costs, where none is free. */
+  readonly checkCosts?: string;
   readonly services: readonly {
     readonly id: string;
     readonly name: string;
@@ -405,12 +438,16 @@ export interface SuiteRow {
     readonly example?: string;
     readonly options?: ServiceEntry["site_options"];
     readonly region?: string;
+    /** The regions there are, to pick from. */
+    readonly regions?: ServiceEntry["site_options"];
   };
   /**
    * The OAuth app nobody can sign in without, while the instance has none: where the app sends
    * people back, to register at the service, and the site it belongs to when apps are per site.
    */
   readonly needsApp?: AppRedirects;
+  /** Whether each account needs an OAuth app of its own, as where an app belongs to one workspace. */
+  readonly appPerAccount?: true;
   /** Active and planned callbacks shared by configured clients. */
   readonly givenApp?: AppRedirects;
   /** Register another client or supply one instead of automatic registration. */
@@ -424,7 +461,7 @@ export interface SuiteRow {
    * called, such as "Plex server address".
    */
   readonly keyHere?: KeyHere;
-  /** The worker that reads this suite's key itself (auth.read_by owner), named on each account. */
+  /** The worker that reads this suite's key itself (auth.read_by owner): nothing else can. */
   readonly readBy?: string;
   /**
    * For a sign-in as a device of another company's account: whose, such as Amazon. The button
@@ -437,14 +474,6 @@ export interface SuiteRow {
   readonly removalEnds?: true;
   /** The person approves its sign-in with a code, which the row shows: no tab of connect's opens. */
   readonly byCode?: true;
-  /**
-   * An account signed in elsewhere can be brought in here: the suite signs in with an OAuth app the
-   * instance was given, the one an imported refresh token must have been issued to, and what its
-   * site is called when apps are per site.
-   */
-  readonly importHere?:
-    | { readonly clientId: string; readonly site?: never }
-    | { readonly site: string; readonly clientId?: never };
   /**
    * For a suite used through a site's own pages: why its sign-in cannot start now, in connect's
    * words (connect::accounts::web-can-sign-in). The row offers no sign-in while it is set.
@@ -562,8 +591,11 @@ const withOpenSignIn = (row: AccountRow, account: Account): AccountRow => {
     return row;
   }
   const { told: _before, unconfirmed: _kept, again: over, ...rest } = row;
-  const { tab } = account.signing_in;
+  const { first, tab } = account.signing_in;
   const open: Mutable<OpenSignInRow> = { service };
+  if (first === true) {
+    open.first = true;
+  }
   if (tab !== undefined) {
     open.tab = tab;
   }
@@ -693,6 +725,9 @@ const accountRow = (
       ...(waiting === undefined ? {} : { waiting }),
     };
   }
+  if (account.ends !== undefined) {
+    row.ends = account.ends;
+  }
   if (account.trouble !== undefined) {
     row.trouble = account.trouble;
   }
@@ -704,9 +739,6 @@ const accountRow = (
   }
   if (waiting !== undefined) {
     row.renewalBlocked = true;
-  }
-  if (account.delivers === true) {
-    row.delivers = true;
   }
   if (account.delivery_pending === true) {
     row.deliveryPending = true;
@@ -839,24 +871,6 @@ const withChoice = (
   };
 };
 
-/** Site-scoped apps are offered only after the person gives the site, or on its own account. */
-export const clientsAt = (suite: SuiteRow, site?: string) => {
-  const address = site?.trim().toLowerCase();
-  // A site form owns its picker. Do not also offer a suite-wide choice above it.
-  if (
-    suite.asksSite !== undefined &&
-    (address === undefined || address === "")
-  ) {
-    return [];
-  }
-  return (
-    suite.clients?.filter(
-      (client) =>
-        client.usable && (client.site === undefined || client.site === address)
-    ) ?? []
-  );
-};
-
 /** The site a first sign-in goes to without asking: the one its only app was given for. */
 export const givenSite = (suite: SuiteRow): string | undefined => {
   if (suite.asksSite === undefined || suite.asksSite.region !== undefined) {
@@ -875,38 +889,6 @@ export const startsWithApp = (suite: SuiteRow): boolean =>
   suite.accounts.length === 0 &&
   suite.clients === undefined &&
   suite.declared === undefined;
-
-/** The sign-in of a suite's first account, at the site its app was given for. */
-export const firstSignIn = (suite: SuiteRow): Action => {
-  const site = givenSite(suite);
-  return site === undefined
-    ? suite.connect
-    : { ...suite.connect, input: { ...suite.connect.input, site } };
-};
-
-/**
- * Whether the app a first sign-in uses was given while the page showed the address the sign-in
- * sends now: the person was told to allow it then, and is not asked about it again.
- */
-export const appKnowsAddress = (
-  suite: SuiteRow,
-  action: Action,
-  clientRef: string | undefined
-): boolean => {
-  const app = clientsAt(suite, action.input.site).find((client) =>
-    clientRef === undefined ? client.isDefault : client.ref === clientRef
-  );
-  return (
-    suite.accounts.length === 0 &&
-    // Its key may be one to replace, asked first: the provider's question then opens the tab.
-    suite.declared === undefined &&
-    app?.knowsAddress === true
-  );
-};
-
-export const importClientId = (suite: SuiteRow, site: string) =>
-  suite.importHere?.clientId ??
-  clientsAt(suite, site).find((app) => app.isDefault)?.clientId;
 
 /**
  * The services a suite's row is drawn from: those of the worker that owns the suite (the owner of
@@ -1098,7 +1080,7 @@ const waitingRow = (
   const waiting = kept.filter(has);
   // Reconnect replaces the key of the very service it blocks. A pasted key always goes to the
   // service the row is drawn from, which says whose it is, so it replaces only that one's.
-  // While the row offers nothing (reconnectPlace), nothing here says to reconnect.
+  // While the row offers nothing (canReconnect), nothing here says to reconnect.
   const offers =
     drawn?.declared?.held !== true && drawn?.declared?.kept_unreadable !== true;
   const replaceable = waiting.find(
@@ -1218,7 +1200,7 @@ export const signInsOf = (
             : { id: service, name, plansUrl };
         }),
         takes: first.takes,
-        ...shownByUse(sorted),
+        ...checksOf(sorted),
       };
       if (row.needsApp !== undefined) {
         row.accounts = row.accounts.map((account) => ({
@@ -1258,6 +1240,7 @@ export const signInsOf = (
         }
         if (first.site_region !== undefined) {
           asks.region = first.site_region;
+          asks.regions = IDENTITY_CENTER_REGIONS;
         }
         row.asksSite = asks;
       }
@@ -1297,6 +1280,7 @@ export const signInsOf = (
         row.webOptions = site.options;
       } else if (first.takes === "web" && readiness !== undefined) {
         row.cannotStart = site ?? {
+          checking: true,
           message: "Checking whether sign-in is available.",
         };
         row.accounts = row.accounts.map((account) => ({
@@ -1310,13 +1294,20 @@ export const signInsOf = (
     .toSorted((a, b) => a.name.localeCompare(b.name));
 };
 
-/** Whether using one of the row's keys shows that it works. */
-const shownByUse = (
+/** What shows that the row's accounts work: using a key, or a check, and what that costs. */
+const checksOf = (
   services: readonly ServiceEntry[]
-): Pick<SuiteRow, "shownByUse"> =>
-  services.some((service) => service.shown_by_use === true)
-    ? { shownByUse: true }
-    : {};
+): Pick<SuiteRow, "checkCosts" | "shownByUse"> => {
+  const checks: Mutable<Pick<SuiteRow, "checkCosts" | "shownByUse">> = {};
+  if (services.some((service) => service.shown_by_use === true)) {
+    checks.shownByUse = true;
+  }
+  const costs = services.find((service) => service.check_costs !== undefined);
+  if (costs?.check_costs !== undefined) {
+    checks.checkCosts = costs.check_costs;
+  }
+  return checks;
+};
 
 /**
  * Group only after building each sign-in. The service named by part_of is the recommendation,
@@ -1353,15 +1344,7 @@ export const suitesOf = (
     .filter((row) => !parentOf.has(row.id))
     .map((row) => {
       const otherWays = ways.get(row.id);
-      return otherWays === undefined
-        ? row
-        : {
-            ...row,
-            otherWays: otherWays.map((way) => ({
-              ...way,
-              alternative: true as const,
-            })),
-          };
+      return otherWays === undefined ? row : { ...row, otherWays };
     });
 };
 
@@ -1373,19 +1356,3 @@ export const tidyName = (given: string): string =>
     .replaceAll(/[^a-z0-9]+/gu, "-")
     .replaceAll(/^-+|-+$/gu, "")
     .slice(0, 32);
-
-/** Labels typed with commas between, as connect takes them (side project is side-project), each once. */
-export const labelsOf = (typed: string): readonly string[] => [
-  ...new Set(typed.split(",").map(tidyName).filter(Boolean)),
-];
-
-/**
- * The name a secret given on the page is kept under in iii's secrets worker, as the console's
- * secrets field takes it (an environment variable's name): GOOGLE_CLIENT_SECRET, NOTES_MAIN_KEY.
- */
-export const secretName = (...parts: readonly string[]): string =>
-  parts
-    .join("_")
-    .toUpperCase()
-    .replaceAll(/[^A-Z0-9]+/gu, "_")
-    .replaceAll(/^_+|_+$/gu, "");

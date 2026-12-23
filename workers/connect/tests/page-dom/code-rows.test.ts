@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Plex's, Audible's and GitHub's sign-ins by code on their Connections rows: the code, what to do with it on
-// the provider's page, the tab this page opens for it, and a console that tab came back to.
+// Plex's, Audible's and GitHub's sign-ins by code: the code in the dialog, what to do with it on the
+// provider's page, the tab this page opens for it, and a console that tab came back to.
 import assert from "node:assert/strict";
 
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
@@ -10,6 +10,12 @@ import { test, vi } from "vitest";
 import type { accountAttempt, codeSignIn } from "../../src/contracts.ts";
 import { answers, service } from "../service-answers.ts";
 import { mountConnections } from "./connections-page.ts";
+import {
+  dialog,
+  dialogButtons,
+  dialogText,
+  pressInDialog,
+} from "./one-dialog.ts";
 
 type Attempt = typeof accountAttempt.output.Type;
 type Started = typeof codeSignIn.output.Type;
@@ -38,7 +44,7 @@ const GITHUB = {
   acts_as_person: { deletes_repositories: true },
   sign_in_by_code: true as const,
 };
-/** Said on GitHub's row, and on no other's. */
+/** Said in GitHub's dialog, and in no other's. */
 const RIGHTS =
   "iii can then do everything you can on GitHub, deleting repositories included.";
 
@@ -96,7 +102,7 @@ const mounted = async (
 for (const [row, press, opens, use, link, does, says] of [
   [
     PLEX,
-    "Connect Plex",
+    "Add account for Plex",
     "Open Plex's page",
     "if_asked",
     "https://app.example.com/auth#?code=CB7XK&forwardUrl=x",
@@ -105,7 +111,7 @@ for (const [row, press, opens, use, link, does, says] of [
   ],
   [
     AUDIBLE,
-    "Sign in with Amazon",
+    "Add account for Audible",
     "Open Amazon's page",
     "enter",
     "https://www.example.com/a/code",
@@ -114,7 +120,7 @@ for (const [row, press, opens, use, link, does, says] of [
   ],
   [
     GITHUB,
-    "Connect GitHub",
+    "Add account for GitHub",
     "Open GitHub's page",
     "enter",
     "https://github.com/login/device",
@@ -122,25 +128,31 @@ for (const [row, press, opens, use, link, does, says] of [
     /Enter the code CB7XK on GitHub's page\./u,
   ],
 ] as const) {
-  test(`${row.name}'s code is on its row, and only the provider's page opens`, async () => {
+  test(`${row.name}'s code is in the dialog, and only the provider's page opens`, async () => {
     const page = await mounted(row, started(use, link));
     await vi.waitFor(() => {
       page.button(press);
     });
-    assert.equal(page.button(press).querySelector("svg"), null);
-    // What it gives iii, before the press and beside the code: both before anybody can approve it.
-    assert.equal(page.text().includes(RIGHTS), row === GITHUB);
-    assert.doesNotMatch(page.text(), /new tab/u);
     await page.press(press);
+    // What it gives iii is read before there is a code anybody could approve, and beside the code.
+    if (row === GITHUB) {
+      assert.ok(dialogText().includes(RIGHTS), dialogText());
+      assert.equal(
+        page.calls.some(({ functionId }) => functionId === START),
+        false
+      );
+      await pressInDialog("Sign in");
+    }
     const anchor = await vi.waitFor(() => {
-      const found = page.container.querySelector<HTMLAnchorElement>(
+      const found = dialog().querySelector<HTMLAnchorElement>(
         `a[aria-label="${opens}"]`
       );
-      assert.ok(found, page.text());
+      assert.ok(found, dialogText());
       return found;
     });
-    assert.match(page.text(), does);
-    assert.equal(page.text().includes(RIGHTS), row === GITHUB);
+    assert.match(dialogText(), does);
+    assert.equal(dialogText().includes(RIGHTS), row === GITHUB);
+    assert.ok(dialogButtons().includes("Copy the code"));
     assert.match([...page.said.values()].join("\n"), says);
     assert.equal(anchor.getAttribute("href"), link);
     assert.deepEqual(page.tabs, []);
@@ -158,13 +170,14 @@ for (const [row, press, opens, use, link, does, says] of [
       [{ opener: null, sent: [link] }]
     );
     await page.end({ account: "main", service: row.id, state: "done" });
+    // It ends by itself.
     await vi.waitFor(() => {
-      assert.doesNotMatch(page.text(), /CB7XK/u);
+      assert.doesNotMatch(dialogText(), /CB7XK/u);
     });
   });
 }
 
-test("a start Amazon refuses says why on the row, without a word of how connect works", async () => {
+test("a start Amazon refuses says why in the dialog, without a word of how connect works", async () => {
   const page = await mounted(
     AUDIBLE,
     typedFailure(START, {
@@ -175,13 +188,18 @@ test("a start Amazon refuses says why on the row, without a word of how connect 
     })
   );
   await vi.waitFor(() => {
-    page.button("Sign in with Amazon");
+    page.button("Add account for Audible");
   });
-  await page.press("Sign in with Amazon");
+  await page.press("Add account for Audible");
   await vi.waitFor(() => {
-    assert.match(page.text(), /Amazon did not give a code for Audible/u);
+    assert.match(dialogText(), /Amazon did not give a code for Audible/u);
   });
-  assert.doesNotMatch(page.text(), /planted-words|Stop waiting/u);
+  assert.doesNotMatch(document.body.textContent, /planted-words/u);
+  // Said once: the row behind the dialog does not repeat it, nor once the dialog is closed.
+  assert.doesNotMatch(page.text(), /did not give a code/u);
+  assert.ok(dialogButtons().includes("Sign in"));
+  await pressInDialog("Cancel");
+  assert.doesNotMatch(page.text(), /did not give a code/u);
 });
 
 test("a console Plex's tab came back to waits for the answer, with no code to show", async () => {
@@ -224,10 +242,13 @@ test("an account whose stores are gone is told to connect again, not to try agai
     })
   );
   await vi.waitFor(() => {
-    page.button("Sign in with Amazon");
+    page.button("Add account for Audible");
   });
-  await page.press("Sign in with Amazon");
+  await page.press("Add account for Audible");
   await vi.waitFor(() => {
-    assert.match(page.text(), /no longer has a supported marketplace/u);
+    assert.match(
+      dialogText(),
+      /no longer has a supported marketplace\. Remove it, then connect it again\./u
+    );
   });
 });

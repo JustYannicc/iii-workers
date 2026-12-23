@@ -22,6 +22,7 @@ import { mcpAccountsListLive } from "../../src/mcp-account-rows.ts";
 import { mcpAccountsManageLive } from "../../src/mcp-manual.ts";
 import { answers } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
+import { choose, dialog, fix, has, pressIn } from "./flow-dom.ts";
 
 const fingerprint = "e".repeat(64);
 const redirect = "https://console.example.com/mcp-client/oauth/callback";
@@ -172,14 +173,14 @@ test("a server challenge goes straight to native consent and a vault account rec
     /Change the settings for notes-work on this console's MCP page/u
   );
   assert.equal(
-    page.list()?.querySelector('[aria-label="Open settings for notes-work"]'),
-    null
+    has(page.container, '[aria-label="Open settings for notes-work"]'),
+    false
   );
   assert.doesNotMatch(
     page.container.innerHTML,
     /notes-public|private diagnostic|private\.example|untrusted title/u
   );
-  await page.press("Connect notes-work");
+  await fix(page.container, "notes-work", "Sign in again");
   await vi.waitFor(() => {
     assert.deepEqual(page.tabs[0]?.sent, [login]);
   });
@@ -192,12 +193,17 @@ test("a server challenge goes straight to native consent and a vault account rec
     window.dispatchEvent(new Event("focus"));
     await Promise.resolve();
   });
-  await page.check(/notes-work.*Connected.*Sign out/u);
-  await page.press("Reconnect notes-home");
+  await page.check(/notes-work.*Connected/u);
+  await vi.waitFor(() => {
+    assert.match(dialog().textContent, /Connected.*notes-work/u);
+  });
+  await pressIn(dialog(), "Done");
+  await choose(page.container, "notes-home", "Sign in again");
   await vi.waitFor(() => {
     assert.equal(world.native.writes.length, 2);
   });
-  await page.press("Sign out notes-work");
+  await choose(page.container, "notes-work", "Remove");
+  await pressIn(dialog(), "Remove");
   await vi.waitFor(() => {
     assert.equal(world.native.writes.length, 3);
   });
@@ -211,10 +217,7 @@ test("a server challenge goes straight to native consent and a vault account rec
   for (const id of world.calls) {
     assert.doesNotMatch(id, /^(?:mcp::|secrets::|configuration::)/u);
   }
-  assert.doesNotMatch(
-    page.container.innerHTML,
-    /login\.example|Allow agent|Remove notes/u
-  );
+  assert.doesNotMatch(page.container.innerHTML, /login\.example|Allow agent/u);
 });
 
 test("a changed server refuses the displayed action before the native client runs it", async () => {
@@ -228,8 +231,9 @@ test("a changed server refuses the displayed action before the native client run
       state: "unapproved",
     }),
   ];
-  await page.press("Connect notes-home");
-  await page.check(/Needs approval.*This connection changed/u);
+  await fix(page.container, "notes-home", "Sign in again");
+  await page.check(/Approve it in its settings before connecting/u);
+  assert.match(dialog().textContent, /This connection changed/u);
   assert.equal(page.tabs[0]?.closed, true);
   assert.deepEqual(world.native.writes, []);
   assert.equal(world.calls.includes("mcp-client::servers::approve"), false);
@@ -241,8 +245,14 @@ test("a legacy console and client give one usable route to settings", async () =
   ]);
   const page = await render(world);
   await page.check(
-    /can't be managed here yet.*Change the settings for notes-legacy on this console's MCP page/u
+    /Change the settings for notes-legacy on this console's MCP page.*can't be managed here yet/u
   );
   assert.doesNotMatch(page.list()?.textContent ?? "", /In Settings, select/u);
-  assert.equal(page.list()?.querySelector("button"), null);
+  // Nothing that would act on it: only what its menu says of it.
+  assert.deepEqual(
+    [...(page.list()?.querySelectorAll("button") ?? [])].flatMap((each) =>
+      each.disabled ? [] : [each.getAttribute("aria-label")]
+    ),
+    ["More for notes-legacy"]
+  );
 });

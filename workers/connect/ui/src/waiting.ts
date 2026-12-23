@@ -9,6 +9,11 @@ import type { Action, SignInInput } from "./suites.ts";
 
 export interface Waiting {
   readonly attempt?: string;
+  /**
+   * The tries before this one for the same account, whose tabs may still be open: whichever is
+   * finished first connects it.
+   */
+  readonly earlier?: readonly string[];
   /** Its tab came back and opened this page: nothing else is known here of what it asked for. */
   readonly cameBack?: true;
   readonly registration?: RedirectConfirmation;
@@ -17,6 +22,8 @@ export interface Waiting {
   readonly retry?: Action;
   readonly suite: string;
   readonly name: string;
+  /** The suite's accounts at the click, by name: another one since came with this sign-in. */
+  readonly beside?: readonly string[];
   /** The account the sign-in is for, once known; any account of the suite until then. */
   readonly account?: string;
   /**
@@ -54,18 +61,27 @@ export interface SignInCode {
   readonly worked: boolean;
 }
 
-export const startWaiting = (
-  waiting: readonly Waiting[],
-  entry: Waiting
-): readonly Waiting[] => [
-  ...waiting.filter((each) => each.suite !== entry.suite),
-  entry,
-];
-
 export const stopWaiting = (
   waiting: readonly Waiting[],
   suite: string
 ): readonly Waiting[] => waiting.filter((each) => each.suite !== suite);
+
+export const startWaiting = (
+  waiting: readonly Waiting[],
+  entry: Waiting
+): readonly Waiting[] => [...stopWaiting(waiting, entry.suite), entry];
+
+/** The tries `entry` goes on beside, as it is started: none of another account's sign-in. */
+export const triedBefore = (
+  waiting: readonly Waiting[],
+  entry: Pick<Waiting, "account" | "suite">
+): Pick<Waiting, "earlier"> => {
+  const before = waiting.find((each) => each.suite === entry.suite);
+  return before?.attempt === undefined ||
+    (entry.account !== undefined && entry.account !== before.account)
+    ? {}
+    : { earlier: [...(before.earlier ?? []), before.attempt] };
+};
 
 const registrationFields = (registration: Waiting["registration"]) =>
   registration === undefined ? {} : { registration };

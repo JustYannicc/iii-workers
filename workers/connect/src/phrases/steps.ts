@@ -69,6 +69,8 @@ export const stepsPhrases = {
     "{{service}} is signed in, but lacks something it needs. Sign in again.",
   "steps.report.unavailable":
     "{{service}} could not be reached on this machine when it checked.",
+  "steps.report.held":
+    "{{service}} is holding this account back. Open {{service}} to see what it wants.",
   "steps.report.does-not-work":
     "{{service}} says this account does not work. Sign in again.",
 } as const satisfies Phrases<"steps">;

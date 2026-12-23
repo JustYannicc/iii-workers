@@ -70,24 +70,6 @@ export const ticksAgain = (
     : new Set(services);
 };
 
-/** The same sign-in without some of its services, which the account then leaves out. */
-export const without = (
-  asked: SignInInput,
-  dropped: readonly ServiceChoice[]
-): SignInInput | undefined => {
-  const gone = dropped.map(({ id }) => id);
-  const services = (asked.services ?? []).filter((id) => !gone.includes(id));
-  const service = gone.includes(asked.service) ? services[0] : asked.service;
-  return services.length === 0 || service === undefined
-    ? undefined
-    : {
-        ...asked,
-        left_out: [...(asked.left_out ?? []), ...gone],
-        service,
-        services,
-      };
-};
-
 /** The services an account lacks that nobody left out: what its one button adds. */
 export const missingFrom = (
   suite: SuiteRow,
@@ -175,41 +157,6 @@ export const namesIn = (names: readonly string[]): string => {
     : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) ?? ""}`;
 };
 
-/** What the provider did not grant at the last sign-in, said on the account's row. */
-export const withheldLine = (
-  suite: SuiteRow,
-  row: AccountRow
-): string | undefined => {
-  const names = (suite.choices ?? [])
-    .filter(({ id }) => row.choice?.withheld.includes(id) === true)
-    .map(({ name }) => name);
-  if (names.length === 0) {
-    return undefined;
-  }
-  const [them, are, they, were] =
-    names.length === 1
-      ? ["it", "is", "it", "was"]
-      : ["them", "are", "they", "were"];
-  const off = `${namesIn(names)} ${were} not connected at the last sign-in, so ${they} ${are} off.`;
-  // The menu entry is there only while something can be turned on.
-  return row.turnOn.length === 0
-    ? off
-    : `${off} To add ${them}, tick ${them} under Choose services in this account's menu, then tick every box on ${suite.name}'s page. You can also leave ${them} out there.`;
-};
-
-/** What the account can never use, said once on its row: nothing went wrong, and nothing is to do. */
-export const cannotLine = (
-  suite: SuiteRow,
-  row: AccountRow
-): string | undefined => {
-  const names = (suite.choices ?? [])
-    .filter(({ id }) => row.choice?.cannot.includes(id) === true)
-    .map(({ name }) => name);
-  return names.length === 0
-    ? undefined
-    : `${namesIn(names)} can't be used with this account, so ${names.length === 1 ? "it is" : "they are"} off.`;
-};
-
 /**
  * The pages of the provider one press goes through: how many, and those kept apart from the suite's
  * own, each with what it is for and why.
@@ -237,27 +184,3 @@ export const pagesOf = (
       : 0;
   return { apart, count: apart.length + first };
 };
-
-/** What may keep services that are on from working, each limit said once. */
-export const limitLines = (
-  suite: SuiteRow,
-  row: AccountRow
-): readonly string[] => {
-  const on = (suite.choices ?? []).filter(
-    ({ id }) => row.choice?.on.includes(id) === true
-  );
-  return [...Map.groupBy(on, ({ knownLimit }) => knownLimit)].flatMap(
-    ([limit, services]) =>
-      limit === undefined
-        ? []
-        : [
-            `${namesIn(services.map(({ name }) => name))} may not work yet. ${limit}.`,
-          ]
-  );
-};
-
-/** What the button that adds the missing services says. */
-export const addLabel = (missing: readonly ServiceChoice[]): string =>
-  missing.length === 1
-    ? `Add ${missing[0]?.name ?? "it"}`
-    : `Add all ${missing.length} services`;

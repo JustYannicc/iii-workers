@@ -1,8 +1,8 @@
 // What a row of a service whose own worker signs it in shows, as plain data: where its sign-in is
 // (nothing in progress, a QR code or a code to use, fields to fill, a tab of iii's browser, or why
 // it stopped) and the one thing the row says. No React and no calls here: steps-state.ts drives the
-// sign-in, step-row.tsx draws it. A row says one true thing at a time, and a step nobody answered
-// is never drawn as connected or as gone.
+// sign-in, one-flow/step-flow.tsx draws it. A step nobody answered is never drawn as connected or as
+// gone.
 
 import type { stepsList, StepShown } from "../../src/contracts.ts";
 import { readable } from "./account-name.ts";
@@ -13,6 +13,8 @@ type ListedStep = (typeof stepsList.output.Type)["services"][number];
 export type StepRow = Omit<ListedStep, "accounts"> & {
   readonly accounts: readonly (ListedStep["accounts"][number] & {
     readonly display_name?: string;
+    /** When its worker last said how it is. */
+    readonly checked_at?: string;
   })[];
 };
 export type StepAccountRow = StepRow["accounts"][number];
@@ -46,21 +48,6 @@ export interface AskedField {
   readonly kind: "text" | "password" | "phone" | "code";
   readonly label: string;
   readonly name: string;
-}
-
-/** What a row's buttons ask of the page. */
-export interface StepActions {
-  /** A sign-in: of a new account, or of `account` again. */
-  readonly start: (account?: string, replace?: boolean) => void;
-  readonly answer: (values: Readonly<Record<string, string>>) => void;
-  readonly instead: (input: Readonly<Record<string, string>>) => void;
-  readonly retry: () => void;
-  readonly cancel: () => void;
-  /** Remove: asks the person first, unless `again` after a removal its worker did not answer. */
-  readonly forget: (account: string, again?: boolean) => void;
-  /** Rename: the name the page shows for the account; the account itself stays as it is. */
-  readonly rename: (account: string, title: string) => void;
-  readonly openTab: (tab: string) => void;
 }
 
 /** Where a row's sign-in is now. */
@@ -187,18 +174,12 @@ export const signInOf = (
     : undefined;
 };
 
-/** What the row's status says: one of the kit's, with the row's own words. */
-export interface RowLook {
-  readonly status: "connected" | "disconnected" | "error" | "importing";
-  readonly label: string;
-}
-
 /** Whether the row's worker serves its steps now: only then can a sign-in start or an account be vouched for. */
 export const runs = (row: StepRow): boolean => row.reach === "running";
 
 /**
  * Whether a sign-in of the row can start now: its worker runs and has not said it cannot. A row
- * that cannot offers no start, and says why before anything is pressed (rowLine).
+ * that cannot says why before anything is pressed (one-flow/from-steps.ts).
  */
 export const startable = (row: StepRow): boolean =>
   runs(row) && row.unavailable === undefined;
@@ -213,78 +194,11 @@ export const removalSays = (
   return removing === undefined ? here : `${here} ${removing}`;
 };
 
-/** The row's one status: waiting for the person first, then what its accounts are. */
-export const rowLook = (row: StepRow, phase: Phase): RowLook => {
-  if (inProgress(phase) || phase.kind === "elsewhere") {
-    return { label: "Waiting for you", status: "importing" };
-  }
-  if (!runs(row) && (row.accounts.length > 0 || row.reach === "unknown")) {
-    // Nothing answered for it: never shown as connected, nor as gone.
-    return { label: "Can't check", status: "disconnected" };
-  }
-  if (row.accounts.some((account) => account.status === "connected")) {
-    return { label: "Connected", status: "connected" };
-  }
-  if (row.accounts.length > 0) {
-    return { label: "Needs sign-in", status: "error" };
-  }
-  return { label: "Not connected", status: "disconnected" };
-};
-
 /** Who an account is: its name, or the network's account when it has none to show. */
-export const accountWho = (account: StepAccountRow, network: string): string =>
+const accountWho = (account: StepAccountRow, network: string): string =>
   readable(account.display_name) ??
   readable(account.name) ??
   `${network} account`;
-
-/** The accounts that were connected, named, as a list in words. */
-const wasConnected = (row: StepRow): string | undefined => {
-  const named = row.accounts.filter(
-    (account) =>
-      account.status === "connected" && readable(account.name) !== undefined
-  );
-  if (named.length === 0) {
-    return row.accounts.some((account) => account.status === "connected")
-      ? "Was connected."
-      : undefined;
-  }
-  const names = named.map((account) => account.name);
-  const last = names.pop();
-  const listed =
-    names.length === 0 ? last : `${names.join(", ")} and ${last ?? ""}`;
-  return `Was connected as ${listed ?? ""}.`;
-};
-
-/** What the row says under its name, in one sentence, when no step speaks for it. */
-export const rowLine = (row: StepRow, phase: Phase): string | undefined => {
-  if (phase.kind !== "idle") {
-    return undefined;
-  }
-  const was = wasConnected(row);
-  if (row.reach === "not_running") {
-    const notRunning = `${row.name} isn't running on this machine right now.`;
-    if (was !== undefined) {
-      return `${was} ${notRunning}`;
-    }
-    return row.accounts.length === 0
-      ? `${row.name} can't be signed in right now: it isn't running here.`
-      : notRunning;
-  }
-  if (row.reach === "unknown") {
-    if (was !== undefined) {
-      return `${was} Couldn't check ${row.name} just now.`;
-    }
-    return row.accounts.length === 0
-      ? `Couldn't check whether ${row.name} can be signed in right now.`
-      : `Couldn't check ${row.name} just now.`;
-  }
-  if (row.unavailable !== undefined) {
-    return was === undefined ? row.unavailable : `${was} ${row.unavailable}`;
-  }
-  return row.accounts.length === 0
-    ? `No account connected yet. Connect ${row.name} so iii can use it.`
-    : undefined;
-};
 
 /** What the person calls an account: the name they gave it, else who it is. */
 export const accountCalled = (
@@ -349,19 +263,6 @@ export const whyNotStepTitle = (
     : null;
 };
 
-/** An account's status beside it: never connected while its worker could not vouch for it. */
-export const accountLook = (
-  account: StepAccountRow,
-  running: boolean
-): RowLook => {
-  if (account.status !== "connected") {
-    return { label: "Needs sign-in", status: "error" };
-  }
-  return running
-    ? { label: "Connected", status: "connected" }
-    : { label: "Can't check", status: "disconnected" };
-};
-
 /** What the person does with what is shown, in one sentence. */
 export const doThis = (phase: Phase, name: string): string | undefined => {
   if (phase.kind === "qr") {
@@ -394,6 +295,10 @@ export const lastsFor = (expiresAt: string, now: number): string => {
     : `Works for ${left} more seconds.`;
 };
 
+/** Whether its service holds a signed-in account back until its person has seen to it there. */
+export const isHeld = ({ reason_key: key }: StepAccountRow): boolean =>
+  key === "steps.report.held";
+
 /** The rows under one of the page's tabs, as suitesUnder sorts the suites. */
 export const stepsUnder = (
   rows: readonly StepRow[],
@@ -401,14 +306,18 @@ export const stepsUnder = (
 ): readonly StepRow[] => {
   if (tab === "attention") {
     return rows.filter((row) =>
-      row.accounts.some((account) => account.status === "needs_sign_in")
+      row.accounts.some(
+        (account) => account.status === "needs_sign_in" || isHeld(account)
+      )
     );
   }
   if (tab === "connected") {
     return rows.filter(
       (row) =>
         runs(row) &&
-        row.accounts.some((account) => account.status === "connected")
+        row.accounts.some(
+          (account) => account.status === "connected" && !isHeld(account)
+        )
     );
   }
   if (tab === "available") {

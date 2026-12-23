@@ -7,8 +7,10 @@ import * as Struct from "effect/Struct";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
+import { canReconnect } from "../ui/src/declared.ts";
 import { keeperShown, CHECK_NOW, checkKeeper } from "../ui/src/keeper.ts";
-import { accountTitle, reconnectPlace, noteOf } from "../ui/src/look.ts";
+import { accountTitle, noteOf } from "../ui/src/look.ts";
+import { statusFrom } from "../ui/src/one-flow/account-status.ts";
 import { catalogue } from "../ui/src/service-list.ts";
 import {
   canSignInHere,
@@ -364,12 +366,10 @@ test("Reconnect never enables an available member when all enabled members are b
   assert.ok(suite && row);
   assert.equal(row.again, undefined);
   assert.equal(noteOf(suite, row), blocked.connecting.not_yet);
-  assert.deepEqual(reconnectPlace(suite, row), {
-    onRow: false,
-    inMenu: false,
-    byKey: false,
-    replaceKey: false,
-  });
+  assert.equal(canReconnect(suite, row), false);
+  // It says why, with no sign-in to press.
+  assert.equal(statusFrom(suite, row).said, blocked.connecting.not_yet);
+  assert.notEqual(statusFrom(suite, row).fix?.does, "sign-in");
   assert.deepEqual(
     row.turnOn.map((item) => item.action.input),
     [{ account: "work", service: "b" }]
@@ -380,7 +380,7 @@ test("Reconnect never enables an available member when all enabled members are b
   );
   const enabled = mixed?.accounts[0];
   assert.ok(mixed && enabled);
-  assert.equal(reconnectPlace(mixed, enabled).inMenu, true);
+  assert.equal(canReconnect(mixed, enabled), true);
   assert.deepEqual(enabled.again?.input, {
     account: "work",
     service: "c",

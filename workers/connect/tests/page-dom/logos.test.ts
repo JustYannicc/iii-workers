@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 
 import * as Schema from "effect/Schema";
+import { ConsolePage } from "iii-effect-ui/react";
+import { fakeConsole } from "iii-effect-ui/testing";
 import { Connections } from "iii-effect/contract";
 import { createElement } from "react";
 import type { ReactElement } from "react";
@@ -10,13 +12,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ICONS, logoOf } from "service-logos";
 import { test } from "vitest";
 
-import { AccountServices, InputLabel } from "../../ui/src/account-services.tsx";
-import { AppConnection } from "../../ui/src/app-connection.tsx";
-import { StepServiceRow } from "../../ui/src/step-row.tsx";
-import { IDLE } from "../../ui/src/steps.ts";
+import { InputLabel } from "../../ui/src/account-inputs.tsx";
+import { RowLogo } from "../../ui/src/connection-logo.tsx";
+import { AppRow } from "../../ui/src/one-flow/app-row.tsx";
 import { SuiteLogo } from "../../ui/src/suite-logo.tsx";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
+import { answers } from "../service-answers.ts";
 import { audible, groups, singles } from "./logo-services.ts";
 
 const draw = (element: ReactElement) =>
@@ -40,8 +42,6 @@ const checkLogo = (svg: Element | null | undefined, id: string) => {
   );
 };
 
-const unexpected = (): never => assert.fail("Drawing a row started an action");
-
 const drawSuite = (
   services: readonly ServiceEntry[],
   accounts: readonly Account[],
@@ -64,28 +64,15 @@ test("single sign-ins and the combined Audible row use their suite IDs", () => {
   drawSuite(audible, [], "audible-app");
 });
 
-test("each enabled service and each account input has the logo of its service", () => {
+test("each account input has the logo of its service, where several share a sign-in", () => {
   for (const { services, account, suite } of groups) {
     const group = drawSuite(services, [account], suite);
     const [row] = group.accounts;
     assert.ok(row);
-    // Where every account has every service on, the list says nothing new and is left out.
-    const alike = draw(createElement(AccountServices, { row, suite: group }));
-    assert.equal(alike.querySelectorAll("svg").length, 0);
-    // Beside an account with fewer services, it names each of this one's.
-    const other = { ...row, account: "other", on: [] };
-    const mixed = { ...group, accounts: [...group.accounts, other] };
-    const page = draw(createElement(AccountServices, { row, suite: mixed }));
-    const logos = [...page.querySelectorAll("svg")];
-    assert.equal(logos.length, services.length > 1 ? services.length : 0);
     if (services.length === 1) {
       continue;
     }
     for (const { id, name, inputs } of services) {
-      checkLogo(
-        logos.find((svg) => svg.nextSibling?.textContent === name),
-        id
-      );
       for (const field of inputs ?? []) {
         const input = row.inputs.find((each) => each.name === field.name);
         assert.ok(input);
@@ -112,37 +99,14 @@ test("a more specific ID keeps the longest matching brand, including Luma when a
   }
 });
 
-// connect::steps::list, from messages-bridges/src/registration.ts and src/networks/.
+// The ids connect::steps::list answers, from messages-bridges/src/registration.ts and src/networks/.
 test("step rows use the network service ID even when the worker is shared", () => {
-  for (const [id, name] of [
-    ["messages-bridges-signal", "Signal"],
-    ["messages-bridges-twitter", "X"],
-    ["messages-bridges-whatsapp", "WhatsApp"],
-  ] as const) {
-    const page = draw(
-      createElement(StepServiceRow, {
-        actions: {
-          answer: unexpected,
-          cancel: unexpected,
-          forget: unexpected,
-          instead: unexpected,
-          openTab: unexpected,
-          rename: unexpected,
-          retry: unexpected,
-          start: unexpected,
-        },
-        phase: IDLE,
-        problems: {},
-        row: {
-          accounts: [],
-          accounts_kept: "one",
-          id,
-          name,
-          reach: "running",
-          worker: "messages-bridges",
-        },
-      })
-    );
+  for (const id of [
+    "messages-bridges-signal",
+    "messages-bridges-twitter",
+    "messages-bridges-whatsapp",
+  ]) {
+    const page = draw(createElement(RowLogo, { service: id }));
     checkLogo(page.querySelector("svg"), id);
   }
 });
@@ -160,7 +124,45 @@ test("the installed list uses each worker ID before any step rows are shown", ()
   });
   assert.ok(workers.length > 0);
   for (const app of workers) {
-    const page = draw(createElement(AppConnection, { app }));
+    const page = draw(
+      createElement(ConsolePage, {
+        children: createElement(AppRow, { app }),
+        host: fakeConsole(answers(workers)),
+      })
+    );
     checkLogo(page.querySelector("svg"), app.worker);
+  }
+});
+
+/** A key given once, as whoever runs the engine declared it. */
+const declared = (id: string, name: string, logo?: string): ServiceEntry => {
+  const copy = {
+    kind: "one_time",
+    owner: "running",
+    readers: "owner",
+  } as const;
+  return {
+    accounts: [],
+    declared: logo === undefined ? copy : { ...copy, logo },
+    id,
+    name,
+    sign_in_url: `https://engine.example.com/connect/start?service=${id}`,
+    suite: id,
+    suite_name: name,
+    takes: "key",
+  };
+};
+
+test("a declared row wears the logo its declaration names, else its own id's, else the plug", () => {
+  for (const [entry, id] of [
+    [declared("home-exit-node", "Home exit node", "tailscale"), "tailscale"],
+    [declared("cloudflare-dns", "Cloudflare DNS"), "cloudflare"],
+    // No logo of its own and no known id: the plug, never its initials.
+    [declared("home-exit-node", "Home exit node"), "own-service"],
+  ] as const) {
+    const [suite] = suitesOf([entry], []);
+    assert.ok(suite);
+    const page = draw(createElement(SuiteLogo, { suite }));
+    checkLogo(page.querySelector("svg"), id);
   }
 });

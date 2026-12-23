@@ -47,13 +47,13 @@ const allowable = Effect.fn("connect.allowable")(function* allowable(
   const scopes = yield* scopesForReview(service, record);
   if (Option.isNone(scopes)) {
     return {
-      why: "Connect could not check all the permissions granted to this account. Choose Reconnect in the account menu on the Connections page, then review it again.",
+      why: "Connect could not check all the permissions granted to this account. Choose Sign in again in the account's menu on the Connections page, then review it again.",
     } as const;
   }
   const stamp = yield* reviewStamp(service, record, scopes.value);
   if (stamp === undefined) {
     return {
-      why: "This key is no longer available for this account. Choose Reconnect on the Connections page, then review it again.",
+      why: "This key is no longer available for this account. Choose Sign in again in its menu on the Connections page, then review it again.",
     } as const;
   }
   return {

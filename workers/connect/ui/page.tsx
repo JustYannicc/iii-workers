@@ -3,7 +3,6 @@
 // Every registration goes through `host`, so a hot reload or a disconnect takes it away again.
 // ConsolePage gives the page's atoms (src/state.ts) the tab's engine client.
 import {
-  ConfirmDialog,
   LiveRegion,
   PageHeader,
   PageMain,
@@ -33,7 +32,7 @@ const openedNow = (): Opener => {
 
 const Confirmation = ({ children }: { children: ReactNode }) => {
   const { confirm, dialog } = useConfirm();
-  const dialogs = useMemo(() => ({ confirm, ConfirmDialog }), [confirm]);
+  const dialogs = useMemo(() => ({ confirm }), [confirm]);
   return (
     <RowDialogs value={dialogs}>
       {dialog}

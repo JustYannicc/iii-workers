@@ -19,9 +19,9 @@ import { listClientsLive } from "../src/oauth-client-list.ts";
 import { listServicesLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { declaredStanding, lostBySwitch } from "../ui/src/declared.ts";
-import { suiteLook } from "../ui/src/look.ts";
-import { rowOffers } from "../ui/src/next-step.ts";
+import { accountsFrom, serviceFrom } from "../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../ui/src/suites.ts";
+import type { SuiteRow } from "../ui/src/suites.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -75,6 +75,10 @@ const row = Effect.gen(function* row() {
   assert.doesNotMatch(JSON.stringify(suite), /GH_TOKEN|secret:\/\//u);
   return suite;
 });
+
+/** What the row says of the account the server uses. */
+const stateOf = (suite: SuiteRow) =>
+  accountsFrom(suite).find(({ isDefault }) => isDefault === true)?.status.state;
 
 const signInAs = (name: string) =>
   Effect.gen(function* signsIn() {
@@ -163,8 +167,8 @@ test.each([
         yield* signIn;
         yield* absent;
         const waiting = yield* row;
-        assert.equal(suiteLook(waiting).label, "Not in use yet");
-        assert.equal(rowOffers(waiting), "another");
+        assert.equal(stateOf(waiting), "error");
+        assert.equal(serviceFrom(waiting).cannotStart, undefined);
         assert.equal(waiting.accounts[0]?.deliveryPending, true);
         const review = waiting.accounts[0]?.review;
         assert.equal(
@@ -187,9 +191,10 @@ test.each([
         assert.equal(copy?.reviewed?.identity, "101");
         assert.ok(copy?.reviewed?.account_id !== undefined);
         const connected = yield* row;
-        assert.equal(suiteLook(connected).status, "connected");
+        assert.equal(stateOf(connected), "connected");
         assert.equal(connected.accounts[0]?.review, undefined);
-        assert.equal(connected.accounts[0]?.delivers, true);
+        const listed = yield* listAccountsLive.handler({});
+        assert.equal(listed.accounts[0]?.delivers, true);
         assert.equal((yield* answer(SERVE, LOGIN)).status_code, 400);
         assert.deepEqual(yield* copies.list, [copy]);
         world.changeAccount(github.id, "main", (stored) => ({
@@ -242,14 +247,14 @@ test("switching GitHub to another account says it stops, and the row waits until
   const token = () => world.secrets.get("GH_TOKEN");
   const inUse = Effect.gen(function* inUse() {
     const suite = yield* row;
-    assert.equal(suiteLook(suite).status, "connected");
+    assert.equal(stateOf(suite), "connected");
     assert.equal(declaredStanding(suite), "done");
     assert.ok(token() !== undefined);
   });
   const waits = Effect.gen(function* waits() {
     const suite = yield* row;
     assert.equal(token(), undefined);
-    assert.equal(suiteLook(suite).label, "Not in use yet");
+    assert.equal(stateOf(suite), "error");
     assert.equal(declaredStanding(suite), "attention");
   });
   const result = await run(

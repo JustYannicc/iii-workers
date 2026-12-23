@@ -255,8 +255,12 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
       Predicate.isString(entry.logo) && Object.hasOwn(SERVICES, entry.logo)
         ? { logo: entry.logo }
         : {};
+    const drawn =
+      entry.setup_only === true
+        ? { ...logo, setup_only: entry.setup_only }
+        : logo;
     if (handover === undefined) {
-      return { kind, owner, readers: "no_copy" as const, ...logo };
+      return { kind, owner, readers: "no_copy" as const, ...drawn };
     }
     const readers =
       handover.readers.length === 0 ? ("none" as const) : ("owner" as const);
@@ -270,7 +274,7 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
         : { again: [], review: [], unchecked: [], waiting: [] };
     const given =
       kind === "one_time" ? yield* givenAt(service.id) : Option.none();
-    const row: DeclaredShown = { kind, owner, readers, ...logo };
+    const row: DeclaredShown = { kind, owner, readers, ...drawn };
     if (kind === "key" && !perAccount) {
       if (handover.account === undefined) {
         row.one_copy = true;

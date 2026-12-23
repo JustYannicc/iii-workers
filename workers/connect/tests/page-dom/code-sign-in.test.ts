@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // The AWS stand-in is on another loopback port, which happy-dom's fetch would refuse as a page's.
 // @vitest-environment-options { "settings": { "fetch": { "disableSameOriginPolicy": true } } }
-// AWS's sign-in on its Connections row, on connect's own handlers and the AWS stand-in: the code
-// and AWS's page are on the row, no tab of connect's opens, and every ending is said there.
+// AWS's sign-in from its Connections row, on connect's own handlers and the AWS stand-in: the code
+// and AWS's page are in the dialog, no tab of connect's opens, and every ending is said there.
 import assert from "node:assert/strict";
 
 import { Effect, Exit, Option, Schema } from "effect";
@@ -29,6 +29,12 @@ import { open } from "../harness.ts";
 import type { World } from "../harness.ts";
 import { answers } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
+import {
+  dialogNow,
+  dialogText,
+  pressInDialog,
+  pressInMenu,
+} from "./one-dialog.ts";
 
 const readStart = Schema.decodeUnknownSync(codeSignIn.input);
 const readAttempt = Schema.decodeUnknownSync(accountAttempt.input);
@@ -40,7 +46,7 @@ const START = codeSignIn.id;
 const AWS_PAGE = `a[aria-label="Open AWS's page"]`;
 const PORTAL = "example.awsapps.com";
 
-/** The field a label of the open sheet names. */
+/** The field a label of the open dialog names. */
 const field = (label: string) => {
   const named = [...document.querySelectorAll("label")].find((each) =>
     each.textContent.includes(label)
@@ -66,6 +72,20 @@ const submit = async () => {
     await Promise.resolve();
   });
 };
+
+/** The menu of AWS's account, beside those of the other services on the page. */
+const moreFor = (container: HTMLElement): Element | undefined =>
+  [...container.querySelectorAll("section")]
+    .find((row) => row.querySelector("h3")?.textContent === "AWS")
+    ?.querySelector('[aria-label^="More for"]') ?? undefined;
+
+/** The dialog's link to AWS's own page, once it shows the code. */
+const awsPage = async () =>
+  await vi.waitFor(() => {
+    const link = dialogNow()?.querySelector<HTMLAnchorElement>(AWS_PAGE);
+    assert.ok(link, document.body.textContent);
+    return link;
+  });
 
 const mounted = async (before: "new" | "signed out" | "connected" = "new") => {
   const { aws, stand, world } = await setup();
@@ -146,76 +166,96 @@ const mounted = async (before: "new" | "signed out" | "connected" = "new") => {
     }
   });
   const page = await mountConnections(client);
-  /** The button of the account's row that signs it in again. */
-  const reconnect = () => {
-    const found = [...page.container.querySelectorAll("button")].find((each) =>
-      /^Reconnect for .* at AWS$/u.test(each.getAttribute("aria-label") ?? "")
-    );
-    assert.ok(found, page.container.textContent);
-    return found;
-  };
   await vi.waitFor(() => {
-    if (before === "signed out") {
-      reconnect();
-    } else {
-      page.button(before === "new" ? "Connect AWS" : "Add another AWS account");
-    }
+    page.button("Add account for AWS");
+    assert.equal(moreFor(page.container) === undefined, before === "new");
   });
-  /** The row's link to AWS's own page, once it shows the code. */
-  const awsPage = async () =>
-    await vi.waitFor(() => {
-      const link = page.container.querySelector<HTMLAnchorElement>(AWS_PAGE);
-      assert.ok(link, page.container.textContent);
-      return link;
-    });
   const text = () => searchList(page.container).list()?.textContent ?? "";
-  /** Fills the sheet the row opens and starts the sign-in. */
+  /** Fills the dialog the row opens and starts the sign-in. */
   const start = async () => {
-    await page.press("Connect AWS");
+    await page.press("Add account for AWS");
     type("portal", PORTAL);
     type("region", "eu-west-1");
     await submit();
   };
-  return { ...page, awsPage, held, reconnect, stand, start, text };
+  return { ...page, held, stand, start, text };
 };
 
-test("AWS's code and page are on the row, no tab of connect's opens, and approving connects it", async () => {
+/** The one button of the account that needs its person. */
+const signInLabel = (container: HTMLElement) => {
+  const label = container
+    .querySelector('[aria-label^="Sign in again: "]')
+    ?.getAttribute("aria-label");
+  assert.ok(label !== null && label !== undefined, container.textContent);
+  return label;
+};
+
+const NOT_NOW = /AWS did not start the sign-in/u;
+
+test("AWS's code and page are in the dialog, no tab of connect's opens, and approving saves it, never called connected while nothing checked it", async () => {
   const page = await mounted();
-  // Before the click: nothing says a new tab opens.
-  assert.equal(page.button("Connect AWS").querySelector("svg"), null);
-  assert.doesNotMatch(page.text(), /new tab/u);
   await page.start();
-  const link = await page.awsPage();
+  const link = await awsPage();
   assert.equal(link.getAttribute("href"), page.stand.link);
   assert.match(link.rel, /noopener/u);
   assert.match(link.textContent, /Open AWS's page/u);
-  assert.ok(page.text().includes(page.stand.userCode));
+  assert.ok(dialogText().includes(page.stand.userCode));
+  assert.match(dialogText(), /check that it shows this code and approve/u);
   assert.deepEqual(page.tabs, []);
-  // A sign-in in a tab offers it, to open that tab again. Here the code is still on the row.
-  assert.doesNotMatch(page.text(), /Try again/u);
+  // A sign-in in a tab offers it, to open that tab again. Here there is none.
+  assert.doesNotMatch(dialogText(), /Try again/u);
   page.stand.answer = "approve";
   await vi.waitFor(() => {
-    assert.match(page.text(), /Connected/u);
-    assert.ok(!page.text().includes(page.stand.userCode));
+    assert.match(dialogText(), /Sign-in saved/u);
+    assert.match(dialogText(), /Nothing here can check this account yet/u);
   });
+  assert.ok(!document.body.textContent.includes(page.stand.userCode));
   assert.deepEqual(page.tabs, []);
 });
 
-test("a declined sign-in says so on the row, and what was typed is still there to try again", async () => {
+test("a declined sign-in says so in the dialog, and what was typed is still there to try again", async () => {
   const page = await mounted();
   await page.start();
-  await page.awsPage();
+  await awsPage();
   page.stand.answer = "decline";
   await vi.waitFor(() => {
-    assert.match(page.text(), /access was declined at AWS/u);
+    assert.match(dialogText(), /access was declined at AWS/u);
   });
-  assert.equal(page.container.querySelector(AWS_PAGE), null);
-  await page.press("Connect AWS");
+  assert.equal(document.querySelector(AWS_PAGE), null);
   assert.equal(field("portal").value, PORTAL);
   assert.equal(field("region").value, "Ireland (eu-west-1)");
+  page.stand.answer = "hold";
+  await submit();
+  await awsPage();
+  const [first, second] = page.calls.flatMap(({ functionId, payload }) =>
+    functionId === START ? [payload] : []
+  );
+  assert.deepEqual(second, first);
 });
 
-test("a sign-in AWS does not start says why on the row, in the page's words", async () => {
+test("an address that is no access portal is refused before anything is sent, and stays to correct", async () => {
+  const page = await mounted();
+  await page.press("Add account for AWS");
+  type("portal", "https://example.com/elsewhere?x=1");
+  await submit();
+  assert.match(dialogText(), /Paste the access portal's start URL/u);
+  assert.equal(field("portal").value, "https://example.com/elsewhere?x=1");
+  assert.equal(
+    page.calls.some((each) => each.functionId === START),
+    false
+  );
+});
+
+test("an address that names its region needs no other", async () => {
+  const page = await mounted();
+  await page.press("Add account for AWS");
+  type("portal", "https://example.eu-west-1.portal.amazonaws.com");
+  assert.equal(field("region").required, false);
+  await submit();
+  await awsPage();
+});
+
+test("a sign-in AWS does not start says why in the dialog, in the page's words", async () => {
   const page = await mounted();
   page.stand.refusal = {
     at: "/device_authorization",
@@ -224,41 +264,39 @@ test("a sign-in AWS does not start says why on the row, in the page's words", as
   };
   await page.start();
   await vi.waitFor(() => {
-    assert.match(page.text(), /AWS did not start the sign-in/u);
+    assert.match(dialogText(), NOT_NOW);
   });
-  assert.doesNotMatch(page.text(), /Stop waiting/u);
+  assert.equal(field("portal").value, PORTAL);
   assert.deepEqual(page.tabs, []);
 });
 
-test("Stop waiting puts the code away, and Connect gives a new one", async () => {
+test("Cancel puts the code away, and Add account gives a new one", async () => {
   const page = await mounted();
   await page.start();
-  await page.awsPage();
-  await page.press("Stop waiting for the AWS sign-in");
-  assert.ok(!page.text().includes(page.stand.userCode));
+  await awsPage();
+  await pressInDialog("Cancel");
+  assert.equal(dialogNow(), undefined);
+  assert.ok(!document.body.textContent.includes(page.stand.userCode));
   await page.start();
-  await page.awsPage();
+  await awsPage();
   assert.equal(
     page.calls.filter((each) => each.functionId === START).length,
     2
   );
 });
 
-test("Reconnect shows a code on the row too, and approving it makes the account work again", async () => {
+test("Sign in shows a code for the same account without asking its address, and approving it makes it work again", async () => {
   const page = await mounted("signed out");
-  const reconnect = page.reconnect();
-  assert.equal(reconnect.querySelector("svg"), null);
-  await act(async () => {
-    reconnect.click();
-    await Promise.resolve();
-  });
-  const link = await page.awsPage();
+  assert.match(page.text(), /Needs sign-in/u);
+  await page.press(signInLabel(page.container));
+  const link = await awsPage();
   assert.equal(link.getAttribute("href"), page.stand.link);
-  assert.ok(page.text().includes(page.stand.userCode));
+  assert.ok(dialogText().includes(page.stand.userCode));
   page.stand.answer = "approve";
   await vi.waitFor(() => {
-    assert.ok(!page.text().includes(page.stand.userCode));
-    assert.doesNotMatch(page.text(), /Reconnect/u);
+    assert.ok(!document.body.textContent.includes(page.stand.userCode));
+    assert.doesNotMatch(page.text(), /Needs sign-in/u);
+    assert.match(page.text(), /Connected/u);
   });
   assert.deepEqual(page.tabs, []);
 });
@@ -266,12 +304,12 @@ test("Reconnect shows a code on the row too, and approving it makes the account 
 test("connect's own reason has time to come: the page waits longer than both calls to AWS may take", async () => {
   const page = await mounted();
   await page.start();
-  await page.awsPage();
+  await awsPage();
   const at = page.calls.findIndex((each) => each.functionId === START);
   assert.ok((page.timeouts[at] ?? 0) > 60_000, String(page.timeouts[at]));
 });
 
-test("after Stop waiting a new start shows its own code, and the stopped one's late answer nothing", async () => {
+test("after Cancel a new start shows its own code, and the cancelled one's late answer nothing", async () => {
   const page = await mounted();
   const late = Promise.withResolvers<undefined>();
   const next = Promise.withResolvers<undefined>();
@@ -284,18 +322,18 @@ test("after Stop waiting a new start shows its own code, and the stopped one's l
   page.stand.userCode = "LATE-0001";
   await page.start();
   await asked(1);
-  await page.press("Stop waiting for the AWS sign-in");
+  await pressInDialog("Cancel");
   page.stand.userCode = "NEXT-0002";
   await page.start();
   await asked(2);
-  // The stopped start is answered first, while the new one still waits for its code.
+  // The cancelled start is answered first, while the new one still waits for its code.
   await act(async () => {
     late.resolve(undefined);
     await late.promise;
     next.resolve(undefined);
   });
-  await page.awsPage();
-  assert.match(page.text(), /NEXT-0002/u);
+  await awsPage();
+  assert.match(dialogText(), /NEXT-0002/u);
   const said = [...page.said.values()].join("\n");
   assert.match(said, /shows the code NEXT-0002/u);
   assert.doesNotMatch(said, /LATE-0001/u);
@@ -306,16 +344,14 @@ test("a sign-in connect no longer knows says it ran out, for a new account and o
   fresh.held.forgotten = true;
   await fresh.start();
   await vi.waitFor(() => {
-    assert.match(fresh.text(), /sign-in expired before it was finished/u);
+    assert.match(dialogText(), /sign-in expired before it was finished/u);
   });
+  await pressInDialog("Cancel");
   const signedOut = await mounted("signed out");
   signedOut.held.forgotten = true;
-  await act(async () => {
-    signedOut.reconnect().click();
-    await Promise.resolve();
-  });
+  await signedOut.press(signInLabel(signedOut.container));
   await vi.waitFor(() => {
-    assert.match(signedOut.text(), /sign-in expired before it was finished/u);
+    assert.match(dialogText(), /sign-in expired before it was finished/u);
   });
 });
 
@@ -325,41 +361,62 @@ test("a sign-in connect no longer knows is said even when the account cannot be 
   page.held.unread = true;
   await page.start();
   await vi.waitFor(() => {
-    assert.match(page.text(), /couldn't check the account\. Reload the page/u);
+    assert.match(dialogText(), /couldn't check the account\. Reload the page/u);
   });
 });
 
 test("a renewal of a working account that connect no longer knows says so, never silently", async () => {
   const page = await mounted("connected");
   page.held.forgotten = true;
-  const more = [...page.container.querySelectorAll("button")].find((each) =>
-    /^More for .* at AWS$/u.test(each.getAttribute("aria-label") ?? "")
-  );
-  assert.ok(more);
-  await act(async () => {
-    more.click();
-    await Promise.resolve();
-  });
-  const again = [
-    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-  ].find((each) => each.textContent === "Reconnect");
-  assert.ok(again);
-  await act(async () => {
-    again.click();
-    await Promise.resolve();
-  });
+  const more = moreFor(page.container);
+  const account = more?.getAttribute("aria-label")?.slice("More for ".length);
+  assert.ok(account !== undefined);
+  await pressInMenu(page.press, account, "Sign in again");
   await vi.waitFor(() => {
-    assert.match(page.text(), /iii lost track of this AWS sign-in/u);
+    assert.match(dialogText(), /iii lost track of this AWS sign-in/u);
   });
 });
 
-test("Connect while a code is shown replaces it with a new one", async () => {
+for (const before of ["new", "signed out"] as const) {
+  test(`after a reload with a code still open a sign-in starts afresh, for ${before === "new" ? "a new account" : "one signed out"}`, async () => {
+    const page = await mounted(before);
+    const begin = async () => {
+      await (before === "new"
+        ? page.start()
+        : page.press(signInLabel(page.container)));
+    };
+    await begin();
+    await awsPage();
+    const asked = page.stand.startUrls.length;
+    // The page is made anew: it knows nothing of the code it showed.
+    await page.reload();
+    assert.equal(dialogNow(), undefined);
+    page.stand.userCode = "NEXT-0002";
+    await vi.waitFor(() => {
+      page.button("Add account for AWS");
+      if (before === "signed out") {
+        signInLabel(page.container);
+      }
+    });
+    await begin();
+    await awsPage();
+    assert.match(dialogText(), /NEXT-0002/u);
+    assert.equal(page.stand.startUrls.length, asked + 1);
+    page.stand.answer = "approve";
+    await vi.waitFor(() => {
+      assert.match(page.text(), /Connected/u);
+    });
+  });
+}
+
+test("a new code takes the place of the one shown, and starts one sign-in more", async () => {
   const page = await mounted();
   await page.start();
-  await page.awsPage();
+  await awsPage();
   page.stand.userCode = "NEXT-0002";
-  await page.start();
+  await pressInDialog("Get a new code");
   await vi.waitFor(() => {
-    assert.match(page.text(), /NEXT-0002/u);
+    assert.match(dialogText(), /NEXT-0002/u);
   });
+  assert.equal(page.stand.startUrls.length, 2);
 });

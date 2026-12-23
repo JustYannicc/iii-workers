@@ -18,6 +18,7 @@ import { saidOnce } from "iii-effect";
 import {
   accountsOf,
   findAccount,
+  onOf,
   services,
   storedAccount,
   suiteOf,
@@ -348,7 +349,9 @@ const deliverOne = Effect.fn("connect.deliver")(function* deliver(
     allowed.key !==
       deliveryKey(allowed.service, allowed.account, perAccount(given)) ||
     Option.isSome(basic) ||
-    Option.isNone(found)
+    Option.isNone(found) ||
+    // Turned off for the account: its token is the whole sign-in's, and nobody uses it there now.
+    !Object.hasOwn(onOf(found.value), allowed.service)
   ) {
     yield* takeBack(allowed);
     return;

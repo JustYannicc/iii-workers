@@ -160,6 +160,7 @@ test("the same person under a new name, whose sign-out the worker did not answer
       name: IDENTITY.name,
       reason:
         "Chat did not answer, so this sign-in may still be on. Remove it.",
+      reason_key: "steps.sign-out-unanswered",
       status: "needs_sign_in",
     },
   ]);
@@ -195,6 +196,7 @@ test("another person on an account that needs a sign-in, whose sign-out the work
       display_name: IDENTITY.name,
       name: IDENTITY.name,
       reason,
+      reason_key: "steps.wrong-person-unanswered",
       status: "needs_sign_in",
     },
   ]);
@@ -305,6 +307,34 @@ test("a name for who signed in that says how the sign-in is built is never shown
       why: "Chat is already connected. To link a different one, remove this one first.",
     },
   });
+});
+
+test("a connected account its network said it will end is signed in again as the same person, and has no end day after", async () => {
+  const steps = opened();
+  steps.worker.confirmed = true;
+  assert.ok("done" in (await step(steps, { page: PAGE })));
+  const key = accountKey(SERVICE, "main");
+  const ending = async (at: string) => {
+    const kept = await steps.run(
+      stepAccounts.modify(key, (record) =>
+        Option.some({ ...record, ends_at: at })
+      )
+    );
+    assert.ok(Exit.isSuccess(kept), String(kept));
+  };
+  // A day that is over says nothing: the login is live and stays.
+  await ending("2020-01-01T00:00:00.000Z");
+  assert.ok("refused" in (await step(steps, { account: "main", page: PAGE })));
+  await ending("2099-01-01T00:00:00.000Z");
+  assert.deepEqual(await step(steps, { account: "main", page: PAGE }), {
+    account: "main",
+    done: { name: IDENTITY.name },
+  });
+  const after = await steps.run(stepAccounts.get(key));
+  assert.ok(Exit.isSuccess(after) && Option.isSome(after.value));
+  assert.equal(after.value.value.status, "connected");
+  assert.equal(after.value.value.ends_at, undefined);
+  assert.deepEqual(steps.worker.forgetsAsked, []);
 });
 
 test("an account kept because its sign-out went unanswered stays so when its worker reports the name working, and is no account of the person's", async () => {

@@ -5,7 +5,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
-import { OpenTailscale } from "../../ui/src/exit-route.tsx";
+import { OpenExitApp } from "../../ui/src/exit-route.tsx";
 import { webBlock } from "../../ui/src/web-readiness.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -19,7 +19,7 @@ const down = {
 } as const;
 const tailscale = { configuration_id: "tailscale-2", page: true } as const;
 
-test("only a known, repairable exit route offers Tailscale", () => {
+test("only a known, repairable exit route offers the app that keeps it", () => {
   assert.equal(webBlock(down, "ASVZ")?.exit, undefined);
   for (const state of [
     "starting",
@@ -46,9 +46,13 @@ test("only a known, repairable exit route offers Tailscale", () => {
     undefined
   );
   for (const state of ["not_set_up", "down", "exit_offline"] as const) {
+    const exit = webBlock(
+      { ...down, route_state: state, tailscale },
+      "ASVZ"
+    )?.exit;
     assert.deepEqual(
-      webBlock({ ...down, route_state: state, tailscale }, "ASVZ")?.exit,
-      { configuration: "tailscale-2", route: "home office" }
+      [exit?.app.name, exit?.route],
+      ["Tailscale", "home office"]
     );
   }
 });
@@ -69,7 +73,7 @@ test("the route button opens the named route, with a settings link on consoles w
   };
   act(() => {
     root.render(
-      createElement(OpenTailscale, {
+      createElement(OpenExitApp, {
         exit,
         leaving,
         panels: {
@@ -95,7 +99,7 @@ test("the route button opens the named route, with a settings link on consoles w
   ]);
   act(() => {
     root.render(
-      createElement(OpenTailscale, { exit, leaving, panels: undefined })
+      createElement(OpenExitApp, { exit, leaving, panels: undefined })
     );
   });
   assert.equal(

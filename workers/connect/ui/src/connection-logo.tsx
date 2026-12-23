@@ -24,3 +24,15 @@ export const ConnectionLogo = ({
     />
   );
 };
+
+/** A service's logo in its row's square, its name written beside it. */
+export const RowLogo = (
+  props: Pick<
+    Parameters<typeof ConnectionLogo>[0],
+    "declared" | "member" | "service"
+  >
+) => (
+  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
+    <ConnectionLogo {...props} decorative size={24} />
+  </span>
+);

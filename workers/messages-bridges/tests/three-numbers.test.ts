@@ -6,12 +6,7 @@ import {
   stepsCancel,
   stepsRename,
 } from "connect/contracts";
-import {
-  accountLook,
-  doThis,
-  rowLook,
-  stepAccount,
-} from "connect/testing/steps";
+import { accountStates, doThis, stepAccount } from "connect/testing/steps";
 import { Effect, Option } from "effect";
 import { call } from "iii-effect";
 import { accountsList, chatsGet } from "messages/contracts";
@@ -135,15 +130,12 @@ test("an unscanned QR is a page step, not a saved account; a logout changes just
   await bridge.runPromise(reportHealth);
   const waiting = await qr(club.account);
   const row = await serviceRow();
-  assert.equal(rowLook(row, waiting.phase).label, "Waiting for you");
   assert.equal(
     doThis(waiting.phase, row.name),
     "Scan this QR code with WhatsApp on your phone."
   );
   assert.deepEqual(
-    row.accounts
-      .toSorted(byAccount)
-      .map((account) => accountLook(account, true).label),
+    accountStates({ ...row, accounts: row.accounts.toSorted(byAccount) }),
     ["Connected", "Needs sign-in"]
   );
   const kept = [

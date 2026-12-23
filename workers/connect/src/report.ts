@@ -36,6 +36,7 @@ const reportSaid = (
     | "sign_in_again"
     | "permission_missing"
     | "service_unavailable"
+    | "held_by_service"
     | undefined
 ): Said => {
   if (kind === "sign_in_again") {
@@ -46,6 +47,9 @@ const reportSaid = (
   }
   if (kind === "service_unavailable") {
     return say("report.unavailable", { service });
+  }
+  if (kind === "held_by_service") {
+    return say("report.held", { service });
   }
   return say("report.does-not-work", { service });
 };

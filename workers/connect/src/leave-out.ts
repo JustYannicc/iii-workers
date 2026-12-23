@@ -1,0 +1,134 @@
+// What the person takes out of what an account may do: kept as their choice, and off from now on
+// where it was on. Connect refuses the next request of a service that is off (credentials.ts), and
+// takes back what it had handed on for it.
+import { Effect } from "effect";
+import { EvlogLogger, implement, raise } from "iii-effect";
+
+import {
+  accountsOfApp,
+  findAccount,
+  onOf,
+  publicAccount,
+  services,
+  suiteOf,
+  suiteOfAccounts,
+  updateAccount,
+} from "./accounts.ts";
+import type { AccountRecord } from "./accounts.ts";
+import { apartOf, appSuite } from "./apart.ts";
+import { oneInApp } from "./app-lock.ts";
+import { checksFinished, leaveOutServices } from "./contracts.ts";
+import type { Service } from "./contracts.ts";
+import { signInFailed } from "./failures.ts";
+import { removeHeld, resolveAccount, takeBackHandedOn } from "./functions.ts";
+import { say, suiteNameOf } from "./said.ts";
+import { keptOut, rechosen } from "./service-choice.ts";
+import { changingAccount } from "./web-links.ts";
+
+type Input = typeof leaveOutServices.input.Type;
+
+/** Keeps the choice, and turns off what it leaves out that is on: what went off, and of whom. */
+const leavingOut = Effect.fnUntraced(function* leavingOut(
+  input: Input,
+  listed: readonly Service[]
+) {
+  const { record, service, suite } = yield* resolveAccount(input);
+  // One list on the page holds the suites kept apart from this one too.
+  const members = new Set(
+    listed.flatMap((member) =>
+      appSuite(suiteOf(member)) === appSuite(suite) ? [member.id] : []
+    )
+  );
+  const leftOut = input.left_out.filter((id) => members.has(id));
+  const staysOn = (of: AccountRecord) =>
+    Object.entries(onOf(of)).filter(([id]) => !leftOut.includes(id));
+  const goesOff = (of: AccountRecord) =>
+    Object.keys(onOf(of)).filter((id) => leftOut.includes(id));
+  const off = goesOff(record);
+  if (off.length > 0 && staysOn(record).length === 0) {
+    return yield* signInFailed(
+      "not_set_up",
+      say("functions.nothing-on", { suite: suiteNameOf(service) })
+    );
+  }
+  // The same person's sign-ins kept apart from this one. One with nothing left on goes whole: its
+  // grant is for nothing else.
+  const apart = (yield* accountsOfApp(suite)).filter(
+    (other) =>
+      apartOf(other.service)?.with === suite &&
+      other.identity.id === record.identity.id &&
+      goesOff(other).length > 0
+  );
+  for (const other of apart) {
+    yield* staysOn(other).length === 0
+      ? removeHeld({ account: other.account, service: other.service })
+      : updateAccount(other, (current) => ({
+          ...current,
+          on: Object.fromEntries(staysOn(current)),
+        }));
+  }
+  // Leaving out a service the provider withheld settles it.
+  yield* updateAccount(record, (current) => {
+    const on = staysOn(current);
+    return rechosen(
+      off.length === 0 ? current : { ...current, on: Object.fromEntries(on) },
+      {
+        asked: [],
+        leftOut: keptOut(current, leftOut, [...members]),
+        on: on.map(([id]) => id),
+      }
+    );
+  });
+  return {
+    account: record.account,
+    leftOut,
+    suite,
+    turnedOff: [...off, ...apart.flatMap(goesOff)],
+  };
+});
+
+/**
+ * Alone among all that changes these accounts, so what was read is still so when it is written: a
+ * sign-in that finishes, another window that takes out the rest, a rename or a removal. The lock of
+ * each suite comes before the app's, as at a rename, or two of them would wait for each other.
+ */
+const leavingOutAlone = Effect.fnUntraced(function* leavingOutAlone(
+  input: Input,
+  listed: readonly Service[]
+) {
+  const { suite } = yield* suiteOfAccounts(input.service);
+  const apart = new Set(
+    listed.flatMap((member) =>
+      apartOf(suiteOf(member))?.with === suite ? [suiteOf(member)] : []
+    )
+  );
+  let guarded = leavingOut(input, listed).pipe(oneInApp(suite));
+  for (const other of apart) {
+    guarded = guarded.pipe(changingAccount(other));
+  }
+  return yield* guarded.pipe(changingAccount(input.service));
+});
+
+export const leaveOutServicesLive = implement(leaveOutServices, (input) =>
+  Effect.gen(function* leaveOutServicesHandler() {
+    const listed = yield* services.list;
+    const { account, leftOut, suite, turnedOff } = yield* leavingOutAlone(
+      input,
+      listed
+    );
+    if (turnedOff.length > 0) {
+      yield* takeBackHandedOn;
+      // The other windows it is open in read the accounts again.
+      yield* raise(checksFinished, {}).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Open Connections pages were not told", error)
+        )
+      );
+    }
+    const log = yield* EvlogLogger;
+    log.set({
+      connect: { left_out: leftOut, suite, turned_off: turnedOff },
+    });
+    return yield* publicAccount(yield* findAccount(suite, account));
+  })
+);

@@ -18,6 +18,7 @@ import {
   withReadiness,
 } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
+import { dialogNow, pressInDialog } from "./one-dialog.ts";
 
 const ENDS = {
   at: "2099-12-25T12:00:00.000Z",
@@ -205,50 +206,29 @@ const search = [service("search", "Search", "key")];
 const site = [web("network", "Network")];
 const cloudService = [service("cloud", "Cloud", "mcp_client")];
 
-/** One of the account's menu, for a sign-in its row offers only there. */
-const inMenu = (item: string) => async (page: Page) => {
-  const more = [
-    ...page.container.querySelectorAll<HTMLElement>("button[aria-label]"),
-  ].find((each) =>
-    (each.getAttribute("aria-label") ?? "").startsWith("More for home")
-  );
-  assert.ok(more);
-  await page.press(more);
-  const found = [
-    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-  ].find((each) => each.textContent === item);
-  assert.ok(found, item);
-  return found;
-};
-const onRow = (label: string) => async (page: Page) =>
-  await Promise.resolve(page.button(label));
-
 const KINDS: readonly {
   readonly kind: string;
   readonly line: string;
-  /** The form it opens over its row, in place of a sign-in. */
-  readonly form?: string;
-  readonly own: (page: Page) => Promise<HTMLElement>;
+  /** The dialog asks something first: nothing starts yet. */
+  readonly asks?: true;
   readonly tabs?: number;
   readonly world: World;
 }[] = [
   {
+    asks: true,
     kind: "a consent page in a new tab",
     line: "Music (home) needs you to sign in again.",
-    own: onRow("Reconnect for home at Music"),
-    tabs: 1,
     world: { accounts: [home("music")], services: music },
   },
   {
+    asks: true,
     kind: "a consent page in iii's browser",
     line: "Music (home) needs you to sign in again.",
-    own: onRow("Reconnect for home at Music"),
     world: { accounts: [home("music")], here: true, services: music },
   },
   {
     kind: "a sign-in by code",
     line: "Music (home) needs you to sign in again.",
-    own: onRow("Reconnect for home at Music"),
     world: {
       accounts: [home("music")],
       services: [
@@ -257,49 +237,42 @@ const KINDS: readonly {
     },
   },
   {
+    asks: true,
     kind: "a consent page that ends soon",
     line: "Music (home) ends on 25 December 2099.",
-    own: inMenu("Reconnect"),
-    tabs: 1,
     world: { accounts: [home("music", endsSoon)], services: music },
   },
   {
-    form: "Reconnect home at Search",
+    asks: true,
     kind: "a key",
     line: "Search (home) needs a new key.",
-    own: onRow("Reconnect home at Search"),
     world: { accounts: [home("search")], services: search },
   },
   {
-    form: "Replace the Search key for home",
+    asks: true,
     kind: "a key that ends soon",
     line: "Search (home) ends on 25 December 2099.",
-    own: inMenu("Replace key…"),
     world: { accounts: [home("search", endsSoon)], services: search },
   },
   {
     kind: "a website",
     line: "Network (home) needs you to sign in again.",
-    own: onRow("Sign in again for home at Network"),
     world: { accounts: [home("network")], services: site },
   },
   {
     kind: "a website that ends soon",
     line: "Network (home) ends on 25 December 2099.",
-    own: inMenu("Reconnect"),
     world: { accounts: [home("network", endsSoon)], services: site },
   },
   {
     kind: "a sign-in its worker takes the person through",
     line: "WhatsApp (home) needs you to sign in again.",
-    own: onRow("Sign home in again"),
     world: { steps: [phone("needs_sign_in")] },
   },
   {
+    asks: true,
     kind: "an MCP server",
     line: "Cloud (home) needs you to sign in again.",
-    own: onRow("Sign in again to home at Cloud"),
-    tabs: 1,
     world: { mcp: [cloud("sign_in_again")], services: cloudService },
   },
 ];
@@ -307,15 +280,14 @@ const KINDS: readonly {
 const form = () => document.querySelector('[role="dialog"]')?.textContent;
 
 test.each(KINDS)(
-  "Sign in again starts what the account's own row starts: $kind",
-  async ({ form: opens, line, own, tabs = 0, world }) => {
+  "Sign in again does what the account's own button does: $kind",
+  async ({ asks = false, line, tabs = 0, world }) => {
     const row = await mounted(world);
     await row.listed(1);
     assert.deepEqual(row.lines(), [line]);
-    assert.equal(await row.press(await own(row)), tabs);
-    const sheet = form();
-    const { begun } = row;
-    const [calls, opened] = [begun(), row.opened];
+    assert.equal(await row.press(row.button("Sign in again: home")), tabs);
+    const dialog = form();
+    const [calls, opened] = [row.begun(), row.opened];
     row.unmount();
 
     const list = await mounted(world);
@@ -323,24 +295,16 @@ test.each(KINDS)(
     assert.equal(await list.press(list.inBlock("Sign in again")), tabs);
     assert.deepEqual(list.begun(), calls);
     assert.deepEqual(list.opened, opened);
-    if (opens === undefined) {
-      assert.equal(calls.length, 1);
-      // Its sign-in is open: the line is gone, and the row has the focus.
-      await list.listed(0);
-      await vi.waitFor(() => {
-        assert.equal(document.activeElement?.tagName, "LI");
-      });
-      const name = line.slice(0, line.indexOf(" ("));
-      assert.equal(
-        document.activeElement?.textContent.slice(0, name.length),
-        name
-      );
+    assert.equal(form(), dialog);
+    assert.equal(calls.length, asks ? 0 : 1);
+    if (asks) {
+      // The one dialog, which names the account.
+      assert.match(dialog ?? "", /^home/u);
+      assert.deepEqual(list.lines(), [line]);
       return;
     }
-    assert.equal(calls.length, 0);
-    assert.match(sheet ?? "", new RegExp(`^${opens}`, "u"));
-    assert.equal(form(), sheet);
-    assert.deepEqual(list.lines(), [line]);
+    // Its sign-in is open: the line is gone.
+    await list.listed(0);
   }
 );
 
@@ -405,7 +369,7 @@ test.each([
     assert.ok(start);
     // The next account's line is where the first was, and any row may be under the pointer.
     await page.press(page.inBlock("Sign in again"));
-    const elsewhere = page.button("More for home at Music");
+    const elsewhere = page.button("More for home");
     let landed = 0;
     elsewhere.addEventListener("click", () => {
       landed += 1;
@@ -413,11 +377,19 @@ test.each([
     await page.press(elsewhere);
     assert.equal(landed, 0);
     assert.deepEqual(page.begun(), [start]);
+    // No dialog of the next account's opened: only the first's own, where it has one.
+    assert.doesNotMatch(document.body.textContent, /OAuth app/u);
     assert.equal(page.tabs.length, 0);
-    // A press of its own counts again.
+    // A press of its own counts again, once the first's dialog is closed.
+    await vi.waitFor(async () => {
+      if (dialogNow() !== undefined) {
+        await pressInDialog("Cancel");
+      }
+      assert.equal(dialogNow() === undefined, true);
+    });
     await vi.waitFor(async () => {
       await page.press(page.inBlock("Sign in again"));
-      assert.equal(page.begun().length, 2);
+      assert.match(document.body.textContent, /OAuth app/u);
     });
   }
 );
@@ -431,7 +403,7 @@ test("a line that goes long after its press takes no click with it", async () =>
     startsAfter: answer.promise,
   });
   await page.listed(2);
-  const elsewhere = page.button("More for home at Music");
+  const elsewhere = page.button("More for home");
   let landed = 0;
   elsewhere.addEventListener("click", () => {
     landed += 1;
@@ -439,6 +411,10 @@ test("a line that goes long after its press takes no click with it", async () =>
   await page.press(page.inBlock("Sign in again"));
   await page.press(elsewhere);
   assert.equal(landed, 0);
+  await vi.waitFor(async () => {
+    await pressInDialog("Sign in");
+    assert.equal(page.begun().length, 1);
+  });
   // The moment of the press is over, and the server has still not answered.
   await vi.waitFor(async () => {
     await page.press(elsewhere);
@@ -531,7 +507,7 @@ test("an account whose sign-in is open is left out, and its neighbour is not", a
   ]);
 });
 
-test("an account behind another way to connect is listed, and is in sight where that leads", async () => {
+test("an account of another way in is listed, and is in sight where that leads", async () => {
   const page = await mounted({
     accounts: [home("network-feed")],
     services: [
@@ -546,14 +522,10 @@ test("an account behind another way to connect is listed, and is in sight where 
   await page.press(page.inBlock("Network feed (home)"));
   const row = document.activeElement;
   assert.match(row?.textContent ?? "", /^Network/u);
-  const ways = page.button("Other ways to connect Network");
-  assert.equal(ways.getAttribute("aria-expanded"), "true");
-  assert.equal(row?.contains(page.button("Rename home at Network feed")), true);
-  // It can be closed again, and stays closed.
-  await vi.waitFor(async () => {
-    await page.press(ways);
-    assert.equal(ways.getAttribute("aria-expanded"), "false");
-  });
+  assert.equal(
+    row?.contains(page.button("More for home at Network feed")),
+    true
+  );
 });
 
 test("the list waits for every account, then shows once, and asks for nothing the page did not", async () => {
@@ -584,21 +556,15 @@ test("the list waits for every account, then shows once, and asks for nothing th
   }
 });
 
-test("the row takes the focus after a press only if the person has not gone elsewhere", async () => {
+test("a line that goes takes no focus the person has put elsewhere", async () => {
   const page = await mounted({
-    accounts: [home("network")],
-    mcp: [cloud("sign_in_again")],
-    services: [...cloudService, ...site],
+    accounts: [home("network"), home("music")],
+    services: [...music, ...site],
   });
   await page.listed(2);
   const { find, search: field } = searchList(page.container);
-  const button = page.block()?.querySelector("button[aria-label]");
-  assert.ok(button instanceof HTMLButtonElement);
-  assert.match(button.getAttribute("aria-label") ?? "", /Cloud/u);
-  // An MCP server's sign-in is open only once it has an address: a moment to go on typing in.
+  await page.press(page.button("Sign in again: Network (home)"));
   act(() => {
-    button.focus();
-    button.click();
     field.focus();
   });
   find("net");
@@ -633,7 +599,7 @@ test("closing a key's form leaves the person on the account's row", async () => 
   });
   await page.listed(1);
   await page.press(page.inBlock("Sign in again"));
-  assert.match(form() ?? "", /^Reconnect home at Search/u);
+  assert.match(form() ?? "", /^home/u);
   await act(async () => {
     document.activeElement?.dispatchEvent(
       new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
@@ -645,15 +611,15 @@ test("closing a key's form leaves the person on the account's row", async () => 
       await Promise.resolve();
     });
     assert.equal(form(), undefined);
-    // The first control of the row that held the focus when the form opened.
-    assert.equal(
-      document.activeElement?.getAttribute("aria-label"),
-      "Rename home at Search"
+    // On the row that had the focus when the dialog opened.
+    assert.match(
+      document.activeElement?.closest("li")?.textContent ?? "",
+      /^Search/u
     );
   });
 });
 
-test("why an MCP server's sign-in did not start is said on its row, where the person is taken", async () => {
+test("why an MCP server's sign-in did not start is said in its dialog, and the line stays", async () => {
   const page = await mounted({
     mcp: [cloud("sign_in_again")],
     refused: true,
@@ -661,16 +627,16 @@ test("why an MCP server's sign-in did not start is said on its row, where the pe
   });
   await page.listed(1);
   await page.press(page.inBlock("Sign in again"));
+  await pressInDialog("Sign in");
   await vi.waitFor(async () => {
     await act(async () => {
       await Promise.resolve();
     });
-    assert.equal(document.activeElement?.tagName, "LI");
+    assert.match(
+      document.querySelector('[role="alert"]')?.textContent ?? "",
+      /changed outside this page/u
+    );
   });
-  assert.match(
-    document.activeElement?.querySelector('[role="alert"]')?.textContent ?? "",
-    /changed outside this page/u
-  );
   assert.equal(page.tabs[0]?.closed, true);
   assert.equal(page.lines().length, 1);
 });
@@ -684,7 +650,7 @@ test("where the row offers no sign-in now, the press shows the row, which says w
   assert.deepEqual(page.begun(), []);
   assert.match(
     document.activeElement?.textContent ?? "",
-    /WhatsApp isn't running on this machine right now/u
+    /WhatsApp can't be signed in right now: it isn't running here/u
   );
 });
 
@@ -698,6 +664,7 @@ test.each([
     const page = await mounted(world);
     await page.listed(1);
     await page.press(page.inBlock("Sign in again"));
+    await pressInDialog("Sign in");
     await page.listed(0);
     const seen: number[] = [];
     const watch = new MutationObserver(() => {
@@ -711,7 +678,7 @@ test.each([
     if (another) {
       // The page reads at once for this one, so what comes next waits until the second is over.
       await act(async () => {
-        await page.client.fire("connect::accounts::check-all", {});
+        await page.client.fire("connect::accounts::on-checks-finished", {});
       });
     }
     world.accounts = [home("music", { status: "connected" })];
@@ -726,7 +693,10 @@ test.each([
       });
     });
     await vi.waitFor(() => {
-      assert.doesNotMatch(page.container.textContent, /Stop waiting/u);
+      assert.doesNotMatch(
+        page.container.textContent,
+        /in the tab that opened/u
+      );
     });
     assert.equal(page.lines().length, 0);
     await act(async () => {
@@ -750,12 +720,14 @@ test("a line comes back when its sign-in ended without working", async () => {
   const page = await mounted({ accounts: [home("music")], services: music });
   await page.listed(1);
   await page.press(page.inBlock("Sign in again"));
+  await pressInDialog("Sign in");
   await page.listed(0);
   // The moment a second click is blocked for has to be over first.
-  const stop = page.button("Stop waiting for the Music sign-in");
   await vi.waitFor(async () => {
-    await page.press(stop);
-    assert.doesNotMatch(page.container.textContent, /Stop waiting/u);
+    if (dialogNow() !== undefined) {
+      await pressInDialog("Cancel");
+    }
+    assert.equal(dialogNow() === undefined, true);
   });
   await vi.waitFor(
     () => {

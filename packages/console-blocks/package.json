@@ -7,7 +7,9 @@
   "exports": {
     "./build": "./src/build.ts",
     "./choice-input": "./src/choice-input.tsx",
+    "./choice-select": "./src/choice-select.tsx",
     "./copy-button": "./src/copy-button.tsx",
+    "./dialog": "./src/dialog.tsx",
     "./react": "./src/react.tsx",
     "./state": "./src/state.ts",
     "./utils": "./src/utils.ts",

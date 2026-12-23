@@ -18,13 +18,18 @@ import {
 export type Installation =
   (typeof listConnections.output.Type)["workers"][number];
 
-// Read only the optional display names beside the contract. Keep the contract's
+// Read only the optional fields beside the contract: names, when an account was last checked, and
+// which reason it is. Keep the contract's
 // validation of the service, account and status, including their order.
 const stepNames = Schema.Struct({
   services: Schema.Array(
     Schema.Struct({
       accounts: Schema.Array(
-        Schema.Struct({ display_name: Schema.optionalKey(Schema.String) })
+        Schema.Struct({
+          checked_at: Schema.optionalKey(Schema.String),
+          display_name: Schema.optionalKey(Schema.String),
+          reason_key: Schema.optionalKey(Schema.String),
+        })
       ),
     })
   ),

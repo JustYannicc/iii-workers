@@ -54,11 +54,9 @@ import { linkPageLive, startPageLive } from "../src/routes.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
-import {
-  declaredAccountLine,
-  declaredAccountLook,
-} from "../ui/src/declared.ts";
-import { needsAttention, reconnectPlace } from "../ui/src/look.ts";
+import { declaredAccountLine } from "../ui/src/declared.ts";
+import { needsAttention } from "../ui/src/look.ts";
+import { statusFrom } from "../ui/src/one-flow/account-status.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { connect, inScope, makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -235,15 +233,14 @@ test("a fixed-name copy holds the default account's credential only while that a
   const home = suite.accounts.find(({ account }) => account === "home");
   assert.ok(home);
   assert.equal(home.signInAgain, true);
-  assert.deepEqual(declaredAccountLook(suite, home), {
-    label: "Not in use yet",
-    status: "error",
+  assert.deepEqual(statusFrom(suite, home), {
+    fix: { does: "sign-in" },
+    state: "needs_sign_in",
   });
   assert.equal(
     declaredAccountLine(suite, home),
     "This Slack account was connected somewhere other than this page. Sign it in again here before it can be used."
   );
-  assert.equal(reconnectPlace(suite, home).onRow, true);
   assert.equal(needsAttention(suite), true);
   assert.equal(made.secrets.get("SLACK_TEAM_COPY"), accessOf(made, "work"));
 });

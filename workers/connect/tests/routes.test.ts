@@ -19,9 +19,14 @@ import {
 import { call, CurrentInvocation, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet, stateList, stateSet } from "iii-effect/state";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
-import { PublicUrl, services } from "../src/accounts.ts";
+import {
+  findAccount,
+  PublicUrl,
+  services,
+  updateAccount,
+} from "../src/accounts.ts";
 import { accountAttemptLive } from "../src/attempts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
 import {
@@ -205,6 +210,28 @@ test("a stock worker's secret holds the account's current token, renewed before 
   assert.ok(Exit.isSuccess(second));
   assert.equal(second.value.renewed, 1);
   assert.equal(world.secrets.get("CHAT_TOKEN"), second.value.token);
+});
+
+test("a service turned off for the account takes its token back from the worker that got it", async () => {
+  const world = makeWorld(ALLOWED);
+  const { close, run } = open(world);
+  onTestFinished(close);
+  const exit = await run(
+    Effect.gen(function* takenOut() {
+      yield* connect(provider, "main", chat);
+      yield* allow();
+      yield* deliverAll();
+      assert.equal(world.secrets.has("CHAT_TOKEN"), true);
+      const record = yield* findAccount(chat.id, "main");
+      yield* updateAccount(record, (current) => ({
+        ...current,
+        on: { another: "https://another.example.com" },
+      }));
+      yield* deliverAll();
+      assert.equal(world.secrets.has("CHAT_TOKEN"), false);
+    }).pipe(Effect.provide(settingsEntries({})))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
 test("the allow page lets its own form carry its Origin, and sends nothing of its address to another site", async () => {

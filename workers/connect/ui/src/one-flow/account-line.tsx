@@ -1,0 +1,334 @@
+// One account on its service's row: its name, its state, what is known of it, the one thing to press
+// where it does not work, and its menu.
+import { StatusLabel } from "console-blocks/blocks/status-label";
+import type { StatusTone } from "console-blocks/blocks/status-label";
+import { Button } from "console-blocks/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "console-blocks/ui/dropdown-menu";
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  EllipsisIcon,
+  Loader2Icon,
+  LogInIcon,
+} from "lucide-react";
+import { useId } from "react";
+import type { ReactNode } from "react";
+
+import { useRowPress } from "../row-presses.tsx";
+import { CheckNow } from "./check-now.tsx";
+import type { Check } from "./check-now.tsx";
+import { MENU_WORDS, menuOf } from "./flow.ts";
+import type { MenuEntry } from "./flow.ts";
+import type { Account, Service } from "./service.ts";
+import { FIX_WORDS, STATE_WORDS, workedWords } from "./status.ts";
+import type { Fix, State } from "./status.ts";
+
+const LOOKS: Readonly<
+  Record<State, { readonly icon: ReactNode; readonly tone: StatusTone }>
+> = {
+  checking: {
+    icon: (
+      <Loader2Icon
+        aria-hidden
+        className="animate-spin motion-reduce:animate-none"
+      />
+    ),
+    tone: "neutral",
+  },
+  connected: { icon: <CircleCheckIcon aria-hidden />, tone: "good" },
+  error: { icon: <CircleAlertIcon aria-hidden />, tone: "bad" },
+  needs_sign_in: { icon: <LogInIcon aria-hidden />, tone: "warning" },
+};
+
+const StateLabel = ({ state }: { readonly state: State }) => (
+  <StatusLabel indicator={LOOKS[state].icon} tone={LOOKS[state].tone}>
+    {STATE_WORDS[state]}
+  </StatusLabel>
+);
+
+/** The menu's entry an account's one button does the same as: off with it. */
+const STANDS_FOR: Readonly<Partial<Record<Fix["does"], MenuEntry>>> = {
+  remove: "remove",
+  "sign-in": "again",
+};
+
+const NO_LINES: readonly string[] = [];
+const LINE =
+  "text-muted-foreground text-sm text-pretty [overflow-wrap:anywhere]";
+
+/** The lines there are, each once. */
+const linesOf = (all: readonly (string | undefined)[]): readonly string[] => [
+  ...new Set(all.filter((line) => line !== undefined)),
+];
+
+/** What is known of an account, one sentence a line, with Check now after what a check showed. */
+const AccountLines = ({
+  account: { about = NO_LINES, ends, off, status },
+  checkNow,
+  now,
+}: {
+  readonly account: Account;
+  readonly checkNow: ReactNode;
+  readonly now: number;
+}) => {
+  const known = linesOf(about);
+  const checked = linesOf([workedWords(status, now), status.said]).filter(
+    (line) => !known.includes(line)
+  );
+  const last = checked.pop();
+  const drawn = (line: string) => (
+    <span className={LINE} key={line}>
+      {line}
+    </span>
+  );
+  return (
+    <>
+      {[...known, ...checked].map(drawn)}
+      {(last !== undefined || checkNow !== null) && (
+        <span className={`${LINE} flex flex-wrap items-center gap-x-2`}>
+          {last}
+          {checkNow}
+        </span>
+      )}
+      {linesOf([ends, off]).map(drawn)}
+    </>
+  );
+};
+
+/** The one thing to press where an account does not work as it should. */
+const FixButton = ({
+  called,
+  fix,
+  off,
+  onFix,
+}: {
+  readonly called: string;
+  readonly fix: Fix;
+  readonly off: boolean;
+  readonly onFix: () => void;
+}) =>
+  fix.does === "allow" ? (
+    <Button
+      nativeButton={false}
+      render={
+        <a href={fix.url} rel="noopener noreferrer" target="_blank">
+          {FIX_WORDS.allow}
+        </a>
+      }
+      size="sm"
+      variant="outline"
+    />
+  ) : (
+    <Button
+      aria-label={`${FIX_WORDS[fix.does]}: ${called}`}
+      disabled={off}
+      onClick={onFix}
+      size="sm"
+      variant="outline"
+    >
+      {FIX_WORDS[fix.does]}
+    </Button>
+  );
+
+const NO_REASONS: NonNullable<Account["whyNot"]> = {};
+
+/** One entry of the menu, and under one that is off, why. */
+const LineMenuEntry = ({
+  entry,
+  off,
+  onMenu,
+  why,
+}: {
+  readonly entry: MenuEntry;
+  readonly off: boolean;
+  readonly onMenu: (entry: MenuEntry) => void;
+  readonly why: string | undefined;
+}) => {
+  const id = useId();
+  const says = off && why !== undefined;
+  return (
+    <>
+      <DropdownMenuItem
+        aria-describedby={says ? id : undefined}
+        disabled={off}
+        onClick={() => {
+          onMenu(entry);
+        }}
+        variant={entry === "remove" ? "destructive" : "default"}
+      >
+        {MENU_WORDS[entry]}
+      </DropdownMenuItem>
+      {says && (
+        <p
+          className="text-muted-foreground px-2 pb-1.5 text-xs text-pretty"
+          id={id}
+        >
+          {why}
+        </p>
+      )}
+    </>
+  );
+};
+
+const LineMenu = ({
+  called,
+  cannot,
+  entries,
+  onMenu,
+  whyNot = NO_REASONS,
+}: {
+  readonly called: string;
+  readonly cannot: readonly MenuEntry[];
+  readonly entries: readonly MenuEntry[];
+  readonly onMenu: (entry: MenuEntry) => void;
+  readonly whyNot: Account["whyNot"];
+}) => (
+  <DropdownMenu>
+    <DropdownMenuTrigger
+      render={
+        <Button
+          aria-label={`More for ${called}`}
+          size="icon-sm"
+          variant="ghost"
+        />
+      }
+    >
+      <EllipsisIcon aria-hidden />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" className="w-60">
+      {entries.map((entry) => (
+        <LineMenuEntry
+          entry={entry}
+          key={entry}
+          off={cannot.includes(entry)}
+          onMenu={onMenu}
+          why={whyNot[entry]}
+        />
+      ))}
+    </DropdownMenuContent>
+  </DropdownMenu>
+);
+
+/** What there is to press where it does not work: a check says on its own button that it goes on. */
+const LineFix = ({
+  account: { cannot, status },
+  actsOn,
+  called,
+  check,
+  onFix,
+}: {
+  readonly account: Account;
+  /** Whether anything can be done with the account here. */
+  readonly actsOn: boolean;
+  readonly called: string;
+  readonly check: Check | undefined;
+  readonly onFix: () => void;
+}) => {
+  const { fix } = status;
+  if (fix?.does === "check" && check !== undefined) {
+    return <CheckNow called={called} check={check} look="button" />;
+  }
+  return fix !== undefined && (actsOn || fix.does === "allow") ? (
+    <FixButton
+      called={called}
+      fix={fix}
+      off={cannot?.some((entry) => STANDS_FOR[fix.does] === entry) === true}
+      onFix={onFix}
+    />
+  ) : null;
+};
+
+const calledOf = (account: Account, service: Service): string =>
+  account.through === undefined && account.nameless !== true
+    ? account.name
+    : `${account.name} at ${(account.through ?? service).name}`;
+
+export const AccountLine = ({
+  account,
+  check,
+  movesDefault,
+  now,
+  onFix,
+  onMenu,
+  service,
+  showsDefault,
+}: {
+  readonly account: Account;
+  /** What Check now asks, where its service or its worker can be asked. */
+  readonly check: Check | undefined;
+  /** Whether it can be made the default: another account is. */
+  readonly movesDefault: boolean;
+  readonly now: number;
+  readonly onFix: () => void;
+  readonly onMenu: (entry: MenuEntry) => void;
+  readonly service: Service;
+  /** Whether it is the default among several. */
+  readonly showsDefault: boolean;
+}) => {
+  const { fix, state } = account.status;
+  const called = calledOf(account, service);
+  const entries = menuOf(account.through ?? service, movesDefault);
+  const cannot = account.cannot ?? [];
+  const actsOn = entries.some((entry) => !cannot.includes(entry));
+  const signIn =
+    fix?.does === "confirm" || fix?.does === "app"
+      ? onFix
+      : () => {
+          onMenu("again");
+        };
+  useRowPress(
+    (account.through ?? service).id,
+    account.id,
+    cannot.includes("again") ? undefined : signIn
+  );
+  return (
+    <li className="flex items-center gap-3 border-t py-2 first:border-t-0">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 truncate font-medium">{account.name}</span>
+          {state !== undefined && <StateLabel state={state} />}
+          {showsDefault && (
+            <span className="text-muted-foreground text-sm">Default</span>
+          )}
+        </span>
+        {account.through !== undefined && (
+          <span className="text-muted-foreground text-sm">
+            {account.through.name}
+          </span>
+        )}
+        <AccountLines
+          account={account}
+          checkNow={
+            account.checks === true &&
+            fix?.does !== "check" &&
+            check !== undefined ? (
+              <CheckNow called={called} check={check} look="link" />
+            ) : null
+          }
+          now={now}
+        />
+      </div>
+      <LineFix
+        account={account}
+        actsOn={actsOn}
+        called={called}
+        check={check}
+        onFix={onFix}
+      />
+      {actsOn && (
+        <LineMenu
+          called={called}
+          cannot={cannot}
+          entries={entries}
+          onMenu={onMenu}
+          whyNot={account.whyNot}
+        />
+      )}
+    </li>
+  );
+};

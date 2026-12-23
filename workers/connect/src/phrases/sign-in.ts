@@ -57,7 +57,7 @@ export const signInPhrases = {
   "sign-in.one": "{{service}}",
   "sign-in.more": "{{service}} and {{rest}}",
   "sign-in.other-site":
-    "This account is connected to another address now. Use Add another account for this one.",
+    "This account is connected to another address now. Use Add account for this one.",
   "sign-in.wrong-person":
     "This browser signed in to another account of {{suite}} than this one. Sign out of {{suite}} in this browser, then try again and sign in to this account.",
   "sign-in.already-connected":

@@ -2,9 +2,9 @@
 // account and its state. Connect, Reconnect and Turn on open connect's published sign-in in iii's
 // browser where connect says it can (here.ts), else in a new tab, or a web account's in iii's
 // Browser panel, with Continue on its row; the page reads again when connect says an account
-// changed, so closing that tab brings the person back here with the result already shown. Each
-// account's menu (manage.tsx) makes it the default, renames, labels or removes it, and a suite with
-// an app brings in an account signed in elsewhere. Its state, reads and calls are the atoms in state.ts.
+// changed, so closing that tab brings the person back here with the result already shown. Every
+// service has the one row, dialog and menu of one-flow/. Its state, reads and calls are the atoms in
+// state.ts.
 
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import {
@@ -32,8 +32,9 @@ import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { useInstallations } from "./app-settings.ts";
 import { takeReturn } from "./come-back.ts";
+import { RowLogo } from "./connection-logo.tsx";
 import { askingOf, listedEnds } from "./ends-accounts.ts";
-import { OpenTailscale, usePanelReturn } from "./exit-route.tsx";
+import { OpenExitApp, usePanelReturn } from "./exit-route.tsx";
 import {
   NO_READINESS,
   ReadinessContext,
@@ -44,17 +45,20 @@ import {
 } from "./here.ts";
 import type { SignInWay } from "./here.ts";
 import { accountTitle, renameInput, unconfirmedAt } from "./look.ts";
-import type { Manage } from "./manage.tsx";
-import {
-  ManualMcpConnection,
-  useMcpProblems,
-} from "./manual-mcp-connection.tsx";
-import { McpAccountsCard } from "./mcp-accounts-view.tsx";
+import type { Manage } from "./manage.ts";
+import { useMcpProblems } from "./mcp-problems.tsx";
 import { NeedsYou } from "./needs-you.tsx";
+import { AccountsAndApps } from "./one-flow/apps-view.tsx";
+import type { Entrance } from "./one-flow/entrance.ts";
+import { ManualFlow } from "./one-flow/manual-flow.tsx";
+import { McpFlow } from "./one-flow/mcp-flow.tsx";
+import { StepFlow } from "./one-flow/step-flow.tsx";
+import { SuiteFlow } from "./one-flow/suite-flow.tsx";
 import { sendsInFlight } from "./one-send.ts";
 import { PaneContext, usePane } from "./pane-visible.ts";
 import type { ConsoleUi } from "./register.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
+import { RowPresses } from "./row-presses.tsx";
 import { catalogue } from "./service-list.ts";
 import { Services } from "./services.tsx";
 import { BROWSER_PAGE, openedAhead } from "./sign-in-tab.ts";
@@ -65,16 +69,12 @@ import {
   webReadiness,
   hereFallback,
   installed,
-  checkImportHere,
   checkAgain,
   continueSignIn,
   discardSignIn,
-  forgetInput,
   giveInput,
   putAwayInputs,
   openingNow,
-  importHere,
-  labelHere,
   leaveOutHere,
   consentHere,
   linkKeyHere,
@@ -93,10 +93,10 @@ import {
   waitState,
 } from "./state.ts";
 import type { InputGiven, SignInStart } from "./state.ts";
-import { StepRowView, useStepRows } from "./step-rows.tsx";
+import { useStepRows } from "./step-rows.ts";
 import { phases, stepRows } from "./steps-state.ts";
 import type { StepRow } from "./steps.ts";
-import { SuiteView } from "./suite-view.tsx";
+import { SuiteLogo } from "./suite-logo.tsx";
 import { retryable } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { DescriptionRemoval } from "./unserved.tsx";
@@ -168,6 +168,22 @@ const useReading = () => {
   return accounts || mcp || steps;
 };
 
+const MINUTE_MS = 60_000;
+
+/** The time, read again every minute, for what the rows say of how long ago something was. */
+const useNow = () => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, MINUTE_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
+  return now;
+};
+
 const useMcpInventory = () => {
   const mcp = useAtomValue(mcpAccountRows);
   const mcpProblems = useMcpProblems();
@@ -230,10 +246,14 @@ const Body = ({
   onStopWaiting: (suite: SuiteRow) => void;
   onContinue: (suite: SuiteRow, wait: Waiting) => void;
 }): ReactNode => {
-  const { confirm } = useRowDialogs();
   const { inventory, mcpFailed, refreshMcp, checkingMcp, mcpProblems } =
     useMcpInventory();
   const { apps, failed, keeper } = useInstallations();
+  const opening = useAtomValue(openingNow);
+  const readingAccounts = useAtomValue(snapshot).waiting;
+  const sitesRead = useAtomValue(webReadiness);
+  const checkSites = useAtomRefresh(webReadiness);
+  const now = useNow();
   const settled = useSettled();
   const { rows } = useMemo(
     () =>
@@ -292,65 +312,76 @@ const Body = ({
     ) : (
       <Card>
         <BlockMessage
-          description="Install a service, such as todoist, and it shows here."
+          description="Install a service and it shows here."
           icon={<Plug />}
           title="Nothing to connect yet"
         />
       </Card>
     );
   }
-  const renderSuite = (
-    suite: SuiteRow,
-    start: Start,
-    secondary = false
-  ): ReactNode => {
+  /** One way into a service, with what the page knows of its last sign-in. */
+  const entranceOf = (suite: SuiteRow): Entrance => {
     const wait = waiting.find((each) => each.suite === suite.id);
-    return (
-      <Confirmation key={suite.id}>
-        <SuiteView
-          routeAction={
-            suite.cannotStart?.exit === undefined ? null : (
-              <OpenTailscale
-                exit={suite.cannotStart.exit}
-                panels={panels}
-                leaving={leaving}
-              />
-            )
-          }
-          secondary={secondary}
-          renderWay={(way): ReactNode => (
-            <li key={way.id}>{renderSuite(way, start)}</li>
-          )}
-          undo={undo.find((entry) => entry.suite === suite.id)?.action}
-          clickedHere={clickedHere[suite.id]}
-          code={wait?.byCode === true ? (wait.code ?? "starting") : undefined}
-          openTab={openTab}
-          fallen={fallen[suite.id] === true}
-          give={give}
-          manage={manage}
-          checking={wait?.checking === true}
-          checkedAccount={wait?.account}
-          onContinue={
-            wait?.inBrowser === undefined
-              ? undefined
-              : () => {
-                  onContinue(suite, wait);
-                }
-          }
-          onStart={start}
-          onStopWaiting={onStopWaiting}
-          problem={problems[suite.id] ?? null}
-          suite={suite}
-          retry={
-            suite.needsApp === undefined
-              ? retryable(wait?.retry, data.services)
-              : undefined
-          }
-          waiting={wait !== undefined}
-        />
-      </Confirmation>
-    );
+    const exit = suite.cannotStart?.exit;
+    return {
+      onContinue:
+        wait?.inBrowser === undefined
+          ? undefined
+          : () => {
+              onContinue(suite, wait);
+            },
+      opening: opening.includes(suite.id),
+      page: {
+        blockedAction:
+          exit === undefined
+            ? () => (
+                <Button
+                  disabled={sitesRead.waiting}
+                  onClick={error === null ? checkSites : refresh}
+                  size="sm"
+                  variant="outline"
+                >
+                  {sitesRead.waiting ? "Checking…" : "Check again"}
+                </Button>
+              )
+            : (onPress) => (
+                <OpenExitApp
+                  exit={exit}
+                  leaving={() => {
+                    leaving();
+                    onPress();
+                  }}
+                  panels={panels}
+                />
+              ),
+        clickedHere: clickedHere[suite.id],
+        fallen: fallen[suite.id] === true,
+        openTab,
+        reading: readingAccounts,
+        retry:
+          suite.needsApp === undefined
+            ? retryable(wait?.retry, data.services)
+            : undefined,
+      },
+      problem: problems[suite.id] ?? null,
+      suite,
+      wait,
+    };
   };
+  const renderSuite = (suite: SuiteRow, start: Start): ReactNode => (
+    <Confirmation key={suite.id}>
+      <SuiteFlow
+        {...entranceOf(suite)}
+        give={give}
+        logo={<SuiteLogo suite={suite} />}
+        manage={manage}
+        now={now}
+        onStart={start}
+        onStopWaiting={onStopWaiting}
+        otherWays={suite.otherWays?.map(entranceOf)}
+      />
+    </Confirmation>
+  );
   return (
     <>
       <KeyLeft />
@@ -405,57 +436,74 @@ const Body = ({
         />
       )}
       {hasRows && (
-        <Services
-          asking={
-            new Set(askingOf(ends).map(({ shown: { service } }) => service))
-          }
-          renderNeeds={(reach) => (
-            <NeedsYou
-              all={ends}
-              reach={reach}
-              reading={reading}
-              ways={{ give, onStart, openTab, said: problems }}
+        <AccountsAndApps
+          give={give}
+          problems={problems}
+          suites={rows.flatMap((row) => row.suites)}
+          target={panelContext?.id}
+        >
+          <RowPresses>
+            <Services
+              asking={
+                new Set(askingOf(ends).map(({ shown: { service } }) => service))
+              }
+              renderNeeds={(reach) => (
+                <NeedsYou all={ends} reach={reach} reading={reading} />
+              )}
+              settled={settled}
+              panelContext={panelContext}
+              services={data.services}
+              active={
+                new Set([...waiting, ...undo].map((entry) => entry.suite))
+              }
+              renderMcpProblems={mcpProblems.renderMissing}
+              renderMcp={(service, onMcpStart) =>
+                service.manual === undefined ? (
+                  <McpFlow
+                    key={service.id}
+                    logo={
+                      <RowLogo declared={service.logo} service={service.id} />
+                    }
+                    now={now}
+                    onStart={onMcpStart}
+                    openTab={openTab}
+                    problem={problems[service.id]}
+                    reading={checkingMcp}
+                    service={service}
+                    wait={waiting.find((each) => each.suite === service.id)}
+                  />
+                ) : (
+                  <ManualFlow
+                    account={service.manual}
+                    key={service.id}
+                    logo={<RowLogo service="mcp-client" />}
+                    now={now}
+                    openingSettings={openingMcp}
+                    openTab={openTab}
+                    panels={panels}
+                    problems={mcpProblems}
+                    shown={service}
+                  />
+                )
+              }
+              renderStep={(row, secondary) => (
+                <StepFlow
+                  heading={
+                    secondary ? `${row.name} on this machine` : undefined
+                  }
+                  key={row.id}
+                  logo={<RowLogo service={row.id} />}
+                  now={now}
+                  panels={panels}
+                  row={row}
+                />
+              )}
+              rows={rows}
+              onStart={onStart}
+              render={renderSuite}
             />
-          )}
-          settled={settled}
-          panelContext={panelContext}
-          services={data.services}
-          active={new Set([...waiting, ...undo].map((entry) => entry.suite))}
-          renderMcpProblems={mcpProblems.renderMissing}
-          renderMcp={(service, onMcpStart) =>
-            service.manual === undefined ? (
-              <McpAccountsCard
-                checking={checkingMcp}
-                key={service.id}
-                onStart={onMcpStart}
-                confirm={confirm}
-                openTab={openTab}
-                problem={problems[service.id]}
-                row={service.row}
-                service={service}
-                wait={waiting.find((each) => each.suite === service.id)}
-              />
-            ) : (
-              <ManualMcpConnection
-                key={service.id}
-                problems={mcpProblems}
-                account={service.manual}
-                name={service.name}
-                openTab={openTab}
-                panels={panels}
-                openingSettings={openingMcp}
-              />
-            )
-          }
-          renderStep={(row, secondary) => (
-            <Confirmation key={row.id}>
-              <StepRowView panels={panels} row={row} secondary={secondary} />
-            </Confirmation>
-          )}
-          rows={rows}
-          onStart={onStart}
-          render={renderSuite}
-        />
+          </RowPresses>
+        </AccountsAndApps>
       )}
     </>
   );
@@ -573,7 +621,10 @@ export const AccountsPage = ({
                 open: () => window.open("", "_blank"),
               };
       } else if (opensTab(readiness, suite, action, way)) {
-        given.browser = ui.openTab();
+        given.browser =
+          action.consent === undefined
+            ? ui.openTab()
+            : openedAhead(ui.openTab());
       }
       if (suite.byCode === true) {
         given.console = ui.consoleAddress();
@@ -589,7 +640,6 @@ export const AccountsPage = ({
   const link = useAtomSet(linkKeyHere, { mode: "promise" });
   const askConsent = useAtomSet(consentHere, { mode: "promise" });
   const giveOne = useAtomSet(giveInput, { mode: "promise" });
-  const forgetOne = useAtomSet(forgetInput);
   const putAway = useAtomSet(putAwayInputs);
   const give = useMemo<Give>(
     () => ({
@@ -605,9 +655,16 @@ export const AccountsPage = ({
           )
         ),
       // Each send runs once per key at a time on the page, whatever is drawn again meanwhile.
-      linkKey: async (suite, given) => {
+      linkKey: async (suite, { consent, ...given }) => {
         await sends.run(keySend(suite), async () => {
-          await link(keyForPage(suite, given));
+          if (consent === undefined) {
+            await link(keyForPage(suite, given));
+            return;
+          }
+          const replace = await consent();
+          if (replace !== undefined) {
+            await link(keyForPage(suite, { ...given, replace }));
+          }
         });
       },
       giveInput: async (suite, row, input, { fileBase64, text }) => {
@@ -628,16 +685,6 @@ export const AccountsPage = ({
         }
         await sends.run(inputSend(account, input), async () => {
           await giveOne(given);
-        });
-      },
-      forgetInput: (suite, row, input) => {
-        forgetOne({
-          account: row.account,
-          input: input.name,
-          label: input.label,
-          service: input.service,
-          suite,
-          who: accountTitle(row).title,
         });
       },
       putAwayInputs: (suite, row, inputs) => {
@@ -683,42 +730,17 @@ export const AccountsPage = ({
         });
       },
     }),
-    [
-      askConsent,
-      discard,
-      forgetOne,
-      giveOne,
-      link,
-      putAway,
-      save,
-      sends,
-      signInFrom,
-    ]
+    [askConsent, discard, giveOne, link, putAway, save, sends, signInFrom]
   );
 
   const setDefault = useAtomSet(makeDefault);
   const rename = useAtomSet(renameHere);
-  const label = useAtomSet(labelHere);
   const leaveOut = useAtomSet(leaveOutHere);
   const remove = useAtomSet(removeHere);
-  const check = useAtomSet(checkImportHere, { mode: "promise" });
-  const bringIn = useAtomSet(importHere, { mode: "promise" });
   const askAgain = useAtomSet(checkAgain, { mode: "promise" });
   const drop = useAtomSet(discardSignIn, { mode: "promise" });
   const manage = useMemo<Manage>(
     () => ({
-      bringIn: async (given) => {
-        await bringIn(given);
-      },
-      checkImport: async (given) => await check(given),
-      label: (suite, row, labels) => {
-        label({
-          account: row.account,
-          labels,
-          suite,
-          who: accountTitle(row).title,
-        });
-      },
       leaveOut: (suite, row, services) => {
         leaveOut({
           account: row.account,
@@ -771,19 +793,7 @@ export const AccountsPage = ({
         rename(renameInput(suite, row, to));
       },
     }),
-    [
-      askAgain,
-      bringIn,
-      check,
-      drop,
-      finish,
-      label,
-      leaveOut,
-      panels,
-      remove,
-      rename,
-      setDefault,
-    ]
+    [askAgain, drop, finish, leaveOut, panels, remove, rename, setDefault]
   );
 
   const onStart = useCallback<Start>(

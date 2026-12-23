@@ -33,6 +33,7 @@ const Kept = Schema.Struct({
   follows: Schema.String,
   later: Schema.Array(Services),
   leftOut: Schema.optional(Schema.Array(Schema.String)),
+  leftOutThen: Schema.optional(Schema.Array(Schema.String)),
   named: Schema.Boolean,
   onPage: Schema.Boolean,
   origin: Schema.Struct({

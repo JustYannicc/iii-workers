@@ -16,16 +16,17 @@ import {
   TabsTrigger,
 } from "console-blocks/ui/tabs";
 import * as Schema from "effect/Schema";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Start } from "./actions.ts";
-import { AppConnection } from "./app-connection.tsx";
 import { bring } from "./bring.ts";
 import { holdsService } from "./ends-accounts.ts";
+import { HoldsRow } from "./holds-row.tsx";
 import type { Tab } from "./look.ts";
 import type { McpServiceShown } from "./mcp-accounts.ts";
 import type { Reach } from "./needs-you.tsx";
+import { AppRow } from "./one-flow/app-row.tsx";
 import type { ServiceRow } from "./service-list.ts";
 import { searchServices } from "./service-search.ts";
 import { keepSort, keptSort, placesOf, sorted, SORTS } from "./service-sort.ts";
@@ -34,7 +35,6 @@ import type { StepRow } from "./steps.ts";
 import type { ServiceEntry, SuiteRow } from "./suites.ts";
 import { countsOf, servicesLine, tabsOf } from "./tally.ts";
 import { UnservedRow } from "./unserved.tsx";
-import { WantedContext } from "./wanted.ts";
 
 const TABS: readonly { readonly value: Tab; readonly label: string }[] = [
   { label: "All", value: "all" },
@@ -182,6 +182,18 @@ export const Services = ({
   };
   // A new waiting account can change tabs. Keep Continue and Reopen where the person clicked.
   const [keep, setKeep] = useState<ReadonlyMap<string, string>>(new Map());
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const hold = useCallback((name: string, opened: boolean) => {
+    setOpen((before) => {
+      const after = new Set(before);
+      if (opened) {
+        after.add(name);
+      } else {
+        after.delete(name);
+      }
+      return after;
+    });
+  }, []);
   const [selected, setSelected] = useState<number>();
   const handled = useRef<number | undefined>(undefined);
   const destination = useRef<HTMLLIElement>(null);
@@ -207,13 +219,6 @@ export const Services = ({
     setWanted({ next, service });
   };
   const reach: Reach = {
-    follow: (service) => {
-      // A button that went leaves the focus with the page, or with what the list scrolls in.
-      const focus = document.activeElement;
-      if (focus === null || focus.querySelector(`#${card}`) !== null) {
-        show(service);
-      }
-    },
     handleMore: () => {
       openTab("attention");
       setSearch("");
@@ -301,7 +306,8 @@ export const Services = ({
         [...keep].flatMap(([id, parent]) =>
           active?.has(id) === true ? [parent] : []
         )
-      )
+      ),
+      open
     ),
     asks
   );
@@ -322,7 +328,7 @@ export const Services = ({
             entry.id === lastMcpStart.id && entry.takes === "mcp_client"
         );
   return (
-    <WantedContext value={wanted?.service}>
+    <>
       {renderNeeds?.(reach)}
       <Card id={card}>
         <CardHeader>
@@ -423,16 +429,18 @@ export const Services = ({
                           }
                           tabIndex={-1}
                         >
-                          {row.suites.map(renderRow)}
-                          {row.steps.map((step, index): ReactNode =>
-                            renderStep(step, row.suites.length + index > 0)
-                          )}
-                          {row.mcp.map((entry): ReactNode =>
-                            renderMcp(entry, () => startMcp(entry.id))
-                          )}
-                          {row.apps.map((app) => (
-                            <AppConnection app={app} key={app.worker} />
-                          ))}
+                          <HoldsRow name={row.name} onHold={hold}>
+                            {row.suites.map(renderRow)}
+                            {row.steps.map((step, index): ReactNode =>
+                              renderStep(step, row.suites.length + index > 0)
+                            )}
+                            {row.mcp.map((entry): ReactNode =>
+                              renderMcp(entry, () => startMcp(entry.id))
+                            )}
+                            {row.apps.map((app) => (
+                              <AppRow app={app} key={app.worker} />
+                            ))}
+                          </HoldsRow>
                           {each.value === "all" &&
                             row.unserved.map((stored) => (
                               <UnservedRow key={stored.id} row={stored} />
@@ -447,6 +455,6 @@ export const Services = ({
           </Tabs>
         </CardContent>
       </Card>
-    </WantedContext>
+    </>
   );
 };

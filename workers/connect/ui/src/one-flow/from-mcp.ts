@@ -1,0 +1,365 @@
+// An MCP server's accounts as the data the one flow draws: those connect adds, and those set up on
+// the console's own MCP page, which connect only signs in and out. The rules go by what a row says,
+// never by which server it is.
+import {
+  CANT_CHECK,
+  connectable,
+  freeLabel,
+  titleOf,
+  waitingFor,
+} from "../mcp-accounts.ts";
+import type {
+  ManualAccount,
+  McpAccountRow,
+  McpServiceShown,
+} from "../mcp-accounts.ts";
+import type { Mutable } from "../suites.ts";
+import { MENU } from "./flow.ts";
+import type { Happened, MenuEntry } from "./flow.ts";
+import type { Account, Service } from "./service.ts";
+import type { Fix, Status } from "./status.ts";
+import { endedAs, NOT_FINISHED } from "./to-connect.ts";
+
+const RETRY: Fix = { does: "retry" };
+const REMOVE: Fix = { does: "remove" };
+const error = (said: string, fix: Fix = RETRY): Status => ({
+  fix,
+  said,
+  state: "error",
+});
+const CONNECTED: Status = { state: "connected" };
+const CHECKING: Status = { state: "checking" };
+const NEEDS_SIGN_IN: Status = {
+  fix: { does: "sign-in" },
+  state: "needs_sign_in",
+};
+
+type States = Readonly<Record<McpAccountRow["state"], Status>>;
+
+const MANAGED: States = {
+  config_error: error("This account can't be used right now."),
+  connected: CONNECTED,
+  connecting: CHECKING,
+  disabled: error("This account is turned off on this server."),
+  // Its sign-in never started, or stopped halfway: signing in finishes it.
+  not_listed: NEEDS_SIGN_IN,
+  remove_and_add: error("Remove this account, then add it again.", REMOVE),
+  sign_in_again: NEEDS_SIGN_IN,
+  unapproved: NEEDS_SIGN_IN,
+  unavailable: error("It can't be reached right now. Try again in a moment."),
+  unknown: error(CANT_CHECK),
+};
+
+const MANUAL: States = {
+  ...MANAGED,
+  config_error: error("Something in its settings is wrong."),
+  disabled: error("It is turned off in its settings."),
+  not_listed: error("It isn't set up."),
+  remove_and_add: error("Its settings changed. Check them."),
+  unapproved: error("Approve it in its settings before connecting."),
+};
+
+/** Whether signing an account in can start now. */
+export const canSignIn = ({ notYet, row }: McpServiceShown): boolean =>
+  notYet === undefined && row !== undefined && connectable(row);
+
+/** The labels a new account cannot have. */
+export const takenLabels = ({
+  row,
+  taken,
+}: McpServiceShown): readonly string[] => [
+  ...(row?.accounts ?? []).map(({ label }) => label),
+  ...(taken ?? []),
+];
+
+const whyBlocked = (
+  shown: McpServiceShown,
+  reading: boolean
+): string | undefined => {
+  const { id, name, notYet, row } = shown;
+  if (notYet !== undefined) {
+    return notYet;
+  }
+  if (row === undefined) {
+    return reading ? undefined : CANT_CHECK;
+  }
+  const waiting = waitingFor(name, row);
+  if (waiting !== null) {
+    return waiting;
+  }
+  return freeLabel(id, takenLabels(shown)) === null
+    ? `No more ${name} accounts can be added here.`
+    : undefined;
+};
+
+export const mcpServiceFrom = (
+  shown: McpServiceShown,
+  reading: boolean
+): Service => {
+  const service: Mutable<Service> = {
+    automatic: true,
+    id: shown.id,
+    kind: "mcp",
+    name: shown.name,
+    noDefault: true,
+    // An account's entry names the server alone: connect takes no client for one.
+    noNewApp: true,
+    onlyAutomatic: true,
+  };
+  const blocked = whyBlocked(shown, reading);
+  if (blocked !== undefined) {
+    service.blocked = blocked;
+  }
+  return service;
+};
+
+const statusOf = (row: McpAccountRow): Status => {
+  if (row.by === "conflict") {
+    return error(
+      "Something set up outside this page uses this account's name, so it can't be changed here."
+    );
+  }
+  return row.removal_incomplete === undefined
+    ? MANAGED[row.state]
+    : error("Removing this account didn't finish. Remove it again.", REMOVE);
+};
+
+/** What cannot be done with an account now. */
+const cannotFor = (
+  shown: McpServiceShown,
+  row: McpAccountRow,
+  busy: boolean
+): readonly MenuEntry[] => {
+  if (row.by !== "connect") {
+    return MENU;
+  }
+  if (busy) {
+    return ["again", "remove", "rename"];
+  }
+  const cannot: MenuEntry[] = [];
+  // Its sign-in is over for good: only Remove goes through.
+  if (!canSignIn(shown) || row.state === "remove_and_add") {
+    cannot.push("again");
+  }
+  if (shown.row?.mcp_client !== "ready") {
+    cannot.push("remove");
+  }
+  return cannot;
+};
+
+const STILL_BUSY =
+  "Something else is still going on here. Try again in a moment.";
+
+/** Why, for each of those. An account none of them works for has no menu to say it in. */
+const whyNotFor = (
+  shown: McpServiceShown,
+  row: McpAccountRow,
+  busy: boolean
+): NonNullable<Account["whyNot"]> => {
+  if (busy) {
+    return { again: STILL_BUSY, remove: STILL_BUSY, rename: STILL_BUSY };
+  }
+  return {
+    again:
+      row.state === "remove_and_add"
+        ? "Remove this account, then add it again."
+        : (whyBlocked(shown, false) ?? CANT_CHECK),
+    remove: CANT_CHECK,
+  };
+};
+
+/** What is under way for a server's accounts, each by its entry's full name. */
+export interface UnderWay {
+  /** Whether one of its calls is on its way: the next has to wait for it. */
+  readonly busy?: boolean;
+  /** The one whose sign-in just ended: what the list said before is not said again until it is read. */
+  readonly settling?: string | undefined;
+  /** The one whose sign-in is open: it waits for the person, whatever else the list says of it. */
+  readonly waiting?: string | undefined;
+}
+
+const NOTHING: UnderWay = {};
+
+/** A server's accounts. None says when it was checked: nothing here asks the server itself. */
+export const mcpAccountsFrom = (
+  shown: McpServiceShown,
+  { busy = false, settling, waiting }: UnderWay = NOTHING
+): readonly Account[] => {
+  const statusNow = (row: McpAccountRow): Status => {
+    const status = statusOf(row);
+    if (status.state === "connected") {
+      return status;
+    }
+    if (row.server === waiting) {
+      return NEEDS_SIGN_IN;
+    }
+    return row.server === settling ? CHECKING : status;
+  };
+  const rows = shown.row?.accounts ?? [];
+  return rows.map((row) => {
+    const account: Mutable<Account> = {
+      id: row.server,
+      name: titleOf(shown.name, rows, row.label),
+      cannot: cannotFor(shown, row, busy),
+      whyNot: whyNotFor(shown, row, busy),
+      status: statusNow(row),
+    };
+    if (row.by === "hand") {
+      account.about = [
+        "Set up outside this page, so it can't be changed here.",
+      ];
+    }
+    return account;
+  });
+};
+
+/** What the page knows of an MCP sign-in the dialog started. */
+export interface McpStanding {
+  readonly accounts: readonly Account[];
+  /** The accounts when it started. */
+  readonly before: ReadonlySet<string>;
+  /** Whether the list has still to be read since. */
+  readonly pending: boolean;
+  /** Why it did not go through. */
+  readonly problem: string | undefined;
+  readonly service: string;
+  /** The account it is for, once known. */
+  readonly target: string | undefined;
+  /** Whether its tab is open: connect is asked for its address, or nobody is back yet. */
+  readonly waiting: boolean;
+}
+
+/** The account a started sign-in is for: the one named, or the one it left on the list. */
+export const signedInto = ({
+  accounts,
+  before,
+  target,
+}: Pick<McpStanding, "accounts" | "before" | "target">): Account | undefined =>
+  accounts.find(({ id }) =>
+    target === undefined ? !before.has(id) : id === target
+  );
+
+export const mcpStanding = (at: McpStanding): Happened => {
+  if (at.waiting) {
+    return { type: "started" };
+  }
+  if (at.problem !== undefined) {
+    return { said: at.problem, type: "refused" };
+  }
+  return at.pending
+    ? { type: "checking" }
+    : endedAs(at.service, signedInto(at));
+};
+
+const BLOCKED: Readonly<Record<NonNullable<ManualAccount["blocked"]>, string>> =
+  {
+    cant_check: CANT_CHECK,
+    conflict: "Two connections use this name. Rename one of them.",
+    guard_missing: "You can't sign in here yet.",
+    unsupported: "This can't be managed here yet.",
+  };
+
+/** The row of a server set up on the console's MCP page: its one account is all it has. */
+export const manualServiceFrom = (
+  { id, name }: McpServiceShown,
+  { server }: ManualAccount,
+  /** Whether this console can open that page from here. */
+  opensSettings: boolean
+): Service => ({
+  blocked: opensSettings
+    ? "Set up on this console's MCP page. Change it in its settings."
+    : `Change the settings for ${server} on this console's MCP page.`,
+  id,
+  kind: "website",
+  name,
+  noDefault: true,
+});
+
+const manualStatus = (account: ManualAccount): Status => {
+  if (account.blocked === "conflict") {
+    return error(BLOCKED.conflict);
+  }
+  // An open sign-in waits for the person, whatever the server is doing meanwhile.
+  if (account.pending && account.state !== "connected") {
+    return NEEDS_SIGN_IN;
+  }
+  if (!account.approved) {
+    return MANUAL.unapproved;
+  }
+  // A saved key is changed where it was given: nobody can sign it in again here.
+  return account.state === "sign_in_again" && account.auth !== "oauth"
+    ? error("Its saved key isn't accepted. Check it in its settings.")
+    : MANUAL[account.state];
+};
+
+export const manualAccountFrom = (
+  account: ManualAccount,
+  /** Whether a call of it is on its way: the next has to wait for it. */
+  busy = false
+): Account => {
+  const offered: Partial<Record<MenuEntry, boolean>> = {
+    // Where nobody signs in, the saved key is tried once more.
+    again:
+      !busy &&
+      (account.actions.includes("sign_in") ||
+        account.actions.includes("reconnect")),
+    limits: true,
+    remove: !busy && account.actions.includes("sign_out"),
+    uses: true,
+  };
+  const cannot = MENU.filter((entry) => offered[entry] !== true);
+  const about: string[] = [];
+  if (account.blocked !== undefined && account.blocked !== "conflict") {
+    about.push(BLOCKED[account.blocked]);
+  }
+  if (account.pending) {
+    about.push("A sign-in is open in another tab. Remove cancels it.");
+  }
+  return {
+    about,
+    id: account.server,
+    name: account.server,
+    cannot,
+    whyNot: Object.fromEntries(
+      cannot.map((entry) => [
+        entry,
+        busy ? STILL_BUSY : "This is up to its settings on the MCP page.",
+      ])
+    ),
+    status: manualStatus(account),
+  };
+};
+
+/** What the page knows of a sign-in to such a server, which reports no attempt of its own. */
+export interface ManualStanding {
+  readonly account: ManualAccount;
+  /** Whether connect is still asked for the address its tab goes to. */
+  readonly pending: boolean;
+  readonly problem: string | undefined;
+  /** The row's revision when it started: a sign-in that finished changes it. */
+  readonly revision: string;
+  /** Whether the server said since that a sign-in is open. */
+  readonly seen: boolean;
+}
+
+export const manualStanding = ({
+  account,
+  pending,
+  problem,
+  revision,
+  seen,
+}: ManualStanding): Happened => {
+  if (pending) {
+    return { type: "started" };
+  }
+  if (problem !== undefined) {
+    return { said: problem, type: "refused" };
+  }
+  if (account.pending) {
+    return { type: "started" };
+  }
+  if (account.state === "connected" && account.revision !== revision) {
+    return { account: account.server, type: "connected" };
+  }
+  return seen ? { said: NOT_FINISHED, type: "stopped" } : { type: "started" };
+};

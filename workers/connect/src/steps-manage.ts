@@ -94,6 +94,7 @@ const listedOf = (
   }
   if (record.reason !== undefined) {
     shown.reason = fromSaying(record.reason).text;
+    shown.reason_key = record.reason.id;
   }
   return shown;
 };

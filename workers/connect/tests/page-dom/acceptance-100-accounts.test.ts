@@ -1,22 +1,17 @@
 // @vitest-environment happy-dom
-// One service can belong on both tabs. Reconnecting its last account must
-// leave the service on Connected and the other accounts as they were.
+// One service can belong on both tabs. Signing its one signed-out account in again must leave the
+// service on Connected and the other accounts as they were.
 import assert from "node:assert/strict";
 
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
-import { onTestFinished, test } from "vitest";
+import { fakeConsole } from "iii-effect-ui/testing";
+import { act } from "react";
+import { test, vi } from "vitest";
 
-import { ReadinessContext } from "../../ui/src/here.ts";
-import { accountTitle, reconnectPlace } from "../../ui/src/look.ts";
-import { rowOffers } from "../../ui/src/next-step.ts";
-import { catalogue } from "../../ui/src/service-list.ts";
-import { Services } from "../../ui/src/services.tsx";
-import { PrivateTab } from "../../ui/src/sign-in-buttons.tsx";
-import type { Account, Action } from "../../ui/src/suites.ts";
-import { service } from "../service-answers.ts";
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+import { signInReadiness } from "../../src/contracts.ts";
+import type { Account } from "../../ui/src/suites.ts";
+import { answers, service, withReadiness } from "../service-answers.ts";
+import { mountConnections } from "./connections-page.ts";
+import { accountsIn, fix, lineOf, send } from "./flow-dom.ts";
 
 const names = Array.from(
   { length: 100 },
@@ -38,121 +33,104 @@ const accounts = names.map((account): Account => ({
   status: "connected",
 }));
 
-test("one of a hundred accounts needs attention and reconnects by its own name", () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  onTestFinished(() => {
-    act(() => {
-      root.unmount();
-    });
-    container.remove();
-  });
-  const starts: Action[] = [];
-  const show = (current: readonly Account[]) => {
-    const { rows } = catalogue(
-      { accounts: current, clients: [], services: [tasks] },
-      [],
-      [],
-      undefined
+test("one of a hundred accounts needs a sign-in and gets it by its own name", async () => {
+  const reply = answers([]);
+  const starts: unknown[] = [];
+  let listed: readonly Account[] = accounts.map((entry) =>
+    entry.account === "desk-100"
+      ? { ...entry, status: "needs_sign_in" as const }
+      : entry
+  );
+  const client = fakeConsole(
+    withReadiness((id, payload) => {
+      switch (id) {
+        case "connect::services::list": {
+          return { services: [tasks] };
+        }
+        case "connect::accounts::list": {
+          return { accounts: listed };
+        }
+        case "connect::keeper::status": {
+          return { keeper: "server", state: "working" };
+        }
+        case "connect::mcp-accounts::list":
+        case "connect::steps::list": {
+          return { services: [] };
+        }
+        case "connect::accounts::sign-in-here": {
+          starts.push(payload);
+          return {
+            account: "desk-100",
+            attempt: "try-1",
+            expires_at: "2100-01-01T00:00:00Z",
+            outcome: "opened",
+            tab: "tab-1",
+          };
+        }
+        case "connect::accounts::attempt": {
+          return { service: "tasks", state: "waiting" };
+        }
+        default: {
+          return reply(id, payload);
+        }
+      }
+    })
+  );
+  const { container } = await mountConnections(client, { panels: true });
+  await vi.waitFor(() => {
+    assert.ok(
+      client.calls.some(({ functionId }) => functionId === signInReadiness.id)
     );
-    act(() => {
-      root.render(
-        createElement(
-          ReadinessContext,
-          { value: new Map([[tasks.id, { ready: true }]]) },
-          createElement(Services, {
-            rows,
-            onStart: (_, action) => {
-              starts.push(action);
-            },
-            renderMcp: () => null,
-            renderStep: () => null,
-            render: (suite, onStart) =>
-              createElement(
-                "section",
-                { key: suite.id },
-                suite.accounts.map((row) => {
-                  const { title } = accountTitle(row);
-                  return createElement(
-                    "div",
-                    { key: row.account, "data-account": title },
-                    reconnectPlace(suite, row).onRow &&
-                      row.again !== undefined &&
-                      createElement(PrivateTab, {
-                        action: row.again,
-                        label: title,
-                        onStart,
-                        suite,
-                      })
-                  );
-                })
-              ),
-          })
-        )
-      );
-    });
-    const [suite] = rows[0]?.suites ?? [];
-    assert.ok(suite);
-    assert.equal(rowOffers(suite), "another");
-  };
+  });
+  const tabs = () =>
+    [...container.querySelectorAll<HTMLElement>('[role="tab"]')].filter(
+      ({ textContent }) => textContent !== ""
+    );
   const select = (label: string) => {
-    const tab = [
-      ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
-    ].find((button) => button.textContent === label);
+    const tab = tabs().find(({ textContent }) => textContent === label);
     assert.ok(tab, label);
     act(() => {
       tab.click();
     });
   };
-  // A tab can stay mounted while the next one opens.
-  const selected = () => {
-    const id = container
-      .querySelector('[role="tab"][aria-selected="true"]')
-      ?.getAttribute("aria-controls");
-    assert.ok(id !== undefined && id !== null);
-    const panel = document.querySelector(`#${id}`);
-    assert.ok(panel);
-    return panel;
-  };
-  const visible = () =>
-    [...selected().querySelectorAll<HTMLElement>("[data-account]")].map(
-      (node) => node.dataset.account
-    );
-  show(
-    accounts.map((entry) =>
-      entry.account === "desk-100"
-        ? { ...entry, status: "needs_sign_in" }
-        : entry
-    )
-  );
-  assert.deepEqual(visible(), names);
+  const waiting = () =>
+    [...container.querySelectorAll("button")].flatMap((button) => {
+      const name = button.getAttribute("aria-label") ?? "";
+      return name.startsWith("Sign in again: ") ? [name] : [];
+    });
+  assert.deepEqual(accountsIn(container), names);
   select("Connected1");
-  assert.deepEqual(visible(), names);
+  assert.deepEqual(accountsIn(container), names);
   select("Needs attention1");
-  assert.deepEqual(visible(), names);
-  const reconnect = selected().querySelectorAll("[data-account] button");
-  assert.equal(reconnect.length, 1);
-  const [button] = reconnect;
-  assert.ok(button instanceof HTMLButtonElement);
-  assert.equal(button.getAttribute("aria-label"), "desk-100");
-  act(() => {
-    button.click();
-  });
-  assert.deepEqual(starts, [
-    {
-      kind: "sign-in",
-      input: { service: "tasks", account: "desk-100", again: true },
-    },
-  ]);
-  show(accounts);
-  assert.deepEqual(visible(), []);
-  assert.match(selected().textContent, /Nothing needs you/u);
-  const tabs = [...container.querySelectorAll('[role="tab"]')].map(
-    (tab) => tab.textContent
+  assert.deepEqual(accountsIn(container), names);
+  // Once in the list at the top, and once on its row.
+  assert.deepEqual(
+    [...new Set(waiting())],
+    ["Sign in again: Tasks (desk-100)", "Sign in again: desk-100"]
   );
-  assert.deepEqual(tabs, ["All", "Needs attention", "Connected1", "Available"]);
+  await fix(container, "desk-100", "Sign in again");
+  await send();
+  await vi.waitFor(() => {
+    assert.deepEqual(starts, [
+      { account: "desk-100", again: true, service: "tasks" },
+    ]);
+  });
+  listed = accounts;
+  await act(async () => {
+    await client.fire("connect::accounts::on-changed", {
+      account: "desk-100",
+      service: "tasks",
+      status: "connected",
+    });
+  });
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      tabs().map(({ textContent }) => textContent),
+      ["All", "Needs attention", "Connected1", "Available"]
+    );
+  });
   select("Connected1");
-  assert.deepEqual(visible(), names);
-  assert.equal(selected().querySelector("[data-account] button"), null);
+  assert.deepEqual(accountsIn(container), names);
+  assert.match(lineOf(container, "desk-100").textContent, /Connected/u);
+  assert.deepEqual(waiting(), []);
 });

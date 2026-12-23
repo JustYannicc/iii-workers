@@ -1,0 +1,435 @@
+// A service's row with everything it can do, for every service alike: the row, the dialog that adds
+// an account or signs one in again, and the menu's dialogs. It holds no call of its own: what the
+// person gives goes to connect through the page's Give, Manage and Start, and how a sign-in stands
+// is read from what the page knows.
+import { useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import { useState } from "react";
+import type { ReactNode } from "react";
+
+import { appSend, keySend } from "../actions.ts";
+import type { Give, Start } from "../actions.ts";
+import { KEPT_ELSEWHERE, lostBySwitch } from "../declared.ts";
+import { nameOnRow } from "../look.ts";
+import type { Manage } from "../manage.ts";
+import { askedLast, serviceLimits } from "../state.ts";
+import { startsWithApp } from "../suites.ts";
+import type { AccountRow, Mutable, SuiteRow } from "../suites.ts";
+import { AboutSignIn } from "./about-sign-in.tsx";
+import { AccountDialog } from "./account-dialog.tsx";
+import { AccountsRow } from "./accounts-row.tsx";
+import { useConsents } from "./consent.ts";
+import type { Retry } from "./dialog-footer.tsx";
+import type { Entrance } from "./entrance.ts";
+import { appNow, asksBesidesApp, nextFlow } from "./flow.ts";
+import type { Flow, Happened, MenuEntry } from "./flow.ts";
+import { appsFrom, serviceFrom } from "./from-rows.ts";
+import { OpenOnAccount } from "./open-menu.tsx";
+import type { Needs, ShownMenu } from "./open-menu.tsx";
+import {
+  afterwards,
+  askable,
+  givenNow,
+  openFor,
+  savingFrom,
+} from "./opening.ts";
+import { asReviewed, useReview } from "./review.tsx";
+import type { Reviewed } from "./review.tsx";
+import type { Account, App, AppGiven, Given, Service } from "./service.ts";
+import {
+  accountsNow,
+  appInputFrom,
+  flowNow,
+  goneFrom,
+  keyFrom,
+  replacedBy,
+  signInFrom,
+  whyNotGiven,
+} from "./to-connect.ts";
+import type { Open } from "./to-connect.ts";
+import { turnedOn } from "./uses.ts";
+import { forNew } from "./ways.ts";
+
+const NOTHING_ASKED: Given = { asked: {}, leftOut: [] };
+const NO_OTHER_WAYS: readonly Entrance[] = [];
+
+export interface SuiteFlowProps extends Entrance {
+  readonly give: Give;
+  readonly logo: ReactNode;
+  readonly manage: Manage;
+  readonly now: number;
+  readonly onStart: Start;
+  readonly onStopWaiting: (suite: SuiteRow) => void;
+  /** The service's other ways in, each with accounts of its own. */
+  readonly otherWays?: readonly Entrance[] | undefined;
+}
+
+const rowIn = (
+  suite: SuiteRow,
+  id: string | undefined
+): AccountRow | undefined =>
+  suite.accounts.find(({ account }) => account === id);
+
+/** A way in as the dialog asks for it: for a new account, or for one that is there. */
+const serviceFor = (
+  { suite, wait }: Entrance,
+  suites: readonly SuiteRow[],
+  row: AccountRow | undefined,
+  adds = false
+): Service =>
+  row === undefined
+    ? forNew(suite, suites, wait)
+    : serviceFrom(suite, row, adds);
+
+/** What to press while its sign-in cannot start: only the page's own reason has something. */
+const blockedAction = (
+  { page, suite }: Entrance,
+  onPress: () => void
+): ReactNode =>
+  suite.cannotStart === undefined ? null : page.blockedAction?.(onPress);
+
+/** Whether what the person gave is still on its way to connect. */
+const isSending = (give: Give, { opening, suite }: Entrance): boolean =>
+  give.pending(keySend(suite)) || give.pending(appSend(suite)) || opening;
+
+/** An OAuth sign-in in iii's own browser: its page is beside this one, where a dialog would cover it. */
+const waitsBeside = (
+  { page, suite }: Entrance,
+  flow: Flow | undefined
+): boolean =>
+  flow?.step.at === "waiting" &&
+  // A code is shown in the dialog, wherever else a sign-in could open.
+  suite.byCode !== true &&
+  page.clickedHere !== undefined;
+
+/** Said before the button that does it: a key somebody else keeps here goes. */
+const TakesItsPlace = () => (
+  <p className="text-pretty">{KEPT_ELSEWHERE} This one takes its place.</p>
+);
+
+/** Whether the dialog's form, as it is now, would take the place of a kept key. */
+const isReplacing = (
+  suite: SuiteRow,
+  row: AccountRow | undefined,
+  at: Parameters<typeof givenNow>[0],
+  flow: Flow | undefined
+): boolean =>
+  flow?.step.at === "ask" &&
+  replacedBy(suite, row, givenNow(at, flow)) !== undefined;
+
+/** The dialog's step now, and whether the account it is for is gone, such as removed elsewhere. */
+const stepNow = (
+  give: Give,
+  entrance: Entrance,
+  apps: readonly App[],
+  open: Open | undefined
+) => {
+  const { page, problem, suite, wait } = entrance;
+  if (open?.own !== undefined && rowIn(suite, open.own) === undefined) {
+    return { ...goneFrom(open), isGone: true };
+  }
+  const now = flowNow({
+    apps,
+    open,
+    problem,
+    reading: page.reading === true,
+    sending: isSending(give, entrance),
+    suite,
+    wait,
+  });
+  return { ...now, isGone: false };
+};
+
+/** The way on once the account the dialog is for is gone: another one. */
+const afterGone = (isGone: boolean, onPress: () => void): Retry | undefined =>
+  isGone ? { onPress, words: "Add account" } : undefined;
+
+/** The try that waits, so that another one waits anew. */
+const attemptOf = ({ wait }: Entrance): string | undefined => wait?.attempt;
+
+export const SuiteFlow = ({
+  give,
+  logo,
+  manage,
+  now,
+  onStart,
+  onStopWaiting,
+  otherWays = NO_OTHER_WAYS,
+  ...main
+}: SuiteFlowProps) => {
+  const asked = useAtomValue(askedLast);
+  const refreshLimits = useAtomRefresh(serviceLimits);
+  const [open, setOpen] = useState<Open>();
+  const [needs, setNeeds] = useState<Needs>();
+  const [shown, setShown] = useState<ShownMenu>();
+  const consents = useConsents(give);
+  const entrances = [main, ...otherWays] as const;
+  const entranceOf = (way: string | undefined): Entrance =>
+    entrances.find(({ suite }) => suite.id === way) ?? main;
+
+  // The dialog's own way in.
+  const entrance = entranceOf(open?.way);
+  const { page, suite, wait } = entrance;
+  const own = rowIn(suite, open?.own);
+  const apps = appsFrom(suite);
+  const suites = entrances.map((each) => each.suite);
+  const service = serviceFor(entrance, suites, own, open?.adds);
+  const at = { apps, open, service };
+  const { flow, isGone, savingApp } = stepNow(give, entrance, apps, open);
+  /** Whether the dialog started a sign-in: only that one is its own to show and to stop. */
+  const started = open?.before !== undefined;
+  const beside = waitsBeside(entrance, flow);
+  const signsInNext = startsWithApp(suite) && !asksBesidesApp(service);
+  const reviewed = useReview(suite, askable(suite, own, at, flow));
+
+  const start = (
+    way: Entrance,
+    from: Flow,
+    given: Given,
+    account: string | undefined,
+    seen: Reviewed = reviewed
+  ) => {
+    const row = rowIn(way.suite, account);
+    if (account !== undefined && row === undefined) {
+      // Gone since: what was given for it goes to no other.
+      return;
+    }
+    const { kind } = serviceFrom(way.suite);
+    // A key goes to connect alone: nothing here keeps it.
+    const { key: _key, ...kept } = given;
+    const next: Mutable<Open> = {
+      flow: from,
+      given: kept,
+      own: account,
+      way: way.suite.id,
+    };
+    if (given.turnsOn !== undefined) {
+      next.adds = true;
+    }
+    const why = whyNotGiven(way.suite, row, given);
+    if (why !== undefined) {
+      const refused = nextFlow(from, { said: why, type: "refused" });
+      setOpen({ ...next, flow: refused });
+      return;
+    }
+    const replaced = replacedBy(way.suite, row, given);
+    if (replaced !== undefined && flow === undefined) {
+      // Nothing said yet that a key kept here would go: the dialog does, before its button.
+      setOpen({ ...next, flow: { ...from, step: { at: "ask" } } });
+      return;
+    }
+    // Where the person pressed Replace, connect gives a consent for exactly this copy first.
+    const consent = consents.consentFor(way.suite, account, replaced);
+    // A website's page opens beside this one, where a dialog would cover it: its row says the rest.
+    setOpen(
+      kind === "website"
+        ? undefined
+        : { ...next, before: accountsNow(way.suite) }
+    );
+    if (kind === "key") {
+      const input = keyFrom(way.suite, row, given);
+      void give.linkKey(way.suite, { ...input, ...consent });
+      return;
+    }
+    const action = asReviewed(signInFrom(way.suite, row, given), seen);
+    // One that iii's browser refused, or that ran out there, goes to a tab of the person's own.
+    const place = way.page.fallen ? "tab" : "here";
+    onStart(way.suite, { ...action, ...consent }, place);
+  };
+  const begin = (way: Entrance, id?: string) => {
+    const row = rowIn(way.suite, id);
+    const first = openFor(
+      way.suite,
+      row,
+      asked.get(way.suite.id)?.input,
+      undefined,
+      serviceFor(way, suites, row)
+    );
+    if (first.step.at === "waiting") {
+      start(way, first, NOTHING_ASKED, id);
+      return;
+    }
+    const next: Open = { flow: first, own: id, way: way.suite.id };
+    setOpen(first.step.at === "app" ? { ...next, noApp: true } : next);
+  };
+  const happen = (happened: Happened) => {
+    if (happened.type === "back") {
+      consents.drop();
+    }
+    // Back to the form gives up the sign-in it started.
+    if (happened.type === "back" && wait !== undefined && started) {
+      onStopWaiting(suite);
+    }
+    // What the person does next answers what was said last: the form is theirs again.
+    setOpen((before) =>
+      before === undefined
+        ? before
+        : afterwards(before, nextFlow(flow ?? before.flow, happened))
+    );
+  };
+  const saveApp = (given: AppGiven, editing: string | undefined) => {
+    if (flow === undefined) {
+      return;
+    }
+    const app = appInputFrom(suite, apps, given, editing);
+    const saving = savingFrom(at, flow, given, editing);
+    if (signsInNext) {
+      setOpen({
+        ...saving,
+        before: accountsNow(suite),
+        given: givenNow(at, saving.flow),
+      });
+      void give.saveAppAndSignIn(suite, app);
+      return;
+    }
+    setOpen(saving);
+    void give.saveApp(suite, app);
+  };
+  const close = () => {
+    consents.drop();
+    if (wait !== undefined && started) {
+      onStopWaiting(suite);
+    }
+    setOpen(undefined);
+  };
+  /** Stops waiting, and ends a new account's open sign-in with the account it has not made yet. */
+  const cancel = (way: Entrance, row: AccountRow | undefined) => {
+    if (beside) {
+      setOpen(undefined);
+    }
+    if (row === undefined || way.wait?.account === row.account) {
+      onStopWaiting(way.suite);
+    }
+    if (row?.openSignIn?.first === true) {
+      manage.remove(way.suite, row);
+    }
+  };
+  const fix = (way: Entrance, { id, status }: Account) => {
+    const row = rowIn(way.suite, id);
+    if (row === undefined || status.fix?.does === "sign-in") {
+      begin(way, id);
+    } else if (status.fix?.does === "give" || status.fix?.does === "app") {
+      setNeeds({ account: id, needs: status.fix.does, way: way.suite.id });
+    }
+  };
+  const choose = (way: Entrance, account: string, entry: MenuEntry) => {
+    if (entry === "again" || entry === "app") {
+      begin(way, account);
+      return;
+    }
+    if (entry === "limits") {
+      refreshLimits();
+    }
+    // Moved at once, unless something would stop working: then its dialog says what.
+    const row = rowIn(way.suite, account);
+    if (
+      entry === "default" &&
+      row !== undefined &&
+      lostBySwitch(way.suite, row) === undefined
+    ) {
+      manage.makeDefault(way.suite, row);
+      return;
+    }
+    setShown({ account, entry, way: way.suite.id });
+  };
+
+  const given = open?.given ?? NOTHING_ASKED;
+  const replaces = isReplacing(suite, own, at, flow);
+  const about = flow !== undefined && (
+    <>
+      {replaces && <TakesItsPlace />}
+      <AboutSignIn
+        app={apps.find(({ ref }) => ref === appNow(service, apps, flow))}
+        flow={flow}
+        givenFor={(leftOut) => givenNow(at, flow, leftOut)}
+        onChoose={() => {
+          happen({ type: "back" });
+        }}
+        onLess={(less, seen) => {
+          const without = { ...flow, leftOut: less.leftOut };
+          start(entrance, without, less, open?.own, seen);
+        }}
+        onTakeOut={(ids) => {
+          happen({ ids, type: "left-out" });
+        }}
+        reviewed={reviewed}
+        row={own}
+        suite={suite}
+      />
+    </>
+  );
+  return (
+    <>
+      <AccountsRow
+        about={beside && about}
+        entrances={entrances}
+        inDialog={started && !beside ? suite.id : undefined}
+        logo={logo}
+        manage={manage}
+        now={now}
+        onAdd={() => {
+          begin(main);
+        }}
+        onCancel={cancel}
+        onFix={fix}
+        onMenu={choose}
+        onStart={onStart}
+        saidIn={flow === undefined ? undefined : suite.id}
+      />
+      {flow !== undefined && !beside && (
+        <AccountDialog
+          about={about}
+          account={own && nameOnRow(own)}
+          apps={apps}
+          attempt={attemptOf(entrance)}
+          before={open?.given?.asked}
+          blockedAction={blockedAction(entrance, close)}
+          flow={flow}
+          logo={logo}
+          onClose={close}
+          onConnect={(typed) => {
+            start(
+              entrance,
+              flow,
+              open?.adds === true
+                ? { ...typed, turnsOn: turnedOn(service.uses, typed.leftOut) }
+                : typed,
+              open?.own
+            );
+          }}
+          onHappen={happen}
+          onOpenAgain={() => {
+            start(entrance, flow, given, open?.own);
+          }}
+          onSaveApp={saveApp}
+          replaces={replaces}
+          onWay={(way) => {
+            begin(entranceOf(way));
+          }}
+          openTab={page.openTab}
+          retry={afterGone(isGone, () => {
+            begin(entrance);
+          })}
+          saving={savingApp}
+          service={service}
+          signsInNext={signsInNext}
+        />
+      )}
+      <OpenOnAccount
+        entranceOf={entranceOf}
+        give={give}
+        logo={logo}
+        manage={manage}
+        needs={needs}
+        onClose={() => {
+          setNeeds(undefined);
+          setShown(undefined);
+        }}
+        onTurnOn={(way, row, more, seen) => {
+          const first = openFor(way.suite, row, undefined, more);
+          start(way, first, more, row.account, seen);
+        }}
+        shown={shown}
+      />
+    </>
+  );
+};

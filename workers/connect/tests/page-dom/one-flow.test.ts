@@ -1,0 +1,345 @@
+// @vitest-environment happy-dom
+// The one row and dialog, drawn and pressed as a person does: every service has the same button and
+// menu, and what is given reaches connect through the page's own calls.
+import assert from "node:assert/strict";
+
+import { act } from "react";
+import { test } from "vitest";
+
+import { accountTitle } from "../../ui/src/look.ts";
+import type { SuiteRow } from "../../ui/src/suites.ts";
+import {
+  buttonIn,
+  choose,
+  dialog,
+  findButton,
+  fix,
+  isOff,
+  lineOf,
+  menuOf,
+  send,
+} from "./flow-dom.ts";
+import { drawFlow as draw, PAGE, settled, suite } from "./flow-row.ts";
+
+const press = (within: ParentNode, name: string) => {
+  const button = [...within.querySelectorAll("button")].find(
+    (each) =>
+      each.getAttribute("aria-label") === name ||
+      each.textContent.trim() === name
+  );
+  assert.ok(button, `there is a button ${name}`);
+  act(() => {
+    button.click();
+  });
+};
+const submit = () => {
+  const form = dialog().querySelector("form");
+  assert.ok(form);
+  act(() => {
+    form.requestSubmit();
+  });
+};
+
+test.for(["google", "todoist", "zendesk", "notes"])(
+  "%s has the one button, and no other first step",
+  (id) => {
+    const row = suite(id);
+    const { container } = draw(row);
+    // Besides the one thing to press on an account that does not work, and its menu.
+    const words = [...container.querySelectorAll("button")].flatMap(
+      ({ textContent }) =>
+        ["", "Check now", "Sign in again"].includes(textContent.trim())
+          ? []
+          : [textContent.trim()]
+    );
+    assert.deepEqual(words, ["Add account"]);
+  }
+);
+
+test("adding a second account asks for the app and starts beside the first", () => {
+  const google = suite("google");
+  const { container, starts, render } = draw(google);
+  press(container, "Add account for Google");
+  assert.match(dialog().textContent, /OAuth app/u);
+  submit();
+  assert.equal(starts.length, 1);
+  assert.equal(
+    google.accounts.some(({ account }) => account === starts[0]?.input.account),
+    false
+  );
+  render({ wait: { name: "Google", suite: "google" } });
+  assert.match(dialog().textContent, /Sign in at Google in the tab/u);
+  render({ problem: "Google said no." });
+  assert.match(dialog().textContent, /Google said no\./u);
+});
+
+test("a service with no app yet opens on the app's form with the address to allow", () => {
+  const zendesk = suite("zendesk");
+  const { container } = draw(zendesk);
+  press(container, "Add account for Zendesk");
+  assert.ok(zendesk.needsApp);
+  assert.ok(dialog().textContent.includes(zendesk.needsApp.redirect));
+  assert.match(dialog().textContent, /Client ID.*Client Secret/u);
+});
+
+test("a key is handed on once and stays nowhere in the page", () => {
+  const { container, keys } = draw(suite("notes"));
+  press(container, "Add account for Notes");
+  const field = dialog().querySelector<HTMLInputElement>("[type=password]");
+  assert.ok(field);
+  field.value = " pasted-key ";
+  submit();
+  assert.equal(keys.length, 1);
+  assert.equal(keys[0]?.key, "pasted-key");
+  assert.equal(field.value, "");
+  assert.equal(document.body.innerHTML.includes("pasted-key"), false);
+});
+
+test("a key given once is said to be saved, never connected, and nothing waits for an account", () => {
+  const { accounts: _accounts, ...notes } = suite("notes");
+  const declared = {
+    keptElsewhere: false,
+    kind: "one_time",
+    owner: "running",
+    readers: "none",
+  } as const;
+  const { container, render } = draw({ ...notes, accounts: [], declared });
+  press(container, "Add account for Notes");
+  const field = dialog().querySelector<HTMLInputElement>("[type=password]");
+  assert.ok(field);
+  field.value = "pasted-key";
+  submit();
+  assert.match(dialog().textContent, /Key saved/u);
+  assert.doesNotMatch(document.body.textContent, /Connected|Checking/u);
+  render({
+    suite: {
+      ...notes,
+      accounts: [],
+      declared: { ...declared, givenAt: "2026-02-20T09:00:00Z" },
+    },
+  });
+  assert.match(container.textContent, /Given to Notes on 20 February/u);
+});
+
+/** A service whose key somebody else keeps on the server, where a paste here would go. */
+const kept = (): SuiteRow => ({
+  ...suite("notes"),
+  accounts: [],
+  declared: {
+    keptElsewhere: true,
+    kind: "key",
+    owner: "running",
+    readers: "owner",
+  },
+});
+const paste = (value: string) => {
+  const field = dialog().querySelector<HTMLInputElement>("[type=password]");
+  assert.ok(field);
+  field.value = value;
+};
+
+test("a key kept here by somebody else is replaced only by the button that says so", async () => {
+  const { consents, container, keys } = draw(kept());
+  press(container, "Add account for Notes");
+  assert.match(
+    dialog().textContent,
+    /A key for this is already kept on this server\. This one takes its place\./u
+  );
+  assert.match(dialog().textContent, /Replace it/u);
+  assert.deepEqual(consents, []);
+  paste("pasted-key");
+  await act(async () => {
+    dialog().querySelector("form")?.requestSubmit();
+    await settled();
+  });
+  assert.deepEqual(consents, [[undefined, "notes"]]);
+  assert.deepEqual(keys, [{ key: "pasted-key", replace: "consent-1" }]);
+});
+
+test("Cancel while a consent is on its way sends nothing, whatever connect answers then", async () => {
+  const { promise, resolve } = Promise.withResolvers<string | undefined>();
+  const { consents, container, keys } = draw(
+    kept(),
+    undefined,
+    async () => await promise
+  );
+  press(container, "Add account for Notes");
+  paste("pasted-key");
+  await act(async () => {
+    dialog().querySelector("form")?.requestSubmit();
+    await settled();
+  });
+  assert.equal(consents.length, 1);
+  assert.doesNotMatch(dialog().textContent, /Key saved|didn't work/u);
+  press(dialog(), "Cancel");
+  await act(async () => {
+    resolve("consent-1");
+    await settled();
+  });
+  assert.deepEqual(keys, []);
+});
+
+test("a sign-in that replaces a key starts in the click, and asks for its consent itself", async () => {
+  const google = suite("google");
+  const [ada] = google.accounts;
+  assert.ok(ada);
+  const { consents, container, starts } = draw({
+    ...google,
+    accounts: [{ ...ada, keptAt: google.services.map(({ id }) => id) }],
+    declared: {
+      keptElsewhere: true,
+      kind: "key",
+      owner: "running",
+      readers: "owner",
+    },
+  });
+  await choose(container, ada.who, "Sign in again");
+  submit();
+  const [start] = starts;
+  assert.ok(start?.consent);
+  assert.deepEqual(consents, []);
+  assert.equal(await start.consent(), "consent-1");
+  assert.equal(consents.length, 1);
+});
+
+test("a key typed for an account that is gone meanwhile goes to no other, and the dialog says so", async () => {
+  const notes = suite("notes");
+  const [ada] = suite("todoist").accounts;
+  assert.ok(ada);
+  const { container, keys, render } = draw({ ...notes, accounts: [ada] });
+  await choose(container, ada.who, "Sign in again");
+  paste("pasted-key");
+  render({ suite: { ...notes, accounts: [] } });
+  assert.match(dialog().textContent, /This account isn't here any more/u);
+  assert.equal(dialog().querySelector("[type=password]") === null, true);
+  assert.deepEqual(keys, []);
+});
+
+test("an account with nothing to sign in again is never signed in with a service the person left out", async () => {
+  const google = suite("google");
+  const [ada] = google.accounts;
+  assert.ok(ada);
+  const { container, starts } = draw({
+    ...google,
+    accounts: [{ ...ada, again: undefined, needsPerson: true }],
+  });
+  const entries = await menuOf(container, ada.who);
+  const again = entries.find(({ name }) => name === "Sign in again");
+  assert.deepEqual(
+    [again?.off, again?.why],
+    [true, "Nothing this account is used for can be signed in right now."]
+  );
+  assert.deepEqual(starts, []);
+});
+
+test("nothing is said of replacing where nothing is kept", () => {
+  const { consents, container, keys } = draw(suite("notes"));
+  press(container, "Add account for Notes");
+  assert.doesNotMatch(dialog().textContent, /takes its place|Replace/u);
+  paste("pasted-key");
+  submit();
+  assert.equal(keys.length, 1);
+  assert.deepEqual(consents, []);
+});
+
+test("a key saved here before is connected with the field left empty", () => {
+  const notes = suite("notes");
+  const { container, keys } = draw({
+    ...notes,
+    accounts: [],
+    keyHere: { ...notes.keyHere, saved: true, service: "notes" },
+  });
+  press(container, "Add account for Notes");
+  submit();
+  assert.deepEqual(keys, [{}]);
+});
+
+test("a sign-in iii's browser refused goes to a tab of the person's own next", () => {
+  const { container, render, ways } = draw(suite("google"));
+  press(container, "Add account for Google");
+  submit();
+  render({
+    page: { ...PAGE, fallen: true },
+    problem: "It ran out.",
+  });
+  submit();
+  assert.deepEqual(ways, ["here", "tab"]);
+});
+
+test("a key kept in the place of one account's is replaced for that account alone", async () => {
+  const [ada] = suite("todoist").accounts;
+  assert.ok(ada);
+  const { consents, container, keys } = draw({
+    ...kept(),
+    accounts: [{ ...ada, keptAt: ["notes"], keptElsewhere: true }],
+  });
+  await fix(container, ada.who, "Sign in again");
+  paste("pasted-key");
+  await send("Replace it");
+  assert.deepEqual(consents, [[ada.account, "notes"]]);
+  assert.deepEqual(keys, [
+    { account: ada.account, key: "pasted-key", replace: "consent-1" },
+  ]);
+});
+
+test("nothing is offered for a row connect cannot keep current, and it says why", async () => {
+  const [ada] = suite("todoist").accounts;
+  assert.ok(ada);
+  const { container } = draw({
+    ...kept(),
+    accounts: [{ ...ada, needsPerson: true }],
+    declared: {
+      held: true,
+      keptElsewhere: false,
+      kind: "key",
+      owner: "running",
+      readers: "owner",
+    },
+  });
+  assert.equal(buttonIn(container, "Add account for Notes").disabled, true);
+  assert.match(container.textContent, /nothing to do for it on this page/u);
+  assert.equal(findButton(container, `Sign in again: ${ada.who}`), undefined);
+  assert.equal(await isOff(container, ada.who, "Sign in again"), true);
+});
+
+test("an account whose app is gone gets the app's form, then its own sign-in", async () => {
+  const google = suite("google");
+  const [ada] = google.accounts;
+  assert.ok(ada && google.givenApp);
+  const {
+    clients: _clients,
+    givenApp: needsApp,
+    newApp: _new,
+    ...bare
+  } = google;
+  const { container } = draw({
+    ...bare,
+    accounts: [{ ...ada, again: undefined, needsPerson: true, turnOn: [] }],
+    needsApp,
+  });
+  await fix(container, ada.who, "Sign in again");
+  assert.match(dialog().textContent, /Client ID.*Client Secret/u);
+  assert.ok(findButton(dialog(), "Save and continue"));
+});
+
+test("a renamed account says who it is, and only one of several says it is the default", () => {
+  const google = suite("google");
+  const [first, second] = google.accounts;
+  assert.ok(first && second);
+  const { container, render } = draw({
+    ...google,
+    accounts: [{ ...first, named: true }, second],
+  });
+  const line = lineOf(container, first.account);
+  assert.ok(line.textContent.includes(first.who));
+  assert.match(line.textContent, /Default/u);
+  assert.doesNotMatch(
+    lineOf(container, accountTitle(second).title).textContent,
+    /Default/u
+  );
+  render({ suite: { ...google, accounts: [first] } });
+  assert.doesNotMatch(
+    lineOf(container, accountTitle(first).title).textContent,
+    /Default/u
+  );
+});

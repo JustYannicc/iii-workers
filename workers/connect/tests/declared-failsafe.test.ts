@@ -22,7 +22,7 @@ import { linkPageLive } from "../src/routes.ts";
 import { recordedOwnerOf } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { declaredLines } from "../ui/src/declared.ts";
-import { accountLook, suiteLook } from "../ui/src/look.ts";
+import { accountsFrom, serviceFrom } from "../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { asAccount, makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -236,16 +236,9 @@ test("an entry refused at a later start keeps its copies and accounts, says refu
     ({ id }) => id === "notes"
   );
   assert.ok(row?.declared?.held);
-  assert.deepEqual(suiteLook(row), {
-    label: "Can't check",
-    status: "disconnected",
-  });
-  const [only] = row.accounts;
-  assert.ok(only);
-  assert.deepEqual(accountLook(row, only), {
-    label: "Can't check",
-    status: "disconnected",
-  });
+  // Nothing can be given for it here: no account to add, and none to sign in again.
+  assert.equal(serviceFrom(row).blocked, declaredLines(row).join(" "));
+  assert.deepEqual(accountsFrom(row)[0]?.cannot, ["again", "app"]);
   assert.deepEqual(declaredLines(row), [
     "Notes can't be kept current right now, and there's nothing to do for it on this page: how it is set up on the server needs a look.",
   ]);

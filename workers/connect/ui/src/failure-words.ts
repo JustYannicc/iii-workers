@@ -195,6 +195,10 @@ const PLAIN = new Map<string, string>([
     "functions.not-removed",
     "It could not be removed: its session could not be deleted. Remove it again.",
   ],
+  [
+    "functions.nothing-on",
+    "One thing it may do has to stay on. To stop them all, remove the account.",
+  ],
   // An account brought in (import, import-check).
   [
     "importer.not-export",
@@ -423,7 +427,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "sign-in.renew-no-store",
     () =>
-      "This account no longer has a supported marketplace. Connect it again.",
+      "This account no longer has a supported marketplace. Remove it, then connect it again.",
   ],
   [
     "sign-in.finishing",
@@ -540,7 +544,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "sites.kept-elsewhere",
     (name) =>
-      `This account is connected to another ${name} site. An account at another site needs a name of its own, or Add another account.`,
+      `This account is connected to another ${name} site. An account at another site needs a name of its own, or use Add account.`,
   ],
   [
     "services.apps-one-site",
@@ -767,7 +771,7 @@ export const signInExpired = (name: string) =>
 
 /** A renewal connect no longer knows, of an account that works either way. */
 export const signInLost = (name: string) =>
-  `iii lost track of this ${name} sign-in. The account is still connected. If you did not approve it, use Reconnect again.`;
+  `iii lost track of this ${name} sign-in. The account is still connected. If you did not approve it, choose Sign in again in its menu.`;
 
 /** A sign-in connect no longer knows, whose account could not be read either. */
 export const signInUnread = (name: string) =>
@@ -934,7 +938,7 @@ const ATTEMPT = new Map<string, string>([
   ],
   [
     "sign-in.renew-no-store",
-    "This account no longer has a supported marketplace. Connect it again.",
+    "This account no longer has a supported marketplace. Remove it, then connect it again.",
   ],
   ["steps.ended", "This sign-in has ended. Start again."],
   [

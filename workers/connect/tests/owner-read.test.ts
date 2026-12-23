@@ -19,7 +19,7 @@ import { link, linkNewKeyLive } from "../src/keys.ts";
 import { reportAccountLive } from "../src/report.ts";
 import { claim, PinnedOwners } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
-import { suiteLook } from "../ui/src/look.ts";
+import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { asAccount, inScope, makeWorld, open } from "./harness.ts";
 
@@ -477,7 +477,7 @@ test("late and revisionless reports leave a replacement unchecked until its own 
     const { accounts } = yield* listAccountsLive.handler({});
     const [suite] = suitesOf(listed.services, accounts);
     assert.ok(suite);
-    return suiteLook(suite);
+    return accountsFrom(suite)[0]?.status.state;
   });
   const revisions = await Effect.runPromise(
     Effect.gen(function* delayed() {
@@ -503,12 +503,12 @@ test("late and revisionless reports leave a replacement unchecked until its own 
       ]) {
         assert.equal((yield* ignored).key_unchecked, true);
         assert.deepEqual(yield* storedAccount(name), before);
-        assert.equal((yield* page).label, "Not checked");
+        assert.equal(yield* page, undefined);
       }
       assert.equal(made.events.length, count);
       yield* report(true, current);
       yield* report(false, old);
-      assert.equal((yield* page).status, "connected");
+      assert.equal(yield* page, "connected");
       assert.deepEqual(
         made.events.slice(count).map((event) => event.status),
         ["connected"]

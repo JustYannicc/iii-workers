@@ -4,12 +4,13 @@
 // step shows (a QR code, a code) and what a person types pass through this one call and are never
 // kept, logged, raised or put in a failure: the wide event says only which service, which account
 // and what kind of step, and a failure of the worker's is said in connect's words, never its own.
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import { browserSessions } from "./callees.ts";
 import { stepsStep, UnknownService } from "./contracts.ts";
 import type { StepShown } from "./contracts.ts";
+import { stepEnds } from "./ends.ts";
 import { say } from "./said.ts";
 import { bytesOf, MOST_QR_BYTES } from "./step-shapes.ts";
 import { finished } from "./steps-done.ts";
@@ -322,11 +323,16 @@ export const stepsStepLive = implement(stepsStep, (input) =>
     }
     if (input.account !== undefined) {
       // A live login is never replaced: changing who a connected account is means removing it,
-      // then signing in. Refused before anything is held or the worker is asked.
+      // then signing in. Refused before anything is held or the worker is asked. One its network said
+      // it will end is signed in again as itself: its worker keeps nobody else under the name.
       const kept = yield* stepAccounts.get(
         accountKey(service.id, input.account)
       );
-      if (Option.isSome(kept) && kept.value.status === "connected") {
+      if (
+        Option.isSome(kept) &&
+        kept.value.status === "connected" &&
+        stepEnds(kept.value, yield* Clock.currentTimeMillis) === undefined
+      ) {
         log.set({ connect: { refused: "still_connected" } });
         return {
           refused: { why: connectedAs(service, kept.value.identity.name) },

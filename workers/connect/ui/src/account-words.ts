@@ -123,9 +123,9 @@ const TROUBLES: Record<
   app_secret_missing: ({ name, offers }) =>
     line(
       `iii no longer has the client secret of ${name}'s app.`,
-      offers.appSetup && "Give it again under Sign-in setup.",
+      offers.appSetup && "Give it again.",
       offers.appSetupOn !== undefined &&
-        `Give it again under Sign-in setup on ${offers.appSetupOn}'s row.`
+        `Give it again for ${offers.appSetupOn}, under OAuth apps.`
     ),
   key_refused: ({ given, name, offers }) =>
     line(

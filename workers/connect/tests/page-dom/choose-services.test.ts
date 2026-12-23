@@ -63,7 +63,7 @@ const account = (more: Partial<Account>): Account => {
 
 const sheet = () => {
   const found = document.querySelector<HTMLElement>('[role="dialog"]');
-  assert.ok(found, "the checklist is open");
+  assert.ok(found, "the dialog is open");
   return found;
 };
 
@@ -201,6 +201,30 @@ const mount = async (
         );
       });
     },
+    /** Opens an account's list of what it may do, from its menu. */
+    mayDo: async (who: string) => {
+      await page.press(`More for ${who}`);
+      const item = [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ].find(({ textContent }) => textContent === "What it may do");
+      assert.ok(item);
+      await act(async () => {
+        item.click();
+        await Promise.resolve();
+      });
+      assert.match(sheet().textContent, /What it may do/u);
+    },
+    /** Presses a button of the open dialog. */
+    go: async (name: string) => {
+      const button = [...sheet().querySelectorAll("button")].find(
+        ({ textContent }) => textContent === name
+      );
+      assert.ok(button, name);
+      await act(async () => {
+        button.click();
+        await Promise.resolve();
+      });
+    },
     /** Connect has said where the sign-in for exactly these services would go. */
     reviewedFor: async (services: readonly string[]) => {
       await vi.waitFor(async () => {
@@ -215,7 +239,7 @@ const mount = async (
         await act(async () => {
           await Promise.resolve();
         });
-        assert.match(page.container.textContent, what);
+        assert.match(document.body.textContent, what);
       });
     },
     submit: async () => {
@@ -237,9 +261,9 @@ const mount = async (
   };
 };
 
-test("Connect shows every service ticked, says where it goes, and one press starts one sign-in", async () => {
+test("adding an account shows every service ticked, says where it goes, and one press starts one sign-in", async () => {
   const page = await mount();
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   assert.deepEqual(boxes(), [
     "Gmail: ticked",
     "Google Admin: ticked",
@@ -262,6 +286,7 @@ test("Connect shows every service ticked, says where it goes, and one press star
   });
   assert.deepEqual(page.inPanel, [
     {
+      client_ref: "legacy",
       confirm: "reviewed",
       left_out: ["google-admin"],
       service: "gmail",
@@ -273,12 +298,12 @@ test("Connect shows every service ticked, says where it goes, and one press star
 
 test("with nothing ticked the checklist says so and stays", async () => {
   const page = await mount();
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   await page.tick("Gmail");
   await page.tick("Google Admin");
   await page.tick("Google Drive");
   await page.submit();
-  assert.match(sheet().textContent, /Tick at least one service/u);
+  assert.match(sheet().textContent, /Tick at least one thing it may do/u);
   assert.deepEqual(page.inPanel, []);
 });
 
@@ -296,14 +321,19 @@ const EVERYTHING = [
   beside("google-health", "Sleep", "google-health", "Google Health"),
 ];
 
-test("an account with Gmail alone gets everything else in one press on its row, which says what follows", async () => {
+test("an account with Gmail alone gets everything else in one press, which says what follows", async () => {
   const page = await mount([account({})], EVERYTHING);
-  await page.shows(
-    /Opens accounts\.google\.com\. It shows 3 pages, one after the other/u
+  // Nothing is left out silently: the row says what is off.
+  assert.match(
+    page.container.textContent,
+    /Google Admin, Google Drive, Projects and 2 more are off\./u
   );
   // Its app and address have just worked for this account.
   assert.ok(!page.container.textContent.includes(callback));
-  await page.press("Add all 5 services for ada@example.com");
+  await page.mayDo("ada@example.com");
+  await page.settled("You sign in at accounts.google.com");
+  await page.settled("Google shows 3 pages, one after the other");
+  await page.go("Sign in to add");
   await vi.waitFor(() => {
     assert.equal(page.inPanel.length, 1);
   });
@@ -312,6 +342,7 @@ test("an account with Gmail alone gets everything else in one press on its row, 
     { ...sent, services: sent?.services?.toSorted() },
     {
       account: "main",
+      client_ref: "legacy",
       confirm: "reviewed",
       left_out: [],
       service: "google-admin",
@@ -329,7 +360,7 @@ test("an account with Gmail alone gets everything else in one press on its row, 
 
 test("the list says why the provider shows more than one page", async () => {
   const page = await mount([], EVERYTHING);
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   await page.settled("Google shows 3 pages, one after the other");
   await page.settled("Google Cloud gets its own page. Google Cloud is asked");
   await page.settled("Google Health gets its own page. Google Health is asked");
@@ -344,17 +375,35 @@ test("what is kept apart is one list with the rest, and only what is missing is 
     [account({ services: ["gmail", "google-admin", "google-drive"] }), cloud],
     EVERYTHING
   );
-  await page.shows(/Opens accounts\.google\.com\./u);
-  assert.doesNotMatch(page.container.textContent, /one after the other/u);
-  await page.press("Add Sleep for ada@example.com");
+  await page.mayDo("ada@example.com");
+  assert.deepEqual(boxes(), [
+    "Gmail: ticked",
+    "Google Admin: ticked",
+    "Google Drive: ticked",
+    "Projects: ticked",
+    "APIs: ticked",
+    "Sleep: ticked",
+  ]);
+  await page.settled("You sign in at accounts.google.com");
+  assert.doesNotMatch(sheet().textContent, /one after the other/u);
+  await page.go("Sign in to add");
   await vi.waitFor(() => {
     assert.equal(page.inPanel.length, 1);
   });
   assert.deepEqual(page.inPanel[0]?.services, ["google-health"]);
   assert.equal(page.inPanel[0]?.service, "gmail");
-  // An account is added on Google's row alone.
-  assert.match(page.container.textContent, /Add another Google account/u);
-  assert.doesNotMatch(page.container.textContent, /another Google Cloud/u);
+  // An account of these is added on Google's row alone; the chat's own row has its button.
+  const adds = [...page.container.querySelectorAll("button")].flatMap(
+    (each) => {
+      const label = each.getAttribute("aria-label") ?? "";
+      return label.startsWith("Add account") ? [label] : [];
+    }
+  );
+  assert.deepEqual(adds, [
+    "Add account for 1Password",
+    "Add account for Google",
+    "Add account for WhatsApp",
+  ]);
 });
 
 test("what an account can never use is said once, and not offered again", async () => {
@@ -364,11 +413,18 @@ test("what an account can never use is said once, and not offered again", async 
       services: ["gmail", "google-drive"],
     }),
   ]);
-  assert.match(
-    page.container.textContent,
-    /Google Admin can't be used with this account, so it is off\./u
+  assert.doesNotMatch(page.container.textContent, /Google Admin/u);
+  await page.mayDo("ada@example.com");
+  assert.equal(
+    sheet().textContent.match(/Can't be used with this account/gu)?.length,
+    1
   );
-  assert.doesNotMatch(page.container.textContent, /Add Google/u);
+  assert.deepEqual(boxes(), [
+    "Gmail: ticked",
+    "Google Admin: unticked",
+    "Google Drive: ticked",
+  ]);
+  assert.doesNotMatch(sheet().textContent, /Sign in to add/u);
 });
 
 test("an account that has to be signed in again gets Google's own page too, and one at a private address is not offered what it can never use", async () => {
@@ -381,7 +437,9 @@ test("an account that has to be signed in again gets Google's own page too, and 
     ],
     EVERYTHING
   );
-  await cloudOnly.shows(/It shows 3 pages/u);
+  await cloudOnly.mayDo("ada@example.com");
+  await cloudOnly.settled("Google shows 3 pages");
+  await cloudOnly.go("Cancel");
   assert.ok(main);
   const personal = await mount(
     [
@@ -394,26 +452,29 @@ test("an account that has to be signed in again gets Google's own page too, and 
       each.id === "google-admin" ? { ...each, not_for: [PRIVATE_MAIL] } : each
     )
   );
-  await personal.shows(/Google Admin can't be used with this account/u);
-  assert.doesNotMatch(personal.container.textContent, /Add Google/u);
+  await personal.mayDo(`ada@${PRIVATE_MAIL}`);
+  assert.match(sheet().textContent, /Can't be used with this account/u);
+  assert.ok(boxes().includes("Google Admin: unticked"));
+  assert.doesNotMatch(sheet().textContent, /Sign in to add/u);
 });
 
-test("the list beside the button adds what is ticked in one sign-in", async () => {
+test("the list in the menu adds what is ticked in one sign-in", async () => {
   const page = await mount([account({})]);
   assert.doesNotMatch(page.container.textContent, /Turn on/u);
-  await page.press("Choose services for ada@example.com");
+  await page.mayDo("ada@example.com");
   assert.deepEqual(boxes(), [
-    "Gmail: ticked, fixed",
+    "Gmail: ticked",
     "Google Admin: ticked",
     "Google Drive: ticked",
   ]);
   await page.settled(callback);
-  await page.submit();
+  await page.go("Sign in to add");
   await vi.waitFor(() => {
     assert.equal(page.inPanel.length, 1);
   });
   assert.deepEqual(page.inPanel[0], {
     account: "main",
+    client_ref: "legacy",
     confirm: "reviewed",
     left_out: [],
     service: "google-admin",
@@ -423,10 +484,10 @@ test("the list beside the button adds what is ticked in one sign-in", async () =
 
 test("leaving the rest out is saved without a trip to the provider", async () => {
   const page = await mount([account({})]);
-  await page.press("Choose services for ada@example.com");
+  await page.mayDo("ada@example.com");
   await page.tick("Google Admin");
   await page.tick("Google Drive");
-  await page.submit();
+  await page.go("Save");
   await vi.waitFor(() => {
     assert.deepEqual(
       page.calls
@@ -444,13 +505,71 @@ test("leaving the rest out is saved without a trip to the provider", async () =>
   assert.deepEqual(page.inPanel, []);
 });
 
+test("taking out what is on turns it off, says so before, and never leaves nothing on", async () => {
+  const page = await mount([
+    account({
+      services: ["gmail", "google-admin"],
+      left_out: ["google-drive"],
+    }),
+  ]);
+  await page.mayDo("ada@example.com");
+  await page.tick("Google Admin");
+  assert.match(
+    sheet().textContent,
+    /Google Admin stops here as soon as you save\. Google may still list iii as allowed\./u
+  );
+  await page.tick("Gmail");
+  assert.match(sheet().textContent, /One thing has to stay on/u);
+  const save = [...sheet().querySelectorAll("button")].find(
+    ({ textContent }) => textContent === "Save"
+  );
+  assert.equal(save?.disabled, true);
+  await page.tick("Gmail");
+  await page.go("Save");
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      page.calls
+        .filter(({ functionId }) => functionId === leaveOutServices.id)
+        .map(({ payload }) => payload),
+      [
+        {
+          account: "main",
+          left_out: ["google-drive", "google-admin"],
+          service: "google",
+        },
+      ]
+    );
+  });
+  assert.deepEqual(page.inPanel, []);
+});
+
+test("What it may do says what to do there, and closing it without Save changes nothing", async () => {
+  const page = await mount([
+    account({ services: ["gmail", "google-admin", "google-drive"] }),
+  ]);
+  await page.mayDo("ada@example.com");
+  assert.match(sheet().textContent, /Untick what iii should not use\./u);
+  await page.tick("Google Admin");
+  await page.go("Cancel");
+  await page.mayDo("ada@example.com");
+  assert.deepEqual(boxes(), [
+    "Gmail: ticked",
+    "Google Admin: ticked",
+    "Google Drive: ticked",
+  ]);
+  assert.equal(
+    page.calls.some(({ functionId }) => functionId === leaveOutServices.id),
+    false
+  );
+});
+
 test("an account whose other services were left out looks finished", async () => {
   const page = await mount([
     account({ left_out: ["google-admin", "google-drive"] }),
   ]);
   assert.doesNotMatch(
     page.container.textContent,
-    /Add \d|Add Google|not connected at the last/u
+    /Google Admin|Google Drive|\boff\b/u
   );
   assert.match(page.container.textContent, /ada@example\.com/u);
 });
@@ -459,15 +578,20 @@ test("what Google did not grant is named on the row beside the way to add it", a
   const page = await mount([account({ withheld: ["google-drive"] })]);
   assert.match(
     page.container.textContent,
-    /Google Drive was not connected at the last sign-in, so it is off/u
+    /Google Admin and Google Drive are off\./u
   );
-  await page.press("Choose services for ada@example.com");
+  await page.mayDo("ada@example.com");
   assert.equal(box("Google Drive").checked, true);
+  assert.equal(
+    sheet().textContent.match(/Google did not allow it at the last sign-in/gu)
+      ?.length,
+    1
+  );
 });
 
 test("while a sign-in waits the row names the likely reason for a refusal and goes on without it in one press", async () => {
   const page = await mount();
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   await page.tick("Google Drive");
   await page.settled(callback);
   await page.submit();
@@ -478,10 +602,13 @@ test("while a sign-in waits the row names the likely reason for a refusal and go
     assert.equal(page.inPanel.length, 2);
   });
   assert.deepEqual(
-    page.inPanel.map(({ left_out, services }) => ({ left_out, services })),
+    page.inPanel.map(({ left_out, services }) => ({
+      left_out: left_out?.toSorted(),
+      services,
+    })),
     [
       { left_out: ["google-drive"], services: ["gmail", "google-admin"] },
-      { left_out: ["google-drive", "google-admin"], services: ["gmail"] },
+      { left_out: ["google-admin", "google-drive"], services: ["gmail"] },
     ]
   );
   assert.deepEqual(page.prompts, []);
@@ -489,12 +616,12 @@ test("while a sign-in waits the row names the likely reason for a refusal and go
 
 test("with no likely reason the checklist opens again with the same ticks", async () => {
   const page = await mount();
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   await page.tick("Google Admin");
   await page.settled(callback);
   await page.submit();
-  await page.shows(/choose fewer services/u);
-  await page.press("Choose fewer services");
+  await page.shows(/choose less/u);
+  await page.press("Choose less");
   assert.deepEqual(boxes(), [
     "Gmail: ticked",
     "Google Admin: unticked",
@@ -502,24 +629,28 @@ test("with no likely reason the checklist opens again with the same ticks", asyn
   ]);
 });
 
-test("the row lists what an account was granted, not everything the suite has", async () => {
+test("what an account was granted is told from everything the suite has", async () => {
   const page = await mount([account({ withheld: ["google-drive"] })]);
-  const text = page.container.textContent;
-  // Drive is named once, as not granted; Admin nowhere.
-  assert.equal(text.match(/Google Drive/gu)?.length, 1);
-  assert.doesNotMatch(text, /Google Admin/u);
-  assert.match(text, /Gmail/u);
+  // The row names only what is off, and Gmail is not among it.
+  assert.match(
+    page.container.textContent,
+    /Google Admin and Google Drive are off\./u
+  );
+  assert.doesNotMatch(page.container.textContent, /Gmail/u);
+  await page.mayDo("ada@example.com");
+  assert.match(sheet().textContent, /Gmail[^.]*Already on\./u);
+  assert.equal(sheet().textContent.match(/Already on/gu)?.length, 1);
 });
 
 test("what changed since the refused sign-in is on the page before the press that accepts it", async () => {
   const page = await mount();
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   await page.settled(callback);
   await page.submit();
   page.now.callback = "https://moved.example.com/connect/callback";
   page.now.client = "Office";
   await page.shows(/Go on without Google Admin/u);
-  await page.shows(/with the app Office/u);
+  await page.shows(/accounts\.google\.com with Office/u);
   await page.shows(/https:\/\/moved\.example\.com\/connect\/callback/u);
 });
 
@@ -538,56 +669,63 @@ test("the address it comes back to is shown even once this tab has confirmed it 
   assert.ok(known);
   rememberConfirmation(known);
   const page = await mount();
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   await page.settled(callback);
 });
 
 test("a choice saved after a failed sign-in is what the checklist opens with", async () => {
   const page = await mount([account({})]);
-  await page.press("Choose services for ada@example.com");
+  await page.mayDo("ada@example.com");
   await page.settled(callback);
-  await page.submit();
+  await page.go("Sign in to add");
   await page.shows(/likely reason/u);
   await page.ended("failed", true);
-  assert.doesNotMatch(page.container.textContent, /Finish in the/u);
-  assert.match(page.container.textContent, /likely reason is Google Admin/u);
-  await page.press("Choose services for ada@example.com");
+  // The dialog takes over from the row: why it may be, and the same ticks to try again with less.
+  assert.doesNotMatch(page.container.textContent, /in the tab that opened/u);
+  assert.match(sheet().textContent, /likely reason is Google Admin/u);
+  assert.equal(box("Google Admin").checked, true);
+  await page.go("Take out Google Admin");
+  assert.equal(box("Google Admin").checked, false);
+  assert.doesNotMatch(sheet().textContent, /likely reason/u);
+  await page.go("Cancel");
+  await page.mayDo("ada@example.com");
   assert.deepEqual(boxes().slice(1), [
     "Google Admin: ticked",
     "Google Drive: ticked",
   ]);
   await page.tick("Google Admin");
   await page.tick("Google Drive");
-  await page.submit();
+  await page.go("Save");
   // Saved: nothing of the failed sign-in is offered any more.
   await vi.waitFor(async () => {
     await act(async () => {
       await Promise.resolve();
     });
-    assert.doesNotMatch(page.container.textContent, /likely reason/u);
+    assert.doesNotMatch(document.body.textContent, /likely reason/u);
   });
 });
 
 test("a sign-in the person declined is not called a refusal of Google's", async () => {
   const page = await mount();
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   await page.settled(callback);
   await page.submit();
   await page.shows(/likely reason/u);
   await page.ended("declined");
-  assert.doesNotMatch(page.container.textContent, /likely reason/u);
+  assert.doesNotMatch(document.body.textContent, /likely reason/u);
 });
 
 test("a sign-in connect itself ended is not called a refusal of Google's", async () => {
   const page = await mount();
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   await page.settled(callback);
   await page.submit();
   await page.shows(/likely reason/u);
   await page.ended("failed");
-  assert.doesNotMatch(page.container.textContent, /likely reason/u);
+  assert.doesNotMatch(document.body.textContent, /likely reason/u);
   // The checklist still opens with what was ticked.
-  await page.press("Connect Google");
+  await page.go("Cancel");
+  await page.press("Add account for Google");
   assert.equal(box("Google Admin").checked, true);
 });
 
@@ -601,14 +739,15 @@ test("the choice of one account leaves another's waiting sign-in alone", async (
       identity: { id: "u2", name: "work@example.com" },
     }),
   ]);
-  await page.press("Choose services for ada@example.com");
-  await page.settled(/for ada@example\.com\./u);
-  await page.submit();
+  await page.mayDo("ada@example.com");
+  await page.settled("You sign in at accounts.google.com");
+  assert.match(sheet().textContent, /ada@example\.com/u);
+  await page.go("Sign in to add");
   await page.shows(/likely reason/u);
-  await page.press("Choose services for Work");
+  await page.mayDo("Work");
   await page.tick("Google Admin");
   await page.tick("Google Drive");
-  await page.submit();
+  await page.go("Save");
   await vi.waitFor(() => {
     assert.ok(
       page.calls.some(({ functionId }) => functionId === leaveOutServices.id)
@@ -619,26 +758,26 @@ test("the choice of one account leaves another's waiting sign-in alone", async (
 
 test("a refusal is offered with less when the page learns of it before the panel's ending", async () => {
   const page = await mount();
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   await page.settled(callback);
   await page.submit();
-  await page.shows(/Finish in the/u);
+  await page.shows(/in the tab that opened/u);
   // Connect says the attempt ended first; its row then waits for nothing any more.
   await page.cameBack("sign-in.not-completed");
   await vi.waitFor(async () => {
     await act(async () => {
       await Promise.resolve();
     });
-    assert.doesNotMatch(page.container.textContent, /Finish in the/u);
+    assert.doesNotMatch(document.body.textContent, /in the tab that opened/u);
   });
-  assert.match(page.container.textContent, /likely reason is Google Admin/u);
+  assert.match(sheet().textContent, /likely reason is Google Admin/u);
   await page.ended("failed", true);
-  assert.match(page.container.textContent, /likely reason is Google Admin/u);
+  assert.match(sheet().textContent, /likely reason is Google Admin/u);
 });
 
 test("an ending of connect's own is no refusal in that order either", async () => {
   const page = await mount();
-  await page.press("Connect Google");
+  await page.press("Add account for Google");
   await page.settled(callback);
   await page.submit();
   await page.shows(/likely reason/u);
@@ -647,8 +786,8 @@ test("an ending of connect's own is no refusal in that order either", async () =
     await act(async () => {
       await Promise.resolve();
     });
-    assert.doesNotMatch(page.container.textContent, /likely reason/u);
+    assert.doesNotMatch(document.body.textContent, /likely reason/u);
   });
   await page.ended("failed");
-  assert.doesNotMatch(page.container.textContent, /likely reason/u);
+  assert.doesNotMatch(document.body.textContent, /likely reason/u);
 });

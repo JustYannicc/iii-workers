@@ -2162,7 +2162,12 @@ const saysOpen = (change: Partial<WebState>, known?: OpenBeforeRead) =>
 
 test("an open sign-in stays on the account for the page alone, until the list says it ended or its time is up", async () => {
   const { close, run } = open(makeWorld());
-  const shown = { tab: "tab-one", until: "1970-01-01T00:10:00.000Z" };
+  // Nothing is lost with an account that never had a session: the page may remove it to cancel.
+  const shown = {
+    first: true,
+    tab: "tab-one",
+    until: "1970-01-01T00:10:00.000Z",
+  };
   const opened = {
     active_sign_in: "one",
     active_tab: shown.tab,
