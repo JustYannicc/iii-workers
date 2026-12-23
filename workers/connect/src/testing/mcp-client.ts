@@ -22,6 +22,7 @@ import {
   mcpManagedPut,
   mcpManagedRemove,
   mcpServersApprove,
+  mcpServersCheck,
   mcpServersList,
 } from "../callees.ts";
 import type { McpEntry, McpManagedCode } from "../callees.ts";
@@ -34,6 +35,10 @@ export interface StandInServer {
   readonly entry: typeof McpEntry.Type;
   readonly fingerprint: string;
   state: string;
+  /** When it got into that state, in milliseconds, as a current mcp-client says. */
+  since?: number;
+  /** What its server answers a check: that it takes the sign-in, unless a test says otherwise. */
+  answer?: typeof mcpServersCheck.output.Type;
   /** Set a fresh generation with state ready to simulate a completed sign-in. */
   generation?: string;
   /** The worker the entry is kept for; none for one set up by hand. */
@@ -275,13 +280,27 @@ const handlers = (world: McpClientWorld) =>
     ),
     implement(mcpServersList, () =>
       Effect.succeed({
-        servers: [...world.servers].map(([name, server]) => ({
-          name,
-          stage: null,
-          state: server.state,
-        })),
+        servers: [...world.servers].map(([name, { since, state }]) => {
+          const row = { name, stage: null, state };
+          return since === undefined ? row : { ...row, since };
+        }),
       })
     ),
+    implement(mcpServersCheck, (input) => {
+      const there = world.servers.get(selectedName(world, input));
+      if (there === undefined) {
+        return Effect.die(new Error("no such server"));
+      }
+      const answer = there.answer ?? {
+        outcome: "answered",
+        retry_after_secs: null,
+      };
+      // Of all answers only this one changes the entry, as in mcp-client.
+      if (answer.outcome === "sign_in_refused") {
+        there.state = "needs_login";
+      }
+      return Effect.succeed(answer);
+    }),
     implement(mcpServersApprove, ({ fingerprint, server }) =>
       Effect.sync(() => {
         world.approvals.push(`${server} ${fingerprint}`);

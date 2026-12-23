@@ -11,6 +11,7 @@ import {
 } from "./callees.ts";
 import { mcpAccountsManage } from "./contracts.ts";
 import { mcpAccounts } from "./mcp-account-records.ts";
+import { mcpChecks, mcpSigningIn } from "./mcp-checks.ts";
 import { refused } from "./mcp-client-calls.ts";
 import { inventory } from "./mcp-inventory.ts";
 import { servedBy } from "./redirects.ts";
@@ -105,6 +106,7 @@ export const mcpAccountsManageLive = implement(
         ) {
           return yield* refused("sign_in_unavailable");
         }
+        yield* mcpSigningIn(server);
         return { authorize_url: started.authorize_url };
       }
       const result = yield* (
@@ -112,8 +114,11 @@ export const mcpAccountsManageLive = implement(
           ? call(mcpLoginSignOut, input)
           : call(mcpServersReconnect, input)
       ).pipe(Effect.mapError(() => refused("refused")));
-      if (action === "sign_out" && result.state !== "needs_login") {
-        return yield* refused("cant_check");
+      if (action === "sign_out") {
+        if (result.state !== "needs_login") {
+          return yield* refused("cant_check");
+        }
+        yield* mcpChecks.remove(server);
       }
       return {};
     })

@@ -38,6 +38,7 @@ import {
   prepareSignIn,
 } from "./mcp-account-write.ts";
 import type { Starting } from "./mcp-account-write.ts";
+import { mcpChecks } from "./mcp-checks.ts";
 import {
   approve,
   guardAnswer,
@@ -242,6 +243,7 @@ export const mcpAccountsSignOutLive = implement(mcpAccountsSignOut, (input) =>
     const record = yield* owned(service, input.label, "sign_out");
     const result = yield* Effect.result(signOut(record.server));
     yield* clearGrant(record.server);
+    yield* mcpChecks.remove(record.server);
     return { state: stateOf(yield* Effect.fromResult(result)) };
   })
 );
@@ -302,6 +304,7 @@ export const mcpAccountsRemoveLive = implement(mcpAccountsRemove, (input) =>
     if (record !== undefined) {
       yield* mcpAccounts.remove(server);
     }
+    yield* mcpChecks.remove(server);
     log.set({ connect: { mcp_step: "removed" } });
     return { removed: true as const };
   })

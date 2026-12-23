@@ -38,6 +38,20 @@ export const mcpServersReconnect = defineFunction({
   output: Schema.Struct({ state: Schema.String }),
 });
 
+/**
+ * mcp-client: has a server list its tools once on the live session, and says what came of it.
+ * `outcome` is read as any text, so one a later client adds counts as no usable answer.
+ */
+export const mcpServersCheck = defineFunction({
+  description: "Asks one of mcp-client's servers for its list of tools.",
+  id: "mcp-client::servers::check",
+  input: LoginServer,
+  output: Schema.Struct({
+    outcome: Schema.String,
+    retry_after_secs: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  }),
+});
+
 /** mcp-client (iii's stock worker): start a sign-in to one of its servers. */
 export const mcpLoginStart = defineFunction({
   description: "Starts mcp-client's sign-in to one server.",

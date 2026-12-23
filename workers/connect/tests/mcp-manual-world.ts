@@ -11,6 +11,7 @@ import {
 import type { McpManualAccount, McpManualAction } from "../src/contracts.ts";
 import { mcpAccountsListLive } from "../src/mcp-account-rows.ts";
 import { mcpAccountsManageLive } from "../src/mcp-manual.ts";
+import type { Intercept } from "./harness.ts";
 import { mcpWorld } from "./mcp-world.ts";
 
 type Row = typeof McpManualAccount.Type;
@@ -40,7 +41,11 @@ const writes = [mcpLoginStart.id, mcpLoginSignOut.id, mcpServersReconnect.id];
 
 export const manualWorld = (
   servers: Server[],
-  entries: readonly object[] = []
+  entries: readonly object[] = [],
+  /** Answers a call before this world does; without an answer the world does. */
+  first?: (
+    request: Parameters<Intercept>[0]
+  ) => ReturnType<Intercept> | undefined
 ) => {
   const native = {
     servers,
@@ -52,7 +57,12 @@ export const manualWorld = (
   const world = mcpWorld({
     entries,
     deny: ["mcp::notes-*::*", "mcp::cloudflare-*::*"],
-    intercept: ({ functionId, payload }, proceed) => {
+    intercept: (request, proceed) => {
+      const { functionId, payload } = request;
+      const answer = first?.(request);
+      if (answer !== undefined) {
+        return answer;
+      }
       if (functionId === mcpServersList.id) {
         return Effect.succeed({
           servers: native.servers,

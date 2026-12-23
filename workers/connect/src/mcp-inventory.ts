@@ -2,8 +2,8 @@
 // URL or prefix can make it a managed account or authorize a write.
 import { createHmac, randomBytes } from "node:crypto";
 
-import { Effect, Option, Schema } from "effect";
-import { call } from "iii-effect";
+import { Clock, Effect, Option, Schema } from "effect";
+import { call, sayingChanges } from "iii-effect";
 
 import { services } from "./accounts.ts";
 import { mcpServersList } from "./callees.ts";
@@ -120,7 +120,9 @@ const available = (
   return { actions };
 };
 
+// Read again every minute by the checks (mcp-checks.ts), so a failure that lasts is said once.
 const snapshot = managedSnapshot.pipe(
+  sayingChanges("reading the accounts mcp-client keeps", { say: "kind" }),
   Effect.map((value) => ({ reach: "ready" as const, value })),
   Effect.catchTag("McpAccountRefused", ({ code }) =>
     Effect.succeed({
@@ -176,6 +178,7 @@ const serverInventory = call(
   {},
   { timeout: STOCK_READ_TIMEOUT_MS }
 ).pipe(
+  sayingChanges("reading mcp-client's servers", { say: "kind" }),
   Effect.map((view) => ({ view, absent: false })),
   Effect.catchTag("CallFailed", ({ code }) =>
     Effect.succeed({
@@ -191,7 +194,8 @@ const partition = (
   view: typeof mcpServersList.output.Type | undefined,
   guard: Guard,
   fixed: ReadonlySet<string>,
-  reserved: ReadonlySet<string>
+  reserved: ReadonlySet<string>,
+  at: number
 ) => {
   const states = new Map<string, string>();
   const conflicts = new Set<string>();
@@ -225,7 +229,19 @@ const partition = (
       manual.set(name, account);
     }
   }
-  return { states, conflicts, manual };
+  // A name listed twice says nothing certain of either, nor does a time still to come: the clock was
+  // set back since.
+  const since = new Map(
+    [...grouped].flatMap(([name, entries]) => {
+      const [first] = entries;
+      return entries.length === 1 &&
+        first?.since !== undefined &&
+        first.since <= at
+        ? [[name, first.since] as const]
+        : [];
+    })
+  );
+  return { states, conflicts, manual, since };
 };
 
 export const inventory = Effect.gen(function* inventory() {
@@ -249,7 +265,13 @@ export const inventory = Effect.gen(function* inventory() {
   const reserved = new Set(
     [...records, ...(managed.value?.servers ?? [])].map(({ server }) => server)
   );
-  const { states, conflicts, manual } = partition(view, guard, fixed, reserved);
+  const { states, conflicts, manual, since } = partition(
+    view,
+    guard,
+    fixed,
+    reserved,
+    yield* Clock.currentTimeMillis
+  );
   return {
     redirect: view?.callback_url,
     conflicts,
@@ -267,6 +289,7 @@ export const inventory = Effect.gen(function* inventory() {
     manual,
     reach: view === undefined ? ("cant_check" as const) : managed.reach,
     records,
+    since,
     snapshot: managed.value,
   };
 });

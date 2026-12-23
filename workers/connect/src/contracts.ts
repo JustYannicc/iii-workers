@@ -3645,6 +3645,28 @@ export const McpManualAuth = Schema.Literals([
   "header",
 ]);
 
+/** What shows that an MCP account works, as an account of connect's own says it (Account). */
+export const McpProof = Schema.Struct({
+  last_error: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "With proof refused or unpaid: what is wrong, in connect's own words, never the server's.",
+    })
+  ),
+  proof: Schema.optionalKey(
+    AccountProof.annotate({
+      description:
+        "What shows that it works, with the meanings an account's proof has. proved: its server listed its tools for this sign-in. checking: mcp-client is connecting to it. unreachable: the last check got no usable answer, or mcp-client lost the server; proved_at says whether it worked before. refused: the server took the sign-in and refused the account twice, minutes apart. unpaid: it wants the account paid for first. Absent while it needs a person, and while nothing is known.",
+    })
+  ),
+  proved_at: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "When its server last listed its tools for this sign-in. Absent until it did.",
+    })
+  ),
+});
+
 // The name comes from local configuration. The revision binds the displayed row without
 // exposing the server's configuration fingerprint to the page.
 export const McpManualAccount = Schema.Struct({
@@ -3658,6 +3680,27 @@ export const McpManualAccount = Schema.Struct({
   blocked: Schema.optionalKey(
     Schema.Literals(["guard_missing", "conflict", "unsupported", "cant_check"])
   ),
+  ...McpProof.fields,
+});
+
+export const mcpAccountsCheck = defineFunction({
+  callers: "app",
+  description:
+    "Asks an MCP account's server for its list of tools now, as that account, and keeps what came of it: no tool is called and nothing is changed. Takes the service and label of an account added here, or the server and revision of one set up by hand. checked: false when nothing was asked: it is not connected, is being asked already, its server asked to be left alone for now, or mcp-client does not answer or has no such check. For connect's own page.",
+  error: Schema.Union([UnknownService, McpAccountRefused]),
+  id: "connect::mcp-accounts::check",
+  input: Schema.Union([
+    Schema.Struct({ label: Schema.String, service: ServiceId }),
+    Schema.Struct({
+      revision: McpManualAccount.fields.revision,
+      server: McpManualAccount.fields.server,
+    }),
+  ]),
+  internal: true,
+  // Reads how the person's own account is and keeps when; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ checked: Schema.Boolean }),
+  visibility: ["app"],
 });
 
 export const mcpAccountsManage = defineFunction({
@@ -3724,6 +3767,7 @@ export const mcpAccountsList = defineFunction({
             }),
             access: Schema.optionalKey(McpAccess),
             state: McpAccountState,
+            ...McpProof.fields,
             removal_incomplete: Schema.optionalKey(McpRemovalStep),
           })
         ),

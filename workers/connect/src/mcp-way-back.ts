@@ -11,6 +11,7 @@ import { attemptUri } from "./callback.ts";
 import { listedConsole } from "./consoles.ts";
 import type { mcpAccountsAdd } from "./contracts.ts";
 import type { McpService } from "./mcp-account-records.ts";
+import { mcpSigningIn } from "./mcp-checks.ts";
 import { loginStart, serversList } from "./mcp-client-calls.ts";
 import { stateOf } from "./mcp-names.ts";
 import { Operator } from "./operator.ts";
@@ -33,6 +34,7 @@ export const loginWithReturn = Effect.fn("connect.mcpLoginWithReturn")(
       server,
       attemptUri(yield* publicUrl, attempt)
     ).pipe(Effect.tapError(() => attempts.forget(attempt)));
+    yield* mcpSigningIn(server);
     return { attempt, url };
   }
 );
