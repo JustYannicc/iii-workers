@@ -1,21 +1,33 @@
-import { given } from "connect/service";
 // Out of office, focus time and working location: events of their own kind, created on the
 // account's primary calendar
 // (https://developers.google.com/workspace/calendar/api/v3/reference/events#eventType).
+import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
+import { leftTo } from "./asks.ts";
 import { BadTimes } from "./common.ts";
-import { PRIMARY } from "./events.ts";
-import { eventsAt, GoogleEvent, shaped } from "./google.ts";
+import { eventsAt, GoogleEvent, PRIMARY, toEvent } from "./google.ts";
 import { service } from "./service.ts";
+import { isPublicAs, notPublic } from "./sharing.ts";
 import {
   createBirthday,
+  createDecliningFocusTime,
   createFocusTime,
   createOutOfOffice,
+  describeDecliningFocusTime,
+  describeOutOfOffice,
+  describeWorkingLocation,
   setWorkingLocation,
 } from "./special-contracts.ts";
+import {
+  decliningFocusLine,
+  outOfOfficeLine,
+  workingLocationLine,
+} from "./special-lines.ts";
 import { kindOf, timesOf } from "./times.ts";
+import { lineFor } from "./words.ts";
 
 const DECLINE = {
   all: "declineAllConflictingInvitations",
@@ -68,24 +80,53 @@ const create = (
       })
       .pipe(service.as(GoogleEvent));
     log.set({ created: { event_id: event.id, event_type: kind } });
-    return shaped(PRIMARY, event);
+    return toEvent(PRIMARY, event);
   });
 
 export const createOutOfOfficeLive = implement(createOutOfOffice, (input) =>
-  create(input, "outOfOffice", {
-    outOfOfficeProperties: declining(input),
-    summary: input.summary ?? "Out of office",
+  Effect.gen(function* away() {
+    yield* requirePersonApproval(createOutOfOffice);
+    yield* isPublicAs(input.account, PRIMARY, input.public_calendar);
+    return yield* create(input, "outOfOffice", {
+      outOfOfficeProperties: declining(input),
+      summary: input.summary ?? "Out of office",
+    });
   })
 );
 
-export const createFocusTimeLive = implement(createFocusTime, (input) =>
+const focus = (
+  input: Omit<typeof createDecliningFocusTime.input.Type, "public_calendar">
+) =>
   create(input, "focusTime", {
     focusTimeProperties: given({
       ...declining(input),
       chatStatus: input.chat_status,
     }),
     summary: input.summary ?? "Focus time",
-  })
+  });
+
+export const createFocusTimeLive = implement(
+  createFocusTime,
+  ({ auto_decline = "none", ...input }) =>
+    Effect.gen(function* focusing() {
+      yield* leftTo(
+        createDecliningFocusTime,
+        "declines",
+        auto_decline !== "none"
+      );
+      yield* notPublic(input.account, PRIMARY, createDecliningFocusTime);
+      return yield* focus({ ...input, auto_decline });
+    })
+);
+
+export const createDecliningFocusTimeLive = implement(
+  createDecliningFocusTime,
+  (input) =>
+    Effect.gen(function* focusing() {
+      yield* requirePersonApproval(createDecliningFocusTime);
+      yield* isPublicAs(input.account, PRIMARY, input.public_calendar);
+      return yield* focus(input);
+    })
 );
 
 const placeOf = (input: typeof setWorkingLocation.input.Type) => {
@@ -140,15 +181,35 @@ export const createBirthdayLive = implement(createBirthday, (input) =>
       })
       .pipe(service.as(GoogleEvent));
     log.set({ created: { event_id: event.id, event_type: "birthday" } });
-    return shaped(calendarId, event);
+    return toEvent(calendarId, event);
   })
 );
 
 export const setWorkingLocationLive = implement(setWorkingLocation, (input) =>
-  create(input, "workingLocation", {
-    // Google shows a working location to everyone and never as busy.
-    transparency: "transparent",
-    visibility: "public",
-    workingLocationProperties: placeOf(input),
+  Effect.gen(function* working() {
+    yield* requirePersonApproval(setWorkingLocation);
+    yield* isPublicAs(input.account, PRIMARY, input.public_calendar);
+    return yield* create(input, "workingLocation", {
+      // Google shows a working location to everyone and never as busy.
+      transparency: "transparent",
+      visibility: "public",
+      workingLocationProperties: placeOf(input),
+    });
   })
+);
+
+export const describeOutOfOfficeLive = implementDescription(
+  describeOutOfOffice,
+  (input: typeof createOutOfOffice.input.Type) =>
+    lineFor(outOfOfficeLine(input))
+);
+export const describeDecliningFocusTimeLive = implementDescription(
+  describeDecliningFocusTime,
+  (input: typeof createDecliningFocusTime.input.Type) =>
+    lineFor(decliningFocusLine(input))
+);
+export const describeWorkingLocationLive = implementDescription(
+  describeWorkingLocation,
+  (input: typeof setWorkingLocation.input.Type) =>
+    lineFor(workingLocationLine(input))
 );

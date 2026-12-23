@@ -1,6 +1,6 @@
+// What an event can carry beyond its time, title and guests, the same wherever one is made or
+// changed: its colour or label, who may see it, what guests may do and Drive attachments.
 import { given } from "connect/service";
-// What an event can carry beyond its time, title and guests, the same on create and update: its
-// colour or label, who may see it, what guests may do, optional guests and Drive attachments.
 import { Schema } from "effect";
 
 import { Email } from "./shapes.ts";
@@ -25,7 +25,7 @@ export const extras = {
   color_id: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "The event's colour, an id from google-calendar::colors::get (its event colours).",
+        "The event's colour, an id from google-calendar::colors::get (its event colours); an empty string for the calendar's own.",
     })
   ),
   guests_can_invite_others: Schema.optionalKey(Schema.Boolean),
@@ -37,17 +37,36 @@ export const extras = {
         "One of the calendar's event labels (google-calendar::calendars::get); it takes the place of color_id. An empty string removes the label.",
     })
   ),
-  optional_attendees: Schema.optionalKey(
-    Schema.Array(Email).annotate({
-      description: "Guests whose coming is optional.",
-    })
-  ),
   visibility: Schema.optionalKey(
     Schema.Literals(["default", "public", "private"]).annotate({
       description:
-        "Who sees its details: as the calendar says, everyone who sees the calendar, or only its guests.",
+        "Who sees its details: as the calendar says, everyone who sees the calendar (even only its busy times), or only its guests and those who may change the calendar.",
     })
   ),
+};
+
+/** Guests to invite, for a function that asks the person first. */
+export const invited = {
+  attendees: Schema.optionalKey(
+    Schema.Array(Email).annotate({
+      description: "Addresses of the guests to invite.",
+    })
+  ),
+  optional_attendees: Schema.optionalKey(
+    Schema.Array(Email).annotate({
+      description: "Guests to invite whose coming is optional.",
+    })
+  ),
+};
+
+/** The same fields where guests are not taken, so that naming some is refused and never dropped. */
+export const notInvited = (asking: string) => {
+  const refused = Schema.optionalKey(
+    Schema.Array(Email).annotate({
+      description: `Not taken here: ${asking} does guests.`,
+    })
+  );
+  return { attendees: refused, optional_attendees: refused };
 };
 
 interface Extras {
@@ -66,7 +85,8 @@ export const extrasBody = (input: Extras) =>
     attachments: input.attachments?.map((each) =>
       given({ fileUrl: each.file_url, title: each.title })
     ),
-    colorId: input.color_id,
+    // A patch takes a field away with null; Google documents an empty string only for a label.
+    colorId: input.color_id === "" ? null : input.color_id,
     eventLabelId: input.label_id,
     guestsCanInviteOthers: input.guests_can_invite_others,
     guestsCanModify: input.guests_can_modify,

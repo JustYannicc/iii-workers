@@ -1,107 +1,97 @@
-// Copying an event, and a calendar to and from an .ics file: what Google Calendar's own pages do,
-// made of the API calls it takes.
-import { randomUUID } from "node:crypto";
-
+// A calendar to and from an .ics file: what Google Calendar's own pages do, made of the API calls
+// it takes.
 import { given } from "connect/service";
 import { Clock, Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { BadTimes } from "./common.ts";
-import { PRIMARY, read } from "./events.ts";
+import { createAnyEvent } from "./event-asks-contracts.ts";
+import { withUid } from "./events.ts";
 import { GoogleCalendar } from "./google-resources.ts";
 import {
   EventList,
   eventsAt,
   GoogleEvent,
-  shaped,
+  PRIMARY,
   under,
   V3,
 } from "./google.ts";
 import { writeIcs } from "./ics-write.ts";
 import { readIcs } from "./ics.ts";
-import {
-  duplicateEvent,
-  exportCalendar,
-  importIcs,
-} from "./route-contracts.ts";
+import type { IcsEvent } from "./ics.ts";
+import { exportCalendar, importIcs } from "./route-contracts.ts";
 import { service } from "./service.ts";
+import { notPublic } from "./sharing.ts";
 import { withSeconds } from "./time-math.ts";
-import { calendarZone, meetRequest, timesOf } from "./times.ts";
+import { calendarZone } from "./times.ts";
 
-const timeOnly = (time: GoogleEvent["start"]) =>
-  time === undefined
-    ? undefined
-    : given({
-        date: time.date,
-        dateTime: time.dateTime,
-        timeZone: time.timeZone,
+/** Each UID's first event; the rest are named, since a later one would replace the first. */
+const oncePerUid = (events: readonly IcsEvent[]) => {
+  const first = new Map<string, IcsEvent>();
+  const again: { reason: string; uid: string }[] = [];
+  for (const event of events) {
+    if (first.has(event.uid)) {
+      again.push({
+        reason: "an earlier event of the file has the same UID",
+        uid: event.uid,
       });
-
-export const duplicateEventLive = implement(duplicateEvent, (input) =>
-  Effect.gen(function* duplicate() {
-    const log = yield* EvlogLogger;
-    const calendarId = input.calendar_id ?? PRIMARY;
-    if ((input.start === undefined) !== (input.end === undefined)) {
-      return yield* new BadTimes({
-        reason: "give both start and end, or neither",
-      });
+    } else {
+      first.set(event.uid, event);
     }
-    const original = yield* read(input.account, calendarId, input.id);
-    const target = input.destination ?? calendarId;
-    // A repeating copy at new moments needs a zone, as its original's rules do.
-    const times = yield* timesOf(input.account, target, {
-      ...input,
-      recurrence: original.recurrence,
-    });
-    const meet = original.hangoutLink !== undefined;
-    const copy = yield* service
-      .send({
-        account: input.account,
-        body: given({
-          attendees: original.attendees
-            ?.filter((each) => each.self !== true && each.email !== undefined)
-            .map((each) =>
-              given({ email: each.email, optional: each.optional })
-            ),
-          attachments: original.attachments,
-          colorId: original.colorId,
-          conferenceData: meet ? meetRequest(randomUUID()) : undefined,
-          description: original.description,
-          end: times.end ?? timeOnly(original.end),
-          eventLabelId: original.eventLabelId,
-          guestsCanInviteOthers: original.guestsCanInviteOthers,
-          guestsCanModify: original.guestsCanModify,
-          guestsCanSeeOtherGuests: original.guestsCanSeeOtherGuests,
-          location: original.location,
-          recurrence: original.recurrence,
-          reminders: original.reminders,
-          start: times.start ?? timeOnly(original.start),
-          summary: original.summary,
-          transparency: original.transparency,
-          visibility: original.visibility,
-        }),
-        method: "POST",
-        ...eventsAt(target),
-        query: {
-          conferenceDataVersion: meet ? 1 : undefined,
-          eventLabelVersion:
-            original.eventLabelId === undefined ? undefined : 1,
-          sendUpdates: input.send_updates,
-          supportsAttachments:
-            original.attachments === undefined ? undefined : true,
-        },
-      })
-      .pipe(service.as(GoogleEvent));
-    log.set({ duplicated: { event_id: copy.id, from: input.id } });
-    return shaped(target, copy);
-  })
-);
+  }
+  return { again, events: [...first.values()] };
+};
+
+type Time = Readonly<Record<string, string>>;
+
+/** Google expands a repeating event in its zone, and needs one: a UTC start repeats in UTC. */
+const zoned = (time: Time, repeats: boolean, zone: string | undefined) => {
+  if (time.dateTime === undefined || time.timeZone !== undefined) {
+    return time;
+  }
+  if (time.dateTime.endsWith("Z")) {
+    return repeats ? { ...time, timeZone: "UTC" } : time;
+  }
+  return { ...time, timeZone: zone ?? "UTC" };
+};
+
+/** Imports one event, or hands back the one the calendar has under its UID. */
+const importOne = Effect.fnUntraced(function* importOne(
+  account: string | undefined,
+  calendarId: string,
+  event: IcsEvent,
+  zone: string | undefined
+) {
+  const there = yield* withUid(account, calendarId, event.uid);
+  if (there !== undefined) {
+    return { deleted: there.deleted, id: there.event_id, isNew: false };
+  }
+  const repeats = event.recurrence.length > 0;
+  const made = yield* service
+    .send({
+      account,
+      body: given({
+        description: event.description,
+        end: zoned(event.end, repeats, zone),
+        iCalUID: event.uid,
+        location: event.location,
+        recurrence: repeats ? event.recurrence : undefined,
+        start: zoned(event.start, repeats, zone),
+        summary: event.summary,
+      }),
+      method: "POST",
+      ...under(eventsAt(calendarId), "import"),
+    })
+    .pipe(service.as(GoogleEvent));
+  return { deleted: false, id: made.id, isNew: true };
+});
 
 export const importIcsLive = implement(importIcs, (input) =>
   Effect.gen(function* importFile() {
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
-    const { events, unreadable } = readIcs(input.ics);
+    const { events: found, unreadable } = readIcs(input.ics);
+    const { again, events } = oncePerUid(found);
+    yield* notPublic(input.account, calendarId, createAnyEvent);
     // A time the file names no zone for is meant in the calendar's; when the calendar does not
     // say, those events fail rather than land hours off.
     const calendar = events.some((each) => each.floating)
@@ -112,59 +102,33 @@ export const importIcsLive = implement(importIcs, (input) =>
       calendar?._tag === "Failure"
         ? `the calendar's time zone, which its floating times need, could not be read: ${calendar.failure.message}`
         : undefined;
-    // Google expands a repeating event in its zone, and needs one: a UTC start repeats in UTC.
-    const zoned = (
-      time: Readonly<Record<string, string>>,
-      repeats: boolean
-    ) => {
-      if (time.dateTime === undefined || time.timeZone !== undefined) {
-        return time;
-      }
-      if (time.dateTime.endsWith("Z")) {
-        return repeats ? { ...time, timeZone: "UTC" } : time;
-      }
-      return { ...time, timeZone: zone ?? "UTC" };
-    };
-    const failedEarly =
-      noZone === undefined
-        ? []
-        : events
-            .filter((each) => each.floating)
-            .map((each) => ({ reason: noZone, uid: each.uid }));
-    const sendable =
-      noZone === undefined ? events : events.filter((each) => !each.floating);
+    const failedEarly = events.flatMap(({ floating, uid }) =>
+      floating && noZone !== undefined ? [{ reason: noZone, uid }] : []
+    );
+    const sendable = events.filter(
+      ({ floating }) => !floating || noZone === undefined
+    );
     const results = yield* Effect.all(
-      sendable.map((event) => {
-        const repeats = event.recurrence.length > 0;
-        return service
-          .send({
-            account: input.account,
-            body: given({
-              description: event.description,
-              end: zoned(event.end, repeats),
-              iCalUID: event.uid,
-              location: event.location,
-              recurrence:
-                event.recurrence.length === 0 ? undefined : event.recurrence,
-              start: zoned(event.start, repeats),
-              summary: event.summary,
-            }),
-            method: "POST",
-            ...under(eventsAt(calendarId), "import"),
-          })
-          .pipe(
-            service.as(GoogleEvent),
-            Effect.result,
-            Effect.map((result) => ({ result, uid: event.uid }))
-          );
-      }),
+      sendable.map((event) =>
+        importOne(input.account, calendarId, event, zone).pipe(
+          Effect.result,
+          Effect.map((result) => ({ result, uid: event.uid }))
+        )
+      ),
       // A few at once: a long file must not outlast the call.
       { concurrency: 4 }
     );
-    const imported = results.flatMap(({ result, uid }) =>
-      result._tag === "Success" ? [{ id: result.success.id, uid }] : []
+    const done = results.flatMap(({ result, uid }) =>
+      result._tag === "Success" ? [{ ...result.success, uid }] : []
+    );
+    const imported = done.flatMap(({ id, isNew, uid }) =>
+      isNew ? [{ id, uid }] : []
+    );
+    const already_there = done.flatMap(({ deleted, id, isNew, uid }) =>
+      isNew ? [] : [{ deleted, id, uid }]
     );
     const failed = [
+      ...again,
       ...failedEarly,
       ...results.flatMap(({ result, uid }) =>
         result._tag === "Failure"
@@ -174,12 +138,13 @@ export const importIcsLive = implement(importIcs, (input) =>
     ];
     log.set({
       imported: {
+        already_there: already_there.length,
         failed: failed.length,
         imported: imported.length,
         unreadable: unreadable.length,
       },
     });
-    return { failed, imported, unreadable };
+    return { already_there, failed, imported, unreadable };
   })
 );
 

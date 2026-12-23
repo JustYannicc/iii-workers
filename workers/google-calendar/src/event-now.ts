@@ -1,0 +1,192 @@
+// An event as it is just before a write: whether anybody else is on it, and whether it is the one
+// the person read about.
+import { Effect } from "effect";
+
+import { AsksFirst, heldTo, leftTo } from "./asks.ts";
+import { EventCancelled } from "./common.ts";
+import { EventList, eventsAt, GoogleEvent, PRIMARY } from "./google.ts";
+import { service } from "./service.ts";
+
+/** Which event a call is about. */
+export interface Which {
+  readonly account?: string | undefined;
+  readonly calendar_id?: string | undefined;
+  readonly id: string;
+}
+
+export const read = ({ account, calendar_id, id }: Which) =>
+  service
+    .send({ account, method: "GET", ...eventsAt(calendar_id ?? PRIMARY, id) })
+    .pipe(service.as(GoogleEvent));
+
+/** The event, unless it was deleted: Google still answers one of those, and takes changes to it. */
+export const readThere = (which: Which) =>
+  read(which).pipe(
+    Effect.tap(({ status }) =>
+      status === "cancelled"
+        ? Effect.fail(new EventCancelled({ event_id: which.id }))
+        : Effect.void
+    )
+  );
+
+export const isRepeating = ({ recurrence }: GoogleEvent) =>
+  (recurrence ?? []).length > 0;
+
+// Google's largest page of events is 2500; a series with more dates changed than this is not one
+// whose every date is worth reading before a change.
+const MOST_DATES = 250;
+
+/**
+ * The dates of a repeating event that were changed or cancelled one by one, each an event of its
+ * own that can have guests of its own; null when they cannot all be told. None for an event that
+ * does not repeat.
+ */
+const changedDates = Effect.fnUntraced(function* changedDates(
+  { account, calendar_id }: Which,
+  event: GoogleEvent
+) {
+  if (!isRepeating(event)) {
+    return [];
+  }
+  if (event.iCalUID === undefined) {
+    return null;
+  }
+  const { items, nextPageToken } = yield* service
+    .send({
+      account,
+      method: "GET",
+      ...eventsAt(calendar_id ?? PRIMARY),
+      query: {
+        iCalUID: event.iCalUID,
+        maxResults: MOST_DATES,
+        showDeleted: true,
+      },
+    })
+    .pipe(service.as(EventList));
+  return nextPageToken === undefined
+    ? (items ?? []).filter((each) => each.recurringEventId === event.id)
+    : null;
+});
+
+const others = ({ attendees }: GoogleEvent) =>
+  (attendees ?? []).filter((each) => each.self !== true);
+
+/** How many different people and rooms are on these events beside the calendar's own person. */
+const guestsOn = (events: readonly GoogleEvent[] | null) => {
+  if (
+    events === null ||
+    events.some((each) => each.attendeesOmitted === true)
+  ) {
+    return null;
+  }
+  const guests = events.flatMap(others);
+  const named = guests.flatMap(({ email }) =>
+    email === undefined ? [] : [email.toLowerCase()]
+  );
+  return new Set(named).size + guests.length - named.length;
+};
+
+const withDates = (event: GoogleEvent, dates: readonly GoogleEvent[] | null) =>
+  dates === null ? null : [event, ...dates];
+
+/** Leaves the write to `asking` unless the calendar's own person is alone on every one of these. */
+const nobodyElse = (
+  events: readonly GoogleEvent[] | null,
+  event: GoogleEvent,
+  asking: { readonly id: string }
+) => {
+  const guests_now = guestsOn(events);
+  // An event that does not say whose it is may be somebody else's.
+  return guests_now === 0 && event.organizer?.self === true
+    ? Effect.void
+    : Effect.fail(
+        new AsksFirst({ function_id: asking.id, guests_now, reason: "guests" })
+      );
+};
+
+/** Leaves the write to `asking` when this one event has guests, whoever it belongs to. */
+export const withoutGuests = (
+  event: GoogleEvent,
+  asking: { readonly id: string }
+) => {
+  const guests_now = guestsOn([event]);
+  return guests_now === 0
+    ? Effect.void
+    : Effect.fail(
+        new AsksFirst({ function_id: asking.id, guests_now, reason: "guests" })
+      );
+};
+
+/** The same for this event alone, its single dates left out. */
+const isTheirOwn = (event: GoogleEvent, asking: { readonly id: string }) =>
+  nobodyElse([event], event, asking);
+
+/**
+ * Leaves the write to `asking` unless nobody else is on the event or any date of it, and, when
+ * `losesDates`, unless no date of it was changed one by one: Google does not say what becomes of
+ * those when the whole event moves, is restored or gets other times.
+ */
+export const isTheirOwnWhole = Effect.fnUntraced(function* isTheirOwnWhole(
+  which: Which,
+  event: GoogleEvent,
+  asking: { readonly id: string },
+  losesDates: boolean
+) {
+  yield* isTheirOwn(event, asking);
+  const dates = yield* changedDates(which, event);
+  yield* nobodyElse(withDates(event, dates), event, asking);
+  yield* leftTo(asking, "series", losesDates && (dates ?? []).length > 0);
+});
+
+/** What the person read of an event. */
+interface Read {
+  readonly guests_now: number | null;
+  readonly organizer_now: string | null;
+  readonly repeats_now: boolean;
+  readonly start_now: string;
+  readonly summary_now: string | null;
+}
+
+const startsThen = ({ start }: GoogleEvent, said: string) =>
+  start?.date === said ||
+  (start?.dateTime !== undefined &&
+    said.includes("T") &&
+    Date.parse(start.dateTime) === Date.parse(said));
+
+const organizerOf = ({ organizer }: GoogleEvent) =>
+  organizer?.self === true ? null : (organizer?.email ?? "unknown");
+
+/** Fails with NotWhatWasApproved unless the event is as the person read, single dates left out. */
+export const isAsRead = Effect.fnUntraced(function* isAsRead(
+  event: GoogleEvent,
+  said: Read,
+  events: readonly GoogleEvent[] | null = [event]
+) {
+  yield* heldTo(
+    "event",
+    "other_name",
+    (event.summary ?? null) === said.summary_now
+  );
+  yield* heldTo("event", "other_time", startsThen(event, said.start_now));
+  yield* heldTo(
+    "event",
+    "other_organizer",
+    organizerOf(event) === said.organizer_now
+  );
+  yield* heldTo(
+    "event",
+    "repeats_or_not",
+    isRepeating(event) === said.repeats_now
+  );
+  yield* heldTo("event", "other_guests", guestsOn(events) === said.guests_now);
+});
+
+/** The same, the guests of its single dates counted too. */
+export const isWholeAsRead = Effect.fnUntraced(function* isWholeAsRead(
+  which: Which,
+  event: GoogleEvent,
+  said: Read
+) {
+  const dates = yield* changedDates(which, event);
+  yield* isAsRead(event, said, withDates(event, dates));
+});

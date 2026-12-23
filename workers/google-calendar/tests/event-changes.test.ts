@@ -6,13 +6,12 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  AlreadyThere,
   createEvent,
-  deleteEvent,
   importEvent,
   listEvents,
   listInstances,
   moveEvent,
-  quickAdd,
   updateEvent,
 } from "../src/contracts.ts";
 import { at, functions, google, withConnect } from "./harness.ts";
@@ -27,6 +26,7 @@ const series = {
   end: { dateTime: "2026-12-09T18:00:00-06:00", timeZone: "America/Chicago" },
   iCalUID: "yoga1@example.com",
   id: "yoga1",
+  organizer: { email: "ada@example.com", self: true },
   recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=3"],
   start: { dateTime: "2026-12-09T17:00:00-06:00", timeZone: "America/Chicago" },
   status: "confirmed",
@@ -101,7 +101,9 @@ test("a repeating event with a moment and no time zone asks the calendar for its
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
-      asked.method === "GET" ? { timeZone: "America/Chicago" } : series
+      asked.method === "GET"
+        ? { items: [], timeZone: "America/Chicago" }
+        : series
     )
   );
   const result = await run(
@@ -117,11 +119,12 @@ test("a repeating event with a moment and no time zone asks the calendar for its
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(sent[0]?.path, "/calendar/v3/users/me/calendarList/primary");
-  assert.deepEqual(at(sent[1]?.body, "recurrence"), [
+  const made = sent.at(-1);
+  assert.deepEqual(at(made?.body, "recurrence"), [
     "RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=3",
     "EXDATE;TZID=America/Chicago:20261223T170000",
   ]);
-  assert.deepEqual(at(sent[1]?.body, "start"), {
+  assert.deepEqual(at(made?.body, "start"), {
     dateTime: "2026-12-09T17:00:00-06:00",
     timeZone: "America/Chicago",
   });
@@ -136,34 +139,29 @@ test("a repeating event with a moment and no time zone asks the calendar for its
   assert.ok(refused._tag === "Failure");
 });
 
-test("changing the guests keeps the answers of those kept, and only given fields are sent", async () => {
+test("a change sends only the fields given, a Meet link where there is none", async () => {
+  const { attendees: _guests, ...alone } = series;
   const { run, sent } = withConnect(
     functions(),
-    google(() => series)
+    google((asked) => (asked.path.endsWith("/acl") ? { items: [] } : alone))
   );
   const result = await run(
     call(updateEvent, {
-      attendees: ["Bo@example.com", "cy@example.com"],
       busy: false,
       id: "yoga1",
       meet: true,
       recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=5"],
-      send_updates: "all",
       summary: "Yoga, longer",
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  const [read, patch] = sent;
-  assert.equal(read?.method, "GET");
+  const patch = sent.at(-1);
   assert.equal(patch?.method, "PATCH");
   assert.deepEqual(patch?.query, {
     conferenceDataVersion: "1",
-    sendUpdates: "all",
+    sendUpdates: "none",
   });
-  assert.deepEqual(at(patch?.body, "attendees"), [
-    { email: "bo@example.com", responseStatus: "declined" },
-    { email: "cy@example.com" },
-  ]);
+  assert.equal(at(patch?.body, "attendees"), undefined);
   assert.equal(at(patch?.body, "transparency"), "transparent");
   assert.equal(at(patch?.body, "summary"), "Yoga, longer");
   assert.equal(at(patch?.body, "start"), undefined);
@@ -179,58 +177,52 @@ test("changing the guests keeps the answers of those kept, and only given fields
   );
 });
 
-test("deleting, moving, importing and quick-adding send what Google asks for", async () => {
+const trip = {
+  end: "2026-12-11",
+  ical_uid: "trip-7@example.com",
+  start: "2026-12-10",
+  summary: "Trip",
+};
+
+test("importing looks for the UID, in the bin too, and then sends the event", async () => {
   const { run, sent } = withConnect(
     functions(),
-    google((asked) => (asked.method === "DELETE" ? "" : series))
+    google((asked) => (asked.method === "GET" ? { items: [] } : series))
   );
-  const deleted = await run(
-    call(deleteEvent, { id: "yoga1", send_updates: "none" })
-  );
-  assert.ok(deleted._tag === "Success");
-  assert.deepEqual(deleted.success, { deleted: "yoga1" });
-  const moved = await run(
-    call(moveEvent, { destination: "team@example.org", id: "yoga1" })
-  );
-  assert.ok(moved._tag === "Success");
-  assert.equal(moved.success.calendar_id, "team@example.org");
-  const imported = await run(
-    call(importEvent, {
-      end: "2026-12-11",
-      ical_uid: "trip-7@example.com",
-      start: "2026-12-10",
-      summary: "Trip",
-    })
-  );
-  assert.ok(imported._tag === "Success");
-  const added = await run(
-    call(quickAdd, { text: "Lunch with Ada tomorrow 12:30" })
-  );
-  assert.ok(added._tag === "Success");
-  assert.deepEqual(
-    sent.map((each) => [each.method, each.path, each.query]),
-    [
-      [
-        "DELETE",
-        "/calendar/v3/calendars/primary/events/yoga1",
-        { sendUpdates: "none" },
-      ],
-      [
-        "POST",
-        "/calendar/v3/calendars/primary/events/yoga1/move",
-        { destination: "team@example.org" },
-      ],
-      ["POST", "/calendar/v3/calendars/primary/events/import", undefined],
-      [
-        "POST",
-        "/calendar/v3/calendars/primary/events/quickAdd",
-        { text: "Lunch with Ada tomorrow 12:30" },
-      ],
-    ]
-  );
-  assert.deepEqual(at(sent[2]?.body, "iCalUID"), "trip-7@example.com");
-  assert.deepEqual(at(sent[2]?.body, "start"), { date: "2026-12-10" });
+  const imported = await run(call(importEvent, trip));
+  assert.ok(imported._tag === "Success", JSON.stringify(imported));
+  const [, looked, sentOne] = sent;
+  assert.deepEqual(looked?.query, {
+    iCalUID: "trip-7@example.com",
+    showDeleted: "true",
+  });
+  assert.equal(sentOne?.path, "/calendar/v3/calendars/primary/events/import");
+  assert.deepEqual(at(sentOne?.body, "iCalUID"), "trip-7@example.com");
+  assert.deepEqual(at(sentOne?.body, "start"), { date: "2026-12-10" });
 });
+
+for (const [status, deleted] of [
+  ["confirmed", false],
+  ["cancelled", true],
+] as const) {
+  test(`a UID the calendar has already is not imported over: ${status}`, async () => {
+    const { run, sent } = withConnect(
+      functions(),
+      google(({ path }) => ({
+        items: path.endsWith("/acl")
+          ? []
+          : [{ id: "yoga1_x", recurringEventId: "yoga1", status }],
+      }))
+    );
+    const result = await run(call(importEvent, trip));
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof AlreadyThere
+    );
+    assert.equal(result.failure.event_id, "yoga1");
+    assert.equal(result.failure.deleted, deleted);
+    assert.ok(sent.every(({ method }) => method === "GET"));
+  });
+}
 
 test("a destination that is not a calendar id never reaches Google", async () => {
   const { run, sent } = withConnect(

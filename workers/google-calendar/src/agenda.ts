@@ -8,7 +8,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { agenda, BadTimes, freeBusy, listCalendars } from "./contracts.ts";
 import { CalendarList, entryOf } from "./google-resources.ts";
 import type { CalendarEntry } from "./google-resources.ts";
-import { EventList, eventsAt, FreeBusyAnswer, shaped, V3 } from "./google.ts";
+import { EventList, eventsAt, FreeBusyAnswer, toEvent, V3 } from "./google.ts";
 import type { GoogleEvent } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -155,7 +155,7 @@ export const agendaLive = implement(agenda, (input) =>
       .flatMap(({ account, value }) =>
         value.read.flatMap(({ events: found, id, zone }) =>
           found.map((event) => {
-            const one = { ...shaped(id, event), account };
+            const one = { ...toEvent(id, event), account };
             return { at: startsAt(one.when, zone), event: one };
           })
         )

@@ -9,7 +9,7 @@ import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
-import { account, calendarId, refusing } from "./common.ts";
+import { account, calendarId, notOffered } from "./common.ts";
 import { EventType, Instant } from "./shapes.ts";
 
 // https://developers.google.com/workspace/calendar/api/guides/push
@@ -39,6 +39,10 @@ const watching = {
   ),
 };
 
+/** Why none of them can act yet. */
+export const NO_ADDRESS =
+  "Google pushes changes only to a public HTTPS address, and none takes them for this worker yet.";
+
 /** A channel Google pushes change notices through. */
 export const Channel = Schema.Struct({
   address: Schema.String.annotate({
@@ -61,7 +65,7 @@ export const Channel = Schema.Struct({
 
 export const watchEvents = defineFunction({
   ...writes,
-  ...refusing(
+  ...notOffered(
     "Watches a calendar's events: each change is pushed as it happens, as Google Calendar's own apps see it. Google's notices go only to the worker's own public address, never to one a caller names."
   ),
   id: "google-calendar::events::watch",
@@ -75,42 +79,50 @@ export const watchEvents = defineFunction({
       })
     ),
   }),
+  onBehalf: "nobody_else",
   output: Channel,
+  refuses: NO_ADDRESS,
 });
 
 export const watchAcl = defineFunction({
   ...writes,
-  ...refusing(
+  ...notOffered(
     "Watches who a calendar is shared with: each change is pushed as it happens. Google's notices go only to the worker's own public address, never to one a caller names."
   ),
   id: "google-calendar::acl::watch",
   input: Schema.Struct({ ...watching, calendar_id: calendarId }),
+  onBehalf: "nobody_else",
   output: Channel,
+  refuses: NO_ADDRESS,
 });
 
 export const watchCalendarList = defineFunction({
   ...writes,
-  ...refusing(
+  ...notOffered(
     "Watches the account's list of calendars: a calendar added, removed, shown, hidden or recoloured is pushed as it happens. Google's notices go only to the worker's own public address, never to one a caller names."
   ),
   id: "google-calendar::calendar-list::watch",
   input: Schema.Struct(watching),
+  onBehalf: "nobody_else",
   output: Channel,
+  refuses: NO_ADDRESS,
 });
 
 export const watchSettings = defineFunction({
   ...writes,
-  ...refusing(
+  ...notOffered(
     "Watches the account's Google Calendar settings: each change is pushed as it happens. Google's notices go only to the worker's own public address, never to one a caller names."
   ),
   id: "google-calendar::settings::watch",
   input: Schema.Struct(watching),
+  onBehalf: "nobody_else",
   output: Channel,
+  refuses: NO_ADDRESS,
 });
 
 export const stopChannel = defineFunction({
   ...writes,
-  ...refusing(
+  ...notOffered(
     "Stops a channel made by one of the watch functions, so Google pushes no more."
   ),
   id: "google-calendar::channels::stop",
@@ -121,7 +133,9 @@ export const stopChannel = defineFunction({
       description: "The channel's resource_id, as the watch answered it.",
     }),
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ channel_id: Schema.String }),
+  refuses: NO_ADDRESS,
 });
 
 /** `google-calendar::on-event-changed`: one event created, changed or cancelled. Ids only. */

@@ -3,10 +3,23 @@
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
+import {
+  ASKS,
+  AsksFirst,
+  publicCalendar,
+  SendFailure,
+  showsWhole,
+} from "./asks.ts";
 import { Reminder } from "./calendar-shapes.ts";
 import { account, BadTimes, calendarId, Failure } from "./common.ts";
 import { Event, EventTime, TimeZone } from "./shapes.ts";
+import {
+  decliningFocusLine,
+  outOfOfficeLine,
+  workingLocationLine,
+} from "./special-lines.ts";
 
 const span = {
   end: EventTime,
@@ -19,51 +32,91 @@ const span = {
   ),
 };
 
-const declining = {
+const summary = Schema.optionalKey(
+  Schema.String.annotate({
+    description: "The title, Google's own unless given.",
+  })
+);
+const decline_message = Schema.optionalKey(
+  Schema.String.annotate({
+    description: "What a declined organizer is told.",
+  })
+);
+
+const OUT = { id: "google-calendar::out-of-office::create" };
+const OutInput = Schema.Struct({
+  account,
+  ...span,
   auto_decline: Schema.optionalKey(
     Schema.Literals(["none", "all", "new"]).annotate({
       description:
         "Decline invitations in that time: none, all of them (those already accepted too), or only new ones. none unless given.",
     })
   ),
-  decline_message: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "What a declined organizer is told.",
-    })
-  ),
-  summary: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "The title, Google's own unless given.",
-    })
-  ),
-};
-
+  decline_message,
+  public_calendar: publicCalendar,
+  summary,
+});
 export const createOutOfOffice = defineFunction({
   ...writes,
-  description:
-    "Marks the account out of office between two moments (not whole days) on its primary calendar, optionally declining invitations in that time with a message. A Google Workspace feature.",
-  error: Schema.Union([Failure, BadTimes]),
-  id: "google-calendar::out-of-office::create",
-  input: Schema.Struct({ account, ...span, ...declining }),
+  ...OUT,
+  approvalDescribe: describeId(OUT),
+  description: `Marks the account out of office between two moments (not whole days) on its primary calendar, optionally declining invitations in that time with a message. Others are shown it, also when they write to the account. A Google Workspace feature. ${ASKS}`,
+  error: Schema.Union([SendFailure, BadTimes]),
+  input: OutInput.check(showsWhole(outOfOfficeLine)),
+  onBehalf: "sends",
   output: Event,
 });
+
+const chat_status = Schema.optionalKey(
+  Schema.Literals(["available", "doNotDisturb"]).annotate({
+    description: "The account's Google Chat status meanwhile.",
+  })
+);
 
 export const createFocusTime = defineFunction({
   ...writes,
   description:
-    "Blocks focus time between two times on the account's primary calendar, optionally declining invitations and muting Google Chat. A Google Workspace feature.",
-  error: Schema.Union([Failure, BadTimes]),
+    "Blocks focus time between two times on the account's primary calendar, optionally muting Google Chat. A Google Workspace feature. Declining invitations and a calendar everyone on the internet can see fail with AsksFirst, making nothing: google-calendar::focus-time::create-declining does those, once the person approved it.",
+  error: Schema.Union([Failure, AsksFirst, BadTimes]),
   id: "google-calendar::focus-time::create",
   input: Schema.Struct({
     account,
     ...span,
-    ...declining,
-    chat_status: Schema.optionalKey(
-      Schema.Literals(["available", "doNotDisturb"]).annotate({
-        description: "The account's Google Chat status meanwhile.",
+    auto_decline: Schema.optionalKey(
+      Schema.Literals(["none", "all", "new"]).annotate({
+        description:
+          "Only none is taken here: google-calendar::focus-time::create-declining declines invitations.",
       })
     ),
+    chat_status,
+    summary,
   }),
+  onBehalf: "nobody_else",
+  output: Event,
+});
+
+const DECLINING = { id: "google-calendar::focus-time::create-declining" };
+const DecliningInput = Schema.Struct({
+  account,
+  ...span,
+  auto_decline: Schema.Literals(["none", "all", "new"]).annotate({
+    description:
+      "Decline invitations in that time: all of them (those already accepted too), only new ones, or none, for a calendar everyone on the internet can see.",
+  }),
+  chat_status,
+  decline_message,
+  public_calendar: publicCalendar,
+  summary,
+});
+export const createDecliningFocusTime = defineFunction({
+  ...writes,
+  ...DECLINING,
+  approvalDescribe: describeId(DECLINING),
+  description: `Blocks focus time on the account's primary calendar and declines invitations in that time, whose organizers are told; or blocks it in a calendar everyone on the internet can see. A Google Workspace feature. ${ASKS}`,
+  error: Schema.Union([SendFailure, BadTimes]),
+  input: DecliningInput.check(showsWhole(decliningFocusLine)),
+  onBehalf: "sends",
   output: Event,
 });
 
@@ -88,30 +141,49 @@ export const createBirthday = defineFunction({
     ),
     summary: Schema.String.annotate({ description: "Such as Ada's birthday." }),
   }),
+  onBehalf: "nobody_else",
   output: Event,
 });
 
+const LOCATION = { id: "google-calendar::working-location::set" };
+const LocationInput = Schema.Struct({
+  account,
+  ...span,
+  building_id: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "For an office: the building's id in the organization's resources.",
+    })
+  ),
+  label: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "For an office or elsewhere: the name to show.",
+    })
+  ),
+  public_calendar: publicCalendar,
+  where: Schema.Literals(["home", "office", "elsewhere"]),
+});
 export const setWorkingLocation = defineFunction({
   ...writes,
-  description:
-    "Says where the account works on a day or for some hours: at home, at an office, or elsewhere, as Google Calendar's working location shows it.",
-  error: Schema.Union([Failure, BadTimes]),
-  id: "google-calendar::working-location::set",
-  input: Schema.Struct({
-    account,
-    ...span,
-    building_id: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "For an office: the building's id in the organization's resources.",
-      })
-    ),
-    label: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "For an office or elsewhere: the name to show.",
-      })
-    ),
-    where: Schema.Literals(["home", "office", "elsewhere"]),
-  }),
+  ...LOCATION,
+  approvalDescribe: describeId(LOCATION),
+  description: `Says where the account works on a day or for some hours: at home, at an office, or elsewhere, as Google Calendar's working location shows it, to everyone with access to its calendar. ${ASKS}`,
+  error: Schema.Union([SendFailure, BadTimes]),
+  input: LocationInput.check(showsWhole(workingLocationLine)),
+  onBehalf: "sends",
   output: Event,
+});
+
+/** What the person approving each reads; approval-gate calls them. They change nothing. */
+export const describeOutOfOffice = describeContract({
+  ...createOutOfOffice,
+  input: OutInput,
+});
+export const describeDecliningFocusTime = describeContract({
+  ...createDecliningFocusTime,
+  input: DecliningInput,
+});
+export const describeWorkingLocation = describeContract({
+  ...setWorkingLocation,
+  input: LocationInput,
 });

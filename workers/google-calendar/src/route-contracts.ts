@@ -1,52 +1,18 @@
-import { Id } from "connect/service";
-// What a person does in Google Calendar that its API does not do in one call, reached another way:
-// copying an event, importing an .ics file, exporting a calendar as one.
+// What a person does in Google Calendar that its API does not do in one call: importing an .ics
+// file, exporting a calendar as one.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
-import {
-  account,
-  BadTimes,
-  calendarId,
-  Failure,
-  SendUpdates,
-} from "./common.ts";
-import { CalendarId, Event, EventTime, Instant, TimeZone } from "./shapes.ts";
-
-export const duplicateEvent = defineFunction({
-  ...writes,
-  description:
-    "Makes a copy of an event, as Google Calendar's Duplicate does: the same title, place, description, guests, repeat, colour and a new Meet link if it had one, at its own times or new ones, in its calendar or another.",
-  error: Schema.Union([Failure, BadTimes]),
-  id: "google-calendar::events::duplicate",
-  input: Schema.Struct({
-    account,
-    calendar_id: calendarId,
-    destination: Schema.optionalKey(
-      CalendarId.annotate({
-        description: "The calendar the copy goes in; the same unless given.",
-      })
-    ),
-    end: Schema.optionalKey(EventTime),
-    id: Id.annotate({ description: "The event to copy." }),
-    send_updates: SendUpdates,
-    start: Schema.optionalKey(
-      EventTime.annotate({
-        description:
-          "The copy's start; give end with it. The original's unless given.",
-      })
-    ),
-    time_zone: Schema.optionalKey(TimeZone),
-  }),
-  output: Event,
-});
+import { RunFailure } from "./asks.ts";
+import { account, calendarId, Failure } from "./common.ts";
+import { Instant } from "./shapes.ts";
 
 export const importIcs = defineFunction({
   ...writes,
   description:
-    "Imports the events of an .ics file (iCalendar text) into a Google Calendar, as Google Calendar's Import does: each by its UID, so importing the same file again updates them rather than doubling them. Guests are not invited.",
-  error: Failure,
+    "Imports the events of an .ics file (iCalendar text) into a Google Calendar, as Google Calendar's Import does, without their guests. It never changes one: an event whose UID the calendar or its bin has already is left as it is and named in already_there, so importing the same file again doubles nothing. A calendar everyone on the internet can see fails with AsksFirst, importing nothing: google-calendar::events::create-any makes single events there, once the person approved it.",
+  error: RunFailure,
   id: "google-calendar::events::import-ics",
   input: Schema.Struct({
     account,
@@ -58,7 +24,19 @@ export const importIcs = defineFunction({
       description: "The file's text, BEGIN:VCALENDAR to END:VCALENDAR.",
     }),
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
+    already_there: Schema.Array(
+      Schema.Struct({
+        deleted: Schema.Boolean.annotate({
+          description: "It is deleted, and may still be in the calendar's bin.",
+        }),
+        id: Schema.String,
+        uid: Schema.String,
+      })
+    ).annotate({
+      description: "Events the calendar has already, left as they are.",
+    }),
     failed: Schema.Array(
       Schema.Struct({ reason: Schema.String, uid: Schema.String })
     ),

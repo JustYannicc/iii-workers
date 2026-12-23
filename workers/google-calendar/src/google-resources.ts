@@ -92,6 +92,7 @@ export const CalendarEntry = Schema.Struct({
   defaultReminders: Schema.optionalKey(
     Schema.Array(Schema.Struct({ method: Schema.String, minutes: Schema.Int }))
   ),
+  foregroundColor: Schema.optionalKey(Schema.String),
   hidden: Schema.optionalKey(Schema.Boolean),
   id: Schema.String,
   notificationSettings: Schema.optionalKey(
@@ -120,6 +121,7 @@ export const CalendarList = Schema.Struct({
 /** A calendar list entry as the functions answer it. */
 export const entryOf = (entry: CalendarEntry): ListEntry => ({
   access_role: entry.accessRole,
+  calendar_name: entry.summary ?? entry.id,
   color: entry.backgroundColor ?? null,
   default_reminders: (entry.defaultReminders ?? []).flatMap((each) =>
     isReminder(each) ? [each] : []

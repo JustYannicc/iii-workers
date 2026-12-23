@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { refusedWith } from "connect/testing";
+import type { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -15,6 +16,8 @@ import {
   respond,
   ServiceRefused,
 } from "../src/contracts.ts";
+import { allowed } from "./approvals.ts";
+import type { Route } from "./approvals.ts";
 import { at, functions, google, withConnect } from "./harness.ts";
 
 // An event as Google documents it
@@ -83,6 +86,8 @@ test("reading an event shapes it, with the account's own answer and the video li
         self: true,
       },
     ],
+    attendees_omitted: false,
+    auto_decline: "none",
     busy: true,
     calendar_id: "primary",
     color_id: null,
@@ -95,6 +100,7 @@ test("reading an event shapes it, with the account's own answer and the video li
     location: null,
     meet_link: "https://meet.google.com/abc-defg-hij",
     my_response: "needsAction",
+    organizer: "ada@example.com",
     organizer_self: false,
     recurrence: [],
     recurring_event_id: null,
@@ -151,18 +157,16 @@ test("a local time is meant in the calendar's time zone, which is asked for firs
     functions(),
     google((asked) =>
       asked.method === "GET"
-        ? { timeZone: "America/Chicago" }
+        ? { items: [], timeZone: "America/Chicago" }
         : { ...withoutGuests, id: "new1" }
     )
   );
   const result = await run(
     call(createEvent, {
       account: "work",
-      attendees: ["ada@example.com"],
       end: "2026-12-09T11:00",
       meet: true,
       reminders: [{ method: "popup", minutes: 10 }],
-      send_updates: "all",
       start: "2026-12-09T10:00",
       summary: "Plants",
     })
@@ -175,13 +179,10 @@ test("a local time is meant in the calendar's time zone, which is asked for firs
     query: { fields: "timeZone" },
     service: "google-calendar",
   });
-  const [, create] = sent;
+  const create = sent.at(-1);
   assert.equal(create?.method, "POST");
   assert.equal(create?.path, "/calendar/v3/calendars/primary/events");
-  assert.deepEqual(create?.query, {
-    conferenceDataVersion: "1",
-    sendUpdates: "all",
-  });
+  assert.deepEqual(create?.query, { conferenceDataVersion: "1" });
   const body = create?.body;
   assert.deepEqual(at(body, "start"), {
     dateTime: "2026-12-09T10:00:00",
@@ -191,7 +192,7 @@ test("a local time is meant in the calendar's time zone, which is asked for firs
     dateTime: "2026-12-09T11:00:00",
     timeZone: "America/Chicago",
   });
-  assert.deepEqual(at(body, "attendees"), [{ email: "ada@example.com" }]);
+  assert.equal(at(body, "attendees"), undefined);
   assert.deepEqual(at(body, "reminders"), {
     overrides: [{ method: "popup", minutes: 10 }],
     useDefault: false,
@@ -241,7 +242,9 @@ test("an all-day event sends dates, and a moment with its offset needs no time z
     })
   );
   assert.deepEqual(
-    sent.map((each) => [each.method, each.query, at(each.body, "start")]),
+    sent
+      .filter(({ method }) => method === "POST")
+      .map((each) => [each.method, each.query, at(each.body, "start")]),
     [
       ["POST", {}, { date: "2026-12-09" }],
       ["POST", {}, { dateTime: "2026-12-09T10:00:00Z" }],
@@ -274,60 +277,74 @@ test("times that cannot make an event fail before anything is sent", async () =>
   assert.deepEqual(sent, []);
 });
 
+const answering = {
+  account: "work",
+  calendar_name: "Bo",
+  guests_now: 1,
+  id: "e1",
+  organizer_now: "ada@example.com",
+  repeats_now: false,
+  start_now: "2026-12-09T10:00:00-06:00",
+  summary_now: "Plants",
+};
+/** Bo's calendar, with this event in it. */
+const withEvent =
+  (event: typeof Schema.Json.Type): Route =>
+  ({ path }) =>
+    path.includes("/events/") ? event : { id: "bo@example.com", summary: "Bo" };
+
 test("answering an invitation patches only the account's own entry and keeps the others", async () => {
-  const { run, sent } = withConnect(
-    functions(),
-    google((asked) =>
+  const { changes, result } = await allowed(
+    respond,
+    { ...answering, response: "accepted", send_updates: "all" },
+    (asked) =>
       asked.method === "GET"
-        ? meeting
+        ? withEvent(meeting)(asked)
         : {
             ...meeting,
             attendees: [
-              meeting.attendees[0],
-              { ...meeting.attendees[1], responseStatus: "accepted" },
+              { email: "ada@example.com", responseStatus: "accepted" },
+              {
+                email: "bo@example.com",
+                responseStatus: "accepted",
+                self: true,
+              },
             ],
           }
-    )
   );
-  const result = await run(
-    call(respond, {
-      account: "work",
-      id: "e1",
-      response: "accepted",
-      send_updates: "all",
-    })
-  );
-  assert.ok(result._tag === "Success");
+  assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.my_response, "accepted");
   assert.equal(result.success.attendees.length, 2);
-  assert.deepEqual(sent[1], {
-    account: "work",
-    body: {
-      attendees: [
-        {
-          comment: "Will be late",
-          displayName: "Bo",
-          email: "bo@example.com",
-          responseStatus: "accepted",
-        },
-      ],
-      attendeesOmitted: true,
+  assert.deepEqual(changes, [
+    {
+      account: "work",
+      body: {
+        attendees: [
+          {
+            comment: "Will be late",
+            displayName: "Bo",
+            email: "bo@example.com",
+            responseStatus: "accepted",
+          },
+        ],
+        attendeesOmitted: true,
+      },
+      method: "PATCH",
+      path: "/calendar/v3/calendars/primary/events/e1",
+      query: { sendUpdates: "all" },
+      service: "google-calendar",
     },
-    method: "PATCH",
-    path: "/calendar/v3/calendars/primary/events/e1",
-    query: { sendUpdates: "all" },
-    service: "google-calendar",
-  });
+  ]);
 });
 
 test("an event the account is not a guest of has no invitation to answer", async () => {
-  const { run, sent } = withConnect(
-    functions(),
-    google(() => ({ ...meeting, attendees: [meeting.attendees[0]] }))
+  const { changes, failure } = await allowed(
+    respond,
+    { ...answering, response: "declined" },
+    withEvent({ ...meeting, attendees: [{ email: "ada@example.com" }] })
   );
-  const result = await run(call(respond, { id: "e1", response: "declined" }));
-  assert.ok(result._tag === "Failure" && result.failure instanceof NotInvited);
-  assert.equal(sent.length, 1);
+  assert.ok(failure instanceof NotInvited);
+  assert.deepEqual(changes, []);
 });
 
 test("Google's refusal reaches the caller by its status and code, never its message", async () => {
@@ -363,11 +380,14 @@ test("an event its organizer deleted reads as cancelled, without times, and cann
   assert.ok(read._tag === "Success", JSON.stringify(read));
   assert.equal(read.success.status, "cancelled");
   assert.equal(read.success.when, null);
-  const answered = await run(call(respond, { id: "e1", response: "accepted" }));
-  assert.ok(
-    answered._tag === "Failure" && answered.failure instanceof EventCancelled
-  );
   assert.ok(sent.every((each) => each.method === "GET"));
+  const { changes, failure } = await allowed(
+    respond,
+    { ...answering, response: "accepted" },
+    withEvent({ id: "e1", status: "cancelled" })
+  );
+  assert.ok(failure instanceof EventCancelled);
+  assert.deepEqual(changes, []);
 });
 
 test("a create with its own id sends it, so a retry is refused rather than made twice", async () => {
@@ -384,7 +404,8 @@ test("a create with its own id sends it, so a retry is refused rather than made 
     })
   );
   assert.ok(result._tag === "Success");
-  assert.equal(at(sent[0]?.body, "id"), "plants20261209");
+  assert.equal(at(sent.at(-1)?.body, "id"), "plants20261209");
+  const before = sent.length;
   const refused = await run(
     call(createEvent, {
       end: "2026-12-09T10:30:00Z",
@@ -394,5 +415,5 @@ test("a create with its own id sends it, so a retry is refused rather than made 
     })
   );
   assert.ok(refused._tag === "Failure");
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, before);
 });

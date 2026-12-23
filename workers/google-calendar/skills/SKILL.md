@@ -1,7 +1,7 @@
 ---
 name: google-calendar
 description: >-
-  A person's Google Calendar across every connected Google account: the agenda, when they are busy, events with their recurrence, and, with approval, creating, rescheduling, cancelling and answering events, and managing calendars and who they are shared with; and it tells automations when an event is created, changed or cancelled. Use it to brief a person on their day, find a time to meet, change what is in their calendar, or start an automation from a change to it.
+  A person's Google Calendar across every connected Google account: the agenda, when they are busy, events with their recurrence, creating, rescheduling and deleting the person's own events, and, once they approve it, inviting guests, answering invitations and sharing calendars; and it tells automations when an event is created, changed or cancelled. Use it to brief a person on their day, find a time to meet, change what is in their calendar, or start an automation from a change to it.
 ---
 
 # google-calendar
@@ -15,12 +15,12 @@ It needs `connect` running on the same engine and a Google account with Calendar
 - A person asks what is on today or this week: `google-calendar::agenda` with `days`, or `from` and `to` with their offset.
 - An automation briefs a person on their day: `google-calendar::agenda`; each event says its account, calendar, whether it is all-day, and how the person answered.
 - Finding a time to meet: `google-calendar::free-busy` across every account, then pick a gap in `busy`. Give a colleague's address in `calendar_ids` to see theirs where the account may; when `complete` is false a calendar could not be read, and a gap is not proof of free time.
-- A person asks to put something in their calendar: `google-calendar::events::create`. A local time such as `2026-12-09T10:00` is taken in the calendar's time zone; a day such as `2026-12-09` makes an all-day event; `meet` adds a Google Meet link.
-- A person accepts or declines an invitation: `google-calendar::events::respond` with the event id from the agenda and its `calendar_id`. That answers one occurrence; to answer a whole repeating series, pass its `recurring_event_id` as the id.
-- A person moves or renames a meeting, changes its guests or makes it repeat: `google-calendar::events::update` with only what changes; for a repeating event pass the series id to change every occurrence, or an occurrence's id for that one.
-- A person cancels a meeting: `google-calendar::events::delete`, with `send_updates` `all` to tell the guests.
+- A person asks to put something in their calendar: `google-calendar::events::create`. A local time such as `2026-12-09T10:00` is taken in the calendar's time zone; a day such as `2026-12-09` makes an all-day event; `meet` adds a Google Meet link. With guests: `google-calendar::events::create-any`.
+- A person accepts or declines an invitation: `google-calendar::events::respond` with the event id from the agenda and its `calendar_id`; asks the person. That answers one occurrence; to answer a whole repeating series, pass its `recurring_event_id` as the id.
+- A person moves or renames an event or makes it repeat: `google-calendar::events::update` with only what changes, or `google-calendar::events::update-any` when others are on it or its guests change; for a repeating event pass the series id to change every occurrence, or an occurrence's id for that one.
+- A person deletes an event: `google-calendar::events::delete`; a meeting with guests: `google-calendar::events::delete-any`, with `send_updates` `all` to email them.
 - A repeating event: `google-calendar::events::create` with `recurrence` lines such as `RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10`; read a series with `google-calendar::events::list` (each series once, with its rules) and its dates with `google-calendar::events::instances`.
-- A person is away or needs to focus: `google-calendar::out-of-office::create` or `google-calendar::focus-time::create`, with `auto_decline` to decline invitations meanwhile; where they work: `google-calendar::working-location::set`.
+- A person is away or needs to focus: `google-calendar::out-of-office::create`, or `google-calendar::focus-time::create` (`google-calendar::focus-time::create-declining` to decline invitations meanwhile); where they work: `google-calendar::working-location::set`.
 - A person wants an .ics file in or out: `google-calendar::events::import-ics` with the file's text, `google-calendar::calendars::export` for one.
 - A function fails with `NeedsAnotherRoute`: Google's API does not offer it; tell the person what it says and the planned route rather than trying another way.
 - A person shares a calendar or asks who sees it: `google-calendar::acl::list`, then `google-calendar::acl::create`, `google-calendar::acl::update` or `google-calendar::acl::delete`.
@@ -29,13 +29,18 @@ It needs `connect` running on the same engine and a Google account with Calendar
 
 ## Boundaries
 
+- `AsksFirst` means nothing was changed, because others are on the event, would see it, or something could be lost: call the function in `function_id`, which asks the person.
+- The functions that ask fail with `NeedsPersonApproval` until the person approves exactly that call. They take what the thing is now, which the person reads: `calendar_name` from `google-calendar::calendars::list`, and `summary_now`, `start_now`, `organizer_now` (null for the calendar's own), `repeats_now` and `guests_now` (attendees whose `self` is false) from `google-calendar::events::get`. `NotWhatWasApproved` says which did not hold: read again.
+- `public_calendar` and `public_destination` are true when `google-calendar::acl::list` has a `default` rule, or the account may not read it.
+- The person reads every guest a call names, so only as many as fit one line go in one call: add the rest with another `google-calendar::events::update-any`.
+- An update hands back what it replaced as `before`; give it back to undo it.
+- `google-calendar::calendar-list::remove` may lose a calendar until its owner shares it again: hide it with `google-calendar::calendar-list::update` instead.
 - It is not told of changes as they happen yet: the watch functions refuse until a public address takes Google's notices. Meanwhile look again: `google-calendar::events::list` with `updated_since` for events; list sharing, the calendar list and settings whole. It reads settings but cannot change them.
 - `google-calendar::calendars::delete` and `google-calendar::calendars::clear` delete events for good; `google-calendar::acl::create` with `scope_type` `default` makes a calendar public.
-- `google-calendar::events::update` with `attendees` replaces the guest list; guests kept keep their answers.
 - An all-day event's end is the day after its last day, in what it answers and what it takes.
 - `google-calendar::free-busy` answers busy intervals, not free slots, and never event titles.
 - A create or answer that fails with `UnexpectedAnswer` or `ServiceUnavailable` may have happened: look before sending it again. A create given its own `id` cannot be made twice.
-- Creating an event with `send_updates` `all` emails the guests; without it Google sends no invitations, though it may still send some notices.
+- Guests who use Google Calendar see every change there. `send_updates` only decides whom Google emails: guests not on Google Calendar unless given, `all`, or `none`.
 - A new event's Meet link may not be there yet: read the event again with `google-calendar::events::get`.
 
 ## Functions
@@ -44,15 +49,19 @@ It needs `connect` running on the same engine and a Google account with Calendar
 - `google-calendar::free-busy` — busy intervals merged across accounts, and each account's own.
 - `google-calendar::calendars::list` — each account's calendars with ids, time zones, access and whether they are shown.
 - `google-calendar::events::get`, `google-calendar::events::list`, `google-calendar::events::instances` — one event; a calendar's events with their recurrence; a series' occurrences.
-- `google-calendar::events::create`, `google-calendar::events::update`, `google-calendar::events::delete` — make, change (reschedule, guests, recurrence, Meet link) and cancel events.
-- `google-calendar::events::respond` — accept, decline or tentatively accept an invitation; other guests stay as they are.
-- `google-calendar::events::move`, `google-calendar::events::import`, `google-calendar::events::quick-add` — move an event to another calendar, copy one in by its UID, make one from a sentence.
-- `google-calendar::calendars::get`, `google-calendar::calendars::create`, `google-calendar::calendars::update`, `google-calendar::calendars::delete`, `google-calendar::calendars::clear`, `google-calendar::calendars::transfer` — calendars themselves.
+- `google-calendar::events::create`, `google-calendar::events::update`, `google-calendar::events::delete`, `google-calendar::events::move`, `google-calendar::events::duplicate` — make, change, delete, move and copy events nobody but the person is on.
+- `google-calendar::events::create-any`, `google-calendar::events::update-any`, `google-calendar::events::delete-any`, `google-calendar::events::move-any`, `google-calendar::events::duplicate-any` — the same with guests, for invitations and where others would see it; asks the person.
+- `google-calendar::events::respond` — accept, decline or tentatively accept an invitation; asks the person.
+- `google-calendar::events::quick-add` — make an event from a sentence, inviting whom Google reads in it; asks the person.
+- `google-calendar::events::import`, `google-calendar::events::import-ics`, `google-calendar::calendars::export` — copy an event in by its UID; .ics files in and out. An event that is there already stays as it is.
+- `google-calendar::focus-time::create`, `google-calendar::birthdays::create` — block focus time; a yearly birthday.
+- `google-calendar::focus-time::create-declining`, `google-calendar::out-of-office::create`, `google-calendar::working-location::set` — decline invitations, or tell others where the person is; asks the person.
+- `google-calendar::calendars::get`, `google-calendar::calendars::create`, `google-calendar::calendars::update` — a calendar itself: read, make, rename.
+- `google-calendar::calendars::update-any`, `google-calendar::calendars::delete`, `google-calendar::calendars::clear`, `google-calendar::calendars::transfer` — take labels off or set working hours, delete one, empty the primary one, give one away; asks the person.
 - `google-calendar::calendar-list::get`, `google-calendar::calendar-list::add`, `google-calendar::calendar-list::update`, `google-calendar::calendar-list::remove` — which calendars the account has, shows and in what colour.
-- `google-calendar::acl::list`, `google-calendar::acl::get`, `google-calendar::acl::create`, `google-calendar::acl::update`, `google-calendar::acl::delete` — who a calendar is shared with.
+- `google-calendar::acl::list`, `google-calendar::acl::get` — who a calendar is shared with.
+- `google-calendar::acl::create`, `google-calendar::acl::update`, `google-calendar::acl::delete` — share it, change a role, stop; asks the person.
 - `google-calendar::colors::get`, `google-calendar::settings::list`, `google-calendar::settings::get` — the palette and the account's settings.
-- `google-calendar::events::duplicate`, `google-calendar::events::import-ics`, `google-calendar::calendars::export` — copy an event; .ics files in and out.
-- `google-calendar::out-of-office::create`, `google-calendar::focus-time::create`, `google-calendar::working-location::set`, `google-calendar::birthdays::create` — Google Calendar's own kinds of event.
 - `google-calendar::events::restore`, `google-calendar::events::propose-time`, `google-calendar::events::change-owner`, `google-calendar::events::email-guests`, `google-calendar::calendars::print`, `google-calendar::appointment-schedules::create`, `google-calendar::settings::update`, `google-calendar::calendar-list::subscribe-url`, `google-calendar::calendars::secret-address`, `google-calendar::rooms::list`, `google-calendar::tasks::list`, `google-calendar::tasks::create` — not offered by Google's API: each refuses with `NeedsAnotherRoute`, naming the planned route.
 - `google-calendar::events::watch`, `google-calendar::acl::watch`, `google-calendar::calendar-list::watch`, `google-calendar::settings::watch`, `google-calendar::channels::stop` — being told of changes as they happen; each refuses with `NeedsAnotherRoute` until a public address takes Google's notices.
 - `google-calendar::on-event-changed` — the calendar event: observe it, never call it (only google-calendar does).

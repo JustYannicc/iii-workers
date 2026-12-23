@@ -294,6 +294,7 @@ test("the calendars of every account, hidden ones too, with what the account may
   assert.deepEqual(calendars[0], {
     access_role: "owner",
     account: "personal",
+    calendar_name: "ada@example.com",
     color: "#9fe1e7",
     default_reminders: [],
     email_notifications: [],

@@ -99,6 +99,13 @@ export const Event = Schema.Struct({
     })
   ).annotate({ description: "Google Drive files attached to it." }),
   attendees: Schema.Array(Attendee),
+  attendees_omitted: Schema.Boolean.annotate({
+    description: "Google left some guests out of attendees.",
+  }),
+  auto_decline: Schema.Literals(["none", "all", "new"]).annotate({
+    description:
+      "Which invitations at its time an out of office or focus time event declines.",
+  }),
   busy: Schema.Boolean.annotate({
     description:
       "The event blocks time; false for one marked free (Google's transparency).",
@@ -133,8 +140,13 @@ export const Event = Schema.Struct({
     description:
       "What the account answered the invitation; null when it is not a guest, such as its own event without guests.",
   }),
+  organizer: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The organizer's address: the calendar's own for an event made in it.",
+  }),
   organizer_self: Schema.Boolean.annotate({
-    description: "The account organizes the event.",
+    description:
+      "The calendar organizes the event; false for an invitation from someone else.",
   }),
   recurrence: Schema.Array(Schema.String).annotate({
     description:
