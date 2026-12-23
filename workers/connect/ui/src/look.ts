@@ -69,6 +69,9 @@ export interface AccountTitle {
 
 export const accountTitle = (row: AccountRow): AccountTitle => {
   const who = knownWho(row);
+  if (row.title !== undefined) {
+    return who === undefined ? { title: row.title } : { title: row.title, who };
+  }
   if (!row.named) {
     return { title: row.displayName ?? who ?? row.serviceName ?? "Account" };
   }
@@ -113,8 +116,8 @@ export const removalWords = (suite: SuiteRow): string => {
 export const renameStart = (
   row: AccountRow
 ): { readonly initial: string; readonly placeholder: string } =>
-  row.named
-    ? { initial: row.account, placeholder: "work" }
+  row.named || row.title !== undefined
+    ? { initial: row.title ?? row.account, placeholder: "work" }
     : { initial: "", placeholder: accountTitle(row).title };
 
 const KEY_UNCHECKED: Look = {

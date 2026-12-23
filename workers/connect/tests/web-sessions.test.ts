@@ -2093,35 +2093,49 @@ for (const connected of [false, true]) {
   });
 }
 
-test("a website account is renamed in what is shown alone, and two never show the same name", async () => {
+/** Renames a website account, as the page does. */
+const renameTo = (account: string, to: string) =>
+  renameAccountLive.handler({ account, service: network.id, to });
+
+const names = listAccountsLive
+  .handler({})
+  .pipe(
+    Effect.map(({ accounts }) =>
+      accounts.map((row) => [row.account, row.title, row.display_name])
+    )
+  );
+
+test("a website account is renamed in what is shown alone, back again too, and two never share a name", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* renames() {
       yield* services.set(network.id, network);
       yield* keep("main");
-      yield* keep("main-2");
-      const renamed = yield* renameAccountLive.handler({
-        account: "main-2",
-        service: network.id,
-        to: "work",
-      });
-      assert.equal(renamed.account, "main-2");
-      const taken = yield* Effect.flip(
-        renameAccountLive.handler({
-          account: "main",
-          service: network.id,
-          to: "work",
-        })
-      );
+      yield* keepWaitingWebAccount(network, "network", "work", true);
+      const renamed = yield* renameTo("work", "2026");
+      assert.equal(renamed.account, "work");
+      assert.deepEqual(yield* names, [
+        ["main", undefined, "Network"],
+        ["work", "2026", "2026"],
+      ]);
+      const taken = yield* Effect.flip(renameTo("main", "2026"));
       assert.equal(taken._tag, "NameTaken");
-      const { accounts } = yield* listAccountsLive.handler({});
-      return accounts.map((row) => [row.account, row.display_name]);
+      // Nor does a new account get a name another one is shown under.
+      const made = yield* keepWaitingWebAccount(
+        network,
+        "network",
+        "2026",
+        true
+      );
+      assert.ok(Option.isNone(made.kept));
+      yield* renameTo("work", "work");
+      return yield* names;
     })
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, [
-    ["main", "Network"],
-    ["main-2", "work"],
+    ["main", undefined, "Network"],
+    ["work", undefined, "work"],
   ]);
 });

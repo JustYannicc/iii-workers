@@ -1,6 +1,6 @@
 // The functions other workers and agents call. Each puts what it learns on its wide event: the
 // service, the account by its name, the outcome. Never a token.
-import { Effect, Option } from "effect";
+import { Effect, Option, Struct } from "effect";
 import { appCaller, callerIs, EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -379,7 +379,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
     const log = yield* EvlogLogger;
     const { name, record, service, suite } = yield* resolveAccount(input);
     log.set({ connect: { to: input.to } });
-    if (input.to === record.account) {
+    if (input.to === (record.title ?? record.account)) {
       return { account: record.account, service: suite };
     }
     const members = (yield* services.list).filter(
@@ -387,7 +387,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
     );
     const web = webSites(members).length > 0;
     const taken = yield* storedAccount({ account: input.to, service: suite });
-    if (Option.isSome(taken)) {
+    if (Option.isSome(taken) && input.to !== record.account) {
       return yield* new NameTaken({ account: input.to, service: suite });
     }
     if (web) {
@@ -399,7 +399,11 @@ export const renameAccountLive = implement(renameAccount, (input) =>
         return yield* new NameTaken({ account: input.to, service: suite });
       }
       yield* modifyAccount(record, (stored) =>
-        Option.some({ ...stored, title: input.to })
+        Option.some(
+          input.to === record.account
+            ? Struct.omit(stored, ["title"])
+            : { ...stored, title: input.to }
+        )
       );
       return { account: record.account, service: suite };
     }

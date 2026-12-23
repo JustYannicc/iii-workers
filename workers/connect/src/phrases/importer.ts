@@ -32,7 +32,7 @@ export const importerPhrases = {
     "That sign-in was not granted what any {{suite}} service here needs.",
   "importer.no-identity": "{{suite}} would not say who signed in.",
   "importer.other-site":
-    "This account is connected to another address now. Use Add another account for this one.",
+    "This account is connected to another address now. Give this one another name.",
   "importer.wrong-person":
     "This account is another person's, not the one this sign-in is for.",
   "importer.already-connected":
