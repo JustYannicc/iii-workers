@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { Mark } from "service-logos/mark";
 
 import { labLogos } from "../lab-logos.ts";
 import type { LabIdentity } from "./lab-name.ts";
 
 // A lab's series colour in charts and bars. State (out, flagged, failing) always uses the
 // destructive and warning tokens with an icon and words, so a lab hue never has to say anything on
-// its own. Provider icons keep their own colours; a missing icon uses the label badge.
+// its own. Logos keep their own colours; a lab without one gets its initial.
 const colors = new Map([
   ["codex", "var(--lab-codex)"],
   ["claude", "var(--lab-claude)"],
@@ -26,9 +26,10 @@ export const labMarkSizes = {
   large: "pool-lab-large",
 };
 
+const labMarkPixels = { small: 16, medium: 18, forecast: 20, large: 24 };
+
 /**
- * A lab's logo tile, the same in every overview section: the provider app's own icon when the pool
- * view supplies one, else the product logo the overview mock uses, else the lab name's initial.
+ * A lab's logo, the same in every overview section, else the lab name's initial on a tile.
  * Until the pool view lists the lab, the tile stays blank, like its name.
  */
 export const LabMark = function LabMark({
@@ -40,8 +41,7 @@ export const LabMark = function LabMark({
   identity: LabIdentity | undefined;
   size?: keyof typeof labMarkSizes;
 }) {
-  const logo = labLogos[provider];
-  const [broken, setBroken] = useState<readonly string[]>([]);
+  const logo = labLogos.get(provider);
   const tile = `pool-lab-tile ${labMarkSizes[size]}`;
   if (identity === undefined) {
     return (
@@ -52,23 +52,14 @@ export const LabMark = function LabMark({
       />
     );
   }
-  if (logo !== undefined && !broken.includes(logo)) {
+  if (logo !== undefined) {
     return (
       <span
         aria-hidden="true"
         data-lab-mark="logo"
-        // The mock's white tile in both schemes: these logos are drawn for a light ground.
         className={`pool-lab-logo ${tile}`}
       >
-        <img
-          src={logo}
-          alt=""
-          draggable={false}
-          className="pool-lab-image"
-          onError={() => {
-            setBroken((previous) => [...previous, logo]);
-          }}
-        />
+        <Mark decorative logo={logo} size={labMarkPixels[size]} />
       </span>
     );
   }

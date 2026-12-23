@@ -1,6 +1,6 @@
 # service-logos
 
-The logo of each service a worker of this repository offers, by its service id (`todoist`, `google-drive`, `zoho-people`), for any page that shows services: a page in iii's console or one outside it. It also has the marks of services a deployment declares to Connect (`cloudflare`, `github`, `notion`, `slack`), found by the service's id or by the `logo` its entry names (Connect's README, "Services whoever runs the engine declares"), and of iii's own workers with a row on Connections (`judge-typesafe`, `mcp-client`).
+The logo of each service a worker of this repository offers, by its service id (`todoist`, `google-drive`, `zoho-people`), for any page that shows services: a page in iii's console or one outside it. It also has the marks of services a deployment declares to Connect (`cloudflare`, `github`, `notion`, `slack`), found by the service's id or by the `logo` its entry names (Connect's README, "Services whoever runs the engine declares"), of iii's own workers with a row on Connections (`judge-typesafe`, `mcp-client`), and of the models a page names (`claude`, `codex`, `grok`, `openai`, `xai`).
 
 ```tsx
 import { ServiceLogo } from "service-logos/react";
@@ -26,11 +26,11 @@ An entry has an `icon` or a `site`, never both. `site` is the vendor's public HT
 
 The generator picks the first eligible mark in this order. Pages receive only the selected drawings in `src/icons.ts`. Neither the page nor a server contacts a logo library. The generator uses `@babel/parser` from the root manifest. It adds no new dependency in the repository.
 
-A page that shows one known service draws it with `Mark` from `service-logos/mark` and the data its worker looked up with `logoOf`, as the shared settings form does. `Mark` and the plug (`service-logos/plug`) import no catalogue.
+A page that shows one known service draws it with `Mark` from `service-logos/mark` and the data its worker looked up with `logoOf`, as the shared settings form does. A page that shows a few it knows from the start (AWS's header, the labs on the gateway's Models page) takes them by name from `service-logos/icons` (`iconAws`, `iconClaude`): its bundle then holds those and not the others. `Mark` and the plug (`service-logos/plug`) import no catalogue.
 
-Every page importing `ServiceLogo` ships all 57 marks. With React external, the component and its data take about 86 KB minified and 31 KB gzipped. That size is acceptable for now because any service can appear at runtime and all marks stay available offline.
+Every page importing `ServiceLogo` ships all 59 marks. With React external, the component and its data take about 91 KB minified and 33 KB gzipped. That size is acceptable for now because any service can appear at runtime and all marks stay available offline.
 
-1. [svgl](https://github.com/pheralb/svgl/tree/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2) supplies 38 marks from 45 files. Its [MIT licence](vendor/svgl/LICENSE) is included in the generated file. Keep the notice when redistributing a bundle. [The catalogue](https://github.com/pheralb/svgl/blob/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2/src/data/svgs.ts) gives product links and sometimes brand guidelines. These entries have no separate licence or redistribution notes. [The pin](vendor/svgl-pin.json) records the repository licence, redistribution decision, product URL and each available `brandUrl` (such as Clerk, Firecrawl, GitHub, LinkedIn, OpenAI, PostHog, Sentry and YouTube). Missing or refused redistribution approval and non-MIT entries fail generation.
+1. [svgl](https://github.com/pheralb/svgl/tree/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2) supplies 40 marks from 48 files. Its [MIT licence](vendor/svgl/LICENSE) is included in the generated file. Keep the notice when redistributing a bundle. [The catalogue](https://github.com/pheralb/svgl/blob/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2/src/data/svgs.ts) gives product links and sometimes brand guidelines. These entries have no separate licence or redistribution notes. [The pin](vendor/svgl-pin.json) records the repository licence, redistribution decision, product URL and each available `brandUrl` (such as Clerk, Firecrawl, GitHub, LinkedIn, OpenAI, PostHog, Sentry and YouTube). Missing or refused redistribution approval and non-MIT entries fail generation.
 2. [Simple Icons](https://simpleicons.org) supplies the next 15 marks. The package is CC0-1.0, but individual icons can have other licences. The generator refuses any stated licence other than CC0-1.0. That excludes Anki (AGPL-3.0-only), whose icon comes from its site.
 3. [gilbarbara/logos](https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/LICENSE.txt) supplies Exa. [Its CC0-1.0 pin](vendor/logos-pin.json) also includes Firecrawl, which svgl takes precedence over.
 4. [scripts/own.ts](scripts/own.ts) draws the icons of this repository's own workers on Connections (Gateway, Messages Bridges) and the plug.
@@ -45,6 +45,7 @@ Atlassian, Gmail, Google, Google Calendar, Drive, Meet, Sheets, Slides, Grafana,
 
 - AWS and LinkedIn come from svgl. Both asked Simple Icons to remove their marks. Here each only names the service a person connects, which is what a trademark is for, unaltered and never as this project's own.
 - Only the light file is pinned for a mark in one dark colour, which takes the text colour (GitHub, MCP, OpenAI, TypeSafe), and for one whose light file shows on both themes (Clerk, WorkOS). svgl has PostHog's dark drawing only in its wordmark, where the hedgehog is white. The generator paints it so.
+- OpenAI's file has a wide empty margin. The generator crops it to the mark, so it is as large as the others.
 - A product no source has a mark for wears its vendor's: Google's for Admin, Contacts and Health, Atlassian's for Jira Service Management.
 - Zoho's mark in every source is a wide wordmark that cannot be read at 24 px. Zoho's own site icon can, so Zoho has a `site`.
 - Google Maps keeps Simple Icons because svgl's `googleMaps.svg` contains a script element.
@@ -60,7 +61,7 @@ The following sources do not grant permission to redistribute the marks in this 
 
 ## Connections coverage
 
-Of the 98 IDs, 53 use svgl, 27 use a mark from Simple Icons or gilbarbara, 2 have an icon drawn here, 15 take the vendor's site icon while Connect runs and `sample-service` has none.
+Of the 103 IDs, 58 use svgl, 27 use a mark from Simple Icons or gilbarbara, 2 have an icon drawn here, 15 take the vendor's site icon while Connect runs and `sample-service` has none.
 
 The table covers the services registered by workers, including the sample worker, all IDs in `src/services.ts` and installed workers with connection needs. The page uses the suite ID (or a declared logo ID) for the sign-in, the service ID for each enabled service and input, and the network service ID for each step row. The installed list uses the worker name. It omits a worker already shown in a step row, so `messages-bridges` appears there only when no network row is shown.
 
@@ -78,9 +79,11 @@ The second column lists the bundled svgl files. Firecrawl uses its orange varian
 | `audible-app` | — | Simple Icons | — |
 | `aws` | `aws_light.svg` / `aws_dark.svg` | — | — |
 | `chatgpt` | `openai.svg` | — | — |
+| `claude` | `claude-ai-icon.svg` | Simple Icons | — |
 | `clerk` | `clerk-icon-light.svg` | Simple Icons | — |
 | `cloakbrowser` | — | — | `cloakbrowser.dev` |
 | `cloudflare` | `cloudflare.svg` | Simple Icons | — |
+| `codex` | `openai.svg` | — | — |
 | `confluence` | — | Simple Icons | — |
 | `dropout` | — | — | `www.dropout.tv` |
 | `exa` | — | gilbarbara | — |
@@ -120,6 +123,7 @@ The second column lists the bundled svgl files. Firecrawl uses its orange varian
 | `google-sheets` | `google-sheets.svg` | Simple Icons | — |
 | `google-slides` | `google-slides.svg` | Simple Icons | — |
 | `grafana` | `grafana.svg` | Simple Icons | — |
+| `grok` | `grok-light.svg` / `grok-dark.svg` | — | — |
 | `home-assistant` | `home-assistant.svg` | Simple Icons | — |
 | `jira` | — | Simple Icons | — |
 | `jira-service-management` | `atlassian.svg` | Simple Icons | — |
@@ -141,6 +145,7 @@ The second column lists the bundled svgl files. Firecrawl uses its orange varian
 | `npm` | — | Simple Icons | — |
 | `obsidian` | `obsidian.svg` | Simple Icons | — |
 | `onepassword` | `1password-light.svg` / `1password-dark.svg` | Simple Icons | — |
+| `openai` | `openai.svg` | — | — |
 | `patreon` | `patreon.svg` / `patreon_dark.svg` | Simple Icons | — |
 | `planetscale` | `planetscale.svg` / `planetscale_dark.svg` | Simple Icons | — |
 | `plex` | — | Simple Icons | — |
@@ -163,6 +168,7 @@ The second column lists the bundled svgl files. Firecrawl uses its orange varian
 | `vercel` | `vercel.svg` / `vercel_dark.svg` | Simple Icons | — |
 | `withings` | — | — | `developer.withings.com` |
 | `workos` | `workos.svg` | — | — |
+| `xai` | `grok-light.svg` / `grok-dark.svg` | — | — |
 | `youtube` | `youtube.svg` | Simple Icons | — |
 | `youtube-manage` | `youtube.svg` | Simple Icons | — |
 | `zendesk` | — | Simple Icons | — |

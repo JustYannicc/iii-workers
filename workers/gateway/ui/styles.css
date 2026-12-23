@@ -67,10 +67,6 @@
   --radius-pool-md: 6px;
   --radius-pool-lg: 8px;
   --radius-pool-indicator: 2px;
-  --shadow-pool-lab-tile: 0 0 0 1px
-    color-mix(in srgb, var(--pool-black) 10%, transparent);
-  --shadow-pool-lab-tile-dark: 0 0 0 1px
-    color-mix(in srgb, var(--pool-white) 10%, transparent);
   --pool-choice-active: var(--pool-bg);
   --pool-choice-active-dark: color-mix(
     in srgb,
@@ -98,7 +94,6 @@
   --lab-codex: var(--lab-codex-dark);
   --lab-claude: var(--lab-claude-dark);
   --lab-kimi: var(--lab-kimi-dark);
-  --shadow-pool-lab-tile: var(--shadow-pool-lab-tile-dark);
   --pool-choice-active: var(--pool-choice-active-dark);
 }
 

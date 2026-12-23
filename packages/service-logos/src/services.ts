@@ -5,7 +5,8 @@
 // icon from there while it runs. `pnpm check:worker` fails for a service with neither.
 // A more specific id Connect uses (`luma-api`, `plex-tv`, `google-maps-routes`) takes the entry of
 // the longest id here it starts with. Some ids have no worker of ours behind them: the ones a deployment declares to Connect
-// (`cloudflare`, `github`, `notion`) and iii's own workers (`judge-typesafe`, `mcp-client`).
+// (`cloudflare`, `github`, `notion`), iii's own workers (`judge-typesafe`, `mcp-client`) and the
+// models a page names (`claude`, `codex`, `grok`, `openai`, `xai`).
 // `scripts/generate.ts` copies only the icons named here into `icons.ts`.
 
 export interface Service {
@@ -25,9 +26,11 @@ export const SERVICES = {
   audible: { icon: "audible", title: "Audible" },
   aws: { icon: "aws", title: "AWS" },
   chatgpt: { icon: "openai", title: "ChatGPT" },
+  claude: { icon: "claude", title: "Claude" },
   clerk: { icon: "clerk", title: "Clerk" },
   cloakbrowser: { site: "https://cloakbrowser.dev/", title: "CloakBrowser" },
   cloudflare: { icon: "cloudflare", title: "Cloudflare" },
+  codex: { icon: "openai", title: "Codex" },
   confluence: { icon: "confluence", title: "Confluence" },
   dropout: { site: "https://www.dropout.tv/", title: "Dropout" },
   exa: { icon: "exa", title: "Exa" },
@@ -51,6 +54,7 @@ export const SERVICES = {
   "google-sheets": { icon: "googlesheets", title: "Google Sheets" },
   "google-slides": { icon: "googleslides", title: "Google Slides" },
   grafana: { icon: "grafana", title: "Grafana" },
+  grok: { icon: "grok", title: "Grok" },
   "home-assistant": { icon: "homeassistant", title: "Home Assistant" },
   jira: { icon: "jira", title: "Jira" },
   "jira-service-management": {
@@ -78,6 +82,7 @@ export const SERVICES = {
   npm: { icon: "npm", title: "npm" },
   obsidian: { icon: "obsidian", title: "Obsidian" },
   onepassword: { icon: "1password", title: "1Password" },
+  openai: { icon: "openai", title: "OpenAI" },
   patreon: { icon: "patreon", title: "Patreon" },
   planetscale: { icon: "planetscale", title: "PlanetScale" },
   plex: { icon: "plex", title: "Plex" },
@@ -95,6 +100,7 @@ export const SERVICES = {
   vercel: { icon: "vercel", title: "Vercel" },
   withings: { site: "https://developer.withings.com/", title: "Withings" },
   workos: { icon: "workos", title: "WorkOS" },
+  xai: { icon: "grok", title: "xAI" },
   youtube: { icon: "youtube", title: "YouTube" },
   zendesk: { icon: "zendesk", title: "Zendesk" },
   zoho: { site: "https://www.zoho.com/", title: "Zoho" },

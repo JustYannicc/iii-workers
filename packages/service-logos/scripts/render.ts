@@ -28,6 +28,13 @@ export const wantedSlugs = (): string[] =>
     ]),
   ].toSorted();
 
+/** `own-gateway` is exported as `iconOwnGateway`, `1password` as `icon1password`. */
+const exportName = (slug: string) =>
+  `icon${slug
+    .split("-")
+    .map((word) => `${word[0]?.toUpperCase() ?? ""}${word.slice(1)}`)
+    .join("")}`;
+
 /** `src/icons.ts`, from the pinned icons by slug; throws on a missing or refused icon. */
 export const render = (
   bySlug: ReadonlyMap<string, SimpleIcon>,
@@ -86,9 +93,9 @@ export const render = (
       title,
     })
       .filter(([, value]) => value !== undefined)
-      .map(([key, value]) => `    ${key}: ${JSON.stringify(value)},`)
+      .map(([key, value]) => `  ${key}: ${JSON.stringify(value)},`)
       .join("\n");
-    return `  ${JSON.stringify(slug)}: {\n${fields}\n  },`;
+    return { name: exportName(slug), slug, source: fields };
   });
   return `// Written by scripts/generate.ts from simple-icons ${version},
 // ${pin.repository} at ${pin.commit} and
@@ -100,8 +107,11 @@ ${notice.trim()}
 */
 import type { Icon } from "./drawing.ts";
 
+// One export per mark, so a page that draws a few it knows (service-logos/icons) carries those.
+${entries.map(({ name, source }) => `export const ${name} = {\n${source}\n} as const satisfies Icon;`).join("\n")}
+
 export const ICONS = {
-${entries.join("\n")}
+${entries.map(({ name, slug }) => `  ${JSON.stringify(slug)}: ${name},`).join("\n")}
 } as const satisfies Readonly<Record<string, Icon>>;
 `;
 };

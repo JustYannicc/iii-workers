@@ -186,3 +186,26 @@ test("a declared row's marks are here: Cloudflare's and Tailscale's, and an id t
     assert.equal(logo.title, title, service);
   }
 });
+
+test("a model's maker and its coding agent wear one mark", () => {
+  for (const [service, title, slug] of [
+    ["claude", "Claude", "claude"],
+    ["codex", "Codex", "openai"],
+    ["grok", "Grok", "grok"],
+    ["openai", "OpenAI", "openai"],
+    ["xai", "xAI", "grok"],
+  ] as const) {
+    assert.deepEqual(logoOf(service), { ...ICONS[slug], kind: "icon", title });
+  }
+  assert.match(
+    renderToStaticMarkup(ServiceLogo({ service: "claude" })),
+    /fill="#D97757"/u
+  );
+  // Black on a light page, white on a dark one.
+  assert.match(
+    renderToStaticMarkup(ServiceLogo({ service: "codex" })),
+    /fill="currentColor"/u
+  );
+  assert.equal(ICONS.grok.hex, "0A0A0A");
+  assert.equal(ICONS.grok.dark.hex, "FFFFFF");
+});

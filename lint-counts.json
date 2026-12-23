@@ -348,7 +348,6 @@
     "workers/gateway/src/limits.ts": 1,
     "workers/gateway/ui/src/account-row.tsx": 5,
     "workers/gateway/ui/src/format.ts": 2,
-    "workers/gateway/ui/src/lab-logos.ts": 1,
     "workers/gitlab/src/graphql.ts": 1,
     "workers/gitlab/tests/ci.test.ts": 1,
     "workers/gmail/live/fake-settings.ts": 1,

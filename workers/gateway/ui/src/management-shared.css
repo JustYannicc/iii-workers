@@ -56,21 +56,12 @@
   height: 30px;
   overflow: hidden;
   border-radius: 6px;
-  background: var(--pool-white);
-  box-shadow: var(--shadow-pool-lab-tile);
-  color: var(--pool-black);
   font-weight: 600;
 }
 [data-iii-ui="gateway"] .gateway-ui-tile[data-size="small"] {
   width: 20px;
   height: 20px;
   font-size: 11px;
-}
-[data-iii-ui="gateway"] .gateway-ui-tile img {
-  display: block;
-  width: 78%;
-  height: 78%;
-  object-fit: contain;
 }
 [data-iii-ui="gateway"] .gateway-ui-tile[data-initial] {
   background: var(--pool-muted);

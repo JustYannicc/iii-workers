@@ -152,6 +152,10 @@ const project = (
         ),
       };
     }
+    case "openai": {
+      // The file leaves a sixth of its width empty on each side; at 16 px the mark was too small.
+      return { box: "100 100 411 411", inks: [at(0)] };
+    }
     case "posthog": {
       // The hedgehog's black body comes first, since the first colour decides whether the mark
       // needs its dark drawing. No path overlaps another.

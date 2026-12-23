@@ -51,6 +51,7 @@ export const logoOf = (service: string, name?: string): Logo => {
     : { ...icon, kind: "icon", title };
 };
 
+export type { Icon } from "./drawing.ts";
 export { takesTextColour, vanishes } from "./colour.ts";
 export { ICONS } from "./icons.ts";
 export { SERVICES } from "./services.ts";
