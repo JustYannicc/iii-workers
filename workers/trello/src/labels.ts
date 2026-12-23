@@ -92,10 +92,15 @@ export const createLabelLive = implement(
           path: "/1/labels",
         })
         .pipe(service.as(Label));
-      yield* asAsked("label", made.id, {
-        color: [color, made.color],
-        name: [name, made.name],
-      });
+      yield* asAsked(
+        "label",
+        made.id,
+        {
+          color: [color, made.color],
+          name: [name, made.name],
+        },
+        "made"
+      );
       return made;
     })
 );

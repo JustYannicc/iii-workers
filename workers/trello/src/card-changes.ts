@@ -11,9 +11,10 @@ import {
   heldTo,
   isCard,
   isList,
-  isPublic,
+  isSeenBy,
   placed,
   quoted,
+  seenThere,
 } from "./approved.ts";
 import {
   Card,
@@ -35,6 +36,7 @@ export const copyCardLive = implement(
     to_list_id,
     to_list_name,
     to_public_board,
+    to_workspace_board,
     ...card
   }) =>
     Effect.gen(function* copying() {
@@ -55,12 +57,10 @@ export const copyCardLive = implement(
         (target.id !== idBoard) === to_another_board,
         "other_board"
       );
-      yield* heldTo(
-        "list",
-        to_list_id,
-        (yield* isPublic(account, target.id)) === to_public_board,
-        "other_audience"
-      );
+      yield* isSeenBy(account, target.id, {
+        to_public_board,
+        to_workspace_board,
+      });
       const made = yield* service
         .send({
           account,
@@ -76,10 +76,15 @@ export const copyCardLive = implement(
         })
         .pipe(service.as(Card));
       yield* note({ card_id: made.id });
-      yield* asAsked("card", made.id, {
-        list: [to_list_id, made.idList],
-        name: [name, made.name],
-      });
+      yield* asAsked(
+        "card",
+        made.id,
+        {
+          list: [to_list_id, made.idList],
+          name: [name, made.name],
+        },
+        "made"
+      );
       return made;
     })
 );
@@ -106,21 +111,19 @@ const taking = (keep: readonly string[] | undefined) =>
     : `with its ${keep.join(", ")}`;
 
 /** Where a copy goes, and who then sees it. */
-const target = ({
-  to_another_board,
-  to_board_name,
-  to_public_board,
-}: Pick<
-  typeof copyCard.input.Type,
-  "to_another_board" | "to_board_name" | "to_public_board"
->) => {
-  const where = to_another_board
-    ? `of ANOTHER board, ${quoted(to_board_name)}`
+const target = (
+  to: Pick<
+    typeof copyCard.input.Type,
+    | "to_another_board"
+    | "to_board_name"
+    | "to_public_board"
+    | "to_workspace_board"
+  >
+) => {
+  const where = to.to_another_board
+    ? `of ANOTHER board, ${quoted(to.to_board_name)}`
     : "of the same board";
-  if (to_public_board) {
-    return `${where}, which is PUBLIC: anyone on the internet can then see the copy`;
-  }
-  return to_another_board ? `${where}, whose members then see it` : where;
+  return `${where}, ${seenThere(to, "the copy")}`;
 };
 
 export const describeCopyCardLive = implementDescription(
@@ -134,9 +137,10 @@ export const describeCopyCardLive = implementDescription(
     to_board_name,
     to_list_name,
     to_public_board,
+    to_workspace_board,
     ...card
   }: typeof copyCard.input.Type) =>
-    `Copy ${cardOf(card)} into the list ${quoted(to_list_name)} ${target({ to_another_board, to_board_name, to_public_board })}${name === undefined ? "" : `, as ${quoted(name)}`}${placed(pos)}, ${taking(keep)}, as ${asAccount(account)}`
+    `Copy ${cardOf(card)} into the list ${quoted(to_list_name)} ${target({ to_another_board, to_board_name, to_public_board, to_workspace_board })}${name === undefined ? "" : `, as ${quoted(name)}`}${placed(pos)}, ${taking(keep)}, as ${asAccount(account)}`
 );
 
 export const describeDeleteCardLive = implementDescription(

@@ -113,12 +113,17 @@ export const createBoardLive = implement(
         })
         .pipe(service.as(ChangedBoard));
       yield* note({ board_id: made.id });
-      yield* asAsked("board", made.id, {
-        description: [desc, made.desc],
-        name: [name, made.name],
-        visibility: [visibility ?? "private", made.prefs?.permissionLevel],
-        workspace: [idOrganization, made.idOrganization],
-      });
+      yield* asAsked(
+        "board",
+        made.id,
+        {
+          description: [desc, made.desc],
+          name: [name, made.name],
+          visibility: [visibility ?? "private", made.prefs?.permissionLevel],
+          workspace: [idOrganization, made.idOrganization],
+        },
+        "made"
+      );
       return made;
     })
 );

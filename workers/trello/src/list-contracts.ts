@@ -13,6 +13,7 @@ import {
   onBoard,
   optional,
   position,
+  seenBy,
 } from "./fields.ts";
 import { List } from "./shapes.ts";
 
@@ -48,13 +49,22 @@ export const updateList = defineFunction({
     pos: position,
     to_board_id: optional(
       Id,
-      "Moves it, with its cards, to this board. Give to_board_name with it."
+      "Moves it, with its cards, to this board. Give to_board_name, to_public_board and to_workspace_board with it."
     ),
     to_board_name: Schema.optionalKey(nameNow("other board")),
+    to_public_board: Schema.optionalKey(seenBy.to_public_board),
+    to_workspace_board: Schema.optionalKey(seenBy.to_workspace_board),
   }).check(
-    Schema.makeFilter(({ closed, name, pos, to_board_id, to_board_name }) => {
-      if ((to_board_id === undefined) !== (to_board_name === undefined)) {
-        return "give to_board_id and to_board_name together";
+    Schema.makeFilter((input) => {
+      const { closed, name, pos, to_board_id } = input;
+      const move = [
+        to_board_id,
+        input.to_board_name,
+        input.to_public_board,
+        input.to_workspace_board,
+      ].filter((value) => value !== undefined);
+      if (move.length !== 0 && move.length !== 4) {
+        return "give to_board_id, to_board_name, to_public_board and to_workspace_board together";
       }
       return [closed, name, pos, to_board_id].some(
         (value) => value !== undefined

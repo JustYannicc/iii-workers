@@ -219,11 +219,12 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { ...LIST, name: "Next" },
       body: { closed: false, idBoard: BOARD_ID, name: "Next", pos: "top" },
-      line: 'Change the Trello list "To do" (5abbe4b7ddc1b351ef961415) of the board "Roadmap", as account work, for everyone on the board: bring it back, rename it to "Next", move it with its cards to the board "Roadmap" (dQHqCohZ), for everyone there, put it first',
+      line: 'Change the Trello list "To do" (5abbe4b7ddc1b351ef961415) of the board "Roadmap", as account work, for everyone on the board: bring it back, rename it to "Next", move it with its cards to the board "Roadmap" (dQHqCohZ), whose members then see its cards, put it first',
       paths: [
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
         "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
         "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",
         "PUT /1/lists/5abbe4b7ddc1b351ef961415",
       ],
     },
@@ -237,6 +238,8 @@ export const changes: readonly Change[] = [
       pos: "top",
       to_board_id: "dQHqCohZ",
       to_board_name: "Roadmap",
+      to_public_board: false,
+      to_workspace_board: false,
     },
   }),
   change({
@@ -252,7 +255,7 @@ export const changes: readonly Change[] = [
         name: "Next report",
         pos: "top",
       },
-      line: 'Copy the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" into the list "To do" of the same board, as "Next report", first, with its checklists, labels, as account work',
+      line: 'Copy the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" into the list "To do" of the same board, whose members then see the copy, as "Next report", first, with its checklists, labels, as account work',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
@@ -271,6 +274,7 @@ export const changes: readonly Change[] = [
       to_list_id: LIST_ID,
       to_list_name: "To do",
       to_public_board: false,
+      to_workspace_board: false,
     },
   }),
   change({

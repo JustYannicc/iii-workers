@@ -73,10 +73,15 @@ export const createAttachmentLive = implement(
           service: "Trello",
         });
       }
-      yield* asAsked("attachment", added.id, {
-        address: [addressOf(url), addressOf(added.url)],
-        name: [name, added.name],
-      });
+      yield* asAsked(
+        "attachment",
+        added.id,
+        {
+          address: [addressOf(url), addressOf(added.url)],
+          name: [name, added.name],
+        },
+        "made"
+      );
       return added;
     })
 );

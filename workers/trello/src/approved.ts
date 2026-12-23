@@ -104,9 +104,23 @@ export const isCard = Effect.fnUntraced(function* isCard(card: OnCard) {
   return found;
 });
 
-/** Whether anyone on the internet can see the board. */
-export const isPublic = (account: string | undefined, board: string) =>
-  service
+/** Who sees the board something goes to, as the call says it and the person reads it. */
+interface Audience {
+  readonly to_public_board: boolean;
+  readonly to_workspace_board: boolean;
+}
+
+/**
+ * Fails with NotWhatWasApproved unless the board is seen by whom the call says: anyone, its whole
+ * Workspace, or, with neither, its members alone. Trello's reference calls the last private in one
+ * place and board in another; a level it does not name refuses, whatever the call says.
+ */
+export const isSeenBy = Effect.fnUntraced(function* isSeenBy(
+  account: string | undefined,
+  board: string,
+  { to_public_board, to_workspace_board }: Audience
+) {
+  const { prefs } = yield* service
     .send({
       account,
       method: "GET",
@@ -119,9 +133,32 @@ export const isPublic = (account: string | undefined, board: string) =>
         Schema.Struct({
           prefs: Schema.Struct({ permissionLevel: Schema.String }),
         })
-      ),
-      Effect.map(({ prefs }) => prefs.permissionLevel === "public")
+      )
     );
+  const level = prefs.permissionLevel;
+  const known = ["public", "org", "private", "board"].includes(level);
+  yield* heldTo(
+    "board",
+    board,
+    known &&
+      (level === "public") === to_public_board &&
+      (level === "org") === to_workspace_board,
+    "other_audience"
+  );
+});
+
+/** Who then sees `what`, as the person reads it after the board's name. */
+export const seenThere = (
+  { to_public_board, to_workspace_board }: Audience,
+  what: string
+) => {
+  if (to_public_board) {
+    return `which is PUBLIC: anyone on the internet can then see ${what}`;
+  }
+  return to_workspace_board
+    ? `which its whole Workspace sees: everyone in the Workspace, not only the board's members, can then see ${what}`
+    : `whose members then see ${what}`;
+};
 
 /** The checklist is one of the card's, and called so. */
 export const isChecklist = Effect.fnUntraced(function* isChecklist(
@@ -214,14 +251,22 @@ const plain = (value: string | boolean | null | undefined) =>
     .replaceAll("\r\n", "\n")
     .trim();
 
-/** Fails with NotAsAsked when Trello answered a change with something else than was asked. */
-export const asAsked = (what: What, id: string, compared: Compared) => {
+/**
+ * Fails with NotAsAsked when Trello answered a change with something else than was asked. `did`
+ * says whether the thing is new, so that nobody makes it again.
+ */
+export const asAsked = (
+  what: What,
+  id: string,
+  compared: Compared,
+  did: "changed" | "made" = "changed"
+) => {
   const fields = Object.entries(compared).flatMap(([field, [asked, got]]) =>
     asked === undefined || plain(asked) === plain(got) ? [] : [field]
   );
   return fields.length === 0
     ? Effect.void
-    : Effect.fail(new NotAsAsked({ fields, id, what }));
+    : Effect.fail(new NotAsAsked({ fields, id, made: did === "made", what }));
 };
 
 /** Words as they are: quoted, so a quote or a line break in them cannot be misread. */

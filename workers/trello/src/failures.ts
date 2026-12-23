@@ -25,7 +25,7 @@ const WHY = {
   not_found:
     "was not found where this call says it is. For a comment, only the newest 1000 on the card are read",
   other_audience:
-    "is on a public board when this call says it is not, or the other way round",
+    "is seen by others than this call says: anyone, its whole Workspace, or its members alone",
   other_board:
     "is not on the board this call says, or is on the same one when it says another",
   reads_otherwise: "reads otherwise than this call says",
@@ -46,7 +46,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       "reads_otherwise",
     ]).annotate({
       description:
-        "reads_otherwise: its words are not the ones given. other_board: it is on another board than the call says. other_audience: its board is public when the call says not, or not when it says so. not_found: it is not on the card given, or not among the comments read.",
+        "reads_otherwise: its words are not the ones given. other_board: it is on another board than the call says. other_audience: the board is seen by others than to_public_board and to_workspace_board say. not_found: it is not on the card given, or not among the comments read.",
     }),
     what: What,
   }
@@ -63,9 +63,16 @@ export class NotAsAsked extends Schema.TaggedError<NotAsAsked>()("NotAsAsked", {
       "What the answer shows otherwise than asked, or not at all, by name.",
   }),
   id: Schema.String,
+  made: Schema.Boolean.annotate({
+    description:
+      "true when the thing with this id is new and exists now: do not make it again.",
+  }),
   what: What,
 }) {
   override get message() {
+    if (this.made) {
+      return `The ${this.what} was made and exists now, with the id ${this.id}, but Trello's answer does not show the ${this.fields.join(" and ")} that was asked for. Do not make it again: look at it, and change or remove it.`;
+    }
     return `The change was sent, but Trello's answer for the ${this.what} ${this.id} does not show the ${this.fields.join(" and ")} that was asked for. Look at it before trying again.`;
   }
 }
