@@ -12,6 +12,7 @@ from managed.tests.release_linux import check
 import gateway
 import installation
 import inside
+import inside_console
 import seeded_weeks
 import watch_stop
 
@@ -50,7 +51,8 @@ class ReleaseModes(unittest.TestCase):
     def test_installed_releases_reach_each_mode(self):
         modes = {"--host": [1, 2, 1], "--host-restarts": [1, 2, 1],
                  "--host-gateway": [1, 2, 1], "--host-supervised-front": [1, 2, 1],
-                 "--host-supervised-front-weeks": [1, 2], "--grace": [2]}
+                 "--host-supervised-front-weeks": [1, 2], "--host-supervised-front-console": [1, 2],
+                 "--grace": [2]}
         for code in (81, 82):
             modes[f"--host-watch-before-{code}"] = [1]
             modes[f"--host-watch-after-{code}"] = [2]
@@ -126,6 +128,7 @@ class ReleaseModes(unittest.TestCase):
 
         supervised = stub(inside, "scenarios", side_effect=scenarios)
         seeded = stub(seeded_weeks, "exercise")
+        console = stub(inside_console, "exercise")
 
         def ready(child, task, log):
             token = next(tokens)
@@ -159,6 +162,11 @@ class ReleaseModes(unittest.TestCase):
             self.assertEqual(seeded.call_args.args[2].directory, host / "unpacked-2")
             self.assertEqual(seeded.call_args.args[3], approvals[0])
             self.assertEqual(seeded.call_args.args[-1] % seeded_weeks.DAY, 0)
+        elif mode == "--host-supervised-front-console":
+            console.assert_called_once()
+            supervised.assert_not_called()
+            self.assertEqual(console.call_args.args[2].directory, host / "unpacked-2")
+            self.assertEqual(console.call_args.args[3], approvals[0])
         elif mode == "--host-supervised-front":
             seeded.assert_not_called()
             supervised.assert_called_once()
