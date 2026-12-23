@@ -12,6 +12,7 @@ import type {
   signIn,
   signInTab,
 } from "../../src/contracts.ts";
+import { freeName } from "../../src/own-label.ts";
 import { accountNames, readable } from "./account-name.ts";
 import { appOf } from "./oauth-client-rows.ts";
 import type { Installation } from "./page-lists.ts";
@@ -344,8 +345,6 @@ export interface SuiteRow {
     readonly options?: ServiceEntry["site_options"];
     readonly region?: string;
   };
-  /** Whether another account can be named here (a sign-in that asks the console nothing more). */
-  readonly canName: boolean;
   /**
    * The OAuth app nobody can sign in without, while the instance has none: where the app sends
    * people back, to register at the service, and the site it belongs to when apps are per site.
@@ -424,6 +423,19 @@ export const actionFor = (
   }
   return { input, kind: "sign-in" };
 };
+
+/**
+ * The name of an account beside the suite's own: one of connect's, which the page never shows. The
+ * person renames the account once it is there.
+ */
+export const anotherLabel = ({ accounts }: SuiteRow): string =>
+  freeName(accounts.map((row) => row.account));
+
+/** The sign-in that adds an account beside the suite's own. */
+export const anotherAction = (suite: SuiteRow): Action => ({
+  ...suite.connect,
+  input: { ...suite.connect.input, account: anotherLabel(suite) },
+});
 
 // Reconnect can only renew a service already enabled on this account.
 // Starting a different service is a separate Turn on action.
@@ -878,7 +890,6 @@ export const signInsOf = (
           )
           .map((account) => accountRow(account, sorted, peers)),
         ...appOf(apps.get(id), first, own),
-        canName: first.takes !== "key",
         connect: actionFor(first),
         id,
         name: first.suite_name,

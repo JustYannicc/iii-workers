@@ -481,7 +481,7 @@ test("the choice of one account leaves another's waiting sign-in alone", async (
     }),
   ]);
   await page.press("Add 2 services for ada@example.com");
-  await page.settled(/for the account called main/u);
+  await page.settled(/for ada@example\.com\./u);
   await page.submit();
   await page.shows(/likely reason/u);
   await page.press("Add 2 services for Work");
