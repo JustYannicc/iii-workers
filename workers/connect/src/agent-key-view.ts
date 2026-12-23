@@ -70,7 +70,7 @@ const body = (endpoint: string, token: string) => `${STYLE}
 <h1>Create a key for a coding agent</h1>
 <form id="make" hidden><input type="hidden" id="token" name="token" value="${escape(token)}"><label for="label">Label<input id="label" name="label" autocomplete="off" maxlength="200" placeholder="Claude Code on my laptop"></label>
 <fieldset><legend>What it may use</legend>
-<label class="check"><input type="radio" name="limit" value="all" checked>Everything the door can read</label>
+<label class="check"><input type="radio" name="limit" value="all" checked>Everything the door offers</label>
 <label class="check"><input type="radio" name="limit" value="only">Only these functions</label>
 <div id="list" hidden><label for="functions">One full function id per line<textarea id="functions" name="functions" rows="6" spellcheck="false" autocapitalize="off" aria-describedby="unchecked" placeholder="swiss-open-data::holidays::list"></textarea></label><p class="muted" id="unchecked">The names aren’t checked. A mistyped one opens nothing.</p></div>
 </fieldset>
@@ -92,7 +92,7 @@ ${block("codex", `codex mcp add iii --url ${endpoint} --bearer-token-env-var III
 <p>Add an HTTP MCP server with the address <code>${escape(endpoint)}</code> and a header named <code>Authorization</code> with this value, kept as a secret:</p>
 ${block("t3", "Bearer {key}")}
 </section>
-<p class="muted">Anyone with a key can read what it may use, and with everything that is all your connected accounts can read. It changes nothing. Use one key per agent, so you can revoke each on the Coding agents page.</p>`;
+<p class="muted">Anyone who has the key can use it. A key for everything can read what your connected accounts can read. Where this server allows it, it can also make changes without asking you. Use one key per agent, so you can revoke each on the Coding agents page.</p>`;
 
 export const makeKeyPage = (
   endpoint: string,
