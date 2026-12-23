@@ -40,6 +40,9 @@ export const MCP = {
 export const description = {
   api: {
     base_url: "https://portal.sso.{region}.amazonaws.com",
+    // One account the sign-in is assigned, which the portal lists free of charge.
+    // https://docs.aws.amazon.com/singlesignon/latest/PortalAPIReference/API_ListAccounts.html
+    check: { path: "/assignment/accounts", query: { max_result: "1" } },
     // Answers' headers a caller needs, beside the ones connect passes back already.
     pass_headers: [MCP.sessionHeader],
     // The protocol headers a request may carry; connect refuses any other.

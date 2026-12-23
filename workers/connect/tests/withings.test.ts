@@ -242,7 +242,8 @@ test("authentication failures end a grant, while rate limits leave it recoverabl
     answer(body),
     Response.json({ status: 601, error: "private-error" }),
   ]);
-  assert.deepEqual(limited.checks, ["unreachable"]);
+  // The token before has a while left, and goes on working.
+  assert.deepEqual(limited.checks, ["connected"]);
   const rejected = await run([
     answer(body),
     Response.json({ status: 100, error: "private-error" }),

@@ -1,6 +1,7 @@
 // Checking an account against its service: is the saved sign-in or key still good, and who is it.
 // A revoked one is found here before something needs it; an unreachable service changes nothing.
 import { Clock, Effect, Option, Semaphore, Struct } from "effect";
+import type { Types } from "effect";
 
 import {
   accountsOf,
@@ -9,6 +10,8 @@ import {
   keyOf,
   membersOf,
   keepingInputs,
+  MISSES,
+  withoutMisses,
   modifyAccount,
   now,
   onOf,
@@ -24,29 +27,65 @@ import {
   suiteName,
   updateAccount,
   withNewAccountId,
+  workedNow,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { sharesApp } from "./apart.ts";
 import {
   identityBound,
   identityOrigin,
-  identityRequest,
+  provingRequest,
   sendAs,
+  tryProof,
+  unknownCredential,
+  wentThrough,
   whoIs,
 } from "./api.ts";
+import type { SentAnswer } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
-import { CheckingAccount, missedCheck, retryDue } from "./check-retry.ts";
-import type { Wake } from "./check-retry.ts";
+import {
+  firstNo,
+  CheckingAccount,
+  limitsCallers,
+  missedCheck,
+  MOST_PAID_AGAIN,
+  OWNER_READ_WAITS,
+  paidMiss,
+  RED_AGAIN_MS,
+  retryDue,
+  SECOND_NO_MS,
+  SERVICE_WAITS,
+} from "./check-retry.ts";
+import type { Waits, Wake } from "./check-retry.ts";
 import { isAmazon, isOAuth, readByOwner } from "./contracts.ts";
 import type { AccountStatus, Service } from "./contracts.ts";
+import { credentialOf } from "./credential-parts.ts";
 import { Credentials } from "./credentials.ts";
 import { fromSaid } from "./failures.ts";
+import type { Named } from "./first-checks.ts";
 import { PENDING_SETTLES_AFTER_MS } from "./grant.ts";
 import { withNamedPlaceholder } from "./identity-repair.ts";
 import { markIfOrphaned } from "./keep-renewal.ts";
-import { noteKeyEnd } from "./key-end.ts";
+import { asksKeyEnd, noteKeyEnd } from "./key-end.ts";
 import { beginObservation } from "./limits.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
+import { rereadPages } from "./pages-reread.ts";
+import {
+  bestToProve,
+  canProve,
+  costsToProve,
+  lacksAppSecret,
+  proofKept,
+  provedAt,
+  READ_DENIED,
+  awaitsAppSecret,
+  isRed,
+  refusesAccount,
+  RENEWAL_FAILS,
+  RENEWAL_REFUSED,
+  speaksForAccount,
+  staysSo,
+} from "./proof.ts";
 import {
   kindSaid,
   nameOf,
@@ -69,36 +108,287 @@ const saveCheck = (
   updateAccount(record, (current) =>
     current.status === "connected" &&
     sameAccount(current, record) &&
-    sameKey(current, record)
+    sameKey(current, record) &&
+    // An answer for the sign-in before says nothing of the one made since.
+    credentialOf(current) === credentialOf(record)
       ? change(current)
       : current
   );
 
-const noted = (record: AccountRecord, error: Said, at: string, wake: Wake) =>
-  saveCheck(record, (current) => {
+/**
+ * What a missed check leaves of an account whose check costs something: how many were made, and when
+ * it is made again, which only an account that never worked has, while its service has not answered.
+ */
+const paidFor = (
+  service: Service,
+  current: AccountRecord,
+  missed: AccountRecord,
+  at: string,
+  /** Whether it was sent at all, and whether the service left it unanswered. */
+  { sent, unanswered }: { readonly sent: boolean; readonly unanswered: boolean }
+): AccountRecord => {
+  if (!costsToProve(service)) {
+    return missed;
+  }
+  const { check_retry: retry, ...rest } = missed;
+  const works = provedAt(current, service) !== undefined;
+  const made = current.paid_checks ?? 0;
+  if (!sent) {
+    // Trouble of this server's neither starts a paid check again nor brings the next one forward.
+    const next =
+      made === 0
+        ? (retry ?? {
+            attempts: 1,
+            early: true,
+            next: Date.parse(at) + RED_AGAIN_MS,
+            store: false,
+          })
+        : current.check_retry;
+    return works || next === undefined ? rest : { ...rest, check_retry: next };
+  }
+  return works || !unanswered
+    ? { ...rest, paid_checks: made + 1 }
+    : { ...rest, ...paidMiss(made, Date.parse(at)) };
+};
+
+const noted = (
+  service: Service,
+  record: AccountRecord,
+  error: Said,
+  at: string,
+  wake: Wake,
+  /** When to ask again a service that gave no usable answer; none waits for the next round. */
+  waits: Waits | undefined
+) =>
+  saveCheck(record, (stored) => {
+    const current = { ...stored, ...proofKept(stored, service) };
     const failure = sayingOf(error);
-    const retry = missedCheck(current, failure, Date.parse(at), wake);
-    if (retry !== undefined) {
-      return {
-        ...current,
-        check_retry: retry,
-      };
+    // What a renewal was refused with is on the record already, with when it is asked again: that
+    // its app has no client secret, or a first refusal.
+    if (lacksAppSecret(failure) && awaitsAppSecret(stored)) {
+      return stored;
     }
-    return {
-      ...Struct.omit(current, ["check_retry"]),
-      checked_at: at,
-      last_error: failure,
+    if (
+      (failure.id === RENEWAL_REFUSED || failure.id === RENEWAL_FAILS) &&
+      (current.first_no?.of === "renewal" ||
+        current.first_no?.of === "renewal_403")
+    ) {
+      return stored;
+    }
+    // A refusal stands until something works: a check nobody answered does not take it back.
+    const standing =
+      isRed(current) && !staysSo(failure) ? current.last_error : undefined;
+    const retry = missedCheck(current, failure, Date.parse(at), wake, waits);
+    // What happened on this server, before anything was sent.
+    const denied = failure.id === READ_DENIED;
+    const here = missedCheck(current, failure, 0, wake) !== undefined;
+    const paid = { sent: !here && !denied, unanswered: waits !== undefined };
+    if (retry === undefined) {
+      const answered = {
+        ...Struct.omit(current, ["check_retry"]),
+        checked_at: at,
+        last_error: standing ?? failure,
+      };
+      return paidFor(service, current, answered, at, paid);
+    }
+    const missed: Types.Mutable<AccountRecord> = {
+      ...current,
+      check_retry: retry,
     };
+    // This server's trouble is said by check_pending alone, and the service's by name. Where no
+    // check follows by itself, nothing is pending, so it is said by name too.
+    const follows =
+      !costsToProve(service) || provedAt(current, service) === undefined;
+    if (standing === undefined && !(here && follows)) {
+      missed.last_error = failure;
+    }
+    return paidFor(service, current, missed, at, paid);
   });
 
-/** Ask the service who this account is. Renews the token on the way when it is due. */
+/** What of an answer tells how a check went. */
+type Answer = Pick<SentAnswer, "headers" | "status" | "unconfirmed">;
+
+/**
+ * Whether an answer says only that the service is in trouble, or has had enough for now: a 429, a
+ * 5xx, a 403 that says when to come back or that none are left, as GitHub limits its callers, or a
+ * 401 nobody could confirm.
+ */
+const inTrouble = ({ headers, status, unconfirmed }: Answer): boolean =>
+  status === 429 ||
+  status >= 500 ||
+  unconfirmed === true ||
+  (status === 403 && limitsCallers(headers));
+
+/**
+ * What an answer that is no success, and no refusal, says: one not of the form its description
+ * names, or anything else, by its status alone.
+ */
+const failedAs = (service: Service, { status }: Answer): Said => {
+  const named = { service: nameOf(service) };
+  return status >= 200 && status < 300
+    ? say("check.unexpected", named)
+    : say("check.answered", { ...named, answer: statusSaid(status) });
+};
+
+/**
+ * What a check's answer refuses, if anything. `unpaid` counts at once. The other two are a no that
+ * can pass, so only a second counts (saidNo): `credential`, a status the service answers a key it
+ * does not know with; `account`, a 403, or a 401 while the service says the sign-in itself works.
+ */
+const refusalIn = (
+  service: Service,
+  record: AccountRecord,
+  answer: Answer,
+  at: string
+): "account" | "credential" | "unpaid" | undefined => {
+  if (unknownCredential(service, answer.status)) {
+    return "credential";
+  }
+  if (
+    inTrouble(answer) ||
+    ![401, 402, 403].includes(answer.status) ||
+    !speaksForAccount(record, service, {
+      at,
+      on: Object.keys(onOf(record)),
+      unpaid: answer.status === 402,
+    })
+  ) {
+    return undefined;
+  }
+  return answer.status === 402 ? "unpaid" : "account";
+};
+
+/** When a service in trouble is asked again. */
+const waitsOf = (service: Service): Waits =>
+  readByOwner(service) ? OWNER_READ_WAITS : SERVICE_WAITS;
+
+/** How long a check that costs something stands, however often it is asked for again. */
+const COSTLY_STANDS_MS = 10 * 60_000;
+
+/** Whether an account's costly check went through moments ago: another would only cost again. */
+const justPaidFor = (service: Service, record: AccountRecord) =>
+  Clock.currentTimeMillis.pipe(
+    Effect.map((at) => {
+      const proved = provedAt(record, service);
+      return (
+        costsToProve(service) &&
+        proved !== undefined &&
+        record.last_error === undefined &&
+        at - Date.parse(proved) < COSTLY_STANDS_MS
+      );
+    })
+  );
+
+/**
+ * With no request to make, whether the credential can still be had. For a client that gets its own
+ * tokens that is a call to the service, which gives it a new one now or refuses it; for a key, only
+ * that the store still has it.
+ */
+const credentialAlone = Effect.fnUntraced(function* credentialAlone(
+  service: Service,
+  record: AccountRecord
+) {
+  const credentials = yield* Credentials;
+  const held = yield* credentials.machineTokenOf(record);
+  yield* credentials.token(service, record, held);
+  return {
+    body: null,
+    content_type: null,
+    credentialed: true,
+    headers: {},
+    status: 200,
+  };
+});
+
+/**
+ * The least time between two unforced checks of an account whose key only its owner reads: any
+ * worker that can change connect's settings sets check_every_hours, so it never sends that key
+ * more often than this, whatever the setting says.
+ */
+export const OWNER_READ_FLOOR_HOURS = 1;
+
+/** How long after a first no a second one counts: a key only its owner reads is sent once an hour. */
+const secondLookMs = (service: Service) =>
+  readByOwner(service) ? OWNER_READ_FLOOR_HOURS * 3_600_000 : SECOND_NO_MS;
+
+/**
+ * The service said no to a check. One no can pass, so the first only sets a second look, minutes
+ * later, and one that says the same then counts: the account shows as refused, or its credential
+ * is over. The time runs from the first, whatever came in between, unless something worked: then the
+ * next no is a first again. Both are judged on the record as it is written, so a request that worked
+ * meanwhile is not passed over.
+ */
+const saidNo = Effect.fnUntraced(function* saidNo(
+  service: Service,
+  record: AccountRecord,
+  of: "account" | "credential",
+  at: string
+) {
+  let counts = false;
+  yield* saveCheck(record, (stored) => {
+    const current = { ...stored, ...proofKept(stored, service) };
+    const before = firstNo(current.first_no, Date.parse(at));
+    const first = before?.of === of ? before : { at, of };
+    const second = Date.parse(first.at) + secondLookMs(service);
+    counts = Date.parse(at) >= second;
+    const { last_error: failed, ...rest } = current;
+    const noticed = {
+      ...Struct.omit(rest, ["check_retry"]),
+      first_no: first,
+    };
+    if (counts && of === "account") {
+      return {
+        ...noticed,
+        checked_at: at,
+        last_error: sayingOf(
+          say("check.refused", { service: nameOf(service) })
+        ),
+      };
+    }
+    const looked = {
+      ...noticed,
+      check_retry: { attempts: 1, early: true, next: second, store: false },
+      last_error:
+        failed !== undefined && isRed(current)
+          ? failed
+          : sayingOf(say("check.first-no", { service: nameOf(service) })),
+    };
+    // Where a check costs something, the second look is one of the few connect makes by itself.
+    const paid = paidFor(service, current, looked, at, {
+      sent: true,
+      unanswered: true,
+    });
+    return paid.check_retry === undefined
+      ? paid
+      : { ...paid, check_retry: looked.check_retry };
+  });
+  if (!counts || of === "account") {
+    return "unreachable";
+  }
+  yield* (yield* Credentials).broken(
+    service,
+    record,
+    say("credentials.key-refused", { service: nameOf(service) })
+  );
+  return "needs_sign_in";
+});
+
+/**
+ * Makes one real call to the service as this account: who is signed in, or the small read its
+ * description names. Renews the token on the way when it is due.
+ */
 export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
   service: Service,
   record: AccountRecord,
-  wake: Wake = "timer"
+  wake: Wake = "timer",
+  /** Asked for by someone now, not by the schedule. */
+  onDemand?: boolean
 ) {
   if (record.status === "needs_sign_in") {
     return "needs_sign_in";
+  }
+  if (onDemand === true && (yield* justPaidFor(service, record))) {
+    return "connected";
   }
   const credentials = yield* Credentials;
   if (!identityBound(service, record)) {
@@ -109,24 +399,17 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     );
     return "needs_sign_in";
   }
-  const asked = identityRequest(service);
-  // A key with nothing to ask is as good as its presence in the store. The check's own request is
-  // judged as the identity check: a 4xx whose body names the token refused is a 401 there.
+  const request = provingRequest(service);
+  // With nothing to ask, only that the key is still in the store can be told, which proves nothing.
+  // The check's own request is judged as the identity check: a 4xx whose body names the token
+  // refused is a 401 there.
   const answer = yield* (
-    asked === undefined
-      ? credentials.token(service, record).pipe(
-          Effect.as({
-            body: null,
-            content_type: null,
-            credentialed: true,
-            headers: {},
-            status: 200,
-          })
-        )
+    request === undefined
+      ? credentialAlone(service, record)
       : sendAs(
           service,
           yield* beginObservation(record),
-          asked,
+          request,
           undefined,
           [],
           undefined,
@@ -137,50 +420,61 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
   if (answer._tag === "Failure") {
     const { failure } = answer;
     if (failure._tag === "SignInRequired") {
-      // A blocked site or a service that is off refuses without changing the
-      // account. Stop its pending retry too, or every tick refreshes the page.
-      if (record.check_retry !== undefined) {
-        yield* saveCheck(record, (current) =>
-          Struct.omit(current, ["check_retry"])
-        );
-      }
+      // A blocked site or a service that is off refuses without changing the account. Written as
+      // what this check came to, it waits for the next round: untold, every tick would try again
+      // and refresh the page.
+      yield* noted(service, record, fromSaid(failure), at, wake, undefined);
       return "needs_sign_in";
     }
     // The failures connect raised itself pass on their words; anything else is said by its kind.
     yield* noted(
+      service,
       record,
       failure._tag === "ServiceUnavailable" || failure._tag === "RequestRefused"
         ? fromSaid(failure)
         : kindSaid(failure._tag),
       at,
-      wake
+      wake,
+      failure._tag === "ServiceUnavailable" &&
+        sayingOf(fromSaid(failure)).id !== READ_DENIED
+        ? waitsOf(service)
+        : undefined
     );
     return "unreachable";
   }
-  const { status } = answer.success;
   // A 403 by itself can mean missing permission. A declared token refusal was
   // already judged as a 401 and handled by sendAs.
-  if (status !== 200) {
+  const refusal = refusalIn(service, record, answer.success, at);
+  if (refusal === "account" || refusal === "credential") {
+    return yield* saidNo(service, record, refusal, at);
+  }
+  if (refusal === "unpaid" || !wentThrough(service, answer.success)) {
     yield* noted(
+      service,
       record,
-      say("check.answered", {
-        answer: statusSaid(status),
-        service: nameOf(service),
-      }),
+      refusal === "unpaid"
+        ? say("check.unpaid", { service: nameOf(service) })
+        : failedAs(service, answer.success),
       at,
-      wake
+      wake,
+      inTrouble(answer.success) ? waitsOf(service) : undefined
     );
     return "unreachable";
   }
-  yield* saveCheck(record, (current) => ({
-    // A placeholder identity still named as a link once started is named as the account now.
-    ...Struct.omit(withNamedPlaceholder(current), [
-      "last_error",
-      "check_retry",
-    ]),
-    checked_at: at,
-  }));
-  yield* noteKeyEnd(service, record);
+  yield* saveCheck(record, (current) => {
+    const checked = {
+      // A placeholder identity still named as a link once started is named as the account now.
+      ...withoutMisses(withNamedPlaceholder(current)),
+      checked_at: at,
+    };
+    return canProve(service) ? workedNow(checked, service, at) : checked;
+  });
+  if (asksKeyEnd(service)) {
+    // The check is over, and shown. When the key ends is one more question, which may take a while.
+    // Only a service that says who a key is for is asked it, so never after a check that costs.
+    yield* rereadPages;
+    yield* noteKeyEnd(service, record);
+  }
   return "connected";
 });
 
@@ -234,7 +528,13 @@ const trialOf = (
           ),
           scopes,
         }
-      : Struct.omit(known, ["reason", "last_error", "check_retry"])),
+      : Struct.omit(known, [
+          "reason",
+          ...MISSES,
+          "overruled_at",
+          "proved_at",
+          "used_at",
+        ])),
     account: owner.account,
     client_id: clientId,
     service: owner.service,
@@ -417,7 +717,12 @@ const attempt = Effect.fnUntraced(function* attempt(
   if (Option.isNone(identity) || !untouched) {
     return;
   }
-  const record = { ...trial, checked_at: at, identity: identity.value };
+  const record = {
+    ...trial,
+    checked_at: at,
+    identity: identity.value,
+    proved_at: at,
+  };
   // Written only as it was found: made only while there is none, connected again only while it
   // is the same account and still waits for a person.
   const written =
@@ -476,7 +781,7 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
         if (members.some(readByOwner)) {
           return;
         }
-        const service = pickService(members, record);
+        const service = pickService(bestToProve(members), record);
         if (Option.isNone(service) || !identityBound(service.value, record)) {
           return;
         }
@@ -484,40 +789,55 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
           ...Struct.omit(record, ["reason"]),
           status: "connected" as const,
         };
-        const works = yield* credentials.trial(service.value, trial).pipe(
+        const shown = yield* credentials.trial(service.value, trial).pipe(
           Effect.flatMap((token) =>
-            whoIs(service.value, token, trial.client_id)
+            whoIs(service.value, token, trial.client_id).pipe(
+              Effect.flatMap(
+                Option.match({
+                  onNone: () => tryProof(service.value, token, trial.client_id),
+                  onSome: (who) =>
+                    Effect.succeed(
+                      who.identity?.id === record.identity.id
+                        ? ("proved" as const)
+                        : ("refused" as const)
+                    ),
+                })
+              )
+            )
           ),
-          Effect.map(
-            Option.match({
-              // Nothing to ask: a key that can be read is as good as it gets.
-              onNone: () => true,
-              onSome: (who) => who.identity?.id === record.identity.id,
-            })
-          ),
-          Effect.orElseSucceed(() => false)
+          Effect.orElseSucceed(() => "refused" as const)
         );
-        if (!works) {
+        if (shown === "refused") {
           return;
         }
         const at = yield* now;
         // Built on the account as it is stored when written, and only while it still waits for
         // this key: nothing written meanwhile, an input given among it, is put back as it was.
-        const revived = yield* modifyAccount(record, (current) =>
-          current.status === "needs_sign_in" &&
-          current.secret === reference &&
-          sameAccount(current, record)
-            ? Option.some({
-                ...Struct.omit(current, [
-                  "reason",
-                  "last_error",
-                  "check_retry",
-                ]),
-                checked_at: at,
-                status: "connected" as const,
-              })
-            : Option.none()
-        );
+        const revived = yield* modifyAccount(record, (current) => {
+          if (
+            current.status !== "needs_sign_in" ||
+            current.secret !== reference ||
+            !sameAccount(current, record)
+          ) {
+            return Option.none();
+          }
+          const back: AccountRecord = {
+            ...Struct.omit(current, [
+              "reason",
+              ...MISSES,
+              "proved_at",
+              "key_worked_at",
+              "overruled_at",
+              "used_at",
+            ]),
+            checked_at: at,
+            status: "connected",
+          };
+          // One that did not say either way is connected, and checked again soon.
+          return Option.some(
+            shown === "proved" ? workedNow(back, service.value, at) : back
+          );
+        });
         if (Option.isSome(revived)) {
           yield* announceConnected(
             suiteName(service.value),
@@ -607,18 +927,55 @@ export const settlePending = Effect.fn("connect.settlePending")(
   }
 );
 
-/**
- * The least time between two unforced checks of an account whose key only its owner reads: any
- * worker that can change connect's settings sets check_every_hours, so it never sends that key
- * more often than this, whatever the setting says.
- */
-export const OWNER_READ_FLOOR_HOURS = 1;
-
 // A timer, a successful read and the daily check can coincide. Read the records
 // inside the permit so a second round sees what the first already settled.
 const rounds = Semaphore.makeUnsafe(1);
 
 type Round = "due" | "force" | Wake;
+
+/** Whether nothing has proved this account yet, and nothing was tried: it is checked at once. */
+const neverTried = (record: AccountRecord, service: Service | undefined) =>
+  service !== undefined &&
+  canProve(service) &&
+  record.last_error === undefined &&
+  record.check_retry === undefined &&
+  provedAt(record, service) === undefined;
+
+// The accounts asked at their service since connect started.
+const checkedSinceStart = new Set<string>();
+
+/**
+ * Whether an account has an error from before this start and no proof: an error an earlier connect,
+ * or its worker before it said what a check is, left says nothing of today. It is checked once.
+ */
+const unprovedSinceStart = (record: AccountRecord) =>
+  record.proved_at === undefined &&
+  record.last_error !== undefined &&
+  !checkedSinceStart.has(keyOf(record.service, record.account));
+
+/** The service of its suite an account is checked at: the best to prove it at that it has on. */
+const checkedAt = (members: readonly Service[], record: AccountRecord) =>
+  pickService(bestToProve(members), record);
+
+/**
+ * Whether a check that costs something is made by itself: once for an account nothing ever showed to
+ * work, and again only while its service has not answered. Using the account says the rest.
+ */
+const paidDue = (
+  record: AccountRecord,
+  service: Service,
+  at: number,
+  wake: Wake
+) => {
+  const { check_retry: retry, paid_checks: made = 0 } = record;
+  if (provedAt(record, service) !== undefined || made > MOST_PAID_AGAIN) {
+    return false;
+  }
+  // A start is no reason to pay sooner.
+  return retry === undefined
+    ? made === 0 && !refusesAccount(record)
+    : retryDue(retry, at, wake === "start" ? "timer" : wake);
+};
 
 const due = (
   record: AccountRecord,
@@ -634,21 +991,124 @@ const due = (
   if (members.some(readByOwner) && age < OWNER_READ_FLOOR_HOURS * 3_600_000) {
     return false;
   }
+  const service = Option.getOrUndefined(checkedAt(members, record));
+  const wake = round === "force" || round === "due" ? "timer" : round;
+  if (service !== undefined && costsToProve(service)) {
+    return paidDue(record, service, at, wake);
+  }
+  if (
+    unprovedSinceStart(record) &&
+    service !== undefined &&
+    canProve(service)
+  ) {
+    return true;
+  }
   if (record.check_retry !== undefined) {
-    const wake = round === "force" || round === "due" ? "timer" : round;
     return retryDue(record.check_retry, at, wake);
   }
-  return (round === "force" || round === "due") && age >= hours * 3_600_000;
+  if (neverTried(record, service)) {
+    return true;
+  }
+  // One shown as an error may be fine again, and the person is looking: it is asked about sooner.
+  const every = isRed(record)
+    ? Math.min(hours * 3_600_000, RED_AGAIN_MS)
+    : hours * 3_600_000;
+  return (round === "force" || round === "due") && age >= every;
 };
+
+/** A forced round takes every account but one whose check costs something, which only a person asks for. */
+const takesForced = (members: readonly Service[], record: AccountRecord) =>
+  !Option.exists(checkedAt(members, record), costsToProve);
+
+// Accounts being checked now. A first check and a round that meet at one account make one call.
+const checking = new Set<string>();
+
+/** Checks an account unless it is being checked: then there is nothing to say of this one. */
+const checkOnce = (
+  service: Service,
+  record: AccountRecord,
+  wake: Wake,
+  onDemand?: boolean
+) => {
+  const name = keyOf(record.service, record.account);
+  return Effect.acquireUseRelease(
+    Effect.sync(() => {
+      if (checking.has(name)) {
+        return false;
+      }
+      checking.add(name);
+      if (canProve(service)) {
+        checkedSinceStart.add(name);
+      }
+      return true;
+    }),
+    (mine) =>
+      mine
+        ? checkAccount(service, record, wake, onDemand).pipe(
+            Effect.map(Option.some)
+          )
+        : Effect.succeedNone,
+    (mine) =>
+      Effect.sync(() => {
+        if (mine) {
+          checking.delete(name);
+        }
+      })
+  );
+};
+
+/** One account's check, asked for now, at the service of its suite that is best to ask. */
+export const checkNow = Effect.fn("connect.checkNow")(function* checkNow(
+  record: AccountRecord
+) {
+  const service = checkedAt(yield* membersOf(record.service), record);
+  return Option.isSome(service)
+    ? yield* checkOnce(service.value, record, "timer", true)
+    : Option.none<Checked>();
+});
+
+/**
+ * The first check of an account just connected, unless something proved it meanwhile. Or the next one
+ * of an account shown as an error, once what it lacked was given or its person signed in anew. One whose key
+ * only its owner reads waits for its own schedule, as every check connect makes of it does. Whether
+ * a check was made.
+ */
+export const checkFirst = Effect.fn("connect.checkFirst")(function* checkFirst(
+  named: Named
+) {
+  const [found, members] = yield* Effect.all([
+    storedAccount(named),
+    membersOf(named.service),
+  ]);
+  const record = Option.getOrUndefined(found);
+  if (record?.status !== "connected" || members.some(readByOwner)) {
+    return false;
+  }
+  const service = Option.getOrUndefined(checkedAt(members, record));
+  if (
+    service === undefined ||
+    service.auth.type === "web_session" ||
+    !(neverTried(record, service) || (isRed(record) && !costsToProve(service)))
+  ) {
+    return false;
+  }
+  return Option.isSome(yield* checkOnce(service, record, "timer"));
+});
 
 const sweep = Effect.fnUntraced(function* sweep(round: Round) {
   const { check_every_hours: hours } = yield* settings.get;
   const at = yield* Clock.currentTimeMillis;
   const ordinary = round === "force" || round === "due";
+  if (round === "start") {
+    checkedSinceStart.clear();
+  }
   const records = (yield* accountsOf()).filter(
     (record) =>
       record.status === "connected" &&
-      (ordinary || record.check_retry !== undefined)
+      (ordinary ||
+        record.check_retry !== undefined ||
+        (record.proved_at === undefined && record.last_error === undefined) ||
+        unprovedSinceStart(record))
   );
   const known = records.length === 0 ? [] : yield* services.list;
   // A web account's session is web-sessions' to check and renew; its list keeps the record.
@@ -657,37 +1117,63 @@ const sweep = Effect.fnUntraced(function* sweep(round: Round) {
       .filter((service) => service.auth.type === "web_session")
       .map((service) => service.suite?.id ?? service.id)
   );
-  // One account at a time, even when all of them missed the same check.
-  const results = yield* Effect.forEach(
-    records.filter((record) => !web.has(record.service)),
-    Effect.fnUntraced(function* checkDue(record) {
+  const queue = records
+    .filter((record) => !web.has(record.service))
+    .map((record) => {
       const members = known.filter(
         (member) => (member.suite?.id ?? member.id) === record.service
       );
+      const service = Option.getOrUndefined(checkedAt(members, record));
+      return { members, record, service };
+    });
+  // Those nothing shows to work go first, one never tried before one that failed: until its check,
+  // such an account does not show as connected. After an update that is every account whose service
+  // never said who is signed in.
+  const place = ({ record, service }: (typeof queue)[number]) => {
+    if (provedAt(record, service) !== undefined) {
+      return 2;
+    }
+    return neverTried(record, service) ? 0 : 1;
+  };
+  /** The place of the last account checked that open pages were not told of. */
+  let untold: number | undefined;
+  // One account at a time, even when all of them missed the same check.
+  const results = yield* Effect.forEach(
+    queue.toSorted((a, b) => place(a) - place(b)),
+    Effect.fnUntraced(function* checkDue(each) {
+      const { members, record, service } = each;
       // A forced check reaches the accounts of a key only its owner reads only for that owner.
       if (
         !(
           due(record, members, at, hours, round) ||
-          (round === "force" && (yield* mayUseKeyOf(members)))
+          (round === "force" &&
+            takesForced(members, record) &&
+            (yield* mayUseKeyOf(members)))
         )
       ) {
         return [];
       }
-      // Any service the account has on can say whether its sign-in still works.
-      const service = pickService(members, record);
       // The service may have been removed. Leave its retry for registration,
       // without notifying the page of a check that never ran.
-      if (!ordinary && Option.isNone(service)) {
+      if (!ordinary && service === undefined) {
         return [];
       }
-      const result: Checked = Option.isNone(service)
-        ? "unreachable"
-        : yield* checkAccount(
-            service.value,
-            record,
-            round === "store" ? "store" : "timer"
-          );
-      return [[keyOf(record.service, record.account), result] as const];
+      // The rest of a long round may take minutes: an open page shows the ones before it now.
+      if (untold !== undefined && untold < place(each)) {
+        yield* rereadPages;
+      }
+      untold = place(each);
+      const result =
+        service === undefined
+          ? Option.some<Checked>("unreachable")
+          : yield* checkOnce(
+              service,
+              record,
+              round === "store" ? "store" : "timer"
+            );
+      return Option.toArray(result).map(
+        (outcome) => [keyOf(record.service, record.account), outcome] as const
+      );
     }),
     { concurrency: 1 }
   );

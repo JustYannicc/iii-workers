@@ -108,6 +108,15 @@ const kit = defineService({
   api: {
     base_url:
       standIn === undefined ? `https://${HOSTS.us}` : `http://${standIn}`,
+    // One title of the US store's catalogue. Anyone may read it, but a token sent with it must be a
+    // good one: api.audible.com answered it without a token and refused a made-up one. The library
+    // would not do, since a store an account never shopped in refuses it.
+    check: { path: "/1.0/catalog/products", query: { num_results: "1" } },
+    // A refused token is a 403 with this message, as api.audible.com answered a made-up one.
+    token_refused: {
+      field: "message",
+      values: ["Request could not be authenticated"],
+    },
     // What the apps send with every call; none of it is a credential. audible-cli sends these
     // with a licence request, and `device_idiom: phone` too, which connect does not take (a
     // header name with an underscore): whether a licence needs it is not known.

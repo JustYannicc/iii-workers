@@ -5,6 +5,7 @@ import { appCaller, callerIs, EvlogLogger, implement } from "iii-effect";
 
 import {
   accountFor,
+  keyWorked,
   accountsOf,
   Announce,
   defaultOf,
@@ -38,7 +39,7 @@ import { appSuite, sharesApp } from "./apart.ts";
 import { sendAs, whyNotList } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
-import { checkAccount as check, checkAll } from "./check.ts";
+import { checkAll, checkNow } from "./check.ts";
 import { listedConsole } from "./consoles.ts";
 import {
   accountChanged,
@@ -76,6 +77,7 @@ import {
   requestRefused,
   signInFailed,
 } from "./failures.ts";
+import { checkSoon } from "./first-checks.ts";
 import { GitHubTokens } from "./github-tokens.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { endKey, markLeaving, sweepLeaving } from "./kept-keys.ts";
@@ -84,8 +86,10 @@ import { whyNotMedia } from "./media.ts";
 import { moveTold, tellPerson } from "./notices.ts";
 import { Operator } from "./operator.ts";
 import { ownerOnlyWhenReadByOwner } from "./owner-only.ts";
+import { rereadPages } from "./pages-reread.ts";
 import { shownTemplate } from "./path-template.ts";
 import { ownPlace } from "./place.ts";
+import { heedsUse } from "./proof.ts";
 import { sweepRefusals } from "./refused-registrations.ts";
 import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import { wrongDoor } from "./secret-answers.ts";
@@ -240,7 +244,11 @@ export const checkAccountLive = implement(checkAccount, (input) =>
     const service = yield* serviceFor(record);
     // A web account's session is web-sessions' to check; its list keeps this record current.
     if (Option.isSome(service) && service.value.auth.type !== "web_session") {
-      log.set({ connect: { result: yield* check(service.value, record) } });
+      const result = Option.getOrElse(
+        yield* checkNow(record),
+        () => "already_checking" as const
+      );
+      log.set({ connect: { result } });
     }
     return yield* publicAccount(yield* findAccount(suite, record.account));
   })
@@ -256,6 +264,10 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     // The copies whoever runs the engine declared: kept current, or taken back.
     yield* syncDeclared();
     yield* syncWebSessions;
+    // An open page reads its rows, and what stops a sign-in, again after every round, whatever it
+    // found. It is told by a call of its own: the schedule gives a round up after 30 seconds, and
+    // then tells nobody who observes this function that it ran.
+    yield* rereadPages;
     yield* sweepLeaving;
     const known = yield* services.list;
     const steps = yield* stepServices.list;
@@ -510,6 +522,8 @@ export const renameAccountLive = implement(renameAccount, (input) =>
       return { account: found.account, service: suite };
     }
     const { record, wasDefault } = moved;
+    // A first check that waited, or was on its way, was for the name it had.
+    yield* checkSoon({ account: input.to, service: suite });
     yield* reconcileReviews(suite, wasDefault);
     // Another account may have the old name by now: that one was not removed.
     if (Option.isNone(yield* storedAccount(record))) {
@@ -599,7 +613,14 @@ const routed = (
   store: string | undefined
 ) => {
   if (input.sign !== undefined) {
-    return sendSigned(service, record, input, input.sign);
+    return sendSigned(service, record, input, input.sign).pipe(
+      Effect.tap(({ status }) =>
+        // Its role's keys came with the account's own sign-in, so the account works.
+        heedsUse(record, service) && status >= 200 && status < 300
+          ? keyWorked(service, record)
+          : Effect.void
+      )
+    );
   }
   // A media origin's bytes, with the account's own token, judged on its own (media.ts).
   if (input.media !== undefined) {

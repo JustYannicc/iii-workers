@@ -30,6 +30,11 @@ const check = async (
   let answer: Answer = { status: 200, body: success };
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
+    // Google is away for the check made as the key is given: its first use is what proves it.
+    if (url.pathname === service.api.check?.path) {
+      response.writeHead(503).end();
+      return;
+    }
     assert.equal(url.pathname, path);
     assert.equal(url.searchParams.get("key"), "synthetic-maps-key");
     response.writeHead(answer.status, {

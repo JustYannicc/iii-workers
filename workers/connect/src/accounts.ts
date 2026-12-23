@@ -42,9 +42,21 @@ import {
   UnknownService,
 } from "./contracts.ts";
 import type { AccountEvent } from "./contracts.ts";
+import { credentialOf } from "./credential-parts.ts";
 import { displayName, isNamed } from "./display-name.ts";
 import { accountEnds } from "./ends.ts";
+import { checkSoon } from "./first-checks.ts";
 import { freeName, isOwnLabel } from "./own-label.ts";
+import { rereadPages } from "./pages-reread.ts";
+import {
+  bestToProve,
+  isDoubted,
+  isRed,
+  proofOf,
+  provedAt,
+  troubleOf,
+  worksWithoutSecret,
+} from "./proof.ts";
 import { collection } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
 import {
@@ -102,6 +114,7 @@ const RecordFields = {
     "labels",
     "last_error",
     "reason",
+    "trouble",
     "named",
     // Worked out for each answer, never stored.
     "display_name",
@@ -110,8 +123,11 @@ const RecordFields = {
     "key_unchecked",
     "inputs_asked",
     "check_pending",
+    "check_ended",
     "not_confirmed",
     "ends",
+    "proof",
+    "proved_at",
   ]),
   // When the person last signed in or gave the key, which no renewal moves: what a life counted in
   // days counts from. An older connect ignores both, and drops them when it writes the record back.
@@ -212,6 +228,30 @@ const RecordFields = {
   // again starts without it. An older connect ignores it, and
   // drops it when it writes the record back: the key then reads as not checked until it is used.
   key_worked_at: Schema.optionalKey(Schema.String),
+  // When a real call to the service last went through with this credential (proof.ts). A new sign-in
+  // or key starts without it. An older connect ignores it, and drops it when it writes the record.
+  proved_at: Schema.optionalKey(Schema.String),
+  // For a key several services share: when a request to each last went through, noted once a day. One
+  // of them refusing its check then says nothing of the key. An older connect ignores it.
+  used_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  // When a worker's request last went through after a check had not (accounts.ts's keyWorked): for a
+  // day such a check's refusal says nothing of the account. An older connect ignores it.
+  overruled_at: Schema.optionalKey(Schema.String),
+  // The first time the service said no to a check or a renewal since anything last worked
+  // (proof.ts): one no can pass, so only a second, minutes later, counts. `account` when it refused
+  // the account, `credential` when it said it does not know the key, `renewal_403` when the token
+  // endpoint answered a renewal with a 403 that names no error that ends it, `renewal` when it
+  // refused one in another way, which counts only once it does after a day. An older connect
+  // ignores it, and starts over.
+  first_no: Schema.optionalKey(
+    Schema.Struct({
+      at: Schema.String,
+      of: Schema.Literals(["account", "credential", "renewal", "renewal_403"]),
+    })
+  ),
+  // How many checks that cost something were made since anything last worked, the one as its key was
+  // given among them (check.ts).
+  paid_checks: Schema.optionalKey(Schema.Int),
   check_retry: Schema.optionalKey(CheckRetry),
 };
 
@@ -1122,6 +1162,7 @@ const RENEWAL_OWNS = [
   "identity_origin",
   "refresh_ends_at",
   "refresh_rolls",
+  "proved_at",
   "renewed_at",
   "signed_in_at",
 ] as const;
@@ -1153,11 +1194,15 @@ export const renewalInto = (
     client_id: _client,
     client_ref: _clientRef,
     expires_at: _expires,
+    first_no: _firstNo,
+    overruled_at: _overruled,
+    paid_checks: _paid,
     grant_generation: _generation,
     identity_hashed: _hashed,
     identity_origin: _origin,
     last_error: _lastError,
     left_out: _leftOut,
+    proved_at: _proved,
     reason: _reason,
     refresh_ends_at: _refreshEnds,
     refresh_rolls: _refreshRolls,
@@ -1165,6 +1210,7 @@ export const renewalInto = (
     renewed_at: _renewed,
     signed_in_at: _signedIn,
     not_for_account: _notFor,
+    used_at: _used,
     withheld: _withheld,
     ...kept
   } = stored;
@@ -1472,12 +1518,8 @@ export const accountIdOf = Effect.fnUntraced(function* accountIdOf(
   });
 });
 
-/**
- * Change the stored record, starting from what is stored now rather than from a copy read
- * earlier, by compare-and-set, so a write meanwhile is not lost. An account that was removed in
- * the meantime stays removed.
- */
-export const updateAccount = (
+/** As updateAccount, with the record before and after when that changed it. */
+export const changeAccount = (
   record: AccountRecord,
   change: (current: AccountRecord) => AccountRecord
 ) =>
@@ -1486,7 +1528,17 @@ export const updateAccount = (
     return JSON.stringify(next) === JSON.stringify(current)
       ? Option.none()
       : Option.some(next);
-  }).pipe(Effect.asVoid);
+  });
+
+/**
+ * Change the stored record, starting from what is stored now rather than from a copy read
+ * earlier, by compare-and-set, so a write meanwhile is not lost. An account that was removed in
+ * the meantime stays removed.
+ */
+export const updateAccount = (
+  record: AccountRecord,
+  change: (current: AccountRecord) => AccountRecord
+) => changeAccount(record, change).pipe(Effect.asVoid);
 
 /** Drop a record that was only being tried out. */
 export const forgetAccount = (record: AccountRecord) =>
@@ -1580,34 +1632,125 @@ export const sameKey = (current: AccountRecord, checked: AccountRecord) =>
   current.secret === checked.secret &&
   current.key_revision === checked.key_revision;
 
+/** How old the last proof of a key may be before a request that went through is written as a newer. */
+const PROOF_NOTED_EVERY_MS = 24 * 3_600_000;
+
 /**
- * Records that a request with a key nobody had checked went through: from now on its account is
- * connected as far as anyone can tell. Written once, and only while the key is still the one used.
- * A write that fails is said and leaves the request's answer as it is: the next request tries again.
+ * Whether a request that just went through with this key says something its record does not: always
+ * after a check that did not go through, else once a day for each service.
+ */
+const saysMore = (service: Service, record: AccountRecord, at: string) => {
+  const noted = record.used_at?.[service.id];
+  return (
+    keyNeverWorked(record) ||
+    record.last_error !== undefined ||
+    record.check_retry !== undefined ||
+    noted === undefined ||
+    Date.parse(at) - Date.parse(noted) >= PROOF_NOTED_EVERY_MS
+  );
+};
+
+/** What a record keeps of checks that did not go through: nothing, once one or a request did. */
+export const MISSES = [
+  "check_retry",
+  "first_no",
+  "last_error",
+  "paid_checks",
+] as const;
+
+/**
+ * The record without what a call that went through takes back. That its app's client secret is gone
+ * stays said: the call was made with a token from before.
+ */
+export const withoutMisses = (record: AccountRecord): AccountRecord =>
+  Struct.omit(
+    record,
+    worksWithoutSecret(record) ? ["first_no", "paid_checks"] : MISSES
+  );
+
+/**
+ * The record with a real call to a service of its suite that went through now, a key's first one
+ * included: nothing that service said before it stands.
+ */
+export const workedNow = (
+  record: AccountRecord,
+  service: Pick<Service, "id">,
+  at: string
+): AccountRecord => {
+  const worked = {
+    ...withoutMisses(record),
+    proved_at: at,
+    used_at: { ...record.used_at, [service.id]: at },
+  };
+  return keyNeverWorked(record) ? { ...worked, key_worked_at: at } : worked;
+};
+
+/**
+ * Records that a request with an account's credential went through: from now on it works as far as
+ * anyone can tell, whatever its service said before. Written at most once a day for each service
+ * unless its last check failed, and only while the credential is still the one used. A write that
+ * fails is said and leaves the request's answer as it is: the next request tries again.
  */
 export const keyWorked = (service: Service, record: AccountRecord) =>
-  keyNeverWorked(record)
-    ? Effect.gen(function* keyWorkedAt() {
-        const at = yield* now;
-        const changed = yield* modifyAccount(record, (current) =>
-          current.status === "connected" &&
-          sameKey(current, record) &&
-          keyNeverWorked(current)
-            ? Option.some({ ...current, key_worked_at: at })
-            : Option.none()
-        );
-        if (Option.isSome(changed)) {
-          yield* announceConnected(suiteName(service), changed.value.after, at);
-        }
-      }).pipe(
-        Effect.tapCause(() =>
-          Effect.logWarning(
-            "a key's first working request could not be recorded or announced"
+  now.pipe(
+    Effect.flatMap((at) =>
+      saysMore(service, record, at)
+        ? noteWorked(service, record, at)
+        : Effect.void
+    )
+  );
+
+/** A request went through where the last check was refused: that goes on for as long as both do. */
+const overruledBy = (
+  current: AccountRecord,
+  at: string
+): Pick<AccountRecord, "overruled_at"> =>
+  isDoubted(current) || current.overruled_at !== undefined
+    ? { overruled_at: at }
+    : {};
+
+const noteWorked = (service: Service, record: AccountRecord, at: string) =>
+  Effect.gen(function* keyWorkedAt() {
+    const changed = yield* modifyAccount(record, (current) =>
+      current.status === "connected" &&
+      sameKey(current, record) &&
+      credentialOf(current) === credentialOf(record) &&
+      saysMore(service, current, at)
+        ? Option.some(
+            // For a check that did not go through, it stands in: the next is a whole round away.
+            current.last_error === undefined
+              ? workedNow(current, service, at)
+              : {
+                  ...workedNow(current, service, at),
+                  checked_at: at,
+                  ...overruledBy(current, at),
+                }
           )
-        ),
-        Effect.ignore
+        : Option.none()
+    );
+    if (Option.isNone(changed)) {
+      return;
+    }
+    const { after, before } = changed.value;
+    const unproved = provedAt(before, service) === undefined;
+    if (unnamedIdentity(before) && unproved) {
+      yield* announceConnected(suiteName(service), after, at);
+    } else if (
+      unproved ||
+      before.last_error !== undefined ||
+      before.check_retry !== undefined
+    ) {
+      // No account changed, but an open page still shows this one as it stood.
+      yield* rereadPages;
+    }
+  }).pipe(
+    Effect.tapCause(() =>
+      Effect.logWarning(
+        "a key's working request could not be recorded or announced"
       )
-    : Effect.void;
+    ),
+    Effect.ignore
+  );
 
 /**
  * Whether an account is an Amazon device one, whose identity id is Amazon's account number and
@@ -1666,10 +1809,30 @@ export const shownIdentity = (
  */
 const reasonsShown = (record: AccountRecord, status: Account["status"]) => {
   const reasons: Types.Mutable<
-    Pick<Account, "last_error" | "reason" | "check_pending">
+    Pick<
+      Account,
+      "check_ended" | "last_error" | "reason" | "check_pending" | "trouble"
+    >
   > = {};
+  const trouble = troubleOf(
+    status === "connected" ? record.last_error : record.reason
+  );
+  if (trouble !== undefined) {
+    reasons.trouble = trouble;
+  }
   if (status === "connected" && record.check_retry !== undefined) {
     reasons.check_pending = true;
+  }
+  // No check that costs something follows by itself (check.ts's paidDue). Only of an account that
+  // waits for one: nothing ever worked, or its service's word stands against it.
+  if (
+    status === "connected" &&
+    ((record.proved_at === undefined && record.key_worked_at === undefined) ||
+      isRed(record)) &&
+    record.check_retry === undefined &&
+    record.paid_checks !== undefined
+  ) {
+    reasons.check_ended = true;
   }
   if (record.last_error !== undefined && record.last_error.id !== EARLIER.id) {
     reasons.last_error = fromSaying(record.last_error).text;
@@ -1694,6 +1857,29 @@ const keyShown = (
   return record.status === "connected" && keyNeverWorked(record)
     ? { identity_unknown: true, key_unchecked: true }
     : { identity_unknown: true };
+};
+
+/** What shows that a connected account works, and when that last was, as any row may say it. */
+const proofShown = (
+  record: AccountRecord,
+  status: Account["status"],
+  registered: readonly Service[]
+): Pick<Account, "proof" | "proved_at"> => {
+  const members = registered.filter(
+    (service) => suiteOf(service) === record.service
+  );
+  const member = Option.getOrUndefined(
+    pickService(bestToProve(members), record)
+  );
+  const shownProof: Types.Mutable<Pick<Account, "proof" | "proved_at">> = {};
+  const at = provedAt(record, member);
+  if (at !== undefined) {
+    shownProof.proved_at = at;
+  }
+  if (status === "connected") {
+    shownProof.proof = proofOf(record, member);
+  }
+  return shownProof;
 };
 
 /** Whether web-sessions kept a sign-in of the account that the site's check could not confirm. */
@@ -1822,6 +2008,10 @@ const shown = (
       "identity_origin",
       "inputs_asked",
       "key_revision",
+      "used_at",
+      "first_no",
+      "overruled_at",
+      "paid_checks",
       "key_worked_at",
       "check_retry",
       "last_error",
@@ -1845,6 +2035,7 @@ const shown = (
     }),
     ...reasonsShown(record, status),
     ...keyShown({ ...record, status }),
+    ...proofShown(record, status, registered),
     ...askedShown(record, registered),
     ...unconfirmedShown(record),
     ...(ends === undefined ? undefined : { ends }),
@@ -1938,7 +2129,7 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
     (onlyIf !== undefined && !onlyIf(current))
       ? Option.none()
       : Option.some({
-          ...Struct.omit(current, ["last_error", "check_retry"]),
+          ...Struct.omit(current, MISSES),
           checked_at: at,
           ...(detail === undefined ? {} : { last_error: sayingOf(detail) }),
           reason: sayingOf(reason),
@@ -2010,4 +2201,8 @@ export const announceConnected = Effect.fnUntraced(function* announceConnected(
     sign_in_url: yield* linkOf(record),
     status: "connected",
   });
+  // Connecting may not have asked the service anything: it is asked now, not at the next round.
+  if (record.proved_at === undefined) {
+    yield* checkSoon(record);
+  }
 });

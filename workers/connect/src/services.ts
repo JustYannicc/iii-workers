@@ -66,7 +66,7 @@ import {
   keepSecretAnswers,
   whyDropsSecretAnswers,
 } from "./secret-answers-kept.ts";
-import { areSecretEntries } from "./secret-answers.ts";
+import { areSecretEntries, isSecretPath } from "./secret-answers.ts";
 import { SelfFetch } from "./self-fetch.ts";
 import { choiceShown, whyNotWords } from "./service-choice.ts";
 import {
@@ -194,6 +194,26 @@ const whyNotIdentity = (service: Service): Said | undefined => {
   return identity.url !== undefined && !safeAddress(identity.url)
     ? say("services.identity-url")
     : undefined;
+};
+
+/** Why the small read that proves an account cannot be taken, if it cannot. */
+const whyNotCheck = ({ api }: Service): Said | undefined => {
+  const { check } = api;
+  if (check === undefined) {
+    return undefined;
+  }
+  const { path } = check;
+  const plain =
+    path.startsWith("/") && !path.startsWith("//") && !/[?#\\{}]/u.test(path);
+  return plain &&
+    (check.body === undefined || check.method === "POST") &&
+    // A refusal's status proves nothing without what the body says, and never one of a credential.
+    (check.status === undefined ||
+      (check.accepted !== undefined &&
+        ![401, 402, 403, 429].includes(check.status))) &&
+    !isSecretPath(api.secret_answers, path)
+    ? undefined
+    : say("services.api-check");
 };
 
 /** Why a key's placement cannot be taken, if it cannot. */
@@ -542,6 +562,10 @@ const gitHubCliOf = (
     : {};
 
 /** Whether Connections shows this sign-in's code on the row (connect::accounts::code-sign-in). */
+/** Whether using a key of the service shows that it works. */
+const shownByUse = ({ api }: Service): { readonly shown_by_use?: true } =>
+  api.key_check === undefined ? {} : { shown_by_use: true };
+
 const byCodeOf = (service: Service): { readonly sign_in_by_code?: true } =>
   isCenter(service) ||
   isPin(service) ||
@@ -628,6 +652,18 @@ const whyNotKeyEnds = ({ auth, identity }: Service): Said | undefined => {
     : say("services.key-ends");
 };
 
+/** Why `auth.renewal_refused` cannot be taken: one field at the top, and values that can match. */
+const whyNotRenewalRefused = ({ auth }: Service): Said | undefined => {
+  const refused = auth.type === "oauth2" ? auth.renewal_refused : undefined;
+  return refused === undefined ||
+    (/^[A-Za-z0-9_-]{1,64}$/u.test(refused.field) &&
+      refused.values.length > 0 &&
+      refused.values.length <= 32 &&
+      refused.values.every((value) => REFUSAL_VALUE.test(value)))
+    ? undefined
+    : say("services.renewal-refused");
+};
+
 /** Why `api.secret_answers` cannot be taken: each entry a path that selects some endpoints. */
 const whyNotSecretAnswers = ({ api }: Service): Said | undefined =>
   areSecretEntries(api.secret_answers ?? [])
@@ -653,6 +689,8 @@ const whyNotParts = (service: Service): Said | undefined =>
   whyNotErrors(service) ??
   whyNotTokenRefused(service) ??
   whyNotKeyEnds(service) ??
+  whyNotRenewalRefused(service) ??
+  whyNotCheck(service) ??
   whyNotWords(service);
 
 /** Why a service's description cannot be taken, if it cannot. */
@@ -1175,6 +1213,7 @@ export const listServicesLive = implement(listServices, () =>
           ...ownedBy(service, named),
           ...declaredOf(declaredRows.get(service.id)),
           ...savedKeyOf(service.id, saved),
+          ...shownByUse(service),
           suite: suiteOf(service),
           suite_name: suiteName(service),
           takes: takesOf(service),

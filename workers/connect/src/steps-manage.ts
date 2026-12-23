@@ -10,6 +10,7 @@ import {
   stepsCancel,
   stepsForget,
   stepsList,
+  stepsCheck,
   stepsRename,
   stepsWorkersChanged,
   UnknownService,
@@ -31,6 +32,7 @@ import {
   stepServices,
 } from "./steps-records.ts";
 import type { StepAccount, StepService } from "./steps-records.ts";
+import { keepStepAnswer } from "./steps-report.ts";
 import { StepSignIns } from "./steps-sign-ins.ts";
 import { plain } from "./steps-words.ts";
 import { cancelAtWorker, ownerOf } from "./steps.ts";
@@ -73,6 +75,9 @@ const listedOf = (
   const ends = stepEnds(record, at);
   if (ends !== undefined) {
     shown.ends = ends;
+  }
+  if (record.checked_at !== undefined) {
+    shown.checked_at = record.checked_at;
   }
   if (
     record.status === "needs_sign_in" &&
@@ -232,6 +237,48 @@ export const stepsRenameLive = implement(stepsRename, (input) =>
     );
     log.set({ connect: { renamed: Option.isSome(changed) } });
     return { renamed: Option.isSome(changed) };
+  })
+);
+
+/** How long a worker has to ask its network about one account. */
+const CHECK_TIMEOUT = "30 seconds";
+
+export const stepsCheckLive = implement(stepsCheck, ({ account, service }) =>
+  Effect.gen(function* checking() {
+    const log = yield* EvlogLogger;
+    log.set({ connect: { service } });
+    const found = yield* findStepService(service);
+    if (Option.isNone(found)) {
+      return yield* new UnknownService({ known: [], service });
+    }
+    const steps = found.value;
+    // As it is before the worker is asked: the answer is about this sign-in and no later one.
+    const before = yield* stepAccounts.get(accountKey(steps.id, account));
+    if (Option.isNone(before)) {
+      return { checked: false };
+    }
+    const answer = yield* call(
+      workerSteps(steps.worker).check,
+      { account, service: steps.id },
+      { timeout: CHECK_TIMEOUT }
+    ).pipe(
+      Effect.tapError(({ _tag }) =>
+        Effect.logInfo("a worker did not say how an account is", {
+          failure: _tag,
+        })
+      ),
+      Effect.option
+    );
+    if (Option.isNone(answer)) {
+      return { checked: false };
+    }
+    const { kept } = yield* keepStepAnswer(
+      steps,
+      account,
+      { kind: "sign_in_again", ok: answer.value.works },
+      before.value
+    );
+    return { checked: kept };
   })
 );
 

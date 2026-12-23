@@ -7,6 +7,14 @@ export const service = defineService({
   api: {
     // The only origin the account's token is ever sent to.
     base_url: "https://wbsapi.withings.net",
+    // The devices of the account: small, and there for every account. Withings answers a failure
+    // with 200 too, and its own status 0 is what says it went through.
+    // https://developer.withings.com/api-reference/#tag/user/operation/userv2-getdevice
+    check: {
+      accepted: { field: "status", values: ["0"] },
+      path: "/v2/user",
+      query: { action: "getdevice" },
+    },
     // Withings answers a refused token with HTTP 200 and a numeric status in the body.
     token_refused: { field: "status", values: TOKEN_REFUSED },
   },

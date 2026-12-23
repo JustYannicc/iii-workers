@@ -33,7 +33,10 @@ export interface AwsStandIn {
   refusal:
     | {
         readonly at: "/client/register" | "/device_authorization" | "/token";
-        readonly code: string;
+        /** Left out, the answer names no error, as one of a firewall's does. */
+        readonly code?: string;
+        /** The exception's name, where AWS says it in `__type` alone. */
+        readonly type?: string;
         readonly status: number;
       }
     | undefined;
@@ -259,7 +262,13 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
     const given = body.startsWith("{") ? readGiven(body) : {};
     const inPortal = PORTAL.exec(url.pathname)?.groups;
     if (stand.refusal?.at === url.pathname) {
-      json(response, stand.refusal.status, { error: stand.refusal.code });
+      const { code, status, type } = stand.refusal;
+      const named = code === undefined ? {} : { error: code };
+      json(
+        response,
+        status,
+        type === undefined ? named : { ...named, __type: type }
+      );
     } else if (url.pathname === "/client/register") {
       json(response, 200, {
         clientId: "stand-in-client",

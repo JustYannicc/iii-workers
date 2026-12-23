@@ -44,7 +44,7 @@ Change them while the worker runs: `iii call configuration::set id=default-firec
 
 Open **Connections** in iii's console. Select **Firecrawl**, paste the API key in the key field and press **Connect Firecrawl**. Keep the API key out of chat and commands.
 
-Connect saves the key without contacting Firecrawl and shows **Key saved, not checked**. Call `firecrawl::credits` with the account's name to check its key without spending credits. A successful [credit usage read](https://docs.firecrawl.dev/api-reference/endpoint/credit-usage) clears that message for this account even when the balance is zero. A 401 asks you to link a new key (`SignInRequired`). Other errors such as 403 or 404 leave the key's status unchanged.
+Connect tries the key as you paste it by reading the team's [credit usage](https://docs.firecrawl.dev/api-reference/endpoint/credit-usage), which spends no credits, and keeps only a key Firecrawl accepts. It reads it again every few hours, and with **Check now** on the account's row. A balance of zero is still a working key. A 401 asks you to link a new key (`SignInRequired`). A 402 or 403 keeps the key and says what Firecrawl answered.
 
 ## Where it sits among iii's workers
 

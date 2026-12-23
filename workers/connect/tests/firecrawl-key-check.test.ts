@@ -73,12 +73,19 @@ test("a zero-credit read checks only the selected Firecrawl key, once", async ()
           within: undefined,
         })
       );
+      // Firecrawl is away while the keys are given: both are kept, and neither is known to work.
+      status = 500;
       const first = yield* link("synthetic-first");
       const second = yield* link("synthetic-second");
       assert.notEqual(first.account, second.account);
       assert.equal(first.key_unchecked, true);
       assert.equal(second.key_unchecked, true);
-      assert.deepEqual(requests, []);
+      assert.equal(
+        requests.length,
+        2,
+        "each key was tried once as it was given"
+      );
+      requests.length = 0;
       const linked = world.events.length;
       const read = getCreditsLive.handler({ account: second.account });
       for (const code of [403, 404, 500]) {

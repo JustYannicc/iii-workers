@@ -16,6 +16,7 @@ import {
   Stream,
   Struct,
 } from "effect";
+import type { Types } from "effect";
 
 import {
   keyNeverWorked,
@@ -26,19 +27,29 @@ import {
   signedInAt,
   signInBinding,
   onOf,
+  pickService,
   boundOf,
   publicUrl,
   signInUrl,
   membersOf,
   storedAccount,
   suiteOf,
-  updateAccount,
+  changeAccount,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { DeviceGrants } from "./amazon-identity.ts";
 import type { DeviceFacts, DurableDevice } from "./amazon-identity.ts";
 import { Amazon, profileOf } from "./amazon.ts";
-import { CheckingAccount, missedCheck, missedRead } from "./check-retry.ts";
+import {
+  CheckingAccount,
+  firstNo,
+  LONGEST_WAIT_MS,
+  missedCheck,
+  missedRead,
+  RED_AGAIN_MS,
+  REFUSED_FOR_MS,
+  SECOND_NO_MS,
+} from "./check-retry.ts";
 import {
   amazonDomain,
   isAmazon,
@@ -58,6 +69,7 @@ import { refreshEnd } from "./ends.ts";
 import {
   fromSaid,
   oauthRejected,
+  oauthUnavailable,
   signInRequired,
   tokenStoreFailed,
   unavailable as serviceUnavailable,
@@ -81,9 +93,23 @@ import {
   clientsOf,
   LEGACY_REF,
 } from "./oauth-clients.ts";
+import type { OAuthRejected } from "./oauth-rejected.ts";
+import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
+import { rereadPages } from "./pages-reread.ts";
 import { ownPlace } from "./place.ts";
+import {
+  APP_SECRET_GONE,
+  bestToProve,
+  isRed,
+  lacksAppSecret,
+  proofKept,
+  refusesAccount,
+  RENEWAL_FAILS,
+  RENEWAL_REFUSED,
+  troubleOf,
+} from "./proof.ts";
 import {
   codeOf,
   fromSaying,
@@ -92,7 +118,7 @@ import {
   sayingOf,
   suiteNameOf,
 } from "./said.ts";
-import type { Said } from "./said.ts";
+import type { Code, Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { siteRefusal } from "./sites.ts";
@@ -159,6 +185,13 @@ export interface CredentialsShape {
     record: Pick<AccountRecord, "account" | "service">,
     token: Redacted.Redacted
   ) => Effect.Effect<Option.Option<{ readonly ends?: number }>>;
+  /**
+   * A client's own token held for this account. Given to `token` as rejected, it asks the service
+   * for another, which a check of such an account is; the one held stays until there is one.
+   */
+  readonly machineTokenOf: (
+    record: Pick<AccountRecord, "account" | "service">
+  ) => Effect.Effect<Redacted.Redacted | undefined>;
   /**
    * A token from the stored sign-in for a record that is not, or not yet, the stored one: an
    * account that waits for a person, or one about to be made. Nothing is written about the
@@ -340,6 +373,72 @@ const mayWrite = (
   record: AccountRecord,
   exact: boolean | undefined
 ) => exact !== true || sameAccount(current, record);
+
+/** What is said of a renewal refused once, without an error that says why. */
+const notRenewed = (service: Service) =>
+  say(RENEWAL_REFUSED, { service: nameOf(service) });
+
+/** Where the pause of a client that gets its own tokens is kept. */
+const machineName = ({
+  account,
+  service,
+}: Pick<AccountRecord, "account" | "service">) =>
+  `machine:${tokenName(service, account)}`;
+
+/** And once it counts. */
+const notRenewable = (service: Service) =>
+  say(RENEWAL_FAILS, { service: nameOf(service) });
+
+/** The service of its suite that shows whether an account works: the page reads its proof there. */
+const provedAtMember = (service: Service, record: AccountRecord) =>
+  membersOf(record.service).pipe(
+    Effect.map((members) =>
+      Option.getOrElse(pickService(bestToProve(members), record), () => service)
+    )
+  );
+
+/**
+ * Changes what an account's record says of its renewals. When that changes how its row reads, an
+ * open page is told, once: a request may be what found it, and no check follows for a while. A
+ * check tells the page itself.
+ */
+const noteRenewal = (
+  record: AccountRecord,
+  change: (current: AccountRecord) => AccountRecord
+) =>
+  Effect.gen(function* notesRenewal() {
+    const changed = yield* changeAccount(record, change);
+    if (Option.isNone(changed) || (yield* CheckingAccount)) {
+      return;
+    }
+    const { after, before } = changed.value;
+    if (
+      isRed(after) !== isRed(before) ||
+      troubleOf(after.last_error) !== troubleOf(before.last_error)
+    ) {
+      yield* rereadPages;
+    }
+  });
+
+/** Whether the first no on an account's record is its token endpoint's. */
+const ofRenewal = ({ first_no: first }: Pick<AccountRecord, "first_no">) =>
+  first?.of === "renewal" || first?.of === "renewal_403";
+
+/** What stays of an account's troubles once its sign-in was renewed: what a check of it came to. */
+const renewalStands = (account: AccountRecord): AccountRecord => {
+  const renewed = ofRenewal(account)
+    ? Struct.omit(account, ["check_retry", "first_no"])
+    : account;
+  return renewed.last_error?.id.startsWith("check.") === true
+    ? renewed
+    : Struct.omit(renewed, ["last_error"]);
+};
+
+/** Whether a check now is the one a store that did not answer is tried again with. */
+const retriesStore = (
+  checking: boolean,
+  { check_retry: retry }: AccountRecord
+) => checking && retry?.store === true;
 
 /** The account for a log line, left out where the caller named it by its id. */
 const named = (record: AccountRecord, exact: boolean | undefined) =>
@@ -554,7 +653,10 @@ const credentialsOnly: Layer.Layer<
 
     // A service that could not be reached is not asked again by every call that follows: each
     // try may spend the refresh token, and only the first can be answered if it did.
-    const cooling = new Map<string, { until: number; reason: Said }>();
+    const cooling = new Map<
+      string,
+      { readonly reason: Said; readonly until: number; readonly wait: number }
+    >();
 
     // The store reports every change; what is remembered for that name is no longer trusted.
     yield* store.changes.pipe(
@@ -591,7 +693,9 @@ const credentialsOnly: Layer.Layer<
 
     const usable = Effect.fnUntraced(function* usable(
       grant: Grant,
-      rejected: Redacted.Redacted | undefined
+      rejected: Redacted.Redacted | undefined,
+      /** How long ahead of its end a token is renewed, in seconds: the setting's, unless given. */
+      within?: number
     ) {
       if (
         rejected !== undefined &&
@@ -602,7 +706,7 @@ const credentialsOnly: Layer.Layer<
       if (grant.expires_at === undefined) {
         return true;
       }
-      const { renew_ahead_seconds: ahead } = yield* settings.get;
+      const ahead = within ?? (yield* settings.get).renew_ahead_seconds;
       const at = yield* Clock.currentTimeMillis;
       return grant.expires_at - at > ahead * 1000;
     });
@@ -658,6 +762,105 @@ const credentialsOnly: Layer.Layer<
         service: record.service,
         sign_in_url: signInUrl(yield* publicUrl, service.id, record.account),
       });
+    });
+
+    // A wait longer than it was given means the clock moved back. A failed
+    // client secret read never reached the provider, so a recovery can retry it.
+    const coolingReason = (
+      name: string,
+      at: number,
+      retryingStore: boolean
+    ) => {
+      const cool = cooling.get(name);
+      if (
+        cool === undefined ||
+        cool.until <= at ||
+        cool.until - at > cool.wait
+      ) {
+        return;
+      }
+      return retryingStore && missedRead(sayingOf(cool.reason))
+        ? undefined
+        : cool.reason;
+    };
+
+    /**
+     * The token endpoint answered a renewal with a no that names no error that ends the sign-in, so
+     * it may pass. It counts when it is said again: a 403 five minutes after the first, any other a
+     * day after. Only with no token left to use: while one works, a renewal's refusal is not even
+     * noted. Then the account shows as an error, but its
+     * sign-in is kept and asked for again until it is renewed. The first is kept on the account, so
+     * a restart does not forget it. A 403 is asked about again no sooner than its second look.
+     * What callers are told, which is never to sign in again.
+     */
+    const renewalNo = Effect.fnUntraced(function* renewalNo(
+      service: Service,
+      record: AccountRecord,
+      {
+        mayKeep,
+        name,
+        reason,
+        refusal,
+      }: {
+        /** Whether what this call learned may be written on the record now. */
+        readonly mayKeep: (current: AccountRecord) => boolean;
+        /** Where its pause is kept. */
+        readonly name: string;
+        readonly reason: Said;
+        readonly refusal: "bare_403" | "refused";
+      }
+    ) {
+      const at = yield* Clock.currentTimeMillis;
+      const { renew_again_seconds: soon } = yield* settings.get;
+      const bare = refusal === "bare_403";
+      const of = bare ? ("renewal_403" as const) : ("renewal" as const);
+      /** What is said of it, by whether it counts. */
+      const words = (counts: boolean): Said => {
+        if (counts) {
+          return notRenewable(service);
+        }
+        return bare ? notRenewed(service) : reason;
+      };
+      let next = at + SECOND_NO_MS;
+      let counted = false;
+      const member = yield* provedAtMember(service, record);
+      yield* noteRenewal(record, (stored) => {
+        if (stored.status !== "connected" || !mayKeep(stored)) {
+          return stored;
+        }
+        const current = { ...stored, ...proofKept(stored, member) };
+        const before = firstNo(current.first_no, at);
+        // A 403 is the second only of a 403; any other no, of whichever came first.
+        const first =
+          before !== undefined && (bare ? before.of === of : ofRenewal(current))
+            ? before
+            : { at: new Date(at).toISOString(), of };
+        const second =
+          Date.parse(first.at) + (bare ? SECOND_NO_MS : REFUSED_FOR_MS);
+        const again = at >= second;
+        counted = current.last_error?.id === RENEWAL_FAILS || again;
+        next = again ? at + SECOND_NO_MS : second;
+        const said: Types.Mutable<AccountRecord> = {
+          ...current,
+          first_no: first,
+          last_error:
+            (refusesAccount(current) ? current.last_error : undefined) ??
+            sayingOf(words(counted)),
+        };
+        if (counted || bare) {
+          said.check_retry = {
+            attempts: 1,
+            early: true,
+            next: counted ? at + RED_AGAIN_MS : next,
+            store: false,
+          };
+        }
+        return said;
+      });
+      const pause = bare ? next - at : soon * 1000;
+      const told = words(counted);
+      cooling.set(name, { reason: told, until: at + pause, wait: pause });
+      return told;
     });
 
     // A key the person keeps in the secret store: read at each use, so a changed key is seen.
@@ -754,7 +957,28 @@ const credentialsOnly: Layer.Layer<
             )
           ),
           Effect.catchTag("OAuthUnavailable", (failure) =>
-            Effect.fail(serviceUnavailable(service.id, fromSaid(failure)))
+            Effect.gen(function* notNow() {
+              const { refusal } = failure;
+              if (refusal === undefined) {
+                return yield* serviceUnavailable(service.id, fromSaid(failure));
+              }
+              // A client tried before it is kept is refused at once: no account is lost by it.
+              if (quiet) {
+                return yield* fail(
+                  say("credentials.client-refused", {
+                    reason: fromSaid(failure),
+                    service: serviceName,
+                  })
+                );
+              }
+              const told = yield* renewalNo(service, record, {
+                mayKeep: (current) => sameKey(current, record),
+                name: machineName(record),
+                reason: fromSaid(failure),
+                refusal,
+              });
+              return yield* serviceUnavailable(service.id, told);
+            })
           )
         );
       }
@@ -806,11 +1030,41 @@ const credentialsOnly: Layer.Layer<
         if (!stale) {
           return known.token;
         }
-        const tokens = yield* oauth.machine({
-          clientId,
-          clientSecret,
-          service,
-        });
+        const cool = fresh
+          ? undefined
+          : coolingReason(machineName(record), at, false);
+        if (cool !== undefined) {
+          return yield* oauthUnavailable(cool);
+        }
+        const tokens = yield* oauth
+          .machine({ clientId, clientSecret, service })
+          .pipe(
+            Effect.tapError((failure) =>
+              // Set before the next caller has its turn: it must not ask once more.
+              Effect.sync(() => {
+                if (
+                  !fresh &&
+                  failure._tag === "OAuthUnavailable" &&
+                  failure.refusal === "bare_403"
+                ) {
+                  cooling.set(machineName(record), {
+                    reason: notRenewed(service),
+                    until: at + SECOND_NO_MS,
+                    wait: SECOND_NO_MS,
+                  });
+                }
+              })
+            )
+          );
+        cooling.delete(machineName(record));
+        if (!fresh) {
+          // Two refusals with a token between them are not two in a row.
+          yield* noteRenewal(record, (current) =>
+            sameKey(current, record) && ofRenewal(current)
+              ? renewalStands(current)
+              : current
+          );
+        }
         const { renew_ahead_seconds: ahead } = yield* settings.get;
         // A token whose end the service did not give is asked for again after an hour, an end
         // connect keeps to itself and never hands out as the token's.
@@ -911,30 +1165,6 @@ const credentialsOnly: Layer.Layer<
         bound._tag === "client" ? bound.client.client_ref : undefined
       );
     });
-
-    // A wait longer than the setting means the clock moved back. A failed
-    // client secret read never reached the provider, so a recovery can retry it.
-    const coolingReason = (
-      name: string,
-      at: number,
-      wait: number,
-      checking: boolean,
-      record: AccountRecord
-    ) => {
-      const cool = cooling.get(name);
-      if (
-        cool === undefined ||
-        cool.until <= at ||
-        cool.until - at > wait * 1000
-      ) {
-        return;
-      }
-      return checking &&
-        record.check_retry?.store === true &&
-        missedRead(sayingOf(cool.reason))
-        ? undefined
-        : cool.reason;
-    };
 
     // Runs under the account's lock.
     const renew = Effect.fn("credentials.renew")(function* renew(
@@ -1052,6 +1282,8 @@ const credentialsOnly: Layer.Layer<
       }
       // Someone renewed it while this call waited for its turn, or the store was edited.
       const works = yield* usable(grant.value, rejected);
+      // Also in the minutes before its end, when it is renewed ahead of it.
+      const lasts = yield* usable(grant.value, rejected, 0);
       if (works && !(yield* rested(grant.value, current.value))) {
         remembered.set(name, grant.value);
         return Redacted.make(grant.value.access_token);
@@ -1074,7 +1306,7 @@ const credentialsOnly: Layer.Layer<
             return;
           }
           const refusedAt = yield* Clock.currentTimeMillis;
-          yield* updateAccount(record, (account) =>
+          yield* noteRenewal(record, (account) =>
             mayWrite(account, record, exact) && account.status === "connected"
               ? {
                   ...Struct.omit(account, ["expires_at"]),
@@ -1098,16 +1330,86 @@ const credentialsOnly: Layer.Layer<
       const coolingFor = coolingReason(
         name,
         yield* Clock.currentTimeMillis,
-        wait,
-        checking,
-        record
+        retriesStore(checking, record)
       );
       if (coolingFor !== undefined) {
-        if (works) {
+        if (lasts) {
           return Redacted.make(grant.value.access_token);
         }
         return yield* serviceUnavailable(service.id, coolingFor);
       }
+
+      /**
+       * Notes that the app has no client secret to renew with: until the token before ends, at
+       * `ends`, or once it has. Nobody was asked, so the next try costs nothing and may have it.
+       */
+      const noAppSecret = Effect.fnUntraced(function* noAppSecret(
+        why: Said,
+        ends: number | undefined
+      ) {
+        if (assumed !== undefined) {
+          return;
+        }
+        const said = sayingOf(why);
+        const at = yield* Clock.currentTimeMillis;
+        const member = yield* provedAtMember(service, record);
+        const over = said.id === APP_SECRET_GONE;
+        const next = over ? at + RED_AGAIN_MS : ends;
+        yield* noteRenewal(record, (stored) => {
+          if (
+            !mayWrite(stored, record, exact) ||
+            stored.status !== "connected" ||
+            // Said already: only a check sets when it is looked at next.
+            (!checking && stored.last_error?.id === said.id) ||
+            // What the service said of the account itself stands while a token is left.
+            (!over && (isRed(stored) || stored.first_no !== undefined))
+          ) {
+            return stored;
+          }
+          const noted = {
+            ...Struct.omit(stored, ["check_retry"]),
+            ...proofKept(stored, member),
+            last_error: said,
+          };
+          // One that lasts longer is checked on the schedule before.
+          return next === undefined || next - at > LONGEST_WAIT_MS
+            ? noted
+            : {
+                ...noted,
+                check_retry: { attempts: 1, early: true, next, store: false },
+              };
+        });
+      });
+
+      /** What a renewal that failed leaves while the token before still works: nothing against the account. */
+      const heldBack = Effect.fnUntraced(function* heldBack(
+        failure: OAuthRejected | OAuthUnavailable
+      ) {
+        if (failure._tag === "OAuthRejected") {
+          return;
+        }
+        const reason = fromSaid(failure);
+        const ends = grant.value.expires_at;
+        if (lacksAppSecret(sayingOf(reason))) {
+          yield* noAppSecret(reason, ends);
+        } else if (!works) {
+          // Asked again no sooner than after any other refusal, but at the latest once it ended.
+          const at = yield* Clock.currentTimeMillis;
+          const pause = Math.min(
+            failure.refusal === "bare_403" ? SECOND_NO_MS : wait * 1000,
+            ends === undefined ? SECOND_NO_MS : ends - at
+          );
+          cooling.set(name, { reason, until: at + pause, wait: pause });
+        }
+      });
+
+      const ended = (code: Code, reason: Said) =>
+        fail(
+          isAmazon(service)
+            ? say("credentials.amazon-device-gone", { service: serviceName })
+            : say("credentials.no-longer-accepted", { service: serviceName }),
+          say("credentials.coded", { code, reason })
+        );
 
       // From the request to the save nothing may cut in: once the service has replaced the
       // refresh token, a caller that gives up must not take the new one with it.
@@ -1138,13 +1440,20 @@ const credentialsOnly: Layer.Layer<
           // the only moment a rotating service still answers a spent one.
           Effect.retry({
             times: 1,
-            while: (failure) => failure._tag === "OAuthUnavailable",
+            while: (failure) =>
+              failure._tag === "OAuthUnavailable" &&
+              failure.refusal === undefined,
           }),
           Effect.map(Option.some<Tokens>),
+          // Nor does one that got no answer, or none that ends it, in the last minutes of a token.
           Effect.catchIf(
-            () => works,
             (failure) =>
-              stillWorks(failure.reason, failure._tag === "OAuthRejected").pipe(
+              works || (lasts && failure._tag === "OAuthUnavailable"),
+            (failure) =>
+              heldBack(failure).pipe(
+                Effect.andThen(
+                  stillWorks(failure.reason, failure._tag === "OAuthRejected")
+                ),
                 Effect.as(Option.none<Tokens>())
               )
           ),
@@ -1153,34 +1462,48 @@ const credentialsOnly: Layer.Layer<
           // Both are connect's own failures (oauth.ts, amazon.ts, identity-center.ts or above),
           // their codes known ones or `unknown` (codeOf), their reasons in connect's words.
           Effect.catchTag("OAuthRejected", (failure) =>
-            fail(
-              isAmazon(service)
-                ? say("credentials.amazon-device-gone", {
-                    service: serviceName,
-                  })
-                : say("credentials.no-longer-accepted", {
-                    service: serviceName,
-                  }),
-              say("credentials.coded", {
-                code: codeOf(failure.code),
-                reason: fromSaid(failure),
-              })
-            )
+            ended(codeOf(failure.code), fromSaid(failure))
           ),
           Effect.catchTag("OAuthUnavailable", (failure) =>
             Effect.gen(function* coolDown() {
+              if (failure.refusal !== undefined && assumed === undefined) {
+                const told = yield* renewalNo(service, record, {
+                  mayKeep: (account) => mayWrite(account, record, exact),
+                  name,
+                  reason: fromSaid(failure),
+                  refusal: failure.refusal,
+                });
+                return yield* serviceUnavailable(service.id, told);
+              }
+              if (lacksAppSecret(sayingOf(fromSaid(failure)))) {
+                const gone = say(APP_SECRET_GONE, {
+                  suite: suiteNameOf(service),
+                });
+                yield* noAppSecret(gone, undefined);
+                return yield* serviceUnavailable(service.id, gone);
+              }
               const reason = fromSaid(failure);
               const failedAt = yield* Clock.currentTimeMillis;
-              cooling.set(name, { reason, until: failedAt + wait * 1000 });
+              cooling.set(name, {
+                reason,
+                until: failedAt + wait * 1000,
+                wait: wait * 1000,
+              });
               if (!checking && assumed === undefined) {
-                yield* updateAccount(record, (account) => {
+                const member = yield* provedAtMember(service, record);
+                yield* noteRenewal(record, (stored) => {
+                  // What the service said of the account itself outlasts a renewal it missed, and so
+                  // does the second look at a first no.
                   if (
-                    !mayWrite(account, record, exact) ||
-                    account.status !== "connected"
+                    !mayWrite(stored, record, exact) ||
+                    stored.status !== "connected" ||
+                    isRed(stored) ||
+                    stored.first_no !== undefined
                   ) {
-                    return account;
+                    return stored;
                   }
                   const said = sayingOf(reason);
+                  const account = { ...stored, ...proofKept(stored, member) };
                   const retry = missedCheck(account, said, failedAt, "timer");
                   if (retry !== undefined) {
                     return {
@@ -1237,8 +1560,8 @@ const credentialsOnly: Layer.Layer<
           `renewed the ${record.service} sign-in${named(record, exact)}; refresh token ${replaced ? "replaced" : "kept"}`
         );
         const renewedRecord = (account: AccountRecord) => ({
-          ...Struct.omit(account, [
-            "last_error",
+          // A new token takes back that renewing failed, never that the service refused the account.
+          ...Struct.omit(renewalStands(account), [
             "refresh_ends_at",
             "refresh_rolls",
             "renewal_refused_at",
@@ -1257,7 +1580,7 @@ const credentialsOnly: Layer.Layer<
           ...(account.signed_in_at === undefined ? signInBinding(service) : {}),
           renewed_at: new Date(renewedAt).toISOString(),
         });
-        yield* updateAccount(record, (account) =>
+        yield* noteRenewal(record, (account) =>
           mayWrite(account, record, exact) ? renewedRecord(account) : account
         );
         return renewed;
@@ -1412,6 +1735,12 @@ const credentialsOnly: Layer.Layer<
             }
           }
           return Option.none<{ readonly ends?: number }>();
+        }),
+      machineTokenOf: (record) =>
+        Effect.sync(() => {
+          const prefix = `${tokenName(record.service, record.account)}|`;
+          return [...machines].find(([name]) => name.startsWith(prefix))?.[1]
+            .token;
         }),
       broken: (service, record, reason, detail, exact) =>
         needsSignIn(

@@ -28,7 +28,7 @@ export const PASSWORD = "pw-planted-91b0c3";
 export const OWN_WORDS = "bridge-words-planted-2d8e";
 export const IDENTITY = { id: "chat:+41790000001", name: "+41 79 000 00 01" };
 
-const { available, cancel, forget, step } = workerSteps(WORKER);
+const { available, cancel, check, forget, step } = workerSteps(WORKER);
 
 type Mode = "qr" | "browser";
 
@@ -89,6 +89,17 @@ export interface StandIn {
   readonly forgotten: string[];
   /** Every sign-out asked of it, answered or not. */
   readonly forgetsAsked: string[];
+  /** Holds a check's answer: `decided` once the worker has it, sent when the test completes `go`. */
+  checkHeld:
+    | {
+        readonly decided: Deferred.Deferred<boolean>;
+        readonly go: Deferred.Deferred<boolean>;
+      }
+    | undefined;
+  /** Every account it was asked to check. */
+  readonly checks: string[];
+  /** The accounts the network has signed out, which a check says no longer work. */
+  readonly loggedOut: Set<string>;
   /** The worker restarts: it forgets every sign-in in progress. */
   readonly restart: () => void;
 }
@@ -104,6 +115,9 @@ export const standIn = (mode: Mode = "qr"): StandIn => {
     down: false,
     forgetDown: false,
     forgetsAsked: [],
+    checkHeld: undefined,
+    checks: [],
+    loggedOut: new Set(),
     forgotten: [],
     listedBy: undefined,
     answerAs: undefined,
@@ -273,6 +287,21 @@ export const standInLayer = (
         }
         world.forgotten.push(`${input.service}/${input.account}`);
         return { forgotten: true };
+      })
+    ),
+    implement(check, (input) =>
+      Effect.gen(function* checkingOne() {
+        yield* fromConnect;
+        if (world.down) {
+          return yield* unavailable();
+        }
+        world.checks.push(input.account);
+        const works = !world.loggedOut.has(input.account);
+        if (world.checkHeld !== undefined) {
+          yield* Deferred.succeed(world.checkHeld.decided, works);
+          yield* Deferred.await(world.checkHeld.go);
+        }
+        return { works };
       })
     ),
     implement(available, (input) =>

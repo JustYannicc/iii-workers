@@ -8,7 +8,7 @@ description: >-
 
 In **Connections**, the person links one key under **Google Maps** for all five services. The Google Cloud project needs billing. Enable Places API (New), Geocoding API, Routes API, Weather API and Air Quality API and restrict the key to those APIs. Keep keys out of chat and commands. Pass the account name as `account` for a specific key or omit it for the suite default. The person can change the default with **Make default** in the account's menu.
 
-Maps Platform requests can incur charges. Never make one just to test a key. **Key saved, not checked** means the key is linked and awaits first successful use. A successful check confirms that account's key only. Other APIs may still be disabled or restricted.
+Maps Platform requests can incur charges. Never make one just to test a key: Connect checks each key itself with a request Google does not charge for, and **Check now** on the account's row in **Connections** makes one at once. A check that went through confirms that account's key only. Other APIs may still be disabled or restricted.
 
 A key cannot reach a person's own Maps data (saved places, lists, labels, their reviews, history, Timeline). Those functions fail with `NeedsAnotherRoute`. Tell the person which route is needed.
 
@@ -22,7 +22,7 @@ A key cannot reach a person's own Maps data (saved places, lists, labels, their 
 - A person wants the closest of several places, or who lives nearest: `google-maps::routes::matrix`.
 - A person asks about the weather or air somewhere: `google-maps::weather::current`, `google-maps::air-quality::current`, with a point from geocoding.
 - On `AccountNotFound`, check the account name or ask the person to link a key in **Connections**.
-- On `SignInRequired`, direct the person to the affected account in **Connections**. If Google rejected the key, ask them to choose **Reconnect** there. The replacement starts unchecked.
+- On `SignInRequired`, direct the person to the affected account in **Connections**. If Google rejected the key, ask them to choose **Reconnect** there.
 
 ## Boundaries
 

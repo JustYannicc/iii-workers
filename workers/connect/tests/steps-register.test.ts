@@ -14,6 +14,7 @@ import {
   registerService,
   reportAccount,
   stepsCancel,
+  stepsCheck,
   stepsForget,
   stepsList,
   stepsStep,
@@ -28,7 +29,7 @@ import {
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 import { IDENTITY, OWN_WORDS, SERVICE, WORKER } from "./steps-stand-in.ts";
-import { accountsNow, PAGE, stepsWorld } from "./steps-world.ts";
+import { accountsNow, PAGE, stepsWorld, undated } from "./steps-world.ts";
 
 const provider = await startProvider();
 
@@ -64,10 +65,13 @@ const STEPS = {
 } satisfies typeof registerService.input.Type;
 
 /** The worker's report on the account `main`, with words of its own connect must not repeat. */
-const report = (ok: boolean) =>
+const report = (
+  ok: boolean,
+  kind: "permission_missing" | "sign_in_again" = "sign_in_again"
+) =>
   call(reportAccount, {
     account: "main",
-    kind: "sign_in_again",
+    kind,
     ok,
     reason: `${OWN_WORDS} logged out`,
     service: SERVICE,
@@ -297,7 +301,7 @@ test("only the service's own worker reports whether an account still works, said
   assert.equal(out.value.display_name, IDENTITY.name);
   const row = await steps.run(stepsListLive.handler({}));
   assert.ok(Exit.isSuccess(row));
-  assert.deepEqual(row.value.services[0]?.accounts, [
+  assert.deepEqual(undated(row.value.services[0]?.accounts), [
     {
       account: "main",
       display_name: IDENTITY.name,
@@ -312,8 +316,33 @@ test("only the service's own worker reports whether an account still works, said
   assert.equal(steps.everything().includes(OWN_WORDS), false);
 });
 
+test("a repeated report is told once; one for another reason is a change", async () => {
+  const steps = stepsWorld({ caller: WORKER });
+  onTestFinished(steps.close);
+  const seeded = stepAccounts.set(accountKey(SERVICE, "main"), {
+    account: "main",
+    connected_at: "2026-12-01T09:00:00.000Z",
+    identity: IDENTITY,
+    service: SERVICE,
+    status: "connected",
+  });
+  const told = async (reporting: ReturnType<typeof report>) => {
+    const before = steps.world.events.length;
+    const exit = await steps.run(reporting);
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    return steps.world.events.length - before;
+  };
+  await steps.run(seeded);
+  assert.equal(await told(report(false)), 1);
+  assert.equal(await told(report(false)), 0);
+  assert.equal(await told(report(false, "permission_missing")), 1);
+  assert.equal(await told(report(false, "permission_missing")), 0);
+  assert.equal(await told(report(true)), 1);
+  assert.equal(await told(report(true)), 0);
+});
+
 test("every function that starts, moves on, stops or reads a step is denied to agents, here and in agent-guard", () => {
-  const ids = [stepsStep, stepsCancel, stepsForget, stepsList].map(
+  const ids = [stepsStep, stepsCancel, stepsCheck, stepsForget, stepsList].map(
     (spec) => spec.id
   );
   const rules = readFileSync(
@@ -349,7 +378,13 @@ test("every function that starts, moves on, stops or reads a step is denied to a
       `${id} is in agent-guard's DEFAULT_DENY`
     );
   }
-  for (const spec of [stepsStep, stepsCancel, stepsForget, stepsList]) {
+  for (const spec of [
+    stepsStep,
+    stepsCancel,
+    stepsCheck,
+    stepsForget,
+    stepsList,
+  ]) {
     assert.equal(spec.callers, "app", spec.id);
   }
 });

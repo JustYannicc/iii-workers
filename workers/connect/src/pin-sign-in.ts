@@ -53,6 +53,7 @@ import { AnswerTooLarge, isPin } from "./contracts.ts";
 import type { PinService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
+import { checkSoon } from "./first-checks.ts";
 import { at, isNumber, textAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
 import {
@@ -61,6 +62,7 @@ import {
   keepSignIn,
   madeMeanwhile,
 } from "./keep-renewal.ts";
+import { provedBy } from "./proof.ts";
 import { collection } from "./records.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import {
@@ -437,6 +439,7 @@ export const pinSignInsLive: Layer.Layer<
           ...saved,
           identity,
           ...identityBinding(asked),
+          ...provedBy(asked, connectedNow),
           ...namedBy(existing, named),
           // Each service's token goes only to the address it was turned on for.
           on: turnedOn(members, existing, renew),
@@ -465,16 +468,19 @@ export const pinSignInsLive: Layer.Layer<
         return { first: others.length === 0, record, saved: connectedNow };
       }).pipe(oneInApp(suite));
       const { first, record, saved: savedAt } = made;
-      if (savedAt !== undefined) {
-        yield* savedAfterwards(
-          Effect.gen(function* afterwards() {
-            if (first) {
-              yield* setDefault(suite, account);
-            }
-            yield* announceConnected(suiteName(service), record, savedAt, "");
-          })
-        );
+      if (savedAt === undefined) {
+        // Another sign-in's token is the one kept: a check of the account says whether it works.
+        yield* checkSoon(record);
+        return record;
       }
+      yield* savedAfterwards(
+        Effect.gen(function* afterwards() {
+          if (first) {
+            yield* setDefault(suite, account);
+          }
+          yield* announceConnected(suiteName(service), record, savedAt, "");
+        })
+      );
       return record;
     });
 

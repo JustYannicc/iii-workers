@@ -32,7 +32,8 @@ const key = (id: string, name: string): ServiceEntry => ({
 });
 
 // keys.ts starts a paste under new-<hex> and names the key for the member service.
-// accounts.ts omits key_unchecked after first use but retains identity_unknown.
+// accounts.ts omits key_unchecked after first use but retains identity_unknown. Nothing can check it
+// until a test says otherwise (`proof`).
 export const keyAccount = (id: string, account = id): Account => ({
   account,
   connected_at: "2026-03-01T09:00:00Z",
@@ -40,6 +41,7 @@ export const keyAccount = (id: string, account = id): Account => ({
   identity: { id: "key:0123456789abcdef", name: "new-1a2b3c4d" },
   identity_unknown: true,
   key_unchecked: true,
+  proof: "none",
   labels: [],
   named: false,
   scopes: [],

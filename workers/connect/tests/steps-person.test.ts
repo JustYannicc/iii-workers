@@ -13,7 +13,13 @@ import { stepsStep } from "../src/contracts.ts";
 import type { StepShown } from "../src/contracts.ts";
 import { accountKey, stepAccounts } from "../src/steps-records.ts";
 import { IDENTITY, SERVICE } from "./steps-stand-in.ts";
-import { accountsNow, PAGE, rowNow, stepsWorld } from "./steps-world.ts";
+import {
+  accountsNow,
+  PAGE,
+  rowNow,
+  stepsWorld,
+  undated,
+} from "./steps-world.ts";
 import type { StepsWorld } from "./steps-world.ts";
 
 const opened = () => {
@@ -70,7 +76,7 @@ test("another person signed in on an account that needs a sign-in is refused; th
     "Chat signed in as someone other than this account. Sign it in again as the same person.";
   assert.deepEqual(again, { refused: { why: reason } });
   const row = await rowNow(steps);
-  assert.deepEqual(row?.accounts, [
+  assert.deepEqual(undated(row?.accounts), [
     {
       account: "main",
       display_name: IDENTITY.name,

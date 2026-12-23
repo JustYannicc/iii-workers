@@ -28,6 +28,8 @@ export type StepService = typeof StepServiceRecord.Type;
 
 const StepAccountRecord = Schema.Struct({
   account: Schema.String,
+  /** When its worker last said how it is; a record written before it says nothing. */
+  checked_at: Schema.optionalKey(Schema.String),
   connected_at: Schema.String,
   /** When its worker says the service ends it unless the person opens the app on their phone. */
   ends_at: Schema.optionalKey(Schema.String),

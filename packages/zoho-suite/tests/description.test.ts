@@ -11,6 +11,7 @@ import { DATA_CENTRES, zoho } from "../src/index.ts";
 
 const people = zoho({
   about: "Attendance, time logs and leave",
+  check: { path: "/people/api/views" },
   host: "people",
   id: "zoho-people",
   name: "Zoho People",
