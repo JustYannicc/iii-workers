@@ -71,8 +71,15 @@ export {
   describeDeleteAttachment,
   listAttachments,
 } from "./attachment-contracts.ts";
-export { find, listNotifications } from "./find-contracts.ts";
-export { Failure, NotWhatWasApproved } from "./fields.ts";
+export { find, FoundCard, listNotifications } from "./find-contracts.ts";
+export {
+  AlreadyOnBoard,
+  GuestsAffected,
+  NotAsAsked,
+  NotWhatWasApproved,
+  NoWorkspace,
+} from "./failures.ts";
+export { Failure } from "./fields.ts";
 export {
   Attachment,
   Board,

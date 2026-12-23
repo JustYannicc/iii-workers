@@ -148,7 +148,7 @@ export const WORKSPACE = {
 /** What each path of Trello's holds, by the last thing the path names. */
 const things = new Map<string, Json>([
   ["/1/boards/", BOARD],
-  ["/1/cards/", CARD],
+  ["/1/cards/", { ...CARD, board: { id: BOARD_ID, name: "Roadmap" } }],
   ["/1/checklists/", CHECKLIST],
   ["/1/labels/", { ...LABEL, idBoard: BOARD_ID }],
   ["/1/lists/", LIST],
@@ -159,10 +159,24 @@ const things = new Map<string, Json>([
   ],
 ]);
 
+/** What is on a card or a board, by how its path ends. */
+const below: readonly (readonly [string, Json])[] = [
+  ["/actions", [COMMENT]],
+  ["/checklists", [CHECKLIST]],
+  [
+    "/memberships",
+    [{ id: "m1", member: WHO, memberType: "admin", unconfirmed: false }],
+  ],
+];
+
 /** What Trello has at a path that a change reads before it acts. */
 export const there = ({ path }: Sent): Json => {
-  if (path.endsWith("/actions")) {
-    return [COMMENT];
+  const held = below.find(([end]) => path.endsWith(end));
+  if (held !== undefined) {
+    return held[1];
+  }
+  if (path.includes("/newBillableGuests/")) {
+    return [];
   }
   if (path.includes("/checkItem/")) {
     return CHECK_ITEM_ANSWER;
@@ -174,17 +188,14 @@ export const there = ({ path }: Sent): Json => {
 };
 
 /** The same path, holding something called otherwise. */
-export const otherwise = (sent: Sent): Json => {
-  if (sent.path.endsWith("/actions")) {
-    return [{ ...COMMENT, data: { text: "Something else" } }];
-  }
-  return {
-    ...LABEL,
-    displayName: "Something else",
-    id: "5abbe4b7ddc1b351ef961499",
-    name: "Something else",
-  };
-};
+export const otherwise = (_sent: Sent): Json => ({
+  ...LABEL,
+  board: { id: BOARD_ID, name: "Roadmap" },
+  displayName: "Something else",
+  id: "5abbe4b7ddc1b351ef961499",
+  idBoard: BOARD_ID,
+  name: "Something else",
+});
 
 /** approval-gate with receipts, standing in: only a person's allow of a call lets it run. */
 export const gate = new GateStandIn();
@@ -210,9 +221,19 @@ export const functions = serve(
   gate.consume
 );
 
+const { auth } = service.service;
+/** What an account from before the newer rights was granted, and what a sign-in from today is. */
+export const FIRST_SCOPES = auth.type === "oauth2" ? auth.scopes : [];
+const GRANTED =
+  auth.type === "oauth2" ? [...auth.scopes, ...(auth.more_scopes ?? [])] : [];
+
 /** The worker with Trello answering as `answer` says. */
-export const standIn = (answer: Answer | ((sent: Sent) => Answer)) =>
+export const standIn = (
+  answer: Answer | ((sent: Sent) => Answer),
+  scopes: readonly string[] = GRANTED
+) =>
   withConnect(functions, answer, {
+    account: { scopes: [...scopes] },
     caller: { worker: "harness" },
     service: service.service,
   });

@@ -4,21 +4,14 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
-import {
-  ASKS,
-  Done,
-  nameNow,
-  onCard,
-  optional,
-  position,
-  SendFailure,
-} from "./fields.ts";
+import { ChangeFailure, SendFailure } from "./failures.ts";
+import { ASKS, Done, nameNow, onCard, optional, position } from "./fields.ts";
 import { Card } from "./shapes.ts";
 
 export const copyCard = defineFunction({
   approvalDescribe: describeId({ id: "trello::cards::copy" }),
-  description: `Copies a Trello card into a list, on the same board or another, with everything on it unless keep says what to take. ${ASKS}`,
-  error: SendFailure,
+  description: `Copies a Trello card into a list, on the same board or another, with everything on it, comments and attachments included, unless keep says what to take. ${ASKS}`,
+  error: ChangeFailure,
   id: "trello::cards::copy",
   input: Schema.Struct({
     ...onCard,
@@ -40,6 +33,11 @@ export const copyCard = defineFunction({
     ),
     name: optional(Schema.NonEmptyString, "The copy's title, if another."),
     pos: position,
+    to_another_board: Schema.Boolean.annotate({
+      description:
+        "Whether the list is on another board than the card, whose members then see the copy. The person reads it when approving, and nothing is copied when it is otherwise.",
+    }),
+    to_board_name: nameNow("list's board"),
     to_list_id: Id.annotate({ description: "The list the copy goes in." }),
     to_list_name: nameNow("list"),
   }),

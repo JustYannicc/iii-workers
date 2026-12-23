@@ -49,7 +49,7 @@ Trello also has older ways in, which this worker does not use: an API key with a
 
 Every function takes `account`, the name of a connected Trello account, and uses the default account without it. Ids are Trello's own; a board or card also takes its short link, the code in its address.
 
-Others on a board see what changes there, so the functions marked **asks** are sends (`onBehalf: "sends"`): each runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. An id says nothing to a person, so each of those calls also carries what the thing is called now (`board_name`, `card_name`, `name_now`, or how a comment begins, `starts_with`). The person reads it, and the worker checks it against Trello before it changes anything. Put these functions in approval-gate's `always_ask`.
+Others on a board see what changes there, so the functions marked **asks** are sends (`onBehalf: "sends"`): each runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. An id says nothing to a person, and many things on Trello are called the same ("To do", "Checklist"), so each of those calls also carries what the thing is called now and where it is: `board_name`, `card_name`, `name_now`, a label's `color_now`, and for a comment its `author` and `starts_with`, as `trello::comments::list` gives them. The person reads them, and the worker checks every one against Trello before it changes anything. Put these functions in approval-gate's `always_ask`.
 
 | Function | Does |
 | --- | --- |
@@ -84,13 +84,19 @@ Others on a board see what changes there, so the functions marked **asks** are s
 | `trello::boards::update` | Rename a board, describe it, archive it, bring it back, change who sees it, or move it to another Workspace (**asks**) |
 | `trello::boards::delete` | Remove a board for good, with its lists and cards (**asks**) |
 | `trello::board-members::list` | Who is on a board, and as what |
-| `trello::board-members::invite` | Invite someone to a board, by email or username (**asks**) |
+| `trello::board-members::invite` | Invite someone to a board, by email or username; by username, not someone who is on it already (**asks**) |
 | `trello::board-members::remove` | Take someone off a board (**asks**) |
 | `trello::workspaces::list` | The Workspaces the account is in |
 | `trello::search::find` | Search cards and boards |
 | `trello::notifications::list` | What Trello told the account about |
 
-These need a right connect has asked Trello for only since this worker had them, so an account connected before may have to sign in again: `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::workspaces::list`, and naming a Workspace on `trello::boards::create` or `trello::boards::update`.
+These need a right connect has asked Trello for only since this worker had them: `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::workspaces::list`, and naming a Workspace on `trello::boards::create` or `trello::boards::update`, or bringing back a board that is in one. For an account connected before, they fail with `SignInRequired` and its link before Trello is asked.
+
+### Guests a Workspace pays for
+
+Bringing a board back, or moving it to another Workspace, can turn its guests into [multi-board guests](https://support.atlassian.com/trello/docs/multi-board-guests/): when a Workspace admin does it the Workspace pays for them, and when anyone else does they are taken off the board. So `trello::boards::update` first asks Trello for the board's new billable guests, and fails with `GuestsAffected`, changing nothing, when there are any. Trello's reference does not say what that answer looks like: anything but empty lists counts as "cannot tell", which refuses too, so this may refuse boards without guests until the answer has been seen. The person does it in Trello then.
+
+An invitation by username never makes such a guest: Trello refuses it without `allowBillableGuest`, which this worker does not send. One by email has no such switch, and the line the person approves says so.
 
 Not here: deleting a list, which Trello has no way to do (archive it), uploading a file, custom fields, reactions, stickers, stars and watching, marking notifications as read, and changing a Workspace or who is in it.
 
@@ -110,12 +116,16 @@ pnpm call trello::cards::list '{"board_id":"…"}'
 | `ServiceUnavailable` | Trello or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Trello answered with an error, such as a card that does not exist | Read its `reason` |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
-| `NotWhatWasApproved` | The id names something else than the person read when approving; nothing was changed | Read it again and ask with the name it has now |
+| `NotWhatWasApproved` | The id names something else than the call says; nothing was changed. `reason`: `reads_otherwise`, `other_board` for a copy that would go to another board than said, or `not_found` for a comment not among the newest 1000 or a checklist not on the card | Read it again and ask with what it says now |
+| `NotAsAsked` | Trello took the change and answered something else than was asked; `fields` names what | Look at it before trying again |
+| `GuestsAffected` | Bringing the board back or moving it could make guests billable or take them off; nothing was changed | The person does it in Trello |
+| `AlreadyOnBoard` | Who was invited is on the board already, in the `role` given; nothing was sent | The person changes a role in Trello |
+| `NoWorkspace` | A board in no Workspace cannot be seen by one; nothing was changed | Give the Workspace too |
 | `UnexpectedAnswer` | Trello answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Permissions
 
-The reads change nothing, so agents may call them without approval, and they say so to MCP hosts (`readOnly`). `trello::cards::create`, `trello::cards::update` and `trello::comments::create` write in the person's name where others on the board see it: they need approval ([`iii-permissions.yaml`](iii-permissions.yaml)). Every other write needs the person's approval of exactly that call.
+The reads change nothing, so agents may call them without approval, and they say so to MCP hosts (`readOnly`). `trello::cards::create`, `trello::cards::update` and `trello::comments::create` write in the person's name where others on the board see it: they do not ask by themselves, so whether an agent's call of one waits is the deployment's gate to say ([`iii-permissions.yaml`](iii-permissions.yaml)). Every other write refuses without the person's approval of exactly that call.
 
 ## Files
 
@@ -126,5 +136,6 @@ The reads change nothing, so agents may call them without approval, and they say
 | `src/fields.ts`, `src/shapes.ts` | The fields and failures the contracts share; what Trello answers |
 | `src/boards.ts`, `src/cards.ts` | The handlers of the first reads and of creating, changing and commenting on cards |
 | `src/board-changes.ts`, `src/board-members.ts`, `src/list-changes.ts`, `src/card-changes.ts`, `src/checklists.ts`, `src/comments.ts`, `src/labels.ts`, `src/attachments.ts`, `src/find.ts` | The other handlers |
+| `src/failures.ts` | How a change is refused, or answered otherwise than asked |
 | `src/approved.ts` | Checking that an approved call's id names what the person read, and the words they read |
 | `tests/` | The handlers against a stand-in for connect |

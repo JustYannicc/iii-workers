@@ -25,11 +25,13 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 ## Boundaries
 
 - What deletes cannot be undone: a card, board, checklist, item, comment, label or attachment. Offer archiving a card or board first. Trello cannot delete a list; archive it.
-- Every write but `trello::cards::create`, `trello::cards::update` and `trello::comments::create` asks the person about exactly that call, and fails with `NeedsPersonApproval` otherwise. It takes what the thing is called now (`board_name`, `card_name`, `name_now`, or `starts_with` for a comment), which the person reads; `NotWhatWasApproved` means the id names something else, so read it again.
-- `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove` and `trello::workspaces::list` refused with 401 or 403: the account may have been connected before that right was asked for, and signing in again gives it.
+- Every write but `trello::cards::create`, `trello::cards::update` and `trello::comments::create` asks the person about exactly that call, and fails with `NeedsPersonApproval` otherwise. It takes what the thing is called now and where it is, which the person reads: `board_name` and `card_name` always, `name_now`, a label's `color_now`, and `author` and `starts_with` of a comment as `trello::comments::list` gives them. `NotWhatWasApproved` says why they did not hold; read the thing again.
+- `trello::boards::update` with `closed: false` or a Workspace fails with `GuestsAffected` when guests of the board could cost the Workspace money or lose the board: the person does that in Trello.
+- `NotAsAsked` means the change was sent and Trello answered otherwise: look before sending it again.
+- `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::workspaces::list` and naming a Workspace fail with `SignInRequired` for an account connected before those rights were asked for: its link gives them.
 - It attaches links, not files, and knows nothing of custom fields, reactions or stickers.
 - Labels and members are given by id. On `trello::cards::update` they replace what the card had: read the card first and send the full list.
-- Writes act in the person's name where everyone on the board sees them, and need approval.
+- Writes act in the person's name where everyone on the board sees them. The three that do not ask by themselves are seen there too.
 - Jira and Confluence are not here: Trello signs in on its own, with its own account.
 
 ## Functions
@@ -54,7 +56,7 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - `trello::labels::create`, `trello::labels::update` and `trello::labels::delete` — make a label, change it, or remove it for good; asks the person.
 - `trello::boards::create`, `trello::boards::update` and `trello::boards::delete` — make a board, change or archive it, or remove it for good; asks the person.
 - `trello::board-members::list` — who is on a board, and as what.
-- `trello::board-members::invite` and `trello::board-members::remove` — bring someone onto a board, or take them off; asks the person.
+- `trello::board-members::invite` and `trello::board-members::remove` — bring someone onto a board, or take them off, by username; an invitation also by email; asks the person.
 - `trello::workspaces::list` — the account's Workspaces, where a board can go.
 - `trello::search::find` — cards and boards by words or Trello's search operators.
 - `trello::notifications::list` — what Trello told the account about; marks nothing as read.

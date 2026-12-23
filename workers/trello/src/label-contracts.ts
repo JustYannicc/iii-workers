@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
+import { ChangeFailure, SendFailure } from "./failures.ts";
 import {
   account,
   ASKS,
@@ -13,7 +14,6 @@ import {
   Failure,
   onBoard,
   optional,
-  SendFailure,
 } from "./fields.ts";
 import { Label } from "./shapes.ts";
 
@@ -34,6 +34,7 @@ const Color = Schema.NullOr(
 
 const onLabel = {
   account,
+  board_name: onBoard.board_name,
   color_now: Schema.NullOr(Schema.String).annotate({
     description:
       "The label's color as it is now, null for none. The person reads it when approving.",
@@ -58,7 +59,7 @@ export const listLabels = defineFunction({
 export const createLabel = defineFunction({
   approvalDescribe: describeId({ id: "trello::labels::create" }),
   description: `Makes a label on a Trello board. ${ASKS}`,
-  error: SendFailure,
+  error: ChangeFailure,
   id: "trello::labels::create",
   input: Schema.Struct({
     ...onBoard,
@@ -74,7 +75,7 @@ export const createLabel = defineFunction({
 export const updateLabel = defineFunction({
   approvalDescribe: describeId({ id: "trello::labels::update" }),
   description: `Renames a label of a Trello board or changes its color, on every card that has it. ${ASKS}`,
-  error: SendFailure,
+  error: ChangeFailure,
   id: "trello::labels::update",
   input: Schema.Struct({
     ...onLabel,

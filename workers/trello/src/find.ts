@@ -10,13 +10,14 @@ import {
   Card,
   fieldsOf,
   find,
+  FoundCard,
   listNotifications,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
 
 const Found = Schema.Struct({
   boards: Schema.optionalKey(Schema.Array(Board)),
-  cards: Schema.optionalKey(Schema.Array(Card)),
+  cards: Schema.optionalKey(Schema.Array(FoundCard)),
 });
 
 export const findLive = implement(

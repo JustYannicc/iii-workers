@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
+import { SendFailure } from "./failures.ts";
 import {
   account,
   ASKS,
@@ -13,7 +14,6 @@ import {
   nameNow,
   onCard,
   optional,
-  SendFailure,
 } from "./fields.ts";
 import { Attachment } from "./shapes.ts";
 
@@ -52,8 +52,7 @@ export const deleteAttachment = defineFunction({
   error: SendFailure,
   id: "trello::attachments::delete",
   input: Schema.Struct({
-    account,
-    card_id: onCard.card_id,
+    ...onCard,
     id: Id.annotate({ description: "From trello::attachments::list." }),
     name_now: nameNow("attachment"),
   }),

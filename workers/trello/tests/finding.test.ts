@@ -27,6 +27,7 @@ import {
   CHECK_ITEM_ANSWER,
   CHECKLIST,
   COMMENT,
+  FIRST_SCOPES,
   LABEL,
   ok,
   standIn,
@@ -72,8 +73,21 @@ test("a card's comments say who wrote them, unless that account is gone", async 
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
     comments: [
-      { by: WHO, date: COMMENT.date, id: COMMENT.id, text },
-      { date: COMMENT.date, id: "5e669f1f8b9d5e2a4c4d1f11", text },
+      {
+        author: "Bentley Cook",
+        by: WHO,
+        date: COMMENT.date,
+        id: COMMENT.id,
+        starts_with: text,
+        text,
+      },
+      {
+        author: null,
+        date: COMMENT.date,
+        id: "5e669f1f8b9d5e2a4c4d1f11",
+        starts_with: text,
+        text,
+      },
     ],
   });
 });
@@ -156,6 +170,25 @@ test("a search looks through cards and boards, by the start of a word too", asyn
   assert.deepEqual(result.success, { boards: [BOARD], cards: [CARD_KEPT] });
 });
 
+test("a found card may come without whether its date is done, and a member without a username", async () => {
+  const { dueComplete: _done, ...card } = CARD;
+  const { dueComplete: _kept, ...kept } = CARD_KEPT;
+  const found = await standIn(ok({ cards: [card] })).run(
+    call(find, { query: "report" })
+  );
+  assert.ok(found._tag === "Success");
+  assert.deepEqual(found.success, { boards: [], cards: [kept] });
+
+  const { username: _name, ...member } = WHO;
+  const members = await standIn(
+    ok([{ member, memberType: "normal", unconfirmed: true }])
+  ).run(call(listBoardMembers, { board_id: "dQHqCohZ" }));
+  assert.ok(members._tag === "Success");
+  assert.deepEqual(members.success, {
+    members: [{ ...member, memberType: "normal", unconfirmed: true }],
+  });
+});
+
 test("notifications say what happened, where and who did it, as far as Trello says", async () => {
   const { run, sent } = standIn(
     ok([
@@ -208,6 +241,15 @@ test("notifications say what happened, where and who did it, as far as Trello sa
       },
     ],
   });
+});
+
+test("an account from before the newer rights is sent to sign in, and Trello is not asked", async () => {
+  const { run, sent } = standIn(ok([]), FIRST_SCOPES);
+  const result = await run(call(listWorkspaces, {}));
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure._tag === "SignInRequired");
+  assert.match(result.failure.reason, /read:organization:trello/u);
+  assert.deepEqual(sent, []);
 });
 
 test("a read Trello refuses reaches the caller with its status alone", async () => {

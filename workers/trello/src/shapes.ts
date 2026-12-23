@@ -83,7 +83,7 @@ export type Comment = typeof Comment.Type;
 export const By = Schema.Struct({
   fullName: Schema.NullOr(Schema.String),
   id: Id,
-  username: Schema.String,
+  username: Schema.optionalKey(Schema.String),
 });
 
 /** One line of a checklist. */

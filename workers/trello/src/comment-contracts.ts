@@ -5,30 +5,29 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
-import {
-  account,
-  ASKS,
-  Done,
-  Failure,
-  onCard,
-  optional,
-  SendFailure,
-} from "./fields.ts";
+import { ChangeFailure, SendFailure } from "./failures.ts";
+import { account, ASKS, Done, Failure, onCard, optional } from "./fields.ts";
 import { By, Comment } from "./shapes.ts";
 
-/** How much of a comment tells the person which one it is. */
-const ENOUGH = 200;
+/** How much of a comment tells the person which one it is, in characters. */
+export const ENOUGH = 200;
+
+const author = Schema.NullOr(Schema.String).annotate({
+  description:
+    "Who wrote it: their full name, or their username when they give none; null when their account is no longer there.",
+});
 
 const onComment = {
-  account,
-  card_id: onCard.card_id,
+  ...onCard,
+  author: author.annotate({
+    description:
+      "Who wrote it, exactly as author of trello::comments::list gives it, null included. The person reads it when approving, and nothing changes when it is another.",
+  }),
   id: Id.annotate({ description: "The comment, from trello::comments::list." }),
-  starts_with: Schema.NonEmptyString.check(Schema.isMaxLength(ENOUGH)).annotate(
-    {
-      description:
-        "How the comment begins now, all of it when it is short: up to 200 characters. The person reads it when approving, and nothing changes when the comment begins otherwise.",
-    }
-  ),
+  starts_with: Schema.NonEmptyString.annotate({
+    description:
+      "How the comment begins now, exactly as starts_with of trello::comments::list gives it: its first 200 characters, or all of it when it is shorter. The person reads it when approving, and nothing changes when the comment begins otherwise.",
+  }),
 };
 
 export const listComments = defineFunction({
@@ -48,6 +47,11 @@ export const listComments = defineFunction({
     comments: Schema.Array(
       Schema.Struct({
         ...Comment.fields,
+        author,
+        starts_with: Schema.String.annotate({
+          description:
+            "Its first 200 characters, or all of it when shorter: what trello::comments::update and trello::comments::delete take.",
+        }),
         by: optional(
           By,
           "Who wrote it; left out when their account is no longer there."
@@ -61,7 +65,7 @@ export const listComments = defineFunction({
 export const updateComment = defineFunction({
   approvalDescribe: describeId({ id: "trello::comments::update" }),
   description: `Replaces the text of one of the person's comments on a Trello card. ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
-  error: SendFailure,
+  error: ChangeFailure,
   id: "trello::comments::update",
   input: Schema.Struct({
     ...onComment,

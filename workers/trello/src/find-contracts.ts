@@ -6,6 +6,12 @@ import { defineFunction } from "iii-effect/contract";
 import { account, Failure, optional } from "./fields.ts";
 import { Board, By, Card } from "./shapes.ts";
 
+/** A card as the search answers it, which may leave out whether its date is done. */
+export const FoundCard = Schema.Struct({
+  ...Card.fields,
+  dueComplete: Schema.optionalKey(Schema.Boolean),
+});
+
 export const find = defineFunction({
   description:
     "Searches the cards and boards the connected Trello account can see, in Trello's own search language: plain words, or operators such as @me, due:week, board:Roadmap or is:open.",
@@ -28,7 +34,7 @@ export const find = defineFunction({
   }),
   output: Schema.Struct({
     boards: Schema.Array(Board),
-    cards: Schema.Array(Card),
+    cards: Schema.Array(FoundCard),
   }),
   readOnly: true,
 });

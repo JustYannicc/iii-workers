@@ -5,7 +5,14 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, isBoard, listing, quoted } from "./approved.ts";
+import {
+  asAccount,
+  asAsked,
+  heldTo,
+  isBoard,
+  listing,
+  quoted,
+} from "./approved.ts";
 import {
   createLabel,
   deleteLabel,
@@ -15,7 +22,6 @@ import {
   fieldsOf,
   Label,
   listLabels,
-  NotWhatWasApproved,
   updateLabel,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
@@ -44,28 +50,27 @@ export const listLabelsLive = implement(listLabels, ({ account, board_id }) =>
 const labelled = (color: string | null, name: string) =>
   `the ${color ?? "colorless"} label ${quoted(name)}`;
 
+const LabelThere = Schema.Struct({ ...Label.fields, idBoard: Schema.String });
+
 const isLabel = Effect.fnUntraced(function* isLabel(label: {
   readonly account?: string;
+  readonly board_name: string;
   readonly color_now: string | null;
   readonly id: string;
   readonly name_now: string;
 }) {
-  const { account, color_now, id, name_now } = label;
-  const { color, name } = yield* service
+  const { account, board_name, color_now, id, name_now } = label;
+  const { color, idBoard, name } = yield* service
     .send({
       account,
       method: "GET",
       params: { label: id },
       path: "/1/labels/{label}",
-      query: { fields: fieldsOf(Label) },
+      query: { fields: fieldsOf(LabelThere) },
     })
-    .pipe(service.as(Label));
-  if (color !== color_now || (name ?? "") !== name_now) {
-    yield* new NotWhatWasApproved({
-      id,
-      what: "label",
-    });
-  }
+    .pipe(service.as(LabelThere));
+  yield* heldTo("label", id, color === color_now && (name ?? "") === name_now);
+  yield* isBoard({ account, id: idBoard, name: board_name });
 });
 
 export const createLabelLive = implement(
@@ -74,12 +79,12 @@ export const createLabelLive = implement(
     Effect.gen(function* creating() {
       yield* requirePersonApproval(createLabel);
       yield* note({ board_id });
-      const idBoard = yield* isBoard({
+      const { id: idBoard } = yield* isBoard({
         account,
         id: board_id,
         name: board_name,
       });
-      return yield* service
+      const made = yield* service
         .send({
           account,
           body: { color, idBoard, name },
@@ -87,6 +92,11 @@ export const createLabelLive = implement(
           path: "/1/labels",
         })
         .pipe(service.as(Label));
+      yield* asAsked("label", made.id, {
+        color: [color, made.color],
+        name: [name, made.name],
+      });
+      return made;
     })
 );
 
@@ -97,7 +107,7 @@ export const updateLabelLive = implement(
       yield* requirePersonApproval(updateLabel);
       yield* note({ label_id: label.id });
       yield* isLabel(label);
-      return yield* service
+      const changed = yield* service
         .send({
           account: label.account,
           body: given({ color, name }),
@@ -106,6 +116,11 @@ export const updateLabelLive = implement(
           path: "/1/labels/{label}",
         })
         .pipe(service.as(Label));
+      yield* asAsked("label", label.id, {
+        color: [color, changed.color],
+        name: [name, changed.name],
+      });
+      return changed;
     })
 );
 
@@ -140,13 +155,14 @@ export const describeUpdateLabelLive = implementDescription(
   describeUpdateLabel,
   ({
     account,
+    board_name,
     color,
     color_now,
     id,
     name,
     name_now,
   }: typeof updateLabel.input.Type) =>
-    `Change ${labelled(color_now, name_now)} (${id}) of a Trello board, as ${asAccount(account)}, on every card that has it: ${listing(
+    `Change ${labelled(color_now, name_now)} (${id}) of the Trello board ${quoted(board_name)}, as ${asAccount(account)}, on every card that has it: ${listing(
       name !== undefined && `rename it to ${quoted(name)}`,
       color !== undefined &&
         (color === null ? "take its color away" : `color it ${color}`)
@@ -155,8 +171,14 @@ export const describeUpdateLabelLive = implementDescription(
 
 export const describeDeleteLabelLive = implementDescription(
   describeDeleteLabel,
-  ({ account, color_now, id, name_now }: typeof deleteLabel.input.Type) =>
-    `Delete ${labelled(color_now, name_now)} (${id}) of a Trello board for good, as ${asAccount(account)}, and take it off every card`
+  ({
+    account,
+    board_name,
+    color_now,
+    id,
+    name_now,
+  }: typeof deleteLabel.input.Type) =>
+    `Delete ${labelled(color_now, name_now)} (${id}) of the Trello board ${quoted(board_name)} for good, as ${asAccount(account)}, and take it off every card`
 );
 
 export const labelsLive = [

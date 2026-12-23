@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, isBoard, quoted } from "./approved.ts";
+import { asAccount, heldTo, isBoard, quoted } from "./approved.ts";
 import {
   By,
   describeInvite,
@@ -13,11 +13,33 @@ import {
   listBoardMembers,
   removeBoardMember,
 } from "./contracts.ts";
-import { note, service } from "./service.ts";
+import { AlreadyOnBoard, NotAsAsked } from "./failures.ts";
+import { note, requireScope, service } from "./service.ts";
 
-/** The Trello id behind a username, which adding someone to a board takes. */
-const memberCalled = (account: string | undefined, username: string) =>
+const Membership = Schema.Struct({
+  member: By,
+  memberType: Schema.String,
+  unconfirmed: Schema.optionalKey(Schema.Boolean),
+});
+
+/** Who is on a board, and as what. */
+const membersOf = (account: string | undefined, board: string) =>
   service
+    .send({
+      account,
+      method: "GET",
+      params: { board },
+      path: "/1/boards/{board}/memberships",
+      query: { member: true, member_fields: "fullName,username" },
+    })
+    .pipe(service.as(Schema.Array(Membership)));
+
+/** The member a username names. Trello also answers an id there, whose username is another. */
+const memberCalled = Effect.fnUntraced(function* memberCalled(
+  account: string | undefined,
+  username: string
+) {
+  const found = yield* service
     .send({
       account,
       method: "GET",
@@ -25,7 +47,16 @@ const memberCalled = (account: string | undefined, username: string) =>
       path: "/1/members/{member}",
       query: { fields: "username" },
     })
-    .pipe(service.as(Schema.Struct({ id: Schema.String })));
+    .pipe(
+      service.as(Schema.Struct({ id: Schema.String, username: Schema.String }))
+    );
+  yield* heldTo(
+    "member",
+    username,
+    found.username.toLowerCase() === username.toLowerCase()
+  );
+  return found.id;
+});
 
 export const inviteLive = implement(
   invite,
@@ -33,7 +64,12 @@ export const inviteLive = implement(
     Effect.gen(function* inviting() {
       yield* requirePersonApproval(invite);
       yield* note({ board_id, role });
+      yield* requireScope(account, "write:board:membership:trello");
       yield* isBoard({ account, id: board_id, name: board_name });
+      const before = yield* membersOf(account, board_id);
+      const roles = new Map(
+        before.map(({ member, memberType }) => [member.id, memberType])
+      );
       if (username === undefined) {
         yield* service.send({
           account,
@@ -43,8 +79,12 @@ export const inviteLive = implement(
           path: "/1/boards/{board}/members",
         });
       } else {
-        const { id } = yield* memberCalled(account, username);
-        // Trello refuses, and charges nobody, when this would make them a paid guest.
+        const id = yield* memberCalled(account, username);
+        const already = roles.get(id);
+        if (already !== undefined) {
+          return yield* new AlreadyOnBoard({ board_id, role: already });
+        }
+        // Without allowBillableGuest Trello refuses to make them a guest the Workspace pays for.
         yield* service.send({
           account,
           body: { type: role },
@@ -53,7 +93,16 @@ export const inviteLive = implement(
           path: "/1/boards/{board}/members/{member}",
         });
       }
-      return { board_id, role };
+      const after = yield* membersOf(account, board_id);
+      const added = after.filter(({ member }) => !roles.has(member.id));
+      if (added.some(({ memberType }) => memberType !== role)) {
+        return yield* new NotAsAsked({
+          fields: ["role"],
+          id: board_id,
+          what: "board",
+        });
+      }
+      return { board_id, listed: added.length > 0, role };
     })
 );
 
@@ -63,38 +112,24 @@ export const removeBoardMemberLive = implement(
     Effect.gen(function* removing() {
       yield* requirePersonApproval(removeBoardMember);
       yield* note({ board_id });
+      yield* requireScope(account, "write:board:membership:trello");
       yield* isBoard({ account, id: board_id, name: board_name });
-      const { id } = yield* memberCalled(account, username);
+      const member = yield* memberCalled(account, username);
       yield* service.send({
         account,
         method: "DELETE",
-        params: { board: board_id, member: id },
+        params: { board: board_id, member },
         path: "/1/boards/{board}/members/{member}",
       });
       return { board_id, username };
     })
 );
 
-const Membership = Schema.Struct({
-  member: By,
-  memberType: Schema.String,
-  unconfirmed: Schema.optionalKey(Schema.Boolean),
-});
-
 export const listBoardMembersLive = implement(
   listBoardMembers,
   ({ account, board_id }) =>
     note({ board_id }).pipe(
-      Effect.andThen(
-        service.send({
-          account,
-          method: "GET",
-          params: { board: board_id },
-          path: "/1/boards/{board}/memberships",
-          query: { member: true, member_fields: "fullName,username" },
-        })
-      ),
-      service.as(Schema.Array(Membership)),
+      Effect.andThen(membersOf(account, board_id)),
       Effect.tap((members) => note({ members: members.length })),
       Effect.map((memberships) => ({
         members: memberships.map(({ member, memberType, unconfirmed }) => ({
@@ -122,7 +157,7 @@ export const describeInviteLive = implementDescription(
     role = "normal",
     username = "",
   }: typeof invite.input.Type) =>
-    `Invite ${email ?? `the Trello member ${username}`} to the Trello board ${quoted(board_name)} (${board_id}), as ${asAccount(account)}, as ${AS[role]}; they are told and see the whole board`
+    `Invite ${email ?? `the Trello member ${username}`} to the Trello board ${quoted(board_name)} (${board_id}), as ${asAccount(account)}, as ${AS[role]}; they are told and see the whole board${email === undefined ? "" : ". If they are on it already, this changes what they may do there; if they are a guest on another board of its Workspace, Trello may charge the Workspace for them"}`
 );
 
 export const describeRemoveBoardMemberLive = implementDescription(

@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, isAttachment, isCard, quoted } from "./approved.ts";
+import { asAccount, cardOf, isAttachment, isCard, quoted } from "./approved.ts";
 import {
   Attachment,
   createAttachment,
@@ -42,17 +42,17 @@ const Added = Schema.Union([Attachment, Schema.Array(Attachment)]);
 
 export const createAttachmentLive = implement(
   createAttachment,
-  ({ account, card_id, card_name, name, url }) =>
+  ({ name, url, ...card }) =>
     Effect.gen(function* attaching() {
       yield* requirePersonApproval(createAttachment);
-      yield* note({ card_id });
-      yield* isCard({ account, id: card_id, name: card_name });
+      yield* note({ card_id: card.card_id });
+      yield* isCard(card);
       const answer = yield* service
         .send({
-          account,
+          account: card.account,
           body: given({ name, url }),
           method: "POST",
-          params: { card: card_id },
+          params: { card: card.card_id },
           path: "/1/cards/{card}/attachments",
         })
         .pipe(service.as(Added));
@@ -69,15 +69,15 @@ export const createAttachmentLive = implement(
 
 export const deleteAttachmentLive = implement(
   deleteAttachment,
-  ({ account, card_id, id, name_now }) =>
+  ({ id, name_now, ...card }) =>
     Effect.gen(function* deleting() {
       yield* requirePersonApproval(deleteAttachment);
-      yield* note({ card_id });
-      yield* isAttachment({ account, card: card_id, id, name: name_now });
+      yield* note({ card_id: card.card_id });
+      yield* isAttachment({ ...card, id, name: name_now });
       yield* service.send({
-        account,
+        account: card.account,
         method: "DELETE",
-        params: { attachment: id, card: card_id },
+        params: { attachment: id, card: card.card_id },
         path: "/1/cards/{card}/attachments/{attachment}",
       });
       return { id };
@@ -86,20 +86,19 @@ export const deleteAttachmentLive = implement(
 
 export const describeCreateAttachmentLive = implementDescription(
   describeCreateAttachment,
-  ({
-    account,
-    card_id,
-    card_name,
-    name,
-    url,
-  }: typeof createAttachment.input.Type) =>
-    `Attach the link ${url}${name === undefined ? "" : `, called ${quoted(name)},`} to the Trello card ${quoted(card_name)} (${card_id}), as ${asAccount(account)}`
+  ({ account, name, url, ...card }: typeof createAttachment.input.Type) =>
+    `Attach the link ${url}${name === undefined ? "" : `, called ${quoted(name)},`} to ${cardOf(card)}, as ${asAccount(account)}`
 );
 
 export const describeDeleteAttachmentLive = implementDescription(
   describeDeleteAttachment,
-  ({ account, card_id, name_now }: typeof deleteAttachment.input.Type) =>
-    `Remove the attachment ${quoted(name_now)} from Trello card ${card_id} for good, as ${asAccount(account)}, for everyone on the board`
+  ({
+    account,
+    id: _id,
+    name_now,
+    ...card
+  }: typeof deleteAttachment.input.Type) =>
+    `Remove the attachment ${quoted(name_now)} from ${cardOf(card)} for good, as ${asAccount(account)}, for everyone on the board`
 );
 
 export const attachmentsLive = [
