@@ -41,7 +41,7 @@ import {
   UnknownService,
 } from "./contracts.ts";
 import type { AccountEvent } from "./contracts.ts";
-import { displayName } from "./display-name.ts";
+import { displayName, isNamed } from "./display-name.ts";
 import { collection } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
 import {
@@ -1682,7 +1682,7 @@ const shown = (
     display_name: displayName(record, peers, suite, placeholder),
     identity: shownIdentity(record, isVendorNumbered(record, registered)),
     labels: record.labels ?? [],
-    named: record.named === true,
+    named: isNamed(record),
     services: turnedOn,
     // The link signs the account in again for what it has on.
     ...renewalFor(base, record, registered),

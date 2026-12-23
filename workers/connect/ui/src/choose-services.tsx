@@ -4,20 +4,12 @@
 // before it does, so pressing the button is the confirmation and no second question follows.
 import { FormSheet } from "console-blocks/blocks/forms";
 import { Button } from "console-blocks/ui/button";
-import {
-  Field,
-  FieldError,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "console-blocks/ui/field";
-import { Input } from "console-blocks/ui/input";
+import { FieldError, FieldLegend, FieldSet } from "console-blocks/ui/field";
 import { useAtomValue } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { ComponentProps } from "react";
 
 import type { Start } from "./actions.ts";
-import { whyNotName } from "./add-account.tsx";
 import {
   chosenInput,
   leftOutOf,
@@ -33,7 +25,6 @@ import type { Manage } from "./manage.tsx";
 import { confirmationFor } from "./redirect-confirmation.ts";
 import { ContinueButtons, sentPrivately } from "./sign-in-buttons.tsx";
 import { signInReview } from "./state.ts";
-import { tidyName } from "./suites.ts";
 import type {
   AccountRow,
   Action,
@@ -73,9 +64,12 @@ const seen = (
 const ReviewLines = ({
   suite,
   review,
+  row,
 }: {
   suite: SuiteRow;
   review: ProviderReview | undefined;
+  /** The account it signs in again; none for a new one. */
+  row?: AccountRow | undefined;
 }) => {
   if (review === undefined) {
     return null;
@@ -84,9 +78,7 @@ const ReviewLines = ({
     <div className={`flex flex-col gap-1 ${QUIET}`}>
       <p className="[overflow-wrap:anywhere]">
         You sign in at {review.address} with the app {review.client}
-        {suite.accounts.length > 0 &&
-          `, for the account called ${review.account}`}
-        .
+        {row !== undefined && `, for ${accountTitle(row).title}`}.
       </p>
       {review.moves.map(({ name, from, to }) => (
         <p className="[overflow-wrap:anywhere]" key={`${name} ${from}`}>
@@ -204,13 +196,13 @@ export interface Choosing {
   readonly base: Omit<SignInInput, "service" | "services" | "left_out">;
   /** The account whose services are chosen; none for a new one. */
   readonly row?: AccountRow | undefined;
-  /** Another account of a suite that has one: the sheet asks for its name. */
-  readonly naming?: true;
+  /** Another account of a suite that has one. */
+  readonly another?: true;
   /** What starts ticked, after a sign-in that came to nothing. */
   readonly ticked?: ReadonlySet<string> | undefined;
 }
 
-const words = (suite: SuiteRow, { naming, row }: Choosing) => {
+const words = (suite: SuiteRow, { another, row }: Choosing) => {
   if (row !== undefined) {
     return {
       description: `Everything newly ticked is added in one sign-in at ${suite.name}. What you leave unticked stays off.`,
@@ -220,23 +212,14 @@ const words = (suite: SuiteRow, { naming, row }: Choosing) => {
   return {
     description: `Everything ticked is asked for in one sign-in at ${suite.name}. Untick what you don't want for this account. You can add it later.`,
     title:
-      naming === true
+      another === true
         ? `Add another ${suite.name} account`
         : `Connect ${suite.name}`,
   };
 };
 
 /** What the person's press amounts to: a sign-in, a choice to keep, or something to put right. */
-const pressed = (
-  suite: SuiteRow,
-  { naming, row }: Choosing,
-  account: string,
-  action: Action | undefined
-) => {
-  const name = naming === true ? whyNotName(suite, account) : null;
-  if (name !== null) {
-    return { problem: name } as const;
-  }
+const pressed = ({ row }: Choosing, action: Action | undefined) => {
   if (action !== undefined) {
     return { action } as const;
   }
@@ -261,27 +244,18 @@ const ChooseServices = ({
   manage: Manage;
   onClose: () => void;
 }) => {
-  const { base, naming, row } = choosing;
+  const { base, row } = choosing;
   const [ticked, setTicked] = useState(
     () => choosing.ticked ?? startsTicked(suite, row)
   );
-  const [name, setName] = useState("");
   const [problem, setProblem] = useState<string>();
   const field = useId();
-  const account = tidyName(name);
-  const chosen = chosenInput(
-    suite,
-    ticked,
-    naming === true ? { ...base, account } : base,
-    row
-  );
+  const chosen = chosenInput(suite, ticked, base, row);
   const input =
     chosen === undefined
       ? undefined
       : prepare({ input: chosen, kind: "sign-in" }).input;
-  // Nothing to ask connect about until there is a name it would take.
-  const nameable = naming !== true || whyNotName(suite, account) === null;
-  const review = useReview(nameable ? input : undefined);
+  const review = useReview(input);
   const action = input === undefined ? undefined : seen(input, review);
   return (
     <FormSheet
@@ -315,7 +289,7 @@ const ChooseServices = ({
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        const next = pressed(suite, choosing, account, action);
+        const next = pressed(choosing, action);
         setProblem(next.problem);
         if (next.problem !== undefined) {
           return;
@@ -340,25 +314,7 @@ const ChooseServices = ({
       open
     >
       <div className="flex flex-col gap-5">
-        {naming === true && (
-          <Field>
-            <FieldLabel htmlFor={field}>
-              Name for the new {suite.name} account
-            </FieldLabel>
-            <Input
-              autoComplete="off"
-              aria-describedby={`${field}-problem`}
-              id={field}
-              onChange={(event) => {
-                setProblem(undefined);
-                setName(event.currentTarget.value);
-              }}
-              placeholder="work"
-              value={name}
-            />
-          </Field>
-        )}
-        <ReviewLines review={review} suite={suite} />
+        <ReviewLines review={review} row={row} suite={suite} />
         <ServiceChecklist
           onChange={(next) => {
             setProblem(undefined);
@@ -434,7 +390,11 @@ const RefusalOffer = ({
           Go on without {names}
         </Button>
       )}
-      <ReviewLines review={review} suite={suite} />
+      <ReviewLines
+        review={review}
+        row={suite.accounts.find((row) => row.account === asked.account)}
+        suite={suite}
+      />
     </div>
   );
 };

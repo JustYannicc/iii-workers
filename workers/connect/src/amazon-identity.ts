@@ -10,6 +10,7 @@ import { Context, Option, Struct } from "effect";
 import type { Effect } from "effect";
 
 import type { ServiceUnavailable } from "./contracts.ts";
+import { isNamed } from "./display-name.ts";
 import type { Grant } from "./grant.ts";
 
 /** Keeps an account's opaque id apart from any other hash of the same number. */
@@ -71,7 +72,7 @@ interface Labelled {
  * write back with Amazon's.
  */
 export const amazonName = (record: Labelled): string =>
-  record.named === true ? record.account : AMAZON_ACCOUNT_NAME;
+  isNamed(record) ? record.account : AMAZON_ACCOUNT_NAME;
 
 /** What a stored record says of whose it is. */
 interface Owned {

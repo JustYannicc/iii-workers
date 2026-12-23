@@ -157,13 +157,11 @@ for (const again of [false, true]) {
 }
 
 const accountName = () =>
-  document.querySelector<HTMLInputElement>(
-    '[role="dialog"] input[placeholder="work"]'
-  );
+  document.querySelector<HTMLInputElement>('[role="dialog"] input');
 
-test("refreshing another service keeps the name in an open website form", async () => {
+test("refreshing another service keeps what is typed in an open form", async () => {
   const page = await draw(true, Promise.resolve({ ready: true }));
-  await page.press("Add another Network account");
+  await page.press("Rename home at Network");
   const field = accountName();
   assert.ok(field);
   const native:

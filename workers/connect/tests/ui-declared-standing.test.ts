@@ -60,7 +60,6 @@ const row = (
   name = "DNS"
 ): SuiteRow => ({
   accounts,
-  canName: false,
   connect: { input: { service: "dns" }, kind: "sign-in" },
   declared,
   id: name.toLowerCase().replaceAll(" ", "-"),
