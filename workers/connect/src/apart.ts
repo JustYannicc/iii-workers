@@ -6,6 +6,8 @@
 // a worker's, since a suite named here may use the other's app.
 
 interface Apart {
+  /** What people call it, for when none of its services is registered to say so. */
+  readonly name: string;
   /** The suite whose OAuth apps it signs in through. */
   readonly with: string;
   /** Why the provider is asked for it on a page of its own, in one line for the person. */
@@ -18,6 +20,7 @@ const APART: ReadonlyMap<string, Apart> = new Map([
     {
       because:
         "Google may want it signed in again every day. Gmail and the rest stay on.",
+      name: "Google Cloud",
       with: "google",
     },
   ],
@@ -25,6 +28,7 @@ const APART: ReadonlyMap<string, Apart> = new Map([
     "google-health",
     {
       because: "Google wants health data asked for alone.",
+      name: "Google Health",
       with: "google",
     },
   ],

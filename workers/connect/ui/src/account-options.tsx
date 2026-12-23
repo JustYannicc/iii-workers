@@ -7,12 +7,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "console-blocks/ui/dropdown-menu";
+import { useAtomRefresh } from "iii-effect-ui/react";
 import { Ellipsis, ExternalLink } from "lucide-react";
 import { useContext } from "react";
 
 import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
 import { accountAt, EXTRAS } from "./look.ts";
+import { serviceLimits } from "./state.ts";
 import type { Action, AccountRow, SuiteRow } from "./suites.ts";
 
 export const AccountOptions = ({
@@ -35,9 +37,17 @@ export const AccountOptions = ({
   onChoose?: (() => void) | undefined;
 }) => {
   const readiness = useContext(ReadinessContext);
+  const refreshLimits = useAtomRefresh(serviceLimits);
   const named = accountAt(suite, row);
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        // The row beside it shows what is left of a limit, which no event tells the page.
+        if (open) {
+          refreshLimits();
+        }
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button

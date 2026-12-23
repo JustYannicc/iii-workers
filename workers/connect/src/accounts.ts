@@ -693,11 +693,13 @@ export const suiteOfAccounts = Effect.fnUntraced(function* suiteOfAccounts(
   id: string
 ) {
   const found = yield* findSuite(id);
-  if (apartOf(id) === undefined || found.suite === id) {
-    return found;
-  }
-  const [own] = yield* membersOf(id);
-  return { service: own ?? found.service, suite: id };
+  const apart = apartOf(id);
+  return apart === undefined || found.suite === id
+    ? found
+    : {
+        service: { ...found.service, suite: { id, name: apart.name } },
+        suite: id,
+      };
 });
 
 /** The suite whose OAuth apps an id means, and a service that signs in through them (membersOfApp). */
@@ -806,14 +808,19 @@ export const accountApart = Effect.fnUntraced(function* accountApart(
   person: string,
   name: string
 ) {
-  const records = yield* accountsOf(suite);
+  const all = yield* accountsOfApp(suite);
+  const records = all.filter((record) => record.service === suite);
   const theirs = records.find(({ identity }) => identity.id === person);
   if (theirs !== undefined) {
     return theirs.account;
   }
-  const taken = new Set(records.map(({ account }) => account));
+  if (!records.some(({ account }) => account === name)) {
+    return name;
+  }
+  // Nobody's name in any suite of the app: one name must not mean one person here, another there.
+  const taken = new Set(all.map(({ account }) => account));
   // A name connect gave by itself stays one: the page shows who the account is instead of it.
-  if (taken.has(name) && isOwnLabel(name)) {
+  if (isOwnLabel(name)) {
     return freeName([...taken]);
   }
   let free = name;

@@ -318,6 +318,37 @@ test("a name connect gave by itself, taken on a later page, becomes another such
   );
 });
 
+/** Presses for mail, and what else is named, as the person `id`. */
+const pressAs = (id: string, account: string, also: readonly string[] = []) =>
+  Effect.suspend(() => {
+    provider.person = { email: `${id}@example.com`, id };
+    return press({ account, service: "mail", services: ["mail", ...also] });
+  });
+
+test("a name taken on a later page never becomes another person's in the first suite", async () => {
+  await world()(
+    Effect.gen(function* taken() {
+      yield* pressAs("u-ada", "main");
+      yield* pressAs("u-bob", "main-2", ["projects"]);
+      yield* removeAccountLive.handler({
+        account: "main-2",
+        service: "google",
+      });
+      yield* pressAs("u-cleo", "main-2", ["projects"]);
+      const whose = (yield* accountsOf()).map(
+        ({ account, identity, service }) =>
+          `${service} ${account} ${identity.id}`
+      );
+      assert.deepEqual(whose.toSorted(), [
+        "google main u-ada",
+        "google main-2 u-cleo",
+        "google-cloud main-2 u-bob",
+        "google-cloud main-3 u-cleo",
+      ]);
+    })
+  );
+});
+
 test("a private account leaves off by itself what it can never use, and is not asked again", async () => {
   await world()(
     Effect.gen(function* personal() {
@@ -565,7 +596,11 @@ test("a service with the name of a suite kept apart, back in the first suite, ne
   await world(made)(
     Effect.gen(function* rolledBack() {
       yield* press({ service: "mail", services: ["mail", "projects"] });
+      // As the older worker has them: none is left in the suite kept apart.
       yield* services.set("google-cloud", member("google", "google-cloud"));
+      for (const id of ["projects", "apis"]) {
+        yield* services.set(id, member("google", id));
+      }
       yield* removeAccountLive.handler({
         account: "main",
         service: "google-cloud",
@@ -574,7 +609,7 @@ test("a service with the name of a suite kept apart, back in the first suite, ne
       assert.deepEqual(yield* accountsOf("google-cloud"), []);
       assert.equal(
         made.events.at(-1)?.message,
-        "google-cloud (main) was removed."
+        "Google Cloud (main) was removed."
       );
       const refused = yield* removeAccountLive
         .handler({ account: "main", service: "google-cloud" })
