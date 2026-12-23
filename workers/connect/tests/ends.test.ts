@@ -583,7 +583,10 @@ test("a token whose renewal was refused is kept through a restart, with the end 
       yield* checkAll(true);
       provider.refusesRenewals = true;
       yield* TestClock.adjust("8 days");
+      // One write that fails is not the last try.
+      world.failNextWrite = true;
       yield* checkAll(true);
+      assert.equal(world.failNextWrite, false);
     }).pipe(Effect.provide(TestClock.layer()))
   );
   await first.close();
@@ -606,8 +609,13 @@ test("a token whose renewal was refused is kept through a restart, with the end 
 const GrantJson = Schema.fromJsonString(Grant);
 const NAME = tokenName(desk.id, "main");
 
+const NEWER: Partial<typeof Grant.Type> = { refresh_token: "refresh-newer" };
+
 /** Desk refused on its eighth day, after another writer renewed it: what the store holds then. */
-const refusedAfterAnother = async (away: boolean) => {
+const refusedAfterAnother = async (
+  away: boolean,
+  written: Partial<typeof Grant.Type> = NEWER
+) => {
   const { run, world } = told();
   provider.lifetime = 30 * 86_400;
   provider.refusesRenewals = true;
@@ -623,7 +631,7 @@ const refusedAfterAnother = async (away: boolean) => {
       Schema.encodeSync(GrantJson)({
         ...held,
         access_token: "access-newer",
-        refresh_token: "refresh-newer",
+        ...written,
       })
     );
   };
@@ -665,6 +673,9 @@ test("a refused token never replaces a newer one another writer stored", async (
   assert.equal(during.held.refresh_token, "refresh-newer");
   // The newer one was not refused, so nothing ends.
   assert.equal(during.ends, undefined);
+  // A sign-in of its own whose refresh token happens to be the same is another one all the same.
+  const again = await refusedAfterAnother(false, { generation: "another" });
+  assert.equal(again.held.access_token, "access-newer");
   const after = await refusedAfterAnother(true);
   assert.equal(after.held.refresh_token, "refresh-newer");
 });

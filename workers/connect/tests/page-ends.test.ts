@@ -3,12 +3,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import {
-  endsLine,
-  endsLines,
-  renewWords,
-  worksUntil,
-} from "../ui/src/ends-words.ts";
+import { endsLine, endsLines, worksUntil } from "../ui/src/ends-words.ts";
 import type { EndsAccount } from "../ui/src/ends-words.ts";
 
 const now = new Date("2027-03-10T12:00:00.000Z");
@@ -32,13 +27,6 @@ test("an end far off is said only in the menu", () => {
   assert.equal(
     worksUntil({ ...ends, soon: false }, now),
     "Works until 23 March."
-  );
-});
-
-test("the action is named by how the account signs in", () => {
-  assert.deepEqual(
-    (["key", "sign_in", "link"] as const).map((how) => renewWords(how)),
-    ["New key", "Sign in again", "Link again"]
   );
 });
 
@@ -83,8 +71,8 @@ test("the list says who stopped first, then who ends, the earliest first", () =>
       }),
     ]),
     [
-      "Exa needs a new key. [New key]",
-      "npm ends by 20 March. [New key]",
+      "Exa needs a new key. [Sign in again]",
+      "npm ends by 20 March. [Sign in again]",
       "WhatsApp: open WhatsApp on your phone before 20 March, or it unlinks this server.",
       "Spotify ends on 23 March. [Sign in again]",
     ]
