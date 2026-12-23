@@ -154,6 +154,7 @@ export const whyNotWords = (service: Service): Said | undefined =>
     service.about,
     service.limited_to,
     service.known_limit,
+    service.lasts?.instead,
     service.unticked_because,
   ].every(
     (words) =>

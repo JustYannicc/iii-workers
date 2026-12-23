@@ -5,8 +5,12 @@ import { dayOf } from "./declared.ts";
 export interface AccountEnd {
   readonly at: string;
   readonly latest: boolean;
+  /** A new sign-in or key of the same kind ends that day too: nothing to press. */
+  readonly final?: true | undefined;
   readonly open_app?: true | undefined;
   readonly soon: boolean;
+  /** With final: what the service takes from then on. */
+  readonly instead?: string | undefined;
 }
 
 /** What renews it: another key, the sign-in again, or linking the phone again. */
@@ -20,6 +24,9 @@ export const endsLine = (ends: AccountEnd, name: string, now = new Date()) => {
   const day = dayOf(ends.at, now);
   if (ends.open_app === true) {
     return `Open ${name} on your phone before ${day}, or it unlinks this server.`;
+  }
+  if (ends.final === true) {
+    return `Ends on ${day}, and so does a new one. ${ends.instead ?? ""}`.trim();
   }
   return `Ends ${ends.latest ? "by" : "on"} ${day}.`;
 };
@@ -73,9 +80,13 @@ const lineOf = (account: EndsAccount, who: string, now: Date): EndsLine => {
   }
   const line = endsLine(ends, serviceName, now);
   const inside = `${line.charAt(0).toLowerCase()}${line.slice(1)}`;
-  return ends.open_app === true
-    ? { account, text: `: ${inside}`, who }
-    : { account, button: RENEW, text: ` ${inside}`, who };
+  if (ends.open_app === true) {
+    return { account, text: `: ${inside}`, who };
+  }
+  const text = ` ${inside}`;
+  return ends.final === true
+    ? { account, text, who }
+    : { account, button: RENEW, text, who };
 };
 
 /** Whether it is time to say its end: a page left open may still hold one that is over. */

@@ -89,6 +89,14 @@ test("an account is named where its service has several, or the person named it"
   ]);
 });
 
+test("a day that ends every key has no button, since a new one ends then too", () => {
+  const final = { ...ends, final: true, instead: "Then use the app." } as const;
+  assert.deepEqual(
+    said([account({ ends: final, service: "npm", serviceName: "npm" })]),
+    ["npm ends on 23 March, and so does a new one. Then use the app."]
+  );
+});
+
 test("two accounts never read the same, nor a service twice in one name", () => {
   const ada = account({ needsPerson: true, title: "Ada" });
   assert.deepEqual(

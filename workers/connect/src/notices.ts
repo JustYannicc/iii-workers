@@ -171,13 +171,20 @@ const attempted = (
     : { ...note, signed_out: { ...note.signed_out, ...tried } };
 };
 
+/** The account beside its service; one numbered after its service (Spotify 2) says both already. */
+const whoIs = (service: string, name: string | undefined): string => {
+  if (name === undefined || name === service) {
+    return service;
+  }
+  return name.startsWith(`${service} `) ? name : `${service} (${name})`;
+};
+
 /** One account's line, in the message. */
 export const lineFor = (
   { because, display_name: name, ends }: Watched,
   service: string
 ): string => {
-  const who =
-    name === undefined || name === service ? service : `${service} (${name})`;
+  const who = whoIs(service, name);
   if (ends === undefined) {
     return `${who} needs you. ${because?.text ?? "Sign in again."}`;
   }
@@ -185,7 +192,10 @@ export const lineFor = (
   if (ends.open_app === true) {
     return `${who} stops around ${day}. Open ${service} on your phone to keep it.`;
   }
-  return `${who} ends ${ends.latest ? "by" : "on"} ${day}. Renew it before then.`;
+  if (ends.final === true) {
+    return `${who} ends on ${day}, and so does a new one. ${ends.instead ?? ""}`.trim();
+  }
+  return `${who} ends ${ends.latest ? "by" : "on"} ${day}. Sign in again before then.`;
 };
 
 /** Every account, with why connect's page says it needs its person. */
