@@ -4854,6 +4854,12 @@ export const stepsList = defineFunction({
           description:
             "Whether its worker runs now and serves its steps (running: a sign-in can start), does not (not_running), or the engine could not say (unknown). Only running vouches for its accounts.",
         }),
+        removing: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "What removing one of its accounts does beyond this machine, as its running worker says (<worker>::sign-in::available); the page says it before an account is removed.",
+          })
+        ),
         unavailable: Schema.optionalKey(
           Schema.String.annotate({
             description:

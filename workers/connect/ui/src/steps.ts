@@ -203,6 +203,16 @@ export const runs = (row: StepRow): boolean => row.reach === "running";
 export const startable = (row: StepRow): boolean =>
   runs(row) && row.unavailable === undefined;
 
+/** What removing an account does, as its dialog says it before the person agrees. */
+export const removalSays = (
+  name: string,
+  removing: string | undefined,
+  who: string
+): string => {
+  const here = `${name} signs ${who} out on this machine, and iii stops using it.`;
+  return removing === undefined ? here : `${here} ${removing}`;
+};
+
 /** The row's one status: waiting for the person first, then what its accounts are. */
 export const rowLook = (row: StepRow, phase: Phase): RowLook => {
   if (inProgress(phase) || phase.kind === "elsewhere") {
