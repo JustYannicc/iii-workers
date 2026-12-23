@@ -10,7 +10,7 @@ import { ServiceLogo } from "../src/react.tsx";
 const markup = (src: string) =>
   renderToStaticMarkup(createElement(ServiceLogo, { service: "luma", src }));
 
-test("only base64 PNG data URLs replace the letters", () => {
+test("only base64 PNG data URLs replace the plug", () => {
   for (const src of [
     ...["http", "https", "file", "javascript", "blob"].map(
       (scheme) => `${scheme}://example.org/logo.png`
@@ -23,7 +23,7 @@ test("only base64 PNG data URLs replace the letters", () => {
   ]) {
     const html = markup(src);
     assert.doesNotMatch(html, /<img\b|<link\b/u, src);
-    assert.match(html, />LU<\/text>/u, src);
+    assert.match(html, /<path /u, src);
   }
 });
 

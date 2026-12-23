@@ -1,15 +1,16 @@
 // A small, per-service record alongside the description. A failed lookup never replaces it.
-import { Context, Deferred, Effect, Option } from "effect";
+import { Context, Deferred, Effect, Option, Predicate } from "effect";
 import type { Fiber } from "effect";
 import { constUndefined } from "effect/Function";
 import { createLogger } from "evlog";
 import { withLogger } from "evlog/effect";
-import { EvlogLogger, implement, raise } from "iii-effect";
+import { call, EvlogLogger, implement, raise } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
-import { logoOf } from "service-logos";
+import { logoOf, SERVICES } from "service-logos";
 
 import manifest from "../package.json" with { type: "json" };
 import { services } from "./accounts.ts";
+import { workersList } from "./callees.ts";
 import { listSiteIcons, siteIconsChanged } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { declaredFor, heldBack } from "./declared-entries.ts";
@@ -22,17 +23,30 @@ import {
   stampEarlier,
 } from "./site-icon-records.ts";
 import type { Target } from "./site-icon-records.ts";
-import { findIcon, vendorPage } from "./site-icons.ts";
+import { cataloguePage, findIcon, vendorPage } from "./site-icons.ts";
+import { stepServices } from "./steps-records.ts";
 
 const uncovered = Effect.fnUntraced(function* uncovered(service: Service) {
+  const logo = (yield* declaredFor(service.id))?.entry.logo;
+  const named =
+    Predicate.isString(logo) && Object.hasOwn(SERVICES, logo)
+      ? logo
+      : undefined;
   if (
     logoOf(service.id).kind === "icon" ||
-    (yield* declaredFor(service.id))?.entry.logo !== undefined
+    (named !== undefined && logoOf(named).kind === "icon")
   ) {
     return;
   }
-  return vendorPage(service);
+  return (
+    (named === undefined ? undefined : cataloguePage(named)) ??
+    vendorPage(service)
+  );
 });
+
+// A row with no description here (one signed in by its worker's steps, or an app with a key of its
+// own) can wear a site icon too, from the page service-logos names for its id.
+const CATALOGUE = "service-logos";
 
 export const siteIconsChangedLive = implement(siteIconsChanged, () =>
   Effect.succeed({})
@@ -42,7 +56,8 @@ const targetOf = (id: string) =>
   Effect.gen(function* currentTarget() {
     const record = Option.getOrUndefined(yield* registrations.get(id));
     if (!record) {
-      return;
+      const page = cataloguePage(id);
+      return page && { site: page, registration: CATALOGUE };
     }
     const site = yield* uncovered(record);
     if (!site) {
@@ -58,9 +73,12 @@ const targetOf = (id: string) =>
 const matches = (id: string, page: string, registration: string) =>
   Effect.gen(function* stillRegistered() {
     const record = Option.getOrUndefined(yield* registrations.get(id));
+    if (!record) {
+      return registration === CATALOGUE && cataloguePage(id)?.href === page;
+    }
     return (
-      record?.icon_registration === registration &&
-      vendorPage(record)?.href === page
+      record.icon_registration === registration &&
+      (yield* uncovered(record))?.href === page
     );
   });
 
@@ -119,10 +137,48 @@ export const fetchRegisteredIcon = (service: Service) =>
     return job;
   });
 
+/** The ids of the rows without a description that a site icon is looked for. */
+const rowsWithout = Effect.fnUntraced(function* rowsWithout(
+  described: ReadonlySet<string>
+) {
+  const steps = yield* stepServices.list;
+  const { workers } = yield* call(workersList, {}).pipe(
+    Effect.catch(() =>
+      Effect.logWarning("Could not list the workers to refresh icons for").pipe(
+        Effect.as({ workers: [] })
+      )
+    )
+  );
+  const ids = new Set([
+    ...steps.map(({ id }) => id),
+    ...workers.flatMap(({ name }) => name ?? []),
+  ]);
+  return [...ids].filter(
+    (id) => !described.has(id) && cataloguePage(id) !== undefined
+  );
+});
+
+// Such a row registers nothing here, so the page's first look at it starts its download, once
+// while Connect runs. After that the schedule tries again.
+const asked = new Set<string>();
+const fetchRowIcon = (id: string) =>
+  Effect.suspend(() => {
+    if (asked.has(id)) {
+      return Effect.void;
+    }
+    asked.add(id);
+    return refresh(id).pipe(
+      withLogger("connect.site-icon"),
+      Effect.forkDetach,
+      Effect.asVoid
+    );
+  });
+
 export const listSiteIconsLive = implement(listSiteIcons, () =>
   Effect.gen(function* list() {
     const found: { service: string; png_base64: string }[] = [];
-    for (const service of yield* services.list) {
+    const known = yield* services.list;
+    for (const service of known) {
       const site = yield* uncovered(service);
       if (!site || (yield* heldBack(service.id))) {
         continue;
@@ -134,6 +190,18 @@ export const listSiteIconsLive = implement(listSiteIcons, () =>
         (yield* matches(service.id, site.href, saved.value.registration))
       ) {
         found.push({ service: service.id, png_base64: saved.value.png_base64 });
+      }
+    }
+    const described = new Set(known.map(({ id }) => id));
+    for (const id of yield* rowsWithout(described)) {
+      const saved = Option.getOrUndefined(yield* icons.get(id));
+      if (
+        saved?.registration === CATALOGUE &&
+        saved.page === cataloguePage(id)?.href
+      ) {
+        found.push({ service: id, png_base64: saved.png_base64 });
+      } else {
+        yield* fetchRowIcon(id);
       }
     }
     (yield* EvlogLogger).set({ site_icons: found.length });
@@ -153,12 +221,12 @@ export const refreshOn = (scheduled: Date) =>
     // evlog merges nested fields. Collect each download separately so a refusal
     // cannot become part of the next service's result on the same cron tick.
     const outcomes: unknown[] = [];
-    for (const service of yield* services.list) {
-      if (!(yield* heldBack(service.id))) {
+    const described = yield* services.list;
+    const ids = described.map(({ id }) => id);
+    for (const id of [...ids, ...(yield* rowsWithout(new Set(ids)))]) {
+      if (!(yield* heldBack(id))) {
         const log = createLogger();
-        yield* refresh(service.id).pipe(
-          Effect.provideService(EvlogLogger, log)
-        );
+        yield* refresh(id).pipe(Effect.provideService(EvlogLogger, log));
         const outcome = log.getContext().site_icon;
         if (outcome !== undefined) {
           outcomes.push(outcome);

@@ -217,7 +217,7 @@ const parseSvg = (text: string) => {
   const viewBox = attrs.get("viewBox");
   if (
     viewBox === undefined ||
-    !/^0 0 \d+(?:\.\d+)? \d+(?:\.\d+)?$/u.test(viewBox)
+    !/^-?\d+ -?\d+ \d+(?:\.\d+)? \d+(?:\.\d+)?$/u.test(viewBox)
   ) {
     throw new Error("Invalid SVG viewBox");
   }

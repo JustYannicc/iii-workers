@@ -6,6 +6,7 @@ import { createRoot, hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { onTestFinished, test } from "vitest";
 
+import { ICONS } from "../src/icons.ts";
 import { ServiceLogo } from "../src/react.tsx";
 import type { ServiceLogoProps } from "../src/react.tsx";
 
@@ -42,7 +43,7 @@ test("a bundled mark wins even for a more specific id with a PNG", () => {
   assert.equal(logo.querySelector("img"), null);
 });
 
-test("the PNG fills the tile, keeps its name and falls back to its letters on error", () => {
+test("the PNG fills the tile, keeps its name and falls back to the plug on error", () => {
   const draw = tile();
   const props = { name: "Acme Mail", service: "unknown", size: 32 };
   const logo = draw({ ...props, src: PNG });
@@ -63,7 +64,10 @@ test("the PNG fills the tile, keeps its name and falls back to its letters on er
   const fallback = container.firstElementChild;
   assert.ok(fallback);
   assert.equal(fallback.querySelector("img"), null);
-  assert.equal(fallback.querySelector("text")?.textContent, "AM");
+  assert.equal(
+    fallback.querySelector("path")?.getAttribute("d"),
+    ICONS["own-service"].path
+  );
   assert.equal(fallback.querySelector("title")?.textContent, "Acme Mail");
 
   const next = draw({
@@ -98,7 +102,7 @@ test.each([0, 1])(
     });
     if (width === 0) {
       assert.ok(container.querySelector("img") === null);
-      assert.equal(container.querySelector("text")?.textContent, "LU");
+      assert.ok(container.querySelector("path"));
       assert.equal(container.querySelector("title")?.textContent, "Luma");
     } else {
       assert.ok(container.querySelector("img") === image);
@@ -145,10 +149,12 @@ test("a mounted mark follows both console theme selectors and returns to light",
   assert.equal(logo.querySelector("title")?.textContent, "Vercel");
 });
 
-test("dark tiles keep Firecrawl orange and switch the five black marks to white", () => {
+test("dark tiles keep Firecrawl orange and switch the black marks to white", () => {
   for (const service of [
     "firecrawl",
+    "aws",
     "onepassword",
+    "posthog",
     "vercel",
     "patreon",
     "planetscale",

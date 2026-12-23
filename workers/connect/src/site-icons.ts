@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { Effect, Option, Schema } from "effect";
 import { Parser } from "htmlparser2";
 import { call, defineFunction, EvlogLogger } from "iii-effect";
+import { logoOf, serviceOf } from "service-logos";
 
 import { publicAddress } from "./addresses.ts";
 import type { Service } from "./contracts.ts";
@@ -11,7 +12,8 @@ import type { Settings } from "./settings.ts";
 import { raster, thumbnail } from "./site-icon-image.ts";
 import { declaresPublicOnly, webIsRestricted } from "./site-icon-policy.ts";
 
-const address = (value: string | undefined, base?: URL) => {
+/** A public https address on the usual port, without credentials: the only kind an icon is asked at. */
+export const address = (value: string | undefined, base?: URL) => {
   if (
     value === undefined ||
     value.trim() === "" ||
@@ -34,9 +36,18 @@ const address = (value: string | undefined, base?: URL) => {
   return url;
 };
 
-export const vendorPage = ({ vendor_site, connecting, api }: Service) => {
+/** The page service-logos names for an id it has no mark for, whatever kind of row the id is. */
+export const cataloguePage = (id: string) =>
+  logoOf(id).kind === "icon" ? undefined : address(serviceOf(id)?.site);
+
+/** A service's own page first, then service-logos', then the origin its description leads to. */
+export const vendorPage = ({ id, vendor_site, connecting, api }: Service) => {
   if (vendor_site !== undefined) {
     return address(vendor_site);
+  }
+  const known = cataloguePage(id);
+  if (known !== undefined) {
+    return known;
   }
   const from = connecting?.key_from?.url ?? connecting?.app_from?.url;
   const site = address(from ?? api.base_url);
@@ -44,7 +55,7 @@ export const vendorPage = ({ vendor_site, connecting, api }: Service) => {
     return;
   }
   if (from === undefined) {
-    site.hostname = site.hostname.replace(/^api\./u, "");
+    site.hostname = site.hostname.replace(/^(?:api|mcp)\./u, "");
   }
   return address(site.origin);
 };
@@ -81,7 +92,12 @@ export const fetchIconPart = defineFunction({
 const reader = (limit: number) => {
   const seen = new Set<string>();
   let blocked = false;
-  return Effect.fnUntraced(function* read(start: URL, max: number) {
+  // A page may be cut at the limit: its icon links are in its head, before what was cut off.
+  return Effect.fnUntraced(function* read(
+    start: URL,
+    max: number,
+    kind: "page" | "file"
+  ) {
     let url = address(start.href);
     while (url && seen.size < limit && !seen.has(url.href)) {
       if (blocked || !(yield* webIsRestricted)) {
@@ -120,7 +136,7 @@ const reader = (limit: number) => {
         url = address(answer.headers.location, url);
       } else if (
         answer.status === 200 &&
-        !answer.bytes_truncated &&
+        (kind === "page" || !answer.bytes_truncated) &&
         answer.body.length <= Math.ceil(max / 3) * 4
       ) {
         const bytes = Buffer.from(answer.body, "base64");
@@ -194,13 +210,17 @@ export const findIcon = Effect.fnUntraced(function* findIcon(
   }
   const limit = options.site_icon_requests;
   const read = reader(limit);
-  const page = yield* read(site, options.site_icon_html_bytes);
+  const page = yield* read(site, options.site_icon_html_bytes, "page");
   const base = page?.url ?? site;
   const candidates: URL[] = [];
   if (page) {
     const { apple, icons, manifest } = links(page.bytes, base, limit);
     if (manifest) {
-      const file = yield* read(manifest, options.site_icon_manifest_bytes);
+      const file = yield* read(
+        manifest,
+        options.site_icon_manifest_bytes,
+        "file"
+      );
       if (file) {
         candidates.push(...sources(file.bytes, file.url, limit));
       }
@@ -209,7 +229,11 @@ export const findIcon = Effect.fnUntraced(function* findIcon(
   }
   candidates.push(new URL("/favicon.ico", base));
   for (const candidate of candidates) {
-    const answer = yield* read(candidate, options.site_icon_image_bytes);
+    const answer = yield* read(
+      candidate,
+      options.site_icon_image_bytes,
+      "file"
+    );
     const image =
       answer && raster(answer.bytes, candidate.pathname === "/favicon.ico");
     if (image) {

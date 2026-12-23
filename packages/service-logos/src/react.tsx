@@ -1,17 +1,13 @@
-// A service's bundled mark, supplied PNG or initials in a rounded square.
-// Nothing but attributes: no stylesheet, so it fits a page in
-// iii's console and a page outside it alike. Sizes under 16 are refused by iii's console lint for
-// icons; 24 and up keep a one- or two-letter monogram at the console's 11px floor, and 32 a
-// three-letter one (AWS, SBB).
+// A service's bundled mark, else the supplied PNG, else a plain plug: never its initials.
+// Nothing but attributes: no stylesheet, so it fits a page in iii's console and a page outside it
+// alike. Sizes under 16 are refused by iii's console lint for icons.
 import { useCallback, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { Icon } from "./drawing.ts";
-import { charactersOf, logoOf, vanishes } from "./index.ts";
+import { ICONS } from "./icons.ts";
+import { logoOf, takesTextColour, vanishes } from "./index.ts";
 import { Paint } from "./paint.tsx";
-
-/** A monogram's font size in the 24-unit box, by its number of letters (one, two, three). */
-const MONOGRAM_FONT = [13, 11, 8.5] as const;
 
 /**
  * What `ServiceLogo` takes: the service's id, the size in pixels (24 when left out), and
@@ -19,7 +15,7 @@ const MONOGRAM_FONT = [13, 11, 8.5] as const;
  */
 export interface ServiceLogoProps {
   readonly service: string;
-  /** The name it registered under: titles, and lends a monogram its letters, for an id not known here. */
+  /** The name it registered under, which titles an id not known here. */
   readonly name?: string;
   /** An engine-supplied PNG data URL, used only when there is no bundled mark. */
   readonly src?: string;
@@ -107,7 +103,7 @@ const Mark = ({
   const inks = [drawing, ...(drawing.layers ?? [])];
   // Keep a light detail on a coloured field (YouTube's play triangle).
   // Use text colour if the mark as a whole would disappear.
-  const tint = !logo.dark && inks.every(({ hex }) => vanishes(hex));
+  const tint = !logo.dark && takesTextColour(inks.map(({ hex }) => hex));
   return (
     <svg
       aria-hidden={decorative || undefined}
@@ -136,39 +132,15 @@ export const ServiceLogo = ({
   if (logo.kind === "icon") {
     return <Mark decorative={decorative} logo={logo} size={size} />;
   }
-  const named = decorative ? { "aria-hidden": true } : { role: "img" };
-  const title = decorative ? null : <title>{logo.title}</title>;
-  const monogram = (
-    <svg {...named} height={size} viewBox="0 0 24 24" width={size}>
-      {title}
-      <rect
-        fill="none"
-        height="22"
-        rx="6"
-        stroke="currentColor"
-        strokeOpacity="0.35"
-        width="22"
-        x="1"
-        y="1"
-      />
-      <text
-        dominantBaseline="central"
-        fill="currentColor"
-        fontSize={
-          MONOGRAM_FONT[Math.min(charactersOf(logo.letters).length, 3) - 1] ??
-          11
-        }
-        fontWeight={600}
-        textAnchor="middle"
-        x="12"
-        y="12.5"
-      >
-        {logo.letters}
-      </text>
-    </svg>
+  const plug = (
+    <Mark
+      decorative={decorative}
+      logo={{ ...ICONS["own-service"], title: logo.title }}
+      size={size}
+    />
   );
   if (src === undefined || src.length > MAX_PNG_URL || !PNG.test(src)) {
-    return monogram;
+    return plug;
   }
   // A different source gets a fresh attempt, even if the previous PNG failed.
   return (
@@ -178,7 +150,7 @@ export const ServiceLogo = ({
       size={size}
       src={src}
     >
-      {monogram}
+      {plug}
     </ImageTile>
   );
 };
