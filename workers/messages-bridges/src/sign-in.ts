@@ -74,6 +74,7 @@ import {
   ownRefusal,
   refusedWith,
   sameLogin,
+  otherLogin,
   secondAccount,
 } from "./sign-in-words.ts";
 
@@ -134,9 +135,13 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
       if (!kept.kept) {
         yield* note({ not_kept: kept.why });
         const network = networkOf(bridge.network);
+        if (kept.why === "same_login") {
+          return refused(sameLogin(network, kept.holder));
+        }
+        // A login is finished only where the one kept may be signed in again: another came of it.
         return refused(
-          kept.why === "same_login"
-            ? sameLogin(network, kept.holder)
+          kept.why === "live"
+            ? otherLogin(network)
             : NOT_KEPT[kept.why](network)
         );
       }
