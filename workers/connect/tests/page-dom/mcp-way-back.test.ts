@@ -3,6 +3,7 @@
 // what it says when the tab came back, from connect's attempt and mcp-client's list.
 import assert from "node:assert/strict";
 
+import { constVoid } from "effect/Function";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
@@ -313,6 +314,25 @@ test("a second sign-in whose tab was closed before it opened ends the wait for t
     assert.match(page.alert() ?? "", /closed before it opened/u);
   });
   assert.doesNotMatch(page.text(), /Finish signing in/u);
+});
+
+test("a second sign-in that did not start leaves the wait for the first", async () => {
+  const page = await mounted("sign_in_again");
+  await page.start();
+  await page.press(AGAIN);
+  await act(async () => {
+    page.second.reject(
+      typedFailure("connect::mcp-accounts::sign-in-again", {
+        _tag: "McpAccountRefused",
+        code: "sign_in_unavailable",
+      })
+    );
+    await page.second.promise.catch(constVoid);
+  });
+  await vi.waitFor(() => {
+    assert.match(page.alert() ?? "", /couldn't be started/u);
+  });
+  assert.match(page.text(), /Finish signing in to work in/u);
 });
 
 for (const [step, waits] of [

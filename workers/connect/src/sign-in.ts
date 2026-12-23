@@ -266,12 +266,14 @@ export interface SignInsShape {
   readonly forget: (state: string, why?: Said) => Effect.Effect<boolean>;
   /**
    * Another sign-in, `attempt`, connected the account this one waits for. One that was to make that
-   * account could no longer save it: it is forgotten, and whoever follows it hears of the other.
-   * False for one that renews an account or adds to it, which goes on.
+   * account could no longer save it: it is forgotten, and whoever follows it hears of the other, or
+   * that the account came without all it asked for. False for one that renews an account or adds to
+   * it, which goes on.
    */
   readonly overtaken: (
     state: string,
-    attempt: string
+    attempt: string,
+    record: AccountRecord
   ) => Effect.Effect<boolean>;
   /** The attempt a `state` belongs to, waiting or finished, for the way back to the console. */
   readonly attemptOf: (state: string | undefined) => string | undefined;
@@ -776,14 +778,21 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             }
             return attempt !== undefined;
           }),
-        overtaken: (state, by) =>
+        overtaken: (state, by, record) =>
           Effect.gen(function* overtaken() {
             const attempt = attempts.get(state);
             if (attempt === undefined || attempt.startedOn !== undefined) {
               return false;
             }
             attempts.delete(state);
-            yield* states.join(attempt.progress.id, by);
+            const on = onOf(record);
+            yield* attempt.services.every(({ id }) => Object.hasOwn(on, id))
+              ? states.join(attempt.progress.id, by)
+              : attempt.progress.failed(
+                  say("sign-in.overtaken", {
+                    suite: suiteNameOf(attempt.service),
+                  })
+                );
             return true;
           }),
         attemptOf: (state = "") =>

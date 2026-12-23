@@ -261,6 +261,10 @@ const cameBack = (params: Record<string, string>, tab?: string) =>
       })
     );
 
+/** The provider's yes to the sign-in the browser was asked for as number `index`. */
+const consentOf = (seen: Browser, index: number) =>
+  provider.consent(seen.started[index]?.url ?? "");
+
 /** The account `work` of Tasks, as connect lists it now. */
 const work = Effect.gen(function* work() {
   const { accounts } = yield* listAccountsLive.handler({});
@@ -1597,6 +1601,9 @@ test("one being saved when a new one starts is saved, and the new one ends with 
         within: "5 seconds",
       });
       assert.equal((yield* work)?.status, "connected");
+      // The newer one is forgotten: its consent finishes nothing any more.
+      const late = yield* cameBack(consentOf(seen, 1));
+      assert.match(late.headers.location ?? "", /outcome=expired#$/u);
       // Whoever follows either hears that the account is connected.
       for (const { attempt } of [older, newer]) {
         assert.deepEqual(yield* accountAttemptLive.handler({ attempt }), {
@@ -1610,10 +1617,6 @@ test("one being saved when a new one starts is saved, and the new one ends with 
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
-
-/** The provider's yes to the sign-in the browser was asked for as number `index`. */
-const consentOf = (seen: Browser, index: number) =>
-  provider.consent(seen.started[index]?.url ?? "");
 
 test("Reconnect beside Add: each account keeps its own sign-in", async () => {
   const seen = browser();
@@ -1679,16 +1682,17 @@ test("of three starts for one account only the last stays", async () => {
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
-test("a browser slower than the page waits is given up in time, and the earlier sign-in stays", async () => {
+test("a browser slower than the page waits is given up in time, the earlier sign-in stays, and the late tab closes", async () => {
   const seen = browser();
   const { close, run } = open(makeWorld(CONFIGURED));
+  const answerWhen = Deferred.makeUnsafe<boolean>();
   const exit = await run(
     Effect.gen(function* slow() {
       yield* services.set(tasks.id, tasks);
       const input = { account: "work", service: tasks.id };
       const earlier = yield* signInHereLive.handler(input);
       assert.ok(earlier.outcome === "opened");
-      Object.assign(seen, { answerWhen: Deferred.makeUnsafe<boolean>() });
+      Object.assign(seen, { answerWhen });
       const later = yield* signInHereLive.handler(input).pipe(Effect.forkChild);
       // The clock stands still: only turns pass until the browser is asked.
       while (seen.started.length < 2) {
@@ -1697,14 +1701,75 @@ test("a browser slower than the page waits is given up in time, and the earlier 
       // The page waits 20 seconds for all of it.
       yield* TestClock.adjust("15 seconds");
       const answer = yield* Fiber.join(later);
-      assert.equal(answer.outcome, "elsewhere");
+      assert.ok(answer.outcome === "elsewhere");
+      // It refused nothing: it did not say.
+      assert.equal(answer.why, "unknown");
       assert.deepEqual(seen.stopped, []);
       yield* expectWaiting(earlier.attempt, tasks.id);
+      yield* Deferred.succeed(answerWhen, true);
+      while (seen.stopped.length === 0) {
+        yield* Effect.yieldNow;
+      }
+      assert.deepEqual(seen.stopped, ["tab-2"]);
     }).pipe(
-      Effect.provide(TestClock.layer()),
-      // On the real clock: the browser still has that start in hand when the test ends.
-      Effect.provide(browserAs(seen))
+      Effect.provide(Layer.provideMerge(browserAs(seen), TestClock.layer()))
     )
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a replaced sign-in's tab closes though the browser does not list its tabs at once", async () => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const exit = await run(
+    Effect.gen(function* unlisted() {
+      yield* services.set(tasks.id, tasks);
+      const input = { account: "work", service: tasks.id };
+      yield* signInHereLive.handler(input);
+      seen.failsToList = 1;
+      yield* signInHereLive.handler(input);
+      yield* waitFor(
+        "the earlier tab to close",
+        () => seen.stopped.length > 0,
+        {
+          within: "5 seconds",
+        }
+      );
+      assert.deepEqual(seen.stopped, ["tab-1"]);
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a sign-in the person declines ends no other one of its account", async () => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const answerWhen = Deferred.makeUnsafe<boolean>();
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* declined() {
+      yield* services.set(tasks.id, tasks);
+      const input = { account: "work", service: tasks.id };
+      yield* signInHereLive.handler(input);
+      // The newer one is still opening when the person declines the earlier.
+      Object.assign(seen, { answerWhen });
+      const opening = yield* signInHereLive
+        .handler(input)
+        .pipe(Effect.forkChild);
+      yield* waitFor("the newer to start", () => seen.started.length === 2, {
+        within: "5 seconds",
+      });
+      const { state = "" } = consentOf(seen, 0);
+      yield* cameBack({ error: "access_denied", state }, "tab-1");
+      yield* Deferred.succeed(answerWhen, true);
+      const newer = yield* Fiber.join(opening);
+      assert.ok(newer.outcome === "opened");
+      yield* expectWaiting(newer.attempt, tasks.id);
+      yield* cameBack(consentOf(seen, 1), "tab-2");
+      assert.equal((yield* work)?.status, "connected");
+    }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -1761,6 +1826,45 @@ test("a renewal started while another of its account is saved goes on, and can f
       yield* expectWaiting(newer.attempt, tasks.id);
       yield* cameBack(consentOf(seen, 2), "tab-3");
       yield* expectEnded(newer.attempt, tasks.id, { account: "work" });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("one that asked for more than the sign-in that made the account says so, and keeps nothing back", async () => {
+  const seen = browser();
+  const { intercept, release, saving } = heldSave();
+  const { close, run } = open(makeWorld(CONFIGURED, intercept));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const suite = { id: "pair", name: "Pair" };
+  const lists = { ...tasks, id: "pair-lists", name: "Pair Lists", suite };
+  const notes = { ...tasks, id: "pair-notes", name: "Pair Notes", suite };
+  const exit = await run(
+    Effect.gen(function* asksMore() {
+      yield* services.set(lists.id, lists);
+      yield* services.set(notes.id, notes);
+      const input = { account: "work", service: lists.id };
+      yield* signInHereLive.handler(input);
+      const saved = yield* cameBack(consentOf(seen, 0), "tab-1").pipe(
+        Effect.forkChild
+      );
+      yield* Deferred.await(saving);
+      const more = yield* signInHereLive.handler({
+        ...input,
+        services: [notes.id],
+      });
+      assert.ok(more.outcome === "opened");
+      yield* Deferred.succeed(release, true);
+      yield* Fiber.join(saved);
+      const status = yield* accountAttemptLive.handler({
+        attempt: more.attempt,
+      });
+      assert.ok(status.state === "failed", JSON.stringify(status));
+      assert.equal(status.reason.key, "sign-in.overtaken");
+      yield* waitFor("both tabs to close", () => seen.stopped.length === 2, {
+        within: "5 seconds",
+      });
     }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();

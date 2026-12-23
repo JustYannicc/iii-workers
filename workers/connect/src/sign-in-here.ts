@@ -6,7 +6,16 @@
 // that tab, finishes the sign-in and closes it. The tab lives exactly as long as the sign-in: past
 // its expiry the browser closes it and connect forgets the sign-in. Sign-ins and their tabs are
 // kept in memory: a connect that restarts has forgotten them, and the page says they expired.
-import { Clock, Context, Deferred, Effect, Layer, Option } from "effect";
+import {
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Schedule,
+} from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -49,6 +58,9 @@ const TAB_ARRIVES_MS = 3000;
  * start (ui/src/state.ts): a slow browser is answered before that, while the page still hears it.
  */
 const OPENS_WITHIN = "12 seconds";
+
+/** How long connect still listens for the answer after that, to close a tab that opened late. */
+const ANSWERS_WITHIN = "2 minutes";
 
 /** The header iii's browser sets, itself, on every request it fulfils on a tab's excepted path. */
 export const SESSION_HEADER = "iii-browser-session";
@@ -164,6 +176,9 @@ export interface SignInOf {
   readonly account: string;
 }
 
+/** The browser's answer to a start: none when it refused or failed. */
+type Started = Option.Option<typeof browserStart.output.Type>;
+
 const sameAccount = (one: SignInOf, other: SignInOf | undefined) =>
   one.suite === other?.suite && one.account === other.account;
 
@@ -178,6 +193,13 @@ interface Pending {
 }
 
 interface Tabs {
+  /**
+   * Asks the browser for a sign-in's tab: its answer, or none when it did not give one in time. A
+   * tab it opens after that, or after nobody waits any more, is closed as soon as it says so.
+   */
+  readonly start: (
+    input: typeof browserStart.input.Type
+  ) => Effect.Effect<Option.Option<Started>>;
   /** A sign-in whose tab is being opened now, until its expiry (epoch ms). */
   readonly opening: (
     state: string,
@@ -304,8 +326,20 @@ export const signInTabsLayer = (
       const closeReplaced = (tab: string) =>
         leaving(
           connectsTab(tab).pipe(
-            Effect.flatMap((own) =>
-              Option.contains(own, true) ? stop(tab) : Effect.void
+            // A browser that does not say is asked again a moment later.
+            Effect.repeat({
+              schedule: Schedule.spaced("500 millis"),
+              times: 2,
+              until: Option.isSome,
+            }),
+            Effect.flatMap(
+              Option.match({
+                onNone: () =>
+                  Effect.logWarning(
+                    "a replaced sign-in's tab was left open: iii's browser did not list its tabs"
+                  ),
+                onSome: (own) => (own ? stop(tab) : Effect.void),
+              })
             ),
             Effect.provideContext(env)
           ),
@@ -324,6 +358,33 @@ export const signInTabsLayer = (
         yield* closeReplaced(held.tab);
       });
       return SignInTabs.of({
+        start: (input) =>
+          Effect.gen(function* start() {
+            const asked = yield* call(browserStart, input, {
+              timeout: ANSWERS_WITHIN,
+            }).pipe(
+              Effect.option,
+              Effect.provideContext(env),
+              Effect.forkIn(scope)
+            );
+            const closeLate = Fiber.join(asked).pipe(
+              Effect.flatMap(
+                Option.match({
+                  onNone: () => Effect.void,
+                  onSome: ({ session_id: tab }) => stop(tab),
+                })
+              ),
+              Effect.forkIn(scope)
+            );
+            const answer = yield* Fiber.join(asked).pipe(
+              Effect.timeoutOption(OPENS_WITHIN),
+              Effect.onInterrupt(() => closeLate)
+            );
+            if (Option.isNone(answer)) {
+              yield* closeLate;
+            }
+            return answer;
+          }),
         bind: (state, tab) =>
           Effect.gen(function* bind() {
             const held = pending.get(state);
@@ -562,23 +623,24 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       yield* panelBefore
     );
     const at = yield* Clock.currentTimeMillis;
-    const opened = yield* call(browserStart, {
-      allow: [allowedPath(base.value)],
-      incognito: input.private === true,
-      preview: true,
-      ttl_ms: Math.max(1, Math.ceil(started.expiresAt - at)),
-      url: started.url,
-    }).pipe(
-      Effect.timeout(OPENS_WITHIN),
-      Effect.option,
-      // Asked no more (the page went away, the call timed out): nothing will open, so a callback
-      // waiting for its tab is answered now, and the sign-in is forgotten.
-      Effect.onInterrupt(() =>
-        signIns
-          .forget(started.state)
-          .pipe(Effect.andThen(tabs.forget(started.state)))
-      )
-    );
+    const answered = yield* tabs
+      .start({
+        allow: [allowedPath(base.value)],
+        incognito: input.private === true,
+        preview: true,
+        ttl_ms: Math.max(1, Math.ceil(started.expiresAt - at)),
+        url: started.url,
+      })
+      .pipe(
+        // Asked no more (the page went away, the call timed out): nothing will open, so a callback
+        // waiting for its tab is answered now, and the sign-in is forgotten.
+        Effect.onInterrupt(() =>
+          signIns
+            .forget(started.state)
+            .pipe(Effect.andThen(tabs.forget(started.state)))
+        )
+      );
+    const opened = Option.flatten(answered);
     // The browser's own words (its error) are never read: only whether a tab opened.
     const failed = Option.isSome(opened)
       ? Option.fromNullishOr(opened.value.error)
@@ -592,8 +654,10 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       // The sign-in first: without its tab on record, a callback from anywhere could finish it.
       yield* signIns.forget(started.state);
       yield* tabs.forget(started.state);
-      log.set({ connect: { here: "not_allowed" } });
-      return elsewhere("not_allowed");
+      // One that was only slow did not refuse anything.
+      const not = Option.isNone(answered) ? "unknown" : "not_allowed";
+      log.set({ connect: { here: not } });
+      return elsewhere(not);
     }
     const tab = opened.value.session_id;
     // One left unfinished for the same account, such as at a page where the provider refused it,

@@ -898,6 +898,10 @@ const ATTEMPT = new Map<string, string>([
     "A newer sign-in for this {{suite}} account took this one's place.",
   ],
   [
+    "sign-in.overtaken",
+    "Another sign-in connected this {{suite}} account first, without everything you chose here. Choose the rest again.",
+  ],
+  [
     "sign-in.unconfirmed",
     "You signed in to {{suite}}, but the connection isn't confirmed yet. Check the account in a moment. If it isn't connected, sign in again.",
   ],

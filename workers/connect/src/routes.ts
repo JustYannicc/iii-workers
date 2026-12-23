@@ -824,8 +824,9 @@ export const callbackPageLive = implement(
         query_params.state !== undefined &&
         attempt !== undefined
       ) {
+        const { record } = finished.success;
         yield* tabs.endOvertaken(query_params.state, (other) =>
-          signIns.overtaken(other, attempt)
+          signIns.overtaken(other, attempt, record)
         );
       }
       // A sign-in started in iii's browser ends here either way: its tab closes, and its panel.

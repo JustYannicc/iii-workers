@@ -470,6 +470,24 @@ const saidUntilConnected = (
     : { ...others, [suite]: { account, message } };
 };
 
+/** Attempts whose account connected while the page still waited for them: by another sign-in, too. */
+const connectedMeanwhile = Atom.make<readonly string[]>([]).pipe(
+  Atom.keepAlive
+);
+
+/** Why an attempt failed, in the page's words. */
+const failedWords = (
+  answer: Extract<
+    Effect.Success<ReturnType<typeof untilEnded>>,
+    { readonly state: "failed" }
+  >,
+  name: string
+) =>
+  answer.reason.key === "sign-in.redirect-mismatch" &&
+  answer.redirect_uri !== undefined
+    ? `${name} refused the redirect URI. Check the allowed addresses for this client. This sign-in sent ${answer.redirect_uri}`
+    : attemptWords(answer.reason.key, name, answer.account);
+
 /** `account` is connected: what its row said until then goes, unless it says something else by now. */
 const nowConnected = (
   { read, write }: Reach,
@@ -510,15 +528,21 @@ const accountEvents = consoleRuntime.atom((get) =>
   events(accountChanged).pipe(
     Stream.runForEach((event) =>
       Effect.sync(() => {
-        if (event.status === "connected") {
-          nowConnected(reachOf(get), event.service, event.account);
-        }
         const wait = get
           .once(currentWaits)
           .waiting.find(
             (entry) =>
               entry.suite === event.service && entry.account === event.account
           );
+        if (event.status === "connected") {
+          nowConnected(reachOf(get), event.service, event.account);
+          if (wait?.attempt !== undefined) {
+            get.set(connectedMeanwhile, [
+              ...get.once(connectedMeanwhile),
+              wait.attempt,
+            ]);
+          }
+        }
         if (
           event.status !== "removed" &&
           wait?.attempt !== undefined &&
@@ -1028,20 +1052,23 @@ const followAttempt = Atom.family((attempt: string) =>
           if (current.inBrowser !== undefined) {
             get.set(waitState, { type: "continued", wait: current });
           }
-          const message =
-            answer.reason.key === "sign-in.redirect-mismatch" &&
-            answer.redirect_uri !== undefined
-              ? `${name} refused the redirect URI. Check the allowed addresses for this client. This sign-in sent ${answer.redirect_uri}`
-              : attemptWords(answer.reason.key, name, answer.account);
+          const { key } = answer.reason;
+          if (
+            UNTIL_CONNECTED.has(key) &&
+            get.once(connectedMeanwhile).includes(attempt)
+          ) {
+            // The account connected before this was read: there is nothing left to say of it.
+            get.set(waitState, { type: "stop", suite });
+            return;
+          }
+          const message = failedWords(answer, name);
           get.set(problems, { ...get.once(problems), [suite]: message });
           get.set(
             untilConnected,
-            saidUntilConnected(
-              get.once(untilConnected),
-              suite,
-              answer.reason.key,
-              { account: answer.account ?? current.account, message }
-            )
+            saidUntilConnected(get.once(untilConnected), suite, key, {
+              account: answer.account ?? current.account,
+              message,
+            })
           );
           if (get.once(hereTabs)[suite] !== undefined) {
             get.set(hereFallback, { ...get.once(hereFallback), [suite]: true });
@@ -1103,7 +1130,7 @@ const signInOutcomes = Atom.make((get) => {
   get.mount(accountEvents);
   get.mount(signInEndings);
   get.mount(attemptEndings);
-  // Read only while a row waits for its account to be there.
+  // From the first time a row said that: the list is the one the page shows.
   if (Object.keys(get(untilConnected)).length > 0) {
     get.mount(mcpConnected);
   }
