@@ -352,10 +352,10 @@ test("a chat ends when its thread is deleted in T3, also while the connection is
   );
 });
 
-test("a chat at work ends after a restart when its thread was deleted meanwhile", async () => {
+test("a chat begun in iii ends after a restart when its thread was deleted meanwhile", async () => {
   await run(
     Effect.gen(function* meanwhile() {
-      const one = thread3("th-1");
+      const one = thread3("iii:chat:s_1");
       one.run("run-1", "running", "web:1");
       one.writes("web:1", "run-1", "Fix it");
       const stock = harness();
