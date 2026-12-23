@@ -1,0 +1,395 @@
+[
+  {
+    "name": "week only",
+    "claude": {
+      "five_hour": null,
+      "seven_day": {
+        "utilization": 40,
+        "resets_at": "2000-01-04T00:00:00Z"
+      }
+    },
+    "codex": {
+      "rate_limit": {
+        "allowed": true,
+        "limit_reached": false,
+        "primary_window": {
+          "used_percent": 25,
+          "limit_window_seconds": 604800,
+          "reset_at": 946944000
+        },
+        "secondary_window": null
+      }
+    },
+    "snapshot": {
+      "inventory": [
+        {
+          "inactive": false,
+          "model": "claude-sonnet-4-6",
+          "aliases": [],
+          "restriction": null,
+          "connected": true,
+          "healthy": true,
+          "observedAt": 946684800000,
+          "windows": [
+            {
+              "cadence": "fixed",
+              "bucket": "one-seven_day",
+              "unit": "basis_points",
+              "kind": "quota",
+              "limit": 10000,
+              "remaining": 6000,
+              "observedAt": 946684800000,
+              "periodMs": 604800000,
+              "shared": false,
+              "resetAt": 946944000000
+            }
+          ],
+          "noSession": true,
+          "provider": "claude",
+          "account": "one",
+          "billing": "quota",
+          "maxStreams": 2
+        },
+        {
+          "inactive": false,
+          "model": "gpt-5",
+          "aliases": [],
+          "restriction": null,
+          "connected": true,
+          "healthy": true,
+          "observedAt": 946684800000,
+          "windows": [
+            {
+              "cadence": "fixed",
+              "bucket": "two-secondary",
+              "unit": "basis_points",
+              "kind": "quota",
+              "limit": 10000,
+              "remaining": 7500,
+              "observedAt": 946684800000,
+              "periodMs": 604800000,
+              "shared": false,
+              "resetAt": 946944000000
+            }
+          ],
+          "noSession": true,
+          "provider": "codex",
+          "account": "two",
+          "billing": "quota",
+          "maxStreams": 2
+        }
+      ],
+      "capabilities": [
+        {
+          "provider": "claude",
+          "account": "one",
+          "method": "loopback",
+          "status": "connected",
+          "observedAt": 946684800000
+        },
+        {
+          "provider": "codex",
+          "account": "two",
+          "method": "loopback",
+          "status": "connected",
+          "observedAt": 946684800000
+        }
+      ]
+    }
+  },
+  {
+    "name": "week only, listed second",
+    "claude": {
+      "five_hour": null,
+      "seven_day": {
+        "utilization": 45,
+        "resets_at": "2000-01-04T00:00:00Z"
+      }
+    },
+    "codex": {
+      "rate_limit": {
+        "allowed": true,
+        "limit_reached": false,
+        "primary_window": null,
+        "secondary_window": {
+          "used_percent": 30,
+          "limit_window_seconds": 604800,
+          "reset_at": 946944000
+        }
+      }
+    },
+    "snapshot": {
+      "inventory": [
+        {
+          "inactive": false,
+          "model": "claude-sonnet-4-6",
+          "aliases": [],
+          "restriction": null,
+          "connected": true,
+          "healthy": true,
+          "observedAt": 946684860000,
+          "windows": [
+            {
+              "cadence": "fixed",
+              "bucket": "one-seven_day",
+              "unit": "basis_points",
+              "kind": "quota",
+              "limit": 10000,
+              "remaining": 5500,
+              "observedAt": 946684860000,
+              "periodMs": 604800000,
+              "shared": false,
+              "resetAt": 946944000000
+            }
+          ],
+          "noSession": true,
+          "provider": "claude",
+          "account": "one",
+          "billing": "quota",
+          "maxStreams": 2
+        },
+        {
+          "inactive": false,
+          "model": "gpt-5",
+          "aliases": [],
+          "restriction": null,
+          "connected": true,
+          "healthy": true,
+          "observedAt": 946684860000,
+          "windows": [
+            {
+              "cadence": "fixed",
+              "bucket": "two-secondary",
+              "unit": "basis_points",
+              "kind": "quota",
+              "limit": 10000,
+              "remaining": 7000,
+              "observedAt": 946684860000,
+              "periodMs": 604800000,
+              "shared": false,
+              "resetAt": 946944000000
+            }
+          ],
+          "noSession": true,
+          "provider": "codex",
+          "account": "two",
+          "billing": "quota",
+          "maxStreams": 2
+        }
+      ],
+      "capabilities": [
+        {
+          "provider": "claude",
+          "account": "one",
+          "method": "loopback",
+          "status": "connected",
+          "observedAt": 946684860000
+        },
+        {
+          "provider": "codex",
+          "account": "two",
+          "method": "loopback",
+          "status": "connected",
+          "observedAt": 946684860000
+        }
+      ]
+    }
+  },
+  {
+    "name": "both limits",
+    "claude": {
+      "five_hour": {
+        "utilization": 100,
+        "resets_at": "2000-01-01T01:00:00Z"
+      },
+      "seven_day": {
+        "utilization": 50,
+        "resets_at": "2000-01-04T00:00:00Z"
+      }
+    },
+    "codex": {
+      "rate_limit": {
+        "allowed": true,
+        "limit_reached": false,
+        "primary_window": {
+          "used_percent": 100,
+          "limit_window_seconds": 18000,
+          "reset_at": 946688400
+        },
+        "secondary_window": {
+          "used_percent": 35,
+          "limit_window_seconds": 604800,
+          "reset_at": 946944000
+        }
+      }
+    },
+    "snapshot": {
+      "inventory": [
+        {
+          "inactive": false,
+          "model": "claude-sonnet-4-6",
+          "aliases": [],
+          "restriction": null,
+          "connected": true,
+          "healthy": true,
+          "observedAt": 946684920000,
+          "windows": [
+            {
+              "cadence": "fixed",
+              "bucket": "one-five_hour",
+              "unit": "basis_points",
+              "kind": "quota",
+              "limit": 10000,
+              "remaining": 0,
+              "observedAt": 946684920000,
+              "periodMs": 18000000,
+              "shared": false,
+              "resetAt": 946688400000
+            },
+            {
+              "cadence": "fixed",
+              "bucket": "one-seven_day",
+              "unit": "basis_points",
+              "kind": "quota",
+              "limit": 10000,
+              "remaining": 5000,
+              "observedAt": 946684920000,
+              "periodMs": 604800000,
+              "shared": false,
+              "resetAt": 946944000000
+            }
+          ],
+          "provider": "claude",
+          "account": "one",
+          "billing": "quota",
+          "maxStreams": 2
+        },
+        {
+          "inactive": false,
+          "model": "gpt-5",
+          "aliases": [],
+          "restriction": null,
+          "connected": true,
+          "healthy": true,
+          "observedAt": 946684920000,
+          "windows": [
+            {
+              "cadence": "fixed",
+              "bucket": "two-primary",
+              "unit": "basis_points",
+              "kind": "quota",
+              "limit": 10000,
+              "remaining": 0,
+              "observedAt": 946684920000,
+              "periodMs": 18000000,
+              "shared": false,
+              "resetAt": 946688400000
+            },
+            {
+              "cadence": "fixed",
+              "bucket": "two-secondary",
+              "unit": "basis_points",
+              "kind": "quota",
+              "limit": 10000,
+              "remaining": 6500,
+              "observedAt": 946684920000,
+              "periodMs": 604800000,
+              "shared": false,
+              "resetAt": 946944000000
+            }
+          ],
+          "provider": "codex",
+          "account": "two",
+          "billing": "quota",
+          "maxStreams": 2
+        }
+      ],
+      "capabilities": [
+        {
+          "provider": "claude",
+          "account": "one",
+          "method": "loopback",
+          "status": "connected",
+          "observedAt": 946684920000
+        },
+        {
+          "provider": "codex",
+          "account": "two",
+          "method": "loopback",
+          "status": "connected",
+          "observedAt": 946684920000
+        }
+      ]
+    }
+  },
+  {
+    "name": "week only after an exhausted session",
+    "claude": {
+      "five_hour": null,
+      "seven_day": {
+        "utilization": 50,
+        "resets_at": "2000-01-04T00:00:00Z"
+      }
+    },
+    "codex": {
+      "rate_limit": {
+        "allowed": true,
+        "limit_reached": false,
+        "primary_window": {
+          "used_percent": 35,
+          "limit_window_seconds": 604800,
+          "reset_at": 946944000
+        },
+        "secondary_window": null
+      }
+    },
+    "snapshot": {
+      "inventory": [
+        {
+          "inactive": false,
+          "model": "claude-sonnet-4-6",
+          "aliases": [],
+          "restriction": null,
+          "connected": true,
+          "healthy": false,
+          "observedAt": 946684980000,
+          "windows": [],
+          "provider": "claude",
+          "account": "one",
+          "billing": "quota",
+          "maxStreams": 2
+        },
+        {
+          "inactive": false,
+          "model": "gpt-5",
+          "aliases": [],
+          "restriction": null,
+          "connected": true,
+          "healthy": false,
+          "observedAt": 946684980000,
+          "windows": [],
+          "provider": "codex",
+          "account": "two",
+          "billing": "quota",
+          "maxStreams": 2
+        }
+      ],
+      "capabilities": [
+        {
+          "provider": "claude",
+          "account": "one",
+          "method": "loopback",
+          "status": "unknown_quota",
+          "observedAt": 946684980000
+        },
+        {
+          "provider": "codex",
+          "account": "two",
+          "method": "loopback",
+          "status": "unknown_quota",
+          "observedAt": 946684980000
+        }
+      ]
+    }
+  }
+]

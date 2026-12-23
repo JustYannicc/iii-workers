@@ -262,6 +262,34 @@ test("omissions, duplicate labels, sparse lists and unknown exclusions cannot be
   assert.equal(expectedQuota(host, undefined), undefined);
 });
 
+const buckets = (extra: Readonly<Record<string, readonly string[]>>) =>
+  expectedQuota(
+    { ...host, exclusions: [], revision: 0 },
+    { ...evidence, revision: 0, accounts: [{ ...account, ...extra }] }
+  )?.[0]?.models[0]?.buckets;
+
+test("a Codex account without a list declares both windows, and a list must hold the week", () => {
+  const both = ["quota-primary", "quota-secondary"];
+  assert.deepEqual(buckets({}), both);
+  assert.deepEqual(buckets({ codexWindows: ["secondary", "primary"] }), both);
+  assert.deepEqual(buckets({ codexWindows: ["secondary"] }), [
+    "quota-secondary",
+  ]);
+  for (const codexWindows of [
+    [],
+    ["primary"],
+    ["secondary", "secondary"],
+    ["secondary", "other"],
+    ["seven_day"],
+  ]) {
+    assert.equal(buckets({ codexWindows }), undefined);
+  }
+  assert.equal(
+    buckets({ codexWindows: ["secondary"], claudeWindows: ["seven_day"] }),
+    undefined
+  );
+});
+
 test("Claude requires the declared set, including a session limit only when present", () => {
   const claude = { ...slot, provider: "claude", account: "second" };
   const declaration = { ...account, ...claude, models: [disabled] };

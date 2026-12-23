@@ -55,6 +55,12 @@ const Account = Schema.Struct({
   claudeWindows: Schema.optionalKey(
     Schema.NonEmptyArray(ClaudeWindow).check(Schema.isUnique())
   ),
+  // Absent means exactly the usual pair.
+  codexWindows: Schema.optionalKey(
+    Schema.NonEmptyArray(Schema.Literals(["primary", "secondary"])).check(
+      Schema.isUnique()
+    )
+  ),
 });
 const OperatorAccount = Schema.Union([
   Account,
@@ -81,8 +87,12 @@ const decode = Schema.decodeUnknownOption(
 );
 
 export const windows = (entry: typeof Account.Type) => {
-  const { bucket, account, service, inactive, claudeWindows } = entry;
+  const { bucket, account, service, inactive, claudeWindows, codexWindows } =
+    entry;
   if (service !== (entry.provider === "gemini-api") || (inactive && !service)) {
+    return;
+  }
+  if (codexWindows !== undefined && entry.provider !== "codex") {
     return;
   }
   if (entry.provider === "claude") {
@@ -95,7 +105,10 @@ export const windows = (entry: typeof Account.Type) => {
     return;
   }
   if (!service) {
-    return [`${bucket}-primary`, `${bucket}-secondary`];
+    const names = codexWindows ?? ["primary", "secondary"];
+    return names.includes("secondary")
+      ? names.toSorted().map((name) => `${bucket}-${name}`)
+      : undefined;
   }
   if (
     !entry.shared ||

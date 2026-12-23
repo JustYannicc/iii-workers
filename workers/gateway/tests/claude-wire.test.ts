@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Redacted } from "effect";
+import { validUndatedLimits } from "pool-routing/claude-windows";
 import { test } from "vitest";
 
 import { proxyClient } from "../src/proxy/client.ts";
@@ -151,16 +152,67 @@ test("inventory and snapshots require an explicit null on complete Claude counte
   }
 });
 
+// The Codex reader names the week "secondary" in either position.
+const codexRow = () => {
+  const { quotaScope: _none, ...full } = route("gpt-5", "one", []);
+  const [short, week] = full.windows;
+  assert.ok(short && week);
+  return {
+    ...full,
+    provider: "codex",
+    windows: [
+      { ...short, bucket: "one-primary" },
+      { ...week, bucket: "one-secondary" },
+    ],
+  };
+};
+
+test("a Codex week without a short limit needs the reader's confirmation", () => {
+  const both = codexRow();
+  const [short, week] = both.windows;
+  assert.ok(short && week);
+  const only = { ...both, noSession: true as const, windows: [week] };
+  assert.ok(validUndatedLimits(both));
+  assert.ok(validUndatedLimits(only));
+  assert.ok(validUndatedLimits({ ...both, windows: [] }));
+  for (const bad of [
+    { ...both, windows: [week] },
+    { ...both, windows: [short] },
+    { ...both, noSession: true as const },
+    { ...only, windows: [] },
+    { ...only, windows: [short] },
+    { ...only, windows: [{ ...week, bucket: "one-primary" }] },
+    { ...only, windows: [{ ...week, resetAt: null }] },
+    { ...only, windows: [{ ...week, periodMs: short.periodMs }] },
+    { ...only, windows: [week, { ...week, bucket: "one-extra" }] },
+    { ...only, provider: "lab" },
+    { ...only, billing: "metered" as const },
+  ]) {
+    assert.ok(!validUndatedLimits(bad), JSON.stringify(bad));
+  }
+});
+
 test("a draft pins the observed week without inventing a session limit", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "weekly-"));
   const socket = path.join(home, "proxy");
   const key = path.join(home, "key");
   const file = path.join(home, "accounts");
-  const slot = { account: "one", provider: "claude" };
-  const full = route(sonnet, slot.account, []);
+  const claude = { account: "one", provider: "claude" };
+  let slot = claude;
+  const full = route(sonnet, claude.account, []);
   const weeks = full.windows.slice(1, 3);
   const weekly = { ...full, noSession: true as const, windows: weeks };
-  const replies = [weekly, { ...full, windows: weeks }, full];
+  const codex = codexRow();
+  const week = codex.windows.slice(1);
+  const codexWeek = { ...codex, noSession: true as const, windows: week };
+  const replies = [
+    weekly,
+    { ...full, windows: weeks },
+    full,
+    codexWeek,
+    { ...codex, windows: week },
+    codex,
+  ];
   const proxy = createServer((req, res) => {
     req.resume();
     res.setHeader("content-type", "application/json");
@@ -205,6 +257,21 @@ test("a draft pins the observed week without inventing a session limit", async (
     await assert.rejects(draft);
     const both = await draft();
     assert.ok(!agrees(both, [weekly], [], "draft"));
+
+    slot = { ...claude, provider: "codex" };
+    writeFileSync(file, JSON.stringify([slot]));
+    const pinned = await draft();
+    const [only] = pinned.accounts;
+    assert.ok(!("unsupported" in only));
+    assert.deepEqual(only.codexWindows, ["secondary"]);
+    assert.ok(agrees(pinned, [codexWeek], [], "draft"));
+    assert.ok(!agrees(pinned, [codex], [], "draft"));
+    await assert.rejects(draft);
+    // The usual pair needs no list, so earlier releases still read it.
+    const pair = await draft();
+    assert.ok(!("codexWindows" in pair.accounts[0]));
+    assert.ok(agrees(pair, [codex], [], "draft"));
+    assert.ok(!agrees(pair, [codexWeek], [], "draft"));
   } finally {
     proxy.closeAllConnections();
     proxy.close();
