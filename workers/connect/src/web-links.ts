@@ -128,10 +128,18 @@ export const websiteName = Effect.fnUntraced(function* websiteName(
     return existing.account;
   }
   const taken = websites.find((row) => row.account === chosen);
-  if (taken?.web_app === undefined) {
+  // The person calls another website account that: a new one gets a name of its own.
+  const titled = websites.some(
+    (row) => row.account !== chosen && row.title === chosen
+  );
+  if (taken?.web_app === undefined && !titled) {
     return chosen;
   }
-  const names = new Set(websites.map((row) => row.account));
+  const names = new Set(
+    websites.flatMap(({ account, title }) =>
+      title === undefined ? [account] : [account, title]
+    )
+  );
   for (let index = 2; index <= names.size + 1; index += 1) {
     const suffix = `-${index}`;
     const free = chosen.slice(0, 32 - suffix.length) + suffix;
