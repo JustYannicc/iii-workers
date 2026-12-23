@@ -9,6 +9,7 @@ import {
   consistentScopes,
   DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
+  weeklyOnly,
   withdrawnByAdmin,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -305,6 +306,32 @@ const aggregate = (samples: readonly Usage[], recent: boolean) => {
   return Math.max(shared, sum);
 };
 
+const ratesOf = (group: readonly Usage[]) => {
+  const rates = new Map<string, Rate>();
+  for (const [unit, values] of Map.groupBy(group, (s) => s.meter.window.unit)) {
+    if (values.every((s) => s.duration && s.recentDuration)) {
+      rates.set(unit, rate(aggregate(values, true), aggregate(values, false)));
+    }
+  }
+  return rates;
+};
+
+const weeklyAccounts = (provider: string, latest: Reading | undefined) =>
+  new Set(
+    latest?.routes.flatMap((r) =>
+      r.provider === provider && weeklyOnly(r) ? [r.account] : []
+    )
+  );
+
+// Undefined unless accounts both with and without a shorter limit used it.
+const separated = (group: readonly Usage[], without: ReadonlySet<string>) => {
+  const weekly = group.filter((s) => without.has(s.meter.account));
+  const other = group.filter((s) => !without.has(s.meter.account));
+  return weekly.length > 0 && other.length > 0
+    ? { weekly: ratesOf(weekly), other: ratesOf(other) }
+    : undefined;
+};
+
 export const estimateBurn = (
   provider: string,
   history: readonly Reading[],
@@ -327,28 +354,28 @@ export const estimateBurn = (
       : measure(provider, ordered.slice(Math.max(0, start)), end);
   const demands = new Map<string, Map<string, Rate>>();
   const totals = new Map<string, Rate>();
+  const separate: Separate = new Map();
+  const without = weeklyAccounts(provider, latest);
   for (const [model, group] of Map.groupBy(
     samples ?? [],
     (sample) => sample.meter.model
   )) {
-    const rates = new Map<string, Rate>();
-    for (const [unit, values] of Map.groupBy(
-      group,
-      (s) => s.meter.window.unit
-    )) {
-      if (values.some((s) => !s.duration || !s.recentDuration)) {
-        continue;
-      }
-      const short = aggregate(values, true);
-      const long = aggregate(values, false);
-      rates.set(unit, rate(short, long));
+    const rates = ratesOf(group);
+    for (const [unit, { last15Minutes, lastHour }] of rates) {
       const prior = totals.get(unit);
       totals.set(
         unit,
-        rate(short + (prior?.last15Minutes ?? 0), long + (prior?.lastHour ?? 0))
+        rate(
+          last15Minutes + (prior?.last15Minutes ?? 0),
+          lastHour + (prior?.lastHour ?? 0)
+        )
       );
     }
     demands.set(model, rates);
+    const split = separated(group, without);
+    if (split) {
+      separate.set(model, split);
+    }
   }
   const learning =
     samples === undefined ||
@@ -361,12 +388,17 @@ export const estimateBurn = (
   return {
     learning,
     demands,
+    separate,
     byUnit: Object.fromEntries(totals),
     byModel: Object.fromEntries(
       [...demands].map(([model, rates]) => [model, Object.fromEntries(rates)])
     ),
   };
 };
+
+type Rates = ReadonlyMap<string, Rate>;
+// Only for a model served both with and without a limit shorter than a week.
+type Separate = Map<string, { readonly weekly: Rates; readonly other: Rates }>;
 
 interface Balance {
   readonly window: Known;
@@ -381,48 +413,72 @@ interface Limit {
 const canAllocate = (route: RouteReading) =>
   route.connected && route.healthy && route.streams < route.maxStreams;
 
+// Work measured without a shorter limit has an unknown cost on one, so only
+// accounts without it can take that work. Other work can go to either, and
+// uses the accounts it was measured on first.
+const demandsOn = (
+  route: RouteReading,
+  {
+    demands,
+    separate,
+  }: Pick<ReturnType<typeof estimateBurn>, "demands" | "separate">
+) => {
+  const split = separate.get(route.model);
+  if (!split) {
+    return [{ key: route.model, rates: demands.get(route.model) }];
+  }
+  const other = { key: route.model, rates: split.other };
+  return weeklyOnly(route)
+    ? [{ key: JSON.stringify([route.model]), rates: split.weekly }, other]
+    : [other];
+};
+
 const reserve = (
   routes: readonly RouteReading[],
-  demands: ReadonlyMap<string, ReadonlyMap<string, Rate>>
+  burn: Pick<ReturnType<typeof estimateBurn>, "demands" | "separate">
 ) => {
   const balances = new Map<string, Balance>();
   const groups = new Map<string, Limit[][]>();
-  for (const route of routes) {
-    const rates = demands.get(route.model);
-    if (!rates) {
-      return;
-    }
-    const limits: Limit[] = [];
-    for (const w of route.windows) {
-      const cost = rates.get(w.unit)?.perMinute;
-      if (!verified(w) || cost === undefined) {
+  const ordered = burn.separate.size
+    ? routes.toSorted((a, b) => Number(weeklyOnly(a)) - Number(weeklyOnly(b)))
+    : routes;
+  for (const route of ordered) {
+    for (const { key, rates } of demandsOn(route, burn)) {
+      if (!rates) {
         return;
       }
-      const balance = balances.get(w.bucket) ?? {
-        window: w,
-        left: Math.max(0, w.remaining - w.reserved),
-        reset: w.resetAt,
-      };
-      balances.set(w.bucket, balance);
-      if (cost > 0) {
-        limits.push({ balance, cost });
+      const limits: Limit[] = [];
+      for (const w of route.windows) {
+        const cost = rates.get(w.unit)?.perMinute;
+        if (!verified(w) || cost === undefined) {
+          return;
+        }
+        const balance = balances.get(w.bucket) ?? {
+          window: w,
+          left: Math.max(0, w.remaining - w.reserved),
+          reset: w.resetAt,
+        };
+        balances.set(w.bucket, balance);
+        if (cost > 0) {
+          limits.push({ balance, cost });
+        }
       }
+      if (!limits.length) {
+        continue;
+      }
+      const alternatives = groups.get(key) ?? [];
+      if (
+        canAllocate(route) &&
+        [...rates].every(
+          ([unit, r]) =>
+            r.perMinute === 0 ||
+            limits.some((l) => l.balance.window.unit === unit)
+        )
+      ) {
+        alternatives.push(limits);
+      }
+      groups.set(key, alternatives);
     }
-    if (!limits.length) {
-      continue;
-    }
-    const alternatives = groups.get(route.model) ?? [];
-    if (
-      canAllocate(route) &&
-      [...rates].every(
-        ([unit, r]) =>
-          r.perMinute === 0 ||
-          limits.some((l) => l.balance.window.unit === unit)
-      )
-    ) {
-      alternatives.push(limits);
-    }
-    groups.set(route.model, alternatives);
   }
   return { balances, groups };
 };
@@ -460,7 +516,7 @@ const simulate = (
   burn: ReturnType<typeof estimateBurn>,
   now: number
 ) => {
-  const inventory = reserve(routes, burn.demands);
+  const inventory = reserve(routes, burn);
   if (!inventory || burn.learning) {
     return;
   }

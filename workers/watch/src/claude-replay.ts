@@ -160,18 +160,28 @@ const outranks = (row: Candidate, best: Candidate) =>
     (row.streams < best.streams ||
       (row.streams === best.streams && row.rank < best.rank)));
 
+// Counters are sorted by name, so a session comes first, and it is the only
+// one a peer can lack. Its cost on an account that has one cannot be read
+// off an account without. Undefined keeps the work away from that account.
+const sessionOffset = (source: Slot, row: Candidate) => {
+  const skip = source.counters.length - row.credits.length;
+  return skip < 0 ? undefined : source.start + skip;
+};
+
 // Mirror the quota selector on verified private counters. The common
 // per-request estimate cancels in the ranking. Eligibility and debits
 // use the measured amount in each counter, including an observed zero.
 const choose = (
   step: Step,
   options: Candidate[],
-  start: number,
+  source: Slot,
   share: number
 ) => {
   let best: Candidate | undefined;
   for (const row of options) {
+    const start = sessionOffset(source, row);
     if (
+      start === undefined ||
       !(row.rate > 0) ||
       (best && !outranks(row, best)) ||
       row.streams >= (step.frame.slots[row.source]?.maxStreams ?? 0)
@@ -212,11 +222,20 @@ export const replayClaude = (
       if (!s || !options) {
         return { at };
       }
+      // A session does not make a load indivisible if a peer has none.
+      const optional = options.some(
+        (r) => r.credits.length < s.counters.length
+      );
+      let used = false;
       let max = 0;
       for (let j = 0; j < s.counters.length; j += 1) {
-        max = Math.max(max, valueAt(debit, s.start + j));
+        const amount = valueAt(debit, s.start + j);
+        used ||= amount > 0;
+        if (j > 0 || !optional) {
+          max = Math.max(max, amount);
+        }
       }
-      if (!max) {
+      if (!used) {
         continue;
       }
       if (
@@ -231,18 +250,21 @@ export const replayClaude = (
         members -= frame.enrolled
       ) {
         const share = Math.min(frame.enrolled, members);
-        const selected = choose(step, options, s.start, share);
-        if (!selected) {
+        const selected = choose(step, options, s, share);
+        const start = selected && sessionOffset(s, selected);
+        if (!selected || start === undefined) {
           return {
             at,
-            blocked: options.some((r) => r.source === template)
+            blocked: options.some(
+              (r) => r.source === template && sessionOffset(s, r) !== undefined
+            )
               ? undefined
               : ("template" as const),
           };
         }
         selected.rate = Number.POSITIVE_INFINITY;
         for (const [index, credit] of selected.credits.entries()) {
-          const units = valueAt(debit, s.start + index) * share;
+          const units = valueAt(debit, start + index) * share;
           credit.remaining -= units;
           credit.available -= units;
           selected.rate = Math.min(

@@ -122,6 +122,12 @@ const modelsFor = (pattern: Pattern, at: number, count: number) => {
   return { models, active };
 };
 
+export const hasSession = ({ counters }: Pick<Slot, "counters">) =>
+  counters.some((w) => w.name === "five_hour");
+
+const weeks = ({ counters }: Slot) =>
+  counters.flatMap((w) => (w.name === "five_hour" ? [] : [w.name])).join(" ");
+
 const layout = (pattern: Pattern) => {
   const slots: Slot[] = [];
   const aliases = new Set<string>();
@@ -173,11 +179,9 @@ const layout = (pattern: Pattern) => {
         return refusal.model;
       }
       // An absent ceiling cannot supply a conversion for routing a debit
-      // to a different plan that enforces it.
-      if (
-        slot.counters.length !== peer.counters.length ||
-        !slot.counters.every((w, i) => w.name === peer.counters[i]?.name)
-      ) {
+      // to a different plan that enforces it. Replay keeps such work off
+      // accounts with a session, the only ceiling that may be missing.
+      if (weeks(slot) !== weeks(peer)) {
         return refusal.plans;
       }
     }

@@ -24,6 +24,7 @@ import {
   consistentScopes,
   DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
+  weeklyOnly,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import {
@@ -1047,7 +1048,13 @@ const collectDeltas = (
       if (cut === undefined) {
         continue;
       }
-      const split = boundaryUsage(before, after, provider, cut);
+      const split = boundaryUsage(
+        before,
+        after,
+        provider,
+        cut,
+        crossings.has(atIndex)
+      );
       if (!split) {
         ambiguous.add(after.at);
         continue;
@@ -1552,11 +1559,27 @@ const cycleKey = (
     : `${delta.bucket}\u0000${delta.cycleEnd}`;
 };
 
+// An account without a shorter limit can take this work, so no sum of
+// short windows bounds it. The minute replay still enforces each one.
+const relievedByWeekly = (
+  { fixed, shared, modelScope }: WindowDelta,
+  period: number,
+  weeklyModels: ReadonlySet<string>
+) =>
+  fixed &&
+  !shared &&
+  period < WEEK_PERIOD_MIN &&
+  modelScope.every((model) => weeklyModels.has(model));
+
+const overlaps = (delta: WindowDelta, range: EpochRange) =>
+  delta.from < range.to && delta.to >= range.from;
+
 const collectCycleUsage = (
   range: EpochRange,
   deltas: Iterable<WindowDelta>,
   unit: string | null,
-  limits: FixedLimits
+  limits: FixedLimits,
+  weeklyModels: ReadonlySet<string>
 ): ReadonlyMap<string, CycleUsage> => {
   const split = splitWindows(limits);
   const usage = new Map<string, CycleUsage>();
@@ -1569,7 +1592,10 @@ const collectCycleUsage = (
     ) {
       continue;
     }
-    if (delta.from >= range.to || delta.to < range.from) {
+    if (
+      !overlaps(delta, range) ||
+      relievedByWeekly(delta, delta.periodMs, weeklyModels)
+    ) {
       continue;
     }
     const slice =
@@ -1743,7 +1769,7 @@ const weeklyMetrics = (
   burn: WeightedTotal,
   enrollment: EnrollmentTimeline,
   timezone: string,
-  limits: FixedLimits
+  { limits, weeklyModels }: ReturnType<typeof currentInventory>
 ): WeeklyMetrics => {
   let weeklyBurn = 0;
   for (const delta of deltas) {
@@ -1752,7 +1778,13 @@ const weeklyMetrics = (
         delta.used * overlapFraction(delta, range.from, range.to, burn);
     }
   }
-  const cycleUsage = collectCycleUsage(range, deltas, facts.unit, limits);
+  const cycleUsage = collectCycleUsage(
+    range,
+    deltas,
+    facts.unit,
+    limits,
+    weeklyModels
+  );
   const peaks = peaksFromCycles(range, cycleUsage, enrollment, timezone);
   appendZeroUsagePeaks(
     provider,
@@ -1789,6 +1821,7 @@ const currentInventory = (
     paid: accounts.length,
     healthy: healthy.length,
     limits: fixedLimits(routes),
+    weeklyModels: new Set(routes.filter(weeklyOnly).map((r) => r.model)),
     incomparable: !comparableWindows(routes),
     healthyModels: healthy.map(
       (account) => new Set(account.routes.map((r) => r.model))
@@ -1946,7 +1979,7 @@ const aggregate = (
         burn,
         input.enrollment,
         timezone,
-        inventory.limits
+        inventory
       );
       const ambiguityTimes =
         deltas.ambiguousAt.get(provider) ?? new Set<number>();
