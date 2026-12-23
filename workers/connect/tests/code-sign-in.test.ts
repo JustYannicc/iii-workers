@@ -182,6 +182,48 @@ test("an account that is saved is connected, though its default could not be kep
   );
 });
 
+test("a save that crashed is logged by its kind, never by what the failure said", async () => {
+  const stand = await startPinStandIn();
+  const logged: string[] = [];
+  const away = { yes: false };
+  const { close, run } = open(
+    makeWorld(
+      {
+        onLog: (_level, message) => {
+          logged.push(message);
+        },
+      },
+      ({ payload }, proceed) =>
+        away.yes && inScope("connect.accounts")(payload)
+          ? Effect.die({ _tag: "CallFailed", message: "planted-words" })
+          : proceed
+    )
+  );
+  onTestFinished(async () => {
+    await close();
+    await stand.close();
+  });
+  const plex = describePin(stand.url);
+  const exit = await run(
+    Effect.gen(function* crashes() {
+      yield* services.set(plex.id, plex);
+      const { attempt } = yield* codeSignInLive.handler({
+        account: "home",
+        service: plex.id,
+      });
+      away.yes = true;
+      stand.confirmed = true;
+      const status = yield* ended(attempt);
+      assert.ok(status.state === "failed", JSON.stringify(status));
+      assert.equal(status.reason.key, "pin-sign-in.not-saved");
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const log = logged.join("\n");
+  assert.match(log, /crashed while it was saved: CallFailed/u);
+  assert.doesNotMatch(log, /planted-words/u);
+});
+
 test("Audible's row gets Amazon's code and page to enter it at, and connects", async () => {
   const { run, service, stand } = await setUpAmazon({ consoles });
   stand.pending = 1;

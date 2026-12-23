@@ -180,6 +180,10 @@ interface Tabs {
    * is closed at once.
    */
   readonly bind: (state: string, tab: string) => Effect.Effect<void>;
+  /** Earlier sign-ins still under way for the same suite and account as this one, by state. */
+  readonly earlier: (state: string) => Effect.Effect<readonly string[]>;
+  /** A sign-in another took the place of: its tab closes, and the panel stays for the other. */
+  readonly drop: (state: string) => Effect.Effect<void>;
   /** A sign-in whose tab never opened: forgotten. */
   readonly forget: (state: string) => Effect.Effect<void>;
   /**
@@ -285,6 +289,30 @@ export const signInTabsLayer = (
             // Set before a waiting callback wakes, so its release finds the tab.
             held.tab = tab;
             yield* Deferred.succeed(held.arrived, tab);
+          }),
+        earlier: (state) =>
+          Effect.sync(() => {
+            const of = pending.get(state)?.of;
+            return [...pending].flatMap(([other, held]) =>
+              other !== state &&
+              held.of.suite === of?.suite &&
+              held.of.account === of.account
+                ? [other]
+                : []
+            );
+          }),
+        drop: (state) =>
+          Effect.gen(function* drop() {
+            const held = pending.get(state);
+            if (held?.tab === undefined) {
+              // The browser has not said which tab yet: bind closes it when it does.
+              if (held !== undefined) {
+                held.ended = true;
+              }
+              return;
+            }
+            pending.delete(state);
+            yield* close(held.tab, 0);
           }),
         forget: (state) =>
           Effect.gen(function* forget() {
@@ -510,6 +538,13 @@ export const signInHereLive = implement(signInHereFn, (input) =>
     }
     const tab = opened.value.session_id;
     yield* tabs.bind(started.state, tab);
+    // One left unfinished for the same account, such as at a page where the provider refused it:
+    // this one takes its place, so its tab does not keep the panel open.
+    for (const other of yield* tabs.earlier(started.state)) {
+      // The sign-in first: without its tab on record, a callback from anywhere could finish it.
+      yield* signIns.forget(other);
+      yield* tabs.drop(other);
+    }
     log.set({ connect: { here: "opened", private: input.private === true } });
     return {
       account,

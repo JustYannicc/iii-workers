@@ -57,7 +57,11 @@ import type { Json } from "./json-pointer.ts";
 import { accountStartedOn, changedSince, keepSignIn } from "./keep-renewal.ts";
 import { collection } from "./records.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
-import { savedAfterwards, whileSaving } from "./saving-sign-in.ts";
+import {
+  crashedAsNotSaved,
+  savedAfterwards,
+  whileSaving,
+} from "./saving-sign-in.ts";
 import { ownerOf } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
@@ -535,14 +539,7 @@ export const pinSignInsLive: Layer.Layer<
             )
           )
         ),
-        // A save that crashed (the state worker away) ends the sign-in too, not only its deadline.
-        Effect.catchDefect(() =>
-          Effect.logError("a sign-in by code crashed while it was saved").pipe(
-            Effect.andThen(
-              Effect.fail(refused("store", say("pin-sign-in.not-saved")))
-            )
-          )
-        ),
+        crashedAsNotSaved(refused("store", say("pin-sign-in.not-saved"))),
         Effect.matchEffect({
           onFailure: (failure) =>
             Effect.gen(function* failed() {
