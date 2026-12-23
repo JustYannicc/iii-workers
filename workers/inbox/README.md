@@ -42,7 +42,7 @@ Set these environment variables on the worker at startup. Each takes a comma-sep
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `questionMessages` | `true` | Sends a message when an agent or an automation asks a question. Off: questions wait in Inbox without one. Turned on again, it sends one for each question still open. Requests for approval always send one. |
+| `questionMessages` | `true` | Sends a message when an agent or an automation asks a question. Off: questions wait in Inbox without one. Turned on again, it sends one for each question still open. Requests for approval always send one, and so does an item whose details Inbox cannot read or show, an expired agent question among them, since it may be a held call. |
 
 Change it on the Inbox page's settings, or with `configuration::set` on the entry `inbox` (in Compose `default-inbox`).
 
