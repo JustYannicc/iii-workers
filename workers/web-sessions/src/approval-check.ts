@@ -1,11 +1,11 @@
 // web-sessions' own check of a write's approval, before anything is sent: the kit builds it from
 // person-approval's proof, and this holds it to the same rules on the way in. The function the
 // person approved is marked as a spend, send, physical act or deletion for good (the schema allows
-// no other); every
-// fact a preview must show is among the arguments they approved; and the terms are among them.
-// The function must be one of the site owner's own, so one worker's approval never drives another
-// worker's site by a mis-wired call. That a person approved at all is person-approval's, in the
-// service worker's handler: this cannot see the decision, only that the approval holds together.
+// no other); every fact a preview must show is among the arguments they approved; and the terms are
+// among them. The function must be one of the site owner's own, so one worker's approval never
+// drives another worker's site by a mis-wired call. That a person approved at all is
+// person-approval's, in the service worker's handler: this cannot see the decision, only that the
+// approval holds together.
 import { Effect, Option } from "effect";
 
 import { approvalHolds, factsIn } from "./approval.ts";
