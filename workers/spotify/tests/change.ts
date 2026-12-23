@@ -59,7 +59,7 @@ export interface Change {
   /** The call the person said no to. */
   readonly denied: () => Promise<Ran>;
   /** The call approved, while the id names something else than the person read. */
-  readonly elsewhere: () => Promise<Ran>;
+  readonly elsewhere: () => Promise<Ran & { readonly said: string }>;
   /** The call approved, and the change itself refused with words of the service's own. */
   readonly refused: () => Promise<Refusal | undefined>;
   /** The call approved, then made again: its answer, and why the second did not run. */
@@ -116,7 +116,13 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
     elsewhere: async () => {
       allow();
       const worker = standIn((sent) => (reads(sent) ? otherwise : NOTHING));
-      return { failure: nameOf(await failing(worker)), sent: worker.sent };
+      const failure = await failing(worker);
+      assert.ok(failure instanceof Error);
+      return {
+        failure: nameOf(failure),
+        said: `${failure.message} ${JSON.stringify(failure)}`,
+        sent: worker.sent,
+      };
     },
     expected,
     id: contract.id,

@@ -31,7 +31,7 @@ const heldTo =
   ({ name }: typeof Named.Type) =>
     name === name_now
       ? Effect.void
-      : Effect.fail(new NotWhatWasApproved({ approved: name_now, id, what }));
+      : Effect.fail(new NotWhatWasApproved({ id, what }));
 
 const isArtist = (approved: Approved) =>
   service
