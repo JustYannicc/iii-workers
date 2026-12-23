@@ -56,17 +56,25 @@ export interface ApprovedWrite {
 export const freshNonce = () => crypto.randomUUID().replaceAll("-", "");
 
 /** The marks a person approves call by call: only these build an approved write. */
-const APPROVED = new Set<OnBehalf>(["spends", "sends", "acts_physically"]);
+const APPROVED = new Set<OnBehalf>([
+  "spends",
+  "sends",
+  "acts_physically",
+  "deletes_for_good",
+]);
 
 type Mark = WireApproval["contract"]["on_behalf"];
 
 const isApprovedMark = (mark: OnBehalf | undefined): mark is Mark =>
   mark !== undefined && APPROVED.has(mark);
 
-/** The fields a preview names as what a spend pays, or where a send goes or what it publishes. */
+/** The fields a preview names as what a spend pays, what a deletion takes, or where a send goes. */
 const namedIn = (onBehalf: Mark, p: Preview): string[] => {
   if (onBehalf === "spends") {
     return p.total === undefined ? [] : [p.total.amount, p.total.currency];
+  }
+  if (onBehalf === "deletes_for_good") {
+    return [...(p.removed ?? [])];
   }
   return [
     ...(p.recipient === undefined ? [] : [p.recipient]),
@@ -76,15 +84,24 @@ const namedIn = (onBehalf: Mark, p: Preview): string[] => {
 };
 
 const TERMS = {
+  deletion: "what is deleted for good (removed)",
   send: "to whom it goes (recipient), or what it publishes and who can see it (published)",
   spend: "what the person pays in total (total: { amount, currency })",
 };
 
+/** What the approval of a mark is called; a physical act names what a send does. */
+const kindOf = (onBehalf: Mark): keyof typeof TERMS => {
+  if (onBehalf === "spends") {
+    return "spend";
+  }
+  return onBehalf === "deletes_for_good" ? "deletion" : "send";
+};
+
 /**
- * Fails unless exactly one preview names what a spend pays in total (or to whom a send goes, or
- * what it publishes) and the approved facts carry it: what the preview does not read is not
- * compared, so these are. A send that publishes says who can see it: read on the page when it
- * shows that, else stated in `audience` from the arguments the person approved.
+ * Fails unless exactly one preview names what a spend pays in total (or what a deletion takes, to
+ * whom a send goes, or what it publishes) and the approved facts carry it: what the preview does
+ * not read is not compared, so these are. A send that publishes says who can see it: read on the
+ * page when it shows that, else stated in `audience` from the arguments the person approved.
  */
 export const carriesTheTerms = (
   site: string,
@@ -93,7 +110,7 @@ export const carriesTheTerms = (
   previews: readonly Preview[],
   approvedFacts: ReadonlySet<string>
 ) => {
-  const kind = onBehalf === "spends" ? "spend" : "send";
+  const kind = kindOf(onBehalf);
   const what = TERMS[kind];
   const refuse = (reason: string) =>
     Effect.fail(new NotAllowed({ reason, site }));
@@ -115,7 +132,7 @@ export const carriesTheTerms = (
       `the approved facts for ${p.as} carry no ${keys.join(" and ")}: the person approves ${what}`
     );
   }
-  if (onBehalf === "spends" || p.published === undefined) {
+  if (kind !== "send" || p.published === undefined) {
     return input.audience === undefined
       ? Effect.void
       : refuse(
@@ -167,7 +184,7 @@ export const markOf = (site: string, approval: Approval) => {
     ? Effect.succeed(onBehalf)
     : Effect.fail(
         new NotAllowed({
-          reason: `${contract.id} is ${onBehalf === undefined ? "not marked onBehalf" : `marked ${onBehalf}`}: an approved write is a spend, a send or a physical act, which the person approves call by call`,
+          reason: `${contract.id} is ${onBehalf === undefined ? "not marked onBehalf" : `marked ${onBehalf}`}: an approved write is a spend, a send, a physical act or a deletion for good, which the person approves call by call`,
           site,
         })
       );
@@ -203,7 +220,8 @@ export const issuedApproval = (
 /**
  * What a write's approval must hold, checked by the kit as it builds one and by web-sessions
  * before a run: every fact a preview must show is among the approved arguments, every preview has
- * one, and the terms (the total, the recipient, or what a send publishes) are among them.
+ * one, and the terms (the total, the recipient, or what a send publishes or a deletion takes) are
+ * among them.
  */
 export const approvalHolds = (
   site: string,

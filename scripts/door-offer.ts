@@ -1,7 +1,8 @@
 // What the mcp-apps door would offer of a worker, built from its real contracts as `serve`
 // registers them: the same metadata, read by the door's own `offerOf`. Every call through the door
 // is an agent's, so a `callers: "app"` or `returnsCredential` function, or one that runs only on a
-// person's approval of each call (`onBehalf` `spends`, `sends`, `acts_physically`, `administers`),
+// person's approval of each call (`onBehalf` `spends`, `sends`, `acts_physically`,
+// `deletes_for_good`, `administers`),
 // must never be among them.
 import { Schema } from "effect";
 

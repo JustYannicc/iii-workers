@@ -77,6 +77,8 @@ const marked = (fields: {
   readonly onBehalf?: OnBehalf;
   readonly refuses?: string;
   readonly approvedBy?: string;
+  readonly calledBy?: string;
+  readonly keeps?: string;
 }) =>
   defineFunction({
     description: "x",
@@ -91,6 +93,7 @@ test("refuses is kept beside every onBehalf mark, and stays off the registration
     "spends",
     "sends",
     "acts_physically",
+    "deletes_for_good",
     "administers",
     "sends_to_person",
     "nobody_else",
@@ -103,8 +106,13 @@ test("refuses is kept beside every onBehalf mark, and stays off the registration
   assert.equal(marked({ onBehalf: "nobody_else" }).onBehalf, "nobody_else");
 });
 
-test("approvedBy names the hub of a send, spend or physical act, and is kept", () => {
-  for (const onBehalf of ["spends", "sends", "acts_physically"] as const) {
+test("approvedBy names the hub of a send, spend, physical act or deletion for good, and is kept", () => {
+  for (const onBehalf of [
+    "spends",
+    "sends",
+    "acts_physically",
+    "deletes_for_good",
+  ] as const) {
     assert.equal(
       marked({ approvedBy: "hub::send", onBehalf }).approvedBy,
       "hub::send"
@@ -115,7 +123,7 @@ test("approvedBy names the hub of a send, spend or physical act, and is kept", (
 
 test("approvedBy on any other mark, without a mark, or blank, is refused", () => {
   const other =
-    /test::order: approvedBy is only for a write marked onBehalf "spends", "sends" or "acts_physically"/u;
+    /test::order: approvedBy is only for a write marked onBehalf "spends", "sends", "acts_physically" or "deletes_for_good"/u;
   for (const onBehalf of [
     "administers",
     "sends_to_person",
@@ -131,6 +139,60 @@ test("approvedBy on any other mark, without a mark, or blank, is refused", () =>
   assert.throws(
     () => marked({ approvedBy: " ", onBehalf: "sends" }),
     /test::order: approvedBy needs the hub function's full id/u
+  );
+});
+
+test("keeps says why nothing is lost, for a nobody_else write only, and stays off the registration", () => {
+  const spec = marked({
+    keeps: "It can be added again",
+    onBehalf: "nobody_else",
+  });
+  assert.equal(spec.keeps, "It can be added again");
+  assert.deepEqual(viewMetadata(spec, "test"), { on_behalf: "nobody_else" });
+  const elsewhere =
+    /test::order: keeps is only for a write marked onBehalf "nobody_else"/u;
+  for (const onBehalf of [
+    "spends",
+    "sends",
+    "acts_physically",
+    "deletes_for_good",
+    "sends_to_person",
+  ] as const) {
+    assert.throws(() => marked({ keeps: "x", onBehalf }), elsewhere, onBehalf);
+  }
+  assert.throws(() => marked({ keeps: "x" }), elsewhere);
+  assert.throws(
+    () => marked({ keeps: " ", onBehalf: "nobody_else" }),
+    /test::order: keeps needs why nothing is lost for good/u
+  );
+});
+
+test("calledBy says who calls a deletion for good no agent can, and goes on the registration", () => {
+  const calledBy = "The person, by a button on the worker's page";
+  const spec = marked({ calledBy, onBehalf: "deletes_for_good" });
+  assert.equal(spec.calledBy, calledBy);
+  assert.deepEqual(viewMetadata(spec, "test"), {
+    called_by: calledBy,
+    on_behalf: "deletes_for_good",
+  });
+  const elsewhere =
+    /test::order: calledBy is only for a write marked onBehalf "deletes_for_good"/u;
+  for (const onBehalf of ["spends", "sends", "nobody_else"] as const) {
+    assert.throws(() => marked({ calledBy, onBehalf }), elsewhere, onBehalf);
+  }
+  assert.throws(() => marked({ calledBy }), elsewhere);
+  assert.throws(
+    () => marked({ calledBy: "  ", onBehalf: "deletes_for_good" }),
+    /test::order: calledBy needs who calls it, and why not an agent/u
+  );
+  assert.throws(
+    () =>
+      marked({
+        approvedBy: "hub::delete",
+        calledBy,
+        onBehalf: "deletes_for_good",
+      }),
+    /calledBy says that nobody is asked, approvedBy that its hub asked the person; keep one/u
   );
 });
 

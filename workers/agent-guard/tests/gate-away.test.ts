@@ -41,12 +41,36 @@ const fn = (
 
 /** A reviewed worker's read, change and send, and three stock functions the deployment sorted. */
 const FUNCTIONS: Registry = new Map([
-  fn("tasks::list", "tasks", { onBehalf: undefined, readOnly: true }),
-  fn("tasks::add", "tasks", { onBehalf: "nobody_else", readOnly: false }),
-  fn("tasks::share", "tasks", { onBehalf: "sends", readOnly: false }),
-  fn("stock::read", "stock", { onBehalf: undefined, readOnly: false }),
-  fn("stock::ask", "stock", { onBehalf: undefined, readOnly: false }),
-  fn("stock::unsorted", "stock", { onBehalf: undefined, readOnly: false }),
+  fn("tasks::list", "tasks", {
+    calledBy: false,
+    onBehalf: undefined,
+    readOnly: true,
+  }),
+  fn("tasks::add", "tasks", {
+    calledBy: false,
+    onBehalf: "nobody_else",
+    readOnly: false,
+  }),
+  fn("tasks::share", "tasks", {
+    calledBy: false,
+    onBehalf: "sends",
+    readOnly: false,
+  }),
+  fn("stock::read", "stock", {
+    calledBy: false,
+    onBehalf: undefined,
+    readOnly: false,
+  }),
+  fn("stock::ask", "stock", {
+    calledBy: false,
+    onBehalf: undefined,
+    readOnly: false,
+  }),
+  fn("stock::unsorted", "stock", {
+    calledBy: false,
+    onBehalf: undefined,
+    readOnly: false,
+  }),
 ]);
 
 /** approval-gate's answers, which stay the same: it would hold what asks. */

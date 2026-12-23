@@ -31,8 +31,9 @@ import {
 } from "../packages/iii-effect/src/ids.ts";
 import { settingsFormat } from "../packages/iii-effect/src/settings-entry.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
+import { matchesGlob } from "../workers/agent-guard/src/globs.ts";
 import { DEFAULT_DENY } from "../workers/agent-guard/src/settings.ts";
-import { administersProblems } from "./administers.ts";
+import { administersProblems, deniedFirst } from "./administers.ts";
 import { offeredToAgents } from "./approved-by.ts";
 import {
   byHandOf,
@@ -59,6 +60,13 @@ import {
 } from "./credentials.ts";
 import type { Allowed } from "./credentials.ts";
 import { doorOfferProblems } from "./door-offer.ts";
+import {
+  keepsPendingAt,
+  keepsProblems,
+  pendingListProblems,
+  readKeepsPending,
+} from "./keeps.ts";
+import type { KeepsPending } from "./keeps.ts";
 import {
   keyGuardProblems,
   malformedModes,
@@ -277,6 +285,8 @@ const baseline = readBaseline();
 const pending = readPending(root);
 // The services nothing can prove an account of yet, each with why.
 const pendingChecks = readPendingChecks();
+// The writes that sound like deletions and do not say yet whether anything is lost for good.
+const keepsPending = readKeepsPending(root);
 // The services that do not yet say where a person gets what they ask for.
 const pendingSources = readPendingSources();
 // The files where a call's failure was swallowed inside a loop before the rule, by how many.
@@ -565,7 +575,11 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       )
     )
   );
+  const deniedHere = deniedFirst(read("iii-permissions.yaml"));
   const context = {
+    barred: (id: string) =>
+      deniedHere(id) &&
+      DEFAULT_DENY.some((glob) => matchesGlob(glob, id, undefined)),
     callees: await calleeMarks(files),
     exposed: offeredToAgents(read("iii-permissions.yaml")),
     hub: (id: string) => hubs.get(id),
@@ -722,6 +736,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       new Set(known.map((fn) => fn.id))
     ),
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
+    ...keepsProblems(acts, keepsPending[folder]),
     ...tracePayloadProblems(sources),
     ...traceHeaderProblems(sources),
     ...secretAnswerProblems(name, sources, read("src/index.ts")),
@@ -810,6 +825,16 @@ const allowedBefore = (): Allowed => {
     return allowed;
   }
 };
+/** The deletions still to be sorted where this branch left main; nothing where git cannot tell. */
+const keepsPendingBefore = (): KeepsPending | undefined => {
+  let before: KeepsPending | undefined;
+  try {
+    before = keepsPendingAt(root, mergeBase(root, "origin/main"));
+  } catch {
+    before = undefined;
+  }
+  return before;
+};
 // Across the repository, not one worker: lint directives a formatter may have pushed down, and
 // baseline entries for workers that are gone, and names on the list of layers without a backend
 // that are no layer.
@@ -821,6 +846,7 @@ const problems = [
         ...lintDirectiveProblems(root),
         ...malformedModes(KEY_GUARD_MODES),
         ...goneWorkers(baseline, folders),
+        ...pendingListProblems(keepsPending, keepsPendingBefore(), folders),
         ...Object.keys(pendingSettings).flatMap((worker) =>
           folders.includes(worker) &&
           existsSync(path.join(root, "workers", worker, "src/settings.ts"))

@@ -115,7 +115,7 @@ const click = async (gate: Gate, chat: Chat = IN_CHAT) => {
         {
           description: "Click.",
           function_id: CLICK,
-          marks: { onBehalf: undefined, readOnly: false },
+          marks: { calledBy: false, onBehalf: undefined, readOnly: false },
           namespace: "default",
           version: "1.0.0",
           worker: "browser",

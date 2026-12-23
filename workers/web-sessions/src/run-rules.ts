@@ -62,7 +62,7 @@ const commitRefusal = (steps: readonly Step[]): string | undefined => {
   }
   const terms = steps.findLastIndex(namesTerms);
   if (terms !== -1 && terms !== commit - 1) {
-    return `step ${terms + 1} names the write's terms (total, recipient or published), but step ${commit + 1} commits; the preview that reads them is the step right before the commit, with nothing between them`;
+    return `step ${terms + 1} names the write's terms (total, recipient, published or removed), but step ${commit + 1} commits; the preview that reads them is the step right before the commit, with nothing between them`;
   }
   return undefined;
 };
@@ -92,7 +92,7 @@ export const stepsRefusal = (
         termFields(step).some((key) => !Object.hasOwn(step.fields, key)))
   );
   if (unnamed !== -1) {
-    return `step ${unnamed + 1}'s total, recipient and published name its own fields, in a preview without each`;
+    return `step ${unnamed + 1}'s total, recipient, published and removed name its own fields, in a preview without each`;
   }
   return undefined;
 };
