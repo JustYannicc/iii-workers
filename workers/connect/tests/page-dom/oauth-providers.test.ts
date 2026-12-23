@@ -414,9 +414,28 @@ test("a tab opened for a sign-in that cannot start is closed, and the app stays 
   assert.equal(button(container, "Connect Spotify").disabled, false);
 });
 
-test("a save that fails closes the tab it opened, and starts nothing", async () => {
+test("a site that is none is said before anything is sent, and the secret stays", async () => {
   const { container, tabs } = await draw(zoho.service);
-  await setUp(container, "localhost");
+  await click(container, "Set up the app");
+  const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');
+  assert.ok(form);
+  const secret = form.querySelector<HTMLInputElement>("input[type=password]");
+  assert.ok(secret);
+  act(() => {
+    type(form, "client", "own-id");
+    type(form, "site", "Europe");
+    type(form, "secret", "pasted-once");
+  });
+  await click(form, "Save and sign in");
+  assert.match(form.textContent, /Enter just the host name, such as zoho\.eu/u);
+  assert.equal(secret.value, "pasted-once");
+  assert.equal(tabs.length, 0);
+});
+
+test("a save that fails closes the tab it opened, and starts nothing", async () => {
+  const { container, tabs } = await draw(gitlab.service);
+  // Well formed, and refused by connect: its own host is never a site.
+  await setUp(container, "now.example.com");
   await vi.waitFor(() => {
     assert.deepEqual(
       tabs.map(({ closed, sent }) => ({ closed, sent })),
