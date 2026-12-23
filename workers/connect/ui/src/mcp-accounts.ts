@@ -453,15 +453,17 @@ export const mcpUnder = (services: readonly McpServiceShown[], tab: Tab) => {
     if (tab === "available") {
       return row?.accounts.length === 0 && connectable(row);
     }
+    // Without an account nothing of the person's is broken: such a row is in All alone.
     return (
-      row === undefined ||
-      !connectable(row) ||
-      row.accounts.some(
-        (account) =>
-          account.state !== "connected" ||
-          account.by === "conflict" ||
-          account.removal_incomplete !== undefined
-      )
+      row !== undefined &&
+      row.accounts.length > 0 &&
+      (!connectable(row) ||
+        row.accounts.some(
+          (account) =>
+            account.state !== "connected" ||
+            account.by === "conflict" ||
+            account.removal_incomplete !== undefined
+        ))
     );
   });
 };
