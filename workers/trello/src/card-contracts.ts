@@ -38,6 +38,10 @@ export const copyCard = defineFunction({
         "Whether the list is on another board than the card, whose members then see the copy. The person reads it when approving, and nothing is copied when it is otherwise.",
     }),
     to_board_name: nameNow("list's board"),
+    to_public_board: Schema.Boolean.annotate({
+      description:
+        "Whether the list's board is public (prefs.permissionLevel of trello::boards::list), so that anyone on the internet sees the copy. The person reads it when approving, and nothing is copied when it is otherwise.",
+    }),
     to_list_id: Id.annotate({ description: "The list the copy goes in." }),
     to_list_name: nameNow("list"),
   }),

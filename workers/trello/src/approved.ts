@@ -27,10 +27,15 @@ export const heldTo = (
     ? Effect.void
     : Effect.fail(new NotWhatWasApproved({ id, reason, what }));
 
+const Named = Schema.Struct({ id: Schema.String, name: Schema.String });
+
+/**
+ * A board as its own path answers it. Its Workspace has to be there, null when it is in none: what
+ * a board costs is decided on it, so an answer that leaves it out is not read as none.
+ */
 const Board = Schema.Struct({
-  id: Schema.String,
-  idOrganization: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  name: Schema.String,
+  ...Named.fields,
+  idOrganization: Schema.NullOr(Schema.String),
 });
 
 /** Hands on the board's own id, which some requests want in place of a short link, and its Workspace. */
@@ -80,7 +85,7 @@ interface OnCard {
   readonly card_name: string;
 }
 
-const CardThere = Schema.Struct({ board: Board, ...OnBoard.fields });
+const CardThere = Schema.Struct({ board: Named, ...OnBoard.fields });
 
 /** Hands on the card's own id, which a copy wants in place of a short link, and its board's. */
 export const isCard = Effect.fnUntraced(function* isCard(card: OnCard) {
@@ -99,7 +104,24 @@ export const isCard = Effect.fnUntraced(function* isCard(card: OnCard) {
   return found;
 });
 
-const Named = Schema.Struct({ id: Schema.String, name: Schema.String });
+/** Whether anyone on the internet can see the board. */
+export const isPublic = (account: string | undefined, board: string) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      params: { board },
+      path: "/1/boards/{board}",
+      query: { fields: "prefs" },
+    })
+    .pipe(
+      service.as(
+        Schema.Struct({
+          prefs: Schema.Struct({ permissionLevel: Schema.String }),
+        })
+      ),
+      Effect.map(({ prefs }) => prefs.permissionLevel === "public")
+    );
 
 /** The checklist is one of the card's, and called so. */
 export const isChecklist = Effect.fnUntraced(function* isChecklist(
@@ -186,9 +208,11 @@ type Compared = Readonly<
   >
 >;
 
-/** Text as Trello may hand it back: without the blanks around it. */
+/** Text as Trello may hand it back: without the blanks around it, its line ends either way. */
 const plain = (value: string | boolean | null | undefined) =>
-  String(value ?? "").trim();
+  String(value ?? "")
+    .replaceAll("\r\n", "\n")
+    .trim();
 
 /** Fails with NotAsAsked when Trello answered a change with something else than was asked. */
 export const asAsked = (what: What, id: string, compared: Compared) => {

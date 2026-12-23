@@ -197,11 +197,15 @@ export const invite = defineFunction({
   onBehalf: "sends",
   output: Schema.Struct({
     board_id: Id,
-    listed: Schema.Boolean.annotate({
+    listed: Schema.NullOr(Schema.Boolean).annotate({
       description:
-        "Whether Trello now lists someone new on the board. false for an email of someone who was on it already, or whom Trello lists only later.",
+        "Whether Trello now lists someone new on the board. false for an email of someone who was on it already, or whom Trello lists only later; null when the board could not be read afterwards, so their role was not checked.",
     }),
     role: Role,
+    sent: Schema.Literal(true).annotate({
+      description:
+        "The invitation went out. Do not send it again, whatever listed says.",
+    }),
   }),
 });
 

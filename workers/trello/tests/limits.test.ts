@@ -18,6 +18,7 @@ import {
   deleteComment,
   describeCopyCard,
   describeCreateBoard,
+  describeDeleteComment,
   describeUpdateBoard,
   invite,
   NotWhatWasApproved,
@@ -106,6 +107,30 @@ const saying =
   ({ path }, usual) =>
     path.endsWith("/actions") ? [{ ...COMMENT, data: { text } }] : usual;
 
+/** Every board public. */
+const inPublic: Has = ({ path, query }, usual) =>
+  path.startsWith("/1/boards/") && query?.fields === "prefs"
+    ? { id: BOARD.id, prefs: { permissionLevel: "public" } }
+    : usual;
+
+/** Trello answering a changed board as seen by others than it may have been asked. */
+const seenBy =
+  (permissionLevel: string): Has =>
+  ({ method }, usual) =>
+    method === "GET" ? usual : { ...CHANGED_BOARD, prefs: { permissionLevel } };
+
+/** Trello answering a reworded comment with `text`. */
+const textAnswered =
+  (text: string): Has =>
+  ({ method }, usual) =>
+    method === "PUT" ? { ...COMMENT, data: { text } } : usual;
+
+/** Trello answering a new link with `url`. */
+const linkAnswered =
+  (url: string): Has =>
+  ({ method }, usual) =>
+    method === "POST" ? { ...ATTACHMENT_ANSWER, url } : usual;
+
 const GUESTS = "/newBillableGuests/";
 
 /** Trello answering `answer` when asked about guests. */
@@ -158,6 +183,7 @@ const copy = {
   to_board_name: "Roadmap",
   to_list_id: LIST_ID,
   to_list_name: "To do",
+  to_public_board: false,
 };
 
 test("a copy to another board is one the person read as such, comments and attachments named", async () => {
@@ -182,6 +208,28 @@ test("a copy to another board is one the person read as such, comments and attac
   assert.equal(
     line.success.summary,
     'Copy the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" into the list "To do" of ANOTHER board, "Roadmap", whose members then see it, with everything on it, its comments and attachments too, as the default account'
+  );
+});
+
+test("a copy to a public board is one the person read as public", async () => {
+  const unsaid = await allowed(copyCard, copy, inPublic);
+  assert.equal(reasonOf(unsaid.failure), "other_audience");
+  assert.deepEqual(unsaid.changes, []);
+
+  const said = { ...copy, to_public_board: true };
+  const gone = await allowed(copyCard, said, (sent, usual) =>
+    sent.method === "POST" ? CARD : inPublic(sent, usual)
+  );
+  assert.ok(gone.result._tag === "Success", JSON.stringify(gone.result));
+  const wrong = await allowed(copyCard, said);
+  assert.equal(reasonOf(wrong.failure), "other_audience");
+  const line = await standIn(ok(null)).run(
+    call(describeCopyCard, { arguments: said })
+  );
+  assert.ok(line._tag === "Success");
+  assert.match(
+    line.success.summary,
+    /of the same board, which is PUBLIC: anyone on the internet can then see the copy/u
   );
 });
 
@@ -277,6 +325,23 @@ for (const [name, answer, reason] of [
   ["guests in a list of its own", { guests: [{ id: "m" }] }, "guests_found"],
   ["nothing this can read", { ok: true }, "cannot_tell"],
   ["an empty object", {}, "cannot_tell"],
+  [
+    "a count beside an empty list",
+    { members: [], newBillableGuests: 2 },
+    "cannot_tell",
+  ],
+  ["a count and an empty list", { count: 1, guests: [] }, "cannot_tell"],
+  [
+    "a flag beside an empty list",
+    { billable: true, restrictions: [] },
+    "cannot_tell",
+  ],
+  [
+    "guests further in, beside an empty list",
+    { data: { guests: [{ id: "m" }] }, warnings: [] },
+    "cannot_tell",
+  ],
+  ["nothing", null, "cannot_tell"],
   ["a number", 0, "cannot_tell"],
 ] as const) {
   test(`a board neither moves nor comes back when Trello answers ${name}`, async () => {
@@ -295,6 +360,48 @@ for (const [name, answer, reason] of [
     assert.deepEqual([...moved.changes, ...reopened.changes], []);
   });
 }
+
+test("a board whose Workspace Trello leaves out is not taken for one in none", async () => {
+  const { idOrganization: _left, ...unsaid } = BOARD;
+  const { changes, failure } = await allowed(
+    updateBoard,
+    { ...board, closed: false },
+    ({ path }, usual) => (path.startsWith("/1/boards/") ? unsaid : usual)
+  );
+  assert.equal(failure?._tag, "UnexpectedAnswer");
+  assert.deepEqual(changes, []);
+});
+
+test("an object of nothing but empty lists says there are no such guests", async () => {
+  const { result } = await allowed(
+    updateBoard,
+    { ...board, closed: false },
+    (sent, usual) =>
+      sent.path.includes(GUESTS)
+        ? { guests: [], members: [] }
+        : changedBoard(sent, usual)
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+});
+
+test("a board Trello answers as seen by others than asked is not reported as done", async () => {
+  const { prefs: _left, ...unsaid } = CHANGED_BOARD;
+  const input = { ...board, visibility: "private" as const };
+  const results = [
+    await allowed(updateBoard, input, seenBy("public")),
+    await allowed(updateBoard, input, ({ method }, usual) =>
+      method === "GET" ? usual : unsaid
+    ),
+    await allowed(createBoard, { name: "Roadmap" }, seenBy("org")),
+  ];
+  for (const { changes, failure } of results) {
+    assert.ok(failure?._tag === "NotAsAsked");
+    assert.deepEqual(failure.fields, ["visibility"]);
+    assert.equal(changes.length, 1);
+  }
+  const done = await allowed(updateBoard, input, seenBy("private"));
+  assert.ok(done.result._tag === "Success");
+});
 
 test("a board without such guests moves, and only what brings it in asks about them", async () => {
   const moved = await allowed(updateBoard, move, changedBoard);
@@ -386,6 +493,7 @@ test("inviting by username adds the member behind it, and holds Trello to the ro
     board_id: "dQHqCohZ",
     listed: true,
     role: "observer",
+    sent: true,
   });
   assert.deepEqual(changes.map(wentTo), [
     `PUT /1/boards/dQHqCohZ/members/${OTHER}`,
@@ -396,6 +504,45 @@ test("inviting by username adds the member behind it, and holds Trello to the ro
   const other = await allowed(invite, input, joining("admin"));
   assert.ok(other.failure?._tag === "NotAsAsked");
   assert.match(other.failure.message, /The change was sent/u);
+});
+
+test("an invitation that went out says so when the board cannot be read afterwards", async () => {
+  const input = { ...board, username: "ada" };
+  gate.clear();
+  gate.allow(invite, input, SESSION);
+  const has = joining("normal");
+  let invited = false;
+  const { run, sent } = standIn((asked) => {
+    if (invited) {
+      return { body: "Rate limit exceeded", status: 429 };
+    }
+    invited = asked.method === "PUT";
+    return ok(has(asked, there(asked)));
+  });
+  const result = await run(call(invite, input, fromSession));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    board_id: "dQHqCohZ",
+    listed: null,
+    role: "normal",
+    sent: true,
+  });
+  assert.equal(sent.filter(({ method }) => method === "PUT").length, 1);
+});
+
+test("an invitation Trello refuses is not said to have gone out", async () => {
+  const input = { ...board, username: "ada" };
+  gate.clear();
+  gate.allow(invite, input, SESSION);
+  const has = joining("normal");
+  const { run } = standIn((asked) =>
+    asked.method === "PUT"
+      ? { body: "Rate limit exceeded", status: 429 }
+      : ok(has(asked, there(asked)))
+  );
+  const result = await run(call(invite, input, fromSession));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "ServiceRefused");
 });
 
 test("someone on the board already is not invited again", async () => {
@@ -435,6 +582,55 @@ test("an answer other than asked is a failure that says what differs, not its wo
   assert.deepEqual(failure.fields, ["closed", "name"]);
   assert.ok(!`${failure.message}${JSON.stringify(failure)}`.includes("Next"));
   assert.equal(changes.length, 1);
+});
+
+test("line ends and blanks around a text are no difference, its words are", async () => {
+  const input = { ...comment, text: "Ship it\r\ntoday " };
+  const same = await allowed(
+    updateComment,
+    input,
+    textAnswered("Ship it\ntoday")
+  );
+  assert.ok(same.result._tag === "Success", JSON.stringify(same.result));
+  const other = await allowed(updateComment, input, textAnswered("Ship it"));
+  assert.ok(other.failure?._tag === "NotAsAsked");
+  assert.deepEqual(other.failure.fields, ["text"]);
+});
+
+test("a comment longer than what is shown says how much follows, and is held to it", async () => {
+  const starts_with = `${"🙂".repeat(199)}a`;
+  const input = { ...comment, more_characters: 2, starts_with };
+  const gone = await allowed(deleteComment, input, saying(LONG));
+  assert.ok(gone.result._tag === "Success", JSON.stringify(gone.result));
+  const { more_characters: _unsaid, ...short } = input;
+  const kept = await allowed(deleteComment, short, saying(LONG));
+  assert.equal(reasonOf(kept.failure), "reads_otherwise");
+  assert.deepEqual(kept.changes, []);
+  const line = await standIn(ok(null)).run(
+    call(describeDeleteComment, { arguments: input })
+  );
+  assert.ok(line._tag === "Success");
+  assert.equal(
+    line.success.summary,
+    `Delete the comment by "Bentley Cook" that begins "${starts_with}" (2 more characters), on the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as the default account, for everyone on the board`
+  );
+});
+
+test("an attachment Trello answers with another address is not reported as done", async () => {
+  const input = { ...card, url: "https://example.com" };
+  const same = await allowed(
+    createAttachment,
+    input,
+    linkAnswered("https://example.com/")
+  );
+  assert.ok(same.result._tag === "Success", JSON.stringify(same.result));
+  const other = await allowed(
+    createAttachment,
+    input,
+    linkAnswered("https://example.org/")
+  );
+  assert.ok(other.failure?._tag === "NotAsAsked");
+  assert.deepEqual(other.failure.fields, ["address"]);
 });
 
 test("an account from before the newer rights is sent to sign in before Trello is asked", async () => {

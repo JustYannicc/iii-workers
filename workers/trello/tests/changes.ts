@@ -66,6 +66,12 @@ import {
   WORKSPACE,
 } from "./fixtures.ts";
 
+/** The new board as Trello answers it, described and seen as asked. */
+const ORG_BOARD = {
+  ...CHANGED_BOARD,
+  desc: "Ours",
+  prefs: { permissionLevel: "org" },
+};
 const board = { account: "work", board_id: "dQHqCohZ", board_name: "Roadmap" };
 const card = {
   account: "work",
@@ -90,11 +96,11 @@ const label = {
 
 export const changes: readonly Change[] = [
   change({
-    answers: ok(CHANGED_BOARD),
+    answers: ok(ORG_BOARD),
     contract: createBoard,
     describe: describeCreateBoard,
     expected: {
-      answer: CHANGED_BOARD,
+      answer: ORG_BOARD,
       body: {
         defaultLists: false,
         desc: "Ours",
@@ -158,7 +164,12 @@ export const changes: readonly Change[] = [
     contract: invite,
     describe: describeInvite,
     expected: {
-      answer: { board_id: "dQHqCohZ", listed: false, role: "normal" },
+      answer: {
+        board_id: "dQHqCohZ",
+        listed: false,
+        role: "normal",
+        sent: true,
+      },
       body: { email: "someone@example.com", type: "normal" },
       line: 'Invite someone@example.com to the Trello board "Roadmap" (dQHqCohZ), as account work, as a normal member; they are told and see the whole board. If they are on it already, this changes what they may do there; if they are a guest on another board of its Workspace, Trello may charge the Workspace for them',
       paths: [
@@ -208,7 +219,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { ...LIST, name: "Next" },
       body: { closed: false, idBoard: BOARD_ID, name: "Next", pos: "top" },
-      line: 'Change the Trello list "To do" (5abbe4b7ddc1b351ef961415) of the board "Roadmap", as account work, for everyone on the board: bring it back, rename it to "Next", move it with its cards to the board "Roadmap", for everyone there, put it first',
+      line: 'Change the Trello list "To do" (5abbe4b7ddc1b351ef961415) of the board "Roadmap", as account work, for everyone on the board: bring it back, rename it to "Next", move it with its cards to the board "Roadmap" (dQHqCohZ), for everyone there, put it first',
       paths: [
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
         "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
@@ -246,6 +257,7 @@ export const changes: readonly Change[] = [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
         "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",
         "POST /1/cards",
       ],
     },
@@ -258,6 +270,7 @@ export const changes: readonly Change[] = [
       to_board_name: "Roadmap",
       to_list_id: LIST_ID,
       to_list_name: "To do",
+      to_public_board: false,
     },
   }),
   change({
@@ -342,7 +355,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { ...CHECK_ITEM, state: "complete" },
       body: { state: "complete" },
-      line: 'Change the checklist item "Ask Bentley" of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work: tick it',
+      line: 'Change the checklist item "Ask Bentley" (5dc9b509f02f4314edc4303a) of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work: tick it',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a?fields=name",
@@ -358,7 +371,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { id: CHECK_ITEM.id },
 
-      line: 'Delete the checklist item "Ask Bentley" of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as account work, for everyone on the board',
+      line: 'Delete the checklist item "Ask Bentley" (5dc9b509f02f4314edc4303a) of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as account work, for everyone on the board',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a?fields=name",
@@ -468,7 +481,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { id: ATTACHMENT.id },
 
-      line: 'Remove the attachment "Deprecation Extension Notice" from the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as account work, for everyone on the board',
+      line: 'Remove the attachment "Deprecation Extension Notice" (5bc79d4206526d2279c1e6ea) from the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as account work, for everyone on the board',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/cards/AbCd1234/attachments/5bc79d4206526d2279c1e6ea?fields=name",

@@ -1,6 +1,6 @@
 // Who is on a board: read, invited and taken off, both changes once the person approved it and the
 // board is the one they read about.
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
@@ -93,8 +93,15 @@ export const inviteLive = implement(
           path: "/1/boards/{board}/members/{member}",
         });
       }
-      const after = yield* membersOf(account, board_id);
-      const added = after.filter(({ member }) => !roles.has(member.id));
+      // The invitation is out, whatever becomes of looking: a failure here would have it sent again.
+      const after = yield* membersOf(account, board_id).pipe(
+        Effect.tapError(({ _tag }) => note({ looking_after: _tag })),
+        Effect.option
+      );
+      if (Option.isNone(after)) {
+        return { board_id, listed: null, role, sent: true };
+      }
+      const added = after.value.filter(({ member }) => !roles.has(member.id));
       if (added.some(({ memberType }) => memberType !== role)) {
         return yield* new NotAsAsked({
           fields: ["role"],
@@ -102,7 +109,7 @@ export const inviteLive = implement(
           what: "board",
         });
       }
-      return { board_id, listed: added.length > 0, role };
+      return { board_id, listed: added.length > 0, role, sent: true };
     })
 );
 

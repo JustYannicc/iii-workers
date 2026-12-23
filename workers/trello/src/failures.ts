@@ -24,6 +24,8 @@ const What = Schema.Literals([
 const WHY = {
   not_found:
     "was not found where this call says it is. For a comment, only the newest 1000 on the card are read",
+  other_audience:
+    "is on a public board when this call says it is not, or the other way round",
   other_board:
     "is not on the board this call says, or is on the same one when it says another",
   reads_otherwise: "reads otherwise than this call says",
@@ -39,11 +41,12 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
     id: Schema.String,
     reason: Schema.Literals([
       "not_found",
+      "other_audience",
       "other_board",
       "reads_otherwise",
     ]).annotate({
       description:
-        "reads_otherwise: its words are not the ones given. other_board: it is on another board than the call says. not_found: it is not on the card given, or not among the comments read.",
+        "reads_otherwise: its words are not the ones given. other_board: it is on another board than the call says. other_audience: its board is public when the call says not, or not when it says so. not_found: it is not on the card given, or not among the comments read.",
     }),
     what: What,
   }
@@ -53,16 +56,17 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   }
 }
 
-/** Trello took a change and answered with something else than was asked. It was sent. */
+/** Trello took a change, and its answer does not show what was asked. It was sent. */
 export class NotAsAsked extends Schema.TaggedError<NotAsAsked>()("NotAsAsked", {
   fields: Schema.Array(Schema.String).annotate({
-    description: "What came back otherwise than asked, by name.",
+    description:
+      "What the answer shows otherwise than asked, or not at all, by name.",
   }),
   id: Schema.String,
   what: What,
 }) {
   override get message() {
-    return `The change was sent, but Trello answered another ${this.fields.join(" and ")} for the ${this.what} ${this.id} than was asked. Look at it before trying again.`;
+    return `The change was sent, but Trello's answer for the ${this.what} ${this.id} does not show the ${this.fields.join(" and ")} that was asked for. Look at it before trying again.`;
   }
 }
 

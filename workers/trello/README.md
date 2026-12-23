@@ -49,7 +49,7 @@ Trello also has older ways in, which this worker does not use: an API key with a
 
 Every function takes `account`, the name of a connected Trello account, and uses the default account without it. Ids are Trello's own; a board or card also takes its short link, the code in its address.
 
-Others on a board see what changes there, so the functions marked **asks** are sends (`onBehalf: "sends"`): each runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. An id says nothing to a person, and many things on Trello are called the same ("To do", "Checklist"), so each of those calls also carries what the thing is called now and where it is: `board_name`, `card_name`, `name_now`, a label's `color_now`, and for a comment its `author` and `starts_with`, as `trello::comments::list` gives them. The person reads them, and the worker checks every one against Trello before it changes anything. Put these functions in approval-gate's `always_ask`.
+Others on a board see what changes there, so the functions marked **asks** are sends (`onBehalf: "sends"`): each runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. An id says nothing to a person, and many things on Trello are called the same ("To do", "Checklist"), so each of those calls also carries what the thing is called now and where it is: `board_name`, `card_name`, `name_now`, a label's `color_now`, and for a comment its `author`, `starts_with` and `more_characters`, as `trello::comments::list` gives them. The person reads them, and the worker checks every one against Trello before it changes anything. Put these functions in approval-gate's `always_ask`.
 
 | Function | Does |
 | --- | --- |
@@ -94,9 +94,9 @@ These need a right connect has asked Trello for only since this worker had them:
 
 ### Guests a Workspace pays for
 
-Bringing a board back, or moving it to another Workspace, can turn its guests into [multi-board guests](https://support.atlassian.com/trello/docs/multi-board-guests/): when a Workspace admin does it the Workspace pays for them, and when anyone else does they are taken off the board. So `trello::boards::update` first asks Trello for the board's new billable guests, and fails with `GuestsAffected`, changing nothing, when there are any. Trello's reference does not say what that answer looks like: anything but empty lists counts as "cannot tell", which refuses too, so this may refuse boards without guests until the answer has been seen. The person does it in Trello then.
+Bringing a board back, or moving it to another Workspace, can turn its guests into [multi-board guests](https://support.atlassian.com/trello/docs/multi-board-guests/): when a Workspace admin does it the Workspace pays for them, and when anyone else does they are taken off the board. So `trello::boards::update` first asks Trello for the board's new billable guests, and fails with `GuestsAffected`, changing nothing, when there are any. Trello's reference does not say what that answer looks like: anything but an empty list, or an object of nothing but empty lists, counts as guests or as "cannot tell", which refuses too, so this may refuse boards without guests until the answer has been seen. The person does it in Trello then.
 
-An invitation by username never makes such a guest: Trello refuses it without `allowBillableGuest`, which this worker does not send. One by email has no such switch, and the line the person approves says so.
+An invitation that went out is answered with `sent: true` even when the board could not be read afterwards (`listed: null`), so it is not sent twice. One by username never makes such a guest: Trello refuses it without `allowBillableGuest`, which this worker does not send. An invitation by email has no such switch, and the line the person approves says so.
 
 Not here: deleting a list, which Trello has no way to do (archive it), uploading a file, custom fields, reactions, stickers, stars and watching, marking notifications as read, and changing a Workspace or who is in it.
 
@@ -116,8 +116,8 @@ pnpm call trello::cards::list '{"board_id":"…"}'
 | `ServiceUnavailable` | Trello or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Trello answered with an error, such as a card that does not exist | Read its `reason` |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
-| `NotWhatWasApproved` | The id names something else than the call says; nothing was changed. `reason`: `reads_otherwise`, `other_board` for a copy that would go to another board than said, or `not_found` for a comment not among the newest 1000 or a checklist not on the card | Read it again and ask with what it says now |
-| `NotAsAsked` | Trello took the change and answered something else than was asked; `fields` names what | Look at it before trying again |
+| `NotWhatWasApproved` | The id names something else than the call says; nothing was changed. `reason`: `reads_otherwise`, `other_board` or `other_audience` for a copy that would go to another board, or to a public one, than said, or `not_found` for a comment not among the newest 1000 or a checklist not on the card | Read it again and ask with what it says now |
+| `NotAsAsked` | Trello took the change, and its answer does not show what was asked; `fields` names what | Look at it before trying again |
 | `GuestsAffected` | Bringing the board back or moving it could make guests billable or take them off; nothing was changed | The person does it in Trello |
 | `AlreadyOnBoard` | Who was invited is on the board already, in the `role` given; nothing was sent | The person changes a role in Trello |
 | `NoWorkspace` | A board in no Workspace cannot be seen by one; nothing was changed | Give the Workspace too |

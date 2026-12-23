@@ -198,13 +198,13 @@ export const describeUpdateCheckItemLive = implementDescription(
   ({
     account,
     checked,
-    id: _id,
+    id,
     name,
     name_now,
     pos,
     ...card
   }: typeof updateCheckItem.input.Type) =>
-    `Change the checklist item ${quoted(name_now)} of ${cardOf(card)}, as ${asAccount(account)}: ${listing(
+    `Change the checklist item ${quoted(name_now)} (${id}) of ${cardOf(card)}, as ${asAccount(account)}: ${listing(
       checked !== undefined && (checked ? "tick it" : "untick it"),
       name !== undefined && `reword it to ${quoted(name)}`,
       pos !== undefined && `put it ${pos === "top" ? "first" : "last"}`
@@ -213,13 +213,8 @@ export const describeUpdateCheckItemLive = implementDescription(
 
 export const describeDeleteCheckItemLive = implementDescription(
   describeDeleteCheckItem,
-  ({
-    account,
-    id: _id,
-    name_now,
-    ...card
-  }: typeof deleteCheckItem.input.Type) =>
-    `Delete the checklist item ${quoted(name_now)} of ${cardOf(card)} for good, as ${asAccount(account)}, for everyone on the board`
+  ({ account, id, name_now, ...card }: typeof deleteCheckItem.input.Type) =>
+    `Delete the checklist item ${quoted(name_now)} (${id}) of ${cardOf(card)} for good, as ${asAccount(account)}, for everyone on the board`
 );
 
 export const checklistsLive = [

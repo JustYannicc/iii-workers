@@ -64,6 +64,7 @@ export const BOARD = {
   id: BOARD_ID,
   idOrganization: "5abbe4b7ddc1b351ef961419",
   name: "Roadmap",
+  prefs: { permissionLevel: "private" },
   url: "https://trello.com/b/dQHqCohZ/roadmap",
 };
 /** A board as Trello answers a change to one, without when it was last used. */
@@ -73,6 +74,7 @@ export const CHANGED_BOARD = {
   id: BOARD_ID,
   idOrganization: BOARD.idOrganization,
   name: "Roadmap",
+  prefs: BOARD.prefs,
   url: BOARD.url,
 };
 export const LIST = {
@@ -194,6 +196,7 @@ export const otherwise = (_sent: Sent): Json => ({
   displayName: "Something else",
   id: "5abbe4b7ddc1b351ef961499",
   idBoard: BOARD_ID,
+  idOrganization: null,
   name: "Something else",
 });
 

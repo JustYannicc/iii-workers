@@ -27,6 +27,14 @@ export const Board = Schema.Struct({
     description: "The Workspace it belongs to, if any.",
   }),
   name: Schema.String,
+  prefs: Schema.optionalKey(
+    Schema.Struct({
+      permissionLevel: Schema.String.annotate({
+        description:
+          "Who sees it: private (its members), org (its whole Workspace), or public (anyone on the internet).",
+      }),
+    })
+  ),
   url: Schema.String,
 });
 export type Board = typeof Board.Type;
@@ -83,7 +91,7 @@ export type Comment = typeof Comment.Type;
 export const By = Schema.Struct({
   fullName: Schema.NullOr(Schema.String),
   id: Id,
-  username: Schema.optionalKey(Schema.String),
+  username: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 /** One line of a checklist. */

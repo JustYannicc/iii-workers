@@ -114,14 +114,16 @@ export const describeUpdateListLive = implementDescription(
     name,
     name_now,
     pos,
+    to_board_id,
     to_board_name,
   }: typeof updateList.input.Type) =>
     `Change the Trello list ${quoted(name_now)} (${id}) of the board ${quoted(board_name)}, as ${asAccount(account)}, for everyone on the board: ${listing(
       closed !== undefined &&
         (closed ? "archive it with its cards" : "bring it back"),
       name !== undefined && `rename it to ${quoted(name)}`,
-      to_board_name !== undefined &&
-        `move it with its cards to the board ${quoted(to_board_name)}, for everyone there`,
+      to_board_id !== undefined &&
+        to_board_name !== undefined &&
+        `move it with its cards to the board ${quoted(to_board_name)} (${to_board_id}), for everyone there`,
       pos !== undefined && `put it ${pos === "top" ? "first" : "last"}`
     )}`
 );

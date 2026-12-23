@@ -38,18 +38,17 @@ const toComment = ({ data, date, id }: typeof CommentAction.Type) => ({
   text: data.text,
 });
 
-/** Its first 200 characters: an emoji counts as one, never cut in half. */
+/** Its first 200 characters, and how many follow: an emoji counts as one, never cut in half. */
 const beginningOf = (text: string) => {
-  let kept = "";
+  let starts_with = "";
   let count = 0;
   for (const character of text) {
-    if (count === ENOUGH) {
-      break;
+    if (count < ENOUGH) {
+      starts_with += character;
     }
-    kept += character;
     count += 1;
   }
-  return kept;
+  return { more_characters: Math.max(0, count - ENOUGH), starts_with };
 };
 
 const authorOf = ({ memberCreator }: typeof CommentAction.Type) => {
@@ -90,7 +89,7 @@ export const listCommentsLive = implement(
           const comment = {
             ...toComment(action),
             author: authorOf(action),
-            starts_with: beginningOf(action.data.text),
+            ...beginningOf(action.data.text),
           };
           return by === undefined ? comment : { ...comment, by };
         }),
@@ -105,7 +104,14 @@ const LAST_PAGE = 19;
 const isComment = Effect.fnUntraced(function* isComment(
   comment: Omit<typeof updateComment.input.Type, "text">
 ) {
-  const { account, author, card_id, id, starts_with } = comment;
+  const {
+    account,
+    author,
+    card_id,
+    id,
+    more_characters = 0,
+    starts_with,
+  } = comment;
   yield* isCard(comment);
   let found: typeof CommentAction.Type | undefined;
   let page = 0;
@@ -123,10 +129,13 @@ const isComment = Effect.fnUntraced(function* isComment(
   if (found === undefined) {
     return yield* heldTo("comment", id, false, "not_found");
   }
+  const begins = beginningOf(found.data.text);
   return yield* heldTo(
     "comment",
     id,
-    beginningOf(found.data.text) === starts_with && authorOf(found) === author
+    begins.starts_with === starts_with &&
+      begins.more_characters === more_characters &&
+      authorOf(found) === author
   );
 });
 
@@ -170,10 +179,14 @@ export const deleteCommentLive = implement(deleteComment, (comment) =>
 
 /** A comment as the person reads it: whose it is, how it begins and where it is. */
 const named = (comment: Omit<typeof deleteComment.input.Type, "account">) => {
-  const { author, starts_with } = comment;
+  const { author, more_characters = 0, starts_with } = comment;
   const whose =
     author === null ? "by someone no longer on Trello" : `by ${quoted(author)}`;
-  return `the comment ${whose}, ${quoted(starts_with)}, on ${cardOf(comment)}`;
+  const words =
+    more_characters === 0
+      ? `, ${quoted(starts_with)}`
+      : ` that begins ${quoted(starts_with)} (${more_characters} more ${more_characters === 1 ? "character" : "characters"})`;
+  return `the comment ${whose}${words}, on ${cardOf(comment)}`;
 };
 
 export const describeUpdateCommentLive = implementDescription(

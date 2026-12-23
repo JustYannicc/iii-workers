@@ -11,6 +11,7 @@ import {
   heldTo,
   isCard,
   isList,
+  isPublic,
   placed,
   quoted,
 } from "./approved.ts";
@@ -33,6 +34,7 @@ export const copyCardLive = implement(
     to_board_name,
     to_list_id,
     to_list_name,
+    to_public_board,
     ...card
   }) =>
     Effect.gen(function* copying() {
@@ -52,6 +54,12 @@ export const copyCardLive = implement(
         to_list_id,
         (target.id !== idBoard) === to_another_board,
         "other_board"
+      );
+      yield* heldTo(
+        "list",
+        to_list_id,
+        (yield* isPublic(account, target.id)) === to_public_board,
+        "other_audience"
       );
       const made = yield* service
         .send({
@@ -97,6 +105,24 @@ const taking = (keep: readonly string[] | undefined) =>
     ? "with everything on it, its comments and attachments too"
     : `with its ${keep.join(", ")}`;
 
+/** Where a copy goes, and who then sees it. */
+const target = ({
+  to_another_board,
+  to_board_name,
+  to_public_board,
+}: Pick<
+  typeof copyCard.input.Type,
+  "to_another_board" | "to_board_name" | "to_public_board"
+>) => {
+  const where = to_another_board
+    ? `of ANOTHER board, ${quoted(to_board_name)}`
+    : "of the same board";
+  if (to_public_board) {
+    return `${where}, which is PUBLIC: anyone on the internet can then see the copy`;
+  }
+  return to_another_board ? `${where}, whose members then see it` : where;
+};
+
 export const describeCopyCardLive = implementDescription(
   describeCopyCard,
   ({
@@ -107,9 +133,10 @@ export const describeCopyCardLive = implementDescription(
     to_another_board,
     to_board_name,
     to_list_name,
+    to_public_board,
     ...card
   }: typeof copyCard.input.Type) =>
-    `Copy ${cardOf(card)} into the list ${quoted(to_list_name)} ${to_another_board ? `of ANOTHER board, ${quoted(to_board_name)}, whose members then see it` : "of the same board"}${name === undefined ? "" : `, as ${quoted(name)}`}${placed(pos)}, ${taking(keep)}, as ${asAccount(account)}`
+    `Copy ${cardOf(card)} into the list ${quoted(to_list_name)} ${target({ to_another_board, to_board_name, to_public_board })}${name === undefined ? "" : `, as ${quoted(name)}`}${placed(pos)}, ${taking(keep)}, as ${asAccount(account)}`
 );
 
 export const describeDeleteCardLive = implementDescription(

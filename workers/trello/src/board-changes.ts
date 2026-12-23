@@ -41,21 +41,22 @@ const inWorkspace = Effect.fnUntraced(function* inWorkspace(
 
 const isArray = Schema.is(Schema.Array(Schema.Json));
 const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
+const isEmptyList = Schema.is(Schema.Tuple([]));
 
 /**
  * What Trello says of the guests a board would make billable. Its reference gives the request but
- * not what the answer looks like, so only an answer whose every list is empty, with at least one
- * there, counts as none; a list with something in it counts as guests, and anything else as an
- * answer that cannot be told.
+ * not what the answer looks like, so only an empty list, or an object that holds empty lists and
+ * nothing else, counts as none. A list with something in it counts as guests; anything else, a
+ * count or a flag beside an empty list too, as an answer that cannot be told.
  */
 const guestsIn = (answer: typeof Schema.Json.Type) => {
-  const lists = isObject(answer)
-    ? Object.values(answer).filter((value) => isArray(value))
-    : [answer].filter((value) => isArray(value));
-  if (lists.length === 0) {
-    return "cannot_tell";
+  const parts = isObject(answer) ? Object.values(answer) : [answer];
+  if (parts.length > 0 && parts.every((part) => isEmptyList(part))) {
+    return "none";
   }
-  return lists.some(({ length }) => length > 0) ? "guests_found" : "none";
+  return parts.some((part) => isArray(part) && part.length > 0)
+    ? "guests_found"
+    : "cannot_tell";
 };
 
 /** Fails with GuestsAffected unless the board can go into the Workspace, or come back in it, without touching a guest. */
@@ -113,7 +114,9 @@ export const createBoardLive = implement(
         .pipe(service.as(ChangedBoard));
       yield* note({ board_id: made.id });
       yield* asAsked("board", made.id, {
+        description: [desc, made.desc],
         name: [name, made.name],
+        visibility: [visibility ?? "private", made.prefs?.permissionLevel],
         workspace: [idOrganization, made.idOrganization],
       });
       return made;
@@ -166,7 +169,9 @@ export const updateBoardLive = implement(
         .pipe(service.as(ChangedBoard));
       yield* asAsked("board", board_id, {
         closed: [closed, changed.closed],
+        description: [desc, changed.desc],
         name: [name, changed.name],
+        visibility: [visibility, changed.prefs?.permissionLevel],
         workspace: [idOrganization, changed.idOrganization],
       });
       return changed;

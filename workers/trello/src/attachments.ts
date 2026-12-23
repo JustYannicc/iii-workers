@@ -5,7 +5,14 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, cardOf, isAttachment, isCard, quoted } from "./approved.ts";
+import {
+  asAccount,
+  asAsked,
+  cardOf,
+  isAttachment,
+  isCard,
+  quoted,
+} from "./approved.ts";
 import {
   Attachment,
   createAttachment,
@@ -40,6 +47,9 @@ export const listAttachmentsLive = implement(
 // back by itself: either is read.
 const Added = Schema.Union([Attachment, Schema.Array(Attachment)]);
 
+/** An address in one form, so the closing slash a bare site gets is no difference. */
+const addressOf = (url: string) => URL.parse(url)?.href ?? url;
+
 export const createAttachmentLive = implement(
   createAttachment,
   ({ name, url, ...card }) =>
@@ -57,13 +67,17 @@ export const createAttachmentLive = implement(
         })
         .pipe(service.as(Added));
       const added = "id" in answer ? answer : answer.at(-1);
-      return (
-        added ??
-        (yield* new UnexpectedAnswer({
+      if (added === undefined) {
+        return yield* new UnexpectedAnswer({
           reason: "Trello answered a new attachment with nothing.",
           service: "Trello",
-        }))
-      );
+        });
+      }
+      yield* asAsked("attachment", added.id, {
+        address: [addressOf(url), addressOf(added.url)],
+        name: [name, added.name],
+      });
+      return added;
     })
 );
 
@@ -92,13 +106,8 @@ export const describeCreateAttachmentLive = implementDescription(
 
 export const describeDeleteAttachmentLive = implementDescription(
   describeDeleteAttachment,
-  ({
-    account,
-    id: _id,
-    name_now,
-    ...card
-  }: typeof deleteAttachment.input.Type) =>
-    `Remove the attachment ${quoted(name_now)} from ${cardOf(card)} for good, as ${asAccount(account)}, for everyone on the board`
+  ({ account, id, name_now, ...card }: typeof deleteAttachment.input.Type) =>
+    `Remove the attachment ${quoted(name_now)} (${id}) from ${cardOf(card)} for good, as ${asAccount(account)}, for everyone on the board`
 );
 
 export const attachmentsLive = [
