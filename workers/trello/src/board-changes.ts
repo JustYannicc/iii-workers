@@ -28,7 +28,7 @@ export const createBoardLive = implement(
   ({ account, default_lists, desc, name, visibility, workspace_id }) =>
     Effect.gen(function* creating() {
       if (visibility !== undefined && visibility !== "private") {
-        yield* new AsksFirst({
+        return yield* new AsksFirst({
           function_id: setBoardVisibility.id,
           reason: "other_audience",
         });
@@ -120,13 +120,13 @@ export const updateBoardLive = implement(
       const asksFirst = (function_id: string, reason: AsksFirst["reason"]) =>
         new AsksFirst({ function_id, id: board_id, reason });
       if (workspace_id !== undefined) {
-        yield* asksFirst(moveBoard.id, "moves_workspace");
+        return yield* asksFirst(moveBoard.id, "moves_workspace");
       }
       if (changes.closed === false) {
-        yield* asksFirst(reopenBoard.id, "reopens");
+        return yield* asksFirst(reopenBoard.id, "reopens");
       }
       if (visibility !== undefined) {
-        yield* asksFirst(setBoardVisibility.id, "other_audience");
+        return yield* asksFirst(setBoardVisibility.id, "other_audience");
       }
       const before = yield* wordsBefore(
         changes,

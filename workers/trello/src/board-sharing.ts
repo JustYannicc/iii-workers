@@ -55,7 +55,7 @@ const withoutGuests = Effect.fnUntraced(function* withoutGuests(
     .pipe(service.as(Schema.Json), Effect.map(guestsIn));
   yield* note({ guests });
   if (guests !== "none") {
-    yield* new GuestsAffected({ board_id: board, reason: guests });
+    return yield* new GuestsAffected({ board_id: board, reason: guests });
   }
 });
 
