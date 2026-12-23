@@ -1,6 +1,6 @@
-// Where a declared row stands for the person, and what it says: the Services card counts Kept,
-// Given and Connected as connected and files every row under exactly one tab by whether it still
-// needs the person, in every state; each sentence says what its badge does not; a day from another
+// Where a declared row stands for the person, and what it says: the Services card counts Kept and
+// Connected as connected, a key given once as neither connected nor to connect, since nothing here
+// can check it, and files every other row under exactly one tab by whether it still needs the person; each sentence says what its badge does not; a day from another
 // year says its year; a key given once reads the lists again; and a copy of one name offers both
 // another account and a replacement key.
 import assert from "node:assert/strict";
@@ -16,6 +16,7 @@ import {
   declaredStanding,
   lostBySwitch,
   startReplacing,
+  UNCHECKED,
   waitsOnKey,
 } from "../ui/src/declared.ts";
 import type { Standing } from "../ui/src/declared.ts";
@@ -85,11 +86,11 @@ const GIVEN_AT = "2026-12-19T12:00:00.000Z";
 /** Every state a declared row is drawn in, with where it stands for the person. */
 const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
   ["one_time, not given yet", row(ONCE), "available"],
-  ["one_time, given", row({ ...ONCE, givenAt: GIVEN_AT }), "done"],
+  ["one_time, given", row({ ...ONCE, givenAt: GIVEN_AT }), "unchecked"],
   [
     "one_time, given, its worker stopped",
     row({ ...ONCE, givenAt: GIVEN_AT, owner: "not_running" }),
-    "done",
+    "unchecked",
   ],
   [
     "one_time, not given, its worker not known to run",
@@ -99,12 +100,12 @@ const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
   [
     "one_time, a key kept by hand where it goes",
     row({ ...ONCE, keptElsewhere: true }),
-    "done",
+    "unchecked",
   ],
   [
     "one_time, a key kept by hand, its worker stopped",
     row({ ...ONCE, keptElsewhere: true, owner: "not_running" }),
-    "done",
+    "unchecked",
   ],
   [
     "one_time, a key kept by hand that cannot be this one",
@@ -193,9 +194,14 @@ const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
   ],
 ];
 
-const TAB_OF: Readonly<
-  Record<Standing, "connected" | "attention" | "available">
-> = { attention: "attention", available: "available", done: "connected" };
+const TABS_OF: Readonly<
+  Record<Standing, readonly ("connected" | "attention" | "available")[]>
+> = {
+  attention: ["attention"],
+  available: ["available"],
+  done: ["connected"],
+  unchecked: [],
+};
 
 test("a pending switch that needs sign-in asks the person to reconnect", () => {
   const pending = {
@@ -208,24 +214,24 @@ test("a pending switch that needs sign-in asks the person to reconnect", () => {
   assert.doesNotMatch(line ?? "", /next check/u);
 });
 
-test("every declared row stands under exactly one tab, by whether it still needs the person, never by its badge", () => {
+test("every declared row stands under one tab, by whether it still needs the person, never by its badge, or under All alone", () => {
   for (const [name, suite, standing] of STATES) {
     assert.equal(declaredStanding(suite), standing, name);
     const under = (["connected", "attention", "available"] as const).filter(
       (tab) => suitesUnder([suite], tab).length === 1
     );
-    assert.deepEqual(under, [TAB_OF[standing]], name);
+    assert.deepEqual(under, TABS_OF[standing], name);
     assert.equal(needsAttention(suite), standing === "attention", name);
     assert.deepEqual(suitesUnder([suite], "all"), [suite], name);
   }
 });
 
-test("the Services card counts Kept and Given as connected, and each tab's number is its rows", () => {
+test("the Services card counts Kept as connected, a key given once not, and each tab's number is its rows", () => {
   const kept = row(KEPT, [ACCOUNT], "Cloudflare DNS");
   const given = row({ ...ONCE, givenAt: GIVEN_AT }, [], "Home exit node");
   assert.equal(
     servicesLine(countsOf(tabsOf(serviceRows([kept, given], [])))),
-    "2 of 2 connected."
+    "1 of 2 connected."
   );
   const fresh = row(KEPT, [], "Cloudflare DNS");
   const notGiven = row(ONCE, [], "Home exit node");
@@ -300,10 +306,12 @@ test("a key given on 30 December says its year when read on 3 January, and not w
   vi.setSystemTime(new Date("2027-01-03T09:00:00.000Z"));
   assert.deepEqual(declaredLines(given), [
     "Given to Home exit node on 30 December 2026.",
+    UNCHECKED,
   ]);
   vi.setSystemTime(new Date("2026-12-31T09:00:00.000Z"));
   assert.deepEqual(declaredLines(given), [
     "Given to Home exit node on 30 December.",
+    UNCHECKED,
   ]);
 });
 

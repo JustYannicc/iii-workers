@@ -207,11 +207,12 @@ test("a key given once says Given to whom and on which day, and its sheet gives 
     name: "Network join",
   };
   assert.deepEqual(suiteLook(given), {
-    label: "Given",
+    label: "Not checked",
     status: "disconnected",
   });
   assert.deepEqual(declaredLines(given), [
     "Given to Network join on 19 December.",
+    "iii can't check it. Whether it works shows when it's used.",
   ]);
   assert.deepEqual(pasteWords(given), {
     button: "Give a new key",
@@ -250,15 +251,19 @@ const answers =
 test("a key given once that someone stored outside this page is given: no day, no paste asked for, and a new one still asks before replacing", async () => {
   const stored = row({ ...KEY, keptElsewhere: true, kind: "one_time" });
   assert.deepEqual(suiteLook(stored), {
-    label: "Given",
+    label: "Not checked",
     status: "disconnected",
   });
   assert.deepEqual(declaredLines(stored), [
     "A key for this is already kept on this server.",
+    "iii can't check it. Whether it works shows when it's used.",
   ]);
   assert.equal(pasteWords(stored).button, "Give a new key");
   assert.equal(rowOffers(stored), "first");
-  assert.deepEqual(suitesUnder([stored], "connected"), [stored]);
+  // Neither connected, which nobody has seen, nor there to connect.
+  assert.deepEqual(suitesUnder([stored], "connected"), []);
+  assert.deepEqual(suitesUnder([stored], "available"), []);
+  assert.deepEqual(suitesUnder([stored], "all"), [stored]);
   assert.equal(needsAttention(stored), false);
   const asked: string[] = [];
   const sent: Sent[] = [];

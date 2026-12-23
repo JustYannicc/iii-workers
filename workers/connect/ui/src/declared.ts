@@ -1,8 +1,8 @@
 // How a declared service's row reads: a service whoever runs the engine declared for a worker that
 // does not register with connect. Connect says Connected only where it can vouch for it: while the
 // worker it belongs to runs, and only for a copy that worker reads. A copy nothing in iii reads is
-// Kept; a key given once is Given. No sentence names a worker or where a key is kept. Plain data, so
-// its tests need no browser.
+// Kept; a key given once is Not checked, since nothing here asks its service about it. No sentence
+// names a worker or where a key is kept. Plain data, so its tests need no browser.
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 
 import { failsUntilFixed, knownWho, lacksInput, proven } from "./suites.ts";
@@ -25,6 +25,10 @@ const NOT_IN_USE: Look = { label: "Not in use yet", status: "error" };
 
 /** The person's words for a key already kept where a declared copy goes. */
 export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
+
+/** Of a key given once: it is there, and only what uses it finds out whether it works. */
+export const UNCHECKED =
+  "iii can't check it. Whether it works shows when it's used.";
 
 /** The person's words for a key kept there that connect may not read, with what has to happen. */
 export const KEPT_UNREADABLE =
@@ -127,7 +131,7 @@ export const declaredLook = (
       return CANT_CHECK;
     }
     return {
-      label: isGiven(declared) ? "Given" : "Not given yet",
+      label: isGiven(declared) ? "Not checked" : "Not given yet",
       status: "disconnected",
     };
   }
@@ -142,13 +146,16 @@ export const declaredLook = (
     : { label: "Kept", status: "disconnected" };
 };
 
-/** Where a row stands for the person: nothing left to do, needs them, or theirs to start. */
-export type Standing = "done" | "attention" | "available";
+/**
+ * Where a row stands for the person: nothing left to do, needs them, theirs to start, or given with
+ * nothing to show that it works. The last is under All alone.
+ */
+export type Standing = "done" | "attention" | "available" | "unchecked";
 
 /**
- * Where a declared row stands, by whether it still needs the person and never by its badge: Kept,
- * Given and Connected are done; a sign-in or a key it waits on, or a held row, needs them; nothing
- * kept yet is theirs to start. A row whose worker is stopped, or not known to run, stands where its
+ * Where a declared row stands, by whether it still needs the person and never by its badge: Kept
+ * and Connected are done; a key given once is unchecked; a sign-in or a key it waits on, or a held
+ * row, needs them; nothing kept yet is theirs to start. A row whose worker is stopped, or not known to run, stands where its
  * key does: that comes back by itself, with nothing for the person to do. A held row does not: the
  * server's setup needs looking at, and whoever runs the server is the person on this page.
  */
@@ -174,7 +181,7 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
     return "attention";
   }
   if (declared.kind === "one_time") {
-    return isGiven(declared) ? "done" : "available";
+    return isGiven(declared) ? "unchecked" : "available";
   }
   if (suite.accounts.length === 0) {
     return "available";
@@ -371,6 +378,9 @@ export const declaredLines = (suite: SuiteRow): readonly string[] => {
       lines.push(`Given to ${name} on ${dayOf(declared.givenAt)}.`);
     } else if (!declared.keptElsewhere && declared.keptUnknown !== true) {
       lines.push(`Paste the key to give it to ${name}.`);
+    }
+    if (isGiven(declared)) {
+      lines.push(UNCHECKED);
     }
   } else if (declared.readers === "none" && suite.accounts.length > 0) {
     lines.push(KEPT_FOR_SETUP);
