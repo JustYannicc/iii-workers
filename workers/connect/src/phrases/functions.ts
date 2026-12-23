@@ -4,8 +4,6 @@ import type { Phrases } from "../said-spec.ts";
 export const functionsPhrases = {
   "functions.not-removed":
     "It could not be removed: its session could not be deleted ({{why}}). Remove it again.",
-  "functions.rename-web":
-    "{{suite}} is signed in by web-sessions under this name; remove it and connect it again under the new one",
   "functions.inputs-not-moved":
     "{{suite}}'s inputs could not be moved to the new name; it keeps the old one",
   "functions.mcp":

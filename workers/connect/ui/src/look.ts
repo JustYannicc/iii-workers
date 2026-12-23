@@ -77,6 +77,15 @@ export const accountTitle = (row: AccountRow): AccountTitle => {
     : { title: row.account, who };
 };
 
+/** What an account already on the suite's row is titled; undefined for a new one. */
+export const rowTitle = (
+  suite: SuiteRow,
+  account: string | undefined
+): string | undefined => {
+  const row = suite.accounts.find((each) => each.account === account);
+  return row === undefined ? undefined : accountTitle(row).title;
+};
+
 export const renameInput = (suite: SuiteRow, row: AccountRow, to: string) => ({
   account: row.account,
   suite,
