@@ -521,11 +521,23 @@ const siteOf = ({ site }: Service): SiteShown => {
 const signInWithOf = (service: Service): { readonly sign_in_with?: string } =>
   service.auth.type === "amazon_device" ? { sign_in_with: "Amazon" } : {};
 
-/** Whether an account's sign-in ends at the provider when it is removed (github-tokens.ts). */
-const removalOf = (
+/** What a sign-in with gh means: iii acts as the person, and Remove ends it (github-tokens.ts). */
+const gitHubCliOf = (
   service: Service
-): { readonly removal_ends_sign_in?: true } =>
-  isGitHubCli(service) ? { removal_ends_sign_in: true } : {};
+): {
+  readonly acts_as_person?: { readonly deletes_repositories: boolean };
+  readonly removal_ends_sign_in?: true;
+} =>
+  isGitHubCli(service)
+    ? {
+        acts_as_person: {
+          deletes_repositories: askedScopes(service.auth).includes(
+            "delete_repo"
+          ),
+        },
+        removal_ends_sign_in: true,
+      }
+    : {};
 
 /** Whether Connections shows this sign-in's code on the row (connect::accounts::code-sign-in). */
 const byCodeOf = (service: Service): { readonly sign_in_by_code?: true } =>
@@ -1121,7 +1133,7 @@ export const listServicesLive = implement(listServices, () =>
           ...siteOf(service),
           ...signInWithOf(service),
           ...byCodeOf(service),
-          ...removalOf(service),
+          ...gitHubCliOf(service),
           ...choiceShown(
             service,
             known.some(
