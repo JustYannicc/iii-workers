@@ -26,6 +26,7 @@ export const AccountOptions = ({
   makeDefault,
   ask,
   reconnect,
+  startOver,
   onReplaceKey,
   onChoose,
 }: {
@@ -35,6 +36,7 @@ export const AccountOptions = ({
   ask: (which: "extras" | "labels" | "remove") => void;
   onReplaceKey?: (() => void) | undefined;
   reconnect?: { readonly action: Action; readonly onStart: Start } | undefined;
+  startOver?: { readonly action: Action; readonly onStart: Start } | undefined;
   onChoose?: (() => void) | undefined;
 }) => {
   const readiness = useContext(ReadinessContext);
@@ -65,6 +67,15 @@ export const AccountOptions = ({
             <AccountLimits opened row={row} suite={suite} />
           </DropdownMenuLabel>
         </DropdownMenuGroup>
+        {startOver !== undefined && (
+          <DropdownMenuItem
+            onClick={() => {
+              startOver.onStart(suite, startOver.action);
+            }}
+          >
+            Start the sign-in over
+          </DropdownMenuItem>
+        )}
         {reconnect !== undefined && (
           <DropdownMenuItem
             onClick={() => {

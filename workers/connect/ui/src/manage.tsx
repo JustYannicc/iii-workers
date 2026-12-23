@@ -132,6 +132,7 @@ export const AccountMenu = ({
   give,
   problem,
   reconnect,
+  startOver,
   onReplaceKey,
   onChoose,
 }: {
@@ -145,6 +146,8 @@ export const AccountMenu = ({
   onReplaceKey?: (() => void) | undefined;
   /** Signs a working account in again; left out while the row has the button itself. */
   reconnect?: { readonly action: Action; readonly onStart: Start } | undefined;
+  /** Ends an open website sign-in and opens it anew; left out while none is open. */
+  startOver?: { readonly action: Action; readonly onStart: Start } | undefined;
   /** Opens the checklist of the suite's services, where there is one with something to choose. */
   onChoose?: (() => void) | undefined;
 }) => {
@@ -170,6 +173,7 @@ export const AccountMenu = ({
         onReplaceKey={onReplaceKey}
         onChoose={onChoose}
         reconnect={reconnect}
+        startOver={startOver}
         row={row}
         suite={suite}
       />
