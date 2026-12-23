@@ -7,7 +7,7 @@ import { said, visible } from "./shown.ts";
 
 /** When such an approval ends by itself. */
 export const ENDS =
-  "This lasts until you take it back or the approval gate restarts, as it does with every update. That can be several times a day. Then you are asked again.";
+  "This lasts until you take it back or the approval gate restarts, as it does with every update. Then you are asked again.";
 
 const MINUTE = 60_000;
 const UNITS = [
@@ -30,11 +30,22 @@ export const ago = (since: number, now: number) => {
 /** iii's own name for the namespace calls run in when nobody names another. */
 const USUAL = "default";
 
+/** The most of a chat's title: whoever writes the chat chooses it, and Take back stays in sight. */
+const SHOWN_TITLE = /^.{0,120}/su;
+const titleOf = (chat: string) => {
+  const title = said(chat);
+  const [start = ""] = SHOWN_TITLE.exec(title) ?? [];
+  return start.length < title.length ? `${start}…` : title;
+};
+
+const line = (name: string, text: string) =>
+  `<dt>${name}</dt><dd>${escape(text)}</dd>`;
+
 const entry = (each: Always, now: number) => {
-  const chat = each.chat === "" ? "A chat without a name" : said(each.chat);
   const { namespace = USUAL } = each;
-  const place = namespace === USUAL ? "" : ` · runs in ${visible(namespace)}`;
-  return `<li><strong>${escape(visible(each.function_id))}</strong><br>${escape(`${chat} · allowed ${ago(each.granted_at, now)}${place}`)}<form method="post" action="${ALWAYS_PATH}"><button name="always" value="${alwaysId(each)}">Take back</button></form></li>`;
+  const chat = each.chat === "" ? "Has no name" : titleOf(each.chat);
+  const place = namespace === USUAL ? "" : line("Runs in", visible(namespace));
+  return `<li><strong>${escape(visible(each.function_id))}</strong><dl>${line("Allowed", ago(each.granted_at, now))}${place}${line("Chat", chat)}</dl><form method="post" action="${ALWAYS_PATH}"><button name="always" value="${alwaysId(each)}">Take back</button></form></li>`;
 };
 
 /** What goes through without asking. Undefined when it can't be read, which is said. */
@@ -53,16 +64,24 @@ export const alwaysSection = (
 
 const back = `<p><a href="${DECIDE_PATH}">Back to the list</a></p>`;
 
+/** The function's next call asks: nothing else lets it through in that chat. */
 export const alwaysEnded = (functionId: string) =>
   page(
     200,
     "Taken back",
     `${paragraph(`The next call of ${visible(functionId)} in that chat asks you again. A call that already started is not stopped.`)}${back}`
   );
+/** The same function can be approved twice in one chat, from here and from a terminal. */
+export const alwaysAnother = (functionId: string) =>
+  page(
+    200,
+    "Taken back, but another one still counts",
+    `${paragraph(`${visible(functionId)} was approved for the rest of that chat a second time, so its calls still run without asking. Take that one back too.`)}${back}`
+  );
 export const alwaysWasOver = page(
   200,
   "It was over already",
-  `${paragraph("Calls of that function in that chat ask you again.")}${back}`
+  `${paragraph("That approval no longer counted. The list shows what still runs without asking.")}${back}`
 );
 export const alwaysNotEnded = page(
   502,
