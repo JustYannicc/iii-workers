@@ -94,6 +94,8 @@ export interface NetworkModule {
    * account goes on with it. What the person should do about the old one, if anything.
    */
   readonly relinked?: string;
+  /** What removing an account does beyond this machine, said before the person agrees. */
+  readonly removing?: string;
   /**
    * What Connect and Messages show for a login. The bridge may give only the id at first,
    * then a name in the profile once the network has connected.
@@ -147,6 +149,7 @@ export interface Network {
   readonly ghost: (login: string) => string;
   readonly refuseField: (field: AskedByBridge) => string | undefined;
   readonly browserSignIn: BrowserSignIn | undefined;
+  readonly removing: string | undefined;
   readonly loginNoun: string;
   readonly relinked: string;
   readonly nameOf: NonNullable<NetworkModule["nameOf"]>;
@@ -182,4 +185,5 @@ export const resolved = (
   browserSignIn: module?.browserSignIn,
   ...wordsFor(module),
   refuseField: module?.refuseField ?? refuseNone,
+  removing: module?.removing,
 });
