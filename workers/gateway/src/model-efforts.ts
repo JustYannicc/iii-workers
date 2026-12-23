@@ -1,11 +1,12 @@
 // Which effort levels the proxy knows for each model. Its Anthropic-format list leaves them out,
 // and its Codex-format one (`?client_version=…`) fills a model it knows nothing of with a GPT
 // model's levels. The list it gives Grok's client states a model's own levels, under the same ids
-// and from the same registry entry as the Anthropic one, and none where it knows none. That client
-// is told by `grok-shell` in the user agent; nothing else selects the format.
+// and from the same registry entry as the Anthropic one, and none for a Claude model it knows none
+// of (only a model of an OpenAI-compatible provider gets low, medium and high by default, so
+// model-list.ts takes Anthropic's models alone). That client is told by `grok-shell` in the user
+// agent; nothing else selects the format.
 import { createHash } from "node:crypto";
-import { once } from "node:events";
-import { IncomingMessage, request as httpRequest } from "node:http";
+import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 import { Option, Schema } from "effect";
@@ -58,8 +59,17 @@ const decode = Schema.decodeUnknownOption(
   )
 );
 
-/** The proxy's answer to one read, on a connection of its own; undefined for anything but a list. */
+/**
+ * The proxy's answer to one read, on a connection of its own; undefined for anything but a list.
+ * The timer alone ends it in time: Node reports some endings, such as a switch of protocols, as
+ * neither an answer nor an error.
+ */
 const read = async (target: Target, key: ClientKey, readMs: number) => {
+  const { promise, resolve } = Promise.withResolvers<string | undefined>();
+  const nothing = () => {
+    resolve(undefined);
+  };
+  const bound = setTimeout(nothing, readMs);
   const send = target.url.protocol === "https:" ? httpsRequest : httpRequest;
   const upstream = send({
     agent: false,
@@ -73,31 +83,38 @@ const read = async (target: Target, key: ClientKey, readMs: number) => {
     method: "GET",
     path: "/v1/models",
     port: target.url.port === "" ? undefined : Number(target.url.port),
-    signal: AbortSignal.timeout(readMs),
   });
-  try {
-    upstream.end();
-    const answers: unknown[] = await once(upstream, "response");
-    const [answer] = answers;
-    if (!(answer instanceof IncomingMessage) || answer.statusCode !== 200) {
+  upstream.on("error", nothing);
+  upstream.on("upgrade", (_answer, socket) => {
+    socket.destroy();
+    nothing();
+  });
+  upstream.on("response", (answer) => {
+    if (answer.statusCode !== 200) {
+      nothing();
       return;
     }
     const chunks: Buffer[] = [];
     let size = 0;
-    for await (const chunk of answer) {
-      if (!Buffer.isBuffer(chunk)) {
-        return;
-      }
+    answer.on("data", (chunk: Buffer) => {
       size += chunk.length;
       if (size > MAX_LIST) {
+        nothing();
         return;
       }
       chunks.push(chunk);
-    }
-    return Option.getOrUndefined(
-      decode(Buffer.concat(chunks).toString("utf-8"))
-    );
+    });
+    answer.on("end", () => {
+      resolve(Buffer.concat(chunks).toString("utf-8"));
+    });
+    answer.on("error", nothing);
+    answer.on("close", nothing);
+  });
+  upstream.end();
+  try {
+    return Option.getOrUndefined(decode(await promise));
   } finally {
+    clearTimeout(bound);
     upstream.destroy();
   }
 };

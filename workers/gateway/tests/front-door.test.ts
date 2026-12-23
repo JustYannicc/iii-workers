@@ -298,7 +298,7 @@ test("the front door adds the proxy's effort levels to an Anthropic model list",
     res.end(
       req.headers["user-agent"]?.includes("grok-shell") === true
         ? '{"data":[{"id":"claude-example","reasoning_efforts":[{"value":"high"}]}]}'
-        : '{"data":[{"id":"claude-example"}],"has_more":false}'
+        : '{"data":[{"id":"claude-example","owned_by":"anthropic"}],"has_more":false}'
     );
   });
   const proxyPort = await listenOn(proxy);

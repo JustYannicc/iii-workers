@@ -22,14 +22,20 @@ const ANTHROPIC = { "anthropic-version": "2023-06-01", "x-api-key": KEY };
 
 /** Rows as the proxy writes them, and what must survive an edit: spacing, order, a long number. */
 const OPUS =
-  '{"created_at":"2026-01-01T00:00:00Z","id":"claude-opus-9","max_tokens":128000,"new_field":12345678901234567890,"note":"a } and a \\"]\\" in text","nested":{"data":[{"id":"claude-opus-9"}]}}';
-const SONNET = '{ "id": "claude-sonnet-9", "type": "model" }';
-const HAIKU = '{"id":"claude-haiku-9","type":"model"}';
+  '{"created_at":"2026-01-01T00:00:00Z","id":"claude-opus-9","max_tokens":128000,"new_field":12345678901234567890,"note":"a } and a \\"]\\" in text","nested":{"data":[{"id":"claude-opus-9"}]},"owned_by":"anthropic"}';
+const SONNET =
+  '{ "id": "claude-sonnet-9", "owned_by": "anthropic", "type": "model" }';
+const HAIKU = '{"id":"claude-haiku-9","owned_by":"anthropic","type":"model"}';
+/** Other vendors' models: the proxy gives those of an OpenAI-compatible provider default levels. */
+const OTHERS = [
+  '{"id":"claude-alias-9","owned_by":"some-provider"}',
+  '{"id":"claude-no-owner-9"}',
+];
 const STATED =
-  '{"id":"claude-stated-9","capabilities":{"effort":{"supported":false}}}';
+  '{"id":"claude-stated-9","owned_by":"anthropic","capabilities":{"effort":{"supported":false}}}';
 const listOf = (...rows: string[]) =>
   `{"data":[${rows.join(", ")}],"first_id":"claude-opus-9","has_more":false,"last_id":"x","meta":[{"id":"claude-opus-9"}]}`;
-const LIST = listOf(OPUS, SONNET, HAIKU, STATED);
+const LIST = listOf(OPUS, SONNET, HAIKU, STATED, ...OTHERS);
 
 /** The same models in the proxy's Grok format, the one that states each model's levels. */
 const LEVELS = JSON.stringify({
@@ -50,6 +56,8 @@ const LEVELS = JSON.stringify({
     },
     { id: "claude-haiku-9" },
     { id: "claude-stated-9", reasoning_efforts: [{ value: "low" }] },
+    { id: "claude-alias-9", reasoning_efforts: [{ value: "low" }] },
+    { id: "claude-no-owner-9", reasoning_efforts: [{ value: "low" }] },
     { id: "claude-not-in-the-list-9", reasoning_efforts: [{ value: "low" }] },
   ],
   object: "list",
@@ -67,7 +75,8 @@ const EDITED = listOf(
   withLevels(OPUS, ["low", "medium", "high", "xhigh", "max"]),
   withLevels(SONNET, ["low", "high"]),
   HAIKU,
-  STATED
+  STATED,
+  ...OTHERS
 );
 
 type Answer = (req: IncomingMessage, res: ServerResponse) => void;
@@ -205,7 +214,9 @@ test("Claude Code's user agent alone gets the Anthropic list, with its bearer ke
 });
 
 const OPENAI_LIST = '{"object":"list","data":[{"id":"claude-opus-9"}]}';
-const BIG = listOf(`{"id":"claude-opus-9","pad":"${"x".repeat(1_100_000)}"}`);
+const BIG = listOf(
+  `{"id":"claude-opus-9","owned_by":"anthropic","pad":"${"x".repeat(1_100_000)}"}`
+);
 test.each<{
   what: string;
   list?: Answer;
@@ -242,6 +253,7 @@ test.each<{
     what: "a list named twice",
   },
   { sent: listOf(STATED), what: "a list that states everything itself" },
+  { sent: listOf(...OTHERS), what: "a list of other vendors' models" },
   { sent: listOf(), what: "an empty list" },
   { sent: BIG, what: "a list larger than the door holds" },
   {
@@ -284,6 +296,13 @@ test.each<{
   }
 });
 
+/** Node's client reports this as neither an answer nor an error. */
+const switchProtocols: Answer = (_req, res) => {
+  res.socket?.write(
+    "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: other\r\n\r\n"
+  );
+};
+
 test.each<{ what: string; levels: Answer }>([
   { levels: answerWith(LEVELS, {}, 500), what: "fails" },
   { levels: answerWith(LEVELS, {}, 302), what: "redirects" },
@@ -298,8 +317,18 @@ test.each<{ what: string; levels: Answer }>([
     levels: (_req, res) => {
       res.destroy();
     },
-    what: "is cut off",
+    what: "is closed without an answer",
   },
+  {
+    levels: (_req, res) => {
+      res.writeHead(200, JSON_TYPE);
+      res.write(LEVELS.slice(0, 40), () => {
+        res.destroy();
+      });
+    },
+    what: "breaks off",
+  },
+  { levels: switchProtocols, what: "switches protocols" },
   {
     levels: (_req, res) => {
       res.writeHead(200, JSON_TYPE);
@@ -356,25 +385,31 @@ test("levels are read once for a key and a list, again after a minute or a chang
   }
 });
 
-test("a failed read is not tried again at once, then heals", async () => {
-  const { answers, ask, close, pass, reads } = await setUp(
-    answerWith(LIST),
-    answerWith("", {}, 503)
-  );
-  try {
-    await ask();
-    answers.levels = answerWith(LEVELS);
-    const soon = await ask();
-    assert.equal(soon.body.toString(), LIST);
-    assert.equal(reads.length, 1);
-    pass(10_000);
-    const later = await ask();
-    assert.equal(later.body.toString(), EDITED);
-    assert.equal(reads.length, 2);
-  } finally {
-    close();
+test.each<{ what: string; levels: Answer }>([
+  { levels: answerWith("", {}, 503), what: "failed" },
+  { levels: switchProtocols, what: "switched protocols" },
+])(
+  "a read that $what is not tried again at once and holds nobody up, then heals",
+  async ({ levels }) => {
+    const { answers, ask, close, pass, reads } = await setUp(
+      answerWith(LIST),
+      levels
+    );
+    try {
+      await ask();
+      answers.levels = answerWith(LEVELS);
+      const soon = await ask();
+      assert.equal(soon.body.toString(), LIST);
+      assert.equal(reads.length, 1);
+      pass(10_000);
+      const later = await ask();
+      assert.equal(later.body.toString(), EDITED);
+      assert.equal(reads.length, 2);
+    } finally {
+      close();
+    }
   }
-});
+);
 
 test("a list the proxy breaks off is broken off for the caller too, with what had arrived", async () => {
   const { close, facts, port, reads } = await setUp((_req, res) => {
@@ -393,8 +428,12 @@ test("a list the proxy breaks off is broken off for the caller too, with what ha
     req.end();
     const res = await responseOf(req);
     assert.equal(res.statusCode, 200);
-    res.resume();
+    let received = "";
+    res.on("data", (chunk: Buffer) => {
+      received += chunk.toString();
+    });
     await assert.rejects(once(res, "end"));
+    assert.equal(received, LIST.slice(0, 40));
     await until("the turn's facts", () => facts.length === 1);
     assert.equal(facts[0]?.outcome, "upstream-failed");
     assert.equal(reads.length, 0);
