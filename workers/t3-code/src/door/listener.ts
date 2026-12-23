@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Effect, Predicate, Schedule, Schema } from "effect";
 import type { Duration } from "effect";
 import { withLogger } from "evlog/effect";
-import { EvlogLogger, sayingChanges } from "iii-effect";
+import { sayingChanges } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { DOOR_CALLS, DoorRefused } from "./calls.ts";
@@ -69,7 +69,6 @@ const answer = (request: IncomingMessage, calls: readonly DoorCall[]) =>
     if (method !== "POST" || call === undefined) {
       return yield* refuse("not_on_the_list");
     }
-    (yield* EvlogLogger).set({ door: { call: call.name } });
     if (headers["content-type"] !== "application/json") {
       return yield* refuse("bad_input");
     }
@@ -77,12 +76,10 @@ const answer = (request: IncomingMessage, calls: readonly DoorCall[]) =>
       catch: () => new DoorRefused({ why: "bad_input" }),
       try: async () => await bodyOf(request, call.longest),
     });
-    return yield* body === undefined ? refuse("too_large") : call.run(body);
-  });
-
-const sayRefused = ({ why }: DoorRefused) =>
-  Effect.gen(function* saying() {
-    (yield* EvlogLogger).set({ door: { refused: why } });
+    const said = yield* body === undefined
+      ? refuse("too_large")
+      : call.run(body);
+    return { call: call.name, said };
   });
 
 const send = (response: ServerResponse, status: number, body: string) => {
@@ -108,31 +105,62 @@ class DoorShut extends Schema.TaggedError<DoorShut>()("DoorShut", {
   }
 }
 
-const listen = (socket: string, calls: readonly DoorCall[]) =>
+/**
+ * What came in since the last line in the log, by call or refusal. One line a minute at most says
+ * it: whoever can call here could otherwise fill the log as fast as it sends.
+ */
+const keepCount = (every: Duration.Input) =>
+  Effect.gen(function* counting() {
+    const counts = new Map<string, number>();
+    yield* Effect.gen(function* sayCounts() {
+      if (counts.size > 0) {
+        const door = Object.fromEntries(counts);
+        counts.clear();
+        yield* Effect.void.pipe(
+          withLogger("t3-code.door", { fields: { door } })
+        );
+      }
+    }).pipe(Effect.delay(every), Effect.forever, Effect.forkScoped);
+    return (what: string) => {
+      counts.set(what, (counts.get(what) ?? 0) + 1);
+    };
+  });
+
+const listen = (
+  socket: string,
+  calls: readonly DoorCall[],
+  every: Duration.Input
+) =>
   Effect.gen(function* opening() {
+    const count = yield* keepCount(every);
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
     const server = createServer(
       { maxHeaderSize: 16_384, requestTimeout: 30_000 },
       (request, response) => {
         run(
           answer(request, calls).pipe(
-            Effect.map((body) => ({ body, status: 200 })),
-            Effect.tapError(sayRefused),
+            Effect.map(({ call, said }) => ({
+              body: said,
+              status: 200,
+              what: call,
+            })),
             Effect.catchTag("DoorRefused", ({ why }) =>
               Effect.succeed({
                 body: JSON.stringify({ refused: why }),
                 status: STATUS[why],
+                what: why,
               })
             ),
-            withLogger("t3-code.door"),
             Effect.catchCause(() =>
               Effect.succeed({
                 body: JSON.stringify({ refused: "unavailable" }),
                 status: STATUS.unavailable,
+                what: "broken",
               })
             ),
-            Effect.flatMap(({ body, status }) =>
+            Effect.flatMap(({ body, status, what }) =>
               Effect.sync(() => {
+                count(what);
                 send(response, status, body);
               })
             )
@@ -173,6 +201,13 @@ const listen = (socket: string, calls: readonly DoorCall[]) =>
 
 /** How soon the door is tried again while its folder is not there. */
 const AGAIN = "15 seconds";
+/** How often the log says what came in, when anything did. */
+const EVERY = "1 minute";
+
+interface Pace {
+  readonly again?: Duration.Input;
+  readonly every?: Duration.Input;
+}
 
 /**
  * Serves the list on `socket` until the scope closes. While the socket cannot be made, as when
@@ -181,9 +216,9 @@ const AGAIN = "15 seconds";
 export const openDoor = (
   socket: string,
   calls: readonly DoorCall[] = DOOR_CALLS,
-  again: Duration.Input = AGAIN
+  { again = AGAIN, every = EVERY }: Pace = {}
 ) =>
-  listen(socket, calls).pipe(
+  listen(socket, calls, every).pipe(
     sayingChanges("the way in from T3 Code"),
     Effect.retry(Schedule.spaced(again))
   );

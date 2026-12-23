@@ -167,7 +167,7 @@ export const describeStart = describeContract(start);
 
 export const chatOrigin = defineFunction({
   description:
-    "Whether T3 Code has written in this chat, so that what it asks for counts as asked for from there. For whoever decides about a held call; a failure has to be read as yes.",
+    "Whether T3 Code has written in this chat or in one it came out of, so that what it asks for counts as asked for from there. For whoever decides about a held call; a failure has to be read as yes.",
   error: CallFailed,
   id: "t3-code::chats::origin",
   input: Schema.Struct({ session_id: Schema.NonEmptyString }),

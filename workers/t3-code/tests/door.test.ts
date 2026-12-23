@@ -9,12 +9,14 @@ import { text } from "node:stream/consumers";
 import { Effect, Layer, Schema } from "effect";
 import type { Scope } from "effect";
 import type { WideEvent } from "evlog";
-import { call, serve, testLayer, waitFor } from "iii-effect";
+import { call, implement, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { sessionOf } from "../src/chat/ids.ts";
 import { keepFate } from "../src/chat/record.ts";
+import { chatAbout } from "../src/chat/stock.ts";
 import { chatOrigin } from "../src/contracts.ts";
 import { DOOR_CALLS, doorCall } from "../src/door/calls.ts";
 import type { DoorCall } from "../src/door/calls.ts";
@@ -27,6 +29,13 @@ interface Asked {
   readonly method?: string;
   readonly path: string;
 }
+
+const readCounts = Schema.decodeUnknownSync(
+  Schema.Struct({
+    hello: Schema.optional(Schema.Int),
+    not_on_the_list: Schema.optional(Schema.Int),
+  })
+);
 
 const OK = { "content-type": "application/json", host: "127.0.0.1:9430" };
 
@@ -67,14 +76,24 @@ const rename = doorCall({
   run: ({ id }) => Effect.succeed({ renamed: id }),
 });
 
-const origin = (session_id: string) => call(chatOrigin, { session_id });
+const isFromT3 = (session_id: string) =>
+  call(chatOrigin, { session_id }).pipe(Effect.map(({ from_t3 }) => from_t3));
+
+/** What iii knows of a chat, as far as its origin goes. */
+interface About {
+  readonly forked_from?: string;
+  readonly metadata?: Readonly<Record<string, Schema.Json>>;
+}
+
+const LINE = "100 millis";
 
 const withDoor = async <A, E>(
   calls: readonly DoorCall[],
   use: (
     socket: string,
     events: readonly WideEvent[]
-  ) => Effect.Effect<A, E, IIIWorker | Scope.Scope>
+  ) => Effect.Effect<A, E, IIIWorker | Scope.Scope>,
+  chats: ReadonlyMap<string, About> = new Map()
 ) => {
   const folder = mkdtempSync(path.join(tmpdir(), "t3-door-"));
   const socket = path.join(folder, "iii.sock");
@@ -82,10 +101,22 @@ const withDoor = async <A, E>(
   try {
     await Effect.runPromise(
       Effect.scoped(
-        openDoor(socket, calls).pipe(Effect.andThen(use(socket, events)))
+        openDoor(socket, calls, { every: LINE }).pipe(
+          Effect.andThen(use(socket, events))
+        )
       ).pipe(
         Effect.provide(
-          serve(originLive).pipe(
+          serve(
+            originLive,
+            implement(chatAbout, ({ session_id }) =>
+              Effect.sync(() => {
+                const about = chats.get(session_id);
+                return about === undefined
+                  ? null
+                  : { meta: { title: "", ...about } };
+              })
+            )
+          ).pipe(
             Layer.provideMerge(
               testLayer({
                 name: "t3-code",
@@ -201,25 +232,68 @@ test("too much is refused, and what was sent stays out of the log", async () => 
         body: JSON.stringify({ id: "a", secret_plan: "words", title: "b" }),
         path: "/v1/rename",
       });
-      assert.ok(events.length >= 2);
+      yield* waitFor("the line about both", () =>
+        JSON.stringify(events).includes("bad_input")
+      );
       assert.ok(!JSON.stringify(events).includes("secret_plan"));
     })
   );
 });
 
 test("a chat T3 Code wrote in says so for good, and so does a thread's own copy", async () => {
-  await withDoor([], () =>
-    Effect.gen(function* marking() {
-      assert.deepEqual(yield* origin("s_1"), { from_t3: false });
-      yield* markFromT3("s_1");
-      assert.deepEqual(yield* origin("s_1"), { from_t3: true });
-      // A chat of a thread's own is on record before T3 hears of it.
-      yield* keepFate("s_2", "begun");
-      assert.deepEqual(yield* origin("s_2"), { from_t3: true });
-      assert.deepEqual(yield* origin(sessionOf("mcp:thread")), {
-        from_t3: true,
-      });
-    })
+  const chats = new Map<string, About>([
+    ["s_1", {}],
+    ["s_plain", { metadata: { model: "m" } }],
+    ["s_spawned", { metadata: { parent_session_id: "s_1" } }],
+    ["s_below", { metadata: { parent_session_id: "s_spawned" } }],
+    ["s_side", { metadata: { side_chat_of: "s_2" } }],
+    ["s_fork", { forked_from: sessionOf("mcp:thread") }],
+    ["s_own", { metadata: { parent_session_id: "s_plain" } }],
+    ["s_orphan", { metadata: { parent_session_id: "s_gone" } }],
+    ["s_odd", { metadata: { parent_session_id: 7 } }],
+    ["s_round", { metadata: { parent_session_id: "s_trip" } }],
+    ["s_trip", { metadata: { parent_session_id: "s_round" } }],
+  ]);
+  await withDoor(
+    [],
+    () =>
+      Effect.gen(function* marking() {
+        assert.equal(yield* isFromT3("s_1"), false);
+        yield* markFromT3("s_1");
+        // A chat of a thread's own is on record before T3 hears of it.
+        yield* keepFate("s_2", "begun");
+        // Marks of another version, which nobody here can read.
+        yield* call(stateSet, {
+          key: "s_3",
+          scope: "t3-code-origins",
+          value: 1,
+        });
+        yield* call(stateSet, {
+          key: "s_4",
+          scope: "t3-code-chats",
+          value: { other: "form" },
+        });
+        for (const id of [
+          "s_1",
+          "s_2",
+          "s_3",
+          "s_4",
+          sessionOf("mcp:thread"),
+          "s_spawned",
+          "s_below",
+          "s_side",
+          "s_fork",
+          "s_orphan",
+          "s_odd",
+          "s_gone",
+        ]) {
+          assert.equal(yield* isFromT3(id), true, id);
+        }
+        for (const id of ["s_plain", "s_own", "s_round"]) {
+          assert.equal(yield* isFromT3(id), false, id);
+        }
+      }),
+    chats
   );
 });
 
@@ -228,7 +302,9 @@ test("without its folder the door waits, and opens once the folder is there", as
     Effect.gen(function* waiting() {
       const folder = path.join(path.dirname(first), "later");
       const socket = path.join(folder, "iii.sock");
-      yield* openDoor(socket, DOOR_CALLS, "20 millis").pipe(Effect.forkScoped);
+      yield* openDoor(socket, DOOR_CALLS, { again: "20 millis" }).pipe(
+        Effect.forkScoped
+      );
       yield* Effect.sync(() => {
         mkdirSync(folder);
       });
@@ -322,6 +398,30 @@ test("the check that opens the way gets the very words it waits for", async () =
           status,
         });
       }
+    })
+  );
+});
+
+test("whoever calls without end fills no log", async () => {
+  await withDoor(DOOR_CALLS, (socket, events) =>
+    Effect.gen(function* flooding() {
+      yield* Effect.forEach(
+        Array.from({ length: 1000 }, (_, at) =>
+          at % 2 === 0 ? "/v1/hello" : "/v1/nothing"
+        ),
+        (at) => ask(socket, { path: at }),
+        { concurrency: 50, discard: true }
+      );
+      const counted = () =>
+        events.flatMap(({ door }) => {
+          const { hello = 0, not_on_the_list: refused = 0 } = readCounts(door);
+          return [hello + refused];
+        });
+      yield* waitFor(
+        "all of them in the log",
+        () => counted().reduce((all, one) => all + one, 0) === 1000
+      );
+      assert.ok(events.length < 50, `${events.length} lines`);
     })
   );
 });

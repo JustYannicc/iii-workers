@@ -28,6 +28,12 @@ export const fateOf = (sessionId: string) =>
     Effect.map((kept) => Option.getOrUndefined(readFate(kept)))
   );
 
+/** Whether anything stands on record of this chat, readable or not. */
+export const isOnRecord = (sessionId: string) =>
+  call(stateGet, { key: sessionId, scope: SCOPE }).pipe(
+    Effect.map((kept) => (kept ?? null) !== null)
+  );
+
 export const keepFate = (sessionId: string, value: Fate) =>
   call(stateSet, { key: sessionId, scope: SCOPE, value });
 
