@@ -2,6 +2,7 @@ import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement, serve } from "iii-effect";
 
+import { ensureLive, lookAgainLive, statusLive } from "./apis.ts";
 import {
   createProject,
   enableServices,
@@ -10,13 +11,13 @@ import {
   getService,
   listProjects,
   listServices,
-  OperationFields,
   Project,
   ProjectName,
   Service,
 } from "./contracts.ts";
+import { Operation, readEnabling, startEnabling } from "./enable.ts";
 import { setupOAuthClientsLive } from "./oauth.ts";
-import { creation, enabling, projects, services } from "./service.ts";
+import { creation, projects, services } from "./service.ts";
 import { settings } from "./settings.ts";
 
 // Google omits empty repeated fields and the default false value of done.
@@ -27,10 +28,6 @@ const ProjectPage = Schema.Struct({
 const ServicePage = Schema.Struct({
   nextPageToken: Schema.optionalKey(Schema.String),
   services: Schema.optionalKey(Schema.Array(Service)),
-});
-const Operation = Schema.Struct({
-  ...OperationFields,
-  done: Schema.optionalKey(Schema.Boolean),
 });
 
 const nextToken = (token: string | undefined) =>
@@ -194,23 +191,7 @@ const enableServicesLive = implement(
       const log = yield* EvlogLogger;
       log.set({ cloud: { project_id, requested: names.length } });
       const project = yield* numberOf(account, project_id);
-      const result = yield* enabling
-        .send({
-          account,
-          method: "POST",
-          ...(names.length === 1
-            ? {
-                path: "/v1/projects/{project}/services/{service}:enable",
-                params: { project, service: names[0] },
-                body: {},
-              }
-            : {
-                path: "/v1/projects/{project}/services:batchEnable",
-                params: { project },
-                body: { serviceIds: names },
-              }),
-        })
-        .pipe(enabling.as(Operation));
+      const result = yield* startEnabling(account, project, names);
       return yield* operation("service_usage", result);
     })
 );
@@ -219,16 +200,16 @@ const getOperationLive = implement(
   getOperation,
   ({ account, api = "resource_manager", name }) =>
     Effect.gen(function* poll() {
-      const usage = api === "service_usage";
-      const source = usage ? enabling : projects;
-      const result = yield* source
-        .send({
-          account,
-          method: "GET",
-          params: { name },
-          path: usage ? "/v1/{name*}" : "/v3/{name*}",
-        })
-        .pipe(source.as(Operation));
+      const result = yield* api === "service_usage"
+        ? readEnabling(account, name)
+        : projects
+            .send({
+              account,
+              method: "GET",
+              params: { name },
+              path: "/v3/{name*}",
+            })
+            .pipe(projects.as(Operation));
       return yield* operation(api, result);
     })
 );
@@ -241,5 +222,8 @@ export const functions = serve(
   listServicesLive,
   getServiceLive,
   enableServicesLive,
-  setupOAuthClientsLive
+  setupOAuthClientsLive,
+  ensureLive,
+  statusLive,
+  lookAgainLive
 );

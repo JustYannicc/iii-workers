@@ -164,7 +164,7 @@ interface Pending {
   ended: boolean;
   /** A later sign-in for the same account took its place. */
   replaced?: true;
-  readonly until: number;
+  until: number;
   readonly arrived: Deferred.Deferred<string | undefined>;
 }
 
@@ -190,6 +190,12 @@ interface Tabs {
   readonly replaceEarlier: (
     state: string,
     forget: (earlier: string) => Effect.Effect<void>
+  ) => Effect.Effect<void>;
+  /** The next sign-in of the same press takes over the tab of the one that finished. */
+  readonly move: (
+    from: string | undefined,
+    to: string,
+    until: number
   ) => Effect.Effect<void>;
   /** A sign-in whose tab never opened: forgotten. */
   readonly forget: (state: string) => Effect.Effect<void>;
@@ -331,6 +337,15 @@ export const signInTabsLayer = (
                   yield* closeReplaced(held.tab);
                 }
               }
+            }
+          }),
+        move: (from, to, until) =>
+          Effect.sync(() => {
+            const held = from === undefined ? undefined : pending.get(from);
+            if (from !== undefined && held !== undefined) {
+              pending.delete(from);
+              held.until = until;
+              pending.set(to, held);
             }
           }),
         forget: (state) =>

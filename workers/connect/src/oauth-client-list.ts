@@ -13,6 +13,7 @@ import {
   suitesOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { apartOf, appSuite } from "./apart.ts";
 import { callbackUri, configuredBase } from "./callback.ts";
 import { isOAuth, listClients } from "./contracts.ts";
 import type { OAuthService } from "./contracts.ts";
@@ -168,11 +169,16 @@ const suiteRows = (
 
 /** Every suite people sign in to with OAuth, one row per client, or one for a suite with none. */
 const clientRows = Effect.fnUntraced(function* clientRows() {
-  const accounts = Map.groupBy(yield* accountsOf(), (record) => record.service);
+  const accounts = Map.groupBy(yield* accountsOf(), (record) =>
+    appSuite(record.service)
+  );
   const redirect = yield* redirects;
   const place = yield* ownPlace;
   const rows = yield* Effect.forEach(
-    suitesOf((yield* services.list).filter(isOAuth)),
+    // A suite kept apart has no apps of its own to list.
+    suitesOf((yield* services.list).filter(isOAuth)).filter(
+      ({ suite }) => apartOf(suite) === undefined
+    ),
     ({ members, name, suite }) =>
       clientsOf(suite).pipe(
         Effect.map((view) =>

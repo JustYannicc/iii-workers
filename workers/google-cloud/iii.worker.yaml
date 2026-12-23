@@ -1,7 +1,7 @@
 iii: v1
 name: google-cloud
 language: javascript
-description: Finds and creates Google Cloud projects, enables APIs and guides Google Sign-In setup through Connect.
+description: Finds and creates Google Cloud projects, keeps the APIs our Google services need switched on and guides Google Sign-In setup through Connect.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

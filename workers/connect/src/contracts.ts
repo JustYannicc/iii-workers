@@ -1024,6 +1024,14 @@ export const Service = Schema.Struct({
         "Why the page does not tick it by itself, for a service that costs the account something the person should choose, such as Off by default. Your organisation may ask for a new sign-in every day. Shown beside its name. The same plain words as about.",
     })
   ),
+  not_for: Schema.optionalKey(
+    Schema.Array(
+      Schema.String.check(Schema.isPattern(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u))
+    ).annotate({
+      description:
+        "For a service only some accounts can use: the mail domains whose accounts never can, such as gmail.com for one that needs a Google Workspace. Such an account leaves the service off by itself, and the page says so with limited_to.",
+    })
+  ),
   known_limit: Schema.optionalKey(
     Schema.String.annotate({
       description:
@@ -1307,6 +1315,12 @@ export const Account = Schema.Struct({
     Schema.Array(ServiceId).annotate({
       description:
         "Services of the suite the person chose to leave out for this account. They are off on purpose, not missing.",
+    })
+  ),
+  not_for_account: Schema.optionalKey(
+    Schema.Array(ServiceId).annotate({
+      description:
+        "Services a sign-in asked for that this account cannot use, so they are off by themselves.",
     })
   ),
   withheld: Schema.optionalKey(
@@ -1910,6 +1924,15 @@ export const listServices = defineFunction({
         limited_to: Service.fields.limited_to,
         known_limit: Service.fields.known_limit,
         unticked_because: Service.fields.unticked_because,
+        apart: Schema.optionalKey(
+          Schema.Struct({
+            because: Schema.String,
+            with: ServiceId,
+          }).annotate({
+            description:
+              "Its suite is kept apart from another whose OAuth app it signs in through: that suite, and why the provider is asked for it on a page of its own. One press signs in to both.",
+          })
+        ),
         sends_to: Schema.optionalKey(
           Schema.String.annotate({
             description:

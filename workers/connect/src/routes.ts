@@ -67,6 +67,7 @@ import {
   leaveCallback,
   ownPage,
   tellPage,
+  toStep,
 } from "./way-back.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
 import type { WebStarted } from "./web-sign-in.ts";
@@ -819,6 +820,26 @@ export const callbackPageLive = implement(
       const signIns = yield* SignIns;
       const attempt = signIns.attemptOf(query_params.state);
       const finished = yield* signIns.finish(query_params).pipe(Effect.result);
+      if (finished._tag === "Success" && attempt !== undefined) {
+        const { again, next, record, service } = finished.success;
+        if (next !== undefined) {
+          log.set({
+            connect: { account: record.account, next: next.suite },
+          });
+          if (again !== true) {
+            yield* (yield* SignInTabs).move(
+              query_params.state,
+              next.state,
+              next.expiresAt
+            );
+          }
+          return yield* toStep(
+            attempt,
+            pages.stepPage(suiteName(service), next)
+          );
+        }
+        yield* (yield* Attempts).setStep(attempt, undefined);
+      }
       // A sign-in started in iii's browser ends here either way: its tab closes, and its panel.
       // First the page hears of it: once it has asked how, it has opened the panel there is to close.
       if (attempt !== undefined && (yield* isHere(query_params.state))) {

@@ -31,7 +31,8 @@ export const startsTicked = (
       .filter(
         (service) =>
           byDefault(service) &&
-          row?.choice?.leftOut.includes(service.id) !== true
+          row?.choice?.leftOut.includes(service.id) !== true &&
+          row?.choice?.cannot.includes(service.id) !== true
       )
       .map(({ id }) => id)
   );
@@ -76,8 +77,8 @@ export const without = (
 ): SignInInput | undefined => {
   const gone = dropped.map(({ id }) => id);
   const services = (asked.services ?? []).filter((id) => !gone.includes(id));
-  const [service] = services;
-  return service === undefined
+  const service = gone.includes(asked.service) ? services[0] : asked.service;
+  return services.length === 0 || service === undefined
     ? undefined
     : {
         ...asked,
@@ -131,10 +132,20 @@ export const chosenInput = (
   base: Omit<SignInInput, "service" | "services" | "left_out">,
   row?: AccountRow
 ): SignInInput | undefined => {
-  const services = open(suite, row).flatMap(({ id }) =>
-    ticked.has(id) ? [id] : []
-  );
-  const [service] = services;
+  const asked = open(suite, row).filter(({ id }) => ticked.has(id));
+  const services = asked.map(({ id }) => id);
+  // The press begins with the suite's own sign-in, and goes on to those kept apart from it. With
+  // nothing new for its own, one that is on names the account, whose sign-in then stays as it is.
+  const service = (
+    asked.find(({ apart }) => apart === undefined) ??
+    (suite.choices ?? []).find(
+      ({ apart, id }) =>
+        apart === undefined &&
+        services.length > 0 &&
+        row?.choice?.on.includes(id) === true
+    ) ??
+    asked[0]
+  )?.id;
   if (service === undefined) {
     return undefined;
   }
@@ -183,6 +194,38 @@ export const withheldLine = (
     : `${off} To add ${them}, tick ${them} under Choose services in this account's menu, then tick every box on ${suite.name}'s page. You can also leave ${them} out there.`;
 };
 
+/** What the account can never use, said once on its row: nothing went wrong, and nothing is to do. */
+export const cannotLine = (
+  suite: SuiteRow,
+  row: AccountRow
+): string | undefined => {
+  const names = (suite.choices ?? [])
+    .filter(({ id }) => row.choice?.cannot.includes(id) === true)
+    .map(({ name }) => name);
+  return names.length === 0
+    ? undefined
+    : `${namesIn(names)} can't be used with this account, so ${names.length === 1 ? "it is" : "they are"} off.`;
+};
+
+/**
+ * The pages of the provider one press goes through: how many, and those kept apart from the suite's
+ * own, each with what it is for and why.
+ */
+export const pagesOf = (suite: SuiteRow, asked: SignInInput | undefined) => {
+  const own = (suite.choices ?? []).filter(
+    ({ id }) => asked?.services?.includes(id) === true
+  );
+  const apart = [
+    ...new Map(
+      own.flatMap((each) =>
+        each.apart === undefined ? [] : [[each.apart.suite, each.apart]]
+      )
+    ).values(),
+  ];
+  const first = own.some((each) => each.apart === undefined) ? 1 : 0;
+  return { apart, count: apart.length + first };
+};
+
 /** What may keep services that are on from working, each limit said once. */
 export const limitLines = (
   suite: SuiteRow,
@@ -205,4 +248,4 @@ export const limitLines = (
 export const addLabel = (missing: readonly ServiceChoice[]): string =>
   missing.length === 1
     ? `Add ${missing[0]?.name ?? "it"}`
-    : `Add ${missing.length} services`;
+    : `Add all ${missing.length} services`;

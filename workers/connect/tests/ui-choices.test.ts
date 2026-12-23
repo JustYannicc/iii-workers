@@ -93,7 +93,7 @@ test("an account with one service on gets one button for all the others", () => 
   const suite = google([account()]);
   const row = rowOf(suite);
   const missing = missingFrom(suite, row);
-  assert.equal(addLabel(missing), "Add 3 services");
+  assert.equal(addLabel(missing), "Add all 3 services");
   // What is on is asked for by connect anyway: the page names only what is new.
   assert.deepEqual(chosenInput(suite, startsTicked(suite, row), {}, row), {
     left_out: [],

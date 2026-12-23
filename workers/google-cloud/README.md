@@ -1,6 +1,6 @@
 # google-cloud
 
-Find and create Google Cloud projects, list and enable APIs, and get the Google Sign-In setup steps for [Connect](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) and [mcp-client](https://github.com/iii-hq/workers/tree/main/mcp-client). Connect holds the Google account and sends each Cloud request. Setup works before anyone signs in.
+Find and create Google Cloud projects, list and enable APIs, keep the APIs our Google services need switched on, and get the Google Sign-In setup steps for [Connect](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) and [mcp-client](https://github.com/iii-hq/workers/tree/main/mcp-client). Connect holds the Google account and sends each Cloud request. Setup works before anyone signs in.
 
 ## Install
 
@@ -32,9 +32,9 @@ pnpm call google-cloud::projects::list '{"query":"state:ACTIVE","limit":10}'
 
 ## Configuration
 
-`pageSize` sets the default number of results per page for both lists. It defaults to 50 and accepts 1 through 200. Change it with `configuration::set` on `default-google-cloud` in the default Compose namespace, or `google-cloud` when running directly.
+`pageSize` sets the default number of results per page for both lists. It defaults to 50 and accepts 1 through 200. `checkEveryMinutes` sets how often the [needed APIs](#needed-apis) are checked by themselves. It defaults to 60 and accepts 5 through 1440. Change them with `configuration::set` on `default-google-cloud` in the default Compose namespace, or `google-cloud` when running directly.
 
-Enable Cloud Resource Manager and Service Usage in the Google OAuth app's project. On the Connections page all four start unticked. A Google Workspace can limit how long an app that holds a Google Cloud scope stays signed in ([Set session length for Google Cloud services](https://knowledge.workspace.google.com/admin/security/set-session-length-for-google-cloud-services)), to between 1 and 24 hours. Connect has one sign-in per account, so when it ends Gmail, Calendar and the rest wait for a new one too. Unticking a service later may not take its scope back: remove the app in the Google account and connect again. Each has one API origin and one additional scope beyond Google's sign-in scopes. Connect shares the Google grant across the account's enabled services.
+Service Usage has to be on in the Google OAuth app's project before this worker can reach it. The worker switches on the other APIs. A Google Workspace can limit how long an app that holds a Google Cloud scope stays signed in ([Set session length for Google Cloud services](https://knowledge.workspace.google.com/admin/security/set-session-length-for-google-cloud-services)), to between 1 and 24 hours. The four services below share a Google Cloud sign-in in Connect, apart from Gmail, Calendar and the rest. Each has one API origin and one additional scope beyond Google's sign-in scopes.
 
 | Connect service | Use | Scope under `https://www.googleapis.com/auth/` |
 | --- | --- | --- |
@@ -47,6 +47,20 @@ The [Resource Manager v3 discovery document](https://cloudresourcemanager.google
 
 [Service Usage v1](https://cloud.google.com/service-usage/docs/reference/rest/v1/services/enable) accepts `service.management` for enablement and polling. Listing requires a separate read scope. Supply `project_id` as the numeric part of `projects/<number>` from Resource Manager to skip the lookup. Google checks IAM permissions on the parent or target project.
 
+## Needed APIs
+
+Each Google service in Connect needs an API switched on in the Google Cloud project of the OAuth app people sign in through. The worker reads the project number from the app's client ID in `connect::clients::list`, takes the Google services registered in `connect::services::list`, and switches on what is missing. With several Google apps it does so in each project. `src/needed-apis.ts` holds the API of each service.
+
+- **When:** at the start, when Connect says an account is connected, when a Google service registers with Connect, and every `checkEveryMinutes`. Once everything is on, Google is asked again only when another API is needed or a day has passed. Asks within five seconds become one look, and looks run one at a time.
+- **As whom:** the connected accounts with `google-cloud-enable` on, the default first. One that Google does not let change the project, or that has to sign in again, is passed over for the next. With `google-cloud-services` on too, the account first reads which APIs are on. Otherwise it asks for all of them.
+- **How:** up to 20 APIs go in one `batchEnable`, which Google applies whole or not at all. If Google refuses it, each API is asked for by itself, so one refusal does not keep the others off. An operation is waited for up to 20 seconds. One that takes longer is `switching_on` and is read again within about five minutes.
+
+`google-cloud::apis::ensure` does this at once and always asks Google. A call made while another look runs shares its answer. `google-cloud::apis::status` gives the last result without asking Google. Both answer per project with `outcome`, the APIs, the accounts tried and, unless everything is on, one `message` for the person. `no_account` means that the Google account owning the project has to be connected. Google gives the same refusal when Service Usage is off in the project, so `message` then links to its page too.
+
+After a look that ran by itself, the worker tells the person through [notify](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify), once per change, when Google refuses every connected account or will not switch on an API, with a link that puts it right.
+
+Google does not document what a second `enable` of an API that is on does. The worker relies on it changing nothing, both to tell a refused account from a refused API and when it cannot read the states first.
+
 ## Functions
 
 Cloud calls take an optional `account` and use the default Google account when omitted. Both lists accept `limit` and `page_token`. Keep the other arguments unchanged and pass `next_page_token` back until it is null.
@@ -58,6 +72,7 @@ Cloud calls take an optional `account` and use the default Google account when o
 - `google-cloud::services::get` reads one API's `state`, `ENABLED` or `DISABLED`, by its `service` name.
 - Service names are `googleapis.com` services only; Marketplace and Endpoints services are enabled in the console.
 - `google-cloud::services::enable` enables one to twenty distinct `services` such as `["drive.googleapis.com","gmail.googleapis.com"]` on that project. A single service uses `enable`. Several use one atomic `batchEnable` request.
+- `google-cloud::apis::ensure` and `google-cloud::apis::status` take no arguments. See [Needed APIs](#needed-apis).
 - `google-cloud::operations::get` checks either write. Pass the returned `api` and `name` with the same account. While `done` is false the operation is pending. Once true, check `error.code` before using `response`. Google's error message is not passed on, since it may echo the request; open the project in the console for the details. Polling enablement uses the enablement service, so the account needs it turned on. If a write loses its answer, check project or service state before retrying.
 - `google-cloud::oauth-clients::setup` takes `project_id` and an optional list of product `services` to link in the API Library and returns console links, steps and callback states. It never contacts Google or checks whether the project exists.
 
@@ -78,4 +93,4 @@ For each remote Google MCP server (`https://<service>.googleapis.com/mcp`), enab
 
 ## Permissions
 
-All eight calls require approval under the supplied policy. Project creation and API enablement are writes. No call links billing, uses a newly enabled API or changes OAuth clients. The worker keeps function payloads out of traces.
+Agents may call `google-cloud::apis::ensure` and `google-cloud::apis::status`. The other eight calls require approval under the supplied policy. Project creation and API enablement are writes. `apis::ensure` takes no argument and changes only the project of the person's own OAuth app, so it needs no approval. Only looks that run by themselves message the person, never a call. No call links billing, uses a newly enabled API or changes OAuth clients. The worker keeps function payloads out of traces.

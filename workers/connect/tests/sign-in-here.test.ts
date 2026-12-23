@@ -11,7 +11,7 @@ import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInvocation, implement, serve, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { PublicUrl, services, signsInAt } from "../src/accounts.ts";
 import { accountAttemptLive } from "../src/attempts.ts";
@@ -418,6 +418,71 @@ test("the callback from its tab finishes the sign-in once and closes the tab; th
   assert.deepEqual(seen.stopped, ["tab-1"]);
   assert.equal(exit.value.page.status_code, 200);
   assert.ok(JSON.stringify(exit.value.again).includes("already finished"));
+});
+
+/** A service of a suite that signs in through the app of `google`, as one kept apart does. */
+const part = (id: string, suite: string): OAuthService => ({
+  ...tasks,
+  auth: { ...tasks.auth, client: { type: "operator" }, scopes: [id] },
+  id,
+  name: id,
+  suite: { id: suite, name: suite },
+});
+
+test("one tab goes through every page of a press, says between them what comes next, and closes after the last", async () => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  onTestFinished(close);
+  const mail = part("mail", "google");
+  const sleep = part("sleep", "google-health");
+  const exit = await run(
+    Effect.gen(function* through() {
+      yield* services.set(mail.id, mail);
+      yield* services.set(sleep.id, sleep);
+      yield* addClientLive.handler({
+        client_id: "the-app",
+        name: "The app",
+        suite: "google",
+      });
+      const opened = yield* signInHereLive.handler({
+        account: "work",
+        service: mail.id,
+        services: [mail.id, sleep.id],
+      });
+      assert.ok(opened.outcome === "opened");
+      const first = provider.consent(seen.started[0]?.url ?? "");
+      const between = yield* cameBack(first, opened.tab);
+      assert.equal(between.status_code, 302);
+      const step = yield* landed(between);
+      assert.match(step.body, /google is connected/u);
+      assert.match(step.body, /Next: google-health\./u);
+      assert.match(step.body, /asked for alone/u);
+      const next = step.headers.refresh?.split("; url=")[1] ?? "";
+      assert.equal(new URL(next).searchParams.get("scope"), "sleep");
+      assert.deepEqual(seen.stopped, []);
+      // Going back to the first callback leads to the same next page, and finishes nothing twice.
+      const again = yield* cameBack(first, opened.tab);
+      assert.equal(
+        (yield* landed(again)).headers.refresh,
+        step.headers.refresh
+      );
+
+      const second = provider.consent(next);
+      const stranger = yield* cameBack(second, "another-tab");
+      assert.match((yield* landed(stranger)).body, /took too long/u);
+      yield* cameBack(second, opened.tab);
+      yield* Effect.promise(async () => {
+        await vi.waitFor(() => {
+          assert.deepEqual(seen.stopped, [opened.tab]);
+        });
+      });
+      const { accounts } = yield* listAccountsLive.handler({});
+      return accounts.map(({ service }) => service).toSorted();
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, ["google", "google-health"]);
+  assert.equal(seen.started.length, 1, "one tab for all of it");
 });
 
 test("a callback that comes before the browser answered waits for its tab, finishes, and the tab closes", async () => {
