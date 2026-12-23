@@ -16,6 +16,7 @@ import { listenUnix } from "./door-listener.ts";
 import { LIMITS_TIMING, limitsDoor } from "./limits-door.ts";
 import type { LimitsTiming } from "./limits-door.ts";
 import { listenForChanges, SHUTDOWN_GRACE_MS } from "./listener.ts";
+import { modelLists } from "./model-list.ts";
 import {
   DOOR_LIMITS,
   isModelRoute,
@@ -113,6 +114,7 @@ export const frontDoorWith = (
       const records = yield* turnDrain("turn records");
       const sendRecord = yield* FiberSet.runtime(records)<IIIWorker>();
       const history = responseHistory();
+      const lists = modelLists();
       const prepare = (facts: TurnFacts) => {
         sendRecord(recordPreparation(facts));
       };
@@ -190,7 +192,7 @@ export const frontDoorWith = (
           const live = target;
           capped.relay(req, res, (done, body) => {
             arrived(live.instance);
-            relayHttp(req, res, live, framing, done, body);
+            relayHttp(req, res, live, framing, done, body, lists);
           });
         });
         next.on("upgrade", (req, socket, head) => {
