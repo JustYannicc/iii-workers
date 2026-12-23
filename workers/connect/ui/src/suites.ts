@@ -1167,7 +1167,15 @@ export const signInsOf = (
       return appOf(apps.get(other), first, own);
     }
     const kept = { apart: true as const, providerTab: true as const };
-    return apps.has(other) ? { ...kept, appSetupOn: there.suite_name } : kept;
+    // Named only where that row has the form, as a row says it of itself (look.ts's noteOf).
+    const { clients: given, newApp } = appOf(
+      apps.get(other),
+      there,
+      ownServices(bySuite.get(other) ?? [], other)
+    );
+    return given?.[0] !== undefined || newApp !== undefined
+      ? { ...kept, appSetupOn: there.suite_name }
+      : kept;
   };
   const shown = new Map(bySuite);
   for (const [id, members] of bySuite) {

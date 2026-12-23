@@ -233,3 +233,26 @@ test("a link to the app the person has reads otherwise than one to the form for 
     "Find your app (dev.example.com) (opens in a new tab)",
   ]);
 });
+
+test("a guide is never said to be where the person finds their app", () => {
+  const services = sample.services
+    .filter((service) => service.id === "zendesk")
+    .map((service) => ({
+      ...service,
+      connecting: { app_from: { url: "https://help.example.com/oauth" } },
+    }));
+  const [suite] = signInsOf(
+    services,
+    [],
+    sample.clients.map((client) => ({
+      ...client,
+      client_id: "existing",
+      state: "set" as const,
+    }))
+  );
+  assert.ok(suite);
+  assert.equal(
+    rowOf(suite).querySelector("a")?.textContent.trim(),
+    "Where to get the app (help.example.com) (opens in a new tab)"
+  );
+});

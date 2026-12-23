@@ -75,7 +75,7 @@ While following the latest, a version older than the one accepted before is refu
 
 The browser downloads the archive from CloakHQ with the key as a bearer token, keeps it only when it hashes to that SHA-256, and unpacks it into its own cache by one rename, keeping the current and previous builds and never removing one a process still runs. The build's id carries the start of its hash, so a rebuild under the same version number gets a folder of its own. The worker keeps the last two builds it accepted per platform in its `state` scope, so a failed check or a restart hands the build accepted before rather than nothing.
 
-CloakBrowser checks the key with CloakHQ at every launch, and exits with a status when it won't run: 77 when the key is invalid, expired or missing, 76 when the plan's sessions are all in use, 78 when it can't reach CloakHQ, 79 for a `--license-route` that isn't valid. Only 77 is about the key. The browser then launches its own Chromium and reports `launch_failed` with that exit status under `provider` in `browser::chromium::status`.
+CloakBrowser checks the key with CloakHQ at every launch, and exits with a status when it won't run: 77 when the key is invalid, expired or missing, 76 when the plan's sessions are all in use, 78 when it can't reach CloakHQ, 79 for a `--license-route` that isn't valid or a `~/.cloakbrowser` it can't write to. Only 77 is about the key. The browser then launches its own Chromium and reports `launch_failed` with that exit status under `provider` in `browser::chromium::status`.
 
 ## The device seed
 
