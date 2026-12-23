@@ -279,3 +279,49 @@ test("each call has a longest input of its own", async () => {
     })
   );
 });
+
+/**
+ * What the machine T3 Code runs beside asks before it opens the way here, and the answers it takes,
+ * to the letter: with any other word the way stays shut. Its list is `REFUSED` in the check of the
+ * deployment that has one; a change here is a change there.
+ */
+const CHECKED = [
+  ["/v1/hello", OK, "{}", 200, '{"version":1}'],
+  ["/v1/harness::send", OK, "{}", 404, '{"refused":"not_on_the_list"}'],
+  ["/", OK, "{}", 404, '{"refused":"not_on_the_list"}'],
+  [
+    "/v1/hello",
+    { ...OK, origin: "http://127.0.0.1:9430" },
+    "{}",
+    403,
+    '{"refused":"not_from_here"}',
+  ],
+  [
+    "/v1/hello",
+    { ...OK, host: "iii.example" },
+    "{}",
+    403,
+    '{"refused":"not_from_here"}',
+  ],
+  [
+    "/v1/hello",
+    OK,
+    '{"function_id":"harness::send"}',
+    400,
+    '{"refused":"bad_input"}',
+  ],
+] as const;
+
+test("the check that opens the way gets the very words it waits for", async () => {
+  await withDoor(DOOR_CALLS, (socket) =>
+    Effect.gen(function* checking() {
+      for (const [at, headers, body, status, words] of CHECKED) {
+        assert.deepEqual(yield* askWhole(socket, { body, headers, path: at }), {
+          body: words,
+          length: String(words.length),
+          status,
+        });
+      }
+    })
+  );
+});
