@@ -138,25 +138,36 @@ export const check = Effect.gen(function* checkDisk() {
       missing: targets.length - now.length,
     },
   });
-  const delivered =
+  const kind = free === null ? "unreadable" : level;
+  const notice =
+    previous.notice?.level === kind
+      ? previous.notice
+      : { level: kind, id: `${kind}-${at}` };
+  if (alert && previous.notice !== notice) {
+    yield* call(stateSet, { ...slot, value: { ...previous, notice } });
+  }
+  const outcome =
     alert &&
     (yield* call(
       notify,
-      message(
-        free,
-        level === "urgent",
-        daysLeft,
-        baseline,
-        now,
-        groups?.map((folder) => folder.group) ?? null,
-        cached !== undefined
-      ),
+      {
+        deliveryId: notice.id,
+        ...message(
+          free,
+          level === "urgent",
+          daysLeft,
+          baseline,
+          now,
+          groups?.map((folder) => folder.group) ?? null,
+          cached !== undefined
+        ),
+      },
       { timeout: "20 seconds" }
     ).pipe(
       Effect.match({
         onFailure: (error) => {
           log.set({ delivery: error._tag });
-          return false;
+          return error._tag;
         },
         onSuccess: () => {
           log.set({ delivery: "sent" });
@@ -164,17 +175,23 @@ export const check = Effect.gen(function* checkDisk() {
         },
       })
     ));
+  const delivered = outcome === true;
+  const failed = alert && !delivered;
   const next: History = {
     samples,
     forecastActive,
     scannedAt,
-    pendingSizes: alert && !delivered ? now : null,
-    baseline: alert && !delivered ? baseline : mergeSizes(baseline, now),
+    pendingSizes: failed ? now : null,
+    baseline: failed ? baseline : mergeSizes(baseline, now),
     unreadable: free === null && (delivered || previous.unreadable),
     sent: free !== null && delivered ? level : armed,
-    report: { checkedAt: at, free, level, deliveryFailed: alert && !delivered },
+    report: { checkedAt: at, free, level, deliveryFailed: failed },
   };
-  yield* call(stateSet, { ...slot, value: next });
+  yield* call(stateSet, {
+    ...slot,
+    // An expired reservation saw definite refusals only. A fresh alert is safe.
+    value: failed && outcome !== "DeliveryExpired" ? { ...next, notice } : next,
+  });
 });
 
 export const job = schedule(

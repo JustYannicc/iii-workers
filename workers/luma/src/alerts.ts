@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { Effect, Layer, Predicate } from "effect";
 import {
   call,
@@ -8,7 +10,7 @@ import {
 } from "iii-effect";
 import { notify } from "notify/contracts";
 
-import { message, qualifies } from "./alert-event.ts";
+import { identity, message, qualifies } from "./alert-event.ts";
 import { finish, reserve } from "./alert-state.ts";
 import { alert, onChange } from "./contracts.ts";
 import { stores } from "./record.ts";
@@ -33,6 +35,7 @@ const causeOf = (failure: Failure) => {
 const undelivered = (failure: Failure) =>
   !Predicate.isString(failure) &&
   (failure._tag === "NowhereToTell" ||
+    failure._tag === "NotificationLinkRefused" ||
     (failure._tag === "CallFailed" && failure.code === "function_not_found"));
 
 /** Nothing could be read or kept: say why by tag, and tell nobody. */
@@ -99,9 +102,14 @@ export const alertLive = implement(alert, ({ input }) =>
       log.set({ alerts: { outcome: "settings_changed", dropped: 1 } });
       return {};
     }
-    // notify has no idempotency key. A lost reply or a crash leaves an intent, never a retry; only
+    // Keep the chat reservation even when the device backend has its own receipt. A lost reply or a crash leaves an intent, never a retry; only
     // an answer that nothing was delivered gives the slot back.
-    const outcome = yield* call(notify, message(input)).pipe(
+    const outcome = yield* call(notify, {
+      ...message(input),
+      deliveryId: createHash("sha256")
+        .update(JSON.stringify([identity(input), input.seen_at]))
+        .digest("hex"),
+    }).pipe(
       Effect.as("sent" as const),
       Effect.catch((error) => {
         log.set({ alerts: { failure: causeOf(error) } });

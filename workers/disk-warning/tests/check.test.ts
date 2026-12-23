@@ -4,11 +4,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Clock, Effect, Layer } from "effect";
-import { call, implement, serve, testLayer } from "iii-effect";
-import { notify, NowhereToTell } from "notify/contracts";
+import { TestClock } from "effect/testing";
+import { createLogger } from "evlog";
+import { EvlogLogger, call, implement, serve, testLayer } from "iii-effect";
+import {
+  notify,
+  NowhereToTell,
+  DeliveryExpired,
+  DeliveryPending,
+  DeliveryUnknown,
+} from "notify/contracts";
 import { test } from "vitest";
 
-import { job, snapshot, statusLive } from "../src/check.ts";
+import { check, job, snapshot, statusLive } from "../src/check.ts";
 import { status } from "../src/contracts.ts";
 import { folderList, mergeSizes, totals } from "../src/folders.ts";
 import { day, empty, GiB, measure, message } from "../src/pressure.ts";
@@ -293,4 +301,49 @@ test("folder growth reports the actual baseline time", () => {
     [{ group: "Builds", bytes: 2 * GiB }]
   );
   assert.match(note.body, /since 1970-01-02 00:00 UTC/u);
+});
+
+test("only definite expiry gives an ongoing warning a new ID", async () => {
+  const ids: (string | undefined)[] = [];
+  const errors = [
+    new DeliveryPending({}),
+    new DeliveryUnknown({}),
+    new DeliveryExpired({}),
+  ];
+  const worker = serve(
+    implement(snapshot, () =>
+      Clock.currentTimeMillis.pipe(
+        Effect.map((at) => ({
+          at,
+          volumes: [{ mount: "/", available: 80 * GiB, total: 500 * GiB }],
+        }))
+      )
+    ),
+    implement(notify, ({ deliveryId }) => {
+      ids.push(deliveryId);
+      const failure = errors.shift();
+      return failure
+        ? Effect.fail(failure)
+        : Effect.succeed({ chat: "device", message: "ok" });
+    })
+  ).pipe(
+    Layer.provideMerge(settings.of(limits)),
+    Layer.provideMerge(testLayer({ name: "disk-warning" }))
+  );
+  await Effect.runPromise(
+    Effect.gen(function* run() {
+      for (let tick = 0; tick < 5; tick += 1) {
+        yield* TestClock.adjust("30 minutes");
+        yield* check;
+      }
+    }).pipe(
+      Effect.provideService(EvlogLogger, createLogger()),
+      Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer())))
+    )
+  );
+  assert.equal(ids.length, 4);
+  assert.notEqual(ids[0], undefined);
+  assert.notEqual(ids[3], undefined);
+  assert.deepEqual(ids.slice(0, 3), [ids[0], ids[0], ids[0]]);
+  assert.notEqual(ids[0], ids[3]);
 });

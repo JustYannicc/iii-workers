@@ -11,3 +11,5 @@ version: 1
 
 rules:
   - notify::send
+  # Receipts, withdrawals and the cron retry are internal.
+  - "!notify::*"

@@ -1,10 +1,9 @@
-// What the worker offers: one way to tell the person something, whatever calls it (the rules'
-// inbox, an approval waiting, an automation). Today it arrives as a message in a chat the person
-// already reads, their own; a device that can show it more directly can take its place without
-// any caller changing. Callers import this file (`import { notify } from "notify/contracts"`).
+// One personal destination. A device notice has its own ID independent of its link.
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 import { Failure as MessagesFailure } from "messages/contracts";
+
+import { deliveryFailure } from "./delivery-failure.ts";
 
 /** No chat named as the person's own holds only the person when it is sent. */
 export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
@@ -18,9 +17,40 @@ export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
   }
 }
 
-/** Nowhere to tell the person, or what messages fails with. */
+export const NotificationIdRequired = deliveryFailure("NotificationIdRequired");
+export const NotificationLinkRefused = deliveryFailure(
+  "NotificationLinkRefused"
+);
+export const DeliveryExpired = deliveryFailure("DeliveryExpired");
+export const DeliveryPending = deliveryFailure("DeliveryPending");
+export const DeliveryUnknown = deliveryFailure("DeliveryUnknown");
+export const OutboxUnavailable = deliveryFailure("OutboxUnavailable");
+export const deliveryStatus = defineFunction({
+  id: "notify::status",
+  readOnly: true,
+  description:
+    "Counts only. Service acceptance cannot confirm display on a device.",
+  input: Schema.Struct({}),
+  error: OutboxUnavailable,
+  output: Schema.Struct({
+    pending: Schema.Int,
+    retrying: Schema.optionalKey(Schema.Int),
+    unknown: Schema.Int,
+    expired: Schema.Int,
+    oldest: Schema.NullOr(Schema.Int),
+    retry: Schema.NullOr(Schema.Int),
+    storageFailure: Schema.Boolean,
+  }),
+});
+
 export const Failure = Schema.Union([
   NowhereToTell,
+  NotificationIdRequired,
+  NotificationLinkRefused,
+  DeliveryExpired,
+  DeliveryPending,
+  DeliveryUnknown,
+  OutboxUnavailable,
   MessagesFailure,
   CallFailed,
 ]);
@@ -28,16 +58,18 @@ export const Failure = Schema.Union([
 const said = (description: string) => Schema.String.annotate({ description });
 
 /**
- * Tells the person something through messages::notes::send, their own chat. It reaches nobody but
- * the person, so it needs no approval (sends_to_person): a worker or a schedule may call it
- * unattended.
+ * The destination belongs to the operator. Device callers reuse one ID per notice, even when
+ * different notices open the same page.
  */
 export const notify = defineFunction({
   description:
-    "Tells the person something, in their own chat (messages::notes::send): a title, a body, how urgent, a link that opens the thing, and actions to choose from. It reaches nobody else, so it needs no approval.",
+    "Send one notice to the configured personal destination. The device route requires an approved producer and a stable deliveryId. Success confirms service acceptance only.",
   error: Failure,
   id: "notify::send",
   input: Schema.Struct({
+    deliveryId: Schema.optionalKey(
+      said("Stable ID of one notice, reused across retries.")
+    ),
     actions: Schema.optionalKey(
       Schema.Array(
         Schema.Struct({
@@ -62,4 +94,30 @@ export const notify = defineFunction({
     message: said("Its id there."),
   }),
   onBehalf: "sends_to_person",
+});
+
+/** A relay restart can lose the cache. Only the producer knows if the item still waits. */
+export const delivery = defineFunction({
+  id: "notify::delivery",
+  readOnly: true,
+  description:
+    "Check a receipt for the calling worker. A relay restart does not prove a notice was missed.",
+  input: Schema.Struct({ deliveryId: Schema.String }),
+  output: Schema.Struct({
+    status: Schema.Literals(["accepted", "possibly_lost", "unknown_id"]),
+  }),
+  error: OutboxUnavailable,
+});
+
+/** Only Inbox can retract a notice it previously sent. This never resolves the item. */
+export const withdraw = defineFunction({
+  id: "notify::withdraw",
+  onBehalf: "nobody_else",
+  description:
+    "Ask the personal device to dismiss one settled Inbox notice. Acknowledgement does not prove that the device received the request.",
+  input: Schema.Struct({ deliveryId: Schema.String }),
+  output: Schema.Struct({
+    status: Schema.Literals(["withdrawn", "unknown_id", "unconfirmed"]),
+  }),
+  error: OutboxUnavailable,
 });
