@@ -51,6 +51,8 @@ export interface Stop {
   entryId?: string | undefined;
   /** T3 was not read when it was pressed, so its times say which runs are meant. */
   readonly isBlind: boolean;
+  /** Messages T3 holds since then: a person sends them on, and then they are no longer meant. */
+  readonly left: Set<string>;
   /** The runs it is about: open when it was pressed, with that message, or going on with one. */
   readonly runs: Set<string>;
   /** What T3 was asked already, and answered: a run, or a run with its status. */

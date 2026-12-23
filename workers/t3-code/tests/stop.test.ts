@@ -1,7 +1,7 @@
 // A person's Stop holds until T3 has it.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { call, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { memoryState } from "iii-effect/state";
@@ -25,6 +25,14 @@ import { standIn } from "./stand-in.ts";
 
 const commands = (t3: Parameters<typeof dispatched>[0], type: string) =>
   dispatched(t3).filter((one) => JSON.stringify(one).includes(`"${type}"`));
+
+const readRun = Schema.decodeUnknownSync(
+  Schema.Struct({ runId: Schema.String })
+);
+
+/** The runs T3 was asked to stop, in order. */
+const stopped = (t3: Parameters<typeof dispatched>[0]) =>
+  commands(t3, "run.interrupt").map((sent) => readRun(sent).runId);
 
 const turnOf = (stock: ReturnType<typeof harness>, session_id: string) => ({
   session_id,
@@ -107,9 +115,7 @@ test("a stop reaches the run at work, and takes back the person's message that w
         );
         yield* call(cancelTurn, turnOf(stock, "s_1"));
         yield* waitFor("both", () => dispatched(t3).length === 3);
-        assert.partialDeepStrictEqual(commands(t3, "run.interrupt"), [
-          { runId: "run-1" },
-        ]);
+        assert.deepEqual(stopped(t3), ["run-1"]);
         assert.partialDeepStrictEqual(commands(t3, "queued-run.cancel"), [
           { runId: "run-2" },
         ]);
@@ -409,10 +415,105 @@ test("a stop with T3 in view leaves a later message alone, however T3's clock ru
         yield* waitFor("the next run", () =>
           textsIn(stock, session).includes("assistant: On it")
         );
-        assert.partialDeepStrictEqual(commands(t3, "run.interrupt"), [
-          { runId: "run-1" },
-        ]);
+        assert.deepEqual(stopped(t3), ["run-1"]);
       }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
+/** The agent works on run-1, and a message written in T3 waits behind it as run-2. */
+const waiting = () => {
+  const one = thread3("th-1");
+  one.run("run-1", "running", "web:1");
+  one.writes("web:1", "run-1", "Fix it");
+  one.run("run-2", "queued", "web:2");
+  one.writes("web:2", "run-2", "And this");
+  return one;
+};
+
+test("a message T3 holds for a stop is left alone when a person sends it on", async () => {
+  await run(
+    Effect.gen(function* sentOn() {
+      const one = waiting();
+      const stock = harness();
+      const session = sessionOf(one.id);
+      const t3 = yield* standIn({
+        answer: answering([one], () => "run-1"),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* talking() {
+        yield* waitFor(
+          "the turn",
+          () => statusIn(stock, session) === "running"
+        );
+        yield* call(cancelTurn, turnOf(stock, session));
+        t3.sendTo(one.id, one.run("run-1", "interrupted", "web:1"));
+        // Sent on so soon that iii never saw it held.
+        t3.sendTo(one.id, one.run("run-2", "running", "web:2"));
+        t3.sendTo(one.id, one.says("a-2", "run-2", "On it"));
+        yield* waitFor("its answer", () =>
+          textsIn(stock, session).includes("assistant: On it")
+        );
+        assert.deepEqual(stopped(t3), ["run-1"]);
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
+test("a stop that waits for T3 to go on by itself leaves a held message alone, after a restart too", async () => {
+  await run(
+    Effect.gen(function* both() {
+      const one = waiting();
+      const stock = harness();
+      const state = memoryState();
+      const session = sessionOf(one.id);
+      let isBroken = true;
+      const usual = answering([one], () => "run-1");
+      const t3 = yield* standIn({
+        answer: (asked) =>
+          isBroken && JSON.stringify(asked.payload).includes("run.interrupt")
+            ? { breaks: "answer" }
+            : usual(asked),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* stopping() {
+        yield* waitFor(
+          "the turn",
+          () => statusIn(stock, session) === "running"
+        );
+        yield* call(cancelTurn, turnOf(stock, session));
+        // T3 goes down before it has the stop. Its restart ends the run and holds the message.
+        const held = one.run("run-2", "queued", "web:2", { queueHeld: true });
+        t3.sendTo(one.id, held);
+        t3.sendTo(one.id, one.run("run-1", "failed", "web:1"));
+        yield* waitFor(
+          "the turn's end",
+          () => statusIn(stock, session) === "failed"
+        );
+      }).pipe(Effect.provide(worker(t3.url, stock, state)));
+      const before = commands(t3, "run.interrupt").length;
+      isBroken = false;
+      // The person sends the message on, and T3 goes on with the old run after it.
+      one.run("run-2", "running", "web:2");
+      one.says("a-2", "run-2", "On it");
+      yield* Effect.gen(function* again() {
+        yield* waitFor("the message's answer", () =>
+          textsIn(stock, session).includes("assistant: On it")
+        );
+        assert.equal(commands(t3, "run.interrupt").length, before);
+        t3.sendTo(one.id, one.run("run-2", "completed", "web:2"));
+        t3.sendTo(
+          one.id,
+          one.run("run-3", "running", "server:1", {
+            restartContinuationOfRunId: "run-1",
+          })
+        );
+        yield* waitFor(
+          "the stop",
+          () => commands(t3, "run.interrupt").length > before
+        );
+      }).pipe(Effect.provide(worker(t3.url, stock, state)));
+      assert.deepEqual(stopped(t3).slice(before), ["run-3"]);
     })
   );
 });

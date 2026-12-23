@@ -28,6 +28,7 @@ export const stopNow = (chat: Chat, turnId: string) =>
     chat.stop = {
       at,
       isBlind: chat.view === undefined,
+      left: new Set(),
       // An earlier one may still wait for its message.
       entryId:
         (chat.turn?.id === turnId ? chat.turn.entryId : undefined) ??
@@ -73,12 +74,13 @@ const answered = <R>(asked: Effect.Effect<unknown, T3Away | T3Refused, R>) =>
   );
 
 /** Whether the Stop is about this run: one it was pressed for, or T3 going on with one by itself. */
-const isMeant = ({ at, isBlind, runs }: Stop, run: Run) =>
-  runs.has(run.id) ||
-  runs.has(run.restartContinuationOfRunId ?? "") ||
-  (isBlind &&
-    run.requestedAt !== undefined &&
-    Date.parse(run.requestedAt) <= at);
+const isMeant = ({ at, isBlind, left, runs }: Stop, run: Run) =>
+  !left.has(run.id) &&
+  (runs.has(run.id) ||
+    runs.has(run.restartContinuationOfRunId ?? "") ||
+    (isBlind &&
+      run.requestedAt !== undefined &&
+      Date.parse(run.requestedAt) <= at));
 
 /**
  * How long T3 may take to go on by itself with a run its own restart ended. Its tries are at most
@@ -86,17 +88,34 @@ const isMeant = ({ at, isBlind, runs }: Stop, run: Run) =>
  */
 const GOES_ON = 600_000;
 
-/** Whether T3 may still go on with a run: one that ended neither with its work nor by this Stop. */
+/**
+ * Whether T3 may still go on with a run by itself: one that is over, but not by this Stop. That
+ * includes a completed one, whose work in the background T3 still waited for.
+ */
 const mayGoOn = (stop: Stop, view: ThreadView) =>
-  [...stop.runs].some(
-    (id) => view.runs.get(id)?.status !== "completed" && !stop.settled.has(id)
+  [...stop.runs].some((id) => {
+    const run = view.runs.get(id);
+    return run !== undefined && isOver(run) && !stop.settled.has(id);
+  });
+
+/** Messages written in T3 that wait behind a run. */
+const waitingThere = (view: ThreadView) =>
+  [...view.runs.values()].filter(
+    (run) =>
+      isWaitingBehind(run) && entryFromChat(run.userMessageId) === undefined
   );
 
 /**
  * Asks T3 to stop one run, once for each state it is in: T3 may start a message that waited while
  * it is being taken back, and then it is a run to interrupt.
  */
-const reach = (chat: Chat, link: T3Link, stop: Stop, run: Run) =>
+const reach = (
+  chat: Chat,
+  view: ThreadView,
+  link: T3Link,
+  stop: Stop,
+  run: Run
+) =>
   Effect.gen(function* reaching() {
     const { threadId } = chat;
     const state = `${run.id} ${run.status}`;
@@ -131,10 +150,42 @@ const reach = (chat: Chat, link: T3Link, stop: Stop, run: Run) =>
       return;
     }
     stop.settled.add(answer === "taken" ? run.id : state);
+    if (answer === "taken" && !isWaiting) {
+      // T3 holds them from the same moment on.
+      for (const { id } of waitingThere(view)) {
+        stop.left.add(id);
+      }
+    }
     if (answer === "taken" && isWaiting && !chat.deleted) {
       yield* remark(chat, entryOf(run.id, "not-sent"), NOT_SENT);
     }
   });
+
+/** What the Stop is about in `view`, still open; what is found on the way is noted in it. */
+const openOnes = (stop: Stop, view: ThreadView) => {
+  if (stop.entryId !== undefined) {
+    const own = runOfMessage(view, messageFromChat(stop.entryId));
+    if (own !== undefined) {
+      stop.runs.add(own.id);
+      stop.entryId = undefined;
+    }
+  }
+  const open: Run[] = [];
+  // In T3's order, so that a run that goes on with one that went on is found as well.
+  for (const run of [...view.runs.values()].toSorted(
+    (one, other) => one.ordinal - other.ordinal
+  )) {
+    if (isHeld(run)) {
+      stop.left.add(run.id);
+    } else if (isMeant(stop, run)) {
+      stop.runs.add(run.id);
+      if (isOpen(run)) {
+        open.push(run);
+      }
+    }
+  }
+  return open;
+};
 
 /**
  * Carries out a Stop as far as `view` shows it. It is over when nothing it is about is open, nor may
@@ -146,41 +197,32 @@ export const applyStop = (chat: Chat, view: ThreadView, link: T3Link) =>
     if (stop === undefined) {
       return;
     }
-    if (stop.entryId !== undefined) {
-      const own = runOfMessage(view, messageFromChat(stop.entryId));
-      if (own !== undefined) {
-        stop.runs.add(own.id);
-        stop.entryId = undefined;
-      }
-    }
-    const meant: Run[] = [];
-    // In T3's order, so that a run that goes on with one that went on is found as well.
-    for (const run of [...view.runs.values()].toSorted(
-      (one, other) => one.ordinal - other.ordinal
-    )) {
-      if (isMeant(stop, run)) {
-        stop.runs.add(run.id);
-        if (isOpen(run)) {
-          meant.push(run);
-          yield* reach(chat, link, stop, run);
-        }
-      }
-    }
     const now = yield* Clock.currentTimeMillis;
-    if (meant.length === 0 && mayGoOn(stop, view)) {
-      stop.until ??= now + GOES_ON;
-    } else {
+    const isExpired = stop.until !== undefined && now >= stop.until;
+    const { size } = stop.left;
+    const open = isExpired ? [] : openOnes(stop, view);
+    for (const run of open) {
+      yield* reach(chat, view, link, stop, run);
+    }
+    if (open.length > 0) {
       stop.until = undefined;
+    } else if (!isExpired && mayGoOn(stop, view)) {
+      stop.until ??= now + GOES_ON;
     }
     // Another Stop may have come meanwhile.
+    if (chat.stop !== stop) {
+      return;
+    }
     if (
-      meant.length === 0 &&
-      now >= (stop.until ?? 0) &&
-      stop.entryId === undefined &&
-      chat.stop === stop
+      isExpired ||
+      (open.length === 0 &&
+        stop.until === undefined &&
+        stop.entryId === undefined)
     ) {
       chat.stop = undefined;
       yield* dropStop(chat.sessionId);
+    } else if (stop.left.size > size) {
+      yield* rememberStop(chat);
     }
   });
 

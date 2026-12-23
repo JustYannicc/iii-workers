@@ -37,6 +37,7 @@ const Kept = Schema.Struct({
   at: Schema.Finite,
   entryId: Schema.optional(Schema.String),
   isBlind: Schema.Boolean,
+  left: Schema.Array(Schema.String),
   runs: Schema.Array(Schema.String),
   turnId: Schema.String,
 });
@@ -44,7 +45,7 @@ const readStop = Schema.decodeUnknownOption(Kept);
 
 export const keepStop = (
   sessionId: string,
-  { at, entryId, isBlind, runs, turnId }: Stop
+  { at, entryId, isBlind, left, runs, turnId }: Stop
 ) =>
   call(stateSet, {
     key: sessionId,
@@ -52,6 +53,7 @@ export const keepStop = (
     value: {
       at,
       isBlind,
+      left: [...left],
       runs: [...runs],
       turnId,
       ...(entryId === undefined ? undefined : { entryId }),
@@ -66,6 +68,7 @@ export const stopOf = (sessionId: string) =>
         ? undefined
         : {
             ...stop,
+            left: new Set(stop.left),
             runs: new Set(stop.runs),
             settled: new Set(),
           };
