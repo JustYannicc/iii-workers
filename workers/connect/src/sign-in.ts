@@ -2,7 +2,7 @@
 // happens when the service sends the browser back. A sign-in is to a suite: it asks for what
 // every service a person turns on needs, and turns on those the person granted.
 import type { Redacted } from "effect";
-import { Clock, Context, Effect, Layer, Option, Semaphore } from "effect";
+import { Clock, Context, Effect, Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import * as oauth4webapi from "oauth4webapi";
 
@@ -11,7 +11,9 @@ import {
   accountsOf,
   announceConnected,
   membersOf,
+  movedSince,
   namedBy,
+  nameFor,
   now,
   onOf,
   boundOf,
@@ -19,17 +21,21 @@ import {
   personConflict,
   publicUrl,
   renewalWidens,
+  services,
   setDefault,
   signsInAt,
   signInBinding,
   suiteName,
   suiteOf,
+  updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv, Renewed } from "./accounts.ts";
+import { apartOf, appSuite, sharesApp } from "./apart.ts";
 import { identityBinding, whoIs } from "./api.ts";
+import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
 import type { Progress } from "./attempts.ts";
-import { callbackParams, callbackUri } from "./callback.ts";
+import { baseOf, callbackParams, callbackUri } from "./callback.ts";
 import { isGitHubCli, isOAuth } from "./contracts.ts";
 import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -39,8 +45,10 @@ import { fromSaid, signInFailed } from "./failures.ts";
 import { askedOnly, askedScopes } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
 import { clientBinding } from "./oauth-clients.ts";
+import type { OAuthRejected } from "./oauth-rejected.ts";
+import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { OAuth } from "./oauth.ts";
-import type { Tokens } from "./oauth.ts";
+import type { OAuthNotSetUp, Tokens } from "./oauth.ts";
 import { reviewExtras } from "./review-scopes.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -49,7 +57,7 @@ import {
   savedAfterwards,
   whileSaving,
 } from "./saving-sign-in.ts";
-import { choiceAfter, keptOut } from "./service-choice.ts";
+import { cannotUse, choiceAfter, keptOut, rechosen } from "./service-choice.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { reviewTab, signInPlan } from "./sign-in-plan.ts";
@@ -57,8 +65,8 @@ import { mayStart } from "./start-service.ts";
 import { TokenStore } from "./token-store.ts";
 
 /** The services named one after another: `Gmail`, `Gmail and Drive`, `Gmail and Drive and Docs`. */
-const namesOf = (services: readonly Service[]): Said => {
-  const [first, ...rest] = services;
+const namesOf = (named: readonly Service[]): Said => {
+  const [first, ...rest] = named;
   if (first === undefined) {
     return say("sign-in.none");
   }
@@ -103,6 +111,21 @@ interface Attempt {
   readonly onPage: boolean;
   /** The services the person left out, when they were asked. */
   readonly leftOut: readonly string[] | undefined;
+  /** What the same press asks for after this one, each a grant of its own (apart.ts). */
+  readonly later: readonly (readonly OAuthService[])[];
+  /** The provider's page it asks at, without its query. */
+  readonly page: string;
+  /** What the press came to before this one: absent for the first. */
+  readonly sofar: Finished | undefined;
+}
+
+/** What goes on from one grant of a press to the next. */
+interface Going {
+  readonly progress: Progress;
+  /** The provider's page the person confirmed for the press: every page of it is that one. */
+  readonly page: string;
+  readonly later: readonly (readonly OAuthService[])[];
+  readonly sofar: Finished;
 }
 
 /**
@@ -180,6 +203,18 @@ export interface Finished {
   readonly withheld: readonly string[];
   /** The sign-in had already finished: this is its result again, and nothing was done now. */
   readonly again?: true;
+  /** The same press is not over: what the provider is asked for next, and where. */
+  readonly next?: Next;
+}
+
+/** The next grant of a press: a suite kept apart from the one before (apart.ts). */
+export interface Next {
+  readonly suite: string;
+  readonly name: string;
+  readonly because: string;
+  readonly state: string;
+  readonly url: string;
+  readonly expiresAt: number;
 }
 
 const union = (lists: readonly (readonly string[])[]): string[] => [
@@ -190,15 +225,119 @@ const union = (lists: readonly (readonly string[])[]): string[] => [
 const grants = (service: OAuthService, granted: readonly string[]) =>
   service.auth.scopes.every((scope) => granted.includes(scope));
 
+/** Who the provider need not ask to choose: whoever began the press, or renews a grant kept apart. */
+const hintFor = (
+  { existing, renew, service }: Effect.Success<ReturnType<typeof signInPlan>>,
+  going: Going | undefined
+) => {
+  if (going !== undefined) {
+    return going.sofar.record.identity.id;
+  }
+  // As Google asks for Google Cloud every day.
+  return renew && apartOf(suiteOf(service)) !== undefined
+    ? existing?.identity.id
+    : undefined;
+};
+
+/**
+ * Whether a later page of a press is not what the person confirmed: another page of the provider, or
+ * a service that moved since, which its own row shows and has confirmed, never a press in passing.
+ */
+const strays = (
+  going: Going,
+  { asked, existing }: Effect.Success<ReturnType<typeof signInPlan>>,
+  page: string
+) =>
+  going.page !== page ||
+  (existing !== undefined &&
+    asked.some((member) => movedSince(member, existing).length > 0));
+
+/** What the first page of a press has behind and before it. */
+const firstOf = ({ later }: Effect.Success<ReturnType<typeof signInPlan>>) => ({
+  later,
+  progress: undefined,
+  sofar: undefined,
+});
+
+/** Why a sign-in did not start, for the person. */
+const notStarted =
+  (service: OAuthService) =>
+  (failure: OAuthNotSetUp | OAuthRejected | OAuthUnavailable) => {
+    const suite = suiteNameOf(service);
+    if (failure._tag !== "OAuthNotSetUp") {
+      return signInFailed("service", say("sign-in.not-reached", { suite }));
+    }
+    return signInFailed(
+      "not_set_up",
+      say(
+        failure.client_ref === undefined
+          ? "sign-in.not-set-up"
+          : "sign-in.client-not-set",
+        { suite }
+      )
+    );
+  };
+
+/** An address without its query: the page of the provider itself. */
+const pageAt = (address: string) => {
+  const url = URL.parse(address);
+  return url === null ? "" : `${url.origin}${url.pathname}`;
+};
+
+/** Whether a sign-in goes anywhere but where the person confirmed, or with another app. */
+const elsewhere = (
+  reviewed: Effect.Success<ReturnType<typeof reviewTab>>,
+  started: Effect.Success<ReturnType<(typeof OAuth.Service)["authorize"]>>
+) => {
+  const target = URL.parse(started.url);
+  return (
+    (reviewed.id !== undefined && started.clientId !== reviewed.id) ||
+    started.clientRef !== reviewed.ref ||
+    target?.origin !== reviewed.publicReview.address ||
+    target.pathname !== reviewed.path
+  );
+};
+
 /** What a grant is enough for, of the services a sign-in asked for. */
 interface Turned {
+  /** Those granted that this account can never use. */
+  readonly cannot: readonly OAuthService[];
   readonly first: OAuthService;
   readonly left: readonly OAuthService[];
   readonly on: readonly OAuthService[];
 }
 
+/** The services on one list for the person: a suite's, and those of suites kept apart from it. */
+const listedWith = (suite: string) =>
+  services.list.pipe(
+    Effect.map((all) =>
+      all
+        .filter((member) => appSuite(suiteOf(member)) === appSuite(suite))
+        .map(({ id }) => id)
+    )
+  );
+
+/**
+ * Keeps on the account a press began with what became of a grant apart from its own: the page shows
+ * one list for both, and one line for what the provider did not give.
+ */
+const noteApart = (
+  record: AccountRecord,
+  asked: readonly string[],
+  granted: boolean
+) =>
+  updateAccount(record, (current) =>
+    rechosen(current, {
+      asked: granted ? [] : asked,
+      on: [...Object.keys(onOf(current)), ...(granted ? asked : [])],
+    })
+  );
+
 /** How long a sign-in with a code waits: GitHub's codes last fifteen minutes. */
 const BY_TOKEN_MINUTES = 15;
+
+/** How long an attempt waits for the first of its sign-ins to start, which then says how long. */
+const STARTS_WITHIN_MS = 60_000;
 
 /** Sign-ins in progress at once. Past this, starting another is refused until some run out. */
 const MOST_ATTEMPTS = 200;
@@ -212,6 +351,8 @@ export interface Started {
   readonly state: string;
   /** Epoch ms: past it, the callback is refused as expired and the attempt is forgotten. */
   readonly expiresAt: number;
+  /** How many pages of the provider the press goes through at most, each with that long. */
+  readonly pages: number;
 }
 
 export interface SignInsShape {
@@ -293,6 +434,8 @@ export interface SignInsShape {
    * `why` it ended, told to whoever follows it.
    */
   readonly forget: (state: string, why?: Said) => Effect.Effect<void>;
+  /** Whether a sign-in's answer is being finished now: a second one of the same waits for it. */
+  readonly finishing: (state: string | undefined) => boolean;
   /** The attempt a `state` belongs to, waiting or finished, for the way back to the console. */
   readonly attemptOf: (state: string | undefined) => string | undefined;
   /** Finish the sign-in the service sent the browser back for. */
@@ -331,6 +474,9 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           readonly until: number;
         }
       >();
+
+      /** The states of sign-ins whose answer is being finished. */
+      const busy = new Set<string>();
 
       const tidy = (at: number) => {
         for (const [state, attempt] of attempts) {
@@ -384,7 +530,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         replace?: boolean | Effect.Effect<boolean, never, AccountsEnv>,
         givenClient?: string,
         confirmed?: string,
-        leftOut?: readonly string[]
+        leftOut?: readonly string[],
+        going?: Going
       ) {
         yield* mayStart(given);
         const named = givenNamed === true;
@@ -449,6 +596,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             state,
             verifier,
             clientRef: reviewed?.ref ?? clientRef,
+            hint: hintFor(plan, going),
           })
           .pipe(
             Effect.tapError((failure) =>
@@ -456,45 +604,24 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                 `sign-in not started: ${failure._tag === "OAuthNotSetUp" ? "no OAuth client" : failure.reason}`
               )
             ),
-            Effect.mapError((failure) =>
-              failure._tag === "OAuthNotSetUp"
-                ? signInFailed(
-                    "not_set_up",
-                    say(
-                      failure.client_ref === undefined
-                        ? "sign-in.not-set-up"
-                        : "sign-in.client-not-set",
-                      { suite: suiteNameOf(service) }
-                    )
-                  )
-                : signInFailed(
-                    "service",
-                    say("sign-in.not-reached", {
-                      suite: suiteNameOf(service),
-                    })
-                  )
-            )
+            Effect.mapError(notStarted(service))
           );
-        if (reviewed !== undefined) {
-          const target = URL.parse(started.url);
-          if (
-            (reviewed.id !== undefined && started.clientId !== reviewed.id) ||
-            started.clientRef !== reviewed.ref ||
-            target?.origin !== reviewed.publicReview.address ||
-            target.pathname !== reviewed.path
-          ) {
-            return yield* signInFailed(
-              "not_set_up",
-              say("sign-in.unavailable")
-            );
-          }
+        if (reviewed !== undefined && elsewhere(reviewed, started)) {
+          return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
+        }
+        const page = pageAt(started.url);
+        if (going !== undefined && strays(going, plan, page)) {
+          return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
         }
         // Spend a page's one-use Replace only after checking the confirmed destination.
         const replacing = Effect.isEffect(replace)
           ? yield* replace
           : replace === true;
         const expiresAt = at + minutes * 60_000;
-        const progress = yield* states.start(given.id, expiresAt);
+        const { later, progress: begunBefore, sofar } = going ?? firstOf(plan);
+        const progress =
+          begunBefore ?? (yield* states.start(given.id, expiresAt));
+        yield* progress.until(expiresAt);
         attempts.set(state, {
           progress,
           account,
@@ -513,9 +640,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           site: chosen,
           startedOn,
           verifier,
+          later,
+          page,
+          sofar,
         });
         const begun: Started = {
           attempt: progress.id,
+          pages: 1 + later.length,
           expiresAt,
           state,
           url: started.url,
@@ -523,30 +654,24 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         return begun;
       });
 
-      // A suite's sign-ins are saved one at a time: what one checked of the account, such as the
-      // services it has on, is still so when it is written.
-      const saving = new Map<string, Semaphore.Semaphore>();
-      const savingOf = (suite: string) => {
-        const lock = saving.get(suite) ?? Semaphore.makeUnsafe(1);
-        saving.set(suite, lock);
-        return lock;
-      };
-
       /** Checks a finished sign-in against the account as it is now, and saves it. */
       const keep = Effect.fnUntraced(function* keep(
         attempt: Attempt,
         tokens: Tokens,
         granted: readonly string[],
         /** The services it turns on, the first of which said who signed in, and those it does not. */
-        { first, left, on }: Turned,
+        { cannot, first, left, on }: Turned,
         identity: Effect.Success<ReturnType<typeof whoSignedIn>>
       ) {
-        const { account, service } = attempt;
+        const { service } = attempt;
         const suite = suiteOf(service);
         const others = yield* accountsOf(suite);
-        const existing = others.find((record) => record.account === account);
+        const existing = others.find(
+          (record) => record.account === attempt.account
+        );
         // A renewal of an account removed while its consent page was open makes none again.
         const registered = (yield* membersOf(suite)).map(({ id }) => id);
+        const listed = yield* listedWith(suite);
         const lost = lostSince(attempt, existing, registered);
         if (lost !== undefined) {
           return yield* signInFailed("expired", lost);
@@ -560,7 +685,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         }
         const conflict = personConflict(
           others,
-          account,
+          attempt.account,
           identity.id,
           attempt.site
         );
@@ -597,6 +722,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           );
         }
 
+        // Only now is it known who the new account is.
+        const account =
+          existing === undefined && sharesApp(suite)
+            ? yield* nameFor(suite, identity.id, attempt.account)
+            : attempt.account;
         const accountId = yield* accountIdOf(existing);
         const { expiry: saved, written } = yield* credentials
           .save(
@@ -646,7 +776,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           ),
           ...choiceAfter(existing, {
             asked: attempt.services.map(({ id }) => id),
-            leftOut: keptOut(existing, attempt.leftOut, registered),
+            leftOut: keptOut(existing, attempt.leftOut, listed),
+            notFor: cannot.map(({ id }) => id),
             on: on.map(({ id }) => id),
           }),
           renewed_at: connectedNow,
@@ -722,7 +853,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       });
 
       /** Saves what a finished sign-in's token opens, its declared copy with it. */
-      const settle = Effect.fnUntraced(function* settle(
+      const saveOpened = Effect.fnUntraced(function* saveOpened(
         attempt: Attempt,
         tokens: Tokens
       ) {
@@ -734,11 +865,15 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           onSome: (said) =>
             askedOnly([...said, ...(tokens.shown ?? [])], attempt.scopes),
         });
-        const on = attempt.services.filter((member) => grants(member, granted));
-        const left = attempt.services.filter((member) => !on.includes(member));
+        const given = attempt.services.filter((member) =>
+          grants(member, granted)
+        );
+        const left = attempt.services.filter(
+          (member) => !given.includes(member)
+        );
         const withheld = left.map((member) => member.name);
-        const [first] = on;
-        if (first === undefined) {
+        const [asks] = given;
+        if (asks === undefined) {
           return yield* signInFailed(
             "declined",
             say("sign-in.withheld", {
@@ -748,19 +883,43 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             })
           );
         }
-        const identity = yield* whoSignedIn(first, tokens, attempt.clientId);
+        const identity = yield* whoSignedIn(asks, tokens, attempt.clientId);
+        // The next grant of one press is for the person of the first.
+        const { sofar } = attempt;
+        if (sofar !== undefined && sofar.record.identity.id !== identity.id) {
+          return yield* signInFailed(
+            "wrong_person",
+            say("sign-in.wrong-person", { suite: suiteNameOf(service) })
+          );
+        }
+        const cannot = given.filter((member) =>
+          cannotUse(member, identity.name)
+        );
+        const on = given.filter((member) => !cannot.includes(member));
+        const [first] = on;
+        if (first === undefined) {
+          return yield* signInFailed(
+            "declined",
+            say("sign-in.not-for-account", { services: namesOf(cannot) })
+          );
+        }
 
         const suite = suiteOf(service);
         const { at, record } = yield* keep(
           attempt,
           tokens,
           granted,
-          { first, left, on },
+          { cannot, first, left, on },
           identity
-        ).pipe(Semaphore.withPermits(savingOf(suite), 1));
+        ).pipe(oneInApp(suite));
         // A declared service's copy, now: over a key kept elsewhere only with this attempt's
         // own consent. The sign-in stands whatever the copy comes to; the row says so.
-        yield* copyPasted(service, record, attempt.replace).pipe(
+        yield* copyPasted(
+          service,
+          record,
+          // The person's yes was for the name they saw.
+          attempt.replace && record.account === attempt.account
+        ).pipe(
           Effect.provideService(TokenStore, store),
           Effect.provideService(Credentials, credentials),
           Effect.catchCause((cause) =>
@@ -780,21 +939,16 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         return { record, service, withheld } satisfies Finished;
       });
 
+      /** Finishes one page: its answer for a token, and the account the token opens. */
       const complete = Effect.fnUntraced(function* complete(
         attempt: Attempt,
         state: string,
         params: Readonly<Record<string, string>>
       ) {
-        const result = yield* settle(
+        return yield* saveOpened(
           attempt,
           yield* exchanged(attempt, state, params)
         );
-        finished.set(state, {
-          attempt: attempt.progress.id,
-          result,
-          until: attempt.expiresAt,
-        });
-        return result;
       });
 
       const startByToken = Effect.fn("signIn.startByToken")(
@@ -823,9 +977,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             clientId: service.auth.client.type,
             clientRef: undefined,
             expiresAt,
+            later: [],
             leftOut: undefined,
             named,
             onPage: yield* BegunOnPage,
+            page: "",
             progress,
             redirectUri: "",
             renew,
@@ -834,6 +990,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             service,
             services: asked,
             site: chosen,
+            sofar: undefined,
             startedOn:
               existing === undefined ? undefined : yield* accountIdOf(existing),
             verifier: "",
@@ -846,7 +1003,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                 Effect.flatMap((accessToken) =>
                   whileSaving(
                     attempt,
-                    settle(attempt, {
+                    saveOpened(attempt, {
                       accessToken,
                       expiresIn: Option.none(),
                       refreshToken: Option.none(),
@@ -865,6 +1022,229 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           };
         }
       );
+
+      /**
+       * The next grant of a press, for the same person and under the same name where that is free.
+       * One that cannot start is passed over: what was connected before it stays.
+       */
+      const goOn = Effect.fnUntraced(function* goOn(
+        attempt: Pick<
+          Attempt,
+          "clientRef" | "later" | "onPage" | "page" | "progress" | "redirectUri"
+        >,
+        before: Finished
+      ) {
+        const withheld = [...before.withheld];
+        const { identity } = before.record;
+        for (const [index, group] of attempt.later.entries()) {
+          const [first] = group;
+          if (first === undefined) {
+            continue;
+          }
+          const sofar: Finished = { ...before, withheld: [...withheld] };
+          const opened = yield* start(
+            first,
+            yield* nameFor(suiteOf(first), identity.id, sofar.record.account),
+            group.map(({ id }) => id),
+            undefined,
+            // Named by the person only if they named the account it goes with.
+            before.record.named === true,
+            baseOf(attempt.redirectUri),
+            false,
+            false,
+            attempt.clientRef,
+            undefined,
+            undefined,
+            {
+              later: attempt.later.slice(index + 1),
+              page: attempt.page,
+              progress: attempt.progress,
+              sofar,
+            }
+          ).pipe(
+            Effect.provideService(BegunOnPage, attempt.onPage),
+            Effect.tapError((failure) =>
+              Effect.logWarning(
+                `the next sign-in of a press did not start: ${failure.reason}`
+              )
+            ),
+            Effect.result
+          );
+          if (opened._tag === "Success") {
+            const { expiresAt, state, url } = opened.success;
+            const next: Next = {
+              because: apartOf(suiteOf(first))?.because ?? "",
+              expiresAt,
+              name: suiteName(first),
+              state,
+              suite: suiteOf(first),
+              url,
+            };
+            return { ...sofar, next };
+          }
+          withheld.push(...group.map(({ name }) => name));
+          yield* noteApart(
+            sofar.record,
+            group.map(({ id }) => id),
+            false
+          );
+        }
+        const done: Finished = { ...before, withheld };
+        return done;
+      });
+
+      /**
+       * Starts a press. One that adds only services of suites kept apart asks the provider for
+       * those alone: the account's own grant, which has everything else ticked, stays as it is.
+       */
+      const press: (typeof SignIns.Service)["start"] = Effect.fnUntraced(
+        function* press(
+          given,
+          account,
+          turnOn,
+          site,
+          named,
+          base,
+          renew,
+          replace,
+          clientRef,
+          confirmed,
+          leftOut
+        ) {
+          const begin = start(
+            given,
+            account,
+            turnOn,
+            site,
+            named,
+            base,
+            renew,
+            replace,
+            clientRef,
+            confirmed,
+            leftOut
+          );
+          if (!isOAuth(given) || !sharesApp(suiteOf(given)) || renew === true) {
+            return yield* begin;
+          }
+          const plan = yield* signInPlan(
+            given,
+            account,
+            turnOn,
+            site,
+            renew,
+            clientRef
+          );
+          const { existing, later } = plan;
+          const on = existing === undefined ? {} : onOf(existing);
+          if (
+            existing?.status !== "connected" ||
+            later.length === 0 ||
+            !Object.hasOwn(on, given.id) ||
+            plan.asked.some(({ id }) => !Object.hasOwn(on, id))
+          ) {
+            return yield* begin;
+          }
+          const address = base ?? (yield* publicUrl);
+          const reviewed =
+            confirmed === undefined
+              ? undefined
+              : yield* reviewTab(oauth, plan, account, address);
+          if (reviewed?.publicReview.confirm !== confirmed) {
+            return yield* signInFailed(
+              "not_set_up",
+              say("sign-in.unavailable")
+            );
+          }
+          const endpoint = yield* oauth
+            .authorizationEndpoint(plan.service)
+            .pipe(Effect.mapError(notStarted(plan.service)));
+          const page = pageAt(endpoint ?? "");
+          const at = yield* Clock.currentTimeMillis;
+          const progress = yield* states.start(given.id, at + STARTS_WITHIN_MS);
+          const { next } = yield* goOn(
+            {
+              clientRef: reviewed?.ref ?? existing.client_ref,
+              later,
+              onPage: yield* BegunOnPage,
+              page,
+              progress,
+              redirectUri: callbackUri(address),
+            },
+            { record: existing, service: given, withheld: [] }
+          );
+          if (next === undefined) {
+            yield* states.forget(progress.id);
+            return yield* signInFailed(
+              "not_set_up",
+              say("sign-in.unavailable")
+            );
+          }
+          if (leftOut !== undefined) {
+            const ids = yield* listedWith(suiteOf(given));
+            yield* updateAccount(existing, (current) =>
+              rechosen(current, {
+                asked: [],
+                leftOut: keptOut(current, leftOut, ids),
+                on: Object.keys(onOf(current)),
+              })
+            );
+          }
+          return {
+            attempt: progress.id,
+            pages: later.length,
+            expiresAt: next.expiresAt,
+            state: next.state,
+            url: next.url,
+          };
+        }
+      );
+
+      /** Finishes one page of a press, and starts the next or ends it. */
+      const settle = Effect.fnUntraced(function* settle(
+        attempt: Attempt,
+        state: string,
+        params: Readonly<Record<string, string>>
+      ) {
+        const { sofar } = attempt;
+        const outcome = yield* complete(attempt, state, params).pipe(
+          Effect.result
+        );
+        if (outcome._tag === "Failure" && sofar === undefined) {
+          const error = outcome.failure;
+          yield* attempt.progress.failed(
+            fromSaid(error),
+            refusedRedirect(error)
+          );
+          return yield* error;
+        }
+        // Later in a press nothing connected before is undone: what this one lacks stays off.
+        const lacks =
+          outcome._tag === "Success"
+            ? outcome.success.withheld
+            : attempt.services.map(({ name }) => name);
+        if (sofar !== undefined) {
+          yield* noteApart(
+            sofar.record,
+            attempt.services.map(({ id }) => id),
+            outcome._tag === "Success"
+          );
+        }
+        const first = sofar ?? Result.getOrThrow(outcome);
+        const result = yield* goOn(attempt, {
+          ...first,
+          withheld: sofar === undefined ? lacks : [...sofar.withheld, ...lacks],
+        });
+        finished.set(state, {
+          attempt: attempt.progress.id,
+          result,
+          until: attempt.expiresAt,
+        });
+        if (result.next === undefined) {
+          yield* attempt.progress.done(result.record.account);
+        }
+        return result;
+      });
 
       return SignIns.of({
         begin: (
@@ -898,7 +1278,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           }),
         attemptOf: (state = "") =>
           attempts.get(state)?.progress.id ?? finished.get(state)?.attempt,
-        start,
+        finishing: (state = "") => busy.has(state),
+        start: press,
         startByToken,
         finish: Effect.fn("signIn.finish")(function* finish(params) {
           const at = yield* Clock.currentTimeMillis;
@@ -915,11 +1296,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           if (attempt === undefined) {
             return yield* signInFailed("expired", say("sign-in.expired"));
           }
-          return yield* complete(attempt, state, params).pipe(
-            Effect.tapError((error) =>
-              attempt.progress.failed(fromSaid(error), refusedRedirect(error))
-            ),
-            Effect.tap(({ record }) => attempt.progress.done(record.account))
+          busy.add(state);
+          return yield* settle(attempt, state, params).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                busy.delete(state);
+              })
+            )
           );
         }),
       });

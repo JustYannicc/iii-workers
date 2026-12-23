@@ -6,6 +6,7 @@ import { test } from "vitest";
 import { sample } from "../ui/fixtures/sample.ts";
 import {
   addLabel,
+  cannotLine,
   chosenInput,
   limitLines,
   likelyRefused,
@@ -93,7 +94,7 @@ test("an account with one service on gets one button for all the others", () => 
   const suite = google([account()]);
   const row = rowOf(suite);
   const missing = missingFrom(suite, row);
-  assert.equal(addLabel(missing), "Add 3 services");
+  assert.equal(addLabel(missing), "Add all 3 services");
   // What is on is asked for by connect anyway: the page names only what is new.
   assert.deepEqual(chosenInput(suite, startsTicked(suite, row), {}, row), {
     left_out: [],
@@ -136,16 +137,36 @@ test("what the provider withheld is said with what to do, and stays offered", ()
   const row = rowOf(suite);
   assert.equal(
     withheldLine(suite, row),
-    "Google didn't grant access to Google Admin and Google Drive, so they are off. To add them, tick them under Choose services in this account's menu, then tick every box on Google's page. You can also leave them out there."
+    "Google Admin and Google Drive were not connected at the last sign-in, so they are off. To add them, tick them under Choose services in this account's menu, then tick every box on Google's page. You can also leave them out there."
   );
   assert.equal(missingFrom(suite, row).length, 3);
   // Nothing can be turned on now, so the menu it would point to is not there.
   assert.equal(
     withheldLine(suite, { ...row, turnOn: [] }),
-    "Google didn't grant access to Google Admin and Google Drive, so they are off."
+    "Google Admin and Google Drive were not connected at the last sign-in, so they are off."
   );
   const none = google([account()]);
   assert.equal(withheldLine(none, rowOf(none)), undefined);
+});
+
+test("what an account can never use is said one way only, and not at all once the person left it out", () => {
+  const who = ["ada", "gmail.com"].join("@");
+  assert.ok(main);
+  const drawn = (choice: Partial<Account>) => {
+    const suite = google(
+      [account({ identity: { ...main.identity, name: who }, ...choice })],
+      SERVICES.map((each) =>
+        each.id === "google-admin" ? { ...each, not_for: ["gmail.com"] } : each
+      )
+    );
+    return [suite, rowOf(suite)] as const;
+  };
+  const withheld = drawn({ withheld: ["google-admin"] });
+  assert.equal(withheldLine(...withheld), undefined);
+  assert.match(cannotLine(...withheld) ?? "", /^Google Admin can't be used/u);
+  const left = drawn({ left_out: ["google-admin"] });
+  assert.equal(cannotLine(...left), undefined);
+  assert.ok(!missingFrom(...left).some(({ id }) => id === "google-admin"));
 });
 
 test("a long list of names is cut to the first ones and how many more", () => {

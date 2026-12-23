@@ -1,9 +1,11 @@
 // Which services of a suite one sign-in asks for is the person's choice, made on connect's page
 // before the provider opens. What they left out is kept on the account, so it is never shown as
 // missing, and what the provider did not grant is kept beside it, so the page can say so later.
+import { Struct } from "effect";
 import type { Types } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
+import { apartOf } from "./apart.ts";
 import type { Service } from "./contracts.ts";
 import { say } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -15,9 +17,11 @@ interface Ended {
   readonly on: readonly string[];
   /** Absent when nobody was asked, as at Reconnect: what was left out before stays so. */
   readonly leftOut?: readonly string[] | undefined;
+  /** Those of the asked this account cannot use, as the provider said when it signed in. */
+  readonly notFor?: readonly string[] | undefined;
 }
 
-type Choice = Pick<AccountRecord, "left_out" | "withheld">;
+type Choice = Pick<AccountRecord, "left_out" | "not_for_account" | "withheld">;
 
 /**
  * An account's choice after a sign-in. A service asked for and still off was withheld by the
@@ -25,17 +29,25 @@ type Choice = Pick<AccountRecord, "left_out" | "withheld">;
  */
 export const choiceAfter = (
   before: Choice | undefined,
-  { asked, leftOut, on }: Ended
+  { asked, leftOut, notFor, on }: Ended
 ): Choice => {
   const off = (ids: readonly string[]) =>
     [...new Set(ids)].filter((id) => !on.includes(id)).toSorted();
   const left = off(leftOut ?? before?.left_out ?? []).filter(
     (id) => !asked.includes(id)
   );
+  // Asked for again, it is judged again; otherwise what was said of the account stands.
+  const cannot = off([
+    ...(before?.not_for_account ?? []).filter((id) => !asked.includes(id)),
+    ...(notFor ?? []),
+  ]).filter((id) => !left.includes(id));
   const withheld = off([...(before?.withheld ?? []), ...asked]).filter(
-    (id) => !left.includes(id)
+    (id) => !left.includes(id) && !cannot.includes(id)
   );
   const choice: Types.Mutable<Choice> = {};
+  if (cannot.length > 0) {
+    choice.not_for_account = cannot;
+  }
   if (left.length > 0) {
     choice.left_out = left;
   }
@@ -44,6 +56,15 @@ export const choiceAfter = (
   }
   return choice;
 };
+
+/** An account with its choice as it is after `ended`. */
+export const rechosen = (
+  record: AccountRecord,
+  ended: Ended
+): AccountRecord => ({
+  ...Struct.omit(record, ["left_out", "not_for_account", "withheld"]),
+  ...choiceAfter(record, ended),
+});
 
 /**
  * What the person leaves out now, with what they left out before that nobody registers at the
@@ -164,9 +185,32 @@ export const wordsOf = (service: Words): Words => {
   return words;
 };
 
+interface ChoiceShown extends Words {
+  readonly sends_to?: string;
+  readonly not_for?: readonly string[];
+  readonly apart?: NonNullable<ReturnType<typeof apartOf>>;
+}
+
 /** What the page's checklist says of a service. */
 export const choiceShown = (service: Service, shared: boolean) => {
   const outside = sendsTo(service, shared);
   const words = wordsOf(service);
-  return outside === undefined ? words : { ...words, sends_to: outside };
+  const suite = service.suite?.id;
+  const apart = suite === undefined ? undefined : apartOf(suite);
+  const shown: Types.Mutable<ChoiceShown> = { ...words };
+  if (outside !== undefined) {
+    shown.sends_to = outside;
+  }
+  if (service.not_for !== undefined && service.not_for.length > 0) {
+    shown.not_for = service.not_for;
+  }
+  if (apart !== undefined) {
+    shown.apart = apart;
+  }
+  return shown;
 };
+
+/** Whether an account, by the name its provider gives it, is one a service can never work for. */
+export const cannotUse = (service: Service, name: string): boolean =>
+  service.not_for?.includes(name.split("@").at(-1)?.toLowerCase() ?? "") ===
+  true;

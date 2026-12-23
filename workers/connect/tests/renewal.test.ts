@@ -12,6 +12,7 @@ import {
 } from "../src/accounts.ts";
 import { sendAs, urlOf, withhold } from "../src/api.ts";
 import { checkAccount, checkAll, recover } from "../src/check.ts";
+import type { OAuthService } from "../src/contracts.ts";
 import {
   getAccountLive,
   labelAccountLive,
@@ -633,6 +634,41 @@ test("an account waiting for a person recovers when a working sign-in is put bac
     world.events.map((event) => event.status),
     ["connected", "needs_sign_in", "connected"]
   );
+});
+
+test("an account made again from the store turns on what its grant shows, not one of several that ask for the same", async () => {
+  const asks = (
+    id: string,
+    more: Partial<OAuthService> = {}
+  ): OAuthService => ({
+    ...provider.service,
+    id,
+    name: id,
+    suite: { id: "tasks", name: "Tasks" },
+    ...more,
+  });
+  const world = makeWorld();
+  const first = open(world);
+  await first.run(connect(provider, "main"));
+  await first.close();
+  world.lose("connect.accounts", "connect.defaults", "connect.clients");
+  const second = open(world);
+  const exit = await second.run(
+    Effect.gen(function* rebuilt() {
+      for (const service of [
+        asks("tasks"),
+        asks("tasks-create", { opt_in: true }),
+        asks("tasks-delete", { opt_in: true }),
+      ]) {
+        yield* services.set(service.id, service);
+      }
+      yield* recover(tokenName("tasks", "main"), Effect.void);
+      const [record] = yield* accountsOf("tasks");
+      return Object.keys(record?.on ?? {});
+    })
+  );
+  await second.close();
+  assert.deepEqual(exit, Exit.succeed(["tasks"]));
 });
 
 test("a sign-in in the store with no account behind it becomes an account again", async () => {

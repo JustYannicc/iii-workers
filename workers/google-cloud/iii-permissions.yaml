@@ -1,7 +1,13 @@
-# Project data, callback addresses and both writes require approval.
+# Project data, callback addresses, creating a project and enabling chosen APIs require approval.
 # oauth-clients::setup calls connect::clients::list and mcp-client::servers::list
 # as a worker. Only the callback addresses are used.
 version: 1
 
 rules:
   - "!google-cloud::on-config-change"
+  # The observers' target. The schedule's own function needs no line: it runs nothing when called.
+  - "!google-cloud::apis::look-again"
+  # Both offered. Switching on the APIs our Google services need changes only the person's own
+  # project, costs nothing, reaches nobody and takes no argument: this worker does it by itself.
+  - google-cloud::apis::ensure
+  - google-cloud::apis::status

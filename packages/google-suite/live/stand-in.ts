@@ -64,6 +64,8 @@ if (badName !== undefined || names.length === 0) {
   process.exit(2);
 }
 const SUITE = "google";
+/** Google's, and those connect keeps apart from it: the made-up accounts are in each alike. */
+const SUITES = new Set([SUITE, "google-cloud", "google-health"]);
 const accounts: Account[] = names.map((name, index) => ({
   account: name,
   connected_at: "2026-12-01T00:00:00.000Z",
@@ -120,7 +122,7 @@ const requestLive = implement(request, (sent) => {
 // Which account a call would use, as connect answers it: the one named, or the default (the
 // first). The service may be the suite or any service that registered.
 const getAccountLive = implement(getAccount, (given) => {
-  if (given.service !== SUITE && !registered.has(given.service)) {
+  if (!SUITES.has(given.service) && !registered.has(given.service)) {
     return Effect.fail(
       new UnknownService({ known: [...registered], service: given.service })
     );
@@ -151,10 +153,10 @@ const listAccountsLive = implement(listAccounts, (given) =>
 );
 
 const registerLive = implement(registerService, (service) => {
-  if (!("suite" in service) || service.suite?.id !== SUITE) {
+  if (!("suite" in service) || !SUITES.has(service.suite?.id ?? "")) {
     return Effect.fail(
       new ServiceRejected({
-        reason: `${service.id} is not in the ${SUITE} suite; the stand-in only plays Google`,
+        reason: `${service.id} is not in a suite of Google's; the stand-in only plays Google`,
       })
     );
   }

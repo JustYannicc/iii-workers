@@ -16,6 +16,7 @@ import {
 } from "./accounts.ts";
 import { publicHost, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
+import { apartOf, appSuite } from "./apart.ts";
 import { callbackUri } from "./callback.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
@@ -82,6 +83,7 @@ import { vendorPage } from "./site-icons.ts";
 import { atSite, sampleRegion, whyNotSite } from "./sites.ts";
 import { registerSteps, whyStepsHold } from "./steps-register.ts";
 import {
+  sameCredential,
   madeWithOf,
   markReplaced,
   rememberMadeWith,
@@ -749,7 +751,9 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
     other !== undefined &&
     other.id !== service.id &&
     !replaced.has(other.id) &&
-    suiteOf(other) !== suite
+    suiteOf(other) !== suite &&
+    // Stored from before its suite was kept apart: its own worker is about to register it anew.
+    (apartOf(suite) === undefined || suiteOf(other) !== appSuite(suite))
   ) {
     return say("services.suite-is-service", { suite: suiteNameOf(service) });
   }
@@ -760,7 +764,15 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
   ) {
     return say("services.suite-of-others", { service: nameOf(service) });
   }
-  const differs = others.find((member) => !signsInAlike(member, service));
+  // A suite kept apart signs in through another's app, in one press with it: at the same addresses
+  // with the same app. How the page asks may differ while their workers are updated in turn.
+  const together = (yield* services.list).filter(
+    (member) =>
+      suiteOf(member) !== suite && appSuite(suiteOf(member)) === appSuite(suite)
+  );
+  const differs =
+    others.find((member) => !signsInAlike(member, service)) ??
+    together.find((member) => !sameCredential(member, service));
   return differs === undefined
     ? undefined
     : say("services.suite-differs", {

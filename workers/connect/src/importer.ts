@@ -19,13 +19,16 @@ import {
   boundOf,
   pageMarkOf,
   personConflict,
+  someoneElses,
   publicAccount,
   setDefault,
   signInBinding,
   suiteName,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { sharesApp } from "./apart.ts";
 import { identityBinding, whoIs } from "./api.ts";
+import { oneInApp } from "./app-lock.ts";
 import { canConnect } from "./connection-status.ts";
 import { importAccount, isGitHubCli, isOAuth } from "./contracts.ts";
 import type { OAuthService, SignInFailed } from "./contracts.ts";
@@ -205,6 +208,35 @@ export const importNeedsSignIn = (service: OAuthService) =>
     ? undefined
     : say("importer.id-token", { service: nameOf(service) });
 
+/** Why a person's sign-in cannot be saved under a name, if it cannot (personConflict). */
+const conflictOf = Effect.fnUntraced(function* conflictOf(
+  records: readonly AccountRecord[],
+  {
+    account,
+    person,
+    site,
+    suite,
+  }: {
+    readonly account: string;
+    readonly person: string;
+    readonly site: string | undefined;
+    readonly suite: string;
+  }
+) {
+  const conflict = personConflict(records, account, person, site);
+  if (
+    conflict !== undefined ||
+    records.some((record) => record.account === account) ||
+    !sharesApp(suite)
+  ) {
+    return conflict;
+  }
+  // The name is someone else's in a suite that shares this one's app.
+  return (yield* someoneElses(suite, person, account))
+    ? ({ kind: "wrong_person" } as const)
+    : undefined;
+});
+
 export const importLive = implement(importAccount, (input) =>
   Effect.gen(function* importHandler() {
     const log = yield* EvlogLogger;
@@ -320,7 +352,12 @@ export const importLive = implement(importAccount, (input) =>
           say("importer.other-site")
         );
       }
-      const conflict = personConflict(latest, account, identity.id, site);
+      const conflict = yield* conflictOf(latest, {
+        account,
+        person: identity.id,
+        site,
+        suite,
+      });
       if (conflict !== undefined) {
         return yield* refused(
           conflict.kind,
@@ -427,6 +464,7 @@ export const importLive = implement(importAccount, (input) =>
       log.set({ connect: { services: on.map((member) => member.id) } });
       return yield* publicAccount(record);
     }).pipe(
+      oneInApp(suite),
       Effect.mapError((failure) =>
         // A SignInFailed here is one this import raised, in connect's words.
         failure._tag === "SignInFailed" && where !== undefined

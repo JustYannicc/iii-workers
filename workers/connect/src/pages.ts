@@ -370,6 +370,25 @@ export const finishedHerePage = (): PageResponse =>
     '<div class="later"><h1>Back to Connections</h1><p>You can close this tab.</p></div>'
   );
 
+/** How long the page between two sign-ins of one press stays, for its one line to be read. */
+const STEP_SECONDS = 5;
+
+/** Between two sign-ins of one press: what the provider asks for next, and why it asks again. */
+export const stepPage = (
+  connected: string,
+  next: {
+    readonly name: string;
+    readonly because: string;
+    readonly url: string;
+  }
+): PageResponse =>
+  page(
+    200,
+    `Next: ${next.name}`,
+    `<h1>${escape(connected)} is connected</h1><p><strong>Next: ${escape(next.name)}.</strong> ${escape(next.because)}</p><p class="actions"><a class="button" href="${escape(next.url)}">Continue</a></p><p class="muted">This goes on by itself in a few seconds.</p>`,
+    { refresh: `${STEP_SECONDS}; url=${next.url}` }
+  );
+
 /** A plain page that says something finished. */
 export const donePage = (title: string, said: string): PageResponse =>
   page(

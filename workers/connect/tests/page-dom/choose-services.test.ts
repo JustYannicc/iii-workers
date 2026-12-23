@@ -54,6 +54,8 @@ const SERVICES = [
   entry("google-drive", "Google Drive"),
 ];
 const [, main] = sample.accounts;
+/** What private Google accounts end in, which no Workspace manages. */
+const PRIVATE_MAIL = "gmail.com";
 const account = (more: Partial<Account>): Account => {
   assert.ok(main);
   return { ...main, services: ["gmail"], ...more };
@@ -97,7 +99,10 @@ interface Told {
  * The page over a Connect whose sign-ins open in iii's browser, so what each asks for is a call
  * the test can read. The tab of a person's own is provider-tab.test.ts's.
  */
-const mount = async (accounts: readonly Account[] = []) => {
+const mount = async (
+  accounts: readonly Account[] = [],
+  offered: readonly ServiceEntry[] = SERVICES
+) => {
   const now: Told = {
     attempt: { service: "gmail", state: "waiting" },
     callback,
@@ -115,7 +120,7 @@ const mount = async (accounts: readonly Account[] = []) => {
         return { clients: sample.clients.slice(0, 1) };
       }
       case "connect::services::list": {
-        return { services: SERVICES };
+        return { services: offered };
       }
       case "connect::accounts::attempt": {
         return now.attempt;
@@ -277,10 +282,126 @@ test("with nothing ticked the checklist says so and stays", async () => {
   assert.deepEqual(page.inPanel, []);
 });
 
-test("an account with Gmail alone gets one button, which adds the rest in one sign-in", async () => {
+/** Kept apart from Google's sign-in by connect, as Google Cloud is. */
+const beside = (id: string, name: string, suite: string, called: string) =>
+  entry(id, name, {
+    apart: { because: `${called} is asked for alone.`, with: "google" },
+    suite,
+    suite_name: called,
+  });
+const EVERYTHING = [
+  ...SERVICES,
+  beside("google-cloud", "Projects", "google-cloud", "Google Cloud"),
+  beside("google-cloud-enable", "APIs", "google-cloud", "Google Cloud"),
+  beside("google-health", "Sleep", "google-health", "Google Health"),
+];
+
+test("an account with Gmail alone gets everything else in one press on its row, which says what follows", async () => {
+  const page = await mount([account({})], EVERYTHING);
+  await page.shows(
+    /Opens accounts\.google\.com\. It shows 3 pages, one after the other/u
+  );
+  // Its app and address have just worked for this account.
+  assert.ok(!page.container.textContent.includes(callback));
+  await page.press("Add all 5 services for ada@example.com");
+  await vi.waitFor(() => {
+    assert.equal(page.inPanel.length, 1);
+  });
+  const [sent] = page.inPanel;
+  assert.deepEqual(
+    { ...sent, services: sent?.services?.toSorted() },
+    {
+      account: "main",
+      confirm: "reviewed",
+      left_out: [],
+      service: "google-admin",
+      services: [
+        "google-admin",
+        "google-cloud",
+        "google-cloud-enable",
+        "google-drive",
+        "google-health",
+      ],
+    }
+  );
+  assert.deepEqual(page.prompts, []);
+});
+
+test("the list says why the provider shows more than one page", async () => {
+  const page = await mount([], EVERYTHING);
+  await page.press("Connect Google");
+  await page.settled("Google shows 3 pages, one after the other");
+  await page.settled("Google Cloud gets its own page. Google Cloud is asked");
+  await page.settled("Google Health gets its own page. Google Health is asked");
+});
+
+test("what is kept apart is one list with the rest, and only what is missing is asked for", async () => {
+  const cloud = account({
+    service: "google-cloud",
+    services: ["google-cloud", "google-cloud-enable"],
+  });
+  const page = await mount(
+    [account({ services: ["gmail", "google-admin", "google-drive"] }), cloud],
+    EVERYTHING
+  );
+  await page.shows(/Opens accounts\.google\.com\./u);
+  assert.doesNotMatch(page.container.textContent, /one after the other/u);
+  await page.press("Add Sleep for ada@example.com");
+  await vi.waitFor(() => {
+    assert.equal(page.inPanel.length, 1);
+  });
+  assert.deepEqual(page.inPanel[0]?.services, ["google-health"]);
+  assert.equal(page.inPanel[0]?.service, "gmail");
+  // An account is added on Google's row alone.
+  assert.match(page.container.textContent, /Add another Google account/u);
+  assert.doesNotMatch(page.container.textContent, /another Google Cloud/u);
+});
+
+test("what an account can never use is said once, and not offered again", async () => {
+  const page = await mount([
+    account({
+      not_for_account: ["google-admin"],
+      services: ["gmail", "google-drive"],
+    }),
+  ]);
+  assert.match(
+    page.container.textContent,
+    /Google Admin can't be used with this account, so it is off\./u
+  );
+  assert.doesNotMatch(page.container.textContent, /Add Google/u);
+});
+
+test("an account that has to be signed in again gets Google's own page too, and one at a private address is not offered what it can never use", async () => {
+  const cloudOnly = await mount(
+    [
+      account({
+        services: ["gmail", "google-admin", "google-drive"],
+        status: "needs_sign_in",
+      }),
+    ],
+    EVERYTHING
+  );
+  await cloudOnly.shows(/It shows 3 pages/u);
+  assert.ok(main);
+  const personal = await mount(
+    [
+      account({
+        identity: { ...main.identity, name: `ada@${PRIVATE_MAIL}` },
+        services: ["gmail", "google-drive"],
+      }),
+    ],
+    SERVICES.map((each) =>
+      each.id === "google-admin" ? { ...each, not_for: [PRIVATE_MAIL] } : each
+    )
+  );
+  await personal.shows(/Google Admin can't be used with this account/u);
+  assert.doesNotMatch(personal.container.textContent, /Add Google/u);
+});
+
+test("the list beside the button adds what is ticked in one sign-in", async () => {
   const page = await mount([account({})]);
   assert.doesNotMatch(page.container.textContent, /Turn on/u);
-  await page.press("Add 2 services for ada@example.com");
+  await page.press("Choose services for ada@example.com");
   assert.deepEqual(boxes(), [
     "Gmail: ticked, fixed",
     "Google Admin: ticked",
@@ -302,7 +423,7 @@ test("an account with Gmail alone gets one button, which adds the rest in one si
 
 test("leaving the rest out is saved without a trip to the provider", async () => {
   const page = await mount([account({})]);
-  await page.press("Add 2 services for ada@example.com");
+  await page.press("Choose services for ada@example.com");
   await page.tick("Google Admin");
   await page.tick("Google Drive");
   await page.submit();
@@ -329,7 +450,7 @@ test("an account whose other services were left out looks finished", async () =>
   ]);
   assert.doesNotMatch(
     page.container.textContent,
-    /Add \d|Add Google|didn't grant/u
+    /Add \d|Add Google|not connected at the last/u
   );
   assert.match(page.container.textContent, /ada@example\.com/u);
 });
@@ -338,9 +459,9 @@ test("what Google did not grant is named on the row beside the way to add it", a
   const page = await mount([account({ withheld: ["google-drive"] })]);
   assert.match(
     page.container.textContent,
-    /Google didn't grant access to Google Drive, so it is off/u
+    /Google Drive was not connected at the last sign-in, so it is off/u
   );
-  await page.press("Add 2 services for ada@example.com");
+  await page.press("Choose services for ada@example.com");
   assert.equal(box("Google Drive").checked, true);
 });
 
@@ -423,14 +544,14 @@ test("the address it comes back to is shown even once this tab has confirmed it 
 
 test("a choice saved after a failed sign-in is what the checklist opens with", async () => {
   const page = await mount([account({})]);
-  await page.press("Add 2 services for ada@example.com");
+  await page.press("Choose services for ada@example.com");
   await page.settled(callback);
   await page.submit();
   await page.shows(/likely reason/u);
   await page.ended("failed", true);
   assert.doesNotMatch(page.container.textContent, /Finish in the/u);
   assert.match(page.container.textContent, /likely reason is Google Admin/u);
-  await page.press("Add 2 services for ada@example.com");
+  await page.press("Choose services for ada@example.com");
   assert.deepEqual(boxes().slice(1), [
     "Google Admin: ticked",
     "Google Drive: ticked",
@@ -480,11 +601,11 @@ test("the choice of one account leaves another's waiting sign-in alone", async (
       identity: { id: "u2", name: "work@example.com" },
     }),
   ]);
-  await page.press("Add 2 services for ada@example.com");
+  await page.press("Choose services for ada@example.com");
   await page.settled(/for ada@example\.com\./u);
   await page.submit();
   await page.shows(/likely reason/u);
-  await page.press("Add 2 services for Work");
+  await page.press("Choose services for Work");
   await page.tick("Google Admin");
   await page.tick("Google Drive");
   await page.submit();

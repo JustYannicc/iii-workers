@@ -56,6 +56,7 @@ import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import { fromItsTab, isHere, SignInTabs } from "./sign-in-here.ts";
 import { refusedRedirect, SignIns } from "./sign-in.ts";
+import type { Finished } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
 import { findForStart, mayStart } from "./start-service.ts";
 import { findStepService } from "./steps-records.ts";
@@ -67,6 +68,7 @@ import {
   leaveCallback,
   ownPage,
   tellPage,
+  toStep,
 } from "./way-back.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
 import type { WebStarted } from "./web-sign-in.ts";
@@ -778,6 +780,41 @@ export const startPageLive = implement(startPage, (request) =>
   })
 );
 
+/** The way to the next page of the same press, in the same tab; nothing once the press is over. */
+const goesOn = Effect.fnUntraced(function* goesOn(
+  attempt: string,
+  state: string | undefined,
+  { again, next, record, service }: Finished
+) {
+  if (next === undefined) {
+    yield* (yield* Attempts).setStep(attempt, undefined);
+    return;
+  }
+  (yield* EvlogLogger).set({
+    connect: { account: record.account, next: next.suite },
+  });
+  if (again !== true) {
+    yield* (yield* SignInTabs).move(state, next.state, next.expiresAt);
+  }
+  return yield* toStep(attempt, pages.stepPage(suiteName(service), next));
+});
+
+/**
+ * Why a callback has to ask again, if it has to: the browser has not said which tab it opened, or
+ * the same answer came before, as a reload sends it, and is being finished.
+ */
+const waitsFor = Effect.fnUntraced(function* waitsFor(
+  fromTab: "yes" | "no" | "not_yet",
+  state: string | undefined
+) {
+  if (fromTab === "not_yet") {
+    return "tab" as const;
+  }
+  return fromTab === "yes" && (yield* SignIns).finishing(state)
+    ? ("finishing" as const)
+    : undefined;
+});
+
 /** How soon a callback that waits for its tab's browser asks again. */
 const AGAIN_SECONDS = 2;
 
@@ -797,10 +834,10 @@ export const callbackPageLive = implement(
       // A sign-in started in iii's browser finishes only from the tab connect opened for it; a
       // callback from anywhere else leaves the sign-in waiting for its own.
       const fromTab = yield* fromItsTab(query_params.state, headers);
-      if (fromTab === "not_yet") {
-        // The browser has not said which tab it opened yet: this page asks again by itself, and
-        // the sign-in waits, not used up.
-        log.set({ connect: { waiting: "tab" } });
+      const waits = yield* waitsFor(fromTab, query_params.state);
+      if (waits !== undefined) {
+        // This page asks again by itself, and the sign-in waits, not used up.
+        log.set({ connect: { waiting: waits } });
         return pages.page(
           200,
           "Finishing the sign-in",
@@ -819,6 +856,16 @@ export const callbackPageLive = implement(
       const signIns = yield* SignIns;
       const attempt = signIns.attemptOf(query_params.state);
       const finished = yield* signIns.finish(query_params).pipe(Effect.result);
+      if (finished._tag === "Success" && attempt !== undefined) {
+        const step = yield* goesOn(
+          attempt,
+          query_params.state,
+          finished.success
+        );
+        if (step !== undefined) {
+          return step;
+        }
+      }
       // A sign-in started in iii's browser ends here either way: its tab closes, and its panel.
       // First the page hears of it: once it has asked how, it has opened the panel there is to close.
       if (attempt !== undefined && (yield* isHere(query_params.state))) {

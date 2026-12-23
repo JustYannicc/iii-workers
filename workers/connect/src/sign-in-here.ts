@@ -158,13 +158,16 @@ export interface SignInOf {
   readonly account: string;
 }
 
+/** A person may consent in the last second: its answer is still being finished after the expiry. */
+const FINISHES_WITHIN_MS = 60_000;
+
 interface Pending {
   readonly of: SignInOf;
   tab: string | undefined;
   ended: boolean;
   /** A later sign-in for the same account took its place. */
   replaced?: true;
-  readonly until: number;
+  until: number;
   readonly arrived: Deferred.Deferred<string | undefined>;
 }
 
@@ -190,6 +193,12 @@ interface Tabs {
   readonly replaceEarlier: (
     state: string,
     forget: (earlier: string) => Effect.Effect<void>
+  ) => Effect.Effect<void>;
+  /** The next sign-in of the same press takes over the tab of the one that finished. */
+  readonly move: (
+    from: string | undefined,
+    to: string,
+    until: number
   ) => Effect.Effect<void>;
   /** A sign-in whose tab never opened: forgotten. */
   readonly forget: (state: string) => Effect.Effect<void>;
@@ -233,19 +242,33 @@ export const signInTabsLayer = (
       let before: PanelBefore;
       let finished = false;
       let closing = 0;
-      const tidy = (at: number) => {
-        // The browser closed these itself (their ttl is the sign-in's expiry).
-        for (const [state, held] of pending) {
-          if (held.until <= at) {
+      const stop = (tab: string) =>
+        call(browserStop, { session_id: tab }).pipe(
+          Effect.tapError(() =>
+            Effect.logWarning("a sign-in's tab was not closed")
+          ),
+          // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
+          Effect.ignore,
+          Effect.provideContext(env)
+        );
+      // A tab has the time of every page of its press: one whose sign-in ran out on an earlier page
+      // is of no use any more, and nothing else would close it when the person tries again.
+      const tidy = Effect.gen(function* tidy() {
+        const at = yield* Clock.currentTimeMillis;
+        for (const [state, { tab, until }] of pending) {
+          if (until + FINISHES_WITHIN_MS <= at) {
             pending.delete(state);
+            if (tab !== undefined) {
+              yield* stop(tab).pipe(Effect.forkIn(scope));
+            }
           }
         }
-      };
+      });
       const leavePanel = Effect.gen(function* leave() {
         if (!finished) {
           return;
         }
-        tidy(yield* Clock.currentTimeMillis);
+        yield* tidy;
         // The browser's list says which sign-ins still have a tab there. One whose tab is not known
         // yet is about to: it keeps the panel.
         const opens = [...pending.values()].some(
@@ -270,15 +293,6 @@ export const signInTabsLayer = (
           Effect.asVoid
         );
       };
-      const stop = (tab: string) =>
-        call(browserStop, { session_id: tab }).pipe(
-          Effect.tapError(() =>
-            Effect.logWarning("a sign-in's tab was not closed")
-          ),
-          // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
-          Effect.ignore,
-          Effect.provideContext(env)
-        );
       const close = (tab: string, afterMs: number) =>
         leaving(Effect.sleep(afterMs).pipe(Effect.andThen(stop(tab))));
       // The panel is left to the sign-ins still under way, the one that took its place among them.
@@ -333,6 +347,15 @@ export const signInTabsLayer = (
               }
             }
           }),
+        move: (from, to, until) =>
+          Effect.sync(() => {
+            const held = from === undefined ? undefined : pending.get(from);
+            if (from !== undefined && held !== undefined) {
+              pending.delete(from);
+              held.until = until;
+              pending.set(to, held);
+            }
+          }),
         forget: (state) =>
           Effect.gen(function* forget() {
             const held = pending.get(state);
@@ -344,7 +367,7 @@ export const signInTabsLayer = (
           }),
         opening: (state, until, of, panel) =>
           Effect.gen(function* opening() {
-            tidy(yield* Clock.currentTimeMillis);
+            yield* tidy;
             if (pending.size === 0 && closing === 0) {
               before = panel;
               finished = false;
@@ -527,7 +550,8 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       allow: [allowedPath(base.value)],
       incognito: input.private === true,
       preview: true,
-      ttl_ms: Math.max(1, Math.ceil(started.expiresAt - at)),
+      // The one tab goes through every page of the press, each with its own time.
+      ttl_ms: Math.max(1, Math.ceil(started.expiresAt - at) * started.pages),
       url: started.url,
     }).pipe(
       Effect.option,

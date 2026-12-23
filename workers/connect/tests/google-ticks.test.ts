@@ -1,5 +1,5 @@
-// Which Google services start ticked, from the workers' own descriptions: everything but those the
-// person should choose themselves, and none that would send a Google token anywhere but to Google.
+// What the Google workers' own descriptions make of the checklist: everything ticked, and none that
+// would send a Google token anywhere but to Google.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -18,7 +18,10 @@ import * as photos from "../../google-photos/src/service.ts";
 import * as sheets from "../../google-sheets/src/service.ts";
 import * as slides from "../../google-slides/src/service.ts";
 import * as youtube from "../../youtube/src/service.ts";
-import { sendsTo, whyNotWords } from "../src/service-choice.ts";
+import { cannotUse, sendsTo, whyNotWords } from "../src/service-choice.ts";
+
+/** What private Google accounts end in, which no Workspace manages. */
+const PRIVATE_MAIL = "gmail.com";
 
 const all = [
   admin.service,
@@ -43,21 +46,32 @@ const all = [
   youtube.service,
 ].map(({ service }) => service);
 
-test("every Google service starts ticked but Admin, the directory, Google Cloud's and Google Health's", () => {
-  const unticked = all.flatMap((service) => {
-    const outside = sendsTo(service, true);
-    const why = service.unticked_because;
-    return outside === undefined && why === undefined ? [] : [service.id];
-  });
-  assert.deepEqual(unticked.toSorted(), [
-    "google-admin",
-    "google-cloud",
-    "google-cloud-create",
-    "google-cloud-enable",
-    "google-cloud-services",
-    "google-contacts-directory",
-    ...health.SERVICES.map(({ service }) => service.id).toSorted(),
-  ]);
+test("every Google service starts ticked", () => {
+  assert.deepEqual(
+    all.filter(
+      (service) =>
+        sendsTo(service, true) !== undefined ||
+        service.unticked_because !== undefined
+    ),
+    []
+  );
+});
+
+test("Google Cloud and Google Health are kept apart, and only a Workspace service leaves private Gmail out", () => {
+  const apart = Map.groupBy(all, ({ suite }) => suite?.id);
+  assert.deepEqual(
+    new Set(apart.keys()),
+    new Set(["google", "google-cloud", "google-health"])
+  );
+  assert.equal(apart.get("google-cloud")?.length, 4);
+  assert.equal(apart.get("google-health")?.length, health.SERVICES.length);
+  assert.deepEqual(
+    all.flatMap((each) =>
+      cannotUse(each, `ada@${PRIVATE_MAIL}`) ? [each.id] : []
+    ),
+    ["google-admin", "google-contacts-directory"]
+  );
+  assert.ok(!all.some((each) => cannotUse(each, "ada@example.com")));
 });
 
 test("each says what it is for in words connect takes, and sends its token to Google alone", () => {

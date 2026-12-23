@@ -28,6 +28,7 @@ import {
   personMatcher,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
+import { apartOf, appSuite } from "./apart.ts";
 import { CheckRetry, missedRead } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
 import {
@@ -42,6 +43,7 @@ import {
 } from "./contracts.ts";
 import type { AccountEvent } from "./contracts.ts";
 import { displayName, isNamed } from "./display-name.ts";
+import { freeName, isOwnLabel } from "./own-label.ts";
 import { collection } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
 import {
@@ -645,6 +647,25 @@ export const membersOf = Effect.fnUntraced(function* membersOf(suite: string) {
     .toSorted((a, b) => a.id.localeCompare(b.id));
 });
 
+/** membersOfApp, among services already read. */
+export const appMembers = (suite: string, all: readonly Service[]) => {
+  const sorted = all
+    .filter((service) => appSuite(suiteOf(service)) === suite)
+    .toSorted((a, b) => a.id.localeCompare(b.id));
+  const own = sorted.filter((service) => suiteOf(service) === suite);
+  return own.length > 0 ? own : sorted;
+};
+
+/**
+ * The services an OAuth app is set for under a suite's name: the suite's own, or, while none of them
+ * runs, those of the suites kept apart that sign in through it.
+ */
+export const membersOfApp = Effect.fnUntraced(function* membersOfApp(
+  suite: string
+) {
+  return appMembers(suite, yield* services.list);
+});
+
 /**
  * The suite an id means, for functions that take either: a suite such as google, or any service,
  * which means its suite. Answers the suite and a service of it to name it by.
@@ -661,6 +682,35 @@ export const findSuite = Effect.fnUntraced(function* findSuite(
   const preferred = prefer === undefined ? undefined : members.find(prefer);
   const service = preferred ?? members[0] ?? (yield* findService(id));
   return { service, suite: suiteOf(service) };
+});
+
+/**
+ * The suite whose accounts an id means. google-cloud is a suite kept apart and a service's id: while
+ * an older worker has that service in Google's own suite, the name still means the suite kept apart,
+ * never Gmail's account.
+ */
+export const suiteOfAccounts = Effect.fnUntraced(function* suiteOfAccounts(
+  id: string
+) {
+  const found = yield* findSuite(id);
+  const apart = apartOf(id);
+  return apart === undefined || found.suite === id
+    ? found
+    : {
+        service: { ...found.service, suite: { id, name: apart.name } },
+        suite: id,
+      };
+});
+
+/** The suite whose OAuth apps an id means, and a service that signs in through them (membersOfApp). */
+export const findAppSuite = Effect.fnUntraced(function* findAppSuite(
+  id: string
+) {
+  const [first] = Option.isSome(yield* services.get(id))
+    ? []
+    : yield* membersOfApp(id);
+  const service = first ?? (yield* findSuite(id)).service;
+  return { service, suite: appSuite(suiteOf(service)) };
 });
 
 /** How a service is connected: through its own sign-in page, or with a key. */
@@ -738,6 +788,66 @@ export const accountsOf = Effect.fnUntraced(function* accountsOf(
   return all
     .filter((record) => service === undefined || record.service === service)
     .toSorted(accountOrder);
+});
+
+/** Every account that signed in through a suite's OAuth apps, those of suites kept apart too. */
+export const accountsOfApp = Effect.fnUntraced(function* accountsOfApp(
+  suite: string
+) {
+  return (yield* accountsOf()).filter(
+    (record) => appSuite(record.service) === appSuite(suite)
+  );
+});
+
+/** The other person a name belongs to in any suite of the app, if it does. */
+export const someoneElses = Effect.fnUntraced(function* someoneElses(
+  suite: string,
+  person: string,
+  name: string
+) {
+  return (yield* accountsOfApp(suite)).some(
+    ({ account, identity }) => account === name && identity.id !== person
+  );
+});
+
+/**
+ * What a person's account is called in a suite: what it is called there already, else the name asked
+ * for. In the suites of one app a name is one person's: whoever names an account in Google and then
+ * in Google Cloud means the same one. So a name that is someone else's in any of them becomes a free
+ * one, or the one the person goes by in another of them.
+ */
+export const nameFor = Effect.fnUntraced(function* nameFor(
+  suite: string,
+  person: string,
+  name: string
+) {
+  const all = yield* accountsOfApp(suite);
+  const theirs = all.filter(({ identity }) => identity.id === person);
+  const here = theirs.find(({ service }) => service === suite);
+  if (here !== undefined) {
+    return here.account;
+  }
+  const others = new Set(
+    all.flatMap(({ account, identity }) =>
+      identity.id === person ? [] : [account]
+    )
+  );
+  if (!others.has(name)) {
+    return name;
+  }
+  const known = theirs.find(({ account }) => !others.has(account));
+  if (known !== undefined) {
+    return known.account;
+  }
+  // A name connect gave by itself stays one: the page shows who the account is instead of it.
+  if (isOwnLabel(name)) {
+    return freeName([...others]);
+  }
+  let free = name;
+  for (let n = 2; others.has(free); n += 1) {
+    free = `${name.slice(0, 28)}-${n}`;
+  }
+  return free;
 });
 
 /**
@@ -1030,6 +1140,7 @@ export const renewalInto = (
     reason: _reason,
     renewed_at: _renewed,
     signed_in_at: _signedIn,
+    not_for_account: _notFor,
     withheld: _withheld,
     ...kept
   } = stored;
@@ -1647,7 +1758,10 @@ const shown = (
       (id) =>
         !turnedOn.includes(id) &&
         registered.some(
-          (service) => service.id === id && suiteOf(service) === record.service
+          // A choice made on one list covers the suites kept apart from it too.
+          (service) =>
+            service.id === id &&
+            appSuite(suiteOf(service)) === appSuite(record.service)
         )
     );
   const refusal = blockedSite(record, place, registered);
@@ -1679,10 +1793,15 @@ const shown = (
       "reason",
       "secret",
       "signed_in_at",
+      "not_for_account",
       "withheld",
     ]),
     ...choiceAfter(undefined, {
-      asked: known(record.withheld),
+      asked: known([
+        ...(record.withheld ?? []),
+        ...(record.not_for_account ?? []),
+      ]),
+      notFor: known(record.not_for_account),
       leftOut: known(record.left_out),
       on: turnedOn,
     }),

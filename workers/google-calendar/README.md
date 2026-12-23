@@ -52,18 +52,7 @@ Whoever runs the engine sets up one Google OAuth app once ([connect's README, "S
 pnpm call connect::accounts::sign-in '{"service":"google-calendar","account":"work"}'   # the link to open
 ```
 
-Calendar asks Google for six scopes, the narrowest that cover the functions, each checked on its method's reference page:
-
-| Scope | For |
-| --- | --- |
-| `https://www.googleapis.com/auth/calendar.events` | Events on every calendar: read, list, create, change, move, import, answer, delete |
-| `https://www.googleapis.com/auth/calendar.events.freebusy` | Busy times on calendars the account can see |
-| `https://www.googleapis.com/auth/calendar.calendarlist` | The account's list of calendars: read, add, change how one shows, remove |
-| `https://www.googleapis.com/auth/calendar.calendars` | Calendars themselves: read, create, rename, delete, clear, transfer |
-| `https://www.googleapis.com/auth/calendar.acls` | Who a calendar is shared with: read, share, change, stop sharing |
-| `https://www.googleapis.com/auth/calendar.settings.readonly` | The account's Calendar settings, read only |
-
-Google's single `calendar` scope covers all six; asking for them one by one says what each part may do, and leaves out writing the account's settings. Colours are readable with any of them. Adding a scope later makes every connected account sign in again.
+Calendar asks Google for one scope, `https://www.googleapis.com/auth/calendar`. It covers all of Calendar: events, busy times, the account's list of calendars, the calendars themselves, who they are shared with, and the settings. An account connected before with the six narrower scopes keeps working as it is.
 
 ## Functions
 
@@ -119,7 +108,7 @@ Each of these is something a person does in Google Calendar that Google's API do
 | `google-calendar::events::restore` | Restore a deleted event from the bin | A patch to status `confirmed` once proven on a real account; else browser: Settings, Bin |
 | `google-calendar::events::propose-time` | Propose a new time to the organizer | Browser: the event's Propose a new time |
 | `google-calendar::events::change-owner` | Give an event to another person to own | Browser: the event's Change owner |
-| `google-calendar::events::email-guests` | Email an event's guests | A `gmail::send` still to be added to the `gmail` worker (scope `gmail.send`), or iii's `email::send` from an email-worker account for the same address, to the addresses `google-calendar::events::get` answers |
+| `google-calendar::events::email-guests` | Email an event's guests | A `gmail::send` still to be added to the `gmail` worker, or iii's `email::send` from an email-worker account for the same address, to the addresses `google-calendar::events::get` answers |
 | `google-calendar::calendars::print` | Print calendars as a PDF | Browser: Print, saved with `browser::pdf`; the events themselves come from `google-calendar::agenda` |
 | `google-calendar::appointment-schedules::create` | Make a booking page | Browser: Create, Appointment schedule |
 | `google-calendar::settings::update` | Change a Calendar setting | Browser: Settings |

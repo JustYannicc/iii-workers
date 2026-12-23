@@ -8,8 +8,8 @@
 //   pnpm --filter connect dev
 //   node --env-file=.env --import ./scripts/engine-check.ts packages/google-suite/live/sign-in.ts workers/gmail/src/service.ts workers/google-drive/src/service.ts
 //
-// On the Connections page give the Google app any client ID, then press Connect Google. Two people
-// can sign in, Ada and Work. It takes a sign-in only back to an address on this machine.
+// On the Connections page give the Google app any client ID, then press Connect Google. Three people
+// can sign in: Ada, Work, and one with a private Gmail address, who has no Workspace. It takes a sign-in only back to an address on this machine.
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -26,9 +26,12 @@ refuseSharedEngine();
 
 const PORT = Number(process.env.STAND_IN_PORT ?? "4390");
 const ORIGIN = `http://127.0.0.1:${PORT}`;
+/** What private Google accounts end in, which no Workspace manages. */
+const PRIVATE_MAIL = "gmail.com";
 const PEOPLE = new Map([
   ["ada", "ada@example.com"],
   ["work", "work@example.com"],
+  ["private", `private@${PRIVATE_MAIL}`],
 ]);
 const LIFETIME_SECONDS = 3600;
 
@@ -103,9 +106,12 @@ const consent = (response: ServerResponse, asked: URLSearchParams) => {
     (scope) =>
       `<label><input type="checkbox" name="scope" value="${escaped(scope)}" checked> ${escaped(scope.replace("https://www.googleapis.com/auth/", ""))}</label>`
   );
-  const people = [...PEOPLE].map(
-    ([id, email], index) =>
-      `<label><input type="radio" name="person" value="${id}"${index === 0 ? " checked" : ""}> ${email}</label>`
+  // Whom connect names was just signed in: Google then asks for consent alone.
+  const known = asked.get("login_hint") ?? "";
+  const choose = PEOPLE.has(known) ? [known] : [...PEOPLE.keys()];
+  const people = choose.map(
+    (id, index) =>
+      `<label><input type="radio" name="person" value="${id}"${index === 0 ? " checked" : ""}> ${PEOPLE.get(id) ?? ""}</label>`
   );
   page(
     response,

@@ -3,6 +3,10 @@ import { Option } from "effect";
 /** The exact address sent at registration, authorization and token exchange. */
 export const callbackUri = (base: string) => `${base}/connect/callback`;
 
+/** The address a callback is under: callbackUri the other way round. */
+export const baseOf = (address: string) =>
+  address.slice(0, address.length - callbackUri("").length);
+
 /** The callback naming only an attempt: where a tab goes back to once its sign-in ended. */
 export const attemptUri = (base: string, attempt: string) =>
   `${callbackUri(base)}?attempt=${encodeURIComponent(attempt)}`;

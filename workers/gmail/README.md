@@ -49,10 +49,10 @@ Gmail asks Google for two scopes, besides who signed in:
 
 | Scope | For |
 | --- | --- |
-| `https://www.googleapis.com/auth/gmail.modify` | Reading, labels, trash, drafts and sending them, history, import and insert, watch |
+| `https://mail.google.com/` | Reading, labels, trash, drafts and sending them, history, import and insert, watch. It is Gmail's widest scope, which also allows deleting for good and Gmail's IMAP and SMTP: asked for from the start, so nobody signs in again when a function needs it |
 | `https://www.googleapis.com/auth/gmail.settings.basic` | Filters, and the IMAP, POP, language, vacation, send-as, S/MIME and client-side encryption settings |
 
-An account connected with `gmail.readonly` only signs in again.
+An account connected before with a narrower scope (`gmail.modify`, `gmail.readonly`) keeps what that scope allows until it signs in again.
 
 ## Gmail and the `email` worker
 
@@ -68,7 +68,7 @@ iii's stock [`email`](https://github.com/iii-hq/workers/tree/main/email) worker 
 A Gmail account becomes an `email` account on Gmail's own IMAP and SMTP servers (`imap.gmail.com:993`, `smtp.gmail.com:587`). Today that is an [app password](https://support.google.com/accounts/answer/185833) in `email`'s configuration, beside the sign-in connect holds. With connect, the same sign-in will serve both once two things exist, neither of which does yet:
 
 - `email` logs in with an OAuth access token (`AUTHENTICATE XOAUTH2` for IMAP, `XOAUTH2` for SMTP), taking `{ type: "oauth", username, access_token, expires_at? }` (`oauth2` is accepted too) from `auth::get_token` under `email::<account>`: offered upstream as [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112), see `docs/upstream.md`.
-- connect answers that call with a fresh access token for the Google account, with the scope `https://mail.google.com/` that Gmail's IMAP and SMTP require. That is a third Gmail scope, the widest one, asked only of accounts that turn mail-by-IMAP on.
+- connect answers that call with a fresh access token for the Google account, with the scope `https://mail.google.com/` that Gmail's IMAP and SMTP require, which every new sign-in asks for.
 
 ## What a person does in Gmail, and how
 
@@ -108,7 +108,7 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Delete, restore from trash | `… ::modify` (`trash`) |  |  |
 | Report spam, not spam | `… ::modify` (`spam`) |  |  |
 | Select all that match and act | `gmail::messages::search` or `::list`, then `gmail::messages::modify` |  |  |
-| Delete forever, empty trash, empty spam |  | planned: `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` (an opt-in full-access Gmail service in connect) |  |
+| Delete forever, empty trash, empty spam |  | planned: `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` (not built yet) |  |
 | Report phishing |  | planned: `gmail::messages::report-phishing` (browser) |  |
 | Mute a conversation |  | planned: `gmail::threads::mute` (browser) |  |
 | Snooze, unsnooze, see snoozed |  | built: `gmail::snoozed::create`, `::cancel`, `::list` (archive, durable wait, back unread) |  |
@@ -219,7 +219,7 @@ What the reads return is a person's mail and settings, and every other function 
 
 ## Signalbox tools → where
 
-Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's API. **69 are ported** to a function of their own (the media uploads are the upload endpoint the draft, import and insert functions use above 5 MiB), **13 are covered** by another function (a get by its list, update by patch, trash by modify, `gmail.send` and `messages.send` by drafts or `email::send`), and **13 are planned routes** whose functions refuse with `NotOffered` (permanent deletes need the widest scope; delegates, adding, removing and verifying send-as and forwarding addresses, and changing auto-forwarding are open only to an administrator's service account). None is dropped. The pull request lists every tool.
+Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's API. **69 are ported** to a function of their own (the media uploads are the upload endpoint the draft, import and insert functions use above 5 MiB), **13 are covered** by another function (a get by its list, update by patch, trash by modify, `gmail.send` and `messages.send` by drafts or `email::send`), and **13 are planned routes** whose functions refuse with `NotOffered` (permanent deletes are not built yet; delegates, adding, removing and verifying send-as and forwarding addresses, and changing auto-forwarding are open only to an administrator's service account). None is dropped. The pull request lists every tool.
 
 ## Files
 

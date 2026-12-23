@@ -174,7 +174,7 @@ const steps = (
   }: typeof setupOAuthClients.output.Type.callbacks
 ) => [
   "Open Google Auth Platform in this project. Under Branding, configure the app name, support email and contact information.",
-  "Under Audience, choose Internal for a Workspace-only app or External. For External in Testing, add the people who will sign in as test users.",
+  "Under Audience, choose Internal for a Workspace-only app or External. For External, press Publish app before anyone signs in: in Testing, every sign-in ends after 7 days.",
   "Enable the required APIs in APIs & Services. Configure their OAuth scopes under Data Access.",
   pickClient(client),
   connect.state === "available"

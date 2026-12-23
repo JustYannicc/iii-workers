@@ -11,8 +11,8 @@ import type { States } from "./cursor.ts";
 import type { Building } from "./points.ts";
 import { service } from "./service.ts";
 
-/** The suite connect keeps every Google account under. */
-const SUITE = "google";
+/** The suite connect keeps Google Health's own sign-ins under. */
+const SUITE = "google-health";
 
 /** The accounts the pull can read, and the ones waiting for a person. */
 export interface Listed {

@@ -21,7 +21,7 @@ import * as contracts from "../src/contracts.ts";
 import { pointsAt } from "../src/google.ts";
 import { logRequest } from "../src/logs.ts";
 import { asJson, bodyOf } from "../src/points.ts";
-import { versionOf, writeScopeOf } from "../src/routes.ts";
+import { readerOf, versionOf, writeScopeOf } from "../src/routes.ts";
 import { SERVICES } from "../src/service.ts";
 import { DATA_TYPES, payloadField } from "../src/types.ts";
 import {
@@ -204,17 +204,24 @@ const built = [
 ].map(({ body, type }) => ({
   request: { body, method: "POST" as const, ...pointsAt(type) },
   scopes: [writeScopeOf(type) ?? `no scope logs ${type}`],
+  type,
 }));
 
-const Scoped = Schema.Struct({ scopes: Schema.Array(Schema.String) });
+const Scoped = Schema.Struct({
+  more_scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+  scopes: Schema.Array(Schema.String),
+});
 
-/** The scopes a service of this worker asks Google for. */
+/** The scopes a service of this worker asks Google for, those it can do without too. */
 const scopesOf = (id: string): readonly string[] =>
   Option.match(
     Schema.decodeUnknownOption(Scoped)(
       SERVICES.find((each) => each.id === id)?.service.auth
     ),
-    { onNone: () => [], onSome: (auth) => auth.scopes }
+    {
+      onNone: () => [],
+      onSome: (auth) => [...auth.scopes, ...(auth.more_scopes ?? [])],
+    }
   );
 
 /** A request goes to a method of its version's document that takes one of `scopes`, with query
@@ -266,6 +273,29 @@ test("every log's request goes to create of its version's document, with its typ
     assert.equal(
       methodFor(docOf(request.path), "POST", request.path)?.id,
       "health.users.dataTypes.dataPoints.create"
+    );
+  }
+});
+
+test("no service needs a scope that writes what it reads", () => {
+  for (const { id, service } of SERVICES) {
+    assert.ok(service.auth.type === "oauth2");
+    assert.deepEqual(
+      service.auth.scopes.filter((scope) => scope.endsWith(".writeonly")),
+      // Google reads nutrition with its write scope and no other.
+      id === "google-health-nutrition"
+        ? ["https://www.googleapis.com/auth/googlehealth.nutrition.writeonly"]
+        : []
+    );
+  }
+});
+
+test("the service a logged type is read through asks for the scope that writes it too", () => {
+  for (const { scopes, type } of built) {
+    const asked = scopesOf(readerOf(type).id);
+    assert.ok(
+      scopes.every((scope) => asked.includes(scope)),
+      `${type}'s service asks for ${scopes.join(", ")}`
     );
   }
 });

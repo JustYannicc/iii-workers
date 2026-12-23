@@ -89,6 +89,15 @@ export const leaveCallback = Effect.fnUntraced(function* leaveCallback(
   return pages.redirect(withoutFragment(url.href));
 });
 
+/** The tab leaves the callback for the page that takes it to the next sign-in of the same press. */
+export const toStep = Effect.fnUntraced(function* toStep(
+  attempt: string,
+  page: PageResponse
+) {
+  yield* (yield* Attempts).setStep(attempt, page);
+  return yield* toBack(attempt);
+});
+
 /** Whether a request to the callback carries a provider's answer, which no page may stay at. */
 export const fromProvider = (query: Readonly<Record<string, string>>) =>
   query.state !== undefined ||
@@ -111,6 +120,12 @@ export const comeBack = Effect.fnUntraced(function* comeBack({
 }: Readonly<Record<string, string>>) {
   const log = yield* EvlogLogger;
   const attempts = yield* Attempts;
+  // Not over yet: the same press goes on to its next sign-in.
+  const step = yield* attempts.stepOf(attempt);
+  if (Option.isSome(step)) {
+    log.set({ connect: { back: "next" } });
+    return step.value;
+  }
   yield* endedAtMcpClient(attempt, outcome);
   const back = yield* attempts.backTo(attempt);
   if (attempt === undefined || Option.isNone(back)) {

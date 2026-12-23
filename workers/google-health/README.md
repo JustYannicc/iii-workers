@@ -49,23 +49,23 @@ Google allows 300 requests a minute per person by default, and 2.5 a second (150
 
 ### Connecting
 
-Google Health is several services of the Google suite in connect. `google-health` reads the everyday data and each additional service is opt-in. In the list a person connects from, each of them starts unticked, because Google may refuse health data while the account also has other Google services on. Connect turns a service on only when all its scopes were granted, so an account is read without ever granting a write, an ECG or a cycle. Scopes below are under `https://www.googleapis.com/auth/googlehealth.`:
+Google Health is several services in connect, with a grant of their own that Google gives in the same press as the rest of Google. `google-health` reads the everyday data and each additional service is opt-in. In the list a person connects from, each of them is ticked, to untick what the account does not need. Connect turns a service on only when all its `.readonly` scopes were granted (and nutrition's one scope), so an account is read without ever granting an ECG or a cycle. Scopes below are under `https://www.googleapis.com/auth/googlehealth.`:
 
 | Service (shown as) | Scopes | Functions |
 | --- | --- | --- |
-| `google-health` (Google Health) | `activity_and_fitness.readonly`, `health_metrics_and_measurements.readonly`, `sleep.readonly`, `settings.readonly` (`pairedDevices.list` takes no other) | The pull, identity, devices, data points, roll-ups, origins, `settings::get` |
+| `google-health` (Google Health) | `activity_and_fitness`, `health_metrics_and_measurements`, `sleep` and `settings`, each `.readonly` and `.writeonly` (`pairedDevices.list` takes only `settings.readonly`) | The pull, identity, devices, data points, roll-ups, origins, `settings::get` |
 | `google-health-heart-rhythm` (… (ECG and irregular rhythm)) | `ecg.readonly`, `irn.readonly` | `ecg::list`, `rhythm-notifications::list`, `rhythm-notifications::status` |
 | `google-health-location` (… (workout routes)) | `activity_and_fitness.readonly`, `location.readonly`: the TCX export takes both in one token | `exercises::route` |
 | `google-health-nutrition` (… (food and water)) | `nutrition.writeonly` (Google has no scope that reads nutrition; this one reads only what this OAuth app logged, and this worker logs nothing) | `data-points::list` and `daily::roll-up` of `nutrition-log` and `hydration-log` |
-| `google-health-cycle` (… (cycle)) | `reproductive_health.readonly` | `data-points::list` of `menstrual-period` and `ovulation-test` |
-| `google-health-mind` (… (mind and symptoms)) | `mindfulness.readonly`, `logged_symptoms.readonly` | `data-points::list` of `moods`, `symptoms` and `mindfulness-session` |
-| `google-health-profile` (… (profile)) | `profile.readonly` | `profile::get` |
+| `google-health-cycle` (… (cycle)) | `reproductive_health.readonly`, `reproductive_health.writeonly` | `data-points::list` of `menstrual-period` and `ovulation-test` |
+| `google-health-mind` (… (mind and symptoms)) | `mindfulness` and `logged_symptoms`, each `.readonly` and `.writeonly` | `data-points::list` of `moods`, `symptoms` and `mindfulness-session` |
+| `google-health-profile` (… (profile)) | `profile.readonly`, `profile.writeonly` | `profile::get` |
 
-No service asks for a scope that logs or changes settings (the other `.writeonly` scopes): the ten logs and `google-health::settings::set` refuse, so nobody is asked to grant a scope nothing uses.
+The `.writeonly` scopes are asked for with the reads, so nobody signs in again once logging works; leaving one unticked on Google's page changes nothing else. Today the ten logs and `google-health::settings::set` refuse, and this worker writes nothing.
 
-**Beside other Google services it may be refused.** Google Health has been reported to answer 403 `DISALLOWED_OAUTH_SCOPES` to a token that also carries another Google API's scopes. An account with Gmail or Drive on has such a token, so **Connections** says that Health may not work yet there.
+**Google Health has a grant of its own** because it has been reported to answer 403 `DISALLOWED_OAUTH_SCOPES` to a token that also carries another Google API's scopes. One press on **Connections** gets both.
 
-Google keeps one token per account with every scope granted so far, so a request through one service carries the scopes of the others turned on too; the service a request names is what connect checks is on. A function whose service is not on fails with connect's `SignInRequired` and the link that turns it on.
+Google keeps one token for that grant with every scope in it, so a request through one service carries the scopes of the others turned on too; the service a request names is what connect checks is on. A function whose service is not on fails with connect's `SignInRequired` and the link that turns it on.
 
 Whoever runs the engine uses the suite's one Google OAuth app ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and, once, in its Google Cloud project:
 
@@ -75,7 +75,7 @@ Whoever runs the engine uses the suite's one Google OAuth app ([connect's README
 
 Most Google Health scopes are restricted ([Google Health API, "App verification"](https://developers.google.com/health/app-verification)). Google says an app it has not verified shows a warning at consent, which a person passes through **Advanced**, and "will be limited to 100 new users until it is verified" ([Google Cloud Help, "Unverified apps"](https://support.google.com/cloud/answer/7454865)). How that cap counts the people of one suite app that also serves Gmail, Drive and the rest is not established here; whoever runs the engine reads Google's page and decides whether to have the app verified.
 
-Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. In the list that opens, tick Google Health and those of its additional services the account should hand over: they start unticked. **Choose services** in the account's menu adds one later.
+Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. The list that opens has Google Health and its additional services ticked: untick what the account should not hand over. Google asks for them on a page of their own. **Choose services** in the account's menu adds one later.
 
 A Google account that has never set up Google Health (or the Fitbit app on it) has no health data: every function fails with `HealthNotSetUp` and the link where the person sets it up.
 

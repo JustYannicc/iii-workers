@@ -303,7 +303,10 @@ const connectionStatus = (suite: SuiteRow) => {
 };
 
 const offersAnother = (suite: SuiteRow, paired: boolean) =>
-  !paired && suite.accounts.length > 0 && rowOffers(suite) === "another";
+  !paired &&
+  suite.apart !== true &&
+  suite.accounts.length > 0 &&
+  rowOffers(suite) === "another";
 
 /** Only a first, unambiguous Connect can confirm the account and app shown on the row. */
 const firstConsent = (

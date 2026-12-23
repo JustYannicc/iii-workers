@@ -80,7 +80,7 @@ export const plannedLive = [
     emailGuests,
     "Email an event's guests",
     "Google's Calendar API emails guests only to notify them of a change (sendUpdates), never a message of the caller's own.",
-    "the guests' addresses from google-calendar::events::get, sent by a gmail::send still to be added to the gmail worker (with the gmail.send scope), or by iii's email worker (email::send) from an email-worker account set up for the same address."
+    "the guests' addresses from google-calendar::events::get, sent by a gmail::send still to be added to the gmail worker, or by iii's email worker (email::send) from an email-worker account set up for the same address."
   ),
   refuse(
     createAppointmentSchedule,

@@ -7,13 +7,13 @@ const google = suites.google({
   base_url: "https://gmail.googleapis.com",
   id: "gmail",
   name: "Gmail",
-  // gmail.modify: reading, labels, trash, drafts, sending a draft and listing the send-as
-  // addresses; it cannot delete a message for good, which nothing here does. gmail.settings.basic:
-  // creating and deleting filters, which gmail.modify does not cover. Adding a scope later makes
-  // every account sign in again.
+  // Everything Gmail offers a person's own sign-in, so an account signs in once and not again for
+  // each function added later. mail.google.com: reading, labels, trash, drafts, sending, deleting
+  // for good, and Gmail's IMAP and SMTP. gmail.settings.basic: creating and deleting filters and
+  // the other settings, which mail.google.com does not cover.
   // https://developers.google.com/workspace/gmail/api/auth/scopes
   scopes: [
-    "https://www.googleapis.com/auth/gmail.modify",
+    "https://mail.google.com/",
     "https://www.googleapis.com/auth/gmail.settings.basic",
   ],
   // A client-side encryption key pair's kaclsData is its private key as the key service wrapped
