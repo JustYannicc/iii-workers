@@ -34,6 +34,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - It does not find spreadsheets by name: that is Drive's search. Sharing, copying, moving, trashing, emailing, versions and comments have functions here that fail with `NotOffered` until their route through google-drive is built; importing into an existing spreadsheet too.
 - Restoring or naming a version, a cell's edit history, named functions, images over cells, drawings, Apps Script, linking a form, notification settings, spelling, Gemini, data extraction, downloading one tab or as ods, tsv or zipped HTML, publish, the activity dashboard, timelines and add-ons have functions that fail with `NotOffered` until their route is built.
 - A 404 means the account cannot open the spreadsheet: try another account, or read without `account`.
+- While people are asked to approve the file (`google-drive::approvals::list`), an edit takes back the approvals already given, unless the request was started otherwise. Tell the person before editing such a spreadsheet.
 
 ## Functions
 
