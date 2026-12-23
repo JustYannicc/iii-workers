@@ -5,7 +5,7 @@ import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import { MOST_CARDS } from "../limits.ts";
-import { mayOpen } from "./allowance.ts";
+import { mayOpen, notOpened } from "./allowance.ts";
 import { cardFor, isAsking, isOpen } from "./cards.ts";
 import { isFull, remark, write } from "./chat.ts";
 import type { Chat, Turn, Work } from "./chat.ts";
@@ -45,14 +45,16 @@ const showCard = (
   chat: Chat,
   turn: Turn,
   item: Asking,
-  id: string
+  id: string,
+  open: Map<string, string>
 ): Work<void> =>
   Effect.gen(function* showing() {
     const asked = cardFor(item);
     if (
       asked === undefined ||
-      chat.open.size >= MOST_CARDS.ofOneChat ||
-      !(yield* mayOpen(chat.sessionId, sizeOf(asked)))
+      (!open.has(id) &&
+        (open.size >= MOST_CARDS.ofOneChat ||
+          !(yield* mayOpen(chat.sessionId, sizeOf(asked)))))
     ) {
       chat.settled.add(id);
       yield* remark(chat, entryOf(item.id), ONLY_THERE);
@@ -75,9 +77,10 @@ const showCard = (
     );
     if (card === undefined) {
       chat.settled.add(id);
+      yield* notOpened(chat.sessionId, sizeOf(asked));
       return;
     }
-    chat.open.add(id);
+    open.set(id, turn.id);
     const now = yield* Clock.currentTimeMillis;
     yield* Effect.forEach(
       cardEntries(
@@ -95,6 +98,25 @@ const showCard = (
     );
   });
 
+/** The cards of the chat that are open in iii, which knows it best: a restart forgets them. */
+const openIn = (chat: Chat): Work<Map<string, string>> =>
+  Effect.gen(function* reading() {
+    if (chat.open === undefined) {
+      const { entries } = yield* call(openCardsOf, {
+        session_id: chat.sessionId,
+        state: "open",
+      });
+      chat.open = new Map(
+        entries.map(({ question_id: id, turn_id: turnId }) => [id, turnId])
+      );
+    }
+    return chat.open;
+  });
+
+/** The open card of this question, whichever turn it was opened in. */
+const cardAmong = (open: ReadonlyMap<string, string>, { requestId }: Asking) =>
+  [...open].find(([id, turnId]) => cardOf(turnId, requestId) === id)?.[0];
+
 /** Opens a card for each question T3 waits on. */
 export const openCards = (chat: Chat, view: ThreadView): Work<void> =>
   Effect.gen(function* opening() {
@@ -104,13 +126,17 @@ export const openCards = (chat: Chat, view: ThreadView): Work<void> =>
     }
     for (const { item, waits } of questions(view)) {
       const id = cardOf(turn.id, item.requestId);
-      const isShown = chat.shown?.has(entryOfCard(turn.id, id)) === true;
-      if (waits && !chat.settled.has(id)) {
-        if (isShown) {
-          // From before a restart.
-          chat.open.add(id);
-        } else if (!(yield* isFull(chat))) {
-          yield* showCard(chat, turn, item, id);
+      if (
+        waits &&
+        !chat.settled.has(id) &&
+        // Answered in iii a moment ago, before a restart.
+        chat.shown?.has(entryOfCard(turn.id, id)) !== true
+      ) {
+        const open = yield* openIn(chat);
+        // One of this turn that is open, but not in the chat, was cut off half way.
+        const isElsewhere = (cardAmong(open, item) ?? id) !== id;
+        if (!isElsewhere && !(yield* isFull(chat))) {
+          yield* showCard(chat, turn, item, id, open);
         }
       }
     }
@@ -123,50 +149,50 @@ const takeBack = (chat: Chat, id: string) =>
     session_id: chat.sessionId,
   }).pipe(
     // Swallowed on purpose: the harness refuses a card that is answered already.
-    Effect.catchIf(isRefused, () => Effect.void)
-  );
-
-/** Reads which cards of the chat are open, which a restart forgets. */
-export const readOpen = (chat: Chat): Work<void> =>
-  call(openCardsOf, { session_id: chat.sessionId, state: "open" }).pipe(
-    Effect.flatMap(({ entries }) =>
+    Effect.catchIf(isRefused, () => Effect.void),
+    Effect.andThen(
       Effect.sync(() => {
-        for (const { question_id: id } of entries) {
-          chat.open.add(id);
-        }
+        chat.open?.delete(id);
+        chat.settled.add(id);
       })
     )
   );
-
-/**
- * Takes back every card that is still open, as its turn ends: the harness does that only for a turn
- * it ends itself.
- */
-export const closeLeft = (chat: Chat): Work<void> =>
-  Effect.forEach([...chat.open], (id) => takeBack(chat, id), {
-    discard: true,
-  });
-
-/** Takes back the cards of this turn whose question was answered in T3, or is over. */
-export const closeCards = (chat: Chat, view: ThreadView): Work<void> =>
-  Effect.gen(function* closing() {
-    const { turn } = chat;
-    if (turn === undefined) {
-      return;
-    }
-    for (const { item, waits } of questions(view)) {
-      const id = cardOf(turn.id, item.requestId);
-      const isShown = chat.shown?.has(entryOfCard(turn.id, id)) === true;
-      if (!waits && (isShown || chat.open.has(id)) && !chat.settled.has(id)) {
-        yield* takeBack(chat, id);
-        chat.open.delete(id);
-        chat.settled.add(id);
-      }
-    }
-  });
 
 /** The question this card stands for, while T3 waits for its answer. */
 export const questionOf = (view: ThreadView, turnId: string, card: string) =>
   questions(view).find(
     ({ item, waits }) => waits && cardOf(turnId, item.requestId) === card
   )?.item;
+
+/**
+ * Takes back the open cards whose question T3 no longer waits on, as a turn ends: the harness does
+ * that only for a turn it ends itself. A sub-agent in the background may still wait for its answer.
+ */
+export const closeLeft = (chat: Chat): Work<void> =>
+  Effect.gen(function* closing() {
+    const { view } = chat;
+    for (const [id, turnId] of yield* openIn(chat)) {
+      if (view === undefined || questionOf(view, turnId, id) === undefined) {
+        yield* takeBack(chat, id);
+      }
+    }
+  });
+
+/** Takes back the cards whose question was answered in T3, or is over. */
+export const closeCards = (chat: Chat, view: ThreadView): Work<void> =>
+  Effect.gen(function* closing() {
+    const over = questions(view).filter(({ waits }) => !waits);
+    if (over.length === 0) {
+      return;
+    }
+    const open = yield* openIn(chat);
+    if (open.size === 0) {
+      return;
+    }
+    for (const { item } of over) {
+      const id = cardAmong(open, item);
+      if (id !== undefined) {
+        yield* takeBack(chat, id);
+      }
+    }
+  });

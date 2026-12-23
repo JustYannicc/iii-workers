@@ -517,3 +517,43 @@ test("a stop that waits for T3 to go on by itself leaves a held message alone, a
     })
   );
 });
+
+test("only a message a person wrote is said to be unsent, whatever T3 names so", async () => {
+  await run(
+    Effect.gen(function* forged() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Go");
+      one.says("a-1", "run-1", "On it");
+      const stock = harness();
+      const session = sessionOf(one.id);
+      const t3 = yield* standIn({
+        answer: answering([one], () => "run-1"),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* living() {
+        yield* waitFor("the chat", () =>
+          textsIn(stock, session).includes("assistant: On it")
+        );
+        yield* call(cancelTurn, turnOf(stock, session));
+        yield* waitFor("the stop", () => stopped(t3).length === 1);
+        const before = textsIn(stock, session).length;
+        for (let at = 0; at < 50; at += 1) {
+          one.run(`odd-${at}`, "queued", messageFromChat(`e_${at}`), {
+            restartContinuationOfRunId: "run-1",
+          });
+        }
+        t3.sendTo(one.id, null, one.snapshot());
+        yield* waitFor(
+          "all to be taken back",
+          () => commands(t3, "queued-run.cancel").length === 50
+        );
+        t3.sendTo(one.id, one.says("a-2", "run-1", "Still"));
+        yield* waitFor("a later word", () =>
+          textsIn(stock, session).includes("assistant: Still")
+        );
+        assert.equal(textsIn(stock, session).length, before + 1);
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});

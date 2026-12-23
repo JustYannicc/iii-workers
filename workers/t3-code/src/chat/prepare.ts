@@ -4,7 +4,6 @@ import { Clock, Effect } from "effect";
 import { call } from "iii-effect";
 
 import { cardsGone } from "./allowance.ts";
-import { readOpen } from "./asking.ts";
 import { costOf, entriesIn, isFull, looks, spend, takeUp } from "./chat.ts";
 import type { Chat, Work } from "./chat.ts";
 import { AGENT, isCopy } from "./ids.ts";
@@ -119,9 +118,7 @@ export const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
       }
       chat.told = toldIn(meta.metadata);
       yield* readTurn(chat);
-      if (chat.turn !== undefined) {
-        yield* readOpen(chat);
-      }
+      chat.open = undefined;
       const entries = created ? [] : yield* entriesIn(chat.sessionId);
       chat.drawn = new WeakSet();
       let standing = 0;

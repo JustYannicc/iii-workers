@@ -87,7 +87,7 @@ const TRIES = 8;
 const AT_ONCE = 4;
 
 const stateOf = (thread: Thread) =>
-  `${thread.updatedAt} ${thread.status} ${thread.title}`;
+  `${thread.updatedAt} ${thread.status} ${thread.pendingRuntimeRequest?.id} ${thread.title}`;
 
 /** The threads to show now, by the settings as they are now. */
 const wanted = (list: T3List) =>

@@ -15,7 +15,7 @@ import {
 } from "./contracts.ts";
 import { NoModelChosen, NoSuchProject } from "./failures.ts";
 import { idFor } from "./ids.ts";
-import { line } from "./limits.ts";
+import { line, onOneLine } from "./limits.ts";
 import { settings } from "./settings.ts";
 import { asker, counted, signature } from "./started.ts";
 import { BROKE } from "./t3/link.ts";
@@ -210,6 +210,10 @@ const beginning = (message: string) =>
     : message
   ).toWellFormed();
 
+/** What the caller chose, on one line and without quotes of its own: it cannot pass for the rest. */
+const named = (given: string) =>
+  `“${line(onOneLine(given.replaceAll(/["“”„«»]/gu, " ")))}”`;
+
 /** The question a person answers when their approval gate holds an agent's call. */
 export const describeStartLive = implementDescription(
   describeStart,
@@ -217,12 +221,12 @@ export const describeStartLive = implementDescription(
     const agent =
       model === undefined || provider === undefined
         ? "the project's own agent and model"
-        : `${line(provider)}, ${line(model)}`;
+        : `agent ${named(provider)}, model ${named(model)}`;
     const where =
       worktree === undefined
         ? "in the project's folder"
-        : `in a worktree of its own from ${line(worktree)}`;
-    const named = title === undefined ? "" : ` called “${line(title)}”`;
-    return `Start a thread${named} in T3 Code, project “${line(project)}”, with ${agent}, ${where} and full access: ${beginning(message)}`;
+        : `in a worktree of its own from ${named(worktree)}`;
+    const called = title === undefined ? "" : `, called ${named(title)}`;
+    return `Start a thread in T3 Code, project ${named(project)}, with ${agent}, ${where} and with full access${called}: ${beginning(message)}`;
   }
 );

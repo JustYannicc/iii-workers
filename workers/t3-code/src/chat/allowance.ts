@@ -1,6 +1,7 @@
 // How many of T3's questions become cards. iii's harness keeps every card until its chat is deleted
 // and reads all of them at once, so too many would stop it for every chat.
 import { Clock, Effect, Semaphore } from "effect";
+import { sayOnChange } from "iii-effect";
 
 import { MOST_CARDS } from "../limits.ts";
 import type { Work } from "./chat.ts";
@@ -26,7 +27,14 @@ export const mayOpen = (sessionId: string, size: number): Work<boolean> =>
       for (const one of Object.values(bytes)) {
         kept += one;
       }
-      if (today.length >= MOST_CARDS.aDay || kept > MOST_CARDS.kept) {
+      const isFull = kept > MOST_CARDS.kept;
+      yield* sayOnChange(
+        "showing the questions of T3 Code as cards",
+        isFull
+          ? "iii keeps too many of them; deleting old chats of T3 Code makes room"
+          : undefined
+      );
+      if (isFull || today.length >= MOST_CARDS.aDay) {
         return false;
       }
       yield* keepCards({
@@ -37,6 +45,19 @@ export const mayOpen = (sessionId: string, size: number): Work<boolean> =>
         opened: [...today, now],
       });
       return true;
+    })
+  );
+
+/** iii did not take the card: it does not count. */
+export const notOpened = (sessionId: string, size: number): Work<void> =>
+  oneAtATime.withPermits(1)(
+    Effect.gen(function* undoing() {
+      const { bytes, opened } = yield* keptCards;
+      const left = Math.max(0, (bytes[sessionId] ?? 0) - size - BESIDE);
+      yield* keepCards({
+        bytes: { ...bytes, [sessionId]: left },
+        opened: opened.slice(0, -1),
+      });
     })
   );
 

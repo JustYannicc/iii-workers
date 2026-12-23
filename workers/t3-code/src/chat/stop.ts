@@ -156,8 +156,17 @@ const reach = (
         stop.left.add(id);
       }
     }
-    if (answer === "taken" && isWaiting && !chat.deleted) {
-      yield* say(chat, entryOf(run.id, "not-sent"), NOT_SENT);
+    const own = entryFromChat(run.userMessageId) ?? "";
+    const note = entryOf(own, "not-sent");
+    if (
+      answer === "taken" &&
+      isWaiting &&
+      !chat.deleted &&
+      // Once for each message a person wrote here; T3 can name any number of others so.
+      chat.shown?.has(own) === true &&
+      !chat.shown.has(note)
+    ) {
+      yield* say(chat, note, NOT_SENT);
     }
   });
 

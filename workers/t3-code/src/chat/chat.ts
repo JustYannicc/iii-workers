@@ -76,8 +76,8 @@ export interface Chat {
   isStale: boolean;
   /** Tells the one who follows the chat that it is stale. */
   nudge?: (() => void) | undefined;
-  /** Cards that wait for an answer in iii. */
-  readonly open: Set<string>;
+  /** The turn of each card that waits for an answer in iii; undefined until that was read. */
+  open?: Map<string, string> | undefined;
   readonly sessionId: string;
   /** Cards that are settled, or that the harness did not take. */
   readonly settled: Set<string>;
@@ -103,7 +103,6 @@ export const newChat = (threadId: string): Chat => ({
   drawn: new WeakSet(),
   isOld: false,
   isStale: false,
-  open: new Set(),
   sessionId: sessionOf(threadId),
   settled: new Set(),
   threadId,
@@ -138,10 +137,10 @@ export const entriesIn = (sessionId: string) =>
     return found;
   });
 
-/** The harness runs this turn for the chat now, or none: the cards of the one before are gone. */
+/** The harness runs this turn for the chat now, or none. It may have taken cards back meanwhile. */
 export const takeUp = (chat: Chat, turn: Turn | undefined) => {
   if (chat.turn?.id !== turn?.id) {
-    chat.open.clear();
+    chat.open = undefined;
   }
   chat.turn = turn;
 };

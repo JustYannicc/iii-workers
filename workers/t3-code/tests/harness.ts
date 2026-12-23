@@ -38,6 +38,8 @@ interface Session {
   agent: string;
   draft: string;
   cards: Map<string, string>;
+  /** The turn each card was opened in. */
+  cardTurns: Map<string, string>;
   entries: Map<string, Message>;
   metadata: Record<string, Schema.Json>;
   queue: { entryId: string; message: Message }[];
@@ -76,6 +78,7 @@ export const harness = () => {
     const made: Session = {
       agent: "t3-code",
       cards: new Map(),
+      cardTurns: new Map(),
       draft: "",
       entries: new Map(),
       metadata: {},
@@ -282,18 +285,28 @@ export const harness = () => {
     ),
     implement(openCard, ({ question_id, session_id, turn_id }) =>
       Effect.sync(() => {
-        const { cards, turn } = sessionOf(session_id);
+        const { cards, cardTurns, turn } = sessionOf(session_id);
         if (turn?.id !== turn_id || turn.status !== "running") {
           throw new Error('handler error: {"code":"stale_turn","message":"…"}');
         }
         cards.set(question_id, "open");
+        cardTurns.set(question_id, turn_id);
         return { question_id, status: "awaiting_answer" };
       })
     ),
     implement(openCards, ({ session_id }) =>
       Effect.sync(() => ({
         entries: [...sessionOf(session_id).cards].flatMap(
-          ([question_id, state]) => (state === "open" ? [{ question_id }] : [])
+          ([question_id, state]) =>
+            state === "open"
+              ? [
+                  {
+                    question_id,
+                    turn_id:
+                      sessionOf(session_id).cardTurns.get(question_id) ?? "",
+                  },
+                ]
+              : []
         ),
       }))
     ),
@@ -311,6 +324,13 @@ export const harness = () => {
       const { turn } = sessionOf(sessionId);
       if (turn !== undefined) {
         turn.status = "failed";
+        // It takes back the cards of a turn it ends itself, and of no other.
+        const session = sessionOf(sessionId);
+        for (const [id, state] of session.cards) {
+          if (state === "open" && session.cardTurns.get(id) === turn.id) {
+            session.cards.set(id, "withdrawn");
+          }
+        }
         yield* call(turnEnded, {
           input: { session_id: sessionId, turn_id: turn.id },
         });

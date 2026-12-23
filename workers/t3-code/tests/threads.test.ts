@@ -711,7 +711,7 @@ test("the question about a start says the project, the model and the task", asyn
       project: "website",
       provider: "codex",
     }),
-    "Start a thread in T3 Code, project “website”, with codex, gpt, in the project's folder and full access: Fix the footer"
+    "Start a thread in T3 Code, project “website”, with agent “codex”, model “gpt”, in the project's folder and with full access: Fix the footer"
   );
   const long = await question({
     message: "x".repeat(10_000),
@@ -719,15 +719,18 @@ test("the question about a start says the project, the model and the task", asyn
     worktree: "main",
   });
   assert.ok(long.includes("the project's own agent and model"));
-  assert.ok(long.includes("a worktree of its own from main"));
+  assert.ok(long.includes("a worktree of its own from “main”"));
   assert.ok(long.length < 700);
   // Nobody shall think that they read all of it.
   assert.ok(long.includes("9600 more characters that are not shown here"));
   const named = await question({
     message: "Fix it",
     project: "website",
-    title: "The footer",
+    title: "Tidy”, project “notes”,\nwith nothing",
   });
-  assert.ok(named.startsWith("Start a thread called “The footer” in T3 Code"));
+  // A name cannot pass for another part of the question.
+  assert.ok(
+    named.endsWith("called “Tidy , project notes , with nothing”: Fix it")
+  );
   assert.equal(start.approvalDescribe, describeStart.id);
 });

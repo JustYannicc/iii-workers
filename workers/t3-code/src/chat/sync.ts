@@ -7,7 +7,7 @@ import { Clock, Effect } from "effect";
 import { call, sayOnChange } from "iii-effect";
 
 import type { T3Link } from "../t3/link.ts";
-import { closeCards, closeLeft, openCards, readOpen } from "./asking.ts";
+import { closeCards, closeLeft, openCards } from "./asking.ts";
 import {
   costOf,
   hasEntry,
@@ -139,7 +139,7 @@ const endTurn = (chat: Chat, turn: Turn, run: Run | undefined): Work<void> =>
 
 /** The chat is not this worker's, or not any more: nothing that was known of it counts. */
 const letGo = (chat: Chat) => {
-  chat.open.clear();
+  chat.open = undefined;
   chat.shown = undefined;
   chat.stop = undefined;
   chat.turn = undefined;
@@ -171,7 +171,6 @@ export const endGone = (chat: Chat): Work<void> =>
       entryOf(turn.id, "gone"),
       "This thread was deleted in T3 Code."
     );
-    yield* readOpen(chat);
     yield* endTurn(chat, turn, undefined);
   });
 

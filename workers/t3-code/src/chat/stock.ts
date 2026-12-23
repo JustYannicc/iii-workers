@@ -105,7 +105,9 @@ export const openCards = defineFunction({
     state: Schema.Literal("open"),
   }),
   output: Schema.Struct({
-    entries: Schema.Array(Schema.Struct({ question_id: Schema.String })),
+    entries: Schema.Array(
+      Schema.Struct({ question_id: Schema.String, turn_id: Schema.String })
+    ),
   }),
 });
 

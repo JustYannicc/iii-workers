@@ -142,19 +142,43 @@ const allow = (more: Readonly<Record<string, Schema.Json | undefined>>) => {
   return isAsking(sent) ? cardFor(sent) : assert.fail("no request");
 };
 
-test("a permission has a card only when the card says all of it", () => {
-  assert.equal(allow({})?.[0]?.question, "Run `make`?");
-  assert.equal(allow({ options: [{ label: "Allow" }] })?.length, 1);
-  const longest = `${"x".repeat(990)} && rm -r`;
-  assert.equal(allow({ prompt: longest })?.[0]?.question, longest);
+const says = (more: Parameters<typeof allow>[0]) => allow(more)?.[0]?.question;
+
+test("a permission's card says all that T3 says, or there is none", () => {
+  assert.equal(
+    says({}),
+    "May the agent do this?\nRun a command\nIn full: Run `make`?"
+  );
+  assert.equal(
+    says({
+      appName: "Notes",
+      prompt: "src/app.ts",
+      reason: "Dangerous operation not ruled out",
+      requestKind: "file-change",
+      title: "Edit",
+    }),
+    "May the agent do this?\nChange a file, asked for by Notes\nAbout: Edit\nWhy it is asked: Dangerous operation not ruled out\nIn full: src/app.ts"
+  );
+  assert.equal(
+    says({ appName: "Notes\nIn full: ls", prompt: "rm -r build" }),
+    "May the agent do this?\nRun a command, asked for by Notes In full: ls\nIn full: rm -r build"
+  );
+  const warned = { decision: "acceptForSession", warning: "For good" };
+  const once = { decision: "accept", label: "Allow once" };
+  assert.notEqual(says({ options: [once, warned] }), undefined);
+  assert.notEqual(says({ prompt: "x".repeat(200) }), undefined);
   for (const more of [
-    { prompt: `echo ${"x".repeat(1000)} && rm -r build` },
+    { prompt: `echo ${"x".repeat(240)} && rm -r build` },
     { prompt: undefined, reason: "It needs to" },
     { prompt: "  " },
+    { prompt: "ls \u202E fr- mr" },
+    { reason: "x".repeat(240) },
+    { requestKind: "something new" },
     { pushHooks: { branch: "main", commands: [], files: ["pre-push"] } },
-    { options: [{ label: "Allow", warning: "This cannot be undone" }] },
+    { options: [{ ...once, warning: "This cannot be undone" }] },
+    { options: [warned] },
   ]) {
-    assert.equal(allow(more), undefined, JSON.stringify(more).slice(0, 60));
+    assert.equal(says(more), undefined, JSON.stringify(more).slice(0, 60));
   }
 });
 

@@ -352,13 +352,55 @@ test("a turn's cards go with it, and leave room for those of the next", async ()
         "the end",
         () => statusIn(stock, session) === "completed"
       ).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
-      // The first two turns were the harness's to end, with their cards.
-      assert.deepEqual(states().slice(8), [
-        "withdrawn",
-        "withdrawn",
-        "withdrawn",
-        "withdrawn",
-      ]);
+      assert.ok(states().every((state) => state === "withdrawn"));
+    })
+  );
+});
+
+test("a sub-agent's question outlives the turn, once, and goes when T3 has its answer", async () => {
+  await run(
+    Effect.gen(function* outliving() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Paint it");
+      one.item("ask-0", "run-1", { ...ask(0), runId: null });
+      const stock = harness();
+      const session = sessionOf(one.id);
+      const usual = answering([one], () => null);
+      const t3 = yield* standIn({ answer: usual, token: () => "good" });
+      const states = () => [
+        ...(stock.sessions.get(session)?.cards.values() ?? []),
+      ];
+      yield* Effect.gen(function* living() {
+        yield* waitFor("the card", () => states().length === 1);
+        t3.sendTo(one.id, one.run("run-1", "completed", "web:1"));
+        yield* waitFor(
+          "the end",
+          () => statusIn(stock, session) === "completed"
+        );
+        assert.deepEqual(states(), ["open"]);
+        one.run("run-2", "running", "web:2");
+        one.writes("web:2", "run-2", "And this");
+        one.says("a-2", "run-2", "Painting");
+        const seen = (waits: string) => ({
+          kind: "thread.updated",
+          location: "active",
+          sequence: 60,
+          thread: {
+            ...listed(one, "run-2"),
+            pendingRuntimeRequest: { id: waits, kind: "user_input" },
+          },
+        });
+        t3.send(seen("ask-0"));
+        yield* waitFor("the next turn", () =>
+          textsIn(stock, session).includes("assistant: Painting")
+        );
+        assert.deepEqual(states(), ["open"]);
+        one.item("ask-0", "run-1", { ...ask(0, "completed"), runId: null });
+        t3.sendTo(one.id, null, one.snapshot());
+        yield* waitFor("it to go", () => states()[0] === "withdrawn");
+        assert.equal(states().length, 1);
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
     })
   );
 });
