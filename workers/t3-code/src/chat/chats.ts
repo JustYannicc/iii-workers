@@ -33,6 +33,7 @@ import {
 } from "./chat.ts";
 import type { Chat } from "./chat.ts";
 import { isCopy, sessionOf, threadOf } from "./ids.ts";
+import { findParent, sayParent } from "./line.ts";
 import { fateOf, isThere, keepFate } from "./record.ts";
 import { threadsToShow } from "./shown.ts";
 import { endGone, sync } from "./sync.ts";
@@ -151,10 +152,13 @@ export const chatsLayer = Layer.effect(
           Stream.buffer({ capacity: 1, strategy: "sliding" }),
           Stream.mapEffect((next) =>
             t3.list.pipe(
-              Effect.flatMap(({ threads }) => {
-                const row = threads.get(chat.threadId);
+              Effect.flatMap((list) => {
+                const row = list.threads.get(chat.threadId);
                 chat.waitsFor = row?.pendingRuntimeRequest?.id;
-                return sync(chat, next, link);
+                return findParent(chat, next, list).pipe(
+                  Effect.andThen(sync(chat, next, link)),
+                  Effect.andThen(sayParent(chat, list))
+                );
               }),
               Effect.map(() => !isBusy(chat)),
               Effect.tap((isDone) =>

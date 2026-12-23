@@ -7,6 +7,7 @@ import { cardsGone } from "./allowance.ts";
 import { costOf, entriesIn, isFull, looks, spend, takeUp } from "./chat.ts";
 import type { Chat, Work } from "./chat.ts";
 import { AGENT, isCopy } from "./ids.ts";
+import { titleOf } from "./line.ts";
 import { fateOf, isThere, keepFate, stopOf, writtenInto } from "./record.ts";
 import {
   chatAbout,
@@ -46,12 +47,13 @@ const keepAbout = (chat: Chat, view: ThreadView): Work<void> =>
   Effect.gen(function* keeping() {
     const model = view.model === undefined ? undefined : modelKey(view.model);
     const { told } = chat;
-    const isRetitled = told?.title !== view.title;
+    const title = titleOf(chat, view);
+    const isRetitled = told?.title !== title;
     const isMoved = model !== undefined && told?.model !== model;
     if ((!isRetitled && !isMoved) || (yield* isFull(chat))) {
       return;
     }
-    yield* spend(chat, costOf(view.title));
+    yield* spend(chat, costOf(title));
     const about = yield* call(chatAbout, { session_id: chat.sessionId });
     const now = yield* Clock.currentTimeMillis;
     // A change that came with a message from iii leaves the choices of those that wait there alone.
@@ -61,18 +63,18 @@ const keepAbout = (chat: Chat, view: ThreadView): Work<void> =>
     yield* call(patchMeta, {
       session_id: chat.sessionId,
       set: {
-        [TITLE]: view.title,
+        [TITLE]: title,
         ...(isMoved
           ? { [MODEL]: model, [MODEL_AT]: modelAt, model }
           : undefined),
       },
       touch: false,
-      ...(isRetitled && !isNamed ? { title: view.title } : undefined),
+      ...(isRetitled && !isNamed ? { title } : undefined),
     });
     chat.told = {
       model: model ?? told?.model,
       modelAt,
-      title: view.title,
+      title,
     };
   });
 
@@ -90,6 +92,7 @@ export const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
         chat.deleted = true;
         return false;
       }
+      const title = titleOf(chat, view);
       const model = view.model === undefined ? undefined : modelKey(view.model);
       const now = yield* Clock.currentTimeMillis;
       const { created, meta } = yield* call(ensureChat, {
@@ -97,13 +100,13 @@ export const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
         metadata: {
           agent: AGENT,
           t3_thread: chat.threadId,
-          [TITLE]: view.title,
+          [TITLE]: title,
           ...(model === undefined
             ? undefined
             : { [MODEL]: model, [MODEL_AT]: now, model }),
         },
         session_id: chat.sessionId,
-        title: view.title,
+        title,
       });
       if (created && isThere(fate)) {
         // It was there before, so a person deleted it while this worker was away.

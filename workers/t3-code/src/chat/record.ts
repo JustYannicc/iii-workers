@@ -63,6 +63,18 @@ export const keptCards = call(stateGet, CARDS).pipe(
   )
 );
 
+/** The thread whose agent began the one of this chat, when the line goes back to iii (`line.ts`). */
+const LINE = "t3-code-began-by";
+const readThreadId = Schema.decodeUnknownOption(Schema.String);
+
+export const keepBeganBy = (sessionId: string, threadId: string) =>
+  call(stateSet, { key: sessionId, scope: LINE, value: threadId });
+
+export const beganBy = (sessionId: string) =>
+  call(stateGet, { key: sessionId, scope: LINE }).pipe(
+    Effect.map((kept) => Option.getOrUndefined(readThreadId(kept)))
+  );
+
 /** A Stop T3 does not have yet, so that a restart does not lose it. */
 const STOPS = "t3-code-stops";
 

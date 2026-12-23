@@ -164,10 +164,39 @@ const session = Schema.Struct({
 });
 
 const thread = Schema.Struct({
+  createdBy: text,
   deletedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  lineage: Schema.optional(
+    Schema.Struct({
+      parentThreadId: Schema.optional(Schema.NullOr(name)),
+      relationshipToParent: Schema.NullOr(Schema.String),
+    })
+  ),
+  /** Set by T3 itself, for a thread another thread's agent started. */
+  launchedFrom: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        /** Set when that thread is on another machine. */
+        environmentId: Schema.optional(Schema.Unknown),
+        threadId: name,
+      })
+    )
+  ),
   modelSelection: Schema.optional(modelChoice),
   title: Schema.String,
 });
+
+/** The thread whose agent made this one, as a thread of its own or as a copy. */
+const madeIn = ({ createdBy, launchedFrom, lineage }: typeof thread.Type) => {
+  if ((launchedFrom ?? undefined) !== undefined) {
+    return launchedFrom?.environmentId === undefined
+      ? launchedFrom?.threadId
+      : undefined;
+  }
+  return createdBy === "agent" && lineage?.relationshipToParent === "fork"
+    ? (lineage.parentThreadId ?? undefined)
+    : undefined;
+};
 
 const change = Schema.Union([
   Schema.Struct({
@@ -193,6 +222,8 @@ const decodeThread = Schema.decodeUnknownOption(thread);
 const readSession = Schema.decodeUnknownOption(session);
 
 export interface ThreadView {
+  /** The thread whose agent made this one, when T3 says it of the thread. */
+  readonly madeIn: string | undefined;
   /** Deleted in T3: nothing in it goes on. */
   readonly isDeleted: boolean;
   readonly items: ReadonlyMap<string, Item>;
@@ -224,10 +255,11 @@ const readRun = (sent: Sent) =>
   );
 const readThread = (sent: Sent) =>
   decodeThread(bounded(sent)).pipe(
-    Option.map(({ deletedAt, modelSelection, title }) => ({
-      isDeleted: (deletedAt ?? null) !== null,
-      model: shortModel(modelSelection),
-      title: line(title),
+    Option.map((one) => ({
+      isDeleted: (one.deletedAt ?? null) !== null,
+      madeIn: madeIn(one),
+      model: shortModel(one.modelSelection),
+      title: line(one.title),
     }))
   );
 
@@ -363,6 +395,25 @@ export const runOfMessage = (view: ThreadView, messageId: string) => {
   return taken?.runId === undefined || taken.runId === null
     ? undefined
     : view.runs.get(taken.runId);
+};
+
+const isName = Schema.is(name);
+
+/** The thread whose agent began this one. A T3 from before `launchedFrom` says it in the first message. */
+export const parentIn = (view: ThreadView) => {
+  if (view.madeIn !== undefined) {
+    return view.madeIn;
+  }
+  const first = [...view.runs.values()].find(({ ordinal }) => ordinal === 1);
+  const message = [...view.items.values()].find(
+    (one) =>
+      one.type === "user_message" && one.messageId === first?.userMessageId
+  );
+  const sender =
+    message?.type === "user_message" && message.createdBy === "agent"
+      ? message.senderThreadId
+      : undefined;
+  return isName(sender) ? sender : undefined;
 };
 
 /** The run the agent works on now. */

@@ -67,6 +67,8 @@ export interface Stop {
 export interface Chat {
   /** The run each turn this worker asks for is about, by the entry the turn begins with. */
   readonly asked: Map<string, string>;
+  /** The thread whose agent began this one, when the line of them goes back to iii (`line.ts`). */
+  beganBy?: string | undefined;
   deleted: boolean;
   /** Each part of the thread as it was last written: the same one is not looked at again. */
   drawn: WeakSet<Item>;
@@ -78,6 +80,8 @@ export interface Chat {
   nudge?: (() => void) | undefined;
   /** The turn of each card that waits for an answer in iii; undefined until that was read. */
   open?: Map<string, string> | undefined;
+  /** How many runs the thread had when `beganBy` was last looked for. */
+  runsAsked?: number;
   readonly sessionId: string;
   /** Cards that are settled, or that the harness did not take. */
   readonly settled: Set<string>;
