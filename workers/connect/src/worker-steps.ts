@@ -116,6 +116,14 @@ export const StepAnswer = Schema.Union([
   }),
 ]);
 
+/** What removing an account does beyond this machine, on either answer of `available`. */
+const removing = Schema.optionalKey(
+  Text(
+    MOST_WHY,
+    "What removing one of its accounts does beyond this machine, in one sentence for the person; connect's page says it before an account is removed. Left out when it does nothing more."
+  )
+);
+
 /** The network or its bridge could not be reached: nothing was decided, ask again later. */
 export class StepUnavailable extends Schema.TaggedError<StepUnavailable>()(
   "StepUnavailable",
@@ -150,9 +158,10 @@ export const workerSteps = (worker: string) => ({
     internal: true,
     observable: false,
     output: Schema.Union([
-      Schema.Struct({ available: Schema.Literal(true) }),
+      Schema.Struct({ available: Schema.Literal(true), removing }),
       Schema.Struct({
         available: Schema.Literal(false),
+        removing,
         why: Text(MOST_WHY, "Why it cannot start now, for the person."),
       }),
     ]),

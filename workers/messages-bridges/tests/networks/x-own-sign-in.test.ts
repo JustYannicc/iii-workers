@@ -86,7 +86,7 @@ test("one sent while a tab is open is not used up by X's check after that tab", 
   assert.deepEqual(x.deleted, []);
 });
 
-test("a step that says it needs its script is refused, cookies or not", async () => {
+test("a tab is not opened for a step that says it needs its script", async () => {
   const x = await xBrowser({
     first: {
       ...enterCookies2612,
@@ -98,6 +98,23 @@ test("a step that says it needs its script is refused, cookies or not", async ()
   });
   assert.deepEqual(x.web.started, []);
 });
+
+for (const secretsFail of ["secrets::get", "secrets::delete"] as const) {
+  test(`X is connected all the same when ${secretsFail} fails, and the sweep goes on`, async () => {
+    const x = await xBrowser({ own, secretsFail });
+    const asked = await x.advance(row);
+    assert.ok("ask" in asked);
+    const done = await x.advance({
+      ...row,
+      input: { pin: PIN },
+      sign_in_id: asked.sign_in_id,
+    });
+    assert.ok("done" in done);
+    await x.run(dropStale("twitter", 24, Date.now() + 25 * 3_600_000));
+    assert.deepEqual(x.deleted, []);
+    assert.ok(!eventText(x.events).includes(COOKIE_MARKER));
+  });
+}
 
 test("the sweep deletes one nobody used within its hours, and only then", async () => {
   const x = await xBrowser({ own });

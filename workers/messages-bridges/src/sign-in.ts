@@ -258,7 +258,8 @@ const answerFor = (id: string, sign: SignIn, answered: Step) =>
       next.type === "cookies" &&
       networkOf(bridge.network).browserSignIn !== undefined
     ) {
-      // Only the login's first step: a later one is about the session the bridge already has.
+      // Only the login's first step. A later one is about the session a tab already gave the
+      // bridge, or its sign-in page again after one; what waits is kept for the next sign-in.
       const waiting: Waiting =
         sign.step === undefined
           ? yield* waitingFor(bridge.network)
