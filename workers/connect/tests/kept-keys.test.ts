@@ -2,7 +2,7 @@
 // paste is deleted, now or at a later check, and never one a person keeps or an account holds.
 import assert from "node:assert/strict";
 
-import { Effect, Exit } from "effect";
+import { Deferred, Effect, Exit } from "effect";
 import { call, CurrentInvocation } from "iii-effect";
 import { stateList, stateSet, stateSwap, stateTake } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
@@ -249,7 +249,8 @@ test("no key is deleted while an account's record does not read: it could hold i
   assert.equal(await remove(account), "later");
   await run(checkAccountsLive.handler({}));
   assert.equal(made.secrets.get(name), "k-ada");
-  await run(call(stateTake, at));
+  // One being taken is none, even if its taker stopped before it was gone.
+  await run(call(stateSet, { ...at, value: { taken: true } }));
   await run(checkAccountsLive.handler({}));
   assert.equal(made.secrets.has(name), false);
 });
@@ -260,27 +261,38 @@ test("Remove and Replace key at once leave no key behind, whichever comes first"
     const { made, paste, run } = await world();
     // eslint-disable-next-line no-await-in-loop -- one after the other
     const { account } = await paste("k-ada");
-    const wait = first === "remove" ? "10 millis" : "0 millis";
+    // Whoever waits comes second: the other has the suite's lock by then.
+    const second = Effect.delay("20 millis");
+    const pasted = Effect.exit(replace(account, "k-ada-two"));
+    const removed = Effect.exit(
+      removeAccountLive.handler({ account, service: "notes" })
+    );
     // eslint-disable-next-line no-await-in-loop -- one after the other
-    await run(
+    const [replacement, removal] = await run(
       Effect.all(
-        [
-          Effect.exit(replace(account, "k-ada-two").pipe(Effect.delay(wait))),
-          removeAccountLive.handler({ account, service: "notes" }),
-        ],
+        first === "remove"
+          ? [second(pasted), removed]
+          : [pasted, second(removed)],
         { concurrency: "unbounded" }
       )
     );
+    assert.ok(Exit.isSuccess(removal), first);
+    // Only a replacement that came first can have worked.
+    assert.equal(Exit.isSuccess(replacement), first === "replace");
     assert.deepEqual([...made.secrets.keys()], [], first);
   }
 });
 
 test("an account renamed while its key is replaced holds a key that is there", async () => {
-  // The new key's account is written slowly: time enough for a rename that does not wait.
+  // The rename starts while the new key's account is being written, which waits long enough for it.
+  const writing = Deferred.makeUnsafe<null>();
   let slow = false;
   const { made, paste, run } = await world((asked, proceed) =>
     slow && about(asked, "connect.accounts") && writesAccount(asked)
-      ? Effect.sleep("150 millis").pipe(Effect.andThen(proceed))
+      ? Deferred.succeed(writing, null).pipe(
+          Effect.andThen(Effect.sleep("150 millis")),
+          Effect.andThen(proceed)
+        )
       : proceed
   );
   const { account } = await paste("k-ada");
@@ -289,9 +301,11 @@ test("an account renamed while its key is replaced holds a key that is there", a
     Effect.all(
       [
         replace(account, "k-ada-two"),
-        renameAccountLive
-          .handler({ account, service: "notes", to: "work" })
-          .pipe(Effect.delay("50 millis")),
+        Deferred.await(writing).pipe(
+          Effect.andThen(
+            renameAccountLive.handler({ account, service: "notes", to: "work" })
+          )
+        ),
       ],
       { concurrency: "unbounded" }
     )
@@ -306,12 +320,16 @@ test("an account renamed while its key is replaced holds a key that is there", a
 });
 
 test("a check in the middle of a removal waits, so a key that is to go keeps its mark", async () => {
+  const removing = Deferred.makeUnsafe<null>();
   let slow = false;
   const { made, paste, run } = await world((asked, proceed) =>
     slow &&
     about(asked, "connect.accounts") &&
     asked.functionId === stateTake.id
-      ? Effect.sleep("150 millis").pipe(Effect.andThen(proceed))
+      ? Deferred.succeed(removing, null).pipe(
+          Effect.andThen(Effect.sleep("150 millis")),
+          Effect.andThen(proceed)
+        )
       : proceed
   );
   const { account, name } = await paste("k-ada");
@@ -321,7 +339,7 @@ test("a check in the middle of a removal waits, so a key that is to go keeps its
     Effect.all(
       [
         removeAccountLive.handler({ account, service: "notes" }),
-        sweepLeaving.pipe(Effect.delay("50 millis")),
+        Deferred.await(removing).pipe(Effect.andThen(sweepLeaving)),
       ],
       { concurrency: "unbounded" }
     )

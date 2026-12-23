@@ -25,6 +25,10 @@ export type Read<A> =
 const ABSENT = { _tag: "absent" } as const;
 const UNREADABLE = { _tag: "unreadable" } as const;
 
+/** What a record is swapped for by the one that takes it. */
+const TAKEN = { taken: true } as const;
+const isTaken = Schema.is(Schema.Struct({ taken: Schema.Literal(true) }));
+
 /** Typed access to one scope. A stored value that no longer decodes reads as missing. */
 /** How often `modify` reads again after another write came first, before it gives up. */
 const MAX_SWAPS = 10;
@@ -102,9 +106,18 @@ export const collection = <A>(
         values.flatMap((value) => Option.toArray(decode(value)))
       )
     ),
-    /** All of them, or none when one does not decode: for a decision that may delete something. */
+    /**
+     * All of them, or none when one does not decode: for a decision that may delete something. The
+     * marker of one being taken (below) is no record, even if its taker stopped before deleting it.
+     */
     whole: state(call(stateList, { scope })).pipe(
-      Effect.map((values) => Option.all(values.map((value) => decode(value))))
+      Effect.map((values) =>
+        Option.all(
+          values
+            .filter((value) => !isTaken(value))
+            .map((value) => decode(value))
+        )
+      )
     ),
     remove: (key: string) =>
       state(call(stateTake, { key, scope })).pipe(Effect.asVoid),
@@ -124,7 +137,7 @@ export const collection = <A>(
             expected: stored,
             key,
             scope,
-            value: { taken: true },
+            value: TAKEN,
           })
         );
         if (!swapped) {
@@ -148,7 +161,7 @@ export const collection = <A>(
             expected: stored,
             key,
             scope,
-            value: { taken: true },
+            value: TAKEN,
           })
         );
         if (swapped) {

@@ -1749,8 +1749,9 @@ export const canSignInHere = Atom.make((get) => {
   );
 });
 
-// Setting an app or linking a key reads state only; neither waits on anything outside the engine.
-const WRITE_TIMEOUT = "20 seconds";
+// Linking a key waits for the service to check it, and a change to an account of the suite waits for
+// that: longer than either, so that nothing is said to have failed that then happens.
+const WRITE_TIMEOUT = "1 minute";
 
 /** What the agents card last said: what an add or a Revoke did, or why it could not. */
 export interface AgentsNotice {
@@ -1822,6 +1823,7 @@ const forSuiteSaying = <A, E extends Failure, R>(
 ) =>
   Effect.gen(function* written() {
     const registry = yield* AtomRegistry;
+    registry.set(keyLeft, null);
     const { [suite.id]: had, ...rest } = registry.get(problems);
     if (had !== undefined) {
       registry.set(problems, rest);
@@ -2565,7 +2567,7 @@ export const labelHere = consoleRuntime.fn<
 );
 
 // A web account's session is deleted at web-sessions before the account goes: still on the engine.
-const REMOVE_TIMEOUT = "30 seconds";
+const REMOVE_TIMEOUT = "1 minute";
 
 export const removeDescription = action(removeService, {
   timeout: REMOVE_TIMEOUT,
@@ -2574,17 +2576,22 @@ export const removeDescription = action(removeService, {
 /** What became of a removed account's key, where the person would think it deleted. */
 const KEY_LEFT = {
   deleted: "",
-  kept: " Its key is still on this server, since something else may use it. Whoever runs the server can delete it.",
+  kept: " Its key may still be on this server: iii can't tell that nothing else uses it. Whoever runs the server can delete it.",
   later: " Its key couldn't be deleted yet. iii tries again every ten minutes.",
 } as const;
 
-/** Says it on the suite's row, where a write's failure stands: what is said out loud nobody sees. */
-const sayOnRow = Effect.fnUntraced(function* sayOnRow(
+/** What became of the key of the account removed last, until the page's next write. No failure. */
+export const keyLeft = Atom.make<{
+  readonly name: string;
+  readonly words: string;
+} | null>(null).pipe(Atom.keepAlive);
+
+/** Shows it on the page: what is only said out loud nobody sees. */
+const noteKeyLeft = Effect.fnUntraced(function* noteKeyLeft(
   suite: SuiteRow,
   words: string
 ) {
-  const registry = yield* AtomRegistry;
-  registry.set(problems, { ...registry.get(problems), [suite.id]: words });
+  (yield* AtomRegistry).set(keyLeft, { name: suite.name, words });
 });
 
 /** Forgets one account and deletes its saved sign-in or key (connect::accounts::remove). */
@@ -2602,7 +2609,7 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
         Effect.tap(({ key }) =>
           key === undefined || key === "deleted"
             ? Effect.void
-            : sayOnRow(suite, KEY_LEFT[key].trim())
+            : noteKeyLeft(suite, KEY_LEFT[key].trim())
         )
       ),
       ({ key }) =>

@@ -80,6 +80,7 @@ import {
   linkKeyHere,
   makeDefault,
   mcpAccountRows,
+  keyLeft,
   problems as suiteProblems,
   removeHere,
   renameHere,
@@ -101,6 +102,16 @@ import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { DescriptionRemoval } from "./unserved.tsx";
 import type { Waiting, WaitState } from "./waiting.ts";
 import type { WebReadiness } from "./web-readiness.ts";
+
+/** After Remove, when the account's key stays or goes later: it stands until the next write. */
+const KeyLeft = () => {
+  const left = useAtomValue(keyLeft);
+  return left === null ? null : (
+    <p className="rounded-lg border p-3 text-sm text-pretty" role="note">
+      The {left.name} account is removed. {left.words}
+    </p>
+  );
+};
 
 /** A warning over the list, in the kit's tones: connect's own, or a read that failed. */
 const Notice = ({
@@ -342,6 +353,7 @@ const Body = ({
   };
   return (
     <>
+      <KeyLeft />
       {data.warning !== undefined && (
         <Notice
           detail={`${data.warning.reason} (${data.warning.code})`}
