@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { Effect } from "effect";
 import { stateSet, stateSwap } from "iii-effect/state";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { accountsOf, findService, services } from "../src/accounts.ts";
 import { codeSignInLive } from "../src/code-sign-in.ts";
@@ -182,7 +182,10 @@ test("of two sign-ins saved for one account at once, only the one it has now liv
   await run(sweep);
   const kept = made.secrets.get("GH_TOKEN") ?? "";
   assert.ok(tokens.includes(kept));
-  assert.deepEqual([...github.people.keys()], [kept]);
+  // A sign-in is done before its token is looked at, so the other's may end after the sweep.
+  await vi.waitFor(() => {
+    assert.deepEqual([...github.people.keys()], [kept]);
+  });
 });
 
 test("the token of an account that already waited for a sign-in ends too", async () => {
