@@ -16,6 +16,7 @@ import {
   takeSecret,
   useSecretField,
 } from "./secret-field.ts";
+import { whyNotSite } from "./site.ts";
 import type {
   AppInput,
   AppRedirects,
@@ -95,6 +96,24 @@ export const firstAppName = (suiteName: string): string =>
     .replaceAll(/[^A-Za-z0-9 .&'+()-]/gu, "")
     .trim()
     .slice(0, 48) || "App";
+
+/** Why the site typed cannot be one of the service's, if it cannot. An empty one is said later. */
+const whyNotTyped = (
+  { site: name, siteExample, siteKind }: AppRedirects,
+  given: string | undefined
+): string | null => {
+  if (name === undefined || given === undefined || given === "") {
+    return null;
+  }
+  const asks: Mutable<Parameters<typeof whyNotSite>[0]> = { name };
+  if (siteKind !== undefined) {
+    asks.kind = siteKind;
+  }
+  if (siteExample !== undefined) {
+    asks.example = siteExample;
+  }
+  return whyNotSite(asks, given.toLowerCase(), "")?.message ?? null;
+};
 
 /** What a save says when the page blanked a pasted secret that was never sent. */
 const CLEARED = "The secret was cleared for safety. Paste it again.";
@@ -291,15 +310,21 @@ export const AppForm = ({
     if (inFlight() || pending) {
       return;
     }
+    const given =
+      client !== undefined || needs.site === undefined
+        ? undefined
+        : site.trim();
+    // Before the secret is taken: a site to pick again is no reason to paste it again.
+    const wrongSite = whyNotTyped(needs, given);
+    if (wrongSite !== null) {
+      setProblem(wrongSite);
+      return;
+    }
     const secret = takeSecret(fieldRef.current);
     if (secret === "" && clearedRef.current) {
       setProblem(CLEARED);
       return;
     }
-    const given =
-      client !== undefined || needs.site === undefined
-        ? undefined
-        : site.trim();
     const why = whyNotApp(clientName, clientId, given);
     if (why !== null) {
       // Blanked unsent: the next save asks for it again.
