@@ -9,7 +9,7 @@
 // web-sessions says of an account.
 import { isDeepStrictEqual } from "node:util";
 
-import { Effect, Option, Redacted, Result } from "effect";
+import { Effect, Option, Redacted, Result, Struct } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -163,7 +163,8 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
 
 /**
  * Takes back a waiting account this page just made, when its sign-in could not be started: only
- * while it is still exactly as made, so nothing anyone wrote since is lost.
+ * while it is still exactly as made, so nothing anyone wrote since is lost. The sign-in that opened
+ * for it is no such thing: it ended with the start.
  */
 export const takeBackWaitingWebAccount = (
   made: AccountRecord,
@@ -171,7 +172,12 @@ export const takeBackWaitingWebAccount = (
 ) =>
   takeAccountIf(
     made,
-    (stored) => stored.web_start === attempt && isDeepStrictEqual(stored, made)
+    (stored) =>
+      stored.web_start === attempt &&
+      isDeepStrictEqual(
+        Struct.omit(stored, ["web_open"]),
+        Struct.omit(made, ["web_open"])
+      )
   );
 
 const forKeeper = Effect.fnUntraced(function* forKeeper(site: string) {
