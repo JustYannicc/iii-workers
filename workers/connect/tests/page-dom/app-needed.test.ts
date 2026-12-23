@@ -413,6 +413,34 @@ test("a site app add sends the entered site and leaves the first client default 
   ]);
 });
 
+/** The sites a self-hosted service's form sends for what is typed: none when it refuses. */
+const sentFor = async (site: string) => {
+  const { field, saved, submit } = render({
+    ...needing,
+    needsApp: {
+      redirect: "https://engine.example.com/connect/callback",
+      site: "Your GitLab address",
+      siteExample: "gitlab.com",
+      siteKind: "host",
+    },
+  });
+  act(() => {
+    type(field("Client ID"), "gl-app");
+    type(field("Your GitLab address"), site);
+  });
+  await submit();
+  return saved.map((app) => app.site);
+};
+
+test("a site connect may take is sent, with a tailnet device's port, and none other", async () => {
+  assert.deepEqual(await sentFor("GitLab.com"), ["GitLab.com"]);
+  // check-public: allow-next-line a made-up tailnet, nobody's machine
+  const device = "git.example-net.ts.net:8443";
+  assert.deepEqual(await sentFor(device), [device]);
+  assert.deepEqual(await sentFor("https://gitlab.com"), []);
+  assert.deepEqual(await sentFor("gitlab"), []);
+});
+
 test("editing a bound client keeps its ID, shows redirects and never reads back its secret", async () => {
   const { container, field, saved, submit } = render(
     zendesk,

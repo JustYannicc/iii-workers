@@ -36,6 +36,8 @@ test("Connect accepts a host, not a link, local name, port or IP number", () => 
     assert.match(problem.message, /host name.*gitlab\.com/u, site);
   }
   assert.equal(whyNotSite(gitlab, "git-lab.example.com", ""), null);
+  // check-public: allow-next-line a made-up tailnet, nobody's machine
+  assert.equal(whyNotSite(gitlab, "git.tail1234.ts.net:8443", ""), null);
 });
 
 test("Zendesk asks for one part of the host name before sign-in", () => {
