@@ -1197,7 +1197,7 @@ The proxy stores each vendor's rate-limit headers raw (`sdk/cliproxy/auth/types.
 
 ### `effect/ui`: render a view's subtree into another node
 
-Status: **filed** [Effect-TS/effect#11868](https://github.com/Effect-TS/effect/issues/11868), open.
+Status: **filed** [Effect-TS/effect#11868](https://github.com/Effect-TS/effect/issues/11868), closed as not planned.
 
 ui-sdk's components take a `container` prop on a root popup, and every ui-sdk adapter renders the popup there (React's `renderPopup` portals it, `packages/react/src/popup.tsx`). Its Effect UI adapter, `@ui-sdk/effect` (vercel-labs/ui#1665; `packages/ui-sdk-effect` here builds it from `Saissaken/ui` `8c5370b7`), accepts the prop and does nothing with it, and skips the shared test for it, because Effect UI has no way to put a view's subtree under another node: the renderer computes each child's node range from its rendered tree and never inserts by index (`Renderer.ts`, the `Host` contract), so an adapter that moved a node itself would break the diff, and Effect UI's own kit renders its popups in place, in the top layer (`kit/Popover.ts`, `portal`). A popup rendered in place is right for most pages; one that must render into a given element cannot. Asked for: a view node that renders its children under a target node the host resolves, with events and the diff following it there, so the adapter can honour `container` and unskip the test. How it fits the renderer is Effect UI's design, so an issue first, with the adapter's skipped case as the example.
 
