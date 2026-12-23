@@ -14,7 +14,7 @@ const suite = { id: "google-maps", name: "Google Maps" };
 // service of the suite.
 const connecting = {
   key_from: {
-    how: "In Google Cloud, a project with billing: enable Places API (New), Geocoding API, Routes API, Weather API and Air Quality API, then Credentials, Create credentials, API key. Leave its API restrictions off, so it also works for APIs you enable later.",
+    how: "In Google Cloud, a project with billing: enable Places API (New), Geocoding API, Routes API, Weather API and Air Quality API, then Credentials, Create credentials, API key. Google asks for at least one API restriction: select those five. You can add more to the same key later.",
     url: "https://console.cloud.google.com/google/maps-apis/credentials",
   },
 };
