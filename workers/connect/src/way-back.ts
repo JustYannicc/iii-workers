@@ -5,7 +5,9 @@
 // page that started it, if still open, asks how at once, and this tab closes itself. When no page
 // asks, this tab goes to that console instead. Connect's own page stays only when it does not know
 // the console, or was not told it may send a browser there.
-import { Effect, Option } from "effect";
+import { createHash } from "node:crypto";
+
+import { Clock, Effect, Option } from "effect";
 import { EvlogLogger, raise } from "iii-effect";
 
 import { publicUrl } from "./accounts.ts";
@@ -32,6 +34,40 @@ export const ownPage = Effect.fnUntraced(function* ownPage(page: PageResponse) {
 
 /** The outcome of a sign-in connect does not know, or no longer: it ran out, or connect restarted. */
 const EXPIRED = "expired";
+
+/** How long an answer waits before its page says that something is wrong. */
+const LONG_MS = 30_000;
+/** Since when each answer waits, by a digest of its state; as many as connect lets wait at once. */
+const waitingSince = new Map<string, number>();
+const MOST_WAITING = 200;
+
+const digestOf = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
+/** The page of an answer that waits, which says after a while what to do. */
+export const waitingPage = Effect.fnUntraced(function* waitingPage(
+  state: string | undefined
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const key = digestOf(state ?? "");
+  const since = waitingSince.get(key) ?? now;
+  // Set again last, so the ones nobody asks about any more go first.
+  waitingSince.delete(key);
+  waitingSince.set(key, since);
+  const [oldest] = waitingSince.keys();
+  if (waitingSince.size > MOST_WAITING && oldest !== undefined) {
+    waitingSince.delete(oldest);
+  }
+  const long = now - since >= LONG_MS;
+  return pages.finishingPage(
+    {
+      long,
+      text: say(long ? "sign-in-here.finishing-long" : "sign-in-here.finishing")
+        .text,
+    },
+    yield* mainConnections
+  );
+});
 
 /** Says that a sign-in ran out, with Connections, where it is started again, one press away. */
 export const expiredPage = Effect.gen(function* expiredPage() {
