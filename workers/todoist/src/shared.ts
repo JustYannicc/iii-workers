@@ -1,5 +1,5 @@
-// The changes others see: the same as in tasks.ts and projects.ts, in a shared project, each run
-// only once the person approved exactly that call. The title or name they read is checked against
+// What somebody else may be told of: the same as in tasks.ts and projects.ts, in a shared project,
+// each run only once the person approved exactly that call. The title or name they read is checked against
 // Todoist before anything changes, since an id alone would tell them nothing.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
@@ -8,43 +8,14 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 import {
   closeSharedTask,
   createSharedComment,
-  createSharedTask,
   describeCloseShared,
   describeCommentShared,
-  describeCreateShared,
   describeReopenShared,
-  describeUpdateShared,
   reopenSharedTask,
-  updateSharedTask,
 } from "./contracts.ts";
 import { inProject, sameTask } from "./places.ts";
 import { comment } from "./projects.ts";
-import { close, create, reopen, update } from "./tasks.ts";
-
-export const createSharedTaskLive = implement(
-  createSharedTask,
-  ({ project_name, ...input }) =>
-    Effect.gen(function* createShared() {
-      yield* requirePersonApproval(createSharedTask);
-      const { account, parent_id, project_id, section_id } = input;
-      yield* inProject(
-        account,
-        { project_id, section_id, task_id: parent_id },
-        project_name
-      );
-      return yield* create(input);
-    })
-);
-
-export const updateSharedTaskLive = implement(
-  updateSharedTask,
-  ({ project_name, title, ...input }) =>
-    Effect.gen(function* updateShared() {
-      yield* requirePersonApproval(updateSharedTask);
-      yield* sameTask(input.account, input.id, { project_name, title });
-      return yield* update(input);
-    })
-);
+import { close, reopen } from "./tasks.ts";
 
 export const closeSharedTaskLive = implement(
   closeSharedTask,
@@ -81,8 +52,9 @@ export const createSharedCommentLive = implement(
 );
 
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
-/** Characters that turn the direction of what follows them, or end its line. */
-const TURNING = /[\u0085\u061C\u200E\u200F\u2028-\u202E\u2066-\u2069]/gu;
+/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
+const TURNING =
+  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
 
 /** A text as the line shows it: in quotes, with what could pass for the end of it escaped. */
 const escaped = (words: string) =>
@@ -114,42 +86,6 @@ const where = (input: {
 }) =>
   `In the shared Todoist project ${quoted(input.project_name)}, ${input.account === undefined ? "default account" : `account ${quoted(input.account, 30)}`}`;
 
-/** The fields a call sets, each only when given. */
-const fields = (
-  input: Omit<
-    Partial<typeof updateSharedTask.input.Type>,
-    "id" | "project_name" | "title"
-  >
-) =>
-  [
-    input.content === undefined ? undefined : `title ${quoted(input.content)}`,
-    input.due_string === undefined
-      ? undefined
-      : `due ${quoted(input.due_string)}`,
-    input.due_date === undefined ? undefined : `due ${input.due_date}`,
-    input.priority === undefined ? undefined : `priority ${input.priority}`,
-    input.labels === undefined
-      ? undefined
-      : `labels ${input.labels.length === 0 ? "none" : input.labels.map((label) => quoted(label)).join(", ")}`,
-    input.description === undefined
-      ? undefined
-      : `notes ${quoted(input.description)}`,
-  ].filter((each) => each !== undefined);
-
-export const describeCreateSharedLive = implementDescription(
-  describeCreateShared,
-  ({ content, ...input }: typeof createSharedTask.input.Type) =>
-    [`${where(input)}: add the task ${quoted(content)}`, ...fields(input)].join(
-      "; "
-    )
-);
-
-export const describeUpdateSharedLive = implementDescription(
-  describeUpdateShared,
-  ({ title, ...input }: typeof updateSharedTask.input.Type) =>
-    `${where(input)}: change the task ${quoted(title)} to ${fields(input).join("; ") || "nothing new"}`
-);
-
 export const describeCloseSharedLive = implementDescription(
   describeCloseShared,
   ({ title, ...input }: typeof closeSharedTask.input.Type) =>
@@ -169,13 +105,9 @@ export const describeCommentSharedLive = implementDescription(
 );
 
 export const sharedHandlers = [
-  createSharedTaskLive,
-  updateSharedTaskLive,
   closeSharedTaskLive,
   reopenSharedTaskLive,
   createSharedCommentLive,
-  describeCreateSharedLive,
-  describeUpdateSharedLive,
   describeCloseSharedLive,
   describeReopenSharedLive,
   describeCommentSharedLive,

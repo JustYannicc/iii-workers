@@ -5,8 +5,9 @@ import { defineService } from "connect/service";
 export const todoist = defineService({
   api: {
     base_url: "https://api.todoist.com",
-    // Todoist's profile carries the person's permanent API token; it is never passed on.
-    withhold: ["token", "device_token"],
+    // Todoist's profile carries the person's permanent API token, and an address for live updates
+    // with a token of its own in it; neither is ever passed on.
+    withhold: ["token", "device_token", "websocket_url"],
   },
   auth: {
     // Todoist lets an app register itself, so nobody has to create an OAuth app first.

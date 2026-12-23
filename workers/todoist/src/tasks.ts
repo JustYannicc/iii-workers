@@ -14,7 +14,7 @@ import {
   Task,
   updateTask,
 } from "./contracts.ts";
-import { inboxOf, notShared, taskAt } from "./places.ts";
+import { taskAt, tellsNobody } from "./places.ts";
 import { todoist } from "./service.ts";
 
 export const listTasksLive = implement(listTasks, (input) =>
@@ -79,8 +79,8 @@ export const listCompletedTasksLive = implement(
 );
 
 // Each change as Todoist takes it, wherever the task is. What may call it is up to the caller: the
-// functions below look whose project it is, those in shared.ts have the person's approval.
-export const create = ({ account, ...fields }: typeof createTask.input.Type) =>
+// functions below look who would be told, those in shared.ts have the person's approval.
+const create = ({ account, ...fields }: typeof createTask.input.Type) =>
   Effect.gen(function* createIt() {
     const log = yield* EvlogLogger;
     const created = yield* todoist
@@ -95,11 +95,7 @@ export const create = ({ account, ...fields }: typeof createTask.input.Type) =>
     return created;
   });
 
-export const update = ({
-  account,
-  id,
-  ...fields
-}: typeof updateTask.input.Type) =>
+const update = ({ account, id, ...fields }: typeof updateTask.input.Type) =>
   todoist
     .send({
       account,
@@ -123,46 +119,26 @@ const act =
 export const close = act("POST", "/api/v1/tasks/{task}/close");
 export const reopen = act("POST", "/api/v1/tasks/{task}/reopen");
 
-// A task without a place goes to the Inbox: that is looked at like any project, and named, so the
-// task lands where it was looked.
-export const createTaskLive = implement(createTask, (input) =>
-  Effect.gen(function* createMine() {
-    const { account, parent_id, project_id, section_id } = input;
-    const placed =
-      (project_id ?? section_id ?? parent_id) === undefined
-        ? { ...input, project_id: yield* inboxOf(account) }
-        : input;
-    yield* notShared(
-      account,
-      { project_id: placed.project_id, section_id, task_id: parent_id },
-      "todoist::tasks::create-shared"
-    );
-    return yield* create(placed);
-  })
-);
-
-export const updateTaskLive = implement(updateTask, (input) =>
-  notShared(
-    input.account,
-    { task_id: input.id },
-    "todoist::tasks::update-shared"
-  ).pipe(Effect.andThen(update(input)))
-);
+// What others in a shared project may see and can be taken back runs; Todoist tells nobody of it.
+export const createTaskLive = implement(createTask, create);
+export const updateTaskLive = implement(updateTask, update);
 
 export const closeTaskLive = implement(closeTask, (input) =>
-  notShared(
+  tellsNobody(
     input.account,
-    { task_id: input.id },
+    input.id,
+    "close",
     "todoist::tasks::close-shared"
   ).pipe(Effect.andThen(close(input)))
 );
 
 // Todoist gives a completed task by its id too, though its API description says only active ones,
-// so where it was is known before it is reopened.
+// so whose it was is known before it is reopened.
 export const reopenTaskLive = implement(reopenTask, (input) =>
-  notShared(
+  tellsNobody(
     input.account,
-    { task_id: input.id },
+    input.id,
+    "reopen",
     "todoist::tasks::reopen-shared"
   ).pipe(Effect.andThen(reopen(input)))
 );

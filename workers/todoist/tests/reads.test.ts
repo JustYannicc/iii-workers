@@ -197,12 +197,10 @@ test("exactly the functions that change nothing are read-only, and only those ar
     "todoist::tasks::close",
     "todoist::tasks::close-shared",
     "todoist::tasks::create",
-    "todoist::tasks::create-shared",
     "todoist::tasks::delete",
     "todoist::tasks::reopen",
     "todoist::tasks::reopen-shared",
     "todoist::tasks::update",
-    "todoist::tasks::update-shared",
   ]);
   const permissions = await readFile(
     new URL("../iii-permissions.yaml", import.meta.url),
@@ -214,7 +212,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
       (line) => /^ {2}- (?<id>todoist::\S+)$/u.exec(line)?.groups?.id ?? []
     );
   const reads = contracts.filter((contract) => !writes.has(contract.id));
-  assert.equal(contracts.length, 19);
+  assert.equal(contracts.length, 17);
   for (const contract of contracts) {
     assert.equal(
       contract.readOnly === true,
