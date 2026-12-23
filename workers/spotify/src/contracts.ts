@@ -4,10 +4,12 @@
 // Functions that change nothing say so (`readOnly`); the rest act in the person's name.
 // This file has the catalog and the playlists; playback.contracts.ts has devices, playback and
 // the queue, saved.contracts.ts the library, listening.contracts.ts what the person listens to,
-// and approved.contracts.ts what others can see, which waits for the person.
+// and approved.contracts.ts what lets others into a playlist, which waits for the person. Everything
+// else can be taken back, so it runs (`onBehalf: "nobody_else"`).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
+import { AsksFirst, OPEN_UP } from "./asks-first.ts";
 import { service } from "./service.ts";
 import {
   Album,
@@ -28,14 +30,11 @@ import {
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
-  describeFollowArtist,
-  describeUnfollowArtist,
-  describeUpdatePlaylist,
-  followArtist,
+  describeOpenUpPlaylist,
   NotWhatWasApproved,
-  unfollowArtist,
-  updatePlaylist,
+  openUpPlaylist,
 } from "./approved.contracts.ts";
+export { AsksFirst } from "./asks-first.ts";
 export {
   listFollowedArtists,
   listRecentlyPlayed,
@@ -44,12 +43,14 @@ export {
 } from "./listening.contracts.ts";
 export {
   checkLibrary,
+  followArtist,
   listSavedAlbums,
   listSavedEpisodes,
   listSavedShows,
   listSavedTracks,
   removeFromLibrary,
   saveToLibrary,
+  unfollowArtist,
 } from "./saved.contracts.ts";
 export {
   Accepted,
@@ -107,6 +108,20 @@ const Uris = (most: number, description: string) =>
     .check(Schema.isMinLength(1), Schema.isMaxLength(most))
     .annotate({ description });
 
+const RunsOrAsks = Schema.Union([Failure, AsksFirst]);
+
+/** Who else gets in: nobody, from a function that does not ask. */
+const closed = {
+  collaborative: optional(
+    Schema.Boolean,
+    `false lets nobody else change it. true is not taken here: ${OPEN_UP} does that.`
+  ),
+  public: optional(
+    Schema.Boolean,
+    `false makes it private: only the person and people they invite can open it. true is not taken here: ${OPEN_UP} does that.`
+  ),
+};
+
 const SearchType = Schema.Literals(["track", "album", "artist", "playlist"]);
 
 export const search = defineFunction({
@@ -161,32 +176,52 @@ export const getPlaylist = defineFunction({
 });
 
 export const createPlaylist = defineFunction({
-  description:
-    "Creates an empty playlist in a Spotify account. Add to it with spotify::playlist-items::add.",
-  error: Failure,
+  description: `Creates an empty, private playlist in a Spotify account. Add to it with spotify::playlist-items::add. A public or collaborative one fails with AsksFirst, making nothing: make it private, then ${OPEN_UP} opens it up once the person approved it.`,
+  error: RunsOrAsks,
   id: "spotify::playlists::create",
   input: Schema.Struct({
     account,
-    collaborative: optional(
-      Schema.Boolean,
-      "Whether others may change it. A collaborative playlist must not be public."
-    ),
+    ...closed,
     description: optional(Schema.String, "Shown under its name."),
     name: Schema.NonEmptyString,
-    public: optional(
-      Schema.Boolean,
-      "true makes it public: anyone with the link can open it. Private unless given: only the person and people they invite can."
-    ),
   }),
+  onBehalf: "nobody_else",
   output: Playlist,
+});
+
+export const updatePlaylist = defineFunction({
+  description: `Renames one of the person's own playlists, changes its description, makes it private, or no longer lets others change it; fields left out stay. Making it public or collaborative fails with AsksFirst, changing nothing: ${OPEN_UP} does that.`,
+  error: RunsOrAsks,
+  id: "spotify::playlists::update",
+  input: Schema.Struct({
+    account,
+    ...closed,
+    description: optional(
+      Schema.NonEmptyString,
+      "The new text under its name."
+    ),
+    id: playlistId,
+    name: optional(Schema.NonEmptyString, "The playlist's new name."),
+  }).check(
+    Schema.makeFilter((input) =>
+      [input.collaborative, input.description, input.name, input.public].some(
+        (value) => value !== undefined
+      )
+        ? true
+        : "give at least one of name, description, public and collaborative"
+    )
+  ),
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ id: SpotifyId }),
 });
 
 export const removePlaylist = defineFunction({
   description:
-    "Removes a playlist from a Spotify account's library, as Delete does in Spotify's apps. Spotify keeps the playlist for anyone else who follows it.",
+    "Removes a playlist from a Spotify account's library, as Delete does in Spotify's apps. Spotify keeps the playlist for anyone else who follows it, and gives the person their own back for 90 days, on the account page of its website.",
   error: Failure,
   id: "spotify::playlists::remove",
   input: Schema.Struct({ account, id: playlistId }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ id: SpotifyId }),
 });
 
@@ -224,6 +259,7 @@ export const addPlaylistItems = defineFunction({
     position,
     uris: Uris(100, "What to add, in order: up to 100 tracks or episodes."),
   }),
+  onBehalf: "nobody_else",
   output: Snapshot,
 });
 
@@ -248,6 +284,7 @@ export const reorderPlaylistItems = defineFunction({
     }),
     snapshot_id: snapshot,
   }),
+  onBehalf: "nobody_else",
   output: Snapshot,
 });
 
@@ -263,6 +300,7 @@ export const replacePlaylistItems = defineFunction({
       .check(Schema.isMaxLength(100))
       .annotate({ description: "The playlist's new items: up to 100." }),
   }),
+  onBehalf: "nobody_else",
   output: Snapshot,
 });
 
@@ -277,5 +315,6 @@ export const removePlaylistItems = defineFunction({
     snapshot_id: snapshot,
     uris: Uris(100, "What to remove: up to 100 tracks or episodes."),
   }),
+  onBehalf: "nobody_else",
   output: Snapshot,
 });

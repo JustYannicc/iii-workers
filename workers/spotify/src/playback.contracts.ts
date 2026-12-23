@@ -119,6 +119,7 @@ export const play = defineFunction({
         : true
     )
   ),
+  onBehalf: "nobody_else",
   output: Accepted,
 });
 
@@ -127,6 +128,7 @@ export const pause = defineFunction({
   error: Failure,
   id: "spotify::playback::pause",
   input: Schema.Struct({ account, device_id: deviceId }),
+  onBehalf: "nobody_else",
   output: Accepted,
 });
 
@@ -135,6 +137,7 @@ export const next = defineFunction({
   error: Failure,
   id: "spotify::playback::next",
   input: Schema.Struct({ account, device_id: deviceId }),
+  onBehalf: "nobody_else",
   output: Accepted,
 });
 
@@ -143,6 +146,7 @@ export const previous = defineFunction({
   error: Failure,
   id: "spotify::playback::previous",
   input: Schema.Struct({ account, device_id: deviceId }),
+  onBehalf: "nobody_else",
   output: Accepted,
 });
 
@@ -172,6 +176,7 @@ export const shuffle = defineFunction({
     device_id: deviceId,
     on: Schema.Boolean,
   }),
+  onBehalf: "nobody_else",
   output: Accepted,
 });
 
@@ -181,6 +186,7 @@ export const repeat = defineFunction({
   error: Failure,
   id: "spotify::playback::repeat",
   input: Schema.Struct({ account, device_id: deviceId, mode: Repeat }),
+  onBehalf: "nobody_else",
   output: Accepted,
 });
 
@@ -196,6 +202,7 @@ export const volume = defineFunction({
       Schema.isBetween({ maximum: 100, minimum: 0 })
     ).annotate({ description: "0 to 100." }),
   }),
+  onBehalf: "nobody_else",
   output: Accepted,
 });
 
@@ -214,6 +221,7 @@ export const transfer = defineFunction({
       "true starts playing on the new device; false or left out keeps the state it was in."
     ),
   }),
+  onBehalf: "nobody_else",
   output: Accepted,
 });
 
@@ -236,5 +244,6 @@ export const addToQueue = defineFunction({
   error: Failure,
   id: "spotify::queue::add",
   input: Schema.Struct({ account, device_id: deviceId, uri: PlayableRef }),
+  onBehalf: "nobody_else",
   output: Accepted,
 });

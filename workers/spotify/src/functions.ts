@@ -14,6 +14,7 @@ import {
   reorderPlaylistItemsLive,
   replacePlaylistItemsLive,
   searchLive,
+  updatePlaylistLive,
 } from "./library.ts";
 import { listeningLive } from "./listening.ts";
 import {
@@ -38,6 +39,7 @@ export const functions = serve(
   listPlaylistsLive,
   getPlaylistLive,
   createPlaylistLive,
+  updatePlaylistLive,
   removePlaylistLive,
   listPlaylistItemsLive,
   addPlaylistItemsLive,

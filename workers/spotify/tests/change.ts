@@ -1,6 +1,6 @@
-// One change others may see, as the tests put it through its paces: without the person's approval,
+// One change that asks the person first, as the tests put it through its paces: without the person's approval,
 // approved for something else than the id names, refused by the service, and approved. The table in
-// changes.ts holds one per function.
+// changes.ts holds them.
 import assert from "node:assert/strict";
 
 import { refusedWith, withConnect } from "connect/testing";
@@ -25,13 +25,9 @@ export const SESSION = "s_1";
 const ok = (body: Json): Answer => ({ body, status: 200 });
 /** What Spotify answers a change with. */
 const NOTHING = ok(null);
-/** The artist of Spotify's own example, and the same id naming someone else. */
-const there = ok({
-  id: "0TnOYISbd1XYRBk9myaseg",
-  name: "Pitbull",
-  type: "artist",
-});
-const otherwise = ok({ name: "Someone else" });
+/** A playlist, and the same id naming another. */
+const there = ok({ name: "Pitbull" });
+const otherwise = ok({ name: "Something else" });
 
 const standIn = (answer: Answer | ((sent: Sent) => Answer)) =>
   withConnect(Layer.mergeAll(functions, serve(gate.consume)), answer, {
@@ -46,7 +42,7 @@ interface Ran {
 }
 
 export interface Change {
-  readonly id: string;
+  readonly name: string;
   readonly expected: {
     readonly answer: Json;
     /** What the person approving it reads. */
@@ -87,8 +83,9 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
   >;
   readonly expected: Change["expected"];
   readonly input: I;
+  readonly name: string;
 }): Change => {
-  const { contract, describe, expected, input } = spec;
+  const { contract, describe, expected, input, name } = spec;
   const allow = () => {
     gate.clear();
     gate.allow(contract, input, SESSION);
@@ -125,7 +122,7 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
       };
     },
     expected,
-    id: contract.id,
+    name,
     line: async () => {
       const result = await standIn(NOTHING).run(
         call(describe, { arguments: input })

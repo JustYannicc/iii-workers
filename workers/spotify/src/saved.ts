@@ -6,12 +6,14 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import {
   checkLibrary,
+  followArtist,
   listSavedAlbums,
   listSavedEpisodes,
   listSavedShows,
   listSavedTracks,
   removeFromLibrary,
   saveToLibrary,
+  unfollowArtist,
 } from "./contracts.ts";
 import { requireScope, service } from "./service.ts";
 import {
@@ -25,7 +27,7 @@ import {
 } from "./shapes.ts";
 
 /** Saves to the library or removes from it: things by their URI, artists among them. */
-export const changeLibrary = (
+const changeLibrary = (
   account: string | undefined,
   method: "PUT" | "DELETE",
   uris: readonly string[]
@@ -58,6 +60,15 @@ export const removeFromLibraryLive = implement(
 );
 
 const ARTIST = "spotify:artist:";
+
+export const followArtistLive = implement(followArtist, ({ account, id }) =>
+  changeLibrary(account, "PUT", [`${ARTIST}${id}`]).pipe(Effect.as({ id }))
+);
+
+export const unfollowArtistLive = implement(unfollowArtist, ({ account, id }) =>
+  changeLibrary(account, "DELETE", [`${ARTIST}${id}`]).pipe(Effect.as({ id }))
+);
+
 // Whether a playlist is in the library takes a right every account has.
 const PLAYLIST = "spotify:playlist:";
 
@@ -223,6 +234,8 @@ export const listSavedEpisodesLive = implement(listSavedEpisodes, (input) =>
 export const savedLive = [
   saveToLibraryLive,
   removeFromLibraryLive,
+  followArtistLive,
+  unfollowArtistLive,
   checkLibraryLive,
   listSavedTracksLive,
   listSavedAlbumsLive,

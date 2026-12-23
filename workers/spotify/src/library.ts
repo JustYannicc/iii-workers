@@ -4,6 +4,7 @@ import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { opensToNobody } from "./asks-first.ts";
 import {
   addPlaylistItems,
   createPlaylist,
@@ -16,6 +17,7 @@ import {
   replacePlaylistItems,
   search,
   Snapshot,
+  updatePlaylist,
 } from "./contracts.ts";
 import { service } from "./service.ts";
 import {
@@ -122,11 +124,12 @@ export const createPlaylistLive = implement(
   ({ account, ...fields }) =>
     Effect.gen(function* createPlaylistHandler() {
       const log = yield* EvlogLogger;
+      yield* opensToNobody(fields);
       const created = yield* service
         .send({
           account,
           // Spotify makes a playlist public unless told otherwise; this worker makes it private.
-          body: given({ ...fields, public: fields.public ?? false }),
+          body: given({ ...fields, public: false }),
           method: "POST",
           path: "/v1/me/playlists",
         })
@@ -134,6 +137,30 @@ export const createPlaylistLive = implement(
       log.set({ spotify: { playlist: created.id } });
       return created;
     })
+);
+
+/** Changes a playlist's details. Spotify answers with nothing. */
+export const sendPlaylistChange = (
+  account: string | undefined,
+  id: string,
+  changes: Omit<typeof updatePlaylist.input.Type, "account" | "id">
+) =>
+  service
+    .send({
+      account,
+      body: given(changes),
+      method: "PUT",
+      params: { playlist: id },
+      path: "/v1/playlists/{playlist}",
+    })
+    .pipe(Effect.as({ id }));
+
+export const updatePlaylistLive = implement(
+  updatePlaylist,
+  ({ account, id, ...changes }) =>
+    opensToNobody(changes, { id }).pipe(
+      Effect.andThen(sendPlaylistChange(account, id, changes))
+    )
 );
 
 export const removePlaylistLive = implement(removePlaylist, ({ account, id }) =>
