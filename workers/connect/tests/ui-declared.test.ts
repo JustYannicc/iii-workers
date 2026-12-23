@@ -234,6 +234,52 @@ const answers =
     return await Promise.resolve(yes);
   };
 
+test("a key given once that someone stored outside this page is given: no day, no paste asked for, and a new one still asks before replacing", async () => {
+  const stored = row({ ...KEY, keptElsewhere: true, kind: "one_time" });
+  assert.deepEqual(suiteLook(stored), {
+    label: "Given",
+    status: "disconnected",
+  });
+  assert.deepEqual(declaredLines(stored), [
+    "A key for this is already kept on this server.",
+  ]);
+  assert.equal(pasteWords(stored).button, "Give a new key");
+  assert.equal(rowOffers(stored), "first");
+  assert.deepEqual(suitesUnder([stored], "connected"), [stored]);
+  assert.equal(needsAttention(stored), false);
+  const asked: string[] = [];
+  const sent: Sent[] = [];
+  const paste = async (yes: boolean) => {
+    await pasteKey(
+      stored,
+      { key: yes ? "accepted" : "declined" },
+      answers(yes, asked),
+      consents([]),
+      async (key) => {
+        sent.push(key);
+        await Promise.resolve();
+      }
+    );
+  };
+  await paste(false);
+  assert.deepEqual(sent, [], "a no sends nothing");
+  await paste(true);
+  assert.deepEqual(sent, [{ key: "accepted", replace: CONSENT }]);
+  assert.deepEqual(asked, [REPLACE_IT, REPLACE_IT], "each paste asks once");
+});
+
+test("a key given once that this page may not read, or could not look for, is not said to be given", () => {
+  const unreadable = row({ ...KEY, keptUnreadable: true, kind: "one_time" });
+  assert.deepEqual(suiteLook(unreadable), {
+    label: "Already kept",
+    status: "error",
+  });
+  assert.equal(needsAttention(unreadable), true);
+  const unknown = row({ ...KEY, keptUnknown: true, kind: "one_time" });
+  assert.equal(suiteLook(unknown).label, "Not given yet");
+  assert.equal(pasteWords(unknown).button, "Give the key");
+});
+
 test("a key kept elsewhere is said, and a paste over it is sent only once the person says replace", async () => {
   const elsewhere = row({ ...KEY, keptElsewhere: true });
   assert.deepEqual(declaredLines(elsewhere), [
