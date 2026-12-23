@@ -405,6 +405,75 @@ test("a sub-agent's question outlives the turn, once, and goes when T3 has its a
   );
 });
 
+test("what a sub-agent asks in a thread of its own is said in the chat above it, once", async () => {
+  await run(
+    Effect.gen(function* nested() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.says("a-1", "run-1", "On it");
+      const stock = harness();
+      const session = sessionOf(one.id);
+      const usual = answering([one], () => "run-1");
+      const below = (id: string, parentThreadId: string, asks?: string) => ({
+        ...listed(thread3(id), "run-1"),
+        lineage: {
+          parentThreadId,
+          relationshipToParent: "subagent",
+          rootThreadId: one.id,
+        },
+        pendingRuntimeRequest:
+          asks === undefined ? null : { id: asks, kind: "command" },
+      });
+      const list = (asks?: string) =>
+        snapshot(
+          [project],
+          [
+            listed(one, "run-1"),
+            below("sub-1", one.id),
+            below("sub-2", "sub-1", asks),
+          ]
+        );
+      const t3 = yield* standIn({
+        answer: (asked) =>
+          asked.tag === "orchestration.subscribeShell"
+            ? { stream: [list()] }
+            : usual(asked),
+        token: () => "good",
+      });
+      const said = () =>
+        textsIn(stock, session).filter((text) =>
+          text.includes("A sub-agent waits")
+        ).length;
+      yield* Effect.gen(function* living() {
+        yield* waitFor("the chat", () =>
+          textsIn(stock, session).includes("assistant: On it")
+        );
+        assert.equal(said(), 0);
+        t3.send(list("may-1"));
+        yield* waitFor("the word about it", () => said() === 1);
+        t3.send(list("may-1"));
+        t3.send(list("may-2"));
+        yield* waitFor("the next one", () => said() === 2);
+        t3.sendTo(one.id, one.run("run-1", "completed", "web:1"));
+        yield* waitFor(
+          "the end",
+          () => statusIn(stock, session) === "completed"
+        );
+        // The person has given the chat to another agent.
+        const chat = stock.sessions.get(session);
+        assert.ok(chat !== undefined);
+        chat.agent = "iii";
+        const asked = stock.asked(session);
+        t3.send(list("may-3"));
+        yield* waitFor("a look", () => stock.asked(session) > asked);
+        t3.send(list("may-4"));
+        yield* waitFor("a second look", () => stock.asked(session) > asked + 1);
+        assert.equal(said(), 2);
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
 test("what is asked between two turns is said, and a card goes with its thread", async () => {
   await run(
     Effect.gen(function* between() {
@@ -453,7 +522,7 @@ test("what is asked between two turns is said, and a card goes with its thread",
         });
         yield* waitFor("the word about it", () =>
           textsIn(stock, session).some((text) =>
-            text.includes("asks for a permission")
+            text.includes("waits for a permission")
           )
         );
         assert.deepEqual(states(), ["open"]);

@@ -74,6 +74,26 @@ export const isListed = ({ deletedAt, lineage }: Thread) =>
   lineage.sideChat !== true &&
   lineage.workflowStep !== true;
 
+/** More sub-agents than ever stand below each other. */
+const DEEPEST = 20;
+
+/** The thread that has a chat: a sub-agent works inside the thread that called it. */
+export const threadAbove = (list: T3List, threadId: string) => {
+  let id = threadId;
+  for (let at = 0; at < DEEPEST; at += 1) {
+    const lineage = list.threads.get(id)?.lineage;
+    const above =
+      lineage?.relationshipToParent === "subagent"
+        ? (lineage.parentThreadId ?? undefined)
+        : undefined;
+    if (above === undefined) {
+      break;
+    }
+    id = above;
+  }
+  return id;
+};
+
 /** T3's projects without the archived ones. */
 export const openProjects = (list: T3List) =>
   [...list.projects.values()].filter(

@@ -40,6 +40,7 @@ export const thread = Schema.Struct({
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.String)),
   latestRunId: Schema.NullOr(Schema.String),
   lineage: Schema.Struct({
+    parentThreadId: Schema.optional(Schema.NullOr(name)),
     relationshipToParent: Schema.NullOr(Schema.String),
     sideChat: Schema.optional(Schema.Boolean),
     workflowStep: Schema.optional(Schema.Boolean),

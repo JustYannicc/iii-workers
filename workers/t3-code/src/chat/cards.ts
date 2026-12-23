@@ -1,5 +1,7 @@
 // T3's questions as iii's cards, and the card's answer as T3 wants it. A card holds one to four
-// questions with two to four short choices each; any other question, and every permission, is answered in T3.
+// questions with two to four short choices each, all of it shown; any other question, and every
+// permission, is answered in T3.
+import { onOneLine } from "../limits.ts";
 import type { cardQuestion } from "./stock.ts";
 import type { Item, Question } from "./thread.ts";
 
@@ -14,12 +16,31 @@ type Questions = Extract<Item, { readonly type: "user_input_request" }>;
 const MOST_QUESTIONS = 4;
 const MOST_CHOICES = 4;
 const LONGEST_CHOICE = 80;
-const LONGEST_QUESTION = 1000;
+/** iii folds what is longer below the question, and a list of more parts, which it splits at `;`. */
+const LONGEST_QUESTION = 240;
+const MOST_PARTS = 4;
 const LONGEST_DESCRIPTION = 300;
+
+/** Characters nobody sees, or that turn the order of the others around; not the one emoji have. */
+const UNSEEN = /(?!\uFE0F)[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+
+/** Whether iii draws the text as it is: it makes one space of several, and of a line break. */
+const isDrawn = (words: string) =>
+  words.trim() === onOneLine(words) && !UNSEEN.test(words);
+
+/** The question with its header, which iii leaves out or cuts off in places. */
+const wholeQuestion = ({ header, question }: Question) =>
+  question.toLowerCase().includes(header.trim().toLowerCase())
+    ? question.trim()
+    : `${header.trim()}: ${question.trim()}`;
 
 const choices = (one: Question) =>
   new Set(one.options.map(({ label }) => label));
 
+/**
+ * Whether a card shows all of the question, wherever iii draws it: nobody may say yes to what they
+ * were not shown. A preview and an answer filled in beforehand have no place on a card.
+ */
 const fits = (one: Question) =>
   one.options.length >= 2 &&
   one.options.length <= MOST_CHOICES &&
@@ -27,12 +48,18 @@ const fits = (one: Question) =>
   one.header.trim() !== "" &&
   one.question.trim() !== "" &&
   one.header.length <= LONGEST_CHOICE &&
-  one.question.length <= LONGEST_QUESTION &&
+  wholeQuestion(one).length <= LONGEST_QUESTION &&
+  wholeQuestion(one).split(/;\s/u).length <= MOST_PARTS &&
+  isDrawn(wholeQuestion(one)) &&
+  (one.initialAnswer ?? "") === "" &&
   one.options.every(
-    ({ description, label }) =>
+    ({ description = "", label, preview = "" }) =>
       label.trim() !== "" &&
       label.length <= LONGEST_CHOICE &&
-      (description ?? "").length <= LONGEST_DESCRIPTION
+      isDrawn(label) &&
+      description.length <= LONGEST_DESCRIPTION &&
+      isDrawn(description) &&
+      preview === ""
   );
 
 /** Whether T3 waits for a person here. */
@@ -69,7 +96,7 @@ export const cardFor = (item: Asking): readonly CardQuestion[] | undefined => {
         ? { label }
         : { description, label }
     ),
-    question: one.question,
+    question: wholeQuestion(one),
   }));
 };
 

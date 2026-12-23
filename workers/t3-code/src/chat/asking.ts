@@ -37,8 +37,8 @@ const isStale = ({ message }: CallFailed) => message.includes("stale_turn");
 /** For the person, when the question has no card here. */
 const askedThere = ({ type }: Asking) =>
   type === "approval_request"
-    ? "The agent asks for a permission. Look at it and answer it in T3 Code."
-    : "The agent asks something that can only be answered in T3 Code.";
+    ? "The agent waits for a permission. Look at it and answer it in T3 Code."
+    : "The agent waits for an answer to a question that can only be answered in T3 Code.";
 
 const sizeOf = (asked: ReturnType<typeof cardFor>) =>
   Buffer.byteLength(JSON.stringify(asked));

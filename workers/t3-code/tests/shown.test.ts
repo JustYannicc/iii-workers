@@ -107,6 +107,9 @@ const request = asking({
   updatedAt: "2026-12-23T12:00:00.000Z",
 });
 
+const withQuestions = (questions: typeof request.questions) =>
+  cardFor({ ...request, questions });
+
 test("a question becomes a card, and the answer is the one T3 expects", () => {
   assert.deepEqual(cardFor(request), [
     {
@@ -116,6 +119,10 @@ test("a question becomes a card, and the answer is the one T3 expects", () => {
       question: "Which colour?",
     },
   ]);
+  assert.equal(
+    withQuestions([{ ...question, header: "Paint" }])?.[0]?.question,
+    "Paint: Which colour?"
+  );
   const answered = (given: Parameters<typeof answerFor>[1][number]) =>
     answerFor(request, [given]);
   assert.deepEqual(answered({ choice: "Red", header: "Colour" }), {
@@ -141,8 +148,40 @@ test("a permission has no card, however short it is", () => {
   assert.equal(cardFor(permission), undefined);
 });
 
-const withQuestions = (questions: typeof request.questions) =>
-  cardFor({ ...request, questions });
+test("a question has a card only when iii draws all of it", () => {
+  const long = `Which? ${"x".repeat(234)}`;
+  assert.notEqual(
+    withQuestions([
+      { ...question, header: "Which", question: long.slice(0, -1) },
+    ]),
+    undefined
+  );
+  assert.notEqual(
+    withQuestions([
+      { ...question, options: [choice("⚠\uFE0F Red"), choice("Blue")] },
+    ]),
+    undefined
+  );
+  const other = choice("Blue");
+  for (const more of [
+    { header: "Which", question: long },
+    { question: "May I list the files?\nAnd delete them" },
+    { question: "Which\u202E colour" },
+    { question: "Which\u3164 colour" },
+    { question: "rm 'a  b'?" },
+    { question: "Go on? a.md; b.md; c.md; d.md; e.md" },
+    { initialAnswer: "Red" },
+    { options: [{ ...choice("Red"), preview: "rm -r build" }, other] },
+    { options: [{ ...choice("Red"), description: "a\nb" }, other] },
+    { options: [choice("Red\u200B"), other] },
+  ]) {
+    assert.equal(
+      withQuestions([{ ...question, ...more }]),
+      undefined,
+      JSON.stringify(more).slice(0, 80)
+    );
+  }
+});
 
 test("a question iii's card cannot hold stays in T3", () => {
   assert.equal(withQuestions([{ ...question, options: [] }]), undefined);

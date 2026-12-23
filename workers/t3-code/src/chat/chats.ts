@@ -19,6 +19,7 @@ import { settings } from "../settings.ts";
 import type { T3Refused } from "../t3/failures.ts";
 import { BROKE } from "../t3/link.ts";
 import type { T3Link } from "../t3/link.ts";
+import { threadAbove } from "../t3/list.ts";
 import type { T3List } from "../t3/list.ts";
 import { T3 } from "../t3/t3.ts";
 import type { Thread } from "../t3/wire.ts";
@@ -30,9 +31,11 @@ import {
   isTheirs,
   newChat,
   putAway,
+  remark,
 } from "./chat.ts";
 import type { Chat } from "./chat.ts";
-import { isCopy, sessionOf, threadOf } from "./ids.ts";
+import { entryOf, isCopy, sessionOf, threadOf } from "./ids.ts";
+import { isOurs } from "./ours.ts";
 import { fateOf, isThere, keepFate } from "./record.ts";
 import { threadsToShow } from "./shown.ts";
 import { endGone, sync } from "./sync.ts";
@@ -270,9 +273,30 @@ export const chatsLayer = Layer.effect(
         return isRoomy;
       });
 
+    /** What a sub-agent asks in a thread of its own is said in the chat of the thread above it. */
+    const sayBelow = (list: T3List) =>
+      Effect.gen(function* saying() {
+        for (const { id, pendingRuntimeRequest } of list.threads.values()) {
+          if (pendingRuntimeRequest === null) {
+            continue;
+          }
+          const above = threadAbove(list, id);
+          const chat = above === id ? undefined : chats.get(above);
+          const note = entryOf(pendingRuntimeRequest.id, "below");
+          if (chat?.shown?.has(note) === false && (yield* isOurs(chat))) {
+            yield* remark(
+              chat,
+              note,
+              "A sub-agent waits for an answer that can only be given in T3 Code."
+            );
+          }
+        }
+      }).pipe(saidOnce("saying what a sub-agent in T3 Code asks"));
+
     /** A thread at work is shown at once. */
     const followWork = (link: T3Link) =>
       t3.lists.pipe(
+        Stream.tap(sayBelow),
         Stream.runForEach((list) =>
           wanted(list).pipe(
             Effect.flatMap((threads) =>
@@ -357,6 +381,8 @@ export const chatsLayer = Layer.effect(
             // What left the list may have made room.
             yield* sayRoom(yield* lookAt(threads.toReversed(), link));
             yield* followLeft(list, link);
+            // For a chat that was not read yet when the question came.
+            yield* sayBelow(list);
           })
         )
       );

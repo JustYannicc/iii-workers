@@ -37,9 +37,17 @@ const base = {
 export const question = Schema.Struct({
   header: Schema.String,
   id: Schema.String,
+  /** What T3 has filled in before the person writes. */
+  initialAnswer: text,
   multiSelect: Schema.optional(Schema.Boolean),
   options: Schema.Array(
-    Schema.Struct({ description: text, label: Schema.String, value: text })
+    Schema.Struct({
+      description: text,
+      label: Schema.String,
+      /** Shown beside the choice in T3, such as the code it stands for. */
+      preview: text,
+      value: text,
+    })
   ),
   question: Schema.String,
 });
