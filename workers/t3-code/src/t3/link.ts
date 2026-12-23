@@ -19,9 +19,11 @@ import { Socket } from "effect/socket";
 
 import { T3Away, T3Refused } from "./failures.ts";
 import { listItem, project, T3Calls, thread } from "./wire.ts";
-import type { Command, LaunchRequest, ListItem } from "./wire.ts";
+import type { Command, LaunchRequest, ListItem, ServerConfig } from "./wire.ts";
 
 export interface T3Link {
+  /** T3's agents and their models. */
+  readonly config: Effect.Effect<ServerConfig, T3Away | T3Refused>;
   /** Sends one command (`message.dispatch`, `run.interrupt`, `runtime-request.respond`, …). */
   readonly dispatch: (
     command: Command
@@ -37,7 +39,7 @@ export interface T3Link {
   readonly list: Stream.Stream<ListItem, T3Away | T3Refused>;
   /** Done once T3 is gone. */
   readonly lost: Effect.Effect<void>;
-  /** One thread: a snapshot of all of it first, then each event, as T3 sends them. */
+  /** One thread: a snapshot of its latest part first, then each event, as T3 sends them. */
   readonly thread: (
     threadId: string
   ) => Stream.Stream<unknown, T3Away | T3Refused>;
@@ -177,6 +179,9 @@ export const openLink = (address: string, token: Redacted.Redacted) =>
       })
     );
     const link: T3Link = {
+      config: calls["server.getConfig"]({}).pipe(
+        Effect.catchCause((cause) => Effect.fail(endOf("getConfig")(cause)))
+      ),
       dispatch: (command) =>
         calls["orchestration.dispatchCommand"](command).pipe(
           Effect.catchCause((cause) => Effect.fail(endOf(command.type)(cause)))
@@ -200,6 +205,7 @@ export const openLink = (address: string, token: Redacted.Redacted) =>
       lost: Deferred.await(lost).pipe(Effect.asVoid),
       thread: (threadId) =>
         calls["orchestration.subscribeThread"]({
+          acceptBoundedSnapshot: true,
           requestCompletionMarker: true,
           threadId,
         }).pipe(

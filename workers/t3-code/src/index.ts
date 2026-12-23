@@ -2,10 +2,21 @@
 // output into the engine's traces.
 import "iii-effect/private";
 import { Effect, Layer } from "effect";
-import { layer, runMain, serve } from "iii-effect";
+import { layer, observe, runMain, serve } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import manifest from "../package.json" with { type: "json" };
+import {
+  answerLive,
+  cancelLive,
+  chatDeletedLive,
+  describeLive,
+  modelsLive,
+  steerLive,
+  turnLive,
+} from "./chat/agent.ts";
+import { chatsLayer } from "./chat/chats.ts";
+import { chatDeleted } from "./chat/contracts.ts";
 import { settings } from "./settings.ts";
 import { socketAddress } from "./t3/address.ts";
 import { t3Layer } from "./t3/t3.ts";
@@ -25,8 +36,31 @@ const t3 = t3Layer({
   token: settings.get.pipe(Effect.flatMap(({ token }) => resolveSecret(token))),
 });
 
+// A chat a person deletes stays deleted, though its thread goes on in T3 Code.
+const deletions = Layer.effectDiscard(
+  observe({ function_id: "session::on-deleted" }, chatDeleted, {
+    id: "t3-code-chat-deleted",
+  })
+);
+
 runMain(
-  serve(statusLive, projectsLive, threadsLive, startLive).pipe(
+  Layer.mergeAll(
+    serve(
+      statusLive,
+      projectsLive,
+      threadsLive,
+      startLive,
+      describeLive,
+      modelsLive,
+      turnLive,
+      steerLive,
+      cancelLive,
+      answerLive,
+      chatDeletedLive
+    ),
+    deletions
+  ).pipe(
+    Layer.provide(chatsLayer),
     Layer.provide(t3),
     Layer.provide(settings.layer),
     Layer.provide(worker)

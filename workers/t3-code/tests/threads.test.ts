@@ -83,6 +83,9 @@ const against =
           Layer.provide(
             settings.of({
               model: chosen?.model ?? "",
+              project: "",
+              shown_days: 7,
+              shown_threads: 40,
               provider: chosen?.provider ?? "",
               token: "secret://T3",
             })

@@ -157,29 +157,72 @@ export const command = Schema.Union([
     deliveryIntent: Schema.Literal("auto"),
     dispatchMode: Schema.Struct({ type: Schema.Literal("start_immediately") }),
     messageId: Schema.String,
+    // Left out, the thread goes on with the agent and model it has.
+    modelSelection: Schema.optionalKey(modelChoice),
     text: Schema.String,
     type: Schema.Literal("message.dispatch"),
   }),
+  // As T3's own Stop does it: what waits behind the run stays waiting.
+  Schema.Struct({
+    ...onThread,
+    holdQueue: Schema.Literal(true),
+    runId: Schema.String,
+    type: Schema.Literal("run.interrupt"),
+  }),
+  // Takes back a message that waits behind a run.
   Schema.Struct({
     ...onThread,
     runId: Schema.String,
-    type: Schema.Literal("run.interrupt"),
+    type: Schema.Literal("queued-run.cancel"),
+  }),
+  Schema.Struct({
+    ...onThread,
+    requestId: Schema.String,
+    type: Schema.Literal("thread.user-input.dismiss"),
   }),
   Schema.Struct({
     ...onThread,
     // By question id: a choice, several, or the person's own words.
-    answers: Schema.Record(
-      Schema.String,
-      Schema.Union([Schema.String, Schema.Array(Schema.String)])
+    answers: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.Union([Schema.String, Schema.Array(Schema.String)])
+      )
     ),
+    // For a permission instead of a question.
+    decision: Schema.optionalKey(Schema.Literals(["accept", "decline"])),
     requestId: Schema.String,
     type: Schema.Literal("runtime-request.respond"),
   }),
 ]);
 export type Command = typeof command.Type;
 
+const serverConfig = Schema.Struct({
+  providers: Schema.Array(
+    Schema.Struct({
+      displayName: Schema.optional(Schema.String),
+      enabled: Schema.Boolean,
+      instanceId: Schema.String,
+      models: Schema.Array(
+        Schema.Struct({
+          isDefault: Schema.optional(Schema.Boolean),
+          name: Schema.String,
+          slug: Schema.String,
+        })
+      ),
+      status: Schema.String,
+    })
+  ),
+});
+export type ServerConfig = typeof serverConfig.Type;
+
 /** The calls this worker makes. Stream items stay unread here: `link.ts` reads each on its own. */
 export const T3Calls = RpcGroup.make(
+  Rpc.make("server.getConfig", {
+    error: Refusal,
+    payload: {},
+    success: serverConfig,
+  }),
   Rpc.make("orchestration.subscribeShell", {
     error: Refusal,
     payload: { requestCompletionMarker: Schema.Boolean },
@@ -189,6 +232,8 @@ export const T3Calls = RpcGroup.make(
   Rpc.make("orchestration.subscribeThread", {
     error: Refusal,
     payload: {
+      // A long thread comes as its latest part, not whole.
+      acceptBoundedSnapshot: Schema.Boolean,
       requestCompletionMarker: Schema.Boolean,
       threadId: Schema.String,
     },

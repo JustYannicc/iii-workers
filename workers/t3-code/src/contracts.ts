@@ -1,34 +1,22 @@
-/* oxlint-disable max-classes-per-file -- the contracts' typed failures read best beside the contracts. */
 // What the worker offers: ids, typed input and output, typed failures. A worker that calls them
 // imports this file (`import { start } from "t3-code/contracts"`).
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
+import { NoModelChosen, NoSuchProject } from "./failures.ts";
 import { awayReason, T3Away, T3Refused, T3Unanswered } from "./t3/failures.ts";
 
+export {
+  agentModels,
+  answerCard,
+  cancelTurn,
+  chatDeleted,
+  describeAgent,
+  steerTurn,
+  takeTurn,
+} from "./chat/contracts.ts";
+export { NoModelChosen, NoSuchProject, NotFromHarness } from "./failures.ts";
 export { T3Away, T3Refused, T3Unanswered } from "./t3/failures.ts";
-
-/** No project of T3's has this id, name or folder, or two have this name. */
-export class NoSuchProject extends Schema.TaggedError<NoSuchProject>()(
-  "NoSuchProject",
-  { found: Schema.Int, project: Schema.String }
-) {
-  override get message() {
-    return this.found === 0
-      ? `T3 Code has no project ${JSON.stringify(this.project)}`
-      : `T3 Code has ${this.found} projects named ${JSON.stringify(this.project)}: give the id`;
-  }
-}
-
-/** Neither the call, the project nor the settings name an agent and a model. */
-export class NoModelChosen extends Schema.TaggedError<NoModelChosen>()(
-  "NoModelChosen",
-  { project: Schema.String }
-) {
-  override get message() {
-    return `No agent and model are chosen for ${this.project}: give both, or set the defaults in t3-code's settings`;
-  }
-}
 
 export const status = defineFunction({
   description:

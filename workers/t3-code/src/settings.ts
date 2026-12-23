@@ -20,6 +20,11 @@ export const settings = defineSettings({
     }).pipe(
       Schema.withDecodingDefaultKey(Effect.succeed("secret://T3_CODE_TOKEN"))
     ),
+    project: Schema.String.annotate({
+      title: "Project for new chats",
+      description:
+        "The T3 Code project a chat begun in the console works in: its name, folder or id. Not needed while there is only one.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     provider: Schema.String.annotate({
       title: "Agent for new threads",
       description:
@@ -29,6 +34,22 @@ export const settings = defineSettings({
       title: "Model for new threads",
       description: "The model that agent uses, as T3 Code names it.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+    shown_threads: Schema.Int.check(
+      Schema.isBetween({ minimum: 0, maximum: 150 })
+    )
+      .annotate({
+        title: "Threads shown in the console",
+        description:
+          "How many of T3 Code's latest threads stand among iii's chats. One that is being worked on is always shown.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(40))),
+    shown_days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))
+      .annotate({
+        title: "Show threads used in the last (days)",
+        description:
+          "Older threads stay in T3 Code only, until you open or continue one there.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(7))),
   }),
 });
 

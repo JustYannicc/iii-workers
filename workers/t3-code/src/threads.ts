@@ -4,15 +4,8 @@ import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import {
-  NoModelChosen,
-  NoSuchProject,
-  projects,
-  start,
-  status,
-  T3Unanswered,
-  threads,
-} from "./contracts.ts";
+import { projects, start, status, T3Unanswered, threads } from "./contracts.ts";
+import { NoModelChosen, NoSuchProject } from "./failures.ts";
 import { idFor } from "./ids.ts";
 import { settings } from "./settings.ts";
 import { BROKE } from "./t3/link.ts";
@@ -39,7 +32,7 @@ export const findProject = (list: T3List, given: string) => {
 };
 
 /** The agent and model: the caller's, else the project's own, else the settings'. */
-const chooseModel = (
+export const chooseModel = (
   project: Project,
   given: { readonly model?: string; readonly provider?: string }
 ) =>
@@ -127,7 +120,7 @@ export const threadsLive = implement(threads, ({ limit, project }) =>
 const TITLE_LENGTH = 80;
 
 /** A title until T3 writes its own: the message's first line, short. */
-const titleFrom = (message: string) => {
+export const titleFrom = (message: string) => {
   const line = message.trim().split("\n", 1)[0]?.trim() ?? "";
   return line.length > TITLE_LENGTH
     ? `${line.slice(0, TITLE_LENGTH - 1).trimEnd()}…`
