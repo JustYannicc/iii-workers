@@ -166,7 +166,7 @@ export const getPlaylist = defineFunction({
 });
 
 export const createPlaylist = defineFunction({
-  description: `Creates an empty, private playlist in a Spotify account. Add to it with spotify::playlist-items::add. A public or collaborative one fails with AsksFirst, making nothing: make it private, then ${SET_ACCESS} opens it once the person approved it. When Spotify leaves it open all the same and it cannot be closed, it fails with OtherAccess: the playlist exists, so do not make it again.`,
+  description: `Creates an empty, private playlist in a Spotify account. Add to it with spotify::playlist-items::add. A public or collaborative one fails with AsksFirst, making nothing: make it private, then ${SET_ACCESS} opens it once the person approved it. It fails with OtherAccess when Spotify does not say afterwards that it is private, though it was closed again: the playlist exists, so do not make it again. When it fails with ServiceUnavailable or UnexpectedAnswer it may exist too: look with spotify::playlists::list before asking again.`,
   error: Schema.Union([RunsOrAsks, OtherAccess]),
   id: "spotify::playlists::create",
   input: Schema.Struct({
@@ -216,7 +216,16 @@ export const updatePlaylist = defineFunction({
     )
   ),
   onBehalf: "nobody_else",
-  output: Schema.Struct({ id: SpotifyId }),
+  output: Schema.Struct({
+    before: Schema.Struct({
+      description: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      name: Schema.optionalKey(Schema.String),
+    }).annotate({
+      description:
+        "The words this call replaced, as they were just before: give them back to undo it. A description of null means there was none, or Spotify does not say.",
+    }),
+    id: SpotifyId,
+  }),
 });
 
 export const removePlaylist = defineFunction({

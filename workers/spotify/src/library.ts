@@ -144,32 +144,50 @@ export const sendPlaylistChange = (
     })
     .pipe(Effect.as({ id }));
 
-const isOpen = (made: Playlist) =>
-  ["public", "collaborative"].includes(accessOf(made));
+/** What Spotify says of a playlist's access once a change is out: unknown when it cannot be read. */
+export const accessAfter = (account: string | undefined, id: string) =>
+  readPlaylist(account, id).pipe(
+    Effect.map(accessOf),
+    Effect.orElseSucceed(() => "unknown" as const)
+  );
 
-/** Closes a new playlist Spotify left open, and looks whether that held; fails when it did not. */
-const closeAgain = Effect.fnUntraced(function* closeAgain(
+/**
+ * Holds a new playlist to private. Spotify's answer to making one is no proof, so it is read again;
+ * unless Spotify says then that it is private it is closed and looked at once more, and this fails
+ * when that did not hold.
+ */
+const keptPrivate = Effect.fnUntraced(function* keptPrivate(
   account: string | undefined,
   made: Playlist
 ) {
   const { id } = made;
   const log = yield* EvlogLogger;
-  log.set({ spotify: { left_open: accessOf(made) } });
-  const now = yield* sendPlaylistChange(account, id, fieldsOf("private")).pipe(
-    Effect.andThen(readPlaylist(account, id)),
+  const seen = yield* accessAfter(account, id);
+  if (seen === "private") {
+    return;
+  }
+  const answered = accessOf(made);
+  const known = seen === "unknown" && answered !== "private" ? answered : seen;
+  log.set({ spotify: { left_open: known } });
+  const access = yield* sendPlaylistChange(
+    account,
+    id,
+    fieldsOf("private")
+  ).pipe(
     Effect.tapError(({ _tag }) =>
       Effect.sync(() => {
         log.set({ spotify: { closing: _tag } });
       })
     ),
-    // It exists whatever went wrong, so the failure says that, and what was last known of it.
-    Effect.orElseSucceed(() => made)
+    Effect.matchEffect({
+      // It was not closed, so what was known of it still holds.
+      onFailure: () => Effect.succeed(known),
+      onSuccess: () => accessAfter(account, id),
+    })
   );
-  const access = accessOf(now);
   if (access !== "private") {
     yield* new OtherAccess({ access, id, made: true });
   }
-  return now;
 });
 
 export const createPlaylistLive = implement(
@@ -190,7 +208,8 @@ export const createPlaylistLive = implement(
         })
         .pipe(service.as(PlaylistAnswer), Effect.map(playlistOf));
       log.set({ spotify: { playlist: created.id } });
-      return isOpen(created) ? yield* closeAgain(account, created) : created;
+      yield* keptPrivate(account, created);
+      return { ...created, collaborative: false, public: false };
     })
 );
 
@@ -201,7 +220,16 @@ export const updatePlaylistLive = implement(
       if (collaborative !== undefined || shown !== undefined) {
         yield* new AsksFirst({ function_id: SET_ACCESS, id });
       }
-      return yield* sendPlaylistChange(account, id, words);
+      const now = yield* readPlaylist(account, id);
+      yield* sendPlaylistChange(account, id, words);
+      return {
+        before: given({
+          description:
+            words.description === undefined ? undefined : now.description,
+          name: words.name === undefined ? undefined : now.name,
+        }),
+        id,
+      };
     })
 );
 

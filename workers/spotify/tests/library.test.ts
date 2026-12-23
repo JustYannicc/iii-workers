@@ -163,72 +163,95 @@ test("a new playlist is private", async () => {
   assert.equal(made.id, "new1");
 });
 
-/** What Spotify may say of a playlist it was told to keep to the person, and what is then done. */
-const CLOSING = [
-  "POST /v1/me/playlists",
-  "PUT /v1/playlists/new1",
-  "GET /v1/playlists/new1",
-];
-const leftOpen = [
-  ["public", { public: true }, /Spotify says that it is public, so anyone/u],
-  [
-    "collaborative",
-    { collaborative: true },
-    /Spotify says that everyone who can open it can change it/u,
-  ],
-] as const;
+const says = {
+  collaborative: { collaborative: true, public: false },
+  private: { collaborative: false, public: false },
+  public: { collaborative: false, public: true },
+  unknown: { collaborative: false, public: null },
+} as const;
+type Says = keyof typeof says;
+const MESSAGE = {
+  collaborative: /Spotify says that everyone who can open it can change it/u,
+  public: /Spotify says that it is public, so anyone/u,
+  unknown: /Spotify did not say who can open it now/u,
+} as const;
 
-for (const [word, open, says] of leftOpen) {
-  test(`a new playlist Spotify makes ${word} is closed again, and looked at`, async () => {
-    const answers = {
-      GET: playlistAnswer("new1"),
-      POST: { ...playlistAnswer("new1"), ...open },
-    };
-    const { run, sent } = withConnect(functions, ({ method }) => ({
-      body: method === "GET" || method === "POST" ? answers[method] : null,
-      status: 200,
-    }));
-    const made = success(await run(call(createPlaylist, { name: "Test" })));
-    assert.equal(made.public, false);
-    assert.equal(made.collaborative, false);
-    assert.deepEqual(sent.map(wentTo), CLOSING);
-    assert.deepEqual(sent[1]?.body, { collaborative: false, public: false });
+/**
+ * Spotify saying each in turn of a new playlist: in its answer to making it, then each time it is
+ * read. "lost" is an answer that does not come.
+ */
+const spotifySaying = (
+  answers: readonly (Says | "lost")[],
+  closing: "taken" | "refused" = "taken"
+) => {
+  let asked = 0;
+  return withConnect(functions, ({ method }) => {
+    if (method === "PUT") {
+      return { body: null, status: closing === "taken" ? 200 : 500 };
+    }
+    const said = answers[asked] ?? "lost";
+    asked += 1;
+    return said === "lost"
+      ? { body: { error: "words of the service" }, status: 500 }
+      : { body: { ...playlistAnswer("new1"), ...says[said] }, status: 200 };
   });
+};
 
-  for (const [what, broken] of [
-    ["stays so", undefined],
-    ["cannot be closed", "PUT"],
-    ["cannot be read again", "GET"],
-  ] as const) {
-    test(`a new playlist Spotify makes ${word} that ${what} is said to exist and be ${word}`, async () => {
-      const { run, sent } = withConnect(functions, ({ method }) =>
-        method === broken
-          ? { body: { error: "words of the service" }, status: 500 }
-          : {
-              body:
-                method === "PUT"
-                  ? null
-                  : { ...playlistAnswer("new1"), ...open },
-              status: 200,
-            }
-      );
-      const result = await run(call(createPlaylist, { name: "Focus" }));
-      assert.ok(
-        Result.isFailure(result) && result.failure instanceof OtherAccess,
-        JSON.stringify(result)
-      );
-      const { access, id, made, message } = result.failure;
-      assert.deepEqual(
-        { access, id, made },
-        { access: word, id: "new1", made: true }
-      );
-      assert.match(message, /The playlist new1 was made and exists now/u);
-      assert.match(message, says);
-      // A failure ends up in traces: it names the playlist by its id, never by the person's words.
-      assert.ok(!message.includes("Focus"));
-      assert.equal(sent.filter(({ method }) => method === "POST").length, 1);
-    });
-  }
+const MADE = ["POST /v1/me/playlists", "GET /v1/playlists/new1"];
+const CLOSED = [...MADE, "PUT /v1/playlists/new1", "GET /v1/playlists/new1"];
+
+test("a new playlist Spotify says is private is looked at once, and left alone", async () => {
+  const { run, sent } = spotifySaying(["private", "private"]);
+  const made = success(await run(call(createPlaylist, { name: "Test" })));
+  assert.deepEqual([made.public, made.collaborative], [false, false]);
+  assert.deepEqual(sent.map(wentTo), MADE);
+});
+
+for (const answers of [
+  // How others report it: private in the answer, public once it is read.
+  ["private", "public", "private"],
+  ["private", "unknown", "private"],
+  ["private", "collaborative", "private"],
+  ["private", "lost", "private"],
+  ["public", "public", "private"],
+  ["unknown", "unknown", "private"],
+] as const) {
+  test(`a new playlist Spotify calls ${answers.join(", then ")} is closed again and handed on as private`, async () => {
+    const { run, sent } = spotifySaying(answers);
+    const made = success(await run(call(createPlaylist, { name: "Test" })));
+    assert.deepEqual([made.public, made.collaborative], [false, false]);
+    assert.deepEqual(sent.map(wentTo), CLOSED);
+    assert.deepEqual(sent[2]?.body, { collaborative: false, public: false });
+  });
+}
+
+for (const [answers, closing, access] of [
+  [["private", "public", "public"], "taken", "public"],
+  [["private", "collaborative", "collaborative"], "taken", "collaborative"],
+  [["private", "unknown", "unknown"], "taken", "unknown"],
+  // Closed, and then not to be read: nobody knows.
+  [["public", "public", "lost"], "taken", "unknown"],
+  // Not closed: what was last said of it holds.
+  [["private", "public"], "refused", "public"],
+  [["public", "lost"], "refused", "public"],
+  [["private", "unknown"], "refused", "unknown"],
+  [["private", "lost"], "refused", "unknown"],
+] as const) {
+  test(`a new playlist Spotify calls ${answers.join(", then ")}, closing it ${closing}, is said to exist and be ${access}`, async () => {
+    const { run, sent } = spotifySaying(answers, closing);
+    const result = await run(call(createPlaylist, { name: "Focus" }));
+    assert.ok(
+      Result.isFailure(result) && result.failure instanceof OtherAccess,
+      JSON.stringify(result)
+    );
+    const { id, made, message } = result.failure;
+    assert.deepEqual([result.failure.access, id, made], [access, "new1", true]);
+    assert.match(message, /The playlist new1 was made and exists now/u);
+    assert.match(message, MESSAGE[access]);
+    // A failure ends up in traces: it names the playlist by its id, never by the person's words.
+    assert.ok(!message.includes("Focus"));
+    assert.equal(sent.filter(({ method }) => method === "POST").length, 1);
+  });
 }
 
 test("removing a playlist removes it from the library", async () => {

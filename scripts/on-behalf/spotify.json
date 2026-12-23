@@ -12,7 +12,7 @@
     {"id":"spotify::playlist-items::remove","to":"nobody_else","why":"takes items out of a playlist the person can edit; Spotify's playlist history restores the version before for 30 days, in its app"},
     {"id":"spotify::playlist-items::reorder","to":"nobody_else","why":"moves items within a playlist the person can edit, and can be moved back"},
     {"id":"spotify::playlist-items::replace","to":"nobody_else","why":"replaces the items of a playlist the person can edit; Spotify's playlist history restores the version before for 30 days, in its app"},
-    {"id":"spotify::playlists::create","to":"nobody_else","why":"makes a private playlist of the person's own, and closes it again when Spotify leaves it open, or fails saying so; refuses public and collaborative, naming spotify::playlists::set-access, which asks"},
+    {"id":"spotify::playlists::create","to":"nobody_else","why":"makes a private playlist of the person's own, and closes it again when Spotify says it is open or doesn't say; refuses public and collaborative, naming spotify::playlists::set-access, which asks"},
     {"id":"spotify::playlists::remove","to":"nobody_else","why":"takes a playlist out of the person's own library; Spotify gives one they deleted back for 90 days, on its website, and keeps it for whoever else follows it"},
     {"id":"spotify::queue::add","to":"nobody_else","why":"adds to what the person's own player plays next"}
   ]

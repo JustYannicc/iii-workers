@@ -46,7 +46,7 @@ Every function takes `account`, the name of a connected Spotify account, and use
 | `spotify::playlists::list` | The playlists in the account's library |  |
 | `spotify::playlists::get` | One playlist's details, its version (`snapshot_id`) and how many items it holds |  |
 | `spotify::playlists::create` | An empty, private playlist; one Spotify makes public all the same is closed again | yes |
-| `spotify::playlists::update` | Renames one of the person's own playlists or changes its description | yes |
+| `spotify::playlists::update` | Renames one of the person's own playlists or changes its description; answers with the words it replaced (`before`) | yes |
 | `spotify::playlists::set-access` | Makes a playlist private (only the person and people they invite can open it), public (anyone with the link can open it, search finds it, and it may show on the person's profile) or collaborative (private, and everyone who can open it can change it) | **asks** |
 | `spotify::playlists::remove` | Removes a playlist from the library (Spotify's Delete); Spotify [gives it back](https://support.spotify.com/us/article/save-recover-playlists/) for 90 days | yes |
 | `spotify::playlist-items::list` | A playlist's tracks and episodes, in order |  |
@@ -78,7 +78,7 @@ Letting others into a playlist shows them what they could not see before, and sh
 
 Every other change can be taken back and runs without asking. What was in a playlist before a change of its items is not kept here: Spotify keeps a [30-day history](https://support.spotify.com/us/article/save-recover-playlists/) of each playlist the person made or is a collaborator on, and restores an earlier version from **History** in its app on a phone or tablet. `spotify::playlists::create` and `spotify::playlists::update` fail with `AsksFirst`, naming `spotify::playlists::set-access`, before anything is sent: the first when it is given `public: true` or `collaborative: true`, the second when it is given either at all.
 
-Spotify has been seen to answer a playlist asked for as private with `public: true`. `spotify::playlists::create` then closes it and reads it again, `spotify::playlists::set-access` always reads the playlist again, and both fail with `OtherAccess` when it is not what was asked for or could not be checked.
+Others report playlists that Spotify says are public when they are read later, though they were [asked for as private](https://github.com/magpern/classbeat/issues/1155). So `spotify::playlists::create` reads the new playlist again, and closes it unless Spotify says it is private; `spotify::playlists::set-access` reads the playlist again too. Both fail with `OtherAccess` when it is not what was asked for or Spotify does not say. Spotify refuses to make a public playlist collaborative, or a collaborative one public, so `spotify::playlists::set-access` makes such a one private first.
 
 Reading the library, the artists followed, what was played last and what is played most, and `spotify::library::check`, need rights connect has asked Spotify for only since this worker had them: for an account connected before, they fail with `SignInRequired` and its link before Spotify is asked.
 
@@ -99,7 +99,7 @@ pnpm call spotify::devices::list
 | --- | --- | --- |
 | `AccountNotFound` | No Spotify account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked or has lapsed, or does not have a right this needs | A person signs in again at its `sign_in_url` |
-| `ServiceUnavailable` | Spotify or connect could not be reached | Try again later |
+| `ServiceUnavailable` | Spotify or connect could not be reached, or its answer was lost | For a change, look first, with `spotify::playlists::list` for a new playlist or `spotify::playlists::get`: it may have happened. Then try again |
 | `ServiceRefused` | Spotify answered with an error. 404 "No active device found": nothing plays and no `device_id` was given. 403: playback control needs Premium, or the Personal app's owner hasn't added the user in **User Management**. Spotify can allow sign-in and still refuse API calls | Read its `reason` |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
 | `AsksFirst` | The call would change who can open or change the playlist, so another function does it; nothing was changed | Call the function in `function_id`, which asks the person |
