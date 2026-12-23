@@ -18,7 +18,7 @@ import {
   releasedOf,
 } from "onepassword/login-provider";
 
-import { Asked } from "./messages.ts";
+import { Asked, SIGN_IN_MS } from "./messages.ts";
 import type { Answered, Ask, ReleaseAsk, Reply } from "./messages.ts";
 
 /** The part of 1Password's client a sign-in needs. It has nothing that writes. */
@@ -42,14 +42,12 @@ export const neverAskAgain = () => {
 };
 
 /** Through the 1Password app on this computer, which asks the person first. */
-export const throughApp: Unlock = async (account, version) => {
-  neverAskAgain();
-  return await createClient({
+export const throughApp: Unlock = async (account, version) =>
+  await createClient({
     auth: new DesktopAuth(account),
     integrationName: "iii sign-in",
     integrationVersion: version,
   });
-};
 
 interface Held {
   readonly reads: Reads;
@@ -156,11 +154,21 @@ const say = (message: typeof Answered.Type) => {
   process.send?.(message);
 };
 
-/** Serves the parent process until it lets go. */
-export const serveParent = (unlock: Unlock) => {
+/** At once: an ordinary exit waits for a call into 1Password's library that is still open. */
+const end = () => {
+  process.kill(process.pid, "SIGKILL");
+};
+
+/**
+ * Serves the parent process until it lets go. The time limit holds here as well, for a parent that
+ * is frozen and cannot end this process.
+ */
+export const serveParent = (unlock: Unlock, signInMs = SIGN_IN_MS) => {
+  neverAskAgain();
   // Only `find` is answered in two parts, and a process is asked it once.
   let finding = 0;
   const answer = readerOver(unlock, () => {
+    setTimeout(end, signInMs);
     say({ number: finding });
   });
   const reply = async ({ ask, number }: typeof Asked.Type) => {
@@ -169,9 +177,7 @@ export const serveParent = (unlock: Unlock) => {
     }
     say({ number, reply: await answer(ask) });
   };
-  process.on("disconnect", () => {
-    process.exit();
-  });
+  process.on("disconnect", end);
   process.on("message", (message) => {
     const asked = decodeAsked(message);
     if (Option.isSome(asked)) {

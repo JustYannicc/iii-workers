@@ -129,7 +129,7 @@ A `browser` worker with a `login_provider` setting can suggest a login at a sign
 
 Each look at a sign-in form lists the vault and opens the items that fit, at most 20. As a service account, those requests count against the same daily limit as the secrets; through a Connect server they are free. They wait in a queue of their own, so they never hold up a secret.
 
-A one-time code is made from the item's seed when it is asked for. Passkeys are not supported.
+A one-time code is 1Password's own as a service account, and made from the item's seed through a Connect server, each time it is asked for. Passkeys are not supported.
 
 A failure is a reply with a code, as above: `LOGINS_FORBIDDEN` (not the browser worker), `PAGE_NOT_SAFE` (not https), `LOGIN_NOT_FOR_PAGE`, `LOGIN_PART_MISSING`, or one of the vault and token codes.
 

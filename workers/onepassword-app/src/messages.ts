@@ -5,6 +5,9 @@ import { AskedParts, Listed, Released } from "./contracts.ts";
 import { PROBLEMS } from "./problems.ts";
 import type { Problem } from "./problems.ts";
 
+/** The longest a sign-in keeps 1Password open once it is unlocked. Both processes hold to it. */
+export const SIGN_IN_MS = 180_000;
+
 const Find = Schema.Struct({
   account: Schema.String,
   op: Schema.Literal("find"),

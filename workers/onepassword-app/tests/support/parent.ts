@@ -12,6 +12,6 @@ const desk = deskOver({
   }),
 });
 const reply = await Effect.runPromise(
-  desk.unlock("https://process.example.org", "Sam", "0")
+  desk.unlock("https://process.example.org", "is busy", "0")
 );
 process.send?.("logins" in reply ? reply.logins[0]?.title : "none");
