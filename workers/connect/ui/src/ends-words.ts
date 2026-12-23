@@ -12,12 +12,8 @@ export interface AccountEnd {
 /** What renews it: another key, the sign-in again, or linking the phone again. */
 export type RenewKind = "key" | "sign_in" | "link";
 
-const RENEW: Readonly<Record<RenewKind, string>> = {
-  key: "New key",
-  link: "Link again",
-  sign_in: "Sign in again",
-};
-export const renewWords = (how: RenewKind): string => RENEW[how];
+/** The words on the button that renews it, whatever it takes: one action, one name. */
+export const RENEW = "Sign in again";
 
 /** The line under the account's state, while it is time to act. */
 export const endsLine = (ends: AccountEnd, name: string, now = new Date()) => {
@@ -72,15 +68,14 @@ const NEEDS: Readonly<Record<RenewKind, string>> = {
 
 const lineOf = (account: EndsAccount, who: string, now: Date): EndsLine => {
   const { ends, how, needsPerson, serviceName } = account;
-  const button = renewWords(how);
   if (needsPerson || ends === undefined) {
-    return { account, button, text: NEEDS[how], who };
+    return { account, button: RENEW, text: NEEDS[how], who };
   }
   const line = endsLine(ends, serviceName, now);
   const inside = `${line.charAt(0).toLowerCase()}${line.slice(1)}`;
   return ends.open_app === true
     ? { account, text: `: ${inside}`, who }
-    : { account, button, text: ` ${inside}`, who };
+    : { account, button: RENEW, text: ` ${inside}`, who };
 };
 
 /** Whether it is time to say its end: a page left open may still hold one that is over. */

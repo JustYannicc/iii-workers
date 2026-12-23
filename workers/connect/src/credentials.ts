@@ -468,7 +468,11 @@ const credentialsOnly: Layer.Layer<
           lastStored.set(name, value);
         }
         return written;
-      }).pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(true)));
+      }).pipe(
+        // Each try reads and compares again, so none can write over what came meanwhile.
+        Effect.retry({ times: 2 }),
+        Effect.catchTag("TokenStoreFailed", () => Effect.succeed(true))
+      );
 
     const locks = new Map<string, Semaphore.Semaphore>();
     const lockOf = (name: string) => {
