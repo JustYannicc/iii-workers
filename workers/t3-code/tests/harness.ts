@@ -206,6 +206,9 @@ export const harness = () => {
         ) {
           throw new Error("invalid request: missing field `model`");
         }
+        if (!sessions.has(session_id)) {
+          throw new Error("session/not_found");
+        }
         const { entries } = sessionOf(session_id);
         if (!entries.has(entry_id)) {
           entries.set(entry_id, message);
@@ -350,6 +353,10 @@ export const harness = () => {
     },
     lapse,
     live,
+    /** A chat stands in the store. */
+    make: (sessionId: string) => {
+      sessionOf(sessionId);
+    },
     patched: () => patches,
     refused: () => refusals,
     renamed: () => renamed,

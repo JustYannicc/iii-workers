@@ -365,6 +365,7 @@ test("a thread that never stops writing fills its chat only so far, and the chat
       const stock = harness();
       const chat = newChat("th-1");
       chat.shown = new Map();
+      stock.make(chat.sessionId);
       const message: Message = {
         content: says("x".repeat(100_000)),
         role: "user",
@@ -394,6 +395,7 @@ test("a message that grows is written in steps, and whole at its end", async () 
       const stock = harness();
       const chat = newChat("th-1");
       chat.shown = new Map();
+      stock.make(chat.sessionId);
       const upTo = (length: number, streaming: boolean) =>
         write(chat, {
           id: "t3_one",

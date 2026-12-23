@@ -21,7 +21,7 @@ import type { T3Link } from "../t3/link.ts";
 import { openProjects } from "../t3/list.ts";
 import type { T3List } from "../t3/list.ts";
 import { T3 } from "../t3/t3.ts";
-import type { ModelChoice } from "../t3/wire.ts";
+import type { Command, ModelChoice } from "../t3/wire.ts";
 import { chooseModel, findProject, titleFrom } from "../threads.ts";
 import { questionOf } from "./asking.ts";
 import { answerFor } from "./cards.ts";
@@ -454,28 +454,32 @@ export const answerLive = implement(answerCard, (given) =>
     yield* fromHarness;
     const t3 = yield* T3;
     const chats = yield* Chats;
-    const { threadId, view } = chats.chatOf(given.session_id);
-    const item =
-      view === undefined
-        ? undefined
-        : questionOf(view, given.turn_id, given.question_id);
+    const chat = chats.chatOf(given.session_id);
+    const item = questionOf(chat, given.turn_id, given.question_id);
     if (item?.type !== "user_input_request") {
       return { delivered: false };
     }
-    const link = yield* t3.link;
     const command = {
       commandId: idFor("answer", given.question_id),
       requestId: item.requestId,
-      threadId,
+      threadId: chat.threadId,
     };
-    yield* link.dispatch(
-      given.dismissed
-        ? { ...command, type: "thread.user-input.dismiss" }
-        : {
-            ...command,
-            ...answerFor(item, given.answers),
-            type: "runtime-request.respond",
-          }
+    const answer: Command = given.dismissed
+      ? { ...command, type: "thread.user-input.dismiss" }
+      : {
+          ...command,
+          ...answerFor(item, given.answers),
+          type: "runtime-request.respond",
+        };
+    yield* t3.link.pipe(
+      Effect.flatMap((link) => link.dispatch(answer)),
+      Effect.tapError(() =>
+        say(
+          chat,
+          entryOf(given.question_id, "not-delivered"),
+          "Your answer may not have reached T3 Code. Look at the question there."
+        ).pipe(saidOnce("saying that an answer was not delivered"))
+      )
     );
     return { delivered: true };
   })

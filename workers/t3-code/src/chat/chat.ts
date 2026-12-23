@@ -93,6 +93,8 @@ export interface Chat {
   told?: Told;
   turn?: Turn | undefined;
   view?: ThreadView | undefined;
+  /** What T3's list says the thread waits for a person to answer. */
+  waitsFor?: string | undefined;
   /** How much was written into it, in characters. */
   written: number;
 }

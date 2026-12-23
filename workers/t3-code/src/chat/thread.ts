@@ -39,6 +39,8 @@ export const question = Schema.Struct({
   id: Schema.String,
   /** What T3 has filled in before the person writes. */
   initialAnswer: text,
+  /** How many choices an answer has to have at least. */
+  minSelections: Schema.optional(Schema.Int),
   multiSelect: Schema.optional(Schema.Boolean),
   options: Schema.Array(
     Schema.Struct({

@@ -27,9 +27,16 @@ const LONGEST_DESCRIPTION = 300;
  */
 const isDrawn = (words: string) => words.trim() === onOneLine(words);
 
+/** Its words alone, with a space around each. */
+const wordsOf = (given: string) =>
+  ` ${given
+    .toLowerCase()
+    .replaceAll(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()} `;
+
 /** The question with its header, which iii leaves out or cuts off in places. */
 const wholeQuestion = ({ header, question }: Question) =>
-  question.toLowerCase().includes(header.trim().toLowerCase())
+  wordsOf(question).includes(wordsOf(header)) && wordsOf(header).trim() !== ""
     ? question.trim()
     : `${header.trim()}: ${question.trim()}`;
 
@@ -51,6 +58,7 @@ const fits = (one: Question) =>
   wholeQuestion(one).split(/;\s/u).length <= MOST_PARTS &&
   isDrawn(wholeQuestion(one)) &&
   (one.initialAnswer ?? "") === "" &&
+  (one.minSelections ?? 1) <= 1 &&
   one.options.every(
     ({ description = "", label, preview = "" }) =>
       label.trim() !== "" &&

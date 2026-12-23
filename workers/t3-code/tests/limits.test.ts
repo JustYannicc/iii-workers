@@ -522,7 +522,7 @@ test("what is asked between two turns is said, and a card goes with its thread",
         });
         yield* waitFor("the word about it", () =>
           textsIn(stock, session).some((text) =>
-            text.includes("waits for a permission")
+            text.includes("The agent waits for you")
           )
         );
         assert.deepEqual(states(), ["open"]);

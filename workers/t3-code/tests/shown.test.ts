@@ -123,6 +123,13 @@ test("a question becomes a card, and the answer is the one T3 expects", () => {
     withQuestions([{ ...question, header: "Paint" }])?.[0]?.question,
     "Paint: Which colour?"
   );
+  // Part of another word is not the header.
+  assert.equal(
+    withQuestions([
+      { ...question, header: "Prod", question: "Reproduce the import?" },
+    ])?.[0]?.question,
+    "Prod: Reproduce the import?"
+  );
   const answered = (given: Parameters<typeof answerFor>[1][number]) =>
     answerFor(request, [given]);
   assert.deepEqual(answered({ choice: "Red", header: "Colour" }), {
@@ -171,6 +178,7 @@ test("a question has a card only when iii draws all of it", () => {
     { question: "rm 'a  b'?" },
     { question: "Go on? a.md; b.md; c.md; d.md; e.md" },
     { initialAnswer: "Red" },
+    { minSelections: 2, multiSelect: true },
     { options: [{ ...choice("Red"), preview: "rm -r build" }, other] },
     { options: [{ ...choice("Red"), description: "a\nb" }, other] },
     { options: [choice("Red\u200B"), other] },

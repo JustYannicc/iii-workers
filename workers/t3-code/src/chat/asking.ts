@@ -17,14 +17,19 @@ import type { ThreadView } from "./thread.ts";
 
 type Asking = Parameters<typeof cardFor>[0];
 
-/** What T3 asks, and whether it still waits: a run that is over asks nothing any more. */
-const questions = (view: ThreadView) =>
+/**
+ * What T3 asks, and whether it still waits. A run that is over asks nothing any more, unless T3's
+ * list says otherwise: some questions outlive their run or a restart of T3.
+ */
+const questions = ({ waitsFor }: Chat, view: ThreadView) =>
   [...view.items.values()].flatMap((item) => {
     if (!isAsking(item)) {
       return [];
     }
     const run = view.runs.get(item.runId ?? "");
-    const waits = isOpen(item) && (run === undefined || isWorking(run));
+    const waits =
+      isOpen(item) &&
+      (run === undefined || isWorking(run) || item.requestId === waitsFor);
     return [{ item, waits }];
   });
 
@@ -125,14 +130,18 @@ const openIn = (chat: Chat): Work<Map<string, string>> =>
 const cardAmong = (open: ReadonlyMap<string, string>, { requestId }: Asking) =>
   [...open].find(([id, turnId]) => cardOf(turnId, requestId) === id)?.[0];
 
-/** Between two turns iii takes no card: says what T3 waits on and has none. */
-export const sayAsked = (chat: Chat, view: ThreadView): Work<void> =>
-  Effect.gen(function* saying() {
-    for (const { item, waits } of questions(view)) {
-      if (waits && cardAmong(yield* openIn(chat), item) === undefined) {
-        yield* remark(chat, entryOf(item.id), askedThere(item));
-      }
-    }
+/** Whether the chat shows this request of T3's already: on an open card, or in a line of its own. */
+export const isShownAsked = (chat: Chat, requestId: string): Work<boolean> =>
+  Effect.gen(function* looking() {
+    const item = [...(chat.view?.items.values() ?? [])].find(
+      (one) => isAsking(one) && one.requestId === requestId
+    );
+    return (
+      item !== undefined &&
+      isAsking(item) &&
+      (chat.shown?.has(entryOf(item.id)) === true ||
+        cardAmong(yield* openIn(chat), item) !== undefined)
+    );
   });
 
 /** Opens a card for each question T3 waits on. */
@@ -142,7 +151,7 @@ export const openCards = (chat: Chat, view: ThreadView): Work<void> =>
     if (turn === undefined) {
       return;
     }
-    for (const { item, waits } of questions(view)) {
+    for (const { item, waits } of questions(chat, view)) {
       const id = cardOf(turn.id, item.requestId);
       if (
         waits &&
@@ -177,8 +186,8 @@ const takeBack = (chat: Chat, id: string) =>
   );
 
 /** The question this card stands for, while T3 waits for its answer. */
-export const questionOf = (view: ThreadView, turnId: string, card: string) =>
-  questions(view).find(
+export const questionOf = (chat: Chat, turnId: string, card: string) =>
+  (chat.view === undefined ? [] : questions(chat, chat.view)).find(
     ({ item, waits }) => waits && cardOf(turnId, item.requestId) === card
   )?.item;
 
@@ -188,9 +197,8 @@ export const questionOf = (view: ThreadView, turnId: string, card: string) =>
  */
 export const closeLeft = (chat: Chat): Work<void> =>
   Effect.gen(function* closing() {
-    const { view } = chat;
     for (const [id, turnId] of yield* openIn(chat)) {
-      if (view === undefined || questionOf(view, turnId, id) === undefined) {
+      if (questionOf(chat, turnId, id) === undefined) {
         yield* takeBack(chat, id);
       }
     }
@@ -199,7 +207,7 @@ export const closeLeft = (chat: Chat): Work<void> =>
 /** Takes back the cards whose question was answered in T3, or is over. */
 export const closeCards = (chat: Chat, view: ThreadView): Work<void> =>
   Effect.gen(function* closing() {
-    const over = questions(view).filter(({ waits }) => !waits);
+    const over = questions(chat, view).filter(({ waits }) => !waits);
     if (over.length === 0) {
       return;
     }

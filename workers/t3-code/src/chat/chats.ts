@@ -19,7 +19,6 @@ import { settings } from "../settings.ts";
 import type { T3Refused } from "../t3/failures.ts";
 import { BROKE } from "../t3/link.ts";
 import type { T3Link } from "../t3/link.ts";
-import { threadAbove } from "../t3/list.ts";
 import type { T3List } from "../t3/list.ts";
 import { T3 } from "../t3/t3.ts";
 import type { Thread } from "../t3/wire.ts";
@@ -31,16 +30,16 @@ import {
   isTheirs,
   newChat,
   putAway,
-  remark,
 } from "./chat.ts";
 import type { Chat } from "./chat.ts";
-import { entryOf, isCopy, sessionOf, threadOf } from "./ids.ts";
-import { isOurs } from "./ours.ts";
+import { isCopy, sessionOf, threadOf } from "./ids.ts";
 import { fateOf, isThere, keepFate } from "./record.ts";
 import { threadsToShow } from "./shown.ts";
 import { endGone, sync } from "./sync.ts";
 import { applyChange } from "./thread.ts";
 import type { ThreadView } from "./thread.ts";
+import { sayWaiting } from "./waiting.ts";
+import type { Waiting } from "./waiting.ts";
 
 export interface ChatsService {
   /** The chat of this session, whether or not anything is known about it yet. */
@@ -76,6 +75,9 @@ const AGAIN = Schedule.min([
   Schedule.exponential("1 second"),
   Schedule.spaced("15 seconds"),
 ]);
+
+/** How often T3's list is looked through for what waits unseen (`waiting.ts`). */
+const LOOK = "2 seconds";
 
 /** What the log calls it. */
 const writing = ({ threadId }: Chat) =>
@@ -148,7 +150,12 @@ export const chatsLayer = Layer.effect(
           // While one is written, only the newest of the next ones counts.
           Stream.buffer({ capacity: 1, strategy: "sliding" }),
           Stream.mapEffect((next) =>
-            sync(chat, next, link).pipe(
+            t3.list.pipe(
+              Effect.flatMap(({ threads }) => {
+                const row = threads.get(chat.threadId);
+                chat.waitsFor = row?.pendingRuntimeRequest?.id;
+                return sync(chat, next, link);
+              }),
               Effect.map(() => !isBusy(chat)),
               Effect.tap((isDone) =>
                 isDone ? Effect.void : Effect.sleep(PACE)
@@ -273,30 +280,9 @@ export const chatsLayer = Layer.effect(
         return isRoomy;
       });
 
-    /** What a sub-agent asks in a thread of its own is said in the chat of the thread above it. */
-    const sayBelow = (list: T3List) =>
-      Effect.gen(function* saying() {
-        for (const { id, pendingRuntimeRequest } of list.threads.values()) {
-          if (pendingRuntimeRequest === null) {
-            continue;
-          }
-          const above = threadAbove(list, id);
-          const chat = above === id ? undefined : chats.get(above);
-          const note = entryOf(pendingRuntimeRequest.id, "below");
-          if (chat?.shown?.has(note) === false && (yield* isOurs(chat))) {
-            yield* remark(
-              chat,
-              note,
-              "A sub-agent waits for an answer that can only be given in T3 Code."
-            );
-          }
-        }
-      }).pipe(saidOnce("saying what a sub-agent in T3 Code asks"));
-
     /** A thread at work is shown at once. */
     const followWork = (link: T3Link) =>
       t3.lists.pipe(
-        Stream.tap(sayBelow),
         Stream.runForEach((list) =>
           wanted(list).pipe(
             Effect.flatMap((threads) =>
@@ -317,16 +303,18 @@ export const chatsLayer = Layer.effect(
      * Ends what iii still shows at work, or with an open card, though T3's list no longer has its thread, as after a
      * restart: T3 says of each whether it is archived or gone.
      */
+    const lookedAt = new WeakSet<object>();
     const followLeft = (list: T3List, link: T3Link) =>
       Effect.gen(function* following() {
         for (const { isWorking, sessionId } of yield* chatsListed) {
           const threadId = threadOf(sessionId);
-          const waits = (chats.get(threadId)?.open?.size ?? 0) > 0;
-          if (
-            (isWorking || waits) &&
-            !list.threads.has(threadId) &&
-            !isInUse(threadId)
-          ) {
+          if (list.threads.has(threadId) || isInUse(threadId)) {
+            continue;
+          }
+          const cards = chats.get(threadId)?.open ?? new Map();
+          // Once for these cards: T3 may still have the thread, archived, and wait there.
+          if (isWorking || (cards.size > 0 && !lookedAt.has(cards))) {
+            lookedAt.add(cards);
             start(chatFor(threadId), link, true);
           }
         }
@@ -381,11 +369,17 @@ export const chatsLayer = Layer.effect(
             // What left the list may have made room.
             yield* sayRoom(yield* lookAt(threads.toReversed(), link));
             yield* followLeft(list, link);
-            // For a chat that was not read yet when the question came.
-            yield* sayBelow(list);
           })
         )
       );
+
+    const watchWaiting = Effect.gen(function* watching() {
+      let waiting: Waiting = new Map();
+      yield* Effect.gen(function* oneLook() {
+        const list = yield* t3.list;
+        waiting = yield* sayWaiting(list, (id) => chats.get(id), waiting);
+      }).pipe(Effect.delay(LOOK), Effect.forever);
+    });
 
     yield* t3
       .whileConnected((link) =>
@@ -398,10 +392,13 @@ export const chatsLayer = Layer.effect(
               yield* follow(chat, link);
             }
           }
-          yield* Effect.all([followWork(link), followQuiet(link)], {
-            concurrency: "unbounded",
-            discard: true,
-          });
+          yield* Effect.all(
+            [followWork(link), followQuiet(link), watchWaiting],
+            {
+              concurrency: "unbounded",
+              discard: true,
+            }
+          );
         })
       )
       .pipe(Effect.forkScoped);

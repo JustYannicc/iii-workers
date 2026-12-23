@@ -7,7 +7,7 @@ import { Clock, Effect } from "effect";
 import { call, sayOnChange } from "iii-effect";
 
 import type { T3Link } from "../t3/link.ts";
-import { closeCards, closeLeft, openCards, sayAsked } from "./asking.ts";
+import { closeCards, closeLeft, openCards } from "./asking.ts";
 import {
   costOf,
   hasEntry,
@@ -229,7 +229,6 @@ export const sync = (chat: Chat, view: ThreadView, link: T3Link): Work<void> =>
       }
     }
     if (working === undefined) {
-      yield* sayAsked(chat, view);
       return;
     }
     if (chat.turn === undefined) {
