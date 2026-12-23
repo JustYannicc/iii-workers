@@ -70,6 +70,7 @@ import {
   ownPage,
   tellPage,
   toStep,
+  waitingPage,
 } from "./way-back.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
 import type { WebStarted } from "./web-sign-in.ts";
@@ -832,9 +833,6 @@ const broughtBack = Effect.fnUntraced(function* broughtBack(
   return kept.is;
 });
 
-/** How soon a callback that waits for its tab's browser asks again. */
-const AGAIN_SECONDS = 2;
-
 export const callbackPageLive = implement(
   callbackPage,
   ({ headers, query_params }) =>
@@ -858,12 +856,7 @@ export const callbackPageLive = implement(
       if (waits !== undefined) {
         // This page asks again by itself, and the sign-in waits, not used up.
         log.set({ connect: { waiting: waits } });
-        return pages.page(
-          200,
-          "Finishing the sign-in",
-          `<h1>Finishing the sign-in</h1><p>${pages.escape(say("sign-in-here.finishing").text)}</p>`,
-          { "cache-control": "no-store", refresh: String(AGAIN_SECONDS) }
-        );
+        return yield* waitingPage(state);
       }
       if (fromTab === "no") {
         // Said exactly as a sign-in connect does not know: nothing tells the two apart.

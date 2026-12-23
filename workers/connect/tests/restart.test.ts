@@ -284,7 +284,7 @@ test("a record connect did not make is no sign-in, whoever knows its state", asy
 });
 
 test("while the store does not answer the page asks again, and the sign-in is not used up", async () => {
-  const world = makeWorld();
+  const world = makeWorld({ consoles });
   const after = from(world);
   const { url } = await after(Effect.andThen(setUp, press()));
   const { send } = answer(url);
@@ -292,6 +292,17 @@ test("while the store does not answer the page asks again, and the sign-in is no
   const page = await after(send);
   assert.match(page.body, /Finishing the sign-in/u);
   assert.equal(page.headers.refresh, "2");
+  assert.ok(!page.body.includes("Try again"));
+  // Half a minute later it says so, and offers the way back, while it goes on asking.
+  const long = await after(send, 31_000);
+  assert.match(long.body, /takes longer than it should/u);
+  assert.ok(
+    long.body.includes(
+      `<a class="button" href="${CONSOLE}/#/connect-accounts">Try again</a>`
+    ),
+    long.body
+  );
+  assert.equal(long.headers.refresh, "5");
   world.readsDown = false;
   await after(send);
   assert.deepEqual(await after(connected), ["google/main connected"]);

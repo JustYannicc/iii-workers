@@ -14,6 +14,8 @@ export const signInHerePhrases = {
     "iii's browser did not say whether it can open the sign-in, so it opens in a new tab.",
   "sign-in-here.finishing":
     "connect is finishing this sign-in. This page goes on by itself in a moment.",
+  "sign-in-here.finishing-long":
+    "This takes longer than it should. The page keeps trying. If it stays like this, start the sign-in again.",
   "sign-in-here.already-finished":
     "This sign-in already finished. Close this tab: the Connections page in iii's console shows the account.",
   "sign-in-here.why.no-browser":
