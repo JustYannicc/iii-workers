@@ -231,7 +231,7 @@ export const readiness = (candidate: Candidate): Readiness => {
   if (candidate.base !== "main") {
     return {
       kind: "bounce",
-      reason: `it merges into ${quoted(candidate.base)}, and the lander lands into \`main\` only`,
+      reason: `it merges into ${quoted(candidate.base)}, and the lander lands into \`main\` only: land the pull request of that branch first`,
     };
   }
   if (candidate.isDraft) {

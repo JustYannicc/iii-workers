@@ -199,10 +199,6 @@ const HTTP_STATUS = /HTTP (?<status>\d{3})/u;
 export const refusalPasses = (message: string): boolean =>
   PASSING_REFUSAL.test(message) || !HTTP_STATUS.test(message);
 
-/** The verdict on a pull request in a GitHub stack, with the call that dissolves the stack. */
-export const stackRefusal = (repository: string, stack: number): string =>
-  `it is in GitHub's stack ${stack}, and GitHub refuses the lander's merge of anything in a stack: dissolve it (\`gh api -X POST repos/${repository}/stacks/${stack}/unstack\`, which changes no head and no base), then queue it again`;
-
 /** A refused merge as a verdict says it: a fixed phrase and GitHub's status, nothing it quoted. */
 export const mergeRefusal = (message: string): string => {
   const status = HTTP_STATUS.exec(message)?.groups?.status;
@@ -521,6 +517,9 @@ export const breaker = (
 //   after the merges 10 calls: the one after them, read as for a merge (4), its verdict re-read
 //                              (pull request, comments, access: 3) and said (comment or not: 1),
 //                              then is anything queued, and start the lander again (2)
+// Not counted: dissolving a GitHub stack made since the pick, one call before that merge, which the
+// spare minute covers; and giving `main` to what was on a landed branch (lander-stack.ts), which
+// comes last and only while the time left covers it.
 // The job's timeout is 45 minutes: 5 for checkout and install, 4 + 2 × 12 + 10 = 38 calls at their
 // limit, so two merges even when every call hangs, and 1 to spare for the job's own end; when
 // calls answer as they do, in seconds, the whole train fits. The time is measured from the job's

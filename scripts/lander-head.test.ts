@@ -26,12 +26,13 @@ const at = process.env.NOW;
 const comment = (n) => ({
   id: n, by: "writer", body: "Queued to land at " + heads[n] + ".", at, updatedAt: at
 });
+const stacks = JSON.parse(process.env.STACKS);
 const send = value => console.log(JSON.stringify(value));
 if (args.includes("graphql")) {
   const nodes = Object.keys(heads).map(Number).map(number => ({
     __typename: "PullRequest", number, state: "OPEN", updatedAt: at,
     headRefOid: heads[number], baseRefName: "main", isDraft: false,
-    stack: number === 13 ? { number: 51 } : null,
+    stack: stacks[number] ? { number: stacks[number] } : null,
     comments: { pageInfo: { hasPreviousPage: false }, nodes: [{
       author: { login: "writer" }, authorAssociation: "OWNER", databaseId: number,
       body: comment(number).body, createdAt: at, updatedAt: at
@@ -40,6 +41,12 @@ if (args.includes("graphql")) {
   send({ data: { repository: { pullRequests: {
     nodes, pageInfo: { hasNextPage: false, endCursor: null }
   } } } });
+} else if (call.includes("/unstack")) {
+  const status = { 51: 200, 52: 422, 53: 409 }[call.match(/stacks\/(\d+)/)[1]];
+  if (status !== 200) {
+    console.error("gh: Refused (HTTP " + status + ")");
+    process.exitCode = 1;
+  }
 } else if (call.includes("/permission")) {
   console.log("write");
 } else if (call.includes("/comments?")) {
@@ -138,13 +145,38 @@ const setup = () => {
     remote("update-ref", "refs/pull/10/head", stale);
     remote("update-ref", "refs/pull/11/head", head);
     remote("update-ref", "refs/pull/12/head", normal);
-    remote("update-ref", "refs/pull/13/head", normal);
+    for (const number of [13, 14, 15]) {
+      remote("update-ref", `refs/pull/${number}/head`, normal);
+    }
     git(checkout, "init", "-q", "-b", "main");
     git(checkout, "remote", "add", "origin", origin);
     writeFileSync(path.join(directory, "gh"), gh, { mode: 0o755 });
     const read = (file: string) =>
       readFileSync(path.join(checkout, file), "utf-8");
-    const run = (queued: Record<number, string>) => {
+    // Two commits on one line land, rebased as GitHub does it; what was opened on them still has
+    // the originals, which do not replay onto their own result.
+    const landLower = (): string => {
+      const write = (name: string, value: string) => {
+        writeFileSync(path.join(origin, name), value);
+        remote("add", name);
+        remote("commit", "-qm", `${name} ${value}`);
+      };
+      remote("switch", "-qc", "lower", base);
+      write("line", "one");
+      write("line", "two");
+      remote("switch", "-qc", "upper");
+      write("own", "own");
+      const upper = remote("rev-parse", "HEAD");
+      remote("update-ref", "refs/pull/16/head", upper);
+      remote("switch", "-q", "main");
+      write("moved", "moved");
+      remote("cherry-pick", `${base}..lower`);
+      return upper;
+    };
+    const run = (
+      queued: Record<number, string>,
+      stacks: Record<number, number> = {}
+    ) => {
       for (const file of ["calls", "summary", "output"]) {
         writeFileSync(path.join(checkout, file), "");
       }
@@ -163,6 +195,7 @@ const setup = () => {
             HEADS: JSON.stringify(queued),
             MOVED: stale,
             NOW: new Date().toISOString(),
+            STACKS: JSON.stringify(stacks),
           },
         }
       );
@@ -183,6 +216,7 @@ const setup = () => {
       cleanup,
       head,
       heads,
+      landLower,
       missing,
       normal,
       run,
@@ -205,6 +239,9 @@ let blocked: PickResult;
 let movedLate: PickResult;
 let recovered: PickResult;
 let stacked: PickResult;
+let refused: PickResult;
+let leftovers: PickResult;
+let upper: string;
 
 // Five picks together can exceed Vitest's hook timeout. Keep their order on
 // one origin: the rate-limited pick must leave the ordinary pick's tree intact.
@@ -230,22 +267,47 @@ beforeAll(() => {
 });
 
 beforeAll(() => {
-  stacked = fixture.run({ 13: fixture.normal });
+  const { normal } = fixture;
+  refused = fixture.run({ 14: normal, 15: normal }, { 14: 52, 15: 53 });
+  stacked = fixture.run({ 13: normal }, { 13: 51 });
 });
 
-test("a pull request in a GitHub stack gets its verdict before CI, with the call that dissolves it", () => {
-  assert.ok(
-    stacked.calls.includes(
-      `body=Not landed at ${fixture.normal}: it is in GitHub's stack 51`
-    ),
-    stacked.log
-  );
+// Last: it moves main.
+beforeAll(() => {
+  upper = fixture.landLower();
+  leftovers = fixture.run({ 16: upper });
+});
+
+test("a pull request in a GitHub stack is taken out of it before CI", () => {
   assert.match(
     stacked.calls,
-    /gh api -X POST repos\/owner\/repo\/stacks\/51\/unstack/u
+    /-X POST repos\/owner\/repo\/stacks\/51\/unstack/u
   );
-  assert.equal(stacked.output, "");
-  assert.equal(stacked.tree, "");
+  assert.ok(stacked.output.includes(`"head":"${fixture.normal}","number":13`));
+  assert.doesNotMatch(ordinary.calls, /unstack/u);
+});
+
+test("a stack GitHub will not dissolve costs no proof", () => {
+  assert.ok(
+    refused.calls.includes(
+      `body=Not landed at ${fixture.normal}: it is in a stack GitHub does not let the lander dissolve (HTTP 422)`
+    )
+  );
+  // One being changed at that moment stays queued.
+  assert.match(refused.log, /#15 waits: GitHub did not dissolve its stack 53/u);
+  assert.equal(refused.calls.match(/body=Not landed/gu)?.length, 1);
+  assert.equal(refused.output, "");
+  assert.equal(refused.tree, "");
+});
+
+test("commits that landed with the one below are found before CI when GitHub could not replay them", () => {
+  assert.ok(
+    leftovers.calls.includes(
+      `body=Not landed at ${upper}: it does not rebase cleanly onto main's`
+    ),
+    leftovers.log
+  );
+  assert.equal(leftovers.output, "");
 });
 
 test("a matching pull ref needs only the usual candidate read", () => {

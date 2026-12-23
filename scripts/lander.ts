@@ -16,6 +16,9 @@
 //                                   more, each with GitHub's rebase pinned to its proved head and
 //                                   only while main is the commit the one before left it on; gives
 //                                   the one whose prefix failed after them its verdict
+// A pull request in a GitHub stack is taken out of it (lander-stack.ts): by pick before CI, and by
+// finish right before the merge when it was put in one since. Once one landed, finish gives `main` to
+// the pull requests opened on its branch and comments the rebase each needs.
 // Every verdict, whatever found it, goes out only once the pull request and its queue entry, read
 // again, still say so; a verdict that cannot be posted, or whose pull request cannot be read again,
 // is left as an annotation of the run, which the next picks read (lander-runs.ts), and the run
@@ -46,7 +49,6 @@ import {
   pushAnswer,
   QUEUE_BRANCHES,
   refusalPasses,
-  stackRefusal,
   SMALL_TRAIN,
   takeTrain,
   trainBranch,
@@ -106,6 +108,8 @@ import {
   landingRetrySince,
 } from "./lander-runs.ts";
 import type { LandingNote } from "./lander-runs.ts";
+import { dissolve, retargetAbove } from "./lander-stack.ts";
+import type { Landed } from "./lander-stack.ts";
 
 /** What gh said about a failed call: its own `gh:` line, not the command it ran. */
 const ghSaid = (message: string): string => {
@@ -660,7 +664,10 @@ const rebase = (head: string, onto: string): Rebased => {
   try {
     git(["worktree", "add", "--quiet", "--detach", folder, head]);
     try {
-      there(["rebase", "--quiet", onto]);
+      // As GitHub's own rebase does when it merges: it replays commits that already landed, where
+      // git's default skips them, so a pull request still carrying some conflicts here, before CI,
+      // and not at the merge.
+      there(["rebase", "--quiet", "--reapply-cherry-picks", onto]);
     } catch {
       const files = lines(there(["diff", "--name-only", "--diff-filter=U"]));
       there(["rebase", "--abort"]);
@@ -799,13 +806,40 @@ const pushed = (
   }
 };
 
+/**
+ * Takes a pull request out of its GitHub stack, whose merge would be refused; whether it is out. A
+ * refusal is its verdict, and with no clear answer it waits for the next run.
+ */
+const unstacked = (
+  number: number,
+  head: string,
+  stack: number | null
+): boolean => {
+  if (stack === null) {
+    return true;
+  }
+  const dissolved = dissolve(stack);
+  if (dissolved.kind === "gone") {
+    console.log(`#${number}: GitHub's stack ${stack} is dissolved`);
+    return true;
+  }
+  if (dissolved.kind === "refused") {
+    verdict(number, head, dissolved.reason);
+  } else {
+    console.log(
+      `#${number} waits: GitHub did not dissolve its stack ${stack} this time`
+    );
+  }
+  return false;
+};
+
 /** Stacks one ready pull request onto the train so far and pushes its prefix; what joined, or undefined. */
 const stack = (
   number: number,
   head: string,
   stacking: Stacking
 ): TrainPull | undefined => {
-  const { ahead, base, runId } = stacking;
+  const { ahead, base, runId, stacks } = stacking;
   const onto = ahead.at(-1)?.rebased ?? base;
   const rebased = rebase(head, onto);
   if (rebased.kind === "conflict") {
@@ -833,6 +867,10 @@ const stack = (
         `#${number} waits: it adds nothing to main's ${short(base)}${behind(ahead)}`
       );
     }
+    return undefined;
+  }
+  // Before CI, so a stack that cannot be dissolved costs no proof.
+  if (!unstacked(number, head, stacks.get(number) ?? null)) {
     return undefined;
   }
   const prefix = ahead.length + 1;
@@ -912,12 +950,6 @@ const tryOne = (
   }
   if (ready.kind === "bounce") {
     verdict(number, candidate.head, ready.reason, true);
-    return undefined;
-  }
-  // Before CI: GitHub refuses the lander's merge of a pull request in a stack, whatever CI says.
-  const inStack = stacking.stacks.get(number);
-  if (inStack !== undefined) {
-    verdict(number, candidate.head, stackRefusal(repo(), inStack));
     return undefined;
   }
   if (!haveHead(number, candidate.head, current.staleRef)) {
@@ -1390,7 +1422,12 @@ const pick = async (): Promise<void> => {
 
 const FinishPull = Schema.Struct({
   baseRefName: Schema.String,
+  headRefName: Schema.String,
   headRefOid: Schema.String,
+  /** The repository its branch is in; empty once a fork is deleted. */
+  headRepository: Schema.String,
+  /** The number of the GitHub stack it is in. */
+  stack: Schema.NullOr(Schema.Int),
   state: Schema.String,
 });
 const decodeFinishPull = Schema.decodeUnknownSync(
@@ -1529,24 +1566,26 @@ interface InTrain {
   readonly rehearsalSkipped: boolean;
 }
 
+/** A pull request of the train as GitHub has it now. */
+const finishPull = (number: number): typeof FinishPull.Type =>
+  decodeFinishPull(
+    api([
+      `repos/${repo()}/pulls/${number}`,
+      "--jq",
+      '{baseRefName: .base.ref, headRefName: .head.ref, headRefOid: .head.sha, headRepository: (.head.repo.full_name // ""), stack: .stack.number, state}',
+    ])
+  );
+
 /**
  * afterProof on a pull request whose prefix passed, as it is now. `base` is the commit main must be
  * on for it.
  */
 const verdictOn = (
   { ahead, prefix, pull, runUrl }: InTrain,
+  now: typeof FinishPull.Type,
   base: string,
   mainNow: () => string
 ): ReturnType<typeof afterProof> => {
-  const now = decodeFinishPull(
-    run("gh", [
-      "pr",
-      "view",
-      String(pull.number),
-      "--json",
-      "baseRefName,headRefOid,state",
-    ])
-  );
   // Still queued by an approval of the head that was proved, its writer's access asked again, not
   // taken from what pick learned.
   const entry = entryOf(pull.number, permissionOf);
@@ -1557,7 +1596,7 @@ const verdictOn = (
     head: pull.head,
     headNow: now.headRefOid,
     mainNow: mainNow(),
-    open: now.state === "OPEN",
+    open: now.state === "open",
     prefix,
     proved: "success",
     queued: entry.kind === "approved" && entry.head === pull.head,
@@ -1605,12 +1644,23 @@ const postLandingComment = (landing: LandingNote): void => {
   }
 };
 
+/** What landed this run: what is on their branches is given `main` once the merges are done. */
+const landedPulls: Landed[] = [];
+
 const confirmedLanding = (
   one: InTrain,
+  now: typeof FinishPull.Type,
   expected: string,
   sha: string
 ): string | undefined => {
   output({ landed: "true" });
+  landedPulls.push({
+    branch: now.headRefName,
+    head: one.pull.head,
+    number: one.pull.number,
+    repository: now.headRepository,
+    sha,
+  });
   const landing: LandingNote = {
     base: expected,
     number: one.pull.number,
@@ -1640,7 +1690,8 @@ const confirmedLanding = (
  */
 const landOne = (one: InTrain, expected: string): string | undefined => {
   const { number, head } = one.pull;
-  const after = verdictOn(one, expected, () =>
+  const now = finishPull(number);
+  const after = verdictOn(one, now, expected, () =>
     api([`repos/${repo()}/git/ref/heads/main`, "--jq", ".object.sha"])
   );
   if (after.kind === "keep") {
@@ -1649,6 +1700,10 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
   }
   if (after.kind === "bounce") {
     verdict(number, head, after.reason);
+    return undefined;
+  }
+  // pick dissolved the stack it was in; another pull request may have been opened on it since.
+  if (!unstacked(number, head, now.stack)) {
     return undefined;
   }
   const answer = merge(number, head);
@@ -1736,7 +1791,7 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
     }
     return undefined;
   }
-  return confirmedLanding(one, expected, answer.sha);
+  return confirmedLanding(one, now, expected, answer.sha);
 };
 
 /** The train pick handed over, every commit in it checked to be one. */
@@ -1796,6 +1851,14 @@ const settleNext = (
 
 const landPull = (one: InTrain, expectedBase: string): string | undefined =>
   measurePhase("finish", "land-pull", () => landOne(one, expectedBase));
+
+const retargetAll = (deadline: number): void => {
+  measurePhase("finish", "retarget-above", () => {
+    for (const each of landedPulls) {
+      retargetAbove(each, deadline);
+    }
+  });
+};
 
 /** Lands what the train proved; whether the lander should start again. */
 const finish = (): boolean => {
@@ -1881,6 +1944,7 @@ const finish = (): boolean => {
   measurePhase("finish", "settle", () => {
     settleNext(verdictOfTrain, landed, train.base, inTrain);
   });
+  retargetAll(deadline);
   if ((small && landed === 0) || unsaid) {
     // Said on the run as a failure, so it shows.
     process.exitCode = 1;
