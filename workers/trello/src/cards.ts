@@ -21,8 +21,6 @@ import { boardOfCard, boardOfList } from "./who.ts";
 
 const CARD_FIELDS = fieldsOf(Card);
 
-const joined = (ids: readonly string[] | undefined) => ids?.join(",");
-
 /** A card's fields under Trello's names, only those given. */
 const cardBody = ({
   due_complete,
@@ -42,7 +40,7 @@ const cardBody = ({
   given({
     ...same,
     dueComplete: due_complete,
-    idLabels: joined(label_ids),
+    idLabels: label_ids?.join(","),
     idList: list_id,
   });
 
