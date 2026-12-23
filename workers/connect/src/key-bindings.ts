@@ -131,6 +131,7 @@ const boundHere = Effect.fnUntraced(function* boundHere(
   if (
     binding.purpose !== undefined ||
     binding.pending === true ||
+    binding.leaving !== undefined ||
     service === undefined ||
     binding.site !== site ||
     !(yield* takenTogether(service, given))

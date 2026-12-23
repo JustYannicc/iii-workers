@@ -22,11 +22,13 @@ const KeyBindingRecord = Schema.Struct({
   pending: Schema.optionalKey(Schema.Literal(true)),
   /**
    * Connect kept this key itself, from a key pasted on the page, under a name it made: only such
-   * a key is connect's to delete once its account holds another (Replace key). A binding from
+   * a key is connect's to delete once its account is gone or holds another. A binding from
    * before this field, or of a key a person keeps and linked by reference, has none, and stays.
    * A connect from before it reads such a record as it always did.
    */
   kept: Schema.optionalKey(Schema.Literal(true)),
+  /** The name it is kept under, once it is to be deleted (kept-keys.ts): connected nowhere again. */
+  leaving: Schema.optionalKey(Schema.String),
 });
 
 /** What a secret was kept for. */
