@@ -1,19 +1,31 @@
 // T3 Code as an agent in iii's console: what the harness asks of it. The harness keeps the turns,
 // the queue and the status; everything the agent says is written by `chat.ts`.
 import { Effect } from "effect";
-import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import {
+  call,
+  CurrentInvocation,
+  EvlogLogger,
+  implement,
+  saidOnce,
+} from "iii-effect";
+import type { CallFailed } from "iii-effect";
 
 import { NotFromHarness } from "../failures.ts";
 import type { NoModelChosen, NoSuchProject } from "../failures.ts";
 import { idFor } from "../ids.ts";
 import { settings } from "../settings.ts";
+import { T3Unanswered } from "../t3/failures.ts";
 import type { T3Away, T3Refused } from "../t3/failures.ts";
+import { BROKE } from "../t3/link.ts";
 import type { T3Link } from "../t3/link.ts";
 import { openProjects } from "../t3/list.ts";
+import type { T3List } from "../t3/list.ts";
 import { T3 } from "../t3/t3.ts";
+import type { ModelChoice } from "../t3/wire.ts";
 import { chooseModel, findProject, titleFrom } from "../threads.ts";
-import { answerFor, isAsking, isOpen } from "./cards.ts";
-import { NOT_SENT, runOfTurn, stopRun } from "./chat.ts";
+import { questionOf } from "./asking.ts";
+import { answerFor } from "./cards.ts";
+import { hasEntry, remark, runOfTurn } from "./chat.ts";
 import type { Chat } from "./chat.ts";
 import { Chats } from "./chats.ts";
 import {
@@ -24,9 +36,14 @@ import {
   describeAgent,
   steerTurn,
   takeTurn,
+  turnEnded,
 } from "./contracts.ts";
-import { AGENT, isOwnEntry, messageFromChat } from "./ids.ts";
+import { AGENT, entryOf, isOwnEntry, messageFromChat } from "./ids.ts";
+import { modelKey, toldIn } from "./prepare.ts";
+import { fateOf, keepFate } from "./record.ts";
+import { chatAbout } from "./stock.ts";
 import type { Message } from "./stock.ts";
+import { applyStop, NOT_SENT, rememberStop, stopNow } from "./stop.ts";
 
 const HARNESS = "harness";
 
@@ -145,14 +162,29 @@ const projectFor = (cwd: string | null | undefined) =>
       : yield* findProject(list, project);
   });
 
+/** What broke off while T3 took it may have been taken: nobody may be told that it was not. */
+const maybeTaken = <A, R>(
+  sending: Effect.Effect<A, T3Away | T3Refused, R>,
+  entryId: string
+) =>
+  sending.pipe(
+    Effect.mapError((failure) =>
+      (failure._tag === "T3Away" && failure.reason === "unreachable") ||
+      (failure._tag === "T3Refused" && failure.refusal === BROKE)
+        ? new T3Unanswered({ request_id: entryId })
+        : failure
+    )
+  );
+
 /** Starts the thread of a chat a person began in the console. */
 const startThread = (chat: Chat, link: T3Link, turn: Turn, entryId: string) =>
   Effect.gen(function* starting() {
     const text = wordsOf(turn.message);
     const project = yield* projectFor(turn.cwd);
     const chosen = yield* chooseModel(project, picked(turn) ?? {});
-    yield* link.launch({
-      commandId: idFor("chat", chat.sessionId),
+    const launch = link.launch({
+      // Of this message: another one must not be answered with the thread this one began.
+      commandId: idFor("chat", chat.sessionId, entryId),
       generateTitle: true,
       initialMessage: {
         attachments: [],
@@ -167,42 +199,69 @@ const startThread = (chat: Chat, link: T3Link, turn: Turn, entryId: string) =>
       title: titleFrom(text),
       workspaceStrategy: { type: "root" },
     });
+    yield* maybeTaken(launch, entryId);
+    // The next message goes to the thread, though T3's list may not have it yet.
+    yield* keepFate(chat.sessionId, "shown");
   });
 
 const passOn = (
   chat: Chat,
   link: T3Link,
-  given: Pick<Turn, "message" | "model" | "provider">,
-  entryId: string
-) => {
-  const command = {
+  message: Message | undefined,
+  entryId: string,
+  modelSelection?: ModelChoice
+) =>
+  link.dispatch({
     attachments: [] as const,
     commandId: idFor("message", entryId),
     createdBy: "user",
-    creationSource: "server",
+    creationSource: "web",
     deliveryIntent: "auto",
     dispatchMode: { type: "start_immediately" },
     messageId: messageFromChat(entryId),
-    text: wordsOf(given.message),
+    text: wordsOf(message),
     threadId: chat.threadId,
     type: "message.dispatch",
-  } as const;
-  const pick = picked(given);
-  return link.dispatch(
-    pick === undefined
-      ? command
-      : {
-          ...command,
-          modelSelection: { instanceId: pick.provider, model: pick.model },
-        }
-  );
-};
+    ...(modelSelection === undefined ? undefined : { modelSelection }),
+  });
+
+/**
+ * The agent and model the person changed the thread to in the console. It names one with every
+ * message, so only one that is neither the thread's own nor the last one the chat was given is a
+ * choice. Without a choice the thread goes on as it is, with its options.
+ */
+const changedModel = (chat: Chat, list: T3List, turn: Turn) =>
+  Effect.gen(function* comparing() {
+    const pick = picked(turn);
+    if (pick === undefined) {
+      return;
+    }
+    const chosen = { instanceId: pick.provider, model: pick.model };
+    const about = yield* call(chatAbout, { session_id: chat.sessionId });
+    const told = toldIn(about?.meta.metadata).model;
+    const own = list.threads.get(chat.threadId)?.modelSelection;
+    const key = modelKey(chosen);
+    return told === undefined ||
+      told === key ||
+      (own !== undefined && modelKey(own) === key)
+      ? undefined
+      : chosen;
+  });
+
+type NotTaken =
+  | CallFailed
+  | NoModelChosen
+  | NoSuchProject
+  | T3Away
+  | T3Refused
+  | T3Unanswered;
 
 /** Why a message did not reach T3, in words for the person who wrote it. */
-const whyNot = (
-  failure: NoModelChosen | NoSuchProject | T3Away | T3Refused
-) => {
+const whyNot = (failure: NotTaken) => {
   switch (failure._tag) {
+    case "CallFailed": {
+      return "Your message was not sent, because iii had a problem of its own. Send it again.";
+    }
     case "NoModelChosen": {
       return "Pick an agent and a model for this chat first.";
     }
@@ -215,7 +274,10 @@ const whyNot = (
       return `Your message was not sent. ${DETAILS[failure.reason]}`;
     }
     case "T3Refused": {
-      return "T3 Code did not take the message. Open the thread there to see why.";
+      return "T3 Code did not take the message. Look at the thread there; if it was deleted, begin a new chat.";
+    }
+    case "T3Unanswered": {
+      return "The connection to T3 Code broke while it took your message. It may have it: look at the thread before you send it again.";
     }
     default: {
       return failure satisfies never;
@@ -231,9 +293,31 @@ const bringToThread = (chat: Chat, turn: Turn, entryId: string) =>
     const link = yield* t3.link;
     const list = yield* t3.list;
     chat.turn = { entryId, id: turn.turn_id };
-    yield* list.threads.has(chat.threadId)
-      ? passOn(chat, link, turn, entryId)
-      : startThread(chat, link, turn, entryId);
+    hasEntry(chat, entryId);
+    const isListed = list.threads.has(chat.threadId);
+    if (isListed || (yield* fateOf(chat.sessionId)) !== undefined) {
+      const changed = yield* changedModel(chat, list, turn);
+      if (!isListed) {
+        // The chat is known and its thread is not in T3's list: a person archived it there.
+        yield* link
+          .dispatch({
+            commandId: idFor("unarchive", entryId),
+            threadId: chat.threadId,
+            type: "thread.unarchive",
+          })
+          .pipe(
+            Effect.catchTag("T3Refused", ({ message }) =>
+              Effect.logWarning(`a thread did not come back: ${message}`)
+            )
+          );
+      }
+      yield* maybeTaken(
+        passOn(chat, link, turn.message, entryId, changed),
+        entryId
+      );
+    } else {
+      yield* startThread(chat, link, turn, entryId);
+    }
     yield* chats.follow(chat, link);
   });
 
@@ -253,6 +337,8 @@ export const turnLive = implement(takeTurn, (turn) =>
         runId === undefined
           ? { id: turn.turn_id }
           : { id: turn.turn_id, runId };
+      // Handed over late, its run may be over already.
+      yield* chats.lookAgain(chat);
       return { accepted: true };
     }
     // After a stop nothing goes on by itself. The console takes what waited back into its input
@@ -261,19 +347,23 @@ export const turnLive = implement(takeTurn, (turn) =>
       yield* chats.giveUp(chat, turn.turn_id, NOT_SENT);
       return { accepted: true };
     }
-    const giveUp = (
-      failure: NoModelChosen | NoSuchProject | T3Away | T3Refused
-    ) => {
+    const giveUp = (failure: NotTaken) => {
       chat.turn = undefined;
+      if (failure._tag !== "T3Unanswered" && chat.stop?.entryId === entryId) {
+        // T3 never gets the message, so a Stop need not wait for it.
+        chat.stop.entryId = undefined;
+      }
       log.set({ chat: { failure: failure._tag } });
       return chats.giveUp(chat, turn.turn_id, whyNot(failure));
     };
     yield* bringToThread(chat, turn, entryId).pipe(
       Effect.catchTags({
+        CallFailed: giveUp,
         NoModelChosen: giveUp,
         NoSuchProject: giveUp,
         T3Away: giveUp,
         T3Refused: giveUp,
+        T3Unanswered: giveUp,
       })
     );
     return { accepted: true };
@@ -296,7 +386,8 @@ export const steerLive = implement(steerTurn, (given) =>
       return { accepted: false, reason: "The agent takes it after this run." };
     }
     const link = yield* t3.link;
-    yield* passOn(chat, link, given, given.user_entry_id);
+    hasEntry(chat, given.user_entry_id);
+    yield* passOn(chat, link, given.message, given.user_entry_id);
     return { accepted: true };
   })
 );
@@ -306,10 +397,32 @@ export const cancelLive = implement(cancelTurn, ({ session_id, turn_id }) =>
     yield* fromHarness;
     const t3 = yield* T3;
     const chats = yield* Chats;
-    const link = yield* t3.link;
-    const cancelling = yield* stopRun(chats.chatOf(session_id), link, turn_id);
-    return { cancelling };
-  })
+    const chat = chats.chatOf(session_id);
+    yield* stopNow(chat, turn_id);
+    const now = yield* t3.state;
+    if (now._tag === "Connected") {
+      if (chat.view !== undefined) {
+        yield* applyStop(chat, chat.view, now.link);
+      }
+    } else {
+      yield* remark(
+        chat,
+        entryOf(turn_id, "stop-waits"),
+        `${DETAILS[now.away.reason]} The agent may still work. It is stopped as soon as T3 Code is back.`
+      );
+    }
+    return { cancelling: true };
+  }).pipe(
+    // Whatever failed just now, what is left of the Stop is carried out.
+    Effect.ensuring(
+      Effect.gen(function* later() {
+        const chats = yield* Chats;
+        const chat = chats.chatOf(session_id);
+        yield* chats.lookAgain(chat);
+        yield* rememberStop(chat).pipe(saidOnce("writing down a stop"));
+      })
+    )
+  )
 );
 
 export const answerLive = implement(answerCard, (given) =>
@@ -317,14 +430,12 @@ export const answerLive = implement(answerCard, (given) =>
     yield* fromHarness;
     const t3 = yield* T3;
     const chats = yield* Chats;
-    const { cards, threadId, view } = chats.chatOf(given.session_id);
-    const item = [...(view?.items.values() ?? [])].find(
-      (one) =>
-        isAsking(one) &&
-        isOpen(one) &&
-        cards.get(one.requestId) === given.question_id
-    );
-    if (item === undefined || !isAsking(item)) {
+    const { threadId, view } = chats.chatOf(given.session_id);
+    const item =
+      view === undefined
+        ? undefined
+        : questionOf(view, given.turn_id, given.question_id);
+    if (item === undefined) {
       return { delivered: false };
     }
     const link = yield* t3.link;
@@ -350,6 +461,19 @@ export const chatDeletedLive = implement(chatDeleted, ({ output }) =>
   Effect.gen(function* deletedHandler() {
     const chats = yield* Chats;
     yield* chats.forget(output.session_id);
+    return {};
+  })
+);
+
+export const turnEndedLive = implement(turnEnded, ({ input }) =>
+  Effect.gen(function* endedHandler() {
+    const chats = yield* Chats;
+    const chat = chats.chatOf(input.session_id);
+    if (chat.turn?.id === input.turn_id) {
+      // Ended by the harness: while the run goes on it gets another turn.
+      chat.turn = undefined;
+      yield* chats.lookAgain(chat);
+    }
     return {};
   })
 );

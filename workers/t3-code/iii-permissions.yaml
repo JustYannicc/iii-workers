@@ -16,6 +16,8 @@ rules:
   - "!t3-code::harness::*"
   # What a deleted chat leaves to do; only the observer runs it.
   - "!t3-code::on-chat-deleted"
+  # What a turn's end leaves to do; only the observer runs it.
+  - "!t3-code::on-turn-ended"
   - t3-code::status
   - t3-code::projects::list
   - t3-code::threads::list

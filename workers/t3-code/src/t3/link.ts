@@ -39,9 +39,13 @@ export interface T3Link {
   readonly list: Stream.Stream<ListItem, T3Away | T3Refused>;
   /** Done once T3 is gone. */
   readonly lost: Effect.Effect<void>;
-  /** One thread: a snapshot of its latest part first, then each event, as T3 sends them. */
+  /**
+   * One thread: a snapshot of its latest part, or of the whole, first, then each event, as T3
+   * sends them.
+   */
   readonly thread: (
-    threadId: string
+    threadId: string,
+    snapshot?: "latest" | "whole"
   ) => Stream.Stream<unknown, T3Away | T3Refused>;
 }
 
@@ -203,9 +207,9 @@ export const openLink = (address: string, token: Redacted.Redacted) =>
         Stream.map((item) => item.value)
       ),
       lost: Deferred.await(lost).pipe(Effect.asVoid),
-      thread: (threadId) =>
+      thread: (threadId, wanted = "latest") =>
         calls["orchestration.subscribeThread"]({
-          acceptBoundedSnapshot: true,
+          acceptBoundedSnapshot: wanted === "latest",
           requestCompletionMarker: true,
           threadId,
         }).pipe(

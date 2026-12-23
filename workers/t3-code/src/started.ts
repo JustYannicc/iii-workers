@@ -4,7 +4,7 @@ import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 import { call, CurrentInvocation } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 
-import { chatTitle } from "./chat/stock.ts";
+import { chatAbout } from "./chat/stock.ts";
 import { TooManyThreads } from "./failures.ts";
 import { settings } from "./settings.ts";
 import type { T3List } from "./t3/list.ts";
@@ -52,7 +52,7 @@ export const signature = ({ isAgent, session, worker }: Asker) =>
     if (session === undefined) {
       return "\n\n(Started from iii by an agent.)";
     }
-    const chat = yield* call(chatTitle, { session_id: session }).pipe(
+    const chat = yield* call(chatAbout, { session_id: session }).pipe(
       // Without its title the chat is still named by its id.
       Effect.orElseSucceed(() => null)
     );

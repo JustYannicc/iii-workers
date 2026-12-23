@@ -7,7 +7,7 @@ import { call, implement, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { chatTitle } from "../src/chat/stock.ts";
+import { chatAbout } from "../src/chat/stock.ts";
 import {
   NoModelChosen,
   NoSuchProject,
@@ -58,7 +58,7 @@ const until = <E>(what: string, check: Effect.Effect<boolean, E, IIIWorker>) =>
   );
 
 /** A chat of iii's, by its title. */
-const titleLive = implement(chatTitle, () =>
+const titleLive = implement(chatAbout, () =>
   Effect.succeed({ meta: { title: "Plan the week" } })
 );
 

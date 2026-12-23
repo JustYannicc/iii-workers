@@ -139,3 +139,18 @@ export const chatDeleted = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({}),
 });
+
+export const turnEnded = defineFunction({
+  description:
+    "Observes the end of iii's turns: one the harness ended by itself is opened again while the agent still works in T3 Code.",
+  id: "t3-code::on-turn-ended",
+  input: Schema.Struct({
+    input: Schema.Struct({
+      session_id: Schema.String,
+      turn_id: Schema.String,
+    }),
+  }),
+  internal: true,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({}),
+});

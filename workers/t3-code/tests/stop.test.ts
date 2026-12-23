@@ -1,0 +1,166 @@
+// A person's Stop holds until T3 has it.
+import assert from "node:assert/strict";
+
+import { Effect } from "effect";
+import { call, waitFor } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { memoryState } from "iii-effect/state";
+import { test } from "vitest";
+
+import { cancelTurn, describeAgent } from "../src/chat/contracts.ts";
+import { messageFromChat, sessionOf } from "../src/chat/ids.ts";
+import {
+  answering,
+  dispatched,
+  ready,
+  run,
+  statusIn,
+  textsIn,
+  thread3,
+  worker,
+} from "./bench.ts";
+import { harness } from "./harness.ts";
+import { standIn } from "./stand-in.ts";
+
+const commands = (t3: Parameters<typeof dispatched>[0], type: string) =>
+  dispatched(t3).filter((one) => JSON.stringify(one).includes(`"${type}"`));
+
+const turnOf = (stock: ReturnType<typeof harness>, session_id: string) => ({
+  session_id,
+  turn_id: stock.sessions.get(session_id)?.turn?.id ?? "",
+});
+
+test("a stop pressed before T3 shows the run stops it once it is there, and nothing that starts later", async () => {
+  await run(
+    Effect.gen(function* early() {
+      const one = thread3("iii:chat:s_1");
+      const stock = harness();
+      const t3 = yield* standIn({
+        answer: answering([one], () => null),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* talking() {
+        yield* ready;
+        const { entryId } = yield* stock.write("s_1", "Hello", 1);
+        const mine = messageFromChat(entryId);
+        yield* waitFor(
+          "the message to be passed on",
+          () => commands(t3, "message.dispatch").length === 1
+        );
+        const { cancelling } = yield* call(cancelTurn, turnOf(stock, "s_1"));
+        assert.ok(cancelling);
+        assert.equal(commands(t3, "run.interrupt").length, 0);
+        yield* waitFor("the thread to be followed", () =>
+          t3.asked.some(({ tag }) => tag === "orchestration.subscribeThread")
+        );
+        t3.sendTo(one.id, one.run("run-1", "running", mine));
+        yield* waitFor(
+          "the stop",
+          () => commands(t3, "run.interrupt").length === 1
+        );
+        assert.partialDeepStrictEqual(commands(t3, "run.interrupt")[0], {
+          holdQueue: true,
+          runId: "run-1",
+        });
+        t3.sendTo(one.id, one.run("run-1", "interrupted", mine));
+        yield* waitFor("its end", () => statusIn(stock, "s_1") === "cancelled");
+        // Somebody goes on in T3.
+        t3.sendTo(one.id, one.writes("web:2", "run-2", "Go on"));
+        t3.sendTo(one.id, one.run("run-2", "running", "web:2"));
+        t3.sendTo(one.id, one.says("a-2", "run-2", "Working"));
+        yield* waitFor("the next run", () =>
+          textsIn(stock, "s_1").includes("assistant: Working")
+        );
+        assert.equal(commands(t3, "run.interrupt").length, 1);
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
+test("a stop reaches the run at work, and takes back the person's message that waits behind it", async () => {
+  await run(
+    Effect.gen(function* behind() {
+      const one = thread3("iii:chat:s_1");
+      const stock = harness();
+      const t3 = yield* standIn({
+        answer: answering([one], () => null),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* talking() {
+        yield* ready;
+        const { entryId } = yield* stock.write("s_1", "Mine", 1);
+        const mine = messageFromChat(entryId);
+        // Somebody in T3 was faster: this one waits behind theirs.
+        one.run("run-1", "running", "web:1");
+        one.writes("web:1", "run-1", "Theirs");
+        one.says("a-1", "run-1", "Working");
+        one.writes(mine, "run-2", "Mine");
+        const queued = one.run("run-2", "queued", mine);
+        yield* waitFor("the thread to be followed", () =>
+          t3.asked.some(({ tag }) => tag === "orchestration.subscribeThread")
+        );
+        t3.sendTo(one.id, null, one.snapshot());
+        t3.sendTo(one.id, queued);
+        yield* waitFor("the other's run", () =>
+          textsIn(stock, "s_1").includes("assistant: Working")
+        );
+        yield* call(cancelTurn, turnOf(stock, "s_1"));
+        yield* waitFor("both", () => dispatched(t3).length === 3);
+        assert.partialDeepStrictEqual(commands(t3, "run.interrupt"), [
+          { runId: "run-1" },
+        ]);
+        assert.partialDeepStrictEqual(commands(t3, "queued-run.cancel"), [
+          { runId: "run-2" },
+        ]);
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
+test("a stop pressed while T3 is away is carried out after it is back, and after a restart", async () => {
+  await run(
+    Effect.gen(function* away() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Fix it");
+      const stock = harness();
+      const state = memoryState();
+      const session = sessionOf(one.id);
+      let token = "good";
+      const t3 = yield* standIn({
+        answer: answering([one], () => "run-1"),
+        token: () => token,
+      });
+      const context = Effect.gen(function* pressing() {
+        const services = yield* Effect.context<IIIWorker>();
+        yield* waitFor(
+          "the turn",
+          () => statusIn(stock, session) === "running"
+        );
+        token = "another";
+        t3.drop();
+        yield* waitFor(
+          "T3 to be away",
+          call(describeAgent, {}).pipe(
+            Effect.map(({ state: now }) => now !== "ready"),
+            Effect.orElseSucceed(() => false),
+            Effect.provide(services)
+          )
+        );
+        yield* call(cancelTurn, turnOf(stock, session));
+      });
+      yield* context.pipe(Effect.provide(worker(t3.url, stock, state)));
+      assert.equal(dispatched(t3).length, 0);
+      assert.ok(
+        textsIn(stock, session).some((text) =>
+          text.includes("stopped as soon as T3 Code is back")
+        )
+      );
+      token = "good";
+      yield* waitFor(
+        "the stop",
+        () => commands(t3, "run.interrupt").length === 1
+      ).pipe(Effect.provide(worker(t3.url, stock, state)));
+    })
+  );
+});

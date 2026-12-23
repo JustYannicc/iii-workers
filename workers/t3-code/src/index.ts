@@ -13,10 +13,11 @@ import {
   describeLive,
   modelsLive,
   steerLive,
+  turnEndedLive,
   turnLive,
 } from "./chat/agent.ts";
 import { chatsLayer } from "./chat/chats.ts";
-import { chatDeleted } from "./chat/contracts.ts";
+import { chatDeleted, turnEnded } from "./chat/contracts.ts";
 import { settings } from "./settings.ts";
 import { socketAddress } from "./t3/address.ts";
 import { t3Layer } from "./t3/t3.ts";
@@ -43,6 +44,13 @@ const deletions = Layer.effectDiscard(
   })
 );
 
+// A turn the harness ended by itself gets another one while its run goes on.
+const endings = Layer.effectDiscard(
+  observe({ function_id: "harness::on-turn-completed" }, turnEnded, {
+    id: "t3-code-turn-ended",
+  })
+);
+
 runMain(
   Layer.mergeAll(
     serve(
@@ -56,8 +64,10 @@ runMain(
       steerLive,
       cancelLive,
       answerLive,
-      chatDeletedLive
+      chatDeletedLive,
+      turnEndedLive
     ),
+    endings,
     deletions
   ).pipe(
     Layer.provide(chatsLayer),

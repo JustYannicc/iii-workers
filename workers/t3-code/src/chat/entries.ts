@@ -2,10 +2,13 @@
 // own in, so the console draws them as it draws iii's.
 import type { Schema } from "effect";
 
+import { FROM_III } from "../ids.ts";
+import type { ModelChoice } from "../t3/wire.ts";
 import {
   AGENT,
   entryFromChat,
   entryOf,
+  entryOfCard,
   entryOfKey,
   messageKey,
 } from "./ids.ts";
@@ -43,8 +46,6 @@ const answer = (
 ): Message => ({
   agent: AGENT,
   content,
-  model: "",
-  provider: AGENT,
   role: "assistant",
   stop_reason: "end",
   streaming,
@@ -175,7 +176,7 @@ export const cardEntries = (
     },
   },
   {
-    id: `e_${given.turnId}_${given.id}`,
+    id: entryOfCard(given.turnId, given.id),
     message: {
       content: says("Waits for an answer, here or in T3 Code."),
       details: given.card,
@@ -193,32 +194,35 @@ const TICKED = new Map([
   ["running", "[ ] →"],
 ]);
 
+/** Whether the person wrote it: not an agent, a schedule, a guest, T3 itself or a caller in iii. */
+const isPersons = (item: Extract<Item, { readonly type: "user_message" }>) =>
+  item.createdBy === "user" &&
+  item.scheduledTaskId === undefined &&
+  item.senderThreadId === undefined &&
+  (item.context?.guest ?? undefined) === undefined &&
+  !item.messageId.startsWith(FROM_III);
+
 /**
- * A message somebody wrote in T3; the one iii sent itself is there already. What an agent, a
- * schedule or T3 itself wrote is never shown as the person's own words.
+ * A message in the thread. One the person wrote in iii keeps the entry it has there, so it adds
+ * nothing to the chat it was written in and stands in a copy that is made again.
  */
 const written = (
   item: Extract<Item, { readonly type: "user_message" }>,
   at: number
 ): readonly Entry[] => {
-  if (entryFromChat(item.messageId) !== undefined) {
-    return [];
-  }
+  const own = entryFromChat(item.messageId);
   return [
     {
-      id: entryOfKey(messageKey(item.messageId)),
+      id: own ?? entryOfKey(messageKey(item.messageId)),
       message:
-        item.createdBy === "user" &&
-        item.scheduledTaskId === undefined &&
-        item.senderThreadId === undefined
+        own !== undefined || isPersons(item)
           ? { content: says(item.text), role: "user", timestamp: at }
           : notice(clip(item.text), at),
     },
   ];
 };
 
-/** What the chat shows for `item`; nothing for what only T3 can show. */
-export const entriesFor = (item: Item): readonly Entry[] => {
+const partsOf = (item: Item): readonly Entry[] => {
   const at = Date.parse(item.updatedAt);
   const one = (message: Message): readonly Entry[] => [
     { id: entryOf(item.id), message },
@@ -285,3 +289,19 @@ export const entriesFor = (item: Item): readonly Entry[] => {
     }
   }
 };
+
+/** What the chat shows for `item`, said by `model`; nothing for what only T3 can show. */
+export const entriesFor = (item: Item, model?: ModelChoice): readonly Entry[] =>
+  partsOf(item).map((entry) =>
+    entry.message.role === "assistant" && model !== undefined
+      ? {
+          ...entry,
+          // The console goes on with what the last answer names.
+          message: {
+            ...entry.message,
+            model: model.model,
+            provider: model.instanceId,
+          },
+        }
+      : entry
+  );

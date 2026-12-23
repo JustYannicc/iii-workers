@@ -7,14 +7,17 @@ import {
   FiberMap,
   Layer,
   Option,
+  Queue,
   Schedule,
   Semaphore,
   Stream,
 } from "effect";
-import { saidOnce, sayingChanges } from "iii-effect";
+import { reconnects, saidOnce, sayingChanges } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { settings } from "../settings.ts";
+import type { T3Refused } from "../t3/failures.ts";
+import { BROKE } from "../t3/link.ts";
 import type { T3Link } from "../t3/link.ts";
 import type { T3List } from "../t3/list.ts";
 import { T3 } from "../t3/t3.ts";
@@ -25,12 +28,14 @@ import {
   isBusy,
   newChat,
   putAway,
-  sync,
+  readAgain,
+  writtenIn,
 } from "./chat.ts";
 import type { Chat } from "./chat.ts";
-import { sessionOf, threadOf } from "./ids.ts";
-import { fateOf, keepFate } from "./record.ts";
+import { messageFromChat, sessionOf, threadOf } from "./ids.ts";
+import { fateOf, isThere, keepFate } from "./record.ts";
 import { threadsToShow } from "./shown.ts";
+import { endGone, sync } from "./sync.ts";
 import { applyChange } from "./thread.ts";
 import type { ThreadView } from "./thread.ts";
 
@@ -45,6 +50,8 @@ export interface ChatsService {
     turnId: string,
     why: string
   ) => Effect.Effect<void>;
+  /** Looks at the chat once more: something about it changed in iii. Nothing while T3 is away. */
+  readonly lookAgain: (chat: Chat) => Effect.Effect<void>;
   /** A person deleted this chat: it is never made again. */
   readonly forget: (sessionId: string) => Effect.Effect<void, never, IIIWorker>;
 }
@@ -56,13 +63,19 @@ export class Chats extends Context.Service<Chats, ChatsService>()(
 /** How long T3's list has to be still before quiet threads are looked at. */
 const CALM = "1 second";
 
+/** How often a chat is written at most while the agent writes, as iii's harness writes its own. */
+const PACE = "150 millis";
+
 /** How soon a chat is tried again that could not be written. */
 const AGAIN = Schedule.min([
   Schedule.exponential("1 second"),
   Schedule.spaced("15 seconds"),
 ]);
 
-const isAway = ({ _tag }: { readonly _tag: string }) => _tag === "CallFailed";
+const isPassing = ({ _tag }: { readonly _tag: string }) => _tag !== "T3Away";
+
+/** How often the end of a turn that never began is reported before iii is left to end it. */
+const TRIES = 8;
 
 /** Threads read at once when many are new. */
 const AT_ONCE = 4;
@@ -75,6 +88,32 @@ const wanted = (list: T3List) =>
   Effect.gen(function* choosing() {
     const now = yield* Clock.currentTimeMillis;
     return threadsToShow(list, yield* settings.get, now);
+  });
+
+/** Whether T3 has every message a person wrote in this copy in iii. */
+const hasAll = (sessionId: string, link: T3Link) =>
+  Effect.gen(function* comparing() {
+    const written = yield* writtenIn(sessionId);
+    if (written.length === 0) {
+      return true;
+    }
+    const first = yield* link.thread(threadOf(sessionId), "whole").pipe(
+      Stream.map((sent) => applyChange(undefined, sent)),
+      Stream.filter((view) => view !== undefined),
+      Stream.runHead,
+      // Deleted there: then only iii has them.
+      Effect.catchTag("T3Refused", () => Effect.succeedNone)
+    );
+    const items = Option.match(first, {
+      onNone: () => [],
+      onSome: (view) => [...view.items.values()],
+    });
+    const there = new Set(
+      items.flatMap((one) =>
+        one.type === "user_message" ? [one.messageId] : []
+      )
+    );
+    return written.every((id) => there.has(messageFromChat(id)));
   });
 
 export const chatsLayer = Layer.effect(
@@ -102,54 +141,85 @@ export const chatsLayer = Layer.effect(
     const keepUp = (chat: Chat, link: T3Link) =>
       Effect.gen(function* keepsUp() {
         let view: ThreadView | undefined;
-        yield* link.thread(chat.threadId).pipe(
+        const nudges = yield* Queue.sliding<true>(1);
+        chat.nudge = () => {
+          Queue.offerUnsafe(nudges, true);
+        };
+        const changes = link.thread(chat.threadId).pipe(
           Stream.map((sent) => {
             const before = view;
             view = applyChange(view, sent);
             return view === before ? undefined : view;
-          }),
+          })
+        );
+        const again = Stream.fromQueue(nudges).pipe(Stream.map(() => view));
+        yield* changes.pipe(
+          Stream.merge(again, { haltStrategy: "left" }),
           Stream.filter((next) => next !== undefined),
           // While one is written, only the newest of the next ones counts.
           Stream.buffer({ capacity: 1, strategy: "sliding" }),
           Stream.mapEffect((next) =>
-            sync(chat, next).pipe(
-              Effect.map(() => chat.deleted || !isBusy(chat))
+            sync(chat, next, link).pipe(
+              Effect.map(() => !isBusy(chat)),
+              Effect.tap((isDone) =>
+                isDone ? Effect.void : Effect.sleep(PACE)
+              )
             )
           ),
           Stream.takeUntil((isDone) => isDone),
           Stream.runDrain
         );
       }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            chat.nudge = undefined;
+          })
+        ),
         // iii was away for a moment: read what the chat shows again and go on from there.
         sayingChanges("writing a chat of T3 Code", { say: "kind" }),
         Effect.onError(() =>
           Effect.sync(() => {
-            chat.shown = undefined;
+            readAgain(chat);
             current.delete(chat.threadId);
           })
         )
       );
+
+    /** T3 does not give the thread: it is deleted there, or T3 broke on it for a moment. */
+    const refusedBy = (chat: Chat, refused: T3Refused) =>
+      Effect.gen(function* isRefused() {
+        const list = yield* t3.list;
+        if (refused.refusal === BROKE || list.threads.has(chat.threadId)) {
+          return yield* refused;
+        }
+        yield* endGone(chat);
+      });
 
     /**
      * Follows one thread, once at a time. What T3's list said meanwhile may have come just as the
      * thread fell quiet, so then it is looked at once more.
      */
     const start = (chat: Chat, link: T3Link, isQuiet: boolean) => {
-      const work = keepUp(chat, link);
+      const work = keepUp(chat, link).pipe(
+        Effect.catchTag("T3Refused", (refused) => refusedBy(chat, refused))
+      );
       const whole = Effect.gen(function* untilQuiet() {
         let said: string | undefined;
         do {
           said = current.get(chat.threadId);
+          chat.isStale = false;
           yield* isQuiet ? reading.withPermits(1)(work) : work;
         } while (
-          !chat.deleted &&
-          (isBusy(chat) || current.get(chat.threadId) !== said)
+          isBusy(chat) ||
+          (!chat.deleted &&
+            (chat.isStale || current.get(chat.threadId) !== said))
         );
       });
       const lasting = whole.pipe(
-        // iii was away for a moment: nothing in T3 may change to bring the chat up to date later.
-        Effect.retry({ schedule: AGAIN, while: isAway }),
-        // Swallowed on purpose: T3 no longer has the thread, or the next connection reads it anew.
+        // iii was away or T3 broke on the thread for a moment: nothing in T3 may change to bring the
+        // chat up to date later.
+        Effect.retry({ schedule: AGAIN, while: isPassing }),
+        // Swallowed on purpose: T3 is away, and the next connection reads the thread anew.
         Effect.ignore
       );
       run(chat.threadId, lasting, { onlyIfMissing: true });
@@ -158,7 +228,18 @@ export const chatsLayer = Layer.effect(
     const follow = (chat: Chat, link: T3Link) =>
       Effect.sync(() => {
         start(chat, link, false);
+        chat.nudge?.();
       });
+
+    const lookAgain = (chat: Chat) =>
+      t3.state.pipe(
+        Effect.flatMap((now) => {
+          chat.isStale = true;
+          return now._tag === "Connected"
+            ? follow(chat, now.link)
+            : Effect.void;
+        })
+      );
 
     const lookAt = (threads: readonly Thread[], link: T3Link) =>
       Effect.sync(() => {
@@ -186,8 +267,11 @@ export const chatsLayer = Layer.effect(
         )
       );
 
-    /** Takes the copies out of iii's list whose threads are not among the latest any more. */
-    const tidy = (threads: readonly Thread[]) =>
+    /**
+     * Takes the copies out of iii's list whose threads are not among the latest any more. One with
+     * a message T3 does not have stays.
+     */
+    const tidy = (threads: readonly Thread[], link: T3Link) =>
       Effect.gen(function* tidying() {
         const kept = new Set(threads.map(({ id }) => sessionOf(id)));
         for (const sessionId of yield* copiesShown) {
@@ -196,10 +280,19 @@ export const chatsLayer = Layer.effect(
           const isInUse =
             FiberMap.hasUnsafe(followed, threadId) ||
             (chat !== undefined && isBusy(chat));
-          if (!kept.has(sessionId) && !isInUse) {
+          if (
+            kept.has(sessionId) ||
+            isInUse ||
+            (yield* fateOf(sessionId)) === "kept"
+          ) {
+            continue;
+          }
+          if (yield* hasAll(sessionId, link)) {
             chats.delete(threadId);
             current.delete(threadId);
             yield* putAway(sessionId);
+          } else {
+            yield* keepFate(sessionId, "kept");
           }
         }
       }).pipe(saidOnce("taking old threads of T3 Code out of the chats"));
@@ -213,7 +306,7 @@ export const chatsLayer = Layer.effect(
             const threads = yield* wanted(list);
             // The last used one last, so it stands on top of iii's list.
             yield* lookAt(threads.toReversed(), link);
-            yield* tidy(threads);
+            yield* tidy(threads, link);
           })
         )
       );
@@ -237,6 +330,21 @@ export const chatsLayer = Layer.effect(
       )
       .pipe(Effect.forkScoped);
 
+    // While the engine was away the harness may have ended a turn, and nobody could say so.
+    yield* reconnects.pipe(
+      Stream.runForEach(() =>
+        Effect.gen(function* readAll() {
+          for (const chat of chats.values()) {
+            if (isBusy(chat)) {
+              readAgain(chat);
+              yield* lookAgain(chat);
+            }
+          }
+        })
+      ),
+      Effect.forkScoped
+    );
+
     const scope = yield* Effect.scope;
     const context = yield* Effect.context<IIIWorker>();
 
@@ -244,6 +352,7 @@ export const chatsLayer = Layer.effect(
       // After the answer to the harness, which holds the chat until it has one.
       giveUp: (chat, turnId, why) =>
         endUnbegun(chat, turnId, why).pipe(
+          Effect.retry({ schedule: AGAIN, times: TRIES }),
           Effect.catchTag("CallFailed", ({ code }) =>
             Effect.logWarning(`a turn's end was not reported: ${code}`)
           ),
@@ -253,11 +362,12 @@ export const chatsLayer = Layer.effect(
         ),
       chatOf: (sessionId) => chatFor(threadOf(sessionId)),
       follow,
+      lookAgain,
       forget: (sessionId) =>
         Effect.gen(function* forgets() {
           const fate = yield* fateOf(sessionId);
           // Only one that stood in the list: this worker takes some out itself.
-          if (Option.getOrUndefined(fate) !== "shown") {
+          if (!isThere(fate)) {
             return;
           }
           chatFor(threadOf(sessionId)).deleted = true;

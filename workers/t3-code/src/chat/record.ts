@@ -1,20 +1,69 @@
 // What this worker must still know after a restart: which chats it made and which a person deleted.
 // A deleted chat never comes back, whatever T3 still says about its thread.
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
-import { stateGet, stateSet } from "iii-effect/state";
+import { stateGet, stateSet, stateTake } from "iii-effect/state";
+
+import type { Stop } from "./chat.ts";
 
 const SCOPE = "t3-code-chats";
 
-/** `away`: this worker took its copy out of the list itself, and makes it again when it is needed. */
-const fate = Schema.Literals(["away", "deleted", "shown"]);
+/**
+ * `away`: this worker took its copy out of the list itself, and makes it again when it is needed.
+ * `kept`: it holds a message T3 may not have, so it is never taken out.
+ */
+const fate = Schema.Literals(["away", "deleted", "kept", "shown"]);
 export type Fate = typeof fate.Type;
 
 const readFate = Schema.decodeUnknownOption(fate);
 
-/** What became of this chat; none for one this worker never made. */
+/** Whether a chat of this fate stands in iii's list, unless a person deleted it. */
+export const isThere = (now: Fate | undefined) =>
+  now === "kept" || now === "shown";
+
+/** What became of this chat; undefined for one this worker never made. */
 export const fateOf = (sessionId: string) =>
-  call(stateGet, { key: sessionId, scope: SCOPE }).pipe(Effect.map(readFate));
+  call(stateGet, { key: sessionId, scope: SCOPE }).pipe(
+    Effect.map((kept) => Option.getOrUndefined(readFate(kept)))
+  );
 
 export const keepFate = (sessionId: string, value: Fate) =>
   call(stateSet, { key: sessionId, scope: SCOPE, value });
+
+/** A Stop T3 does not have yet, so that a restart does not lose it. */
+const STOPS = "t3-code-stops";
+
+const Kept = Schema.Struct({
+  entryId: Schema.optional(Schema.String),
+  runs: Schema.optional(Schema.Array(Schema.String)),
+  turnId: Schema.String,
+});
+const readStop = Schema.decodeUnknownOption(Kept);
+
+export const keepStop = (sessionId: string, { entryId, runs, turnId }: Stop) =>
+  call(stateSet, {
+    key: sessionId,
+    scope: STOPS,
+    value: {
+      turnId,
+      ...(entryId === undefined ? undefined : { entryId }),
+      ...(runs === undefined ? undefined : { runs: [...runs] }),
+    },
+  });
+
+export const stopOf = (sessionId: string) =>
+  call(stateGet, { key: sessionId, scope: STOPS }).pipe(
+    Effect.map((kept): Stop | undefined => {
+      const stop = Option.getOrUndefined(readStop(kept));
+      return stop === undefined
+        ? undefined
+        : {
+            ...stop,
+            isKept: true,
+            runs: stop.runs === undefined ? undefined : new Set(stop.runs),
+          };
+    })
+  );
+
+export const dropStop = (sessionId: string) =>
+  call(stateTake, { key: sessionId, scope: STOPS });

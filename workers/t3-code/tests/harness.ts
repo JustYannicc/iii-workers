@@ -3,28 +3,39 @@
 // and seen on an engine: a repeated entry id adds nothing, a repeated key answers the first turn,
 // a message during a turn waits, and the harness hands over a turn during the send itself.
 import { Effect } from "effect";
+import type { Schema } from "effect";
 import { call, implement } from "iii-effect";
 
-import { takeTurn } from "../src/chat/contracts.ts";
+import { takeTurn, turnEnded } from "../src/chat/contracts.ts";
 import {
   append,
+  chatAbout,
   deleteChat,
   ensureChat,
   listChats,
   messages,
   openCard,
+  patchMeta,
   report,
   send,
-  setMeta,
   turnStatus,
   update,
   withdrawCard,
 } from "../src/chat/stock.ts";
 import type { Message } from "../src/chat/stock.ts";
 
+interface Picked {
+  readonly model: string;
+  readonly provider: string;
+}
+
+/** What the console's model picker names with every message. */
+const USUAL: Picked = { model: "m", provider: "codex" };
+
 interface Session {
   cards: Map<string, string>;
   entries: Map<string, Message>;
+  metadata: Record<string, Schema.Json>;
   queue: { entryId: string; message: Message }[];
   title: string;
   turn?: { id: string; status: string };
@@ -35,6 +46,8 @@ export const harness = () => {
   const sent = new Map<string, string>();
   let turns = 0;
   let isAway = false;
+  /** The next one is handed over only after this, as when iii is busy. */
+  let handOver: Effect.Effect<unknown> | undefined;
   let refusals = 0;
   let renamed = 0;
 
@@ -46,6 +59,7 @@ export const harness = () => {
     const made: Session = {
       cards: new Map(),
       entries: new Map(),
+      metadata: {},
       queue: [],
       title: "",
     };
@@ -54,7 +68,12 @@ export const harness = () => {
   };
 
   /** Starts a turn as the harness does: the entry first, then the worker, all in one call. */
-  const begin = (sessionId: string, entryId: string, message: Message) =>
+  const begin = (
+    sessionId: string,
+    entryId: string,
+    message: Message,
+    picked: Picked = USUAL
+  ) =>
     Effect.gen(function* beginTurn() {
       const session = sessionOf(sessionId);
       if (!session.entries.has(entryId)) {
@@ -65,8 +84,7 @@ export const harness = () => {
       session.turn = turn;
       yield* call(takeTurn, {
         message,
-        model: "m",
-        provider: "codex",
+        ...picked,
         session_id: sessionId,
         turn_id: turn.id,
         user_entry_id: entryId,
@@ -81,26 +99,44 @@ export const harness = () => {
     });
 
   /** A person writes in the console. */
-  const write = (sessionId: string, text: string, timestamp: number) => {
+  const write = (
+    sessionId: string,
+    text: string,
+    timestamp: number,
+    picked?: Picked
+  ) => {
     const message: Message = {
       content: [{ text, type: "text" }],
       role: "user",
       timestamp,
     };
     const entryId = `e_${sessionId}_${sessionOf(sessionId).entries.size}_${text.length}`;
-    return begin(sessionId, entryId, message).pipe(
+    return begin(sessionId, entryId, message, picked).pipe(
       Effect.map((turnId) => ({ entryId, turnId }))
     );
   };
 
   const live = [
-    implement(ensureChat, ({ session_id, title }) =>
+    implement(ensureChat, ({ metadata, session_id, title }) =>
       Effect.sync(() => {
         const created = !sessions.has(session_id);
+        const session = sessionOf(session_id);
         if (created) {
-          sessionOf(session_id).title = title;
+          session.title = title;
+          session.metadata = { ...metadata };
         }
-        return { created, meta: { title: sessionOf(session_id).title } };
+        return {
+          created,
+          meta: { metadata: session.metadata, title: session.title },
+        };
+      })
+    ),
+    implement(chatAbout, ({ session_id }) =>
+      Effect.sync(() => {
+        const session = sessions.get(session_id);
+        return session === undefined
+          ? null
+          : { meta: { metadata: session.metadata, title: session.title } };
       })
     ),
     implement(listChats, () =>
@@ -108,10 +144,14 @@ export const harness = () => {
         sessions: [...sessions.keys()].map((session_id) => ({ session_id })),
       }))
     ),
-    implement(setMeta, ({ session_id, title }) =>
+    implement(patchMeta, ({ session_id, set, title }) =>
       Effect.sync(() => {
-        renamed += 1;
-        sessionOf(session_id).title = title;
+        const session = sessionOf(session_id);
+        Object.assign(session.metadata, set);
+        if (title !== undefined) {
+          renamed += 1;
+          session.title = title;
+        }
         return {};
       })
     ),
@@ -186,14 +226,21 @@ export const harness = () => {
         session.turn.status = status;
         const next = session.queue.shift();
         if (next !== undefined) {
-          yield* begin(session_id, next.entryId, next.message);
+          const begun = begin(session_id, next.entryId, next.message);
+          yield* handOver === undefined
+            ? begun
+            : handOver.pipe(Effect.andThen(begun), Effect.forkDetach);
         }
         return { ok: true };
       })
     ),
-    implement(openCard, ({ question_id, session_id }) =>
+    implement(openCard, ({ question_id, session_id, turn_id }) =>
       Effect.sync(() => {
-        sessionOf(session_id).cards.set(question_id, "open");
+        const { cards, turn } = sessionOf(session_id);
+        if (turn?.id !== turn_id || turn.status !== "running") {
+          throw new Error('handler error: {"code":"stale_turn","message":"…"}');
+        }
+        cards.set(question_id, "open");
         return { question_id, status: "awaiting_answer" };
       })
     ),
@@ -205,11 +252,28 @@ export const harness = () => {
     ),
   ] as const;
 
+  /** The harness ends the turn by itself and says so, as after its own time limits. */
+  const lapse = (sessionId: string) =>
+    Effect.gen(function* lapsing() {
+      const { turn } = sessionOf(sessionId);
+      if (turn !== undefined) {
+        turn.status = "failed";
+        yield* call(turnEnded, {
+          input: { session_id: sessionId, turn_id: turn.id },
+        });
+      }
+    });
+
   return {
     /** The session store stops taking entries, or takes them again. */
     away: (now: boolean) => {
       isAway = now;
     },
+    /** Has every queued message handed over only after `wait`. */
+    handOverAfter: (wait: Effect.Effect<unknown>) => {
+      handOver = wait;
+    },
+    lapse,
     live,
     refused: () => refusals,
     renamed: () => renamed,

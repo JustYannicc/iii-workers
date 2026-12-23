@@ -109,6 +109,10 @@ export const withdrawCard = defineFunction({
   output: Schema.Unknown,
 });
 
+const metadata = Schema.optionalKey(
+  Schema.NullOr(Schema.Record(Schema.String, Schema.Json))
+);
+
 export const ensureChat = defineFunction({
   description: "Creates a chat with a given id unless it is there.",
   id: "session::ensure",
@@ -120,7 +124,10 @@ export const ensureChat = defineFunction({
   }),
   output: Schema.Struct({
     created: Schema.Boolean,
-    meta: Schema.Struct({ title: Schema.String }),
+    meta: Schema.Struct({
+      metadata,
+      title: Schema.String,
+    }),
   }),
 });
 
@@ -138,19 +145,25 @@ export const listChats = defineFunction({
   }),
 });
 
-export const chatTitle = defineFunction({
+export const chatAbout = defineFunction({
   description: "One chat's metadata.",
   id: "session::get",
   input: Schema.Struct({ session_id: Schema.String }),
   output: Schema.NullOr(
-    Schema.Struct({ meta: Schema.Struct({ title: Schema.String }) })
+    Schema.Struct({ meta: Schema.Struct({ metadata, title: Schema.String }) })
   ),
 });
 
-export const setMeta = defineFunction({
-  description: "Changes a chat's title.",
-  id: "session::set-meta",
-  input: Schema.Struct({ session_id: Schema.String, title: Schema.String }),
+export const patchMeta = defineFunction({
+  description: "Changes a chat's title and single keys of its metadata.",
+  id: "session::patch-meta",
+  input: Schema.Struct({
+    session_id: Schema.String,
+    set: Schema.Record(Schema.String, Schema.Json),
+    title: text,
+    // False leaves the chat where it stands in the list.
+    touch: Schema.Boolean,
+  }),
   output: Schema.Unknown,
 });
 
@@ -195,6 +208,7 @@ export const messages = defineFunction({
         message: Schema.optionalKey(
           Schema.Struct({
             content: Schema.Array(content),
+            role: text,
             streaming: Schema.optionalKey(Schema.Boolean),
           })
         ),
@@ -202,11 +216,6 @@ export const messages = defineFunction({
     ),
     next_cursor: text,
   }),
-});
-
-/** `session::on-deleted`, observed: what the deletion says. */
-export const deletedChat = Schema.Struct({
-  output: Schema.Struct({ session_id: Schema.String }),
 });
 
 export const deleteChat = defineFunction({

@@ -56,5 +56,10 @@ export const isOwnEntry = (entryId: string) =>
 export const entryOf = (itemId: string, part = "") =>
   `t3_${hash(itemId, part)}`;
 
-/** The question card of a request of T3's. */
-export const cardOf = (requestId: string) => `t3_${hash(requestId)}`;
+/** The question card of a request of T3's in this turn: a turn that ended took its cards along. */
+export const cardOf = (turnId: string, requestId: string) =>
+  `t3_${hash(`${turnId}:${requestId}`)}`;
+
+/** The entry in which the console looks for a card's state. */
+export const entryOfCard = (turnId: string, card: string) =>
+  `e_${turnId}_${card}`;

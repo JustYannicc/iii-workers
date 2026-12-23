@@ -153,7 +153,8 @@ export const command = Schema.Union([
     ...onThread,
     attachments: Schema.Tuple([]),
     createdBy: Schema.Literal("user"),
-    creationSource: Schema.Literal("server"),
+    // A person wrote it in a window of theirs, as in T3's own: what a Stop held back goes on too.
+    creationSource: Schema.Literal("web"),
     deliveryIntent: Schema.Literal("auto"),
     dispatchMode: Schema.Struct({ type: Schema.Literal("start_immediately") }),
     messageId: Schema.String,
@@ -169,6 +170,8 @@ export const command = Schema.Union([
     runId: Schema.String,
     type: Schema.Literal("run.interrupt"),
   }),
+  // Back into T3's list; T3 takes no message for an archived thread.
+  Schema.Struct({ ...onThread, type: Schema.Literal("thread.unarchive") }),
   // Takes back a message that waits behind a run.
   Schema.Struct({
     ...onThread,

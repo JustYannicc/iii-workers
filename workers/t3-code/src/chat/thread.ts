@@ -2,10 +2,14 @@
 // or an item of a kind this worker does not know changes nothing.
 import { Option, Schema } from "effect";
 
+import { modelChoice } from "../t3/wire.ts";
+import type { ModelChoice } from "../t3/wire.ts";
+
 const text = Schema.optional(Schema.String);
 
 export const run = Schema.Struct({
   id: Schema.String,
+  modelSelection: Schema.optional(modelChoice),
   ordinal: Schema.Int,
   /** It waits because the run before it was stopped: only a person sends it on. */
   queueHeld: Schema.optional(Schema.Boolean),
@@ -40,6 +44,10 @@ export type Question = typeof question.Type;
 export const item = Schema.Union([
   Schema.Struct({
     ...base,
+    /** Names the guest when somebody the thread is shared with wrote it. */
+    context: Schema.optional(
+      Schema.NullOr(Schema.Struct({ guest: Schema.optional(Schema.Unknown) }))
+    ),
     createdBy: Schema.String,
     messageId: Schema.String,
     /** Set on a message a schedule of T3's wrote; T3 still calls its author the user. */
@@ -143,7 +151,11 @@ const session = Schema.Struct({
   }),
 });
 
-const thread = Schema.Struct({ title: Schema.String });
+const thread = Schema.Struct({
+  deletedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  modelSelection: Schema.optional(modelChoice),
+  title: Schema.String,
+});
 
 const change = Schema.Union([
   Schema.Struct({
@@ -169,8 +181,12 @@ const readSession = Schema.decodeUnknownOption(session);
 const readThread = Schema.decodeUnknownOption(thread);
 
 export interface ThreadView {
+  /** Deleted in T3: nothing in it goes on. */
+  readonly isDeleted: boolean;
   readonly items: ReadonlyMap<string, Item>;
   readonly runs: ReadonlyMap<string, Run>;
+  /** The agent and model the thread goes on with. */
+  readonly model: ModelChoice | undefined;
   /** Whether the agent takes a message into the run it is working on. */
   readonly steers: boolean;
   readonly title: string;
@@ -202,7 +218,9 @@ export const applyChange = (
     } = read.projection;
     const items = turnItems.flatMap((one) => Option.toArray(readItem(one)));
     return {
+      isDeleted: (about.deletedAt ?? null) !== null,
       items: new Map(items.map((one) => [one.id, one])),
+      model: about.modelSelection,
       runs: new Map(runs.map((one) => [one.id, one])),
       // The last session is the one that answers now.
       steers: steersIn(providerSessions.at(-1), false),
@@ -234,7 +252,12 @@ export const applyChange = (
   if (type.startsWith("thread.")) {
     return Option.match(readThread(payload), {
       onNone: () => view,
-      onSome: ({ title }) => ({ ...view, title }),
+      onSome: ({ deletedAt, modelSelection, title }) => ({
+        ...view,
+        isDeleted: (deletedAt ?? null) !== null,
+        model: modelSelection ?? view.model,
+        title,
+      }),
     });
   }
   return view;

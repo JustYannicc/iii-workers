@@ -62,16 +62,20 @@ Where the token goes is the machine's to say, never a setting:
 
 T3 Code is one of the agents a chat can run on, beside iii's own.
 
-- **Which threads are shown:** the latest ones, by the settings above, and every thread an agent works in. An older one appears once it is opened or continued in T3 Code. What T3 Code shows inside another thread is not a chat of its own.
-- **Messages from both sides:** what is written in T3 Code appears in iii and the other way round, each once. While the agent works, a message waits, or goes to the agent at once when T3 Code's agent takes one in between.
-- **Stop** stops the run in T3 Code. What waited behind it is not sent.
+- **Which threads are shown:** the latest ones, by the settings above, and every thread an agent works in. An older one appears once it is opened or continued in T3 Code. One in which you wrote something T3 Code does not have stays. What T3 Code shows inside another thread is not a chat of its own.
+- **Messages from both sides:** what is written in T3 Code appears in iii and the other way round, each once. While the agent works, a message waits, or goes to the agent at once when T3 Code's agent takes one in between. A message that did not reach T3 Code is said to be unsent, and one whose connection broke on the way to be uncertain: this worker never sends it a second time by itself.
+- **Agent and model** of a thread stay as they are in T3 Code, with their options, until you pick another one in the chat.
+- **Stop** stops the run in T3 Code and takes back what you wrote in iii that still waits behind it. What somebody wrote in T3 Code waits there. A Stop that T3 Code cannot take at that moment is carried out as soon as it can, after a restart of this worker too; the chat says so while T3 Code is away.
+- **After a Stop** your next message also sends on what T3 Code held back, as in T3 Code itself.
+- **Archived threads:** a message in the chat of one brings the thread back into T3 Code's list.
+- **The title** follows T3 Code's until you give the chat a name of your own.
 - **Questions** become a card with up to four questions of two to four choices. It can be answered on either side. Any other question is answered in T3 Code, and the chat says so.
 - **Deleting a chat** removes it from iii for good. The thread stays in T3 Code.
-- **When this worker was away,** the chat catches up with what happened meanwhile. After 30 seconds iii calls the turn failed; the worker opens a new one while the agent still works.
+- **When this worker was away,** the chat catches up with what happened meanwhile. After 30 seconds iii calls the turn failed; the worker opens a new one while the agent still works, and does the same for any other turn iii ended by itself.
 
-What a chat does not show: a thread's pictures and files, the output of commands, and, in a long thread, what lies before its latest part. iii's harness and session manager write a chat's title and the beginning of its messages into the engine's traces, so those of T3 Code's threads too.
+What a chat does not show: a thread's pictures and files, the output of commands, in a long thread what lies before its latest part, and in a fork what came before it. iii's harness and session manager write a chat's title and the beginning of its messages into the engine's traces, so those of T3 Code's threads too.
 
-A message an agent, a schedule or T3 Code itself wrote is shown as a note, never as the person's own words. The functions that speak for the person (`t3-code::harness::*`) answer iii's harness only.
+What an agent, a schedule, a guest, T3 Code itself or a caller of `t3-code::threads::start` wrote is shown as a note, never as the person's own words. The functions that speak for the person (`t3-code::harness::*`) answer iii's harness only.
 
 ## Functions
 
@@ -98,6 +102,6 @@ Code of this worker that follows T3 Code takes the service `T3` from `src/t3/t3.
 | `state` | Connected or not, since when and why |
 
 - **Ids:** T3 Code takes the ids its clients choose and answers a repeated `commandId` as it did the first time. So after `T3Away` or `InternalError` from `dispatch` or `launch`, when nobody knows whether it was done, send the same `commandId` again. Make them with `idFor(…)` from `src/ids.ts`, from what the request is about, and a repeat starts nothing twice. They all begin with `iii:`, so a message or thread that came from iii is known when T3 Code sends it back.
-- **Chats:** `src/chat/chat.ts` keeps one chat the same as its thread, `src/chat/chats.ts` decides which are followed, `src/chat/agent.ts` answers the harness. Which chat belongs to which thread follows from the ids (`src/chat/ids.ts`).
+- **Chats:** `src/chat/sync.ts` keeps one chat the same as its thread, `src/chat/chats.ts` decides which are followed, `src/chat/agent.ts` answers the harness, `src/chat/stop.ts` carries out a Stop. Which chat belongs to which thread follows from the ids (`src/chat/ids.ts`).
 - **Shapes:** `src/t3/wire.ts` holds the fields this worker reads. Add the ones you need; T3 Code's own definitions are in `packages/contracts/src/orchestrationV2.ts` of its repository.
 - **Tests:** `tests/stand-in.ts` is a real socket on loopback that speaks T3 Code's frames and takes one token. Its answers come from a real T3 Code. `tests/harness.ts` stands in for iii's harness and session manager.
