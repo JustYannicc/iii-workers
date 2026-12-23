@@ -803,3 +803,33 @@ test("a sign-in iii noticed and could not confirm is kept when nobody presses un
   assert.equal(result.success?.why, "not_confirmed");
   assert.equal(w.h.unconfirmed.size, 1);
 });
+
+test("a sign-in noticed but not read whole asks again with only the new hand-off open", async () => {
+  const w = world();
+  w.site.shows = SHOWS.form;
+  // The app never writes its token.
+  w.site.ready = false;
+  const result = await w.h.run(
+    Effect.gen(function* moved() {
+      yield* w.registered;
+      yield* w.passing("the tab", call(signIn, who));
+      const [tab] = [...w.h.browser.tabs.values()];
+      assert.ok(tab !== undefined);
+      // It says they are in, and once checked leaves for another page as it is read.
+      w.site.shows = SHOWS.member;
+      w.hooks.onAccount = async () => {
+        w.hooks.moves = true;
+        await Promise.resolve();
+      };
+      yield* tab.go(`${app}/welcome`);
+      yield* w.askedTimes(2);
+      const open = w.h.browser.openHandOffs(tab.id);
+      yield* w.press(2, false);
+      yield* w.settled;
+      return open;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.match(w.asked[1] ?? "", /^The page wasn't ready yet\./u);
+  assert.equal(result.success, 1);
+});
