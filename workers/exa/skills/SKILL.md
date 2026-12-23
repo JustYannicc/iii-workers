@@ -21,7 +21,7 @@ Reach for it when you need to find something on the web. When you already have a
 
 ## Boundaries
 
-- A saved account with `key_unchecked: true` is still unverified, even when its status is `connected`. Never spend credits to test it. A successful search, answer or page read checks the selected key.
+- An account shows as connected once Exa took its key. There is no need to call `connect::accounts::check` for a key you are about to use: a successful search, answer or page read shows the same.
 - On `AccountNotFound`, check the requested name or direct the person to Connections to add the account. On `SignInRequired`, direct them to that account in Connections. After a 401 on a search, answer or page read, the person can use **Reconnect** on that row to replace the key. Keep the requested account instead of retrying with another.
 - One link to read is `web::fetch`'s, not this worker's. `exa::pages::read` reads only Exa's stored copy of a page, which may be old or missing, and never the site itself. Use it for many pages at once, or for a site that will not give the page to the engine.
 - Every call spends the Exa team's credits. `deep` searches and the `exa-pro` model cost more; do not repeat a search to page through it: narrow the query, or ask for more `results` up to the limit. One call takes at most 10 pages unless the person set another limit; more fails with `TooManyPages`, which names the limit, and nothing is spent.
