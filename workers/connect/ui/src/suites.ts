@@ -341,6 +341,7 @@ export interface SuiteRow {
     readonly name: string;
     readonly kind?: ServiceEntry["site_kind"];
     readonly example?: string;
+    readonly options?: ServiceEntry["site_options"];
     readonly region?: string;
   };
   /** Whether another account can be named here (a sign-in that asks the console nothing more). */
@@ -921,6 +922,9 @@ export const signInsOf = (
         }
         if (first.site_example !== undefined) {
           asks.example = first.site_example;
+        }
+        if (first.site_options !== undefined) {
+          asks.options = first.site_options;
         }
         if (first.site_region !== undefined) {
           asks.region = first.site_region;
