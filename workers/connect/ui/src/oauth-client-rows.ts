@@ -53,7 +53,9 @@ const appRedirects = (
       ? appLink(setup)
       : newAppFrom(setup);
   const app: Mutable<AppRedirects> = { redirect: client.redirect_uri };
-  if (!registering) {
+  // Only a service that names a form for new apps names, beside it, where the existing ones are:
+  // elsewhere the one page it names may be a guide, on which nobody finds an app.
+  if (!registering && setup?.new_url !== undefined) {
     app.saved = true;
   }
   if (

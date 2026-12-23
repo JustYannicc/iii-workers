@@ -396,7 +396,7 @@ const cases: readonly [
     undefined,
     [
       "Last checked 3 hours ago.",
-      "iii isn't allowed to read this account's saved sign-in, so it can't check it. Whoever runs this server needs to allow that.",
+      "iii isn't allowed to read what's saved for this account, so it can't check it. Whoever runs this server needs to allow that.",
     ],
   ],
   [
@@ -404,7 +404,7 @@ const cases: readonly [
     { proof: "unreachable", trouble: "saved_unreadable" },
     "Not checked",
     [
-      "iii isn't allowed to read this account's saved key, so it can't check it. Whoever runs this server needs to allow that.",
+      "iii isn't allowed to read what's saved for this account, so it can't check it. Whoever runs this server needs to allow that.",
     ],
   ],
 ];
@@ -494,6 +494,12 @@ test("a check that got no answer never says in one line that it was checked just
     proved_at: new Date(NOW - 20_000).toISOString(),
   });
   assert.deepEqual(lines, ["Couldn't check just now. We'll try again."]);
+  const stopped = shown(KINDS["a sign-in"], {
+    proof: "unreachable",
+    proved_at: new Date(NOW - 20_000).toISOString(),
+    trouble: "saved_unreadable",
+  });
+  assert.doesNotMatch(stopped.lines.join(" "), /just now/u);
 });
 
 test("one kept apart from the row that has its app's setup names that row", () => {
@@ -529,4 +535,12 @@ test("one kept apart from the row that has its app's setup names that row", () =
     `${gone} Give it again under Sign-in setup on Google's row.`
   );
   assert.equal(noteWith([]), gone);
+  // That row has no such form while its app was never given.
+  const { client_id: _id, client_ref: _ref, ...none } = app;
+  assert.equal(
+    noteWith([
+      { ...none, services: ["google"], state: "needed", suite: "google" },
+    ]),
+    gone
+  );
 });
