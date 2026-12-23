@@ -205,27 +205,27 @@ test("rows 9 and 10 refuse a slot the deployment does not sign in, before Proxy,
     [10, complete(CALLBACK, "svc")],
     [10, complete(CALLBACK, "nobody")],
   ] as const;
-  await each(bodies, async ([number, body]) => {
-    const { calls } = await harness({}, async (path) => {
+  const refused = await harness({}, async (path) => {
+    await each(bodies, async ([number, body]) => {
       const answer = await post(path, number, ADMIN, body);
       assert.equal(answer.status, 400, body);
       assert.equal(answer.body, '{"error":"invalid_request"}');
     });
-    assert.deepEqual(
-      [calls.signIn, calls.complete, calls.inventory],
-      [[], [], 0],
-      body
-    );
   });
+  assert.deepEqual(
+    [refused.calls.signIn, refused.calls.complete, refused.calls.inventory],
+    [[], [], 0]
+  );
   const started = await harness({}, async (path) => {
     await post(path, 9, ADMIN, start());
   });
   assert.equal(started.calls.inventory, 0);
 });
 
-test("rows 9, 10 and 15 refuse a session that ends between the two checks, or that has expired", async () => {
-  await each([ends, stale], async (verify) => {
-    await each(signInRows, async ([number, body]) => {
+test.each(signInRows)(
+  "row %i refuses a session that ends between the two checks, or that has expired",
+  async (number, body) => {
+    await each([ends, stale], async (verify) => {
       const { calls } = await harness({ verify }, async (path) => {
         const answer = await post(path, number, ADMIN, body);
         assert.ok([401, 403].includes(answer.status), `row ${number}`);
@@ -235,8 +235,8 @@ test("rows 9, 10 and 15 refuse a session that ends between the two checks, or th
         [[], [], [], 0]
       );
     });
-  });
-});
+  }
+);
 
 test("row 10 passes only the provider's exact callback and answers connected once Proxy shows it", async () => {
   const { calls, audit } = await harness({}, async (path) => {
@@ -508,45 +508,47 @@ const disconnected = async () =>
     { account: "slot-a", provider: "codex", connected: false },
   ]);
 
-test("row 15: an open journal entry is pending, not uncertain; only an unreconciled uncertain outcome is uncertain", async () => {
-  const cases: [
-    string,
-    readonly (readonly [string, string | null, string | null])[],
-    string,
-  ][] = [
-    ["nothing yet", [], "disconnected"],
-    ["a sign-in in flight", [["account.sign_in", null, null]], "pending"],
-    ["a refresh in flight", [["refresh", null, null]], "pending"],
-    ["unreconciled", [["account.sign_in", "uncertain", null]], "uncertain"],
+// Pending is not uncertain. Only an unreconciled uncertain outcome is.
+const journals: [
+  string,
+  readonly (readonly [string, string | null, string | null])[],
+  string,
+][] = [
+  ["nothing yet", [], "disconnected"],
+  ["a sign-in in flight", [["account.sign_in", null, null]], "pending"],
+  ["a refresh in flight", [["refresh", null, null]], "pending"],
+  ["unreconciled", [["account.sign_in", "uncertain", null]], "uncertain"],
+  [
+    "reconciled, then applied",
     [
-      "reconciled, then applied",
-      [
-        ["account.sign_in", "uncertain", "yes"],
-        ["account.sign_in", "applied", null],
-      ],
-      "connected",
+      ["account.sign_in", "uncertain", "yes"],
+      ["account.sign_in", "applied", null],
     ],
-    ["applied", [["account.sign_in", "applied", null]], "connected"],
-    ["failed", [["account.sign_in", "failed", null]], "disconnected"],
+    "connected",
+  ],
+  ["applied", [["account.sign_in", "applied", null]], "connected"],
+  ["failed", [["account.sign_in", "failed", null]], "disconnected"],
+  [
+    "applied, then a failed refresh",
     [
-      "applied, then a failed refresh",
-      [
-        ["account.sign_in", "applied", null],
-        ["refresh", "failed", null],
-      ],
-      "connected",
+      ["account.sign_in", "applied", null],
+      ["refresh", "failed", null],
     ],
-  ];
-  await each(cases, async ([name, rows, want]) => {
+    "connected",
+  ],
+];
+
+test.each(journals)(
+  "row 15 reads the journal: %s",
+  async (_name, rows, want) => {
     const { state, audit } = await readState(rows);
-    assert.equal(state, want, name);
+    assert.equal(state, want);
     assert.deepEqual(
       audit.map((row) => [row.action, row.account, row.outcome]),
-      [["sign-in.status", "slot-a", "ok"]],
-      name
+      [["sign-in.status", "slot-a", "ok"]]
     );
-  });
-});
+  }
+);
 
 test("row 15: Proxy's pending flag is pending, and connected means connected now", async () => {
   const pending = await readState([], {
