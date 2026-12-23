@@ -2,7 +2,7 @@
 // mcp-client's saved entry and our record. Only a stale entry can change, on the same server.
 import { isDeepStrictEqual } from "node:util";
 
-import { Effect, Option } from "effect";
+import { Effect, Option, Struct } from "effect";
 
 import { now } from "./accounts.ts";
 import type { McpEntry } from "./callees.ts";
@@ -124,6 +124,16 @@ export const prepareSignIn = Effect.fn("connect.mcpPrepareSignIn")(
   }
 );
 
+/** Whether a record is still the one read before. A rename meanwhile is no change to the sign-in. */
+const sameButTitle = (
+  saved: KeptMcpAccountRecord,
+  before: KeptMcpAccountRecord
+) =>
+  isDeepStrictEqual(
+    Struct.omit(saved, ["title"]),
+    Struct.omit(before, ["title"])
+  );
+
 type Prepared = Effect.Success<ReturnType<typeof prepareSignIn>>;
 
 /**
@@ -141,7 +151,7 @@ export const markReplacement = Effect.fn("connect.mcpMarkReplacement")(
       return prepared;
     }
     const marked = yield* mcpAccounts.modify(record.server, (saved) =>
-      isDeepStrictEqual(saved, record)
+      sameButTitle(saved, record)
         ? Option.some({ ...saved, pending_fingerprint: fingerprint })
         : Option.none()
     );
@@ -152,7 +162,10 @@ export const markReplacement = Effect.fn("connect.mcpMarkReplacement")(
   }
 );
 
-/** Never carry the old sign-in's state onto a replacement or overwrite a concurrent change. */
+/**
+ * Never carry the old sign-in's state onto a replacement or overwrite a concurrent change. Only the
+ * name the person gave the account outlives it.
+ */
 export const keepAccount = Effect.fn("connect.mcpKeepAccount")(
   function* keepAccount(
     service: string,
@@ -179,10 +192,16 @@ export const keepAccount = Effect.fn("connect.mcpKeepAccount")(
     }
     if (record !== undefined && record.fingerprint !== fingerprint) {
       const written = yield* mcpAccounts.modify(server, (saved) =>
-        isDeepStrictEqual(saved, record) ? Option.some(wanted) : Option.none()
+        sameButTitle(saved, record)
+          ? Option.some(
+              saved.title === undefined
+                ? wanted
+                : { ...wanted, title: saved.title }
+            )
+          : Option.none()
       );
       if (Option.isSome(written)) {
-        return wanted;
+        return written.value.after;
       }
     }
     const saved = Option.getOrUndefined(yield* mcpAccounts.get(server));
