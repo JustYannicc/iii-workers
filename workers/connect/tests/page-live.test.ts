@@ -336,11 +336,29 @@ const SLOW_SITE = "service-10";
 
 // A worker that comes back is announced before it has its functions: the read made then says it is
 // still away, and nothing tells the page once it is not.
-test.each(["not_answered", "browser_unavailable", "no_keeper"])(
+const away = (why: string) => ({ ready: false, why });
+const routeAway = (state: string) => ({
+  ready: false,
+  route: "home",
+  route_state: state,
+  why: "route_unavailable",
+});
+test.each([
+  ["not_answered", away("not_answered")],
+  ["browser_unavailable", away("browser_unavailable")],
+  ["no_keeper", away("no_keeper")],
+  // A site that goes out through an exit node says it of its route instead.
+  ["browser_takes_no_proxy", routeAway("browser_takes_no_proxy")],
+  ["no_tailscale", routeAway("no_tailscale")],
+  ["down", routeAway("down")],
+  ["exit_offline", routeAway("exit_offline")],
+  ["starting", routeAway("starting")],
+  ["unknown", routeAway("unknown")],
+])(
   "a website whose sign-in is off for now (%s) is asked again until it is on",
-  async (why) => {
+  async (_why, answer) => {
     const page = await open();
-    page.blocked.set(SLOW_SITE, { ready: false, why });
+    page.blocked.set(SLOW_SITE, answer);
     await page.console.fire(stepsWorkersChanged.id, {});
     await vi.advanceTimersByTimeAsync(0);
     assert.equal(readiness(page).web, 4);
@@ -375,12 +393,8 @@ test.each(["no_browser", "unknown"])(
 for (const { id } of [accountChanged, checkAccounts, checksFinished]) {
   test(`a website's sign-in that is off for another reason is asked about again after ${id}`, async () => {
     const page = await open();
-    page.blocked.set(SLOW_SITE, {
-      ready: false,
-      route: "home",
-      route_state: "exit_offline",
-      why: "route_unavailable",
-    });
+    // Only a change of settings ends this one, so nothing asks on its own.
+    page.blocked.set(SLOW_SITE, routeAway("not_set_up"));
     await page.console.fire(stepsWorkersChanged.id, {});
     await vi.advanceTimersByTimeAsync(60_000);
     assert.equal(readiness(page).web, 4);
