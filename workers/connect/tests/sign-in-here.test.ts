@@ -194,15 +194,14 @@ const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> => {
     ),
     implement(browserStart, (input) =>
       Effect.gen(function* starts() {
-        seen.started.push(input);
+        const number = seen.started.push(input);
         if (seen.answerWhen !== undefined) {
           yield* Deferred.await(seen.answerWhen);
         }
         if (seen.start === "refuses" || seen.refusesNext) {
           return yield* Effect.die(new Error(PLANTED));
         }
-        const tab =
-          seen.start === "errs" ? "tab-err" : `tab-${seen.started.length}`;
+        const tab = seen.start === "errs" ? "tab-err" : `tab-${number}`;
         tabsOpen.add(tab);
         return seen.start === "errs"
           ? { error: PLANTED, session_id: tab }
@@ -1317,6 +1316,86 @@ test("trying again after closing the first tab closes the panel at the end", asy
 
 test("a sign-in started while the last one's panel is still closing closes it at the end", async () => {
   await secondAfter(() => Effect.void, true);
+});
+
+test("a new sign-in for the same account takes the place of the one left unfinished, and the panel closes after it", async () => {
+  const screens = new Set(["ext:connect-accounts"]);
+  const seen = browser({ screens });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* again() {
+      yield* services.set(tasks.id, tasks);
+      const input = { account: "work", service: tasks.id };
+      yield* signInHereLive.handler({ ...input, account: "home" });
+      screens.add("ext:browser");
+      yield* signInHereLive.handler(input);
+      // Refused by the browser, a new one leaves the earlier one as it is.
+      seen.refusesNext = true;
+      yield* signInHereLive.handler(input);
+      assert.deepEqual(seen.stopped, []);
+      seen.refusesNext = false;
+      screens.delete("ext:connect-accounts");
+      yield* signInHereLive.handler(input);
+      yield* waitFor(
+        "the earlier tab to close",
+        () => seen.stopped.length > 0,
+        {
+          within: "5 seconds",
+        }
+      );
+      // Its own tab alone, not the other account's, and the panel stays for the new one.
+      assert.deepEqual(seen.stopped, ["tab-2"]);
+      assert.ok(screens.has("ext:browser"));
+      const [home, first, , last] = seen.started;
+      assert.ok(
+        home !== undefined && first !== undefined && last !== undefined
+      );
+      // The earlier one is forgotten: no tab finishes it any more.
+      yield* cameBack(provider.consent(first.url), "tab-2");
+      yield* cameBack(provider.consent(first.url));
+      assert.equal(yield* work, undefined);
+      // Nor does closing it take the person away from the new one's page.
+      assert.ok(!screens.has("ext:connect-accounts"));
+      yield* cameBack(provider.consent(last.url), "tab-4");
+      assert.equal((yield* work)?.status, "connected");
+      provider.person = { email: "bob@example.com", id: "u-2" };
+      yield* cameBack(provider.consent(home.url), "tab-1");
+      yield* waitFor("the panel to close", () => !screens.has("ext:browser"), {
+        within: "5 seconds",
+      });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("an earlier sign-in still opening when a new one for its account opens is closed once its tab is known", async () => {
+  const answerWhen = Deferred.makeUnsafe<boolean>();
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const exit = await run(
+    Effect.gen(function* overtaken() {
+      yield* services.set(tasks.id, tasks);
+      const input = { account: "work", service: tasks.id };
+      Object.assign(seen, { answerWhen });
+      const slow = yield* signInHereLive.handler(input).pipe(Effect.forkChild);
+      yield* waitFor("the first to start", () => seen.started.length === 1, {
+        within: "5 seconds",
+      });
+      Object.assign(seen, { answerWhen: undefined });
+      yield* signInHereLive.handler(input);
+      yield* Deferred.succeed(answerWhen, true);
+      yield* Fiber.join(slow);
+      yield* waitFor("a tab to close", () => seen.stopped.length > 0, {
+        within: "5 seconds",
+      });
+      // The one the person clicked last stays.
+      assert.deepEqual(seen.stopped, ["tab-1"]);
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
 test("a sign-in started while a refused one is still leaving closes the panel at the end", async () => {

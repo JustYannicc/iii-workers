@@ -37,7 +37,11 @@ import { accountStartedOn, changedSince, keepSignIn } from "./keep-renewal.ts";
 import type { Saying } from "./said-spec.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
-import { savedAfterwards, whileSaving } from "./saving-sign-in.ts";
+import {
+  crashedAsNotSaved,
+  savedAfterwards,
+  whileSaving,
+} from "./saving-sign-in.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { mayStart } from "./start-service.ts";
@@ -353,14 +357,7 @@ export const amazonSignInsLive: Layer.Layer<
             )
           )
         ),
-        // A save that crashed (the state worker away) ends the sign-in too, not only its deadline.
-        Effect.catchDefect(() =>
-          Effect.logError("a sign-in by code crashed while it was saved").pipe(
-            Effect.andThen(
-              Effect.fail(refused("store", say("amazon-sign-in.not-saved")))
-            )
-          )
-        ),
+        crashedAsNotSaved(refused("store", say("amazon-sign-in.not-saved"))),
         Effect.matchEffect({
           onFailure: (failure) =>
             Effect.gen(function* failed() {
