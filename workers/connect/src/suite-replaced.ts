@@ -74,7 +74,7 @@ export const SIGN_IN_FIELDS = {
   },
   api_key: {
     credential: ["fields", "in", "name", "prefix", "read_by", "type"],
-    other: ["checked_by", "ends"],
+    other: ["checked_by", "ends", "renews"],
   },
   aws_identity_center: { credential: ["type"], other: ["scopes"] },
   client_credentials: {

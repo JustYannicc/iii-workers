@@ -79,6 +79,7 @@ import { checkSoon } from "./first-checks.ts";
 import { GitHubTokens } from "./github-tokens.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { endKey, markLeaving, sweepLeaving } from "./kept-keys.ts";
+import { renewKeys } from "./key-renewal.ts";
 import { beginObservation, observeAnswer } from "./limits.ts";
 import { whyNotMedia } from "./media.ts";
 import { moveTold, tellPerson } from "./notices.ts";
@@ -258,6 +259,8 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     const log = yield* EvlogLogger;
     yield* sweepRefusals;
     const result = yield* checkAll(input.force === true);
+    // A key renewed now is delivered and copied below.
+    yield* renewKeys;
     // Stock workers read their credential themselves: keep each delivered one current.
     yield* deliverAll();
     // The copies whoever runs the engine declared: kept current, or taken back.

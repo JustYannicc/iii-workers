@@ -303,6 +303,18 @@ const ApiKey = Schema.Struct({
         "The service's own worker reads the key itself, through auth::get_token, for a key only its SDK can use (a 1Password service account's). Taken only for a service whoever runs the engine lists in CONNECT_OWNER_READS; the Accounts page says so on the account.",
     })
   ),
+  renews: Schema.optionalKey(
+    Schema.Struct({
+      began: Schema.String,
+      ends: Schema.String,
+      name: Schema.String,
+      path: Schema.String,
+      says: Schema.String,
+    }).annotate({
+      description:
+        "For a service that gives a new key for the old one and ends the old one then, as GitLab does for a personal access token. path is POSTed to with the key and {[ends]: the day asked for}; the answer's token is the new key, and ends its end. says is GET first and answers the key's name, when it began and when it ends (the fields name, began and ends). Connect renews only a key it saved itself, that nobody else reads and that the service calls by this name, in its last month, and never asks twice for one key.",
+    })
+  ),
   in: Schema.Literals(["header", "query", "basic"]).annotate({
     description:
       "Where the key goes on each request: a header, a query parameter, or HTTP basic auth with the account's user (an email, given when the key is linked) and the key as the password, as Atlassian wants.",
@@ -1351,12 +1363,12 @@ export type SignedInService =
   | AmazonService;
 export const signsIn = (service: Service): service is SignedInService =>
   isOAuth(service) || isCenter(service) || isPin(service) || isAmazon(service);
-/** A sign-in without where the service says when its key ends: that changes nothing of the key. */
+/** A sign-in without when its key ends and how it is renewed: neither changes how the key is used. */
 export const withoutEnds = (auth: Service["auth"]) => {
   if (auth.type !== "api_key") {
     return auth;
   }
-  const { ends: _said, ...key } = auth;
+  const { ends: _said, renews: _renews, ...key } = auth;
   return key;
 };
 
