@@ -1,0 +1,176 @@
+// Every account on the page as the list at its top takes it (ends-words.ts), whichever way it signs
+// in, each with the row it came from, so that a press there does what that row does. Plain data: it
+// reads nothing, and names no service.
+import { endsLines } from "./ends-words.ts";
+import type { EndsAccount } from "./ends-words.ts";
+import { accountTitle } from "./look.ts";
+import {
+  actsOn,
+  chosenTitle,
+  finishedSignIn,
+  nextFor,
+  titleOf,
+} from "./mcp-accounts.ts";
+import type { McpAccountRow, McpRow, McpServiceShown } from "./mcp-accounts.ts";
+import type { ServiceRow } from "./service-list.ts";
+import { accountCalled, IDLE, inProgress } from "./steps.ts";
+import type { Phase, StepAccountRow, StepRow } from "./steps.ts";
+import type { Account, AccountRow, SuiteRow } from "./suites.ts";
+import type { Waiting } from "./waiting.ts";
+
+/** An account for the list, and the row that signs it in again. */
+export type ListedEnd = { readonly shown: EndsAccount } & (
+  | {
+      readonly from: "suite";
+      readonly suite: SuiteRow;
+      readonly row: AccountRow;
+      /** A sign-in of the suite is being checked: its rows start no other meanwhile. */
+      readonly checking: boolean;
+    }
+  | {
+      readonly from: "step";
+      readonly step: StepRow;
+      readonly account: StepAccountRow;
+    }
+  | {
+      readonly from: "mcp";
+      readonly service: McpServiceShown;
+      readonly row: McpRow;
+      readonly account: McpAccountRow;
+    }
+);
+
+/** Tells the page's accounts apart: the id of its row's service, and its stored name. */
+export const endKey = ({
+  account,
+  service,
+}: Pick<EndsAccount, "account" | "service">): string =>
+  JSON.stringify([service, account]);
+
+const waysOf = (suite: SuiteRow) => [suite, ...(suite.otherWays ?? [])];
+
+/** Whether a row of the list is the one a service's accounts are on. */
+export const holdsService = (row: ServiceRow, service: string): boolean =>
+  row.suites.some((suite) => waysOf(suite).some(({ id }) => id === service)) ||
+  row.steps.some(({ id }) => id === service) ||
+  row.mcp.some(({ id }) => id === service);
+
+const ofSuite = (
+  suite: SuiteRow,
+  accounts: readonly Account[],
+  waiting: readonly Waiting[]
+): readonly ListedEnd[] => {
+  const waits = waiting.filter((wait) => wait.suite === suite.id);
+  const checking = waits.some((wait) => wait.checking === true);
+  return suite.accounts.map((row) => ({
+    checking,
+    from: "suite",
+    row,
+    shown: {
+      account: row.account,
+      ends: accounts.find(
+        (each) => each.service === suite.id && each.account === row.account
+      )?.ends,
+      how: suite.keyHere === undefined ? "sign_in" : "key",
+      named: row.named || row.title !== undefined,
+      // Signing in again helps neither where the site blocks this server nor where nobody can
+      // sign in yet.
+      needsPerson:
+        row.needsPerson &&
+        row.siteBlocked !== true &&
+        row.renewalBlocked !== true &&
+        suite.notYet === undefined,
+      service: suite.id,
+      serviceName: suite.name,
+      signingIn:
+        row.openSignIn !== undefined ||
+        waits.some((wait) => wait.account === row.account),
+      title: accountTitle(row).title,
+    },
+    suite,
+  }));
+};
+
+const ofStep = (step: StepRow, phase: Phase): readonly ListedEnd[] =>
+  step.accounts.map((account) => ({
+    account,
+    from: "step",
+    shown: {
+      account: account.account,
+      ends: account.ends,
+      // connect says only of an account its phone keeps that it was linked there. Any other may
+      // have signed in on a website, and signing in again is true of them all.
+      how: account.ends?.open_app === true ? "link" : "sign_in",
+      named: account.title !== undefined,
+      needsPerson: account.status === "needs_sign_in",
+      service: step.id,
+      serviceName: step.name,
+      signingIn:
+        inProgress(phase) &&
+        "account" in phase &&
+        phase.account === account.account,
+      title: accountCalled(account, step.name),
+    },
+    step,
+  }));
+
+/** Only the accounts connect keeps: one set up outside this page is not renewed from it. */
+const ofMcp = (
+  service: McpServiceShown,
+  waiting: readonly Waiting[]
+): readonly ListedEnd[] => {
+  const { row } = service;
+  if (row === undefined) {
+    return [];
+  }
+  const wait = waiting.find((each) => each.suite === service.id)?.mcp;
+  return row.accounts.filter(actsOn).map((account) => ({
+    account,
+    from: "mcp",
+    row,
+    service,
+    shown: {
+      account: account.label,
+      how: "sign_in",
+      named: chosenTitle(account) !== "",
+      needsPerson:
+        service.notYet === undefined && nextFor(account) === "sign_in",
+      service: service.id,
+      serviceName: service.name,
+      signingIn:
+        wait?.server === account.server && !finishedSignIn(wait, account),
+      title: titleOf(service.name, row.accounts, account.label),
+    },
+  }));
+};
+
+/** Every account of the page's rows. When one ends is in connect's own list of the accounts. */
+export const listedEnds = (
+  rows: readonly ServiceRow[],
+  {
+    accounts,
+    phases,
+    waiting,
+  }: {
+    readonly accounts: readonly Account[];
+    readonly phases: Readonly<Record<string, Phase>>;
+    readonly waiting: readonly Waiting[];
+  }
+): readonly ListedEnd[] =>
+  rows.flatMap((row) => [
+    ...row.suites
+      .flatMap(waysOf)
+      .flatMap((suite) => ofSuite(suite, accounts, waiting)),
+    ...row.steps.flatMap((step) => ofStep(step, phases[step.id] ?? IDLE)),
+    ...row.mcp.flatMap((service) => ofMcp(service, waiting)),
+  ]);
+
+/** Those with something for their person to do, one whose sign-in is open now among them. */
+export const askingOf = (all: readonly ListedEnd[]): readonly ListedEnd[] => {
+  const asking = new Set(
+    endsLines(all.map(({ shown }) => ({ ...shown, signingIn: false }))).map(
+      ({ account }) => endKey(account)
+    )
+  );
+  return all.filter(({ shown }) => asking.has(endKey(shown)));
+};

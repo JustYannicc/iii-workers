@@ -32,6 +32,7 @@ import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { useInstallations } from "./app-settings.ts";
 import { takeReturn } from "./come-back.ts";
+import { askingOf, listedEnds } from "./ends-accounts.ts";
 import { OpenTailscale, usePanelReturn } from "./exit-route.tsx";
 import {
   NO_READINESS,
@@ -49,6 +50,7 @@ import {
   useMcpProblems,
 } from "./manual-mcp-connection.tsx";
 import { McpAccountsCard } from "./mcp-accounts-view.tsx";
+import { NeedsYou } from "./needs-you.tsx";
 import { sendsInFlight } from "./one-send.ts";
 import { PaneContext, usePane } from "./pane-visible.ts";
 import type { ConsoleUi } from "./register.tsx";
@@ -85,12 +87,13 @@ import {
   saveApp,
   removeApp,
   shown,
+  snapshot,
   startSignIn,
   waitState,
 } from "./state.ts";
 import type { InputGiven, SignInStart } from "./state.ts";
 import { StepRowView, useStepRows } from "./step-rows.tsx";
-import { stepRows } from "./steps-state.ts";
+import { phases, stepRows } from "./steps-state.ts";
 import type { StepRow } from "./steps.ts";
 import { SuiteView } from "./suite-view.tsx";
 import { retryable } from "./suites.ts";
@@ -144,6 +147,14 @@ const useSettled = () => {
   const mcp = AsyncResult.isInitial(useAtomValue(mcpAccountRows));
   const steps = AsyncResult.isInitial(useAtomValue(stepRows));
   return !(apps || mcp || steps);
+};
+
+/** Whether a list the accounts come from is being read, a first time or again. */
+const useReading = () => {
+  const accounts = useAtomValue(snapshot).waiting;
+  const mcp = useAtomValue(mcpAccountRows).waiting;
+  const steps = useAtomValue(stepRows).waiting;
+  return accounts || mcp || steps;
 };
 
 const useMcpInventory = () => {
@@ -227,6 +238,20 @@ const Body = ({
             inventory?.manual_status === "ready" ? inventory.manual : []
           ),
     [data, steps.rows, apps, keeper, sites, inventory]
+  );
+  const reading = useReading();
+  const stepPhases = useAtomValue(phases);
+  // Every account of the page, for the list above the services: none until every list has answered.
+  const ends = useMemo(
+    () =>
+      settled && data !== null
+        ? listedEnds(rows, {
+            accounts: data.accounts,
+            phases: stepPhases,
+            waiting,
+          })
+        : [],
+    [data, rows, settled, stepPhases, waiting]
   );
   const tryAgain = (
     <Button onClick={refresh} size="sm" variant="outline">
@@ -369,6 +394,17 @@ const Body = ({
       )}
       {hasRows && (
         <Services
+          asking={
+            new Set(askingOf(ends).map(({ shown: { service } }) => service))
+          }
+          renderNeeds={(reach) => (
+            <NeedsYou
+              all={ends}
+              reach={reach}
+              reading={reading}
+              ways={{ give, onStart, openTab, said: problems }}
+            />
+          )}
           settled={settled}
           panelContext={panelContext}
           services={data.services}
