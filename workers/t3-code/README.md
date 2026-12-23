@@ -4,15 +4,17 @@ Connects iii to [T3 Code](https://github.com/pingdotgg/t3code), the app that run
 
 ## Install
 
-The worker is not on the registry yet: pack it and start the bundle on a scratch engine.
+After `pnpm install` at the repository root, pack this worker and start the bundle on the scratch engine.
 
 ```sh
-pnpm pack-worker t3-code
-pnpm engine --with secrets
-T3_CODE_URL=http://127.0.0.1:3773 pnpm --filter t3-code dev
+bundle="$(pnpm pack-worker t3-code)"
+dir="$(mktemp -d)"
+mkdir "$dir/t3-code"
+tar -xzf "$bundle" -C "$dir/t3-code"
+pnpm engine --with "$dir/t3-code"
 ```
 
-It needs `secrets` and a running T3 Code that speaks orchestration protocol 2.
+It needs iii's `secrets` and a running T3 Code that speaks orchestration protocol 2. Its container's `environment` names T3 Code's address as `T3_CODE_URL`; until then the worker runs and says `off`.
 
 ## Quickstart
 
