@@ -123,12 +123,12 @@ export interface FunctionSpec<I, O, E> {
  * world (a lock, a heater, a garage door), `sends_to_person`, to the person themselves at the
  * account's own address, or `nobody_else`: it changes the person's own things, shared ones in a
  * way that can be taken back, or the worker's own state, costs nothing, reaches nobody and shows
- * nobody anything new. The first three run only on a
- * person's approval of exactly that call (`requirePersonApproval`); `sends_to_person` takes its
- * recipient from the account (`thePerson`), never from an argument. `administers` is a write no
- * single approval bounds: running arbitrary code with an account's rights, replacing a whole
- * system's setup, changing who else may use it. It is never reachable through an agent, and for
- * now it always refuses (`refuses`).
+ * nobody anything new (`sends` when it cannot tell). The first three run only on a person's
+ * approval of exactly that call (`requirePersonApproval`); `sends_to_person` takes its recipient
+ * from the account (`thePerson`), never from an argument. `administers` is a write no single
+ * approval bounds: running arbitrary code with an account's rights, replacing a whole system's
+ * setup, changing who else may use it. It is never reachable through an agent, and for now it
+ * always refuses (`refuses`).
  */
 export type OnBehalf =
   | "spends"
