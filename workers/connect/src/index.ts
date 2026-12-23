@@ -97,6 +97,7 @@ import {
   keeperStatusLive,
   secretsEntries,
 } from "./keeper.ts";
+import { settleRenewals } from "./key-renewal.ts";
 import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
 import { leaveOutServicesLive } from "./leave-out.ts";
 import {
@@ -419,6 +420,12 @@ const observers = Layer.effectDiscard(
         Effect.logWarning("stale inputs were not looked for", cause)
       ),
       withLogger("connect.start-inputs"),
+      Effect.delay("5 seconds"),
+      Effect.forkScoped
+    );
+    // At start, a key whose renewal was cut short: its account says at once if the key is gone.
+    yield* settleRenewals.pipe(
+      withLogger("connect.start-renewals"),
       Effect.delay("5 seconds"),
       Effect.forkScoped
     );

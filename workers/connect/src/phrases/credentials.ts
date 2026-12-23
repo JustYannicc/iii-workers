@@ -14,6 +14,10 @@ export const credentialsPhrases = {
   "credentials.key-refused": "{{service}} refused the key.",
   "credentials.key-refused-first-use":
     "{{service}} refused the key on its first use (HTTP 401). Paste a new one.",
+  "credentials.key-renewal-lost":
+    "{{service}} replaced this key with a new one, which was lost before it could be saved. Make a new key there and paste it.",
+  "credentials.key-renewal-unknown":
+    "{{service}} was asked for a new key and did not answer. Whether this one still works is asked again every ten minutes.",
   "credentials.no-key": "No usable key is linked to it.",
   "credentials.key-missing": "The key it points to is not in the secret store.",
   "credentials.key-issuer-moved":

@@ -12,6 +12,7 @@ import { onTestFinished, test } from "vitest";
 
 import type { Service } from "../src/contracts.ts";
 import { checkAccountsLive, listAccountsLive } from "../src/functions.ts";
+import { settleRenewals } from "../src/key-renewal.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { asAccount, makeWorld, open } from "./harness.ts";
@@ -29,7 +30,7 @@ const Asked = Schema.fromJsonString(
 type Key = Readonly<Record<"created_at" | "expires_at" | "name", string>>;
 
 /** How the forge answers a renewal, beside doing it. */
-type Way = "gives" | "drops" | "breaks" | "refuses" | "forgets";
+type Way = "gives" | "drops" | "breaks" | "refuses" | "forgets" | "ignores";
 
 const SERVICE: Omit<Service, "api"> = {
   auth: {
@@ -77,12 +78,16 @@ const world = async (
     ],
   ]);
   const renewals: string[] = [];
-  const state = { way };
+  const state = { silent: false, silentAfter: false, way };
   const server = createServer((request, response) => {
     const answering = async () => {
       let text = "";
       for await (const chunk of request.setEncoding("utf-8")) {
         text += String(chunk);
+      }
+      if (state.silent) {
+        response.destroy();
+        return;
       }
       const token = (request.headers.authorization ?? "").slice(7);
       const key = keys.get(token);
@@ -94,6 +99,11 @@ const world = async (
         reply(response, 200, key);
       } else {
         renewals.push(token);
+        state.silent = state.silentAfter;
+        if (state.way === "ignores") {
+          response.destroy();
+          return;
+        }
         if (state.way === "refuses") {
           reply(response, 400, { message: "no" });
           return;
@@ -204,6 +214,10 @@ const world = async (
     made,
     name,
     renewals,
+    /** Connect runs again, with what it and its store kept. */
+    restart: async () => {
+      await run(settleRenewals);
+    },
     state,
   };
 };
@@ -266,10 +280,51 @@ test("an answer that is lost is never asked for again, and the account says at o
     // eslint-disable-next-line no-await-in-loop -- one after the other
     const shown = await listed();
     assert.equal(shown?.status, "needs_sign_in", way);
+    assert.match(JSON.stringify(shown.reason), /lost before it could/u);
     // eslint-disable-next-line no-await-in-loop -- one after the other
     await check();
     assert.deepEqual(renewals, ["k-1"], way);
   }
+});
+
+/** A key ended by the service whose answer never arrived, and what connect does `next`. */
+const lostUntil = async (next: "check" | "restart") => {
+  // Neither its answer nor any later one arrives until then: what a connect that was stopped
+  // there leaves behind.
+  const forge = await world({}, "drops");
+  forge.state.silentAfter = true;
+  await forge.check();
+  const between = await forge.listed();
+  assert.equal(between?.status, "connected", "nobody can say yet");
+  assert.match(JSON.stringify(between.last_error), /did not answer/u);
+  forge.state.silent = false;
+  await forge[next]();
+  const after = await forge.listed();
+  assert.equal(after?.status, "needs_sign_in");
+  assert.match(JSON.stringify(after.reason), /lost before it could be saved/u);
+  assert.deepEqual(forge.renewals, ["k-1"]);
+};
+
+test("a new key lost before it was saved is said as soon as connect runs again, with what to do", async () => {
+  await lostUntil("restart");
+});
+
+test("and at the next check too, before that would only say that the key is refused", async () => {
+  await lostUntil("check");
+});
+
+test("a renewal cut short before the service heard of it leaves the key at work, and is not tried again", async () => {
+  const forge = await world({}, "ignores");
+  await forge.check();
+  await forge.restart();
+  const shown = await forge.listed();
+  assert.equal(shown?.status, "connected");
+  assert.equal(shown.last_error, undefined);
+  assert.equal(forge.held(), "k-1");
+  await forge.check();
+  assert.deepEqual(forge.renewals, ["k-1"]);
+  const [record] = forge.made.records("connect.accounts");
+  assert.ok(!JSON.stringify(record).includes("key_renewing"));
 });
 
 test("a store that does not write now, or a note that cannot be made, asks for nothing", async () => {
