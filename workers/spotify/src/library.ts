@@ -307,24 +307,33 @@ export const reorderPlaylistItemsLive = implement(
 
 export const replacePlaylistItemsLive = implement(
   replacePlaylistItems,
-  ({ account, id, items_now, name_now, uris }) =>
+  ({ account, id, items_now, name_now, snapshot_id, uris }) =>
     Effect.gen(function* replacing() {
       const now = yield* readPlaylist(account, id);
-      if (now.name !== name_now || now.items_total !== items_now) {
-        return yield* new NotWhatWasApproved({ id });
+      // The version too: the items can change while the person decides, and their number stay.
+      if (
+        now.name !== name_now ||
+        now.items_total !== items_now ||
+        now.snapshot_id !== snapshot_id
+      ) {
+        return yield* new NotWhatWasApproved({ id, what: "playlist" });
       }
       return yield* change(account, id, "PUT", { uris: uris.map(uriOf) });
     })
 );
 
-/** What goes out of a playlist whose items are replaced. */
-const allOf = (items: number | null) => {
-  if (items === null) {
-    return "every song and episode, however many,";
+/** What becomes of a playlist whose items are replaced. */
+const swapped = (items: number | null, coming: number, named: string) => {
+  if (items === 0) {
+    return coming === 0
+      ? `Leave ${named} empty, as it is now`
+      : `Put ${coming} in ${named}, which is empty now`;
   }
-  return items === 1
-    ? "the one song or episode"
-    : `all ${items} songs and episodes`;
+  const all =
+    items === null
+      ? "every song and episode, however many,"
+      : `all ${items} songs and episodes`;
+  return `Take ${items === 1 ? "the one song or episode" : all} out of ${named} and ${coming === 0 ? "leave it empty" : `put ${coming} in`}. For 30 days you can bring back what was in it from its History in Spotify's phone app`;
 };
 
 /** What the person reads where the deployment asks before the items are replaced. */
@@ -339,7 +348,11 @@ export const describeReplacePlaylistItemsLive = implementDescription(
   }: typeof replacePlaylistItems.input.Type) =>
     fitted(
       (most) =>
-        `Take ${allOf(items_now)} out of the Spotify playlist ${quoted(name_now, most)} and ${uris.length === 0 ? "leave it empty" : `put ${uris.length} in`}. For 30 days you can bring the old ones back from its History in Spotify's phone app`,
+        swapped(
+          items_now,
+          uris.length,
+          `the Spotify playlist ${quoted(name_now, most)}`
+        ),
       account,
       id
     )

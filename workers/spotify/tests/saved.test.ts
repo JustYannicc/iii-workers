@@ -12,6 +12,7 @@ import { test } from "vitest";
 
 import {
   checkLibrary,
+  describeRemoveFromLibrary,
   listFollowedArtists,
   listRecentlyPlayed,
   listSavedAlbums,
@@ -20,6 +21,7 @@ import {
   listSavedTracks,
   listTopArtists,
   listTopTracks,
+  NotWhatWasApproved,
   removeFromLibrary,
   saveToLibrary,
   seek,
@@ -94,12 +96,26 @@ test("saving takes links and URIs, and sends them on Spotify's one path for the 
   });
 });
 
-test("removing sends the same, as a deletion", async () => {
-  const { run, sent } = withConnect(functions, { body: null, status: 200 });
+/** Spotify calling everything "Karma Police", and taking a removal. */
+const karma = ({ method }: Sent) => ({
+  body: method === "GET" ? track("t1", "Karma Police") : null,
+  status: 200,
+});
+
+test("removing looks what each is called first, then sends one deletion", async () => {
+  const { run, sent } = withConnect(functions, karma);
   const result = await run(
-    call(removeFromLibrary, { uris: ["spotify:track:t1"] })
+    call(removeFromLibrary, {
+      items: [
+        {
+          name_now: "Karma Police",
+          uri: "https://open.spotify.com/track/t1?si=abc",
+        },
+      ],
+    })
   );
   assert.deepEqual(sent, [
+    { method: "GET", path: "/v1/tracks/t1", service: "spotify" },
     {
       method: "DELETE",
       path: "/v1/me/library",
@@ -111,11 +127,86 @@ test("removing sends the same, as a deletion", async () => {
   assert.deepEqual(result.success, { uris: ["spotify:track:t1"] });
 });
 
+test("nothing is removed when one of them is called otherwise, or cannot be read", async () => {
+  const items = [
+    { name_now: "Karma Police", uri: "spotify:track:t1" },
+    { name_now: "OK Computer", uri: "spotify:album:al1" },
+  ];
+  const named = withConnect(functions, karma);
+  const other = await named.run(call(removeFromLibrary, { items }));
+  assert.ok(
+    other._tag === "Failure" && other.failure instanceof NotWhatWasApproved
+  );
+  assert.deepEqual([other.failure.what, other.failure.id], ["album", "al1"]);
+  // A failure ends up in traces: it never holds the names.
+  assert.doesNotMatch(
+    `${other.failure.message}${JSON.stringify(other.failure)}`,
+    /OK Computer|Karma/u
+  );
+  const lost = withConnect(functions, { body: null, status: 404 });
+  const unread = await lost.run(call(removeFromLibrary, { items }));
+  assert.equal(unread._tag, "Failure");
+  assert.ok(
+    [...named.sent, ...lost.sent].every(({ method }) => method === "GET")
+  );
+});
+
+const lineOf = async (names: readonly string[], account = "work") => {
+  const { run } = withConnect(functions, { body: null, status: 200 });
+  const line = await run(
+    call(describeRemoveFromLibrary, {
+      arguments: {
+        account,
+        items: names.map((name_now, at) => ({
+          name_now,
+          uri: `spotify:track:t${at}`,
+        })),
+      },
+    })
+  );
+  assert.ok(line._tag === "Success", JSON.stringify(line));
+  return line.success.summary;
+};
+
+test("the line of a removal names what goes, how many, and that the dates are lost", async () => {
+  assert.equal(
+    await lineOf(["Karma Police"]),
+    'Take "Karma Police" out of your Spotify library. When it was saved is lost: saving it again gives it a new date. As account "work"'
+  );
+  assert.equal(
+    await lineOf(["Karma Police", "Airbag"]),
+    'Take 2 things out of your Spotify library: "Karma Police", "Airbag". When they were saved is lost: saving them again gives them a new date. As account "work"'
+  );
+});
+
+for (const [kind, long] of [
+  ["words", "Road trip ".repeat(40)],
+  ["control characters", "\u0001".repeat(300)],
+  ["characters that turn the line round", "\u202E".repeat(300)],
+] as const) {
+  test(`the line of forty removals fits what the gate shows: ${kind}`, async () => {
+    const line = await lineOf(
+      Array.from({ length: 40 }, () => long),
+      "a".repeat(32)
+    );
+    assert.ok(line.length <= 256, `${line.length}: ${line}`);
+    assert.match(
+      line,
+      /^Take 40 things .* and \d+ more\. .* As account "a{32}"$/u
+    );
+    assert.doesNotMatch(line, /[\p{Cc}\u202E]/u);
+  });
+}
+
 test("an artist or a playlist is never saved without the person, and no more than 40 things at once", async () => {
   const { run, sent } = withConnect(functions, { body: null, status: 200 });
   const results = [
     await run(call(saveToLibrary, { uris: ["spotify:artist:a1"] })),
-    await run(call(removeFromLibrary, { uris: ["spotify:playlist:p1"] })),
+    await run(
+      call(removeFromLibrary, {
+        items: [{ name_now: "Focus", uri: "spotify:playlist:p1" }],
+      })
+    ),
     await run(call(saveToLibrary, { uris: ["spotify:user:someone"] })),
     await run(call(saveToLibrary, { uris: [] })),
     await run(

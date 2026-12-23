@@ -350,7 +350,12 @@ const withThree = () =>
     body: method === "GET" ? playlistAnswer("p1") : { snapshot_id: "snap4" },
     status: 200,
   }));
-const three = { id: "p1", items_now: 3, name_now: "Playlist p1" };
+const three = {
+  id: "p1",
+  items_now: 3,
+  name_now: "Playlist p1",
+  snapshot_id: "snap1",
+};
 
 test("replacing with an empty list empties the playlist the call names", async () => {
   const { run, sent } = withThree();
@@ -366,6 +371,7 @@ for (const [what, wrong] of [
   ["another name", { name_now: "Focus" }],
   ["another number of items", { items_now: 2 }],
   ["a number Spotify gives as unknown", { items_now: null }],
+  ["another version, with as many items,", { snapshot_id: "snap0" }],
 ] as const) {
   test(`nothing is replaced in a playlist the call gives ${what}`, async () => {
     const { run, sent } = withThree();
@@ -386,6 +392,8 @@ for (const [what, wrong] of [
 
 const URI = "spotify:track:t1";
 for (const [items_now, uris, says_] of [
+  [0, [], 'Leave the Spotify playlist "Home" empty, as it is now'],
+  [0, [URI], 'Put 1 in the Spotify playlist "Home", which is empty now'],
   [
     52,
     [URI, URI],
@@ -407,13 +415,19 @@ for (const [items_now, uris, says_] of [
     const line = success(
       await run(
         call(describeReplacePlaylistItems, {
-          arguments: { id: "p1", items_now, name_now: "Home", uris },
+          arguments: {
+            id: "p1",
+            items_now,
+            name_now: "Home",
+            snapshot_id: "snap1",
+            uris,
+          },
         })
       )
     );
     assert.equal(
       line.summary,
-      `${says_}. For 30 days you can bring the old ones back from its History in Spotify's phone app. As default account (p1)`
+      `${says_}${items_now === 0 ? "" : ". For 30 days you can bring back what was in it from its History in Spotify's phone app"}. As default account (p1)`
     );
   });
 }
@@ -433,6 +447,7 @@ for (const [kind, long] of [
             id: "37i9dQZF1DXcBWIGoYBM5M",
             items_now: 10_000,
             name_now: long,
+            snapshot_id: "snap1",
             uris: Array.from({ length: 100 }, () => URI),
           },
         })

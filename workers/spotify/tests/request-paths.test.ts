@@ -14,6 +14,7 @@ import {
   listPlaylistItems,
   removePlaylistItems,
   reorderPlaylistItems,
+  removeFromLibrary,
   replacePlaylistItems,
   updatePlaylist,
 } from "../src/contracts.ts";
@@ -73,11 +74,28 @@ const cases: readonly (readonly [
       id: ID,
       items_now: 3,
       name_now: `Playlist ${ID}`,
+      snapshot_id: "snap1",
       uris: [],
     }),
     [
       "GET /v1/playlists/37i9dQZF1DXcBWIGoYBM5M",
       "PUT /v1/playlists/37i9dQZF1DXcBWIGoYBM5M/items",
+    ],
+  ],
+  [
+    "taking things out of the library",
+    call(removeFromLibrary, {
+      items: ["track", "album", "show", "episode"].map((kind) => ({
+        name_now: `Playlist ${ID}`,
+        uri: `spotify:${kind}:4iV5W9uYEdYUVa79Axb7Rh`,
+      })),
+    }),
+    [
+      "GET /v1/tracks/4iV5W9uYEdYUVa79Axb7Rh",
+      "GET /v1/albums/4iV5W9uYEdYUVa79Axb7Rh",
+      "GET /v1/shows/4iV5W9uYEdYUVa79Axb7Rh",
+      "GET /v1/episodes/4iV5W9uYEdYUVa79Axb7Rh",
+      "DELETE /v1/me/library?uris=spotify%3Atrack%3A4iV5W9uYEdYUVa79Axb7Rh%2Cspotify%3Aalbum%3A4iV5W9uYEdYUVa79Axb7Rh%2Cspotify%3Ashow%3A4iV5W9uYEdYUVa79Axb7Rh%2Cspotify%3Aepisode%3A4iV5W9uYEdYUVa79Axb7Rh",
     ],
   ],
   [

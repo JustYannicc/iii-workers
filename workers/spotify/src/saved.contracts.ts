@@ -1,10 +1,14 @@
 // The person's library: saving to it, removing from it, following artists, and reading what is in
-// it. It is their own and can be taken back (`onBehalf: "nobody_else"`), though their profile shows
-// the artists they follow. Since February 2026
-// Spotify has one path for saving and removing anything (PUT and DELETE /me/library).
+// it. It is their own (`onBehalf: "nobody_else"`), though their profile shows the artists they follow.
+// Since February 2026 Spotify has one path for saving and removing anything (PUT and DELETE
+// /me/library), which takes no date: what is removed cannot be saved again as of when it was, so a
+// removal carries a line for the gate to ask with.
+// https://developer.spotify.com/personal/documentation/web-api/references/changes/february-2026
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
+import { NotWhatWasApproved } from "./approved.contracts.ts";
 import { LATER_RIGHT, service } from "./service.ts";
 import {
   Album,
@@ -48,18 +52,37 @@ export const saveToLibrary = defineFunction({
   output: Changed,
 });
 
+const REMOVE = { id: "spotify::library::remove" };
+
 export const removeFromLibrary = defineFunction({
+  ...REMOVE,
+  approvalDescribe: describeId(REMOVE),
   description:
-    "Takes tracks, albums, shows or episodes out of a Spotify account's library. Saving one again gives it a new date, so its place among the saved ones, such as in Liked Songs, is lost.",
-  error: Failure,
-  id: "spotify::library::remove",
+    "Takes tracks, albums, shows or episodes out of a Spotify account's library. When each was saved is lost for good: Spotify takes no date with what is saved, so saving one again gives it a new one and another place, such as in Liked Songs. Ask the person first.",
+  error: Schema.Union([Failure, NotWhatWasApproved]),
   input: Schema.Struct({
     account,
-    uris: uris("What to remove: up to 40 tracks, albums, shows or episodes."),
+    items: Schema.Array(
+      Schema.Struct({
+        name_now: Schema.String.annotate({
+          description:
+            "What it is called, as Spotify's lists and search give it. The person reads it when asked, and nothing is removed when one is called otherwise.",
+        }),
+        uri: SavableRef,
+      })
+    )
+      .check(Schema.isMinLength(1), Schema.isMaxLength(MOST))
+      .annotate({
+        description:
+          "What to remove: up to 40 tracks, albums, shows or episodes, each with its name.",
+      }),
   }),
   onBehalf: "nobody_else",
   output: Changed,
 });
+
+/** What the person reads where the deployment asks before a removal; it changes nothing. */
+export const describeRemoveFromLibrary = describeContract(removeFromLibrary);
 
 const OneArtist = Schema.Struct({
   account,

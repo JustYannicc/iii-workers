@@ -21,7 +21,7 @@ export const setPlaylistAccessLive = implement(
       yield* requirePersonApproval(setPlaylistAccess);
       const before = yield* readPlaylist(account, id);
       if (before.name !== name_now || accessOf(before) !== access_now) {
-        return yield* new NotWhatWasApproved({ id });
+        return yield* new NotWhatWasApproved({ id, what: "playlist" });
       }
       // Spotify refuses to make a public playlist collaborative, or a collaborative one public: such a
       // one is made private first.
