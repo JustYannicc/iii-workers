@@ -27,23 +27,23 @@ const loginOverview = (
   })),
 });
 
-const kindOf = ({
-  fieldType,
-  id,
-  title,
-}: ItemField): LoginField["kind"] | undefined => {
+/** The field, when a sign-in has a use for it. */
+const loginField = (field: ItemField): LoginField[] => {
+  const { details, fieldType, id, title, value } = field;
   if (id === "username") {
-    return "username";
+    return [{ kind: "username", value }];
   }
   if (id === FIELD) {
-    return "password";
+    return [{ kind: "password", value }];
   }
   if (fieldType === ItemFieldType.Totp) {
-    return "code";
+    // 1Password makes the code, so its seed is not even looked at.
+    const code = details?.type === "Otp" ? details.content.code : undefined;
+    return code === undefined ? [] : [{ kind: "currentCode", value: code }];
   }
   return fieldType !== ItemFieldType.Concealed && isSignInWith(title)
-    ? "signInWith"
-    : undefined;
+    ? [{ kind: "signInWith", value }]
+    : [];
 };
 
 /** The Login items a signed-in client reaches. */
@@ -64,10 +64,7 @@ export const loginsOver = (client: {
     return {
       ...loginOverview(item),
       fields: [
-        ...item.fields.flatMap((field) => {
-          const kind = kindOf(field);
-          return kind === undefined ? [] : [{ kind, value: field.value }];
-        }),
+        ...item.fields.flatMap(loginField),
         { kind: "note", value: item.notes },
       ],
     };

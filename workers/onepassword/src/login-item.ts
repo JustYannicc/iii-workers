@@ -15,7 +15,15 @@ export interface LoginOverview {
 
 /** One field, whichever way it was read. Only these kinds are ever passed on. */
 export interface LoginField {
-  readonly kind: "code" | "note" | "password" | "signInWith" | "username";
+  readonly kind:
+    /** The seed of the one-time code. */
+    | "code"
+    /** The one-time code itself, where 1Password makes it. */
+    | "currentCode"
+    | "note"
+    | "password"
+    | "signInWith"
+    | "username";
   readonly value: string;
 }
 
@@ -33,6 +41,8 @@ export interface SignInWith {
 export interface Login {
   /** The seed of the one-time code, or the address that holds it. */
   readonly code: Redacted.Redacted | undefined;
+  /** The one-time code as it was when the item was read. */
+  readonly currentCode: Redacted.Redacted | undefined;
   readonly password: Redacted.Redacted | undefined;
   readonly signInWith: SignInWith | undefined;
   readonly username: string | undefined;
@@ -96,12 +106,15 @@ export const loginOf = ({ fields }: OpenedLogin): Login => {
     present(fields.find((field) => field.kind === kind)?.value);
   const password = first("password");
   const code = first("code");
+  const currentCode = first("currentCode");
   const lines = [
     first("signInWith"),
     ...(first("note") ?? "").split(/\r\n|\r|\n/u),
   ];
   return {
     code: code === undefined ? undefined : Redacted.make(code),
+    currentCode:
+      currentCode === undefined ? undefined : Redacted.make(currentCode),
     password: password === undefined ? undefined : Redacted.make(password),
     signInWith:
       password === undefined

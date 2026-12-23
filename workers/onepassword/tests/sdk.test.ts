@@ -225,7 +225,14 @@ test("a website login keeps its own autofill setting, and only the fields of a s
     fields: [
       field("username", ItemFieldType.Text, "sam"),
       field("password", ItemFieldType.Concealed, "p"),
-      field("c", ItemFieldType.Totp, "GEZDGNBV"),
+      {
+        ...field("c", ItemFieldType.Totp, "GEZDGNBV"),
+        details: { content: { code: "424242" }, type: "Otp" },
+      },
+      {
+        ...field("broken", ItemFieldType.Totp, "no seed"),
+        details: { content: { errorMessage: "no code" }, type: "Otp" },
+      },
       field("s", ItemFieldType.Text, "Google, sam"),
       field("pin", ItemFieldType.Concealed, "1234"),
     ],
@@ -262,7 +269,7 @@ test("a website login keeps its own autofill setting, and only the fields of a s
     fields: [
       { kind: "username", value: "sam" },
       { kind: "password", value: "p" },
-      { kind: "code", value: "GEZDGNBV" },
+      { kind: "currentCode", value: "424242" },
       { kind: "signInWith", value: "Google, sam" },
       { kind: "note", value: "n" },
     ],
