@@ -333,14 +333,25 @@ const storedTrial = Effect.fnUntraced(function* storedTrial(
   );
 });
 
-/** Makes an account again, unless its name is someone else's by now in a suite of the same app. */
+/**
+ * Makes an account again, unless by now its name is someone else's in a suite of the same app, or
+ * the person has another account in its own.
+ */
 const createUnlessTaken = (record: ReturnType<typeof withNewAccountId>) =>
   Effect.gen(function* creating() {
-    const { account, identity, service } = record;
-    return sharesApp(service) &&
-      (yield* someoneElses(service, identity.id, account))
-      ? false
-      : yield* createAccount(record);
+    const { account, identity, service, site } = record;
+    const taken =
+      personConflict(yield* accountsOf(service), account, identity.id, site) !==
+        undefined ||
+      (sharesApp(service) &&
+        (yield* someoneElses(service, identity.id, account)));
+    if (taken) {
+      yield* Effect.logInfo(
+        `a sign-in put back for ${service} was not made an account: its name or its person has one`
+      );
+      return false;
+    }
+    return yield* createAccount(record);
   }).pipe(oneInApp(record.service));
 
 const attempt = Effect.fnUntraced(function* attempt(

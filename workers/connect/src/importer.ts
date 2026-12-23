@@ -342,99 +342,102 @@ export const importLive = implement(importAccount, (input) =>
           say("importer.no-identity", { suite: suiteNameOf(given) })
         );
       }
-      // Read again: another sign-in or import may have finished meanwhile.
-      const latest = yield* accountsOf(suite);
-      const current = latest.find((record) => record.account === account);
-      if (current !== undefined && current.site !== site) {
-        return yield* refused(
-          "site",
-          // Neither the label nor the site is said.
-          say("importer.other-site")
-        );
-      }
-      const conflict = yield* conflictOf(latest, {
-        account,
-        person: identity.id,
-        site,
-        suite,
-      });
-      if (conflict !== undefined) {
-        return yield* refused(
-          conflict.kind,
-          // No label and no identity is said: a label may have been made from an identity.
-          conflict.kind === "wrong_person"
-            ? say("importer.wrong-person")
-            : say("importer.already-connected", { suite: suiteNameOf(given) })
-        );
-      }
-      const credentials = yield* Credentials;
-      const accountId = yield* accountIdOf(current);
-      const { expiry: saved, written } = yield* credentials
-        .save(
-          suite,
+      const imported = yield* Effect.gen(function* saving() {
+        // Read again: another sign-in or import may have finished meanwhile.
+        const latest = yield* accountsOf(suite);
+        const current = latest.find((record) => record.account === account);
+        if (current !== undefined && current.site !== site) {
+          return yield* refused(
+            "site",
+            // Neither the label nor the site is said.
+            say("importer.other-site")
+          );
+        }
+        const conflict = yield* conflictOf(latest, {
           account,
-          input.client_id,
-          { ...kept, scopes },
-          given.auth.rotating_refresh_tokens !== true,
-          {
-            accountId,
-            existed: current !== undefined,
-            extras: yield* reviewExtras(suite, tokens.scopes),
-          }
-        )
-        .pipe(
-          Effect.mapError(() =>
-            refused(
-              "store",
-              // The reference is not said: a failure names no secret's name.
-              say("importer.not-saved")
-            )
+          person: identity.id,
+          site,
+          suite,
+        });
+        if (conflict !== undefined) {
+          return yield* refused(
+            conflict.kind,
+            // No label and no identity is said: a label may have been made from an identity.
+            conflict.kind === "wrong_person"
+              ? say("importer.wrong-person")
+              : say("importer.already-connected", { suite: suiteNameOf(given) })
+          );
+        }
+        const credentials = yield* Credentials;
+        const accountId = yield* accountIdOf(current);
+        const { expiry: saved, written } = yield* credentials
+          .save(
+            suite,
+            account,
+            input.client_id,
+            { ...kept, scopes },
+            given.auth.rotating_refresh_tokens !== true,
+            {
+              accountId,
+              existed: current !== undefined,
+              extras: yield* reviewExtras(suite, tokens.scopes),
+            }
           )
+          .pipe(
+            Effect.mapError(() =>
+              refused(
+                "store",
+                // The reference is not said: a failure names no secret's name.
+                say("importer.not-saved")
+              )
+            )
+          );
+        const at = yield* now;
+        const record: AccountRecord = {
+          account,
+          account_id: accountId,
+          checked_at: at,
+          client_id: input.client_id,
+          client_ref: operator.value.client_ref,
+          connected_at: current?.connected_at ?? at,
+          ...saved,
+          identity,
+          ...identityBinding(first),
+          ...signInBinding(service),
+          ...labelsOf(input.labels, current),
+          ...namedBy(current, input.account !== undefined),
+          // An import is the page's alone (callers: "app"): what it brings in carries its mark.
+          ...pageMarkOf(true),
+          on: Object.fromEntries(
+            on.map((member) => [member.id, boundOf(member)])
+          ),
+          // What the person left out before stays so, unless the import turned it on.
+          ...choiceAfter(current, { asked: [], on: on.map(({ id }) => id) }),
+          renewed_at: at,
+          scopes: granted ?? first.auth.scopes,
+          service: suite,
+          ...(site === undefined ? {} : { site }),
+          status: "connected",
+        };
+        // Saved as any sign-in is, and its grant accepted once it is.
+        yield* keepSignIn(
+          {
+            existing: current,
+            grants: credentials,
+            lostAs: "expired",
+            renew: false,
+            service: given,
+            written,
+          },
+          record
         );
-      const at = yield* now;
-      const record: AccountRecord = {
-        account,
-        account_id: accountId,
-        checked_at: at,
-        client_id: input.client_id,
-        client_ref: operator.value.client_ref,
-        connected_at: current?.connected_at ?? at,
-        ...saved,
-        identity,
-        ...identityBinding(first),
-        ...signInBinding(service),
-        ...labelsOf(input.labels, current),
-        ...namedBy(current, input.account !== undefined),
-        // An import is the page's alone (callers: "app"): what it brings in carries its mark.
-        ...pageMarkOf(true),
-        on: Object.fromEntries(
-          on.map((member) => [member.id, boundOf(member)])
-        ),
-        // What the person left out before stays so, unless the import turned it on.
-        ...choiceAfter(current, { asked: [], on: on.map(({ id }) => id) }),
-        renewed_at: at,
-        scopes: granted ?? first.auth.scopes,
-        service: suite,
-        ...(site === undefined ? {} : { site }),
-        status: "connected",
-      };
-      // Saved as any sign-in is, and its grant accepted once it is.
-      yield* keepSignIn(
-        {
-          existing: current,
-          grants: credentials,
-          lostAs: "expired",
-          renew: false,
-          service: given,
-          written,
-        },
-        record
-      );
-      if (latest.every((other) => other.account === account)) {
-        yield* setDefault(suite, account);
-      }
+        if (latest.every((other) => other.account === account)) {
+          yield* setDefault(suite, account);
+        }
+        return { at, record };
+      }).pipe(oneInApp(suite));
       yield* reconcileReviews(suite);
-      yield* announceConnected(suiteName(given), record, at);
+      yield* announceConnected(suiteName(given), imported.record, imported.at);
       // The imported copy has done its job; connect keeps its own.
       // An export left beside the parked copy still holding what was read goes too; one written
       // again meanwhile stays.
@@ -462,9 +465,8 @@ export const importLive = implement(importAccount, (input) =>
         )
       );
       log.set({ connect: { services: on.map((member) => member.id) } });
-      return yield* publicAccount(record);
+      return yield* publicAccount(imported.record);
     }).pipe(
-      oneInApp(suite),
       Effect.mapError((failure) =>
         // A SignInFailed here is one this import raised, in connect's words.
         failure._tag === "SignInFailed" && where !== undefined

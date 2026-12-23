@@ -415,6 +415,39 @@ test("an account put back from the store is not made under a name that is someon
   );
 });
 
+test("a rename waits for a sign-in that is getting the same name in another suite", async () => {
+  const slow = makeWorld({}, ({ payload }, proceed) =>
+    inScope("connect.accounts")(payload)
+      ? Effect.yieldNow.pipe(
+          Effect.repeat({ times: 200 }),
+          Effect.andThen(proceed)
+        )
+      : proceed
+  );
+  await world(slow)(
+    Effect.gen(function* together() {
+      yield* pressAs("u-bob", "bob");
+      const projects = ALL.find(({ id }) => id === "projects");
+      assert.ok(projects !== undefined);
+      const { url } = yield* (yield* SignIns).start(projects, "work");
+      provider.person = { email: "ada@example.com", id: "u-ada" };
+      yield* Effect.all(
+        [
+          (yield* SignIns).finish(provider.consent(url)),
+          renameAccountLive
+            .handler({ account: "bob", service: "google", to: "work" })
+            .pipe(Effect.exit),
+        ],
+        { concurrency: "unbounded" }
+      );
+      const all = yield* accountsOf();
+      const owners = all.filter(({ account }) => account === "work");
+      assert.equal(owners.length, 1, "one of the two is called work");
+      assert.equal(all.length, 2);
+    })
+  );
+});
+
 test("a name a person chose, taken by someone else in another suite, gets a number", async () => {
   await world()(
     Effect.gen(function* chosen() {
