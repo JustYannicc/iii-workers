@@ -75,6 +75,7 @@ import {
 } from "./functions.ts";
 import { gitHubCliLayer } from "./github-cli.ts";
 import { gitHubSignInsLive } from "./github-sign-in.ts";
+import { listenForLogin } from "./github-socket.ts";
 import { gitHubTokensLive } from "./github-tokens.ts";
 import { identityCenterLayer } from "./identity-center.ts";
 import { checkImportLive } from "./import-check.ts";
@@ -504,6 +505,10 @@ runMain(
     recovery,
     consoleUiLayer,
     pinsChecked,
+    // On a fiber of its own: it goes on for as long as connect runs, and holds nothing else up.
+    Layer.effectDiscard(
+      listenForLogin(process.env.CONNECT_GITHUB_SOCKET).pipe(Effect.forkScoped)
+    ),
     consolesChecked,
     iconSchedule.layer
   ).pipe(

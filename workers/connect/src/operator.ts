@@ -33,6 +33,9 @@
 // CONNECT_GITHUB_CLI   GitHub's command line tool, gh, relative to connect's working directory or
 //                      absolute: connect runs it to sign a person in to GitHub (client.type
 //                      github_cli). Unset: gh, as PATH finds it.
+// CONNECT_GITHUB_SOCKET Where connect listens for the service on this machine that may have the
+//                      GitHub login made with gh: an absolute path in a folder only the two can
+//                      enter (github-socket.ts). Unset: nowhere.
 import { Context, Layer, Schema } from "effect";
 
 import { publicAddress } from "./addresses.ts";
