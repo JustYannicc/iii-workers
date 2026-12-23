@@ -10,6 +10,7 @@ import {
   InputGroupInput,
 } from "console-blocks/ui/input-group";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { useState } from "react";
 import type { ComponentProps } from "react";
 
 /** One known value: what the person reads, and what it stands for. */
@@ -39,26 +40,41 @@ export const ChoiceInput = ({
   readonly value: string;
   readonly onChange: (value: string) => void;
 }) => {
+  // What is being typed, shown as typed: a value on the list takes its name only once the person
+  // leaves the field, or they could not correct it.
+  const [typed, setTyped] = useState<string>();
   const picked = options.find((each) => each.value === value) ?? null;
   return (
     <Combobox.Root
-      inputValue={picked?.label ?? value}
+      inputValue={typed ?? picked?.label ?? value}
       items={options}
       onInputValueChange={(text, { reason }) => {
         // Leaving the field empties a text that is not in the list; what was typed stays here.
         if (reason === "input-change") {
+          setTyped(text);
           onChange(valueOf(options, text));
         }
       }}
-      onValueChange={(next: Choice | null) => {
+      onValueChange={(next: Choice | null, details) => {
+        if (details.reason === "escape-key") {
+          // It would clear the field; the sheet around it closes instead.
+          details.allowPropagation();
+          return;
+        }
         if (next !== null) {
+          setTyped(undefined);
           onChange(next.value);
         }
       }}
       value={picked}
     >
       <InputGroup>
-        <Combobox.Input render={<InputGroupInput {...input} />} />
+        <Combobox.Input
+          onBlur={() => {
+            setTyped(undefined);
+          }}
+          render={<InputGroupInput {...input} />}
+        />
         <InputGroupAddon align="inline-end">
           <Combobox.Trigger
             render={
