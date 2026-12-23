@@ -188,30 +188,31 @@ test("of two sign-ins saved for one account at once, only the one it has now liv
   });
 });
 
-test("of two codes for a new account, the later says connected too, and only its token ends", async () => {
+/**
+ * Two codes for one new account: the second is asked for while the first one's account is being
+ * written, and entered once the first is over.
+ */
+const twoCodes = async (afterFirst: Effect.Effect<void> = Effect.void) => {
   let held = false;
   const reached = Promise.withResolvers<null>();
   const release = Promise.withResolvers<null>();
-  const { click, ended, github, lines, made, run } = await world(
+  const made = await world(
     {},
     {
-      // The first sign-in waits just before its account is written.
       intercept: (asked, proceed) => {
-        if (
-          held ||
-          asked.functionId !== stateSwap.id ||
-          !JSON.stringify(asked.payload).includes('"scope":"connect.accounts"')
-        ) {
+        if (held || !writes(asked, stateSwap.id, "connect.accounts")) {
           return proceed;
         }
         held = true;
         reached.resolve(null);
         return Effect.promise(async () => await release.promise).pipe(
-          Effect.andThen(proceed)
+          Effect.andThen(proceed),
+          Effect.tap(() => afterFirst)
         );
       },
     }
   );
+  const { click, ended, github, run } = made;
   const one = await click();
   await github.enter(FIRST);
   await reached.promise;
@@ -219,11 +220,17 @@ test("of two codes for a new account, the later says connected too, and only its
   const other = await click();
   assert.notEqual(one.attempt, other.attempt);
   release.resolve(null);
-  assert.equal(await ended(one.attempt), "done");
+  const first = await ended(one.attempt);
   await github.enter(SECOND);
   assert.equal(await ended(other.attempt), "done");
   await run(sweep);
   await waitForRevoked(github, SECOND);
+  return { ...made, first };
+};
+
+test("of two codes for a new account, the later says connected too, and only its token ends", async () => {
+  const { first, lines, made } = await twoCodes();
+  assert.equal(first, "done");
   assert.equal(made.secrets.get("GH_TOKEN"), FIRST);
   // The first one's was never to go.
   assert.ok(!lines.some((line) => line.includes("still in use here")));
@@ -231,6 +238,12 @@ test("of two codes for a new account, the later says connected too, and only its
     made.events.map(({ status }) => status),
     ["connected"]
   );
+});
+
+test("of two codes for a new account, the later writes the copy the first could not, its answer lost", async () => {
+  const { first, made } = await twoCodes(Effect.die(new Error("answer lost")));
+  assert.equal(first, "failed");
+  assert.equal(made.secrets.get("GH_TOKEN"), FIRST);
 });
 
 test("the token of an account that already waited for a sign-in ends too", async () => {

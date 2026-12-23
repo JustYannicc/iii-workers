@@ -201,7 +201,7 @@ export interface Finished {
   readonly record: AccountRecord;
   /** Services the person asked for but did not grant what they need. */
   readonly withheld: readonly string[];
-  /** Another sign-in of the same person made the account meanwhile: nothing of this one was kept. */
+  /** Another sign-in of the same person made the account meanwhile: only this one's choice was kept. */
   readonly overtaken?: true;
   /** The sign-in had already finished: this is its result again, and nothing was done now. */
   readonly again?: true;
@@ -676,9 +676,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const listed = yield* listedWith(suite);
         const theirs = madeMeanwhile(
           {
-            on: attempt.startedOn,
-            services: attempt.services.map(({ id }) => id),
+            leftOut: attempt.leftOut,
+            on: Object.fromEntries(
+              on.map((member) => [member.id, boundOf(member)])
+            ),
+            scopes: granted,
             site: attempt.site,
+            startedOn: attempt.startedOn,
           },
           existing,
           (record) =>
@@ -689,7 +693,16 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             record.client_id === attempt.clientId
         );
         if (theirs !== undefined) {
-          return { at: undefined, record: theirs };
+          // Its sign-in stays the other's; what the person chose in this one is kept all the same.
+          const withChoice = (current: AccountRecord) =>
+            rechosen(current, {
+              asked: attempt.services.map(({ id }) => id),
+              leftOut: keptOut(current, attempt.leftOut, listed),
+              notFor: cannot.map(({ id }) => id),
+              on: Object.keys(onOf(current)),
+            });
+          yield* savedAfterwards(updateAccount(theirs, withChoice));
+          return { at: undefined, record: withChoice(theirs) };
         }
         const lost = lostSince(attempt, existing, registered);
         if (lost !== undefined) {
@@ -933,10 +946,6 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           identity
         ).pipe(oneInApp(suite));
         const { at, record } = kept;
-        if (at === undefined) {
-          // Announced, and copied where it goes, by the sign-in that made it.
-          return { overtaken: true, record, service, withheld: [] } as const;
-        }
         // A declared service's copy, now: over a key kept elsewhere only with this attempt's
         // own consent. The sign-in stands whatever the copy comes to; the row says so.
         yield* copyPasted(
@@ -951,6 +960,18 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             Effect.logWarning("its declared copy was not written", cause)
           )
         );
+        if (at === undefined) {
+          // Announced by the sign-in that made it.
+          const has = onOf(record);
+          return {
+            overtaken: true,
+            record,
+            service,
+            withheld: left
+              .filter(({ id }) => !Object.hasOwn(has, id))
+              .map(({ name }) => name),
+          } as const;
+        }
         yield* savedAfterwards(
           announceConnected(
             suiteName(service),

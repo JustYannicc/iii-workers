@@ -96,26 +96,39 @@ export const changedSince = (
 /**
  * The account another sign-in of the same person made while this one waited, if that is all that
  * changed: this one began on no account, and the one there now is connected, theirs, at the same
- * address and has on what this one asked for. The person is connected then, whichever finished
- * first, and this one keeps nothing of its own.
+ * address, and has all this one would have made and nothing the person left out in it. The person
+ * is connected then, whichever finished first, and this one's sign-in is not kept.
  */
 export const madeMeanwhile = (
-  started: {
+  sought: {
     /** The account id it began on (accountStartedOn). */
-    readonly on: string | undefined;
-    readonly services: readonly string[];
+    readonly startedOn: string | undefined;
+    /** What it would turn on, each with the address it is for (boundOf). */
+    readonly on: Readonly<Record<string, string>>;
+    readonly leftOut?: readonly string[] | undefined;
+    readonly scopes?: readonly string[];
     readonly site?: string | undefined;
   },
   existing: AccountRecord | undefined,
   isPerson: (record: AccountRecord) => boolean
-): AccountRecord | undefined =>
-  started.on === undefined &&
-  existing?.status === "connected" &&
-  existing.site === started.site &&
-  isPerson(existing) &&
-  started.services.every((id) => Object.hasOwn(onOf(existing), id))
-    ? existing
-    : undefined;
+): AccountRecord | undefined => {
+  if (
+    sought.startedOn !== undefined ||
+    existing?.status !== "connected" ||
+    existing.site !== sought.site ||
+    !isPerson(existing)
+  ) {
+    return undefined;
+  }
+  const has = onOf(existing);
+  const hasAll =
+    Object.entries(sought.on).every(([id, bound]) => has[id] === bound) &&
+    (sought.scopes ?? []).every((scope) => existing.scopes.includes(scope));
+  const hasLeftOut = (sought.leftOut ?? []).some((id) =>
+    Object.hasOwn(has, id)
+  );
+  return hasAll && !hasLeftOut ? existing : undefined;
+};
 
 /** Asked again a little later when the store did not answer. */
 const again = { schedule: Schedule.exponential("200 millis"), times: 2 };
