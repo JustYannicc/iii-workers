@@ -10,6 +10,14 @@ import { asksOf, checksOf, lookedAgain } from "./turned-away.ts";
 const redirectsOf = (site: Site) =>
   "endpoint" in site.signed_in ? site.signed_in.redirects : undefined;
 
+/** The pages the site stops a person at while they sign in, such as to approve it on a phone. */
+const stopsAt = (site: Site, path: string) => {
+  const { challenge = [], consent = [] } = redirectsOf(site) ?? {};
+  return [...challenge, ...consent].some(
+    (place) => path === place || path.startsWith(`${place}/`)
+  );
+};
+
 /** The pages the site signs a person in on, or stops them at on the way. */
 export const onTheWay = (site: Site, path: string) => {
   const redirects = redirectsOf(site);
@@ -73,12 +81,13 @@ export const stillSigningIn = (tab: Tab, site: Site) =>
       signingInOn(site, seen)
         ? {
             /**
-             * Nobody is in there, whatever they press: a page that is not the app's own, or one
-             * that asks for a password, a code or a security check. An address asked for on the
+             * Nobody is in there, whatever they press: a page that is not the app's own, one the
+             * site stops them at, or one that asks for a password, a code or a security check. An address asked for on the
              * app's own page can be a newsletter's.
              */
             asks:
               !isOwn(site, seen.origin) ||
+              stopsAt(site, seen.path) ||
               seen.matched.includes("asks") ||
               !["fine", "signed_out"].includes(classify(seen.matched)),
             page: [seen.origin, seen.path, ...seen.matched.toSorted()].join(
@@ -88,5 +97,5 @@ export const stillSigningIn = (tab: Tab, site: Site) =>
         : undefined
     ),
     lookedAgain,
-    Effect.orElseSucceed(() => ({ asks: false, page: "unseen" }))
+    Effect.orElseSucceed(() => ({ asks: true, page: "unseen" }))
   );

@@ -141,6 +141,12 @@ interface Fitted {
   readonly unconfirmedLeftOut: boolean;
 }
 
+export interface FitOptions {
+  readonly keys?: readonly string[] | undefined;
+  /** Whether the account's own session still works, as far as anyone knows. */
+  readonly ownWorks?: boolean | undefined;
+}
+
 /**
  * The secret's text for `held`, as `encode` writes it, and how it came to fit: its own size, and
  * how many of the pages' entries were left out. `keys` are the entries the site's headers come
@@ -149,7 +155,7 @@ interface Fitted {
 export const fitted = (
   held: Held,
   encode: (held: Held) => string,
-  keys: readonly string[] = []
+  { keys = [], ownWorks = true }: FitOptions = {}
 ): Fitted => {
   const whole = encode(held);
   const bytes = sizeOf(whole);
@@ -158,11 +164,18 @@ export const fitted = (
     return { bytes, leftOut: 0, text, unconfirmedLeftOut: false };
   }
   const named = new Set(keys);
-  // The account's own session works: it gives up nothing for a sign-in nobody could confirm.
   const both = held.session !== undefined && held.unconfirmed !== undefined;
+  // One that works gives up nothing for a sign-in nobody could confirm. One that no longer does
+  // gives way to it first.
+  const spared = both && ownWorks;
   const order = entriesOf(held)
-    .filter(({ key, of }) => !named.has(key) && !(both && of === "session"))
-    .toSorted((a, b) => rank(a) - rank(b) || b.size - a.size)
+    .filter(({ key, of }) => !named.has(key) && !(spared && of === "session"))
+    .toSorted(
+      (a, b) =>
+        Number(a.of === "unconfirmed") - Number(b.of === "unconfirmed") ||
+        rank(a) - rank(b) ||
+        b.size - a.size
+    )
     .map(placeOf);
   const leaving = (count: number) =>
     packed(encode(without(held, new Set(order.slice(0, count)))));
@@ -180,9 +193,9 @@ export const fitted = (
       low = middle + 1;
     }
   }
-  return best === undefined && both
+  return best === undefined && spared
     ? {
-        ...fitted({ session: held.session }, encode, keys),
+        ...fitted({ session: held.session }, encode, { keys }),
         bytes,
         unconfirmedLeftOut: true,
       }

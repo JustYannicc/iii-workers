@@ -521,7 +521,7 @@ test("a thousand small entries are fitted at once, and a named key is never left
       tries += 1;
       return JSON.stringify(held);
     },
-    ["basket"]
+    { keys: ["basket"] }
   );
   assert.ok(text !== undefined && Buffer.byteLength(text) <= 65_536);
   assert.ok(leftOut > 900 && leftOut < 1000);
@@ -593,6 +593,46 @@ test("a kept sign-in that does not fit beside the working session is left out, n
     Schema.fromJsonString(Schema.Struct({ session: SavedSchema }))
   )(unpacked(text));
   assert.deepEqual(kept.session.storage, full.storage);
+});
+
+test("an old session that no longer works makes room for a new sign-in nobody could confirm", async () => {
+  const at = "https://shop.example.com";
+  const old = { ...session, storage: { [at]: small(60) } };
+  const fresh = {
+    ...waiting,
+    session: {
+      ...session,
+      cookies: [{ name: "sid", value: noise(4) }],
+      storage: { [at]: { mine: noise(2) } },
+    },
+  };
+  const keeping = async (ownWorks: boolean) => {
+    const vault = new Map<string, string>();
+    const { layer } = engine(vault);
+    return await run(
+      layer,
+      Effect.gen(function* flow() {
+        const sessions = yield* Sessions;
+        yield* sessions.write("shop", "personal", old, { fresh: true });
+        yield* sessions.writeUnconfirmed("shop", "personal", fresh, {
+          ownWorks,
+        });
+        return {
+          kept: yield* sessions.readUnconfirmed("shop", "personal"),
+          own: yield* sessions.read("shop", "personal"),
+        };
+      })
+    );
+  };
+  const refused = await keeping(true);
+  assert.ok(refused._tag === "Failure");
+  const kept = await keeping(false);
+  assert.ok(kept._tag === "Success", JSON.stringify(kept));
+  assert.deepEqual(Option.getOrUndefined(kept.success.kept), fresh);
+  assert.deepEqual(
+    Option.getOrUndefined(kept.success.own)?.cookies,
+    old.cookies
+  );
 });
 
 test("cookies too large for a secret fail the save and leave the account's place as it was", async () => {
