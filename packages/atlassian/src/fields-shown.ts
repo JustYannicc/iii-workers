@@ -1,0 +1,221 @@
+// Holds every line to the call it stands for (`atlassian/testing`): each field an asking function
+// takes, at any depth, has to change what the person reads. A worker's test gives one full call per
+// function; a field added later, to a mark or by Atlassian, fails until the line shows it.
+import { Predicate } from "effect";
+import type { Schema } from "effect";
+
+import type { Given } from "./given.ts";
+import { takenBy } from "./marks.ts";
+import type { Marks } from "./marks.ts";
+import { PEOPLE } from "./people.ts";
+
+/** A call that has every field its function takes, by the function's key in the marks. */
+export interface Example {
+  readonly call: Given;
+  /** Another value for a field that takes only some (`body.state`), by its path. */
+  readonly others?: Readonly<Record<string, Schema.Json>>;
+}
+
+const REFUSED = "This will be refused";
+
+type Path = readonly (number | string)[];
+
+const isRecord = (value: Schema.Json | undefined): value is Schema.JsonObject =>
+  Predicate.isObject(value);
+
+const isList = (value: Schema.Json | undefined): value is Schema.JsonArray =>
+  Array.isArray(value);
+
+/** `value` with a field nobody takes. */
+const withStranger = (value: Schema.JsonObject): Schema.JsonObject =>
+  Object.fromEntries([...Object.entries(value), ["aStranger", "q"]]);
+
+/** `value` with what stands at `path` changed; taken away for undefined. */
+const changedAt = (
+  value: Schema.Json,
+  path: Path,
+  change: (old: Schema.Json) => Schema.Json | undefined
+): Schema.Json => {
+  const [step, ...rest] = path;
+  if (Array.isArray(value)) {
+    return value.flatMap((item: Schema.Json, index) => {
+      if (index !== step) {
+        return [item];
+      }
+      const next =
+        rest.length === 0 ? change(item) : changedAt(item, rest, change);
+      return next === undefined ? [] : [next];
+    });
+  }
+  return isRecord(value)
+    ? Object.fromEntries(
+        Object.entries(value).flatMap(([name, item]) => {
+          if (name !== step) {
+            return [[name, item]];
+          }
+          const next =
+            rest.length === 0 ? change(item) : changedAt(item, rest, change);
+          return next === undefined ? [] : [[name, next]];
+        })
+      )
+    : value;
+};
+
+interface Places {
+  readonly leaves: readonly Path[];
+  readonly objects: readonly Path[];
+}
+
+/** Every place in `value` that holds no other, and every object in it. */
+const placesIn = (value: Schema.Json, at: Path = []): Places => {
+  const inside = Array.isArray(value)
+    ? value.map((item: Schema.Json, index) => placesIn(item, [...at, index]))
+    : Object.entries(isRecord(value) ? value : {}).map(([name, item]) =>
+        placesIn(item, [...at, name])
+      );
+  return {
+    leaves: inside.length === 0 ? [at] : inside.flatMap(({ leaves }) => leaves),
+    objects: [
+      ...(isRecord(value) ? [at] : []),
+      ...inside.flatMap(({ objects }) => objects),
+    ],
+  };
+};
+
+/** The nearest thing to `old` that is something else: its last letter or digit is another. */
+const another = (old: Schema.Json): Schema.Json => {
+  if (Predicate.isString(old)) {
+    const last = old.slice(-1);
+    const next = /\d/u.test(last) ? String((Number(last) + 1) % 10) : "q";
+    return `${old.slice(0, -1)}${last === next ? "w" : next}`;
+  }
+  if (Predicate.isNumber(old)) {
+    return old + 1;
+  }
+  return Predicate.isBoolean(old) ? !old : "q";
+};
+
+/** What stands at `path`. */
+const standsAt = (value: Schema.Json, path: Path): Schema.Json | undefined => {
+  let here: Schema.Json | undefined = value;
+  for (const step of path) {
+    const held: Schema.Json | undefined = here;
+    if (isList(held)) {
+      here = held[Number(step)];
+    } else {
+      here = isRecord(held) ? held[String(step)] : undefined;
+    }
+  }
+  return here;
+};
+
+/** Whether `path` lies in a formatted text, which refuses whatever it cannot say. */
+const isInText = (call: Schema.Json, path: Path) =>
+  path.some((_, index) => {
+    const above = standsAt(call, path.slice(0, index));
+    return isRecord(above) && above.type === "doc";
+  });
+
+/** Whether `path` holds an account id: its place in the line is the person's name. */
+const isPerson = (call: Schema.Json, path: Path) => {
+  const mention = standsAt(call, path.slice(0, -2));
+  return (
+    path.at(-1) === PEOPLE ||
+    (path.at(-1) === "id" && isRecord(mention) && mention.type === "mention")
+  );
+};
+
+/** What is wrong with one function's line, on its example. */
+const problemsOf = (
+  { call, others = {} }: Example,
+  taken: readonly string[],
+  ids: readonly string[],
+  line: (given: Given) => string
+): string[] => {
+  const shown = line(call);
+  if (shown.startsWith(REFUSED)) {
+    return [`its example is refused: ${shown}`];
+  }
+  const asLine = (value: Schema.Json) => (isRecord(value) ? line(value) : "");
+  const { leaves, objects } = placesIn(call);
+  const lacks = taken.filter(
+    (field) =>
+      !leaves.some((leaf) => {
+        const path = leaf.filter((step) => Predicate.isString(step)).join(".");
+        return path === field || path.startsWith(`${field}.`);
+      })
+  );
+  return [
+    ...lacks.map((field) => `its example has no ${field}`),
+    ...leaves.flatMap((leaf) => {
+      const path = leaf.join(".");
+      const field = leaf.filter((step) => Predicate.isString(step)).join(".");
+      // An id's place in the line is its name's, which is tried under `names`.
+      if (ids.includes(field) || isPerson(call, leaf)) {
+        return [];
+      }
+      const other = others[path];
+      const changed = asLine(
+        changedAt(call, leaf, (old) => other ?? another(old))
+      );
+      if (changed === shown) {
+        return [`${path} does not show`];
+      }
+      return changed.startsWith(REFUSED) &&
+        !path.startsWith("names.") &&
+        !isInText(call, leaf)
+        ? [`${path} was only tried with a value it does not take; give another`]
+        : [];
+    }),
+    ...objects.flatMap((at) => {
+      const path = [...at, "aStranger"].join(".");
+      const with_ = asLine(
+        at.length === 0
+          ? withStranger(call)
+          : changedAt(call, at, (old) =>
+              isRecord(old) ? withStranger(old) : old
+            )
+      );
+      return with_ === shown
+        ? [`${path} would be sent, or dropped, unseen`]
+        : [];
+    }),
+  ];
+};
+
+/**
+ * What the lines of `functions` leave out, tried on one example per function that asks; empty when
+ * everything shows.
+ */
+export const unshownFields = <S, F, R>(
+  functions: {
+    readonly contracts: readonly { readonly id: string }[];
+    readonly marks: Marks<S, F, R>;
+    readonly lineOf: (id: string, given: Given) => string | undefined;
+  },
+  examples: Readonly<Record<string, Example>>
+): string[] => {
+  const asking = Object.entries(functions.marks).flatMap(([key, mark]) =>
+    "asks" in mark ? [{ key, mark }] : []
+  );
+  const keys = new Set(asking.map(({ key }) => key));
+  return [
+    ...Object.keys(examples).flatMap((key) =>
+      keys.has(key) ? [] : [`${key} does not ask, and has an example`]
+    ),
+    ...asking.flatMap(({ key, mark }) => {
+      const example = examples[key];
+      const id = functions.contracts.find((contract) =>
+        contract.id.endsWith(`::${key}`)
+      )?.id;
+      return example === undefined || id === undefined
+        ? [`${key} has no example`]
+        : problemsOf(
+            example,
+            takenBy(mark),
+            Object.values(mark.asks.names).flatMap((name) => name.of),
+            (given) => functions.lineOf(id, given) ?? ""
+          ).map((problem) => `${key}: ${problem}`);
+    }),
+  ];
+};

@@ -1,4 +1,5 @@
-export { apiFunctions, multipart, scopeRefusal } from "./api.ts";
+export { apiFunctions, multipart } from "./api.ts";
+export { scopeRefusal } from "./scopes.ts";
 export type { Operation, OperationTable, Refusal, Sender } from "./api.ts";
 export { fromAdf, toAdf } from "./adf.ts";
 export {
@@ -19,3 +20,21 @@ export {
 } from "./sites.ts";
 export { atlassian } from "./suite.ts";
 export type { Product } from "./suite.ts";
+export { listAt, textAt, textsAt, valueAt } from "./given.ts";
+export type { Given } from "./given.ts";
+export { markedFunctions } from "./marked.ts";
+export { asking } from "./marks.ts";
+export type { LineOf, Mark, Marks } from "./marks.ts";
+export { NotWhatWasApproved, one, several } from "./names.ts";
+export type { Name, Names } from "./names.ts";
+export {
+  calledAs,
+  either,
+  exact,
+  exactList,
+  richText,
+  someone,
+  words,
+} from "./shows.ts";
+export type { Show } from "./shows.ts";
+export { cut, listing, quoted, whole, wholeList } from "./words.ts";

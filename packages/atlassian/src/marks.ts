@@ -1,0 +1,222 @@
+// What each generated write does in a person's name: a worker's marks.ts names every one, a line
+// each, for a reader to check against Atlassian's documentation. Nothing is derived from a name or
+// a method, and a write without an entry stops the worker, its tests and `pnpm check:worker`.
+import type { Effect, Schema } from "effect";
+
+import type { Operation, OperationTable, Refusal } from "./api.ts";
+import { textAt, valueAt } from "./given.ts";
+import type { Given } from "./given.ts";
+import { namesGiven, several } from "./names.ts";
+import type { Name, Names } from "./names.ts";
+import { isField, takingProblems } from "./narrow.ts";
+import { PEOPLE, peopleIn } from "./people.ts";
+import type { Show } from "./shows.ts";
+import { listing, whole, wholeList } from "./words.ts";
+
+/** What a line is made of: the call, and the names it carries. */
+export interface LineOf<K extends string> {
+  readonly given: Given;
+  /** How long a text of the person's may be; people and addresses are never shortened. */
+  readonly most: number;
+  /** The one name under `key`; empty when this call has none. */
+  readonly name: (key: K) => string;
+  /** The several names under `key`. */
+  readonly names: (key: K) => readonly string[];
+  /** The name of somebody the call names by account id. */
+  readonly person: (id: string) => string;
+  /** The text or number at a path of the call (`body.name`); empty when it has none. */
+  readonly text: (path: string) => string;
+}
+
+/** How a function asks: what it takes, the names its call carries, and the line made of them. */
+export interface Asking<S, F, R> {
+  readonly names: Names<S, F, R>;
+  /** Every field it takes. Each shows in the line; anything else is refused. */
+  readonly takes: readonly string[];
+  readonly line: (given: Given, most: number) => Line;
+}
+
+/** A line, or the field of the call that no words can show. */
+export type Line = { readonly says: string } | { readonly cannotShow: string };
+
+/**
+ * How a function asks, for a worker's own site, failures and services:
+ * `const asks = asking<Site, Failure, R>({ people })`, then `asks({ … })` per function. `people`
+ * reads what the people of a call are called, in the order of the ids it is given.
+ */
+export const asking =
+  <S, F, R>(reads: {
+    readonly people: (
+      ids: readonly string[],
+      at: S
+    ) => Effect.Effect<readonly string[] | undefined, F, R>;
+  }) =>
+  <K extends string = never>(how: {
+    /** What the things it names by id are called; people are looked up by themselves. */
+    readonly names?: Readonly<Record<K, Name<S, F, R>>>;
+    /** Fields that hold an account id under another name than `accountId`. */
+    readonly people?: readonly string[];
+    /** What the call does. */
+    readonly says: (call: LineOf<K>) => string;
+    /** The fields `says` shows, and no other: a test holds each to it. */
+    readonly said: readonly string[];
+    /** Every other field it takes, and how it shows after that. */
+    readonly also?: Readonly<Record<string, Show>>;
+  }): Asking<S, F, R> => {
+    const also = Object.entries(how.also ?? {});
+    const named: Names<S, F, R> = how.names ?? {};
+    const everyone = (given: Given) => peopleIn(given, how.people ?? []);
+    return {
+      line: (given, most) => {
+        const ids = everyone(given);
+        const people = namesGiven(given, "people");
+        const call: LineOf<string> = {
+          given,
+          most,
+          name: (key) => namesGiven(given, key)[0] ?? "",
+          names: (key) => namesGiven(given, key),
+          person: (id) => people[ids.indexOf(id)] ?? id,
+          text: (path) => textAt(given, ...path.split(".")) ?? "",
+        };
+        const parts: string[] = [];
+        for (const [path, show] of also) {
+          const value = valueAt(given, ...path.split("."));
+          const part = value === undefined ? "" : show(value, call);
+          if (part === undefined) {
+            return { cannotShow: path };
+          }
+          parts.push(part);
+        }
+        const rest = listing(...parts.filter((part) => part !== ""));
+        const does = how.says(call);
+        const says = rest === "" ? does : `${does}: ${rest}`;
+        // Whoever stands in a text that was cut, or in one that calls them otherwise.
+        const unnamed = people.filter((name) => !says.includes(whole(name)));
+        return {
+          says:
+            unnamed.length === 0
+              ? says
+              : `${says}. It names ${wholeList(unnamed)}`,
+        };
+      },
+      names: {
+        ...named,
+        people: several({
+          count: (given) => everyone(given).length,
+          description:
+            "Everyone the call names by account id, by their name at Atlassian, each once; left out when it names nobody.",
+          of: [...(how.people ?? []), PEOPLE],
+          read: (given, at) => reads.people(everyone(given), at),
+        }),
+      },
+      takes: [...how.said, ...also.map(([path]) => path)],
+    };
+  };
+
+interface Marked {
+  /** Why it has this mark, in one sentence. */
+  readonly why: string;
+}
+
+/** What a function that acts leaves out, and what it hands back. */
+export interface Acts<S, F, R> {
+  /**
+   * What it replaces, read just before it, so that whoever asked can put it back. The function
+   * then answers `{ answer, before }`; what cannot be read refuses the call.
+   */
+  readonly before?: (given: Given, at: S) => Effect.Effect<Schema.Json, F, R>;
+  /** Fields left out on purpose, each with why; the contract's description says it. */
+  readonly without?: Readonly<Record<string, string>>;
+  /** Why a call is refused, unsent, for what it says; undefined when it is not. */
+  readonly refusedFor?: (given: Given) => string | undefined;
+}
+
+/** It runs: the person's own things. */
+interface Runs<S, F, R> extends Acts<S, F, R>, Marked {
+  readonly mark: "nobody_else";
+  /** Every field it takes; anything else is refused. */
+  readonly takes: readonly string[];
+}
+/** It asks, by its line. */
+interface Asks<S, F, R> extends Acts<S, F, R>, Marked {
+  readonly mark: "sends";
+  readonly asks: Asking<S, F, R>;
+}
+/** It always refuses: `mark` is what it would be, `refuses` why, `route` what would let it. */
+interface Refuses extends Marked {
+  readonly mark: "administers" | "nobody_else" | "sends";
+  readonly refuses: string;
+  readonly route: string;
+}
+
+export type Mark<S, F, R> = Asks<S, F, R> | Refuses | Runs<S, F, R>;
+
+/** The fields a function that acts takes. */
+export const takenBy = <S, F, R>(mark: Asks<S, F, R> | Runs<S, F, R>) =>
+  "asks" in mark ? mark.asks.takes : mark.takes;
+
+/** Every write of a worker's tables, by `<segment>::<operation>` (`api::add-comment`). */
+export type Marks<S, F, R> = Readonly<Record<string, Mark<S, F, R>>>;
+
+/** An operation's key in the marks. */
+export const markKey = (table: OperationTable, operation: Operation) =>
+  `${table.segment}::${operation.name}`;
+
+/** The writes of `tables`, in order, each by its key. */
+export const writesOf = (tables: readonly OperationTable[]) =>
+  tables.flatMap((table) =>
+    table.operations
+      .filter((operation) => operation.effect === "write")
+      .map((operation) => ({
+        key: markKey(table, operation),
+        operation,
+        table,
+      }))
+  );
+
+/**
+ * What is wrong with `marks`: a write without an entry, an entry for no write, one that says it
+ * acts though it is never sent, and one that leaves out a field the operation does not have.
+ */
+export const marksProblems = <S, F, R>(
+  tables: readonly OperationTable[],
+  marks: Marks<S, F, R>,
+  never: (table: OperationTable, operation: Operation) => Refusal | undefined
+): string[] => {
+  const writes = writesOf(tables);
+  const known = new Set(writes.map(({ key }) => key));
+  return [
+    ...writes.flatMap(({ key, operation, table }) => {
+      const mark = marks[key];
+      if (mark === undefined) {
+        return [
+          `${key} (${operation.method} ${operation.path}) has no entry. Read what it does in Atlassian's documentation and mark it`,
+        ];
+      }
+      if ("refuses" in mark) {
+        return [];
+      }
+      const refusal = never(table, operation);
+      const taken = takenBy(mark);
+      const { input } = operation;
+      return [
+        ...(refusal === undefined
+          ? []
+          : [
+              `${key} is never sent, so its entry has to say refuses: ${refusal.reason}`,
+            ]),
+        ...takingProblems(table, input, taken).map(
+          (problem) => `${key} ${problem}`
+        ),
+        ...Object.keys(mark.without ?? {}).flatMap((field) =>
+          isField(table, input, field) && !taken.includes(field)
+            ? []
+            : [`${key} cannot leave out ${field}: it takes it, or has none`]
+        ),
+      ];
+    }),
+    ...Object.keys(marks).flatMap((key) =>
+      known.has(key) ? [] : [`${key} is no write of Atlassian's documents`]
+    ),
+  ];
+};

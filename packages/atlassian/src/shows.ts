@@ -1,0 +1,89 @@
+// How a field of a call shows in the line the person reads. Each gives its field's value in words,
+// or undefined when it cannot, and then the call is refused: what nobody was shown is never sent.
+import { Predicate } from "effect";
+import type { Schema } from "effect";
+
+import type { LineOf } from "./marks.ts";
+import { shownText } from "./shown-adf.ts";
+import { cut, whole, wholeList } from "./words.ts";
+
+export type Show = (
+  value: Schema.Json,
+  call: LineOf<string>
+) => string | undefined;
+
+const NOTHING = "none";
+
+const textOf = (value: Schema.Json) =>
+  Predicate.isString(value) || Predicate.isNumber(value)
+    ? String(value)
+    : undefined;
+
+/** A text of the person's: cut where it is long, with how long it is. */
+export const words =
+  (label: string): Show =>
+  (value, { most }) => {
+    const text = value === null ? undefined : textOf(value);
+    if (value === null) {
+      return `${label} ${NOTHING}`;
+    }
+    return text === undefined ? undefined : `${label} ${cut(text, most)}`;
+  };
+
+/** A formatted text, or a plain one that may mention people. */
+export const richText =
+  (label: string): Show =>
+  (value, { most, person }) => {
+    if (value === null) {
+      return `${label} ${NOTHING}`;
+    }
+    const text = shownText(value, person);
+    return text === undefined ? undefined : `${label} ${cut(text, most)}`;
+  };
+
+/** A name, an address, a date or a number: never cut. */
+export const exact =
+  (label: string): Show =>
+  (value) => {
+    if (value === null) {
+      return `${label} ${NOTHING}`;
+    }
+    const text = textOf(value);
+    return text === undefined ? undefined : `${label} ${whole(text)}`;
+  };
+
+/** Several names, each whole. */
+export const exactList =
+  (label: string): Show =>
+  (value) => {
+    const each: readonly Schema.Json[] = Array.isArray(value) ? value : [value];
+    const known = each.flatMap((item) => textOf(item) ?? []);
+    const list = known.length === 0 ? NOTHING : wholeList(known);
+    return known.length === each.length ? `${label} ${list}` : undefined;
+  };
+
+/** One of two things said in words. */
+export const either =
+  (yes: string, no: string): Show =>
+  (value) => {
+    const said = value === true ? yes : no;
+    return Predicate.isBoolean(value) ? said : undefined;
+  };
+
+/** Somebody, by their name; nobody for null. */
+export const someone =
+  (label: string): Show =>
+  (value, { person }) => {
+    if (value === null || value === "") {
+      return `${label} nobody`;
+    }
+    return Predicate.isString(value)
+      ? `${label} ${whole(person(value))}`
+      : undefined;
+  };
+
+/** The name the call carries under `key` for the id in this field. */
+export const calledAs =
+  (label: string, key: string): Show =>
+  (value, { name }) =>
+    value === null ? `${label} ${NOTHING}` : `${label} ${whole(name(key))}`;

@@ -19,3 +19,89 @@ Every operation Atlassian publishes for a product is a typed function, generated
 - `catalogBlock(tables, lines)` and `node scripts/catalog.ts <skill> <lines> <table>...`: every generated function named in a worker's skill under `## Functions`, grouped by the area Atlassian files it under, in a fixed number of lines between `<!-- generated: … -->` markers.
 - Scopes: each operation records the scope sets any one of which lets an OAuth token call it (Atlassian's classic and granular alternatives). Given the service's `scopes` and a `refuse`, `apiFunctions` fails an operation none of whose sets is within them before sending it (`scopeRefusal` says which scope it needs): Atlassian would answer 401, and two of those make connect mark the sign-in broken. An operation answering a file's bytes goes through the `at`'s `download` (connect's `service.download`), or is refused without one. `refused`, keyed `<segment>::<operation>`, refuses an operation unsent whatever the scopes, with its own reason and route: one whose answer is a credential, say. Given the service's `withhold`, a field it names takes any JSON in the answers, since connect answers `[withheld]` in its place where Atlassian documents an object. A request whose body carries such a field (on the endpoints the service names it for) is refused unsent: a credential is not taken in clear. What the service withholds is read in `src/withheld.ts`, and `src/request.ts` builds the request an operation's call becomes.
 - Where a call goes: a document's `root` is `site` (paths under the site's `/ex/<product>/<cloud id>`) or `api` (from api.atlassian.com, as the Operations API's `/jsm/ops/api/{cloudId}/…`). A `cloudId` in a path is filled from the site the call chose, never asked for; another variable of a document's base path (Assets' `workspaceId`) is asked for. An operation Atlassian offers only to an app's own credential or to basic authentication (`oauth: false`) is refused unsent. Operations whose answer is a file though documented as JSON are listed under `files` and go through the download.
+
+## What each write does in a person's name
+
+`apiFunctions` leaves writes unmarked. A worker that has sorted its writes uses `markedFunctions` instead. It brings one table, `src/marks.ts`, and the look-ups its names need; the rest is here. What the marks mean is in [`person-approval`](../person-approval) and the repository's `AGENTS.md`.
+
+### The table
+
+`marks` has one entry per write, by `<segment>::<operation>` (`api::add-comment`), each with `why`. Write it from Atlassian's documentation of the operation: nothing is derived from a name or an HTTP method.
+
+```ts
+const asks = asking<Site, typeof Failure.Type, SiteServices>({ people });
+
+export const marks: Marks<Site, typeof Failure.Type, SiteServices> = {
+  "api::add-comment": {
+    asks: asks({
+      also: { "body.body": richText("saying") },
+      names: { issue: issueTitle(["issueIdOrKey"]) },
+      said: ["issueIdOrKey"],
+      says: ({ most, name, text }) =>
+        `Comment on ${text("issueIdOrKey")} ${quoted(name("issue"), most)}`,
+    }),
+    mark: "sends",
+    why: "Its watchers are mailed.",
+  },
+  "api::set-favourite-for-filter": {
+    mark: "nobody_else",
+    takes: ["id"],
+    why: "Only the person's own list of stars.",
+  },
+  "api::create-screen": {
+    mark: "administers",
+    refuses: "a screen is shared by every project that uses it",
+    route: "A Jira admin, in Jira's settings.",
+    why: "Shared by many projects.",
+  },
+};
+```
+
+| Entry | What the function does |
+| --- | --- |
+| `mark: "nobody_else"` with `takes` | Runs |
+| `mark: "sends"` with `asks` | Asks the person, by its line |
+| Any mark with `refuses` and `route` | Always refuses. `administers` needs them |
+
+Beside the first two:
+
+- **`before`** reads what the call replaces, just before it is sent. The function then answers `{ answer, before }`. An old value goes nowhere else: failures end up in traces.
+- **`without`** names fields left out on purpose, each with why. The contract's description says it, and so does the refusal.
+- **`refusedFor`** refuses a call for what it says, before anyone is asked.
+
+### Fields
+
+A function takes only the fields its entry lists, at any depth (`body.visibility.type`): those in `takes`, or in `said` and `also`. They alone are in its contract. Atlassian documents one body for reading and writing, so most of a body does nothing: assigning an issue takes a whole user, of which the account id counts. A call with any other field is refused by the field's name, never run without it. `account`, `site` and `names` are always taken.
+
+### The line
+
+The person reads `says`, then every field of `also` the call has, then whose account it is. The line has at most 256 characters.
+
+- `said` lists the fields `says` shows itself.
+- `also` maps each other field to how it shows: `words` (a long text, cut visibly, with its length), `richText` (Atlassian's formatted text), `exact` and `exactList` (names, addresses, dates: whole), `either` (a yes or no, in words), `someone` (a person, by name), `calledAs` (an id, by a name the call carries). A `Show` of your own returns the words, or undefined when it cannot say all of the value; the call is then refused.
+- In `says`, shorten a title or a free text with `quoted(text, most)`. People, projects, files, addresses and accounts go in whole, with `whole` or `wholeList`. A line that does not fit even so refuses the call, and says that it will be refused.
+- Say what is lost as well as what is sent.
+
+### Names
+
+An id says nothing to a person. A call carries what the things it names are called now, under `names`; the person reads that, and after the approval each is read from Atlassian once more. One that is called otherwise, or that cannot be read, fails with `NotWhatWasApproved`, and nothing is sent.
+
+- `one({ description, of, read, when })` is one name, `several({ description, of, read, count })` a list in the order of the call. Without `count` only Atlassian knows how many there are (everyone in a role now), and the order does not matter. `of` lists the fields that hold the ids.
+- `read` answers undefined when it cannot tell: a field that is missing, a refusal, a page that says more follow. An empty list means that there is nobody.
+- People need no entry. Everyone named by account id is found by itself, in fields called `accountId` and in mentions, and has to stand in `names.people`; `asking({ people })` reads them. List a field that holds an account id under another name (`body.leadAccountId`) in `people`.
+
+### Wiring a worker
+
+1. `src/api.ts`: `const functions = markedFunctions({ at, failure, marks, refuse, scopes, tables, withhold })`, and `export const { act, refusalOf } = functions`. `refuse` answers the worker's `NotOffered`.
+2. `src/contracts/generated.ts` exports every contract of `functions.contracts` under `exportName(key)`, and every one of `functions.lines`.
+3. `src/generated-handlers.ts` is what `await handlersFile(tables, marks)` from `atlassian/handlers` returns: one handler per function that asks or refuses, written out, since `pnpm check:worker` reads handlers as text and could not see an approval made in a loop. A script writes the file, and a test compares it with what the script would write now.
+4. Serve `functions.served` (the reads, what runs, the describe functions) and `generatedHandlers`.
+5. `administers` ids go into agent-guard's `default-deny.json` and, denied, into the worker's `iii-permissions.yaml`.
+
+### What holds it
+
+- `markedFunctions` throws, naming each, for a write without an entry, an entry for no write, one that acts though the service's scopes never let it, a field the operation does not have, and a required one the entry does not take. The contracts are built of it, so the worker's tests and `pnpm check:worker` fail there, not only its start.
+- `unshownFields(functions, examples)` from `atlassian/testing` belongs in every worker's tests. It takes one full call per function that asks, changes it field by field and reports each field that does not change the line, each that has no example, and each place where an unknown field would pass unseen. `others` gives a second value for a field that takes only some.
+- `act` takes only person-approval's proof, and sends the arguments that were approved.
+
+What it does not hold: between reading a name and sending the change somebody can still rename the thing, since Atlassian has no way to make one depend on the other. Whether a line says the right thing about an operation is for a reader, with Atlassian's page beside it.

@@ -1054,7 +1054,6 @@
     "workers/zoho-people/src/answers.ts": 2
   },
   "anti-slop/no-unsafe-dictionary-type": {
-    "packages/atlassian/src/api.ts": 1,
     "packages/atlassian/src/request.ts": 5,
     "packages/iii-effect-adapters/src/http-payload.ts": 2,
     "packages/iii-effect-adapters/src/language-model.ts": 1,
@@ -1219,7 +1218,7 @@
   },
   "anti-slop/require-safety-comment-for-type-assertion": {
     "packages/atlassian/scripts/openapi.ts": 3,
-    "packages/atlassian/src/api.ts": 2,
+    "packages/atlassian/src/schemas.ts": 2,
     "packages/atlassian/src/tables.ts": 1,
     "packages/atlassian/src/withheld.ts": 2,
     "packages/iii-effect-adapters/live/in-process.ts": 1,
@@ -1302,7 +1301,7 @@
   },
   "gdp-ts/no-type-assertion": {
     "packages/atlassian/scripts/openapi.ts": 3,
-    "packages/atlassian/src/api.ts": 2,
+    "packages/atlassian/src/schemas.ts": 2,
     "packages/atlassian/src/tables.ts": 1,
     "packages/atlassian/src/withheld.ts": 2,
     "packages/iii-effect-adapters/live/in-process.ts": 1,

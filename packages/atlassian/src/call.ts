@@ -1,0 +1,124 @@
+// One call of an operation: refused unsent where Atlassian would not take it, else the request it
+// becomes, sent as the account and to the site the call means. api.ts and marked.ts build the
+// functions around it.
+import type { Withheld } from "connect/contracts";
+import type { Schema } from "effect";
+import { Effect } from "effect";
+import { EvlogLogger } from "iii-effect";
+
+import type { Operation, OperationTable, Refusal, Sender } from "./api.ts";
+import { textAt } from "./given.ts";
+import type { Given } from "./given.ts";
+import { dotSegment, requestOf } from "./request.ts";
+import { scopeRefusal } from "./scopes.ts";
+import { bodyRefusal } from "./withheld.ts";
+
+/** What every function of a table is built on; `failure` is the product's failure schema. */
+export interface Calling<S extends Sender<F, R>, F, R> {
+  readonly failure: Schema.Codec<F, unknown>;
+  /** Resolves the call's account and site. */
+  readonly at: (
+    input: { readonly account?: string; readonly site?: string },
+    keys: Readonly<Record<string, string>>
+  ) => Effect.Effect<S, F, R>;
+  /**
+   * The scopes the product's service asks for. An operation none of whose scope sets is within
+   * them fails with `refuse`, unsent; so does one answering a file when `at` gives no download.
+   */
+  readonly scopes?: readonly string[];
+  readonly refuse?: (operation: Operation, refusal: Refusal) => F;
+  /**
+   * Operations refused unsent whatever the scopes, by `<segment>::<operation>` (`ops::create-jec-channel`),
+   * with why and what would make them callable: one whose answer is a credential, say.
+   */
+  readonly refused?: Readonly<Record<string, Refusal>>;
+  /**
+   * The service's `withhold`: connect answers `[withheld]` for each field it names, so those
+   * fields of an answer take any JSON rather than what Atlassian documents.
+   */
+  readonly withhold?: readonly Withheld[];
+}
+
+const NO_DOWNLOAD: Refusal = {
+  reason: "It answers with a file's bytes, and this worker gives no download.",
+  route: "A download through connect's service.download.",
+};
+
+// An operation that documents no answer (204) answers null, whatever comes back.
+const answersNothing = (operation: Operation) =>
+  JSON.stringify(operation.output) === JSON.stringify({ type: "null" });
+
+/** A path parameter that holds an id or a key the service gave: `id`, `issueIdOrKey`, `boardId`. */
+const AN_ID = /(?:^|[a-z])(?:id|Id|IdOrKey|KeyOrId)$/u;
+
+/** Why `operation` is never sent, whatever a call says; undefined when it can be. */
+export const neverSent = (
+  options: {
+    readonly refused?: Readonly<Record<string, Refusal>>;
+    readonly scopes?: readonly string[];
+  },
+  table: OperationTable,
+  operation: Operation
+): Refusal | undefined =>
+  options.refused?.[`${table.segment}::${operation.name}`] ??
+  (options.scopes === undefined
+    ? undefined
+    : scopeRefusal(operation, options.scopes, table.worker));
+
+/**
+ * One call of `operation` with `given`, its answer Atlassian's. `ready` runs once everything that
+ * can be refused without Atlassian was, and before the request is sent: its failure stops it.
+ */
+export const callOperation = <
+  S extends Sender<F, R>,
+  F,
+  R,
+  F2 = never,
+  R2 = never,
+>(
+  options: Calling<S, F, R>,
+  table: OperationTable,
+  operation: Operation,
+  given: Given,
+  ready: (at: S) => Effect.Effect<void, F2, R2> = () => Effect.void
+) =>
+  Effect.gen(function* callsOperation() {
+    const log = yield* EvlogLogger;
+    // The ids in the path are what the call is about; they go on the wide event. A name somebody
+    // chose, such as a property's, does not.
+    const keys = Object.fromEntries(
+      operation.params
+        .filter(({ in: where, name }) => where === "path" && AN_ID.test(name))
+        .map((param) => [param.name, textAt(given, param.name) ?? ""])
+    );
+    log.set({ [table.worker]: { operation: operation.name } });
+    const refuseWith = (refusal: Refusal) =>
+      Effect.gen(function* refused() {
+        log.set({ [table.worker]: { refused: refusal.reason } });
+        return yield* options.refuse === undefined
+          ? Effect.die(new Error(refusal.reason))
+          : Effect.fail(options.refuse(operation, refusal));
+      });
+    const early =
+      neverSent(options, table, operation) ?? dotSegment(operation, given);
+    if (early !== undefined) {
+      return yield* refuseWith(early);
+    }
+    const at = yield* options.at(given, keys);
+    const request = requestOf(table, operation, given, at.root);
+    // The request is built but not sent: a credential in its body, or a file with no download.
+    const late =
+      bodyRefusal(request, options.withhold) ??
+      (operation.file && at.download === undefined ? NO_DOWNLOAD : undefined);
+    if (late !== undefined) {
+      return yield* refuseWith(late);
+    }
+    yield* ready(at);
+    if (operation.file && at.download !== undefined) {
+      // The file as the operation answers it: its bytes and type, not the answer's headers.
+      const { base64, content_type } = yield* at.download(request);
+      return { base64, content_type };
+    }
+    const answer = yield* at.send(request);
+    return answersNothing(operation) ? null : (answer ?? null);
+  });
