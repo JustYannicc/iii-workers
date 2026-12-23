@@ -119,7 +119,8 @@ export const leaveOutServicesLive = implement(leaveOutServices, (input) =>
     const { kept, leftOut, suite, turnedOff } = yield* leavingOutAlone(
       input,
       listed
-    );
+      // One kept apart may be gone already: pressing again would find nothing of it to take back.
+    ).pipe(Effect.onError(() => takeBackHandedOn));
     if (turnedOff.length > 0) {
       yield* takeBackHandedOn;
       // The other windows it is open in read the accounts again.

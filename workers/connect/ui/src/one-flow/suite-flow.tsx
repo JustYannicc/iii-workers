@@ -293,11 +293,12 @@ export const SuiteFlow = ({
   };
   /** Stops waiting, and ends a new account's open sign-in with the account it has not made yet. */
   const cancel = (way: Entrance, row: AccountRow | undefined) => {
-    consents.drop();
     if (beside) {
       setOpen(undefined);
     }
+    // Another account's sign-in goes on, and so does the consent it waits for.
     if (row === undefined || way.wait?.account === row.account) {
+      consents.drop();
       onStopWaiting(way.suite);
     }
     if (row?.openSignIn?.first === true) {
