@@ -10,9 +10,11 @@ import {
   asAsked,
   isBoard,
   isList,
+  isSeenBy,
   listing,
   placed,
   quoted,
+  seenThere,
 } from "./approved.ts";
 import {
   createList,
@@ -43,10 +45,15 @@ export const createListLive = implement(
         })
         .pipe(service.as(List));
       yield* note({ list_id: made.id });
-      yield* asAsked("list", made.id, {
-        board: [idBoard, made.idBoard],
-        name: [name, made.name],
-      });
+      yield* asAsked(
+        "list",
+        made.id,
+        {
+          board: [idBoard, made.idBoard],
+          name: [name, made.name],
+        },
+        "made"
+      );
       return made;
     })
 );
@@ -63,16 +70,24 @@ export const updateListLive = implement(
     pos,
     to_board_id,
     to_board_name,
+    to_public_board = false,
+    to_workspace_board = false,
   }) =>
     Effect.gen(function* updating() {
       yield* requirePersonApproval(updateList);
       yield* note({ list_id: id });
       yield* isList({ account, board_name, id, name: name_now });
-      // The contract lets through both or neither.
+      // The contract lets through a whole move or none.
       const target =
         to_board_id === undefined || to_board_name === undefined
           ? undefined
           : yield* isBoard({ account, id: to_board_id, name: to_board_name });
+      if (target !== undefined) {
+        yield* isSeenBy(account, target.id, {
+          to_public_board,
+          to_workspace_board,
+        });
+      }
       const idBoard = target?.id;
       const changed = yield* service
         .send({
@@ -116,6 +131,8 @@ export const describeUpdateListLive = implementDescription(
     pos,
     to_board_id,
     to_board_name,
+    to_public_board = false,
+    to_workspace_board = false,
   }: typeof updateList.input.Type) =>
     `Change the Trello list ${quoted(name_now)} (${id}) of the board ${quoted(board_name)}, as ${asAccount(account)}, for everyone on the board: ${listing(
       closed !== undefined &&
@@ -123,7 +140,7 @@ export const describeUpdateListLive = implementDescription(
       name !== undefined && `rename it to ${quoted(name)}`,
       to_board_id !== undefined &&
         to_board_name !== undefined &&
-        `move it with its cards to the board ${quoted(to_board_name)} (${to_board_id}), for everyone there`,
+        `move it with its cards to the board ${quoted(to_board_name)} (${to_board_id}), ${seenThere({ to_public_board, to_workspace_board }, "its cards")}`,
       pos !== undefined && `put it ${pos === "top" ? "first" : "last"}`
     )}`
 );

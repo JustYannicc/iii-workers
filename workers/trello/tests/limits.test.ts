@@ -20,6 +20,7 @@ import {
   describeCreateBoard,
   describeDeleteComment,
   describeUpdateBoard,
+  describeUpdateList,
   invite,
   NotWhatWasApproved,
   removeBoardMember,
@@ -107,11 +108,13 @@ const saying =
   ({ path }, usual) =>
     path.endsWith("/actions") ? [{ ...COMMENT, data: { text } }] : usual;
 
-/** Every board public. */
-const inPublic: Has = ({ path, query }, usual) =>
-  path.startsWith("/1/boards/") && query?.fields === "prefs"
-    ? { id: BOARD.id, prefs: { permissionLevel: "public" } }
-    : usual;
+/** Every board seen as `permissionLevel` says. */
+const boardsSeenBy =
+  (permissionLevel: string): Has =>
+  ({ path, query }, usual) =>
+    path.startsWith("/1/boards/") && query?.fields === "prefs"
+      ? { id: BOARD.id, prefs: { permissionLevel } }
+      : usual;
 
 /** Trello answering a changed board as seen by others than it may have been asked. */
 const seenBy =
@@ -184,6 +187,7 @@ const copy = {
   to_list_id: LIST_ID,
   to_list_name: "To do",
   to_public_board: false,
+  to_workspace_board: false,
 };
 
 test("a copy to another board is one the person read as such, comments and attachments named", async () => {
@@ -207,29 +211,102 @@ test("a copy to another board is one the person read as such, comments and attac
   assert.ok(line._tag === "Success");
   assert.equal(
     line.success.summary,
-    'Copy the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" into the list "To do" of ANOTHER board, "Roadmap", whose members then see it, with everything on it, its comments and attachments too, as the default account'
+    'Copy the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" into the list "To do" of ANOTHER board, "Roadmap", whose members then see the copy, with everything on it, its comments and attachments too, as the default account'
   );
 });
 
-test("a copy to a public board is one the person read as public", async () => {
-  const unsaid = await allowed(copyCard, copy, inPublic);
-  assert.equal(reasonOf(unsaid.failure), "other_audience");
-  assert.deepEqual(unsaid.changes, []);
+const MEMBERS = { to_public_board: false, to_workspace_board: false };
+const EVERYONE = { to_public_board: true, to_workspace_board: false };
+const WORKSPACE_WIDE = { to_public_board: false, to_workspace_board: true };
+const moving = {
+  board_name: "Roadmap",
+  id: LIST_ID,
+  name_now: "To do",
+  to_board_id: "dQHqCohZ",
+  to_board_name: "Roadmap",
+};
 
-  const said = { ...copy, to_public_board: true };
-  const gone = await allowed(copyCard, said, (sent, usual) =>
-    sent.method === "POST" ? CARD : inPublic(sent, usual)
-  );
-  assert.ok(gone.result._tag === "Success", JSON.stringify(gone.result));
-  const wrong = await allowed(copyCard, said);
-  assert.equal(reasonOf(wrong.failure), "other_audience");
-  const line = await standIn(ok(null)).run(
-    call(describeCopyCard, { arguments: said })
-  );
-  assert.ok(line._tag === "Success");
-  assert.match(
-    line.success.summary,
-    /of the same board, which is PUBLIC: anyone on the internet can then see the copy/u
+for (const [level, right, wrong, words] of [
+  [
+    "public",
+    EVERYONE,
+    [MEMBERS, WORKSPACE_WIDE],
+    "which is PUBLIC: anyone on the internet can then see",
+  ],
+  [
+    "org",
+    WORKSPACE_WIDE,
+    [MEMBERS, EVERYONE],
+    "which its whole Workspace sees: everyone in the Workspace, not only the board's members, can then see",
+  ],
+  ["private", MEMBERS, [EVERYONE, WORKSPACE_WIDE], "whose members then see"],
+] as const) {
+  test(`a card is copied and a list moved to a board seen as ${level} only when the person read so`, async () => {
+    const has = boardsSeenBy(level);
+    const copied = await allowed(
+      copyCard,
+      { ...copy, ...right },
+      (sent, usual) => (sent.method === "POST" ? CARD : has(sent, usual))
+    );
+    const moved = await allowed(
+      updateList,
+      { ...moving, ...right },
+      (sent, usual) => (sent.method === "PUT" ? LIST : has(sent, usual))
+    );
+    assert.ok(copied.result._tag === "Success", JSON.stringify(copied.result));
+    assert.ok(moved.result._tag === "Success", JSON.stringify(moved.result));
+
+    const [one, two] = wrong;
+    const results = [
+      await allowed(copyCard, { ...copy, ...one }, has),
+      await allowed(copyCard, { ...copy, ...two }, has),
+      await allowed(updateList, { ...moving, ...one }, has),
+      await allowed(updateList, { ...moving, ...two }, has),
+    ];
+    for (const { changes, failure } of results) {
+      assert.equal(reasonOf(failure), "other_audience");
+      assert.deepEqual(changes, []);
+    }
+
+    const { run } = standIn(ok(null));
+    const copyLine = await run(
+      call(describeCopyCard, { arguments: { ...copy, ...right } })
+    );
+    const moveLine = await run(
+      call(describeUpdateList, { arguments: { ...moving, ...right } })
+    );
+    assert.ok(copyLine._tag === "Success" && moveLine._tag === "Success");
+    assert.ok(
+      copyLine.success.summary.includes(`of the same board, ${words} the copy`)
+    );
+    assert.ok(
+      moveLine.success.summary.endsWith(
+        `move it with its cards to the board "Roadmap" (dQHqCohZ), ${words} its cards`
+      )
+    );
+  });
+}
+
+test("a board seen by whom Trello's reference does not name takes nothing", async () => {
+  const has = boardsSeenBy("enterprise");
+  const copied = await allowed(copyCard, copy, has);
+  const moved = await allowed(updateList, { ...moving, ...MEMBERS }, has);
+  assert.equal(reasonOf(copied.failure), "other_audience");
+  assert.equal(reasonOf(moved.failure), "other_audience");
+  assert.deepEqual([...copied.changes, ...moved.changes], []);
+});
+
+test("a new board answered otherwise than asked is said to exist, with its id", async () => {
+  const { failure } = await allowed(createBoard, { name: "Roadmap" }, () => ({
+    ...CHANGED_BOARD,
+    prefs: { permissionLevel: "public" },
+  }));
+  assert.ok(failure?._tag === "NotAsAsked");
+  assert.equal(failure.made, true);
+  assert.equal(failure.id, BOARD.id);
+  assert.equal(
+    failure.message,
+    `The board was made and exists now, with the id ${BOARD.id}, but Trello's answer does not show the visibility that was asked for. Do not make it again: look at it, and change or remove it.`
   );
 });
 
@@ -240,6 +317,7 @@ test("a list moves only to the board, and a board only to the Workspace, the per
     name_now: "To do",
     to_board_id: "Other123",
     to_board_name: "Holidays",
+    ...MEMBERS,
   });
   assert.equal(reasonOf(list.failure), "reads_otherwise");
   const moved = await allowed(updateBoard, {
@@ -580,6 +658,7 @@ test("an answer other than asked is a failure that says what differs, not its wo
   );
   assert.ok(failure?._tag === "NotAsAsked");
   assert.deepEqual(failure.fields, ["closed", "name"]);
+  assert.equal(failure.made, false);
   assert.ok(!`${failure.message}${JSON.stringify(failure)}`.includes("Next"));
   assert.equal(changes.length, 1);
 });
@@ -671,6 +750,13 @@ test("a change that names nothing to change, or half of something, is refused be
     await run(call(createBoard, { name: "Roadmap", visibility: "org" })),
     await run(call(updateList, list)),
     await run(call(updateList, { ...list, to_board_id: "dQHqCohZ" })),
+    await run(
+      call(updateList, {
+        ...list,
+        to_board_id: "dQHqCohZ",
+        to_board_name: "Roadmap",
+      })
+    ),
     await run(
       call(updateCheckItem, {
         ...card,

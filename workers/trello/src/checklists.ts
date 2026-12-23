@@ -76,7 +76,7 @@ export const createChecklistLive = implement(
         })
         .pipe(service.as(NewChecklist));
       yield* note({ checklist_id: made.id });
-      yield* asAsked("checklist", made.id, { name: [name, made.name] });
+      yield* asAsked("checklist", made.id, { name: [name, made.name] }, "made");
       return { ...made, checkItems: made.checkItems ?? [] };
     })
 );
@@ -117,10 +117,15 @@ export const createCheckItemLive = implement(
           path: "/1/checklists/{checklist}/checkItems",
         })
         .pipe(service.as(CheckItem));
-      yield* asAsked("checklist item", made.id, {
-        name: [name, made.name],
-        state: [stateOf(checked ?? false), made.state],
-      });
+      yield* asAsked(
+        "checklist item",
+        made.id,
+        {
+          name: [name, made.name],
+          state: [stateOf(checked ?? false), made.state],
+        },
+        "made"
+      );
       return made;
     })
 );

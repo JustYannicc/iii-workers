@@ -36,6 +36,18 @@ export const onBoard = {
   board_name: nameNow("board"),
 };
 
+/** Who sees the board something goes to: neither means its members alone. */
+export const seenBy = {
+  to_public_board: Schema.Boolean.annotate({
+    description:
+      "Whether the board it goes to is public (prefs.permissionLevel public in trello::boards::list), so that anyone on the internet then sees it. The person reads it when approving, and nothing changes when it is otherwise.",
+  }),
+  to_workspace_board: Schema.Boolean.annotate({
+    description:
+      "Whether the whole Workspace of the board it goes to sees that board (prefs.permissionLevel org), not only its members. The person reads it when approving, and nothing changes when it is otherwise.",
+  }),
+};
+
 export const position = optional(
   Schema.Literals(["top", "bottom"]),
   "Where it goes: top is first, bottom last."

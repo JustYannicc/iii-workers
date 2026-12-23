@@ -106,6 +106,7 @@ export const inviteLive = implement(
         return yield* new NotAsAsked({
           fields: ["role"],
           id: board_id,
+          made: false,
           what: "board",
         });
       }
