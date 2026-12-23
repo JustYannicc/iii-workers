@@ -11,6 +11,7 @@ import { keptAttempt } from "./kept-sign-ins.ts";
 import type { PageResponse } from "./pages.ts";
 import { say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { StartedFrom } from "./sign-in-origin.ts";
 import { webOpenings } from "./web-openings.ts";
 import type { WebOpening } from "./web-openings.ts";
 
@@ -234,6 +235,14 @@ const make = () => {
           return id;
         })
       ),
+    /** Follows an attempt under another id too: that of the link it was started from. */
+    alsoAs: (id: string, target: string) =>
+      Effect.sync(() => {
+        const found = entries.get(target);
+        if (found !== undefined) {
+          entries.set(id, found);
+        }
+      }),
     /** The listed console a sign-in was started in. Its tab goes back there and nowhere else. */
     cameFrom: (id: string, console: string | undefined) =>
       Effect.sync(() => {
@@ -416,6 +425,10 @@ const make = () => {
         delete entry.link;
         return {
           ...progress(id, entry),
+          origin:
+            entry.console === undefined
+              ? { link: id }
+              : { console: entry.console, link: id },
           forget: () => Effect.sync(() => entries.delete(id)),
           follow: (target: string) =>
             Effect.sync(() => {
@@ -519,6 +532,7 @@ export const followStart = <A, R>(
       return yield* start;
     }
     return yield* start.pipe(
+      Effect.provideService(StartedFrom, link.origin),
       Effect.tapError((error) => link.failed(fromSaid(error))),
       Effect.tap((started) => link.follow(idOf(started)))
     );

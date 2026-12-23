@@ -12,6 +12,7 @@ import {
   needsSignIn,
 } from "../src/accounts.ts";
 import { requestLive } from "../src/functions.ts";
+import { KEY_NAME } from "../src/kept-sign-ins.ts";
 import { say } from "../src/said.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -150,7 +151,7 @@ test("declining at the service says so and saves nothing", async () => {
   await close();
   assert.equal(failure(exit).kind, "declined");
   assert.match(failure(exit).reason, /access was declined/u);
-  assert.equal(world.secrets.size, 0);
+  assert.deepEqual([...world.secrets.keys()], [KEY_NAME]);
 });
 
 test("signing in as someone else does not take over an account", async () => {

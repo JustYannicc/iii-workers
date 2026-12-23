@@ -1,9 +1,10 @@
 // Sign-ins under way, kept so that a restart of connect or the engine in the middle of one does not
 // lose it: the person is at the provider's page by then, and their answer still finishes it. One is
-// kept in iii's state worker under a digest of its `state`, the random value only the person's
-// browser and the provider hold, and sealed with a key made from it. So whoever reads the state
-// worker learns which service's sign-in is under way and until when, but neither the PKCE verifier
-// nor whose it is, and connect itself can open one only when its answer arrives.
+// kept in iii's state worker under a digest of its `state`, the random value its answer carries, and
+// sealed with a key made from that value and from one of connect's own, kept in the token store. So
+// whoever reads the state worker learns which service's sign-in is under way and until when, but
+// neither the PKCE verifier nor whose it is; and whoever writes there cannot make a sign-in that
+// connect takes for one it started.
 import {
   createCipheriv,
   createDecipheriv,
@@ -12,11 +13,12 @@ import {
   randomBytes,
 } from "node:crypto";
 
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Redacted, Schedule, Schema } from "effect";
 
 import { AccountRecord } from "./accounts.ts";
 import { Service } from "./contracts.ts";
 import { collection } from "./records.ts";
+import type { TokenStore } from "./token-store.ts";
 
 const Services = Schema.Array(Service);
 
@@ -44,6 +46,8 @@ const Kept = Schema.Struct({
         tab: Schema.optionalKey(Schema.String),
       })
     ),
+    /** The id of the link it was started from. */
+    link: Schema.optionalKey(Schema.String),
   }),
   page: Schema.String,
   redirectUri: Schema.String,
@@ -67,8 +71,8 @@ const Kept = Schema.Struct({
 export type KeptSignIn = typeof Kept.Type;
 
 const Sealed = Schema.Struct({
-  /** What an open page may ask about by its attempt's id, of which only a digest is kept. */
-  attempt: Schema.String,
+  /** What an open page may ask about, by the attempt's id or its link's: a digest of each. */
+  attempts: Schema.Array(Schema.String),
   expiresAt: Schema.Finite,
   follows: Schema.String,
   /** Its own name in the store, to take it out by when it is listed. */
@@ -86,8 +90,51 @@ const CIPHER = "aes-256-gcm";
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
-const keyOf = (state: string) =>
-  Buffer.from(hkdfSync("sha256", state, "", "connect sign-in", 32));
+const KEY_BYTES = 32;
+
+/** The name of connect's own key in the token store: no account's, since those have two parts. */
+export const KEY_NAME = "connect.sign-in-key";
+
+/** Connect's own key for these records, made once. None while the token store does not answer. */
+export const signInKey = (tokens: typeof TokenStore.Service) => {
+  let known: Redacted.Redacted | undefined;
+  const readKey = Effect.gen(function* readKey() {
+    const stored = yield* tokens.read(KEY_NAME);
+    if (Option.isSome(stored)) {
+      return stored;
+    }
+    const made = Redacted.make(randomBytes(KEY_BYTES).toString("base64"));
+    return (yield* tokens.write(KEY_NAME, made, Option.none()))
+      ? Option.some(made)
+      : yield* tokens.read(KEY_NAME);
+  });
+  return Effect.suspend(() =>
+    known === undefined
+      ? readKey.pipe(
+          Effect.tap((key) =>
+            Effect.sync(() => {
+              known = Option.getOrUndefined(key);
+            })
+          ),
+          Effect.tapError(() =>
+            Effect.logWarning("the key for sign-ins under way was not read")
+          ),
+          Effect.orElseSucceed(() => Option.none<Redacted.Redacted>())
+        )
+      : Effect.succeed(Option.some(known))
+  );
+};
+
+const keyOf = (own: Redacted.Redacted, state: string) =>
+  Buffer.from(
+    hkdfSync(
+      "sha256",
+      Buffer.from(Redacted.value(own), "base64"),
+      state,
+      "connect sign-in",
+      KEY_BYTES
+    )
+  );
 
 const digestOf = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -96,19 +143,19 @@ const digestOf = (text: string) =>
 const nameOf = (state: string) => digestOf(`connect sign-in ${state}`);
 const attemptDigest = (id: string) => digestOf(`connect attempt ${id}`);
 
-const seal = (state: string, text: string) => {
+const seal = (own: Redacted.Redacted, state: string, text: string) => {
   const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv(CIPHER, keyOf(state), iv);
+  const cipher = createCipheriv(CIPHER, keyOf(own, state), iv);
   const body = Buffer.concat([cipher.update(text, "utf-8"), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
 };
 
-const unseal = (state: string, sealed: string) =>
+const unseal = (own: Redacted.Redacted, state: string, sealed: string) =>
   Option.liftThrowable(() => {
     const bytes = Buffer.from(sealed, "base64");
     const opened = createDecipheriv(
       CIPHER,
-      keyOf(state),
+      keyOf(own, state),
       bytes.subarray(0, IV_BYTES)
     );
     opened.setAuthTag(bytes.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
@@ -130,30 +177,69 @@ const orSaid =
       Effect.catchCause((cause) => Effect.logWarning(what, cause))
     );
 
-export const keepSignIn = (state: string, signIn: KeptSignIn) =>
-  Effect.suspend(() =>
-    store.set(nameOf(state), {
-      attempt: attemptDigest(signIn.attempt),
-      expiresAt: signIn.expiresAt,
-      follows: signIn.follows,
+export const keepSignIn = (
+  own: Redacted.Redacted,
+  state: string,
+  signIn: KeptSignIn
+) =>
+  Effect.suspend(() => {
+    const { attempt, expiresAt, follows, origin } = signIn;
+    return store.set(nameOf(state), {
+      attempts: [
+        attempt,
+        ...(origin.link === undefined ? [] : [origin.link]),
+      ].map(attemptDigest),
+      expiresAt,
+      follows,
       name: nameOf(state),
-      sealed: seal(state, encode(signIn)),
-      until: signIn.expiresAt + LATE_MS,
-    })
-  ).pipe(orSaid("a sign-in under way was not kept: a restart would lose it"));
+      sealed: seal(own, state, encode(signIn)),
+      until: expiresAt + LATE_MS,
+    });
+  }).pipe(orSaid("a sign-in under way was not kept: a restart would lose it"));
+
+/** Asked again a little later when the state worker did not answer. */
+const again = { schedule: Schedule.exponential("200 millis"), times: 2 };
 
 export const forgetSignIn = (state: string) =>
   store
     .remove(nameOf(state))
-    .pipe(orSaid("a sign-in that ended was not taken out of the store"));
+    .pipe(
+      Effect.sandbox,
+      Effect.retry(again),
+      orSaid("a sign-in that ended was not taken out of the store")
+    );
 
-/** The sign-in kept under a `state`. */
-export const keptSignIn = (state: string) =>
-  store.get(nameOf(state)).pipe(
-    Effect.map((kept) =>
-      kept.pipe(
-        Option.flatMap(({ sealed }) => unseal(state, sealed)),
-        Option.flatMap(decode)
+/** Takes a sign-in out before its answer is used: false when another took it, or none can say. */
+export const useUp = (state: string) =>
+  store.take(nameOf(state)).pipe(
+    Effect.map(Option.isSome),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("a kept sign-in could not be used up", cause).pipe(
+        Effect.as(false)
+      )
+    )
+  );
+
+/** What is kept under a `state`: none, or that the state worker or the token store cannot say now. */
+export const keptSignIn = (
+  own: Effect.Effect<Option.Option<Redacted.Redacted>>,
+  state: string
+) =>
+  Effect.gen(function* readKept() {
+    const kept = yield* store.get(nameOf(state));
+    if (Option.isNone(kept)) {
+      return Option.none<KeptSignIn>();
+    }
+    const key = yield* own;
+    return Option.isNone(key)
+      ? ("no_answer" as const)
+      : unseal(key.value, state, kept.value.sealed).pipe(
+          Option.flatMap(decode)
+        );
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("a kept sign-in could not be read", cause).pipe(
+        Effect.as("no_answer" as const)
       )
     )
   );
@@ -163,7 +249,9 @@ export const keptAttempt = (id: string) =>
   store.list.pipe(
     Effect.map((all) => {
       const attempt = attemptDigest(id);
-      return Option.fromNullishOr(all.find((kept) => kept.attempt === attempt));
+      return Option.fromNullishOr(
+        all.find((kept) => kept.attempts.includes(attempt))
+      );
     })
   );
 

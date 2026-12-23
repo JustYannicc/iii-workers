@@ -4,9 +4,10 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 
-import { Clock, Effect, Exit, Fiber, Layer } from "effect";
+import { Clock, Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { implement, serve } from "iii-effect";
+import { call, implement, serve } from "iii-effect";
+import { memoryState, stateSet, stateTake } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { accountsOf, services } from "../src/accounts.ts";
@@ -17,8 +18,9 @@ import type { OAuthService } from "../src/contracts.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
-import { landed } from "./attempt-checks.ts";
-import { makeWorld, open } from "./harness.ts";
+import { SignIns } from "../src/sign-in.ts";
+import { landed, posted } from "./attempt-checks.ts";
+import { inScope, makeWorld, open } from "./harness.ts";
 import type { World } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -255,6 +257,116 @@ test("what is kept tells nobody who reads it the sign-in, and goes when nobody c
   }
   await after(press(), 2 * 60 * 60_000);
   assert.equal(world.records("connect.sign-ins").length, 1);
+});
+
+test("a record connect did not make is no sign-in, whoever knows its state", async () => {
+  // Two engines: what one keeps opens with that one's own key alone.
+  const theirs = makeWorld();
+  const { url } = await from(theirs)(Effect.andThen(setUp, press()));
+  const [record] = theirs.records("connect.sign-ins");
+  const ours = makeWorld();
+  const after = from(ours);
+  await after(
+    Effect.gen(function* plants() {
+      yield* setUp;
+      const { name } = Schema.decodeUnknownSync(
+        Schema.Struct({ name: Schema.String })
+      )(record);
+      yield* call(stateSet, {
+        key: name,
+        scope: "connect.sign-ins",
+        value: record,
+      });
+    })
+  );
+  const asked = provider.tokenRequests;
+  const page = await after(answer(url).send.pipe(Effect.flatMap(landed)));
+  assert.match(page.body, /took too long/u);
+  assert.equal(provider.tokenRequests, asked);
+  assert.deepEqual(await after(connected), []);
+});
+
+test("while the store does not answer the page asks again, and the sign-in is not used up", async () => {
+  const world = makeWorld();
+  const after = from(world);
+  const { url } = await after(Effect.andThen(setUp, press()));
+  const { send } = answer(url);
+  world.readsDown = true;
+  const page = await after(send);
+  assert.match(page.body, /Finishing the sign-in/u);
+  assert.equal(page.headers.refresh, "2");
+  world.readsDown = false;
+  await after(send);
+  assert.deepEqual(await after(connected), ["google/main connected"]);
+});
+
+test("a state worker that cannot say a sign-in is used up finishes none, and one forgotten stays so", async () => {
+  let down = false;
+  const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+    down && functionId === stateTake.id && inScope("connect.sign-ins")(payload)
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  const after = from(world);
+  const first = await after(Effect.andThen(setUp, press()));
+  await after(
+    Effect.gen(function* forgets() {
+      const { state, url } = yield* (yield* SignIns).start(mail, "main");
+      down = true;
+      const forgetting = yield* (yield* SignIns)
+        .forget(state)
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("5 seconds");
+      yield* Fiber.join(forgetting);
+      down = false;
+      const page = yield* answer(url).send.pipe(Effect.flatMap(landed));
+      assert.match(page.body, /took too long/u);
+    })
+  );
+  down = true;
+  const asked = provider.tokenRequests;
+  await after(answer(first.url).send);
+  assert.equal(provider.tokenRequests, asked);
+  assert.deepEqual(await after(connected), []);
+});
+
+test("one started from a link is followed by the link's id, and leads back to the console it named", async () => {
+  const after = from(makeWorld({ consoles }));
+  const { attempt, page } = await after(
+    Effect.andThen(
+      setUp,
+      posted({ account: "main", console: CONSOLE, service: mail.id })
+    )
+  );
+  const status = accountAttemptLive.handler({ attempt });
+  assert.deepEqual(await after(status), { service: mail.id, state: "waiting" });
+  const { back, ended } = await after(
+    Effect.gen(function* finishes() {
+      const { send } = answer(page.headers?.location ?? "");
+      return { back: yield* ends(send), ended: yield* status };
+    })
+  );
+  assert.deepEqual(ended, { account: "main", service: mail.id, state: "done" });
+  assert.ok(
+    back.headers.location?.startsWith(`${CONSOLE}/#/connect-accounts/`) ===
+      true,
+    back.headers.location
+  );
+});
+
+test("a console no longer listed is not gone back to", async () => {
+  const state = memoryState();
+  const listed = makeWorld({ consoles }, undefined, state);
+  const { url } = await from(listed)(Effect.andThen(setUp, press()));
+  const unlisted = makeWorld({}, undefined, state);
+  for (const [name, value] of listed.secrets) {
+    unlisted.secrets.set(name, value);
+  }
+  const { close, run } = open(unlisted);
+  onTestFinished(close);
+  const exit = await run(answer(url).send.pipe(Effect.flatMap(landed)));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(!JSON.stringify(exit.value).includes(CONSOLE));
 });
 
 test("a state worker that keeps nothing costs only the restart", async () => {

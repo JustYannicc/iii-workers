@@ -13,8 +13,9 @@ import { signInFailed } from "./failures.ts";
 import { OAuth } from "./oauth.ts";
 import { Operator } from "./operator.ts";
 import { say } from "./said.ts";
+import { StartedFrom } from "./sign-in-origin.ts";
 import { reviewTab, signInPlan } from "./sign-in-plan.ts";
-import { SignIns, StartedFrom } from "./sign-in.ts";
+import { SignIns } from "./sign-in.ts";
 import { findForStart } from "./start-service.ts";
 
 export const signInTabLive = implement(signInTab, (input) =>

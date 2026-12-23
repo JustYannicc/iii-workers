@@ -816,6 +816,22 @@ const waitsFor = Effect.fnUntraced(function* waitsFor(
     : undefined;
 });
 
+/** Brings back a sign-in that began before connect restarted, with its tab: `later` to ask again. */
+const broughtBack = Effect.fnUntraced(function* broughtBack(
+  state: string | undefined
+) {
+  const tabs = yield* SignInTabs;
+  const kept = yield* (yield* SignIns).revive(state, ({ tab, ...of }, until) =>
+    tabs.restore(state ?? "", of, tab, until)
+  );
+  if (kept.is === "back") {
+    (yield* EvlogLogger).set({
+      connect: { kept: true, service: kept.service },
+    });
+  }
+  return kept.is;
+});
+
 /** How soon a callback that waits for its tab's browser asks again. */
 const AGAIN_SECONDS = 2;
 
@@ -835,17 +851,10 @@ export const callbackPageLive = implement(
       // A sign-in started in iii's browser finishes only from the tab connect opened for it; a
       // callback from anywhere else leaves the sign-in waiting for its own.
       const { state } = query_params;
-      const tabs = yield* SignInTabs;
-      const kept = yield* (yield* SignIns).revive(
-        state,
-        ({ tab, ...of }, until) => tabs.restore(state ?? "", of, tab, until)
-      );
-      if (kept !== undefined) {
-        // Started before connect restarted.
-        log.set({ connect: { kept: true, service: kept } });
-      }
+      const back = yield* broughtBack(state);
       const fromTab = yield* fromItsTab(state, headers);
-      const waits = yield* waitsFor(fromTab, query_params.state);
+      const waits =
+        back === "later" ? "store" : yield* waitsFor(fromTab, state);
       if (waits !== undefined) {
         // This page asks again by itself, and the sign-in waits, not used up.
         log.set({ connect: { waiting: waits } });

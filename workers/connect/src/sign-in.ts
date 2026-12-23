@@ -40,6 +40,7 @@ import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
 import type { Progress } from "./attempts.ts";
 import { baseOf, callbackParams, callbackUri } from "./callback.ts";
+import { listedConsole } from "./consoles.ts";
 import { isGitHubCli, isOAuth } from "./contracts.ts";
 import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -52,7 +53,9 @@ import {
   forgetSignIn,
   keepSignIn as keepUnderWay,
   keptSignIn,
+  signInKey,
   tidySignIns,
+  useUp,
 } from "./kept-sign-ins.ts";
 import type { KeptSignIn } from "./kept-sign-ins.ts";
 import { clientBinding } from "./oauth-clients.ts";
@@ -60,6 +63,7 @@ import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { OAuth } from "./oauth.ts";
 import type { OAuthNotSetUp, Tokens } from "./oauth.ts";
+import { Operator } from "./operator.ts";
 import { reviewExtras } from "./review-scopes.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -71,6 +75,8 @@ import {
 import { cannotUse, choiceAfter, keptOut, rechosen } from "./service-choice.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
+import { StartedFrom } from "./sign-in-origin.ts";
+import type { Origin } from "./sign-in-origin.ts";
 import { reviewTab, signInPlan } from "./sign-in-plan.ts";
 import { mayStart } from "./start-service.ts";
 import { TokenStore } from "./token-store.ts";
@@ -86,27 +92,12 @@ const namesOf = (named: readonly Service[]): Said => {
     : say("sign-in.more", { rest: namesOf(rest), service: nameOf(first) });
 };
 
-/** Where a sign-in was started, which decides where its tab goes and which tab may finish it. */
-export interface Origin {
-  /** The listed console it was started in. */
-  readonly console?: string;
-  /** Started in iii's browser, for this suite and account, in this tab once the browser said which. */
-  readonly here?: {
-    readonly account: string;
-    readonly suite: string;
-    readonly tab?: string;
-  };
-}
-
-/** Where the sign-in being started now comes from; nothing known unless the caller says so. */
-export const StartedFrom = Context.Reference<Origin>("connect/StartedFrom", {
-  defaultValue: () => ({}),
-});
-
 /** A sign-in someone started and has not finished. Kept through a restart too (kept-sign-ins.ts). */
 interface Attempt {
   /** Its tab is known only after it started. */
   origin: Origin;
+  /** Brought back after a restart: its record is what says that it was not used yet. */
+  readonly revived?: true;
   readonly progress: Progress;
   /** The service the person clicked; the suite's sign-in is the same for each. */
   readonly service: OAuthService;
@@ -227,7 +218,11 @@ const renewedBy = (
 });
 
 /** A sign-in as it is kept: everything of it but who follows it. */
-const toKeep = ({ progress, ...rest }: Attempt): KeptSignIn => ({
+const toKeep = ({
+  progress,
+  revived: _revived,
+  ...rest
+}: Attempt): KeptSignIn => ({
   ...rest,
   attempt: progress.id,
   follows: progress.service,
@@ -256,6 +251,7 @@ const fromKept = (
         startedOn: undefined,
         ...rest,
         later: later.map(allOAuth),
+        revived: true,
         progress,
         service,
         services: allOAuth(asked),
@@ -468,6 +464,17 @@ const STARTS_WITHIN_MS = 60_000;
 /** How long a used-up sign-in is remembered: longer than one is kept (kept-sign-ins.ts). */
 const SPENT_MS = 24 * 60 * 60_000;
 
+/** A `state` as connect makes one: anything else is none of its own, and is not looked up. */
+const STATE = /^[\w-]{43}$/u;
+
+/** What became of a sign-in connect does not hold. */
+export type Revived =
+  | { readonly is: "unknown" }
+  | { readonly is: "later" }
+  | { readonly is: "back"; readonly service: string };
+const UNKNOWN = { is: "unknown" } as const;
+const LATER = { is: "later" } as const;
+
 /** Sign-ins in progress at once. Past this, starting another is refused until some run out. */
 const MOST_ATTEMPTS = 200;
 
@@ -574,7 +581,7 @@ export interface SignInsShape {
   /**
    * Brings back a sign-in that connect kept and does not hold, as after a restart. `place` puts its
    * tab on record first: without it, an answer from anywhere could finish the sign-in. Answers the
-   * service it is for, when it brought one back.
+   * service it is for when it brought one back, and `later` when nobody can say now.
    */
   readonly revive: (
     state: string | undefined,
@@ -582,7 +589,7 @@ export interface SignInsShape {
       here: NonNullable<Origin["here"]>,
       until: number
     ) => Effect.Effect<void>
-  ) => Effect.Effect<string | undefined, never, IIIWorker>;
+  ) => Effect.Effect<Revived, never, IIIWorker | Operator>;
   /** Whether a sign-in's answer is being finished now: a second one of the same waits for it. */
   readonly finishing: (state: string | undefined) => boolean;
   /** The attempt a `state` belongs to, waiting or finished, for the way back to the console. */
@@ -626,6 +633,18 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
 
       /** The states of sign-ins whose answer is being finished. */
       const busy = new Set<string>();
+
+      const ownKey = signInKey(store);
+      /** Keeps a sign-in through a restart, when connect's own key can be had. */
+      const keepStarted = Effect.fnUntraced(function* keeping(
+        state: string,
+        attempt: Attempt
+      ) {
+        const key = yield* ownKey;
+        if (Option.isSome(key)) {
+          yield* keepUnderWay(key.value, state, toKeep(attempt));
+        }
+      });
 
       /** The states of sign-ins used up, until when: none comes back from the store. */
       const spent = new Map<string, number>();
@@ -707,10 +726,10 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         }
         const at = yield* Clock.currentTimeMillis;
         tidy(at);
-        yield* tidySignIns(at);
         if (attempts.size >= MOST_ATTEMPTS) {
           return yield* signInFailed("busy", say("sign-in.busy"));
         }
+        yield* tidySignIns(at);
         const plan = yield* signInPlan(
           given,
           account,
@@ -804,7 +823,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           sofar,
         };
         attempts.set(state, attempt);
-        yield* keepUnderWay(state, toKeep(attempt));
+        yield* keepStarted(state, attempt);
         const begun: Started = {
           attempt: progress.id,
           pages: 1 + later.length,
@@ -1443,18 +1462,20 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       const known = (state: string) =>
         attempts.has(state) || spent.has(state) || finished.has(state);
 
-      // One at a time: an answer sent twice finds the sign-in the first one brought back.
-      const reviving = Semaphore.makeUnsafe(1);
-      const revive = Effect.fnUntraced(function* revive(
+      /** The states being brought back now: a second copy of the answer asks again. */
+      const reviving = new Set<string>();
+      const bringBack = Effect.fnUntraced(function* bringBack(
         state: string,
         place: Parameters<typeof SignIns.Service.revive>[1]
       ) {
-        if (known(state)) {
-          return;
+        const found = yield* keptSignIn(ownKey, state);
+        if (found === "no_answer") {
+          return LATER;
         }
-        const kept = Option.getOrUndefined(yield* keptSignIn(state));
-        if (kept === undefined) {
-          return;
+        const kept = Option.getOrUndefined(found);
+        // Used up or forgotten while it was read.
+        if (kept === undefined || known(state)) {
+          return UNKNOWN;
         }
         const at = yield* Clock.currentTimeMillis;
         // One that ran out is followed for a moment too: its page and its console hear that it did.
@@ -1463,26 +1484,53 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           Math.max(kept.expiresAt, at + STARTS_WITHIN_MS),
           kept.attempt
         );
-        yield* states.cameFrom(progress.id, kept.origin.console);
+        const { console, here, link } = kept.origin;
+        yield* states.cameFrom(
+          progress.id,
+          listedConsole((yield* Operator).consoles, console)
+        );
+        if (link !== undefined) {
+          yield* states.alsoAs(link, progress.id);
+        }
         const attempt = fromKept(kept, progress);
         if (attempt === undefined) {
-          return;
+          return UNKNOWN;
         }
-        if (kept.origin.here !== undefined) {
-          yield* place(kept.origin.here, kept.expiresAt);
+        if (here !== undefined) {
+          yield* place(here, kept.expiresAt);
         }
         attempts.set(state, attempt);
-        return kept.service.id;
+        return { is: "back" as const, service: kept.service.id };
       });
+      const revive = (
+        state: string,
+        place: Parameters<typeof SignIns.Service.revive>[1]
+      ) =>
+        Effect.suspend(() => {
+          if (reviving.has(state)) {
+            return Effect.succeed(LATER);
+          }
+          reviving.add(state);
+          return bringBack(state, place).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                reviving.delete(state);
+              })
+            )
+          );
+        });
 
-      /** Uses a sign-in up before its answer is, and refuses one that ran out. */
+      /** Uses a sign-in up before its answer is, and refuses one that ran out or was used. */
       const used = Effect.fnUntraced(function* used(
         attempt: Attempt,
         state: string,
         at: number
       ) {
-        yield* forgetSignIn(state);
-        if (attempt.expiresAt <= at) {
+        const free =
+          attempt.revived === true
+            ? yield* useUp(state)
+            : yield* Effect.as(forgetSignIn(state), true);
+        if (!free || attempt.expiresAt <= at) {
           const why = say("sign-in.expired");
           yield* attempt.progress.failed(why);
           return yield* signInFailed("expired", why);
@@ -1515,6 +1563,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           Effect.gen(function* forget() {
             const attempt = attempts.get(state);
             attempts.delete(state);
+            spent.set(state, (yield* Clock.currentTimeMillis) + SPENT_MS);
             yield* forgetSignIn(state);
             if (attempt !== undefined && why !== undefined) {
               yield* attempt.progress.failed(why);
@@ -1533,16 +1582,16 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               ...attempt.origin,
               here: { ...attempt.origin.here, tab },
             };
-            yield* keepUnderWay(state, toKeep(attempt));
+            yield* keepStarted(state, attempt);
             // Its answer came while it was being written: it is used up, and stays so.
             if (attempts.get(state) !== attempt) {
               yield* forgetSignIn(state);
             }
           }),
         revive: (state, place) =>
-          state === undefined || known(state)
-            ? Effect.succeed(undefined)
-            : revive(state, place).pipe(Semaphore.withPermits(reviving, 1)),
+          state === undefined || !STATE.test(state) || known(state)
+            ? Effect.succeed(UNKNOWN)
+            : revive(state, place),
         start: press,
         startByToken,
         finish: Effect.fn("signIn.finish")(function* finish(params) {

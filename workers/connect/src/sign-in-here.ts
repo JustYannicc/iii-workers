@@ -35,7 +35,8 @@ import { servedBy } from "./redirects.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
-import { SignIns, StartedFrom } from "./sign-in.ts";
+import { StartedFrom } from "./sign-in-origin.ts";
+import { SignIns } from "./sign-in.ts";
 import { notYet, findForStart } from "./start-service.ts";
 
 /**
