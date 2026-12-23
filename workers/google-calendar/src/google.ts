@@ -10,6 +10,9 @@ import type { Event, When } from "./shapes.ts";
 /** Under the service's base_url. */
 export const V3 = "/calendar/v3";
 
+/** Google's word for the account's own calendar. */
+export const PRIMARY = "primary";
+
 /** Where a request goes: a path template, and the values connect fills it in with. */
 export type At = Pick<ServiceCall, "params" | "path">;
 
@@ -53,6 +56,11 @@ export const GoogleAttendee = Schema.Struct({
 });
 export type GoogleAttendee = typeof GoogleAttendee.Type;
 
+/** Whether an event of its kind declines invitations at its time. */
+const Declining = Schema.Struct({
+  autoDeclineMode: Schema.optionalKey(Schema.String),
+});
+
 // https://developers.google.com/workspace/calendar/api/v3/reference/events#resource
 export const GoogleEvent = Schema.Struct({
   attachments: Schema.optionalKey(
@@ -65,6 +73,13 @@ export const GoogleEvent = Schema.Struct({
     )
   ),
   attendees: Schema.optionalKey(Schema.Array(GoogleAttendee)),
+  attendeesOmitted: Schema.optionalKey(Schema.Boolean),
+  birthdayProperties: Schema.optionalKey(
+    Schema.Struct({
+      contact: Schema.optionalKey(Schema.String),
+      type: Schema.optionalKey(Schema.String),
+    })
+  ),
   conferenceData: Schema.optionalKey(
     Schema.Struct({
       entryPoints: Schema.optionalKey(
@@ -96,14 +111,19 @@ export const GoogleEvent = Schema.Struct({
   ),
   eventLabelId: Schema.optionalKey(Schema.String),
   eventType: Schema.optionalKey(Schema.String),
+  focusTimeProperties: Schema.optionalKey(Declining),
   hangoutLink: Schema.optionalKey(Schema.String),
   htmlLink: Schema.optionalKey(Schema.String),
   iCalUID: Schema.optionalKey(Schema.String),
   id: Schema.String,
   location: Schema.optionalKey(Schema.String),
   organizer: Schema.optionalKey(
-    Schema.Struct({ self: Schema.optionalKey(Schema.Boolean) })
+    Schema.Struct({
+      email: Schema.optionalKey(Schema.String),
+      self: Schema.optionalKey(Schema.Boolean),
+    })
   ),
+  outOfOfficeProperties: Schema.optionalKey(Declining),
   recurrence: Schema.optionalKey(Schema.Array(Schema.String)),
   recurringEventId: Schema.optionalKey(Schema.String),
   start: Schema.optionalKey(GoogleTime),
@@ -199,10 +219,26 @@ const meetOf = (event: GoogleEvent) =>
   )?.uri ??
   null;
 
+const DECLINES: ReadonlyMap<string, "all" | "new"> = new Map([
+  ["declineAllConflictingInvitations", "all"],
+  ["declineOnlyNewConflictingInvitations", "new"],
+]);
+
+/** Which invitations at its time the event declines; a mode Google adds later reads as all. */
+export const declinesOf = (event: GoogleEvent) => {
+  const mode =
+    event.outOfOfficeProperties?.autoDeclineMode ??
+    event.focusTimeProperties?.autoDeclineMode ??
+    "declineNone";
+  return mode === "declineNone" ? "none" : (DECLINES.get(mode) ?? "all");
+};
+
 /** Google's event as the functions answer it. */
-export const shaped = (calendarId: string, event: GoogleEvent): Event => ({
+export const toEvent = (calendarId: string, event: GoogleEvent): Event => ({
   attachments: attachmentsOf(event),
   attendees: attendeesOf(event),
+  attendees_omitted: event.attendeesOmitted ?? false,
+  auto_decline: declinesOf(event),
   busy: event.transparency !== "transparent",
   calendar_id: calendarId,
   color_id: event.colorId ?? null,
@@ -215,6 +251,7 @@ export const shaped = (calendarId: string, event: GoogleEvent): Event => ({
   location: event.location ?? null,
   meet_link: meetOf(event),
   my_response: responseOf(selfOf(event)?.responseStatus),
+  organizer: event.organizer?.email ?? null,
   organizer_self: event.organizer?.self ?? false,
   recurrence: event.recurrence ?? [],
   recurring_event_id: event.recurringEventId ?? null,

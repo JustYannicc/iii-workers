@@ -26,7 +26,7 @@ A conference is one time people met in a space. Its participants, recordings, tr
 - A meeting code reads a space (`google-meet::spaces::get`); every other space function wants the space id it answers.
 - Transcript entries are cut at the `entryTextLimit` setting and say `truncated`.
 - Lists come in pages: pass `next_page_token` back as `page_token`. For `google-meet::conferences::list`, pass the `account` and `page_token` from `next_pages` together, with the same `filter`.
-- It does not schedule meetings in a calendar or send invitations: `google-calendar::events::create` with `meet: true` does.
+- It does not schedule meetings in a calendar or send invitations: `google-calendar::events::create-any` with `meet: true` invites people once the person approved it, and `google-calendar::events::create` makes a meeting without guests.
 - It cannot act inside a call yet (join, leave, see who waits, admit, remove, mute, chat, start or stop recording, polls, breakout rooms, live streams). Those functions exist and fail with `NotOffered`, which names the planned route.
 
 ## Functions

@@ -10,10 +10,7 @@ import { test } from "vitest";
 
 import {
   addListEntry,
-  clearCalendar,
   createCalendar,
-  deleteCalendar,
-  deleteRule,
   getCalendar,
   getColors,
   getListEntry,
@@ -23,11 +20,11 @@ import {
   listSettings,
   removeListEntry,
   shareCalendar,
-  transferCalendar,
   updateCalendar,
   updateListEntry,
   updateRule,
 } from "../src/contracts.ts";
+import { allowed, FROM_HARNESS, gated, once } from "./approvals.ts";
 import { functions, google, withConnect } from "./harness.ts";
 
 // https://developers.google.com/workspace/calendar/api/v3/reference/calendars#resource
@@ -57,16 +54,10 @@ const rule = {
   scope: { type: "user", value: "bo@example.com" },
 };
 
-test("a calendar is read, made, changed, deleted, cleared and given away", async () => {
+test("a calendar is read, made and changed", async () => {
   const { run, sent } = withConnect(
     functions(),
-    google((asked) =>
-      asked.method === "DELETE" ||
-      asked.path.endsWith("/clear") ||
-      asked.path.endsWith("/transferOwnership")
-        ? ""
-        : team
-    )
+    google((asked) => (asked.path.endsWith("/acl") ? { items: [] } : team))
   );
   const read = await run(call(getCalendar, {}));
   assert.ok(read._tag === "Success");
@@ -94,14 +85,6 @@ test("a calendar is read, made, changed, deleted, cleared and given away", async
         description: "Ours",
       })
     ),
-    run(call(deleteCalendar, { calendar_id: "team@example.org" })),
-    run(call(clearCalendar, { account: "work" })),
-    run(
-      call(transferCalendar, {
-        calendar_id: "team@example.org",
-        new_owner: "bo@example.com",
-      })
-    ),
   ]);
   assert.ok(
     results.every((each) => each._tag === "Success"),
@@ -113,26 +96,9 @@ test("a calendar is read, made, changed, deleted, cleared and given away", async
     summary: "Team",
     timeZone: "America/Chicago",
   });
-  assert.deepEqual(
-    sent
-      .filter(
-        (each) => each.path === "/calendar/v3/calendars/team%40example.org"
-      )
-      .map((each) => [each.method, each.body]),
-    [
-      ["PATCH", { description: "Ours" }],
-      ["DELETE", undefined],
-    ]
-  );
-  assert.equal(byPath("/calendar/v3/calendars/primary/clear")?.method, "POST");
-  assert.deepEqual(
-    byPath("/calendar/v3/calendars/team%40example.org/transferOwnership")
-      ?.query,
-    {
-      newDataOwner: "bo@example.com",
-      useAdminAccess: "true",
-    }
-  );
+  assert.deepEqual(byPath("/calendar/v3/calendars/team%40example.org")?.body, {
+    description: "Ours",
+  });
 });
 
 test("the calendar list: read one entry, add, change and remove, colours as #rrggbb", async () => {
@@ -146,6 +112,7 @@ test("the calendar list: read one entry, add, change and remove, colours as #rrg
   assert.ok(read._tag === "Success");
   assert.deepEqual(read.success, {
     access_role: "reader",
+    calendar_name: "Team",
     color: "#9fe1e7",
     default_reminders: [],
     email_notifications: [],
@@ -172,7 +139,7 @@ test("the calendar list: read one entry, add, change and remove, colours as #rrg
   assert.ok(removed._tag === "Success");
   assert.deepEqual(
     sent
-      .slice(1)
+      .filter(({ method }) => method !== "GET")
       .map((each) => [each.method, each.path, each.query, each.body]),
     [
       [
@@ -201,17 +168,12 @@ test("the calendar list: read one entry, add, change and remove, colours as #rrg
   );
 });
 
-test("sharing rules: list, read, share, change, stop; a rule id stays one part of the path", async () => {
+test("sharing rules: listed and read; a rule id stays one part of the path", async () => {
   const { run, sent } = withConnect(
     functions(),
-    google((asked) => {
-      if (asked.method === "DELETE") {
-        return "";
-      }
-      return asked.method === "GET" && asked.path.endsWith("/acl")
-        ? { items: [rule], nextPageToken: "n" }
-        : rule;
-    })
+    google((asked) =>
+      asked.path.endsWith("/acl") ? { items: [rule], nextPageToken: "n" } : rule
+    )
   );
   const listed = await run(
     call(listRules, { calendar_id: "team@example.org", limit: 50 })
@@ -229,40 +191,48 @@ test("sharing rules: list, read, share, change, stop; a rule id stays one part o
     ],
   });
   await run(call(getRule, { rule_id: "user:bo@example.com" }));
-  await run(
-    call(shareCalendar, {
-      notify: false,
-      role: "reader",
-      scope_type: "user",
-      scope_value: "bo@example.com",
-    })
-  );
-  await run(
-    call(updateRule, { role: "writer", rule_id: "user:bo@example.com" })
-  );
-  const stopped = await run(
-    call(deleteRule, { rule_id: "user:bo@example.com" })
-  );
-  assert.ok(stopped._tag === "Success");
+  const refused = await run(call(getRule, { rule_id: "../x" }));
+  assert.ok(refused._tag === "Failure");
   assert.deepEqual(
     sent.map((each) => [each.method, each.path]),
     [
       ["GET", "/calendar/v3/calendars/team%40example.org/acl"],
       ["GET", "/calendar/v3/calendars/primary/acl/user%3Abo%40example.com"],
-      ["POST", "/calendar/v3/calendars/primary/acl"],
-      ["PATCH", "/calendar/v3/calendars/primary/acl/user%3Abo%40example.com"],
-      ["DELETE", "/calendar/v3/calendars/primary/acl/user%3Abo%40example.com"],
     ]
   );
-  assert.deepEqual(sent[2]?.body, {
+});
+
+const named = ({ path }: { readonly path: string }) =>
+  path.includes("/acl") ? rule : team;
+
+test("sharing sends the role, whom it is for, and whether Google mails them", async () => {
+  const { changes } = await allowed(
+    shareCalendar,
+    {
+      calendar_name: "Team",
+      notify: false,
+      role: "reader",
+      scope_type: "user",
+      scope_value: "bo@example.com",
+    },
+    named
+  );
+  assert.deepEqual(changes[0]?.body, {
     role: "reader",
     scope: { type: "user", value: "bo@example.com" },
   });
-  assert.deepEqual(sent[2]?.query, { sendNotifications: "false" });
-  assert.deepEqual(sent[3]?.body, { role: "writer" });
-  const refused = await run(call(getRule, { rule_id: "../x" }));
-  assert.ok(refused._tag === "Failure");
-  assert.equal(sent.length, 5);
+  assert.deepEqual(changes[0]?.query, { sendNotifications: "false" });
+  const changed = await allowed(
+    updateRule,
+    {
+      calendar_name: "Team",
+      role: "writer",
+      role_now: "reader",
+      rule_id: "user:bo@example.com",
+    },
+    named
+  );
+  assert.deepEqual(changed.changes[0]?.body, { role: "writer" });
 });
 
 test("colours by id, and the account's settings", async () => {
@@ -317,14 +287,15 @@ test("sharing puts the role on the wide event, never whom", async () => {
     implement(request, (sent) =>
       Effect.sync(() => ({
         account: sent.account ?? "work",
-        body: rule,
+        body: sent.path.includes("/acl") ? rule : team,
         status: 200,
       }))
     )
   );
-  const layer = Layer.mergeAll(functions(), connect).pipe(
+  const layer = Layer.mergeAll(functions(), connect, gated).pipe(
     Layer.provideMerge(
       testLayer({
+        ...FROM_HARNESS,
         onEvent: (event) => {
           seen.push(event);
         },
@@ -333,7 +304,8 @@ test("sharing puts the role on the wide event, never whom", async () => {
   );
   await Effect.runPromise(
     Effect.result(
-      call(shareCalendar, {
+      once(shareCalendar, {
+        calendar_name: "Team",
         role: "reader",
         scope_type: "user",
         scope_value: "bo@example.com",

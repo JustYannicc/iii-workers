@@ -19,6 +19,7 @@ import {
 } from "./shapes.ts";
 
 export {
+  AlreadyThere,
   BadTimes,
   EventCancelled,
   Failure,
@@ -28,66 +29,95 @@ export {
   UnexpectedAnswer,
 } from "./common.ts";
 export {
+  deleteRule,
+  describeDeleteRule,
+  describeShare,
+  describeUpdateRule,
   getColors,
   getRule,
   getSetting,
   listRules,
   listSettings,
   shareCalendar,
-  deleteRule,
   updateRule,
 } from "./access-contracts.ts";
 export {
-  addListEntry,
   clearCalendar,
   createCalendar,
   deleteCalendar,
+  describeClearCalendar,
+  describeDeleteCalendar,
+  describeTransferCalendar,
+  describeUpdateCalendarAny,
   getCalendar,
-  getListEntry,
-  removeListEntry,
   transferCalendar,
+  updateAnyCalendar,
   updateCalendar,
-  updateListEntry,
 } from "./calendar-contracts.ts";
 export {
   deleteEvent,
+  duplicateEvent,
   moveEvent,
+} from "./event-action-contracts.ts";
+export { AsksFirst, NotWhatWasApproved } from "./asks.ts";
+export { NeedsPersonApproval } from "person-approval/contract";
+export {
+  addListEntry,
+  getListEntry,
+  removeListEntry,
+  updateListEntry,
+} from "./list-contracts.ts";
+export {
+  createAnyEvent,
+  deleteAnyEvent,
+  describeCreateAny,
+  describeDeleteAny,
+  describeDuplicateAny,
+  describeMoveAny,
+  describeQuickAdd,
+  describeRespond,
+  describeUpdateAny,
+  duplicateAnyEvent,
+  moveAnyEvent,
   quickAdd,
   respond,
-} from "./event-action-contracts.ts";
+  updateAnyEvent,
+} from "./event-asks-contracts.ts";
+export { getEvent, listEvents, listInstances } from "./event-read-contracts.ts";
 export {
-  createEvent,
-  getEvent,
-  importEvent,
-  listEvents,
-  listInstances,
-  updateEvent,
-} from "./event-contracts.ts";
+  listRooms,
+  listTasks,
+  printCalendar,
+  secretAddress,
+} from "./planned-read-contracts.ts";
+export { createEvent, importEvent, updateEvent } from "./event-contracts.ts";
 export {
   createBirthday,
+  createDecliningFocusTime,
   createFocusTime,
   createOutOfOffice,
+  describeDecliningFocusTime,
+  describeOutOfOffice,
+  describeWorkingLocation,
   setWorkingLocation,
 } from "./special-contracts.ts";
 export {
   changeOwner,
   createAppointmentSchedule,
   createTask,
+  describeChangeOwner,
+  describeCreateAppointmentSchedule,
+  describeEmailGuests,
+  describeProposeTime,
+  describeRestoreEvent,
+  describeSubscribeUrl,
   emailGuests,
-  listRooms,
-  listTasks,
-  printCalendar,
   proposeTime,
   restoreEvent,
-  secretAddress,
   subscribeUrl,
   updateSetting,
 } from "./planned-contracts.ts";
-export {
-  duplicateEvent,
-  exportCalendar,
-  importIcs,
-} from "./route-contracts.ts";
+export { exportCalendar, importIcs } from "./route-contracts.ts";
 export {
   EventChange,
   eventChanged,

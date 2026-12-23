@@ -22,6 +22,10 @@ export const ListEntry = Schema.Struct({
     description:
       "owner, writer, reader or freeBusyReader: what the account may do with it.",
   }),
+  calendar_name: Schema.String.annotate({
+    description:
+      "What the calendar itself is called, for everyone who has it: what the functions that ask the person take as calendar_name.",
+  }),
   color: Schema.NullOr(Schema.String).annotate({
     description: "Its colour in Google Calendar, as #rrggbb.",
   }),

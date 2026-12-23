@@ -3,13 +3,14 @@
 // and labels; and the gaps that refuse with their planned route.
 import assert from "node:assert/strict";
 
+import type { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
   BadTimes,
   createBirthday,
-  createEvent,
+  createAnyEvent,
   createFocusTime,
   createOutOfOffice,
   listEvents,
@@ -27,7 +28,7 @@ import {
   subscribeUrl,
   setWorkingLocation,
   stopChannel,
-  updateCalendar,
+  updateAnyCalendar,
   updateEvent,
   updateListEntry,
   updateSetting,
@@ -36,12 +37,16 @@ import {
   watchEvents,
   watchSettings,
 } from "../src/contracts.ts";
+import { allowed, runs } from "./approvals.ts";
+import type { Route } from "./approvals.ts";
 import { at, functions, google, withConnect } from "./harness.ts";
 
 // https://developers.google.com/workspace/calendar/api/v3/reference/events#resource
 const allDay = {
   end: { date: "2026-12-10" },
+  iCalUID: "offsite@example.com",
   id: "d1",
+  organizer: { email: "ada@example.com", self: true },
   start: { date: "2026-12-09" },
   status: "confirmed",
   summary: "Offsite",
@@ -50,37 +55,51 @@ const zoneless = {
   end: { dateTime: "2026-12-09T11:00:00Z" },
   hangoutLink: "https://meet.google.com/abc-defg-hij",
   id: "t1",
+  organizer: { email: "ada@example.com", self: true },
   start: { dateTime: "2026-12-09T10:00:00Z" },
   status: "confirmed",
   summary: "Call",
 };
 
+/** Google with this event, in a calendar shared with nobody. */
+const having =
+  (event: typeof Schema.Json.Type): Route =>
+  ({ path }) => {
+    if (path.endsWith("/acl")) {
+      return { items: [] };
+    }
+    return path.includes("calendarList")
+      ? { timeZone: "America/Chicago" }
+      : event;
+  };
+
 test("an event's colour, label, privacy, guests' rights, optional guests and attachments", async () => {
-  const { run, sent } = withConnect(
-    functions(),
-    google(() => zoneless)
-  );
-  const result = await run(
-    call(createEvent, {
+  const { changes, result } = await allowed(
+    createAnyEvent,
+    {
       attachments: [
         { file_url: "https://drive.google.com/open?id=f1", title: "Agenda" },
       ],
       attendees: ["ada@example.com"],
+      calendar_name: "Team",
       color_id: "5",
       end: "2026-12-09T11:00:00Z",
       guests_can_modify: true,
       guests_can_see_other_guests: false,
       label_id: "l1",
       optional_attendees: ["bo@example.com"],
+      public_calendar: false,
       start: "2026-12-09T10:00:00Z",
       summary: "Call",
       visibility: "private",
-    })
+    },
+    having({ ...zoneless, summary: "Team" })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  const [create] = sent;
+  const [create] = changes;
   assert.deepEqual(create?.query, {
     eventLabelVersion: "1",
+    sendUpdates: "externalOnly",
     supportsAttachments: "true",
   });
   assert.deepEqual(at(create?.body, "attendees"), [
@@ -102,10 +121,7 @@ test("an event's colour, label, privacy, guests' rights, optional guests and att
 });
 
 test("an all-day event made timed clears its date, and the other way round", async () => {
-  const { run, sent } = withConnect(
-    functions(),
-    google(() => allDay)
-  );
+  const { run, sent } = withConnect(functions(), google(having(allDay)));
   await run(
     call(updateEvent, {
       end: "2026-12-09T11:00:00Z",
@@ -129,17 +145,10 @@ test("an all-day event made timed clears its date, and the other way round", asy
 });
 
 test("a time zone alone sets the event's zone, and a repeat added to a zoneless event asks for the calendar's", async () => {
-  const { run, sent } = withConnect(
-    functions(),
-    google((asked) =>
-      asked.path.includes("calendarList")
-        ? { timeZone: "America/Chicago" }
-        : zoneless
-    )
-  );
+  const { run, sent } = withConnect(functions(), google(having(zoneless)));
   await run(call(updateEvent, { id: "t1", time_zone: "Asia/Tokyo" }));
-  assert.deepEqual(at(sent[0]?.body, "start"), { timeZone: "Asia/Tokyo" });
-  assert.deepEqual(at(sent[0]?.body, "end"), { timeZone: "Asia/Tokyo" });
+  assert.deepEqual(at(sent.at(-1)?.body, "start"), { timeZone: "Asia/Tokyo" });
+  assert.deepEqual(at(sent.at(-1)?.body, "end"), { timeZone: "Asia/Tokyo" });
   await run(
     call(updateEvent, {
       id: "t1",
@@ -165,117 +174,116 @@ test("a calendar's events of one kind", async () => {
 });
 
 test("out of office, focus time and working location go on the primary calendar as their kind", async () => {
-  const { run, sent } = withConnect(
-    functions(),
-    google(() => zoneless)
-  );
-  const results = await Promise.all([
-    run(
-      call(createOutOfOffice, {
+  const having_it = having({ ...zoneless, summary: "Ada" });
+  const made = [
+    await allowed(
+      createOutOfOffice,
+      {
         auto_decline: "new",
         decline_message: "Away until Monday",
         end: "2026-12-12T00:00:00Z",
+        public_calendar: false,
         start: "2026-12-10T00:00:00Z",
-      })
+      },
+      having_it
     ),
-    run(
-      call(createFocusTime, {
+    await runs(
+      createFocusTime,
+      {
         chat_status: "doNotDisturb",
         end: "2026-12-09T12:00:00Z",
         start: "2026-12-09T10:00:00Z",
-      })
+      },
+      having_it
     ),
-    run(
-      call(setWorkingLocation, {
+    await allowed(
+      setWorkingLocation,
+      {
         end: "2026-12-10",
         label: "Chicago",
+        public_calendar: false,
         start: "2026-12-09",
         where: "office",
-      })
+      },
+      having_it
     ),
-  ]);
-  assert.ok(
-    results.every((each) => each._tag === "Success"),
-    JSON.stringify(results)
-  );
-  const kind = (type: string) =>
-    sent.find((each) => at(each.body, "eventType") === type);
-  assert.deepEqual(at(kind("outOfOffice")?.body, "outOfOfficeProperties"), {
+  ];
+  const [away, focus, office] = made.map(({ changes }) => changes[0]);
+  assert.deepEqual(at(away?.body, "outOfOfficeProperties"), {
     autoDeclineMode: "declineOnlyNewConflictingInvitations",
     declineMessage: "Away until Monday",
   });
-  assert.equal(at(kind("outOfOffice")?.body, "summary"), "Out of office");
-  assert.deepEqual(at(kind("focusTime")?.body, "focusTimeProperties"), {
+  assert.equal(at(away?.body, "summary"), "Out of office");
+  assert.deepEqual(at(focus?.body, "focusTimeProperties"), {
     autoDeclineMode: "declineNone",
     chatStatus: "doNotDisturb",
   });
+  assert.deepEqual(at(office?.body, "workingLocationProperties"), {
+    officeLocation: { label: "Chicago" },
+    type: "officeLocation",
+  });
+  assert.equal(at(office?.body, "visibility"), "public");
   assert.deepEqual(
-    at(kind("workingLocation")?.body, "workingLocationProperties"),
-    {
-      officeLocation: { label: "Chicago" },
-      type: "officeLocation",
-    }
-  );
-  assert.equal(at(kind("workingLocation")?.body, "visibility"), "public");
-  assert.ok(
-    sent.every((each) => each.path === "/calendar/v3/calendars/primary/events")
+    [away, focus, office].map((each) => [
+      at(each?.body, "eventType"),
+      each?.path,
+    ]),
+    ["outOfOffice", "focusTime", "workingLocation"].map((kind) => [
+      kind,
+      "/calendar/v3/calendars/primary/events",
+    ])
   );
 });
 
-test("working hours and labels on a calendar; default reminders and emails on the list", async () => {
-  const { run, sent } = withConnect(
-    functions(),
-    google((asked) =>
-      asked.path.includes("calendarList")
-        ? { accessRole: "owner", id: "primary" }
-        : {
-            id: "ada@example.com",
-            labelProperties: {
-              eventLabels: [
-                { backgroundColor: "#ff0000", id: "l1", name: "Client" },
-              ],
-            },
-            workingHours: {
-              availableTimes: [
-                { dayOfWeek: "monday", periodEnd: 1020, periodStart: 540 },
-              ],
-              workingHoursEnabled: true,
-            },
-          }
-    )
-  );
-  const changed = await run(
-    call(updateCalendar, {
-      calendar_id: "ada@example.com",
-      event_labels: [{ color: "#ff0000", id: "l1", name: "Client" }],
-      working_hours: {
-        enabled: true,
-        times: [{ day: "monday", end_minute: 1020, start_minute: 540 }],
-      },
-    })
-  );
-  assert.ok(changed._tag === "Success");
-  assert.deepEqual(changed.success.working_hours, {
-    enabled: true,
-    times: [{ day: "monday", end_minute: 1020, start_minute: 540 }],
-  });
-  assert.deepEqual(changed.success.event_labels, [
-    { color: "#ff0000", id: "l1", name: "Client" },
-  ]);
-  assert.deepEqual(at(sent[0]?.body, "workingHours"), {
+const labelled = {
+  id: "ada@example.com",
+  labelProperties: {
+    eventLabels: [{ backgroundColor: "#ff0000", id: "l1", name: "Client" }],
+  },
+  workingHours: {
     availableTimes: [
       { dayOfWeek: "monday", periodEnd: 1020, periodStart: 540 },
     ],
     workingHoursEnabled: true,
-  });
-  await run(
-    call(updateListEntry, {
+  },
+};
+
+test("working hours and labels on a calendar", async () => {
+  const hours = {
+    enabled: true,
+    times: [{ day: "monday" as const, end_minute: 1020, start_minute: 540 }],
+  };
+  const { changes, result } = await allowed(
+    updateAnyCalendar,
+    {
+      calendar_id: "ada@example.com",
+      calendar_name: "ada@example.com",
+      event_labels: [{ color: "#ff0000", id: "l1", name: "Client" }],
+      labels_gone: [],
+      public_calendar: false,
+      working_hours: hours,
+    },
+    having(labelled)
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.working_hours, hours);
+  assert.deepEqual(result.success.event_labels, [
+    { color: "#ff0000", id: "l1", name: "Client" },
+  ]);
+  assert.deepEqual(at(changes[0]?.body, "workingHours"), labelled.workingHours);
+});
+
+test("default reminders and what Google emails, on the list", async () => {
+  const { changes } = await runs(
+    updateListEntry,
+    {
       calendar_id: "ada@example.com",
       default_reminders: [{ method: "popup", minutes: 10 }],
       email_notifications: ["agenda", "eventCancellation"],
-    })
+    },
+    () => ({ accessRole: "owner", id: "primary" })
   );
-  assert.deepEqual(sent[1]?.body, {
+  assert.deepEqual(changes[0]?.body, {
     defaultReminders: [{ method: "popup", minutes: 10 }],
     notificationSettings: {
       notifications: [
@@ -350,16 +358,14 @@ test("what Google's API does not offer refuses with its reason and route, takes 
   assert.deepEqual(sent, []);
 });
 
-test("out of office over whole days is refused before anything is sent: Google takes only times", async () => {
-  const { run, sent } = withConnect(
-    functions(),
-    google(() => zoneless)
+test("focus time over whole days is refused: Google takes only times", async () => {
+  const { changes, failure } = await runs(
+    createFocusTime,
+    { end: "2026-12-12", start: "2026-12-10" },
+    having(zoneless)
   );
-  const result = await run(
-    call(createOutOfOffice, { end: "2026-12-12", start: "2026-12-10" })
-  );
-  assert.ok(result._tag === "Failure" && result.failure instanceof BadTimes);
-  assert.deepEqual(sent, []);
+  assert.ok(failure instanceof BadTimes);
+  assert.deepEqual(changes, []);
 });
 
 test("a birthday is one private, free, yearly whole day; the 29th of February repeats on the last of the month", async () => {
@@ -382,39 +388,12 @@ test("a birthday is one private, free, yearly whole day; the 29th of February re
   });
 });
 
-test("naming the guests again keeps an optional guest optional", async () => {
-  const optional = {
-    ...zoneless,
-    attendees: [
-      { email: "ada@example.com", responseStatus: "accepted" },
-      { email: "bo@example.com", optional: true, responseStatus: "tentative" },
-    ],
-  };
-  const { run, sent } = withConnect(
-    functions(),
-    google(() => optional)
-  );
-  await run(
-    call(updateEvent, {
-      attendees: ["ada@example.com", "bo@example.com", "cy@example.com"],
-      id: "t1",
-    })
-  );
-  assert.deepEqual(at(sent.at(-1)?.body, "attendees"), [
-    { email: "ada@example.com", responseStatus: "accepted" },
-    { email: "bo@example.com", optional: true, responseStatus: "tentative" },
-    { email: "cy@example.com" },
-  ]);
-});
-
 test("a repeating all-day event made timed at moments gets the calendar's zone", async () => {
   const repeating = { ...allDay, recurrence: ["RRULE:FREQ=WEEKLY"] };
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
-      asked.path.includes("calendarList")
-        ? { timeZone: "America/Chicago" }
-        : repeating
+      asked.path.endsWith("/events") ? { items: [] } : having(repeating)(asked)
     )
   );
   await run(

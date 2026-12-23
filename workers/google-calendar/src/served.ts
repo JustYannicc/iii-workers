@@ -3,6 +3,9 @@ import { serve } from "iii-effect";
 
 import {
   deleteRuleLive,
+  describeDeleteRuleLive,
+  describeShareLive,
+  describeUpdateRuleLive,
   getColorsLive,
   getRuleLive,
   getSettingLive,
@@ -22,34 +25,56 @@ import {
   clearCalendarLive,
   createCalendarLive,
   deleteCalendarLive,
+  describeClearCalendarLive,
+  describeDeleteCalendarLive,
+  describeTransferCalendarLive,
+  describeUpdateCalendarAnyLive,
   getCalendarLive,
   transferCalendarLive,
+  updateAnyCalendarLive,
   updateCalendarLive,
 } from "./calendars.ts";
 import {
+  deleteAnyEventLive,
   deleteEventLive,
+  describeDeleteAnyLive,
+  describeMoveAnyLive,
+  describeQuickAddLive,
+  describeRespondLive,
+  moveAnyEventLive,
   moveEventLive,
   quickAddLive,
   respondLive,
 } from "./event-actions.ts";
-import { updateEventLive } from "./event-update.ts";
 import {
+  describeDuplicateAnyLive,
+  duplicateAnyEventLive,
+  duplicateEventLive,
+} from "./event-copies.ts";
+import {
+  describeUpdateAnyLive,
+  updateAnyEventLive,
+  updateEventLive,
+} from "./event-update.ts";
+import {
+  createAnyEventLive,
   createEventLive,
+  describeCreateAnyLive,
   getEventLive,
   importEventLive,
   listEventsLive,
   listInstancesLive,
 } from "./events.ts";
 import { plannedLive } from "./planned.ts";
-import {
-  duplicateEventLive,
-  exportCalendarLive,
-  importIcsLive,
-} from "./routes.ts";
+import { exportCalendarLive, importIcsLive } from "./routes.ts";
 import {
   createBirthdayLive,
+  createDecliningFocusTimeLive,
   createFocusTimeLive,
   createOutOfOfficeLive,
+  describeDecliningFocusTimeLive,
+  describeOutOfOfficeLive,
+  describeWorkingLocationLive,
   setWorkingLocationLive,
 } from "./special-events.ts";
 
@@ -92,5 +117,29 @@ export const functions = serve(
   duplicateEventLive,
   importIcsLive,
   exportCalendarLive,
+  describeDeleteRuleLive,
+  describeShareLive,
+  describeUpdateRuleLive,
+  updateAnyCalendarLive,
+  describeUpdateCalendarAnyLive,
+  describeDeleteCalendarLive,
+  describeClearCalendarLive,
+  describeTransferCalendarLive,
+  deleteAnyEventLive,
+  moveAnyEventLive,
+  describeDeleteAnyLive,
+  describeMoveAnyLive,
+  describeRespondLive,
+  describeQuickAddLive,
+  createAnyEventLive,
+  describeCreateAnyLive,
+  createDecliningFocusTimeLive,
+  describeDecliningFocusTimeLive,
+  describeOutOfOfficeLive,
+  describeWorkingLocationLive,
+  describeDuplicateAnyLive,
+  duplicateAnyEventLive,
+  describeUpdateAnyLive,
+  updateAnyEventLive,
   ...plannedLive
 );

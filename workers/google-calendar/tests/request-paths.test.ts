@@ -16,12 +16,15 @@ import {
   agenda,
   clearCalendar,
   createBirthday,
+  createAnyEvent,
   createEvent,
   createFocusTime,
   createOutOfOffice,
+  deleteAnyEvent,
   deleteCalendar,
   deleteEvent,
   deleteRule,
+  duplicateAnyEvent,
   duplicateEvent,
   exportCalendar,
   getCalendar,
@@ -34,6 +37,7 @@ import {
   listEvents,
   listInstances,
   listRules,
+  moveAnyEvent,
   moveEvent,
   quickAdd,
   removeListEntry,
@@ -41,6 +45,8 @@ import {
   setWorkingLocation,
   shareCalendar,
   transferCalendar,
+  updateAnyCalendar,
+  updateAnyEvent,
   updateCalendar,
   updateEvent,
   updateListEntry,
@@ -48,6 +54,7 @@ import {
 } from "../src/contracts.ts";
 import { pollEvents } from "../src/event-watch.ts";
 import { settings } from "../src/settings.ts";
+import { FROM_HARNESS, gated, once } from "./approvals.ts";
 import { account, functions, withConnect } from "./harness.ts";
 
 const pollOnce = defineFunction({
@@ -59,6 +66,7 @@ const pollOnce = defineFunction({
 });
 
 const served = Layer.mergeAll(
+  gated,
   functions([account("work")], { concurrency: 1 }),
   serve(
     implement(pollOnce, (input) => pollEvents(undefined, input.label))
@@ -98,22 +106,51 @@ const START = "2026-12-09T10:00:00Z";
 const END = "2026-12-09T11:00:00Z";
 const range = { from: "2026-12-08T00:00:00Z", to: "2026-12-15T00:00:00Z" };
 
+/** What the person knows the event and its calendar by, as google answers them. */
+const onTeam = { account: "work", calendar_name: "Team" };
+const asRead = {
+  ...onTeam,
+  guests_now: 0,
+  id: EVENT,
+  organizer_now: null,
+  repeats_now: false,
+  start_now: START,
+  summary_now: "Team",
+};
+const ACL = "acl?maxResults=250";
+
 // One answer every request here reads as what it asked for: an event the account is a guest of,
 // a calendar, a list entry, a rule, a setting, an empty page.
 const google = (): Answer => ({
   body: {
     accessRole: "owner",
     attendees: [{ email: MINE, responseStatus: "needsAction", self: true }],
+    dataOwner: MINE,
     id: EVENT,
     items: [],
+    organizer: { self: true },
     role: "reader",
     scope: { type: "user", value: MINE },
+    start: { dateTime: START },
     summary: "Team",
     timeZone: "America/New_York",
     value: "monday",
   },
   status: 200,
 });
+
+/** The same, each calendar shared with nobody. */
+const alone = (sent: Sent): Answer =>
+  sent.path.endsWith("/acl")
+    ? {
+        body: {
+          items: [
+            { id: "me", role: "owner", scope: { type: "user", value: MINE } },
+          ],
+        },
+        status: 200,
+      }
+    : google();
 
 // A calendar's events in two pages.
 const paged = (sent: Sent): Answer =>
@@ -173,7 +210,7 @@ const cases: readonly Case[] = [
       start: START,
       summary: "Q3 plan/draft",
     }),
-    [`POST ${MINE_AT}/events`],
+    [`GET ${MINE_AT}/${ACL}`, `POST ${MINE_AT}/events`],
   ],
   [
     "creating an event at local times, in the calendar's zone",
@@ -186,7 +223,25 @@ const cases: readonly Case[] = [
     }),
     [
       `GET ${V3}/users/me/calendarList/a.b%2Bc%40example.com?fields=timeZone`,
+      `GET ${MINE_AT}/${ACL}`,
       `POST ${MINE_AT}/events`,
+    ],
+  ],
+  [
+    "creating an event with guests",
+    once(createAnyEvent, {
+      ...onTeam,
+      attendees: [GROUP],
+      calendar_id: MINE,
+      end: END,
+      public_calendar: false,
+      start: START,
+      summary: "Q3 plan/draft",
+    }),
+    [
+      `GET ${MINE_AT}`,
+      `GET ${MINE_AT}/${ACL}`,
+      `POST ${MINE_AT}/events?sendUpdates=externalOnly`,
     ],
   ],
   [
@@ -197,18 +252,55 @@ const cases: readonly Case[] = [
       id: EVENT,
       summary: "Q3 plan/draft",
     }),
-    [`PATCH ${MINE_AT}/events/evt_1-a`],
+    [
+      `GET ${MINE_AT}/events/evt_1-a`,
+      `GET ${MINE_AT}/${ACL}`,
+      `PATCH ${MINE_AT}/events/evt_1-a?sendUpdates=none`,
+    ],
   ],
   [
-    "changing an event's guests, which reads it first",
+    "changing an event's guests",
+    once(updateAnyEvent, {
+      ...asRead,
+      add_guests: [GROUP],
+      calendar_id: GROUP,
+      public_calendar: false,
+    }),
+    [
+      `GET ${GROUP_AT}`,
+      `GET ${GROUP_AT}/events/evt_1-a`,
+      `GET ${GROUP_AT}/${ACL}`,
+      `PATCH ${GROUP_AT}/events/evt_1-a?sendUpdates=externalOnly`,
+    ],
+  ],
+  [
+    "changing a series, whose single dates are looked at by its UID",
     call(updateEvent, {
       account: "work",
-      attendees: [MINE],
-      calendar_id: GROUP,
+      calendar_id: MINE,
       id: EVENT,
+      summary: "Q3 plan/draft",
     }),
-    [`GET ${GROUP_AT}/events/evt_1-a`, `PATCH ${GROUP_AT}/events/evt_1-a`],
+    [
+      `GET ${MINE_AT}/events/evt_1-a`,
+      `GET ${MINE_AT}/events?iCalUID=a.b%2Bc%40example.com&maxResults=250&showDeleted=true`,
+      `GET ${MINE_AT}/${ACL}`,
+      `PATCH ${MINE_AT}/events/evt_1-a?sendUpdates=none`,
+    ],
+    (sent) =>
+      sent.path.endsWith("/events/evt_1-a")
+        ? {
+            body: {
+              iCalUID: "a.b+c@example.com",
+              id: EVENT,
+              organizer: { self: true },
+              recurrence: ["RRULE:FREQ=DAILY"],
+            },
+            status: 200,
+          }
+        : google(),
   ],
+
   [
     "importing an event",
     call(importEvent, {
@@ -219,30 +311,46 @@ const cases: readonly Case[] = [
       start: START,
       summary: "Q3 plan/draft",
     }),
-    [`POST ${MINE_AT}/events/import`],
+    [
+      `GET ${MINE_AT}/${ACL}`,
+      `GET ${MINE_AT}/events?iCalUID=a.b%2Bc%40example.com&showDeleted=true`,
+      `POST ${MINE_AT}/events/import`,
+    ],
   ],
   [
     "answering an invitation",
-    call(respond, {
-      account: "work",
-      calendar_id: MINE,
-      id: EVENT,
-      response: "accepted",
-    }),
-    [`GET ${MINE_AT}/events/evt_1-a`, `PATCH ${MINE_AT}/events/evt_1-a`],
+    once(respond, { ...asRead, calendar_id: MINE, response: "accepted" }),
+    [
+      `GET ${MINE_AT}`,
+      `GET ${MINE_AT}/events/evt_1-a`,
+      `PATCH ${MINE_AT}/events/evt_1-a`,
+    ],
   ],
+
   [
     "deleting an event",
-    call(deleteEvent, {
-      account: "work",
-      calendar_id: MINE,
-      id: EVENT,
-      send_updates: "none",
-    }),
-    [`DELETE ${MINE_AT}/events/evt_1-a?sendUpdates=none`],
+    call(deleteEvent, { account: "work", calendar_id: MINE, id: EVENT }),
+    [
+      `GET ${MINE_AT}/events/evt_1-a`,
+      `DELETE ${MINE_AT}/events/evt_1-a?sendUpdates=none`,
+    ],
   ],
   [
-    "moving an event to a group calendar",
+    "deleting an event others are on",
+    once(deleteAnyEvent, {
+      ...asRead,
+      calendar_id: MINE,
+      send_updates: "all",
+    }),
+    [
+      `GET ${MINE_AT}`,
+      `GET ${MINE_AT}/events/evt_1-a`,
+      `DELETE ${MINE_AT}/events/evt_1-a?sendUpdates=all`,
+    ],
+  ],
+
+  [
+    "moving an event to another calendar of the person's own",
     call(moveEvent, {
       account: "work",
       calendar_id: MINE,
@@ -250,30 +358,78 @@ const cases: readonly Case[] = [
       id: EVENT,
     }),
     [
-      `POST ${MINE_AT}/events/evt_1-a/move?destination=c_q3%2Bplan%40example.org`,
+      `GET ${MINE_AT}/events/evt_1-a`,
+      `GET ${GROUP_AT}/${ACL}`,
+      `POST ${MINE_AT}/events/evt_1-a/move?destination=c_q3%2Bplan%40example.org&sendUpdates=none`,
     ],
+    alone,
   ],
   [
-    "adding an event from a sentence",
-    call(quickAdd, {
-      account: "work",
+    "moving an event to a group calendar",
+    once(moveAnyEvent, {
+      ...asRead,
       calendar_id: MINE,
+      destination: GROUP,
+      destination_name: "Team",
+      public_destination: false,
+    }),
+    [
+      `GET ${MINE_AT}`,
+      `GET ${GROUP_AT}`,
+      `GET ${MINE_AT}/events/evt_1-a`,
+      `GET ${GROUP_AT}/${ACL}`,
+      `POST ${MINE_AT}/events/evt_1-a/move?destination=c_q3%2Bplan%40example.org&sendUpdates=externalOnly`,
+    ],
+  ],
+
+  [
+    "adding an event from a sentence",
+    once(quickAdd, {
+      ...onTeam,
+      calendar_id: MINE,
+      public_calendar: false,
       text: "Q3 plan/draft with a.b+c@example.com",
     }),
     [
+      `GET ${MINE_AT}`,
+      `GET ${MINE_AT}/${ACL}`,
       `POST ${MINE_AT}/events/quickAdd?text=Q3+plan%2Fdraft+with+a.b%2Bc%40example.com`,
     ],
   ],
+
   [
-    "duplicating an event into another calendar",
+    "duplicating an event into another calendar of the person's own",
     call(duplicateEvent, {
       account: "work",
       calendar_id: MINE,
       destination: GROUP,
       id: EVENT,
     }),
-    [`GET ${MINE_AT}/events/evt_1-a`, `POST ${GROUP_AT}/events`],
+    [
+      `GET ${MINE_AT}/events/evt_1-a`,
+      `GET ${GROUP_AT}/${ACL}`,
+      `POST ${GROUP_AT}/events?sendUpdates=none`,
+    ],
+    alone,
   ],
+  [
+    "duplicating an event into a group calendar",
+    once(duplicateAnyEvent, {
+      ...asRead,
+      calendar_id: MINE,
+      destination: GROUP,
+      destination_name: "Team",
+      public_destination: false,
+    }),
+    [
+      `GET ${MINE_AT}`,
+      `GET ${GROUP_AT}`,
+      `GET ${MINE_AT}/events/evt_1-a`,
+      `GET ${GROUP_AT}/${ACL}`,
+      `POST ${GROUP_AT}/events?sendUpdates=externalOnly`,
+    ],
+  ],
+
   [
     "importing an .ics file",
     call(importIcs, {
@@ -285,7 +441,11 @@ const cases: readonly Case[] = [
         "DTEND:20261209T110000Z"
       ),
     }),
-    [`POST ${MINE_AT}/events/import`],
+    [
+      `GET ${MINE_AT}/${ACL}`,
+      `GET ${MINE_AT}/events?iCalUID=u1%40example.com&showDeleted=true`,
+      `POST ${MINE_AT}/events/import`,
+    ],
   ],
   [
     "importing an .ics file with floating times, in the calendar's zone",
@@ -299,7 +459,9 @@ const cases: readonly Case[] = [
       ),
     }),
     [
+      `GET ${MINE_AT}/${ACL}`,
       `GET ${V3}/users/me/calendarList/a.b%2Bc%40example.com?fields=timeZone`,
+      `GET ${MINE_AT}/events?iCalUID=u1%40example.com&showDeleted=true`,
       `POST ${MINE_AT}/events/import`,
     ],
   ],
@@ -323,23 +485,38 @@ const cases: readonly Case[] = [
   ],
   [
     "marking out of office",
-    call(createOutOfOffice, { account: "work", end: END, start: START }),
-    [`POST ${V3}/calendars/primary/events`],
+    once(createOutOfOffice, {
+      account: "work",
+      end: END,
+      public_calendar: false,
+      start: START,
+    }),
+    [
+      `GET ${V3}/calendars/primary/${ACL}`,
+      `POST ${V3}/calendars/primary/events`,
+    ],
   ],
   [
     "blocking focus time",
     call(createFocusTime, { account: "work", end: END, start: START }),
-    [`POST ${V3}/calendars/primary/events`],
+    [
+      `GET ${V3}/calendars/primary/${ACL}`,
+      `POST ${V3}/calendars/primary/events`,
+    ],
   ],
   [
     "setting a working location",
-    call(setWorkingLocation, {
+    once(setWorkingLocation, {
       account: "work",
+      public_calendar: false,
       end: "2026-12-10",
       start: "2026-12-09",
       where: "home",
     }),
-    [`POST ${V3}/calendars/primary/events`],
+    [
+      `GET ${V3}/calendars/primary/${ACL}`,
+      `POST ${V3}/calendars/primary/events`,
+    ],
   ],
   [
     "adding a birthday",
@@ -378,29 +555,46 @@ const cases: readonly Case[] = [
       calendar_id: GROUP,
       summary: "Q3 plan/draft",
     }),
-    [`PATCH ${GROUP_AT}`],
+    [`GET ${GROUP_AT}`, `GET ${GROUP_AT}/${ACL}`, `PATCH ${GROUP_AT}`],
   ],
+  [
+    "changing a calendar others see on the internet",
+    once(updateAnyCalendar, {
+      ...onTeam,
+      calendar_id: GROUP,
+      labels_gone: [],
+      public_calendar: false,
+      summary: "Q3 plan/draft",
+    }),
+    [`GET ${GROUP_AT}`, `GET ${GROUP_AT}/${ACL}`, `PATCH ${GROUP_AT}`],
+  ],
+
   [
     "deleting a calendar",
-    call(deleteCalendar, { account: "work", calendar_id: GROUP }),
-    [`DELETE ${GROUP_AT}`],
+    once(deleteCalendar, { ...onTeam, calendar_id: GROUP }),
+    [`GET ${GROUP_AT}`, `DELETE ${GROUP_AT}`],
   ],
+
   [
     "clearing the primary calendar",
-    call(clearCalendar, { account: "work" }),
-    [`POST ${V3}/calendars/primary/clear`],
+    once(clearCalendar, onTeam),
+    [`GET ${V3}/calendars/primary`, `POST ${V3}/calendars/primary/clear`],
   ],
+
   [
     "giving a calendar away",
-    call(transferCalendar, {
-      account: "work",
+    once(transferCalendar, {
+      ...onTeam,
       calendar_id: GROUP,
       new_owner: MINE,
+      owner_now: MINE,
     }),
     [
+      `GET ${GROUP_AT}`,
       `POST ${GROUP_AT}/transferOwnership?newDataOwner=a.b%2Bc%40example.com&useAdminAccess=true`,
     ],
   ],
+
   [
     "reading a calendar's list entry",
     call(getListEntry, { account: "work", calendar_id: MINE }),
@@ -419,6 +613,7 @@ const cases: readonly Case[] = [
       color: "#9fe1e7",
     }),
     [
+      `GET ${V3}/users/me/calendarList/en.usa%23holiday%40example.net`,
       `PATCH ${V3}/users/me/calendarList/en.usa%23holiday%40example.net?colorRgbFormat=true`,
     ],
   ],
@@ -444,30 +639,38 @@ const cases: readonly Case[] = [
   ],
   [
     "sharing a calendar",
-    call(shareCalendar, {
-      account: "work",
+    once(shareCalendar, {
+      ...onTeam,
       calendar_id: GROUP,
       notify: false,
       role: "reader",
       scope_type: "user",
       scope_value: MINE,
     }),
-    [`POST ${GROUP_AT}/acl?sendNotifications=false`],
+    [`GET ${GROUP_AT}`, `POST ${GROUP_AT}/acl?sendNotifications=false`],
   ],
   [
     "changing a sharing rule",
-    call(updateRule, {
-      account: "work",
+    once(updateRule, {
+      ...onTeam,
       calendar_id: GROUP,
       role: "writer",
+      role_now: "reader",
       rule_id: RULE,
     }),
-    [`PATCH ${GROUP_AT}/acl/user%3Aa.b%2Bc%40example.com`],
+    [
+      `GET ${GROUP_AT}`,
+      `GET ${GROUP_AT}/acl/user%3Aa.b%2Bc%40example.com`,
+      `PATCH ${GROUP_AT}/acl/user%3Aa.b%2Bc%40example.com`,
+    ],
   ],
   [
     "deleting a sharing rule",
-    call(deleteRule, { account: "work", rule_id: RULE }),
-    [`DELETE ${V3}/calendars/primary/acl/user%3Aa.b%2Bc%40example.com`],
+    once(deleteRule, { ...onTeam, rule_id: RULE }),
+    [
+      `GET ${V3}/calendars/primary`,
+      `DELETE ${V3}/calendars/primary/acl/user%3Aa.b%2Bc%40example.com`,
+    ],
   ],
   [
     "reading a setting",
@@ -478,7 +681,7 @@ const cases: readonly Case[] = [
 
 for (const [name, effect, expected, answer = google] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = withConnect(served, answer);
+    const { run, sent } = withConnect(served, answer, FROM_HARNESS);
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
   });

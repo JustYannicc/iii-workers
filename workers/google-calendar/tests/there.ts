@@ -1,0 +1,121 @@
+// What Google has, for the tests of what runs and what asks: an event and its single dates, a
+// calendar, and who it is shared with, in the shapes Google documents
+// (https://developers.google.com/workspace/calendar/api/v3/reference).
+import type { Schema } from "effect";
+
+import type { Route } from "./approvals.ts";
+
+type Json = typeof Schema.Json.Type;
+type Fields = Readonly<Record<string, Json>>;
+
+const ME = { email: "ada@example.com", responseStatus: "accepted", self: true };
+export const BO = { email: "bo@example.com", responseStatus: "needsAction" };
+export const CY = {
+  email: "cy@example.com",
+  optional: true,
+  responseStatus: "accepted",
+};
+
+/** An event of the account's own that nobody else is on. */
+export const OWN = {
+  description: "Bring gloves",
+  end: { dateTime: "2026-12-09T11:00:00-06:00", timeZone: "America/Chicago" },
+  iCalUID: "plants@example.com",
+  id: "e1",
+  organizer: { email: "ada@example.com", self: true },
+  start: { dateTime: "2026-12-09T10:00:00-06:00", timeZone: "America/Chicago" },
+  status: "confirmed",
+  summary: "Plants",
+} satisfies Fields;
+/** The same with two guests. */
+export const MET = { ...OWN, attendees: [ME, BO, CY] } satisfies Fields;
+/** An invitation from Bo. */
+export const INVITED = {
+  ...OWN,
+  attendees: [{ ...BO, organizer: true }, ME],
+  organizer: { email: "bo@example.com" },
+} satisfies Fields;
+/** A repeating event nobody else is on. */
+export const SERIES = {
+  ...OWN,
+  recurrence: ["RRULE:FREQ=WEEKLY;COUNT=3"],
+} satisfies Fields;
+/** One date of it, moved on its own. */
+export const MOVED_DATE = {
+  ...OWN,
+  id: "e1_20261216T160000Z",
+  recurringEventId: "e1",
+} satisfies Fields;
+/** One date of it, deleted on its own: Google promises little more than the ids. */
+export const GONE_DATE = {
+  id: "e1_20261223T160000Z",
+  recurringEventId: "e1",
+  status: "cancelled",
+} satisfies Fields;
+
+const rule = (type: string, role: string, value?: string) => ({
+  id: value === undefined ? type : `${type}:${value}`,
+  role,
+  scope: value === undefined ? { type } : { type, value },
+});
+export const MINE_ALONE = [rule("user", "owner", "ada@example.com")];
+export const SHARED = [...MINE_ALONE, rule("user", "reader", "bo@example.com")];
+export const PUBLIC = [...MINE_ALONE, rule("default", "freeBusyReader")];
+
+export const CALENDAR = {
+  dataOwner: "ada@example.com",
+  id: "team@example.org",
+  labelProperties: {
+    eventLabels: [
+      { backgroundColor: "#ff0000", id: "l1", name: "Client" },
+      { backgroundColor: "#00ff00", id: "l2" },
+    ],
+  },
+  summary: "Team",
+  timeZone: "America/Chicago",
+} satisfies Fields;
+
+interface World {
+  /** What Google answers a change with; the event unless given. */
+  readonly answers?: Json;
+  readonly calendar?: Fields;
+  /** The dates of the event changed on their own. */
+  readonly dates?: readonly Json[];
+  readonly event?: Fields;
+  /** The calendars' rules, by who asks for them; undefined when Google refuses. */
+  readonly rules?: readonly Json[];
+}
+
+/** Google with these in it; every calendar is shared as `rules` says. */
+export const there =
+  ({
+    calendar = CALENDAR,
+    dates = [],
+    event = OWN,
+    rules = SHARED,
+    answers = event,
+  }: World = {}): Route =>
+  ({ method, path, query }) => {
+    if (method !== "GET") {
+      return answers;
+    }
+    if (path.includes("/acl/")) {
+      return SHARED[1];
+    }
+    if (path.endsWith("/acl")) {
+      return { items: [...rules] };
+    }
+    if (path.endsWith("/events")) {
+      return query?.iCalUID === undefined
+        ? { items: [] }
+        : { items: [event, ...dates] };
+    }
+    if (path.includes("/calendarList/")) {
+      return {
+        accessRole: "owner",
+        id: CALENDAR.id,
+        timeZone: "America/Chicago",
+      };
+    }
+    return path.includes("/events/") ? event : calendar;
+  };

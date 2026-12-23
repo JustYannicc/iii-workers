@@ -46,7 +46,7 @@ const ZoneAnswer = Schema.Struct({
   timeZone: Schema.optionalKey(Schema.String),
 });
 
-interface Times {
+interface Asked {
   readonly start?: string | undefined;
   readonly end?: string | undefined;
   readonly time_zone?: string | undefined;
@@ -88,6 +88,12 @@ export const calendarZone = (account: string | undefined, calendarId: string) =>
     return answer.timeZone;
   });
 
+/** start and end as Google's event takes them, each undefined when not given. */
+export interface Times {
+  readonly end: GoogleTime | undefined;
+  readonly start: GoogleTime | undefined;
+}
+
 /**
  * start and end as Google's event takes them, each undefined when not given. Fails with BadTimes
  * when they cannot make an event, or a time zone is needed and the calendar has none.
@@ -95,7 +101,7 @@ export const calendarZone = (account: string | undefined, calendarId: string) =>
 export const timesOf = (
   account: string | undefined,
   calendarId: string,
-  input: Times,
+  input: Asked,
   { replacing = false }: { readonly replacing?: boolean } = {}
 ) =>
   Effect.gen(function* times() {

@@ -1,16 +1,27 @@
-// Calendars themselves (their name, place and time zone, made and deleted) and an account's list
-// of them (which it has, shows, and in what colour).
+// Calendars themselves: their name, place, time zone, labels and working hours, made, changed,
+// deleted and given away.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
 import {
-  CalendarInfo,
-  ListEntry,
-  Notification,
-  Reminder,
-  WorkingHours,
-} from "./calendar-shapes.ts";
+  ASKS,
+  changesSomething,
+  HANDS_BACK,
+  nameNow,
+  publicCalendar,
+  RunFailure,
+  SendFailure,
+  showsWhole,
+} from "./asks.ts";
+import {
+  clearLine,
+  deleteCalendarLine,
+  transferLine,
+  updateCalendarLine,
+} from "./calendar-lines.ts";
+import { CalendarInfo, WorkingHours } from "./calendar-shapes.ts";
 import { account, calendarId, Failure } from "./common.ts";
 import { CalendarId, Email, TimeZone } from "./shapes.ts";
 
@@ -27,40 +38,6 @@ const about = {
 const Removed = Schema.Struct({ calendar_id: Schema.String });
 
 const Color = Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/u));
-const look = {
-  default_reminders: Schema.optionalKey(
-    Schema.Array(Reminder).check(Schema.isMaxLength(5)).annotate({
-      description: "The reminders its new events get; [] for none.",
-    })
-  ),
-  email_notifications: Schema.optionalKey(
-    Schema.Array(Notification).annotate({
-      description:
-        "What Google emails the account about, in place of what it does: eventCreation, eventChange, eventCancellation, eventResponse, agenda (the morning agenda); [] for nothing.",
-    })
-  ),
-  color: Schema.optionalKey(
-    Color.annotate({ description: "Its colour, as #rrggbb." })
-  ),
-  hidden: Schema.optionalKey(
-    Schema.Boolean.annotate({ description: "Hide it from the list." })
-  ),
-  selected: Schema.optionalKey(
-    Schema.Boolean.annotate({ description: "Show its events." })
-  ),
-  summary_override: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "A name for this account only, in place of the calendar's.",
-    })
-  ),
-  text_color: Schema.optionalKey(
-    Color.annotate({
-      description:
-        "The colour of its text, as #rrggbb; #000000 when only color is given.",
-    })
-  ),
-};
-
 export const getCalendar = defineFunction({
   ...reads,
   description:
@@ -78,119 +55,181 @@ export const createCalendar = defineFunction({
   error: Failure,
   id: "google-calendar::calendars::create",
   input: Schema.Struct({ account, summary: Schema.String, ...about }),
+  onBehalf: "nobody_else",
   output: CalendarInfo,
 });
 
+const changeable = {
+  ...about,
+  event_labels: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        color: Color,
+        id: Schema.optionalKey(
+          Schema.String.annotate({ description: "To keep a label, its id." })
+        ),
+        name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(50))),
+      })
+    )
+      .check(Schema.isMaxLength(200))
+      .annotate({
+        description:
+          "The calendar's event labels, in place of the ones it has; a label left out is taken off every event that has it.",
+      })
+  ),
+  summary: Schema.optionalKey(Schema.String),
+};
+
 export const updateCalendar = defineFunction({
   ...writes,
-  description:
-    "Changes a calendar for everyone who has it: its name, description, place, time zone, event labels, or (primary calendar of a Workspace account) working hours. Only the fields given change.",
-  error: Failure,
+  description: `Changes a calendar for everyone who has it: its name, description, place, time zone or event labels. Only the fields given change. ${HANDS_BACK} Leaving out a label, working hours, and a calendar everyone on the internet can see fail with AsksFirst, changing nothing: google-calendar::calendars::update-any does those, once the person approved it.`,
+  error: RunFailure,
   id: "google-calendar::calendars::update",
   input: Schema.Struct({
     account,
     calendar_id: which,
-    event_labels: Schema.optionalKey(
-      Schema.Array(
-        Schema.Struct({
-          color: Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/u)),
-          id: Schema.optionalKey(
-            Schema.String.annotate({ description: "To keep a label, its id." })
-          ),
-          name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(50))),
-        })
-      )
-        .check(Schema.isMaxLength(200))
-        .annotate({
-          description:
-            "The calendar's event labels, in place of the ones it has; a label left out is removed.",
-        })
-    ),
-    summary: Schema.optionalKey(Schema.String),
+    ...changeable,
     working_hours: Schema.optionalKey(
       WorkingHours.annotate({
         description:
-          "When the account works, whole; a Workspace account's primary calendar only.",
+          "Not taken here: google-calendar::calendars::update-any sets them.",
       })
     ),
-    ...about,
   }),
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    ...CalendarInfo.fields,
+    before: Schema.optionalKey(
+      Schema.Struct({
+        description: Schema.optionalKey(Schema.String),
+        event_labels: Schema.optionalKey(
+          Schema.Array(
+            Schema.Struct({
+              color: Schema.String,
+              id: Schema.String,
+              name: Schema.optionalKey(Schema.String),
+            })
+          )
+        ),
+        location: Schema.optionalKey(Schema.String),
+        summary: Schema.optionalKey(Schema.String),
+        time_zone: Schema.optionalKey(Schema.String),
+      }).annotate({
+        description:
+          "What this call replaced, as it was just before: give it back to google-calendar::calendars::update to undo it.",
+      })
+    ),
+  }),
+});
+
+const UPDATE = { id: "google-calendar::calendars::update-any" };
+const UpdateInput = Schema.Struct({
+  account,
+  calendar_id: which,
+  calendar_name: nameNow,
+  ...changeable,
+  labels_gone: Schema.Array(Schema.String).annotate({
+    description:
+      "The names of the labels event_labels leaves out, a label's colour when it has no name; [] for none. The person reads them when approving, and nothing changes when they are others.",
+  }),
+  public_calendar: publicCalendar,
+  working_hours: Schema.optionalKey(
+    WorkingHours.annotate({
+      description:
+        "When the account works, whole; a Workspace account's primary calendar only. Others see when the person is available.",
+    })
+  ),
+});
+export const updateAnyCalendar = defineFunction({
+  ...writes,
+  ...UPDATE,
+  approvalDescribe: describeId(UPDATE),
+  description: `Changes a calendar where google-calendar::calendars::update refuses: takes labels off it and off every event that has them, sets the account's working hours, or changes one everyone on the internet can see. ${ASKS}`,
+  error: SendFailure,
+  input: UpdateInput.check(
+    showsWhole(updateCalendarLine),
+    changesSomething(
+      "description",
+      "event_labels",
+      "location",
+      "summary",
+      "time_zone",
+      "working_hours"
+    )
+  ),
+  onBehalf: "sends",
   output: CalendarInfo,
 });
 
+const DELETE = { id: "google-calendar::calendars::delete" };
+const DeleteInput = Schema.Struct({
+  account,
+  calendar_id: which,
+  calendar_name: nameNow,
+});
 export const deleteCalendar = defineFunction({
   ...writes,
-  description:
-    "Deletes a secondary calendar and every event in it, for everyone who has it. It cannot be undone. A primary calendar cannot be deleted (see google-calendar::calendars::clear).",
-  error: Failure,
-  id: "google-calendar::calendars::delete",
-  input: Schema.Struct({ account, calendar_id: which }),
+  ...DELETE,
+  approvalDescribe: describeId(DELETE),
+  description: `Deletes a secondary calendar and every event in it, for everyone who has it. It cannot be undone; google-calendar::calendar-list::update with hidden puts one out of sight instead. A primary calendar cannot be deleted (see google-calendar::calendars::clear). ${ASKS}`,
+  error: SendFailure,
+  input: DeleteInput.check(showsWhole(deleteCalendarLine)),
+  onBehalf: "sends",
   output: Removed,
 });
 
+const CLEAR = { id: "google-calendar::calendars::clear" };
+const ClearInput = Schema.Struct({ account, calendar_name: nameNow });
 export const clearCalendar = defineFunction({
   ...writes,
-  description:
-    "Deletes every event of the account's primary calendar. It cannot be undone.",
-  error: Failure,
-  id: "google-calendar::calendars::clear",
-  input: Schema.Struct({ account }),
+  ...CLEAR,
+  approvalDescribe: describeId(CLEAR),
+  description: `Deletes every event of the account's primary calendar, those with guests included. It cannot be undone. ${ASKS}`,
+  error: SendFailure,
+  input: ClearInput.check(showsWhole(clearLine)),
+  onBehalf: "sends",
   output: Removed,
 });
 
+const TRANSFER = { id: "google-calendar::calendars::transfer" };
+const TransferInput = Schema.Struct({
+  account,
+  calendar_id: which,
+  calendar_name: nameNow,
+  new_owner: Email.annotate({ description: "The new owner's address." }),
+  owner_now: Email.annotate({
+    description:
+      "Who owns it now: data_owner of google-calendar::calendars::get. The person reads it when approving, and nothing changes when it is someone else.",
+  }),
+});
 export const transferCalendar = defineFunction({
   ...writes,
-  description:
-    "Gives a secondary calendar to another person of the same Google Workspace organization, who becomes its owner. Only a Workspace administrator with the Manage Calendars privilege may.",
-  error: Failure,
-  id: "google-calendar::calendars::transfer",
-  input: Schema.Struct({
-    account,
-    calendar_id: which,
-    new_owner: Email.annotate({ description: "The new owner's address." }),
-  }),
+  ...TRANSFER,
+  approvalDescribe: describeId(TRANSFER),
+  description: `Gives a secondary calendar to another person of the same Google Workspace organization, who becomes its owner. Only a Workspace administrator with the Manage Calendars privilege may, and the account has to be able to read the calendar. ${ASKS}`,
+  error: SendFailure,
+  input: TransferInput.check(showsWhole(transferLine)),
+  onBehalf: "sends",
   output: Schema.Struct({
     calendar_id: Schema.String,
     new_owner: Schema.String,
   }),
 });
 
-export const getListEntry = defineFunction({
-  ...reads,
-  description:
-    "Reads one calendar as it is in the account's list: whether it is shown or hidden, its colour, the account's access.",
-  error: Failure,
-  id: "google-calendar::calendar-list::get",
-  input: Schema.Struct({ account, calendar_id: calendarId }),
-  output: ListEntry,
+/** What the person approving each reads; approval-gate calls them. They change nothing. */
+export const describeUpdateCalendarAny = describeContract({
+  ...updateAnyCalendar,
+  input: UpdateInput,
 });
-
-export const addListEntry = defineFunction({
-  ...writes,
-  description:
-    "Adds a calendar the account may see, such as a colleague's or a shared one, to its list in Google Calendar.",
-  error: Failure,
-  id: "google-calendar::calendar-list::add",
-  input: Schema.Struct({ account, calendar_id: which, ...look }),
-  output: ListEntry,
+export const describeDeleteCalendar = describeContract({
+  ...deleteCalendar,
+  input: DeleteInput,
 });
-
-export const updateListEntry = defineFunction({
-  ...writes,
-  description:
-    "Changes how a calendar shows in the account's list: shown, hidden, its colour or its name for this account; only the fields given change.",
-  error: Failure,
-  id: "google-calendar::calendar-list::update",
-  input: Schema.Struct({ account, calendar_id: which, ...look }),
-  output: ListEntry,
+export const describeClearCalendar = describeContract({
+  ...clearCalendar,
+  input: ClearInput,
 });
-
-export const removeListEntry = defineFunction({
-  ...writes,
-  description:
-    "Takes a calendar off the account's list. The calendar and its events stay; google-calendar::calendar-list::add brings it back.",
-  error: Failure,
-  id: "google-calendar::calendar-list::remove",
-  input: Schema.Struct({ account, calendar_id: which }),
-  output: Removed,
+export const describeTransferCalendar = describeContract({
+  ...transferCalendar,
+  input: TransferInput,
 });

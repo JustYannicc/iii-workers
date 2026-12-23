@@ -1,10 +1,16 @@
-import { Id } from "connect/service";
 // What a person can do in Google Calendar that Google's API does not offer. Each has its function
-// already, under the name and with the input and output it will keep, so a caller's code does not
-// change the day its route is built: today it fails with NeedsAnotherRoute, naming that route.
+// already, under the name and with the output it will keep: today it fails with NeedsAnotherRoute,
+// naming its planned route. One that reaches others will ask the person first, and will then also
+// take what the person knows the thing by, as the functions that ask today do.
+import { Id } from "connect/service";
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import { ListEntry, Setting, WorkingHours } from "./calendar-shapes.ts";
 import {
@@ -15,44 +21,45 @@ import {
   Failure,
   NeedsAnotherRoute,
   NotInvited,
-  refusing,
-  refusingTimes,
+  notOffered,
+  notOfferedSend,
 } from "./common.ts";
-import {
-  CalendarId,
-  Email,
-  Event,
-  EventTime,
-  Instant,
-  TimeZone,
-} from "./shapes.ts";
+import { Email, Event, EventTime, TimeZone } from "./shapes.ts";
 
 const eventId = Id.annotate({ description: "The event's id." });
 const Minutes = Schema.Int.check(
   Schema.isBetween({ maximum: 1440, minimum: 1 })
 );
-const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
+export const Day = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)
+);
 
 export const restoreEvent = defineFunction({
   ...writes,
-  ...refusing("Takes a deleted event back out of Google Calendar's bin."),
+  ...notOfferedSend("Takes a deleted event back out of Google Calendar's bin."),
+  approvalDescribe: describeId({ id: "google-calendar::events::restore" }),
   id: "google-calendar::events::restore",
   input: Schema.Struct({ account, calendar_id: calendarId, id: eventId }),
+  onBehalf: "sends",
   output: Event,
+  refuses:
+    "Google's API documents no way to take an event out of the bin that is proven here.",
 });
 
 export const proposeTime = defineFunction({
   ...writes,
-  ...refusing(
+  ...notOffered(
     "Proposes another time for an event to its organizer, as a guest, with an optional note."
   ),
   error: Schema.Union([
     Failure,
     NeedsAnotherRoute,
+    NeedsPersonApproval,
     BadTimes,
     NotInvited,
     EventCancelled,
   ]),
+  approvalDescribe: describeId({ id: "google-calendar::events::propose-time" }),
   id: "google-calendar::events::propose-time",
   input: Schema.Struct({
     account,
@@ -63,14 +70,18 @@ export const proposeTime = defineFunction({
     start: EventTime,
     time_zone: Schema.optionalKey(TimeZone),
   }),
+  onBehalf: "sends",
   output: Event,
+  refuses:
+    "Google's API lets a guest answer an invitation but not propose another time.",
 });
 
 export const changeOwner = defineFunction({
   ...writes,
-  ...refusing(
+  ...notOfferedSend(
     "Asks another person to take over an event as its organizer (Change owner)."
   ),
+  approvalDescribe: describeId({ id: "google-calendar::events::change-owner" }),
   id: "google-calendar::events::change-owner",
   input: Schema.Struct({
     account,
@@ -78,14 +89,17 @@ export const changeOwner = defineFunction({
     id: eventId,
     new_owner: Email.annotate({ description: "The new organizer's address." }),
   }),
+  onBehalf: "sends",
   output: Event,
+  refuses: "Google's API sends nobody the offer to take over an event.",
 });
 
 export const emailGuests = defineFunction({
   ...writes,
-  ...refusing(
+  ...notOfferedSend(
     "Emails an event's guests, as Google Calendar's Email guests does."
   ),
+  approvalDescribe: describeId({ id: "google-calendar::events::email-guests" }),
   id: "google-calendar::events::email-guests",
   input: Schema.Struct({
     account,
@@ -101,14 +115,19 @@ export const emailGuests = defineFunction({
       Schema.String.annotate({ description: "The event's title unless given." })
     ),
   }),
+  onBehalf: "sends",
   output: Schema.Struct({ sent_to: Schema.Array(Email) }),
+  refuses: "Google's Calendar API sends guests no message of the caller's own.",
 });
 
 export const createAppointmentSchedule = defineFunction({
   ...writes,
-  ...refusingTimes(
+  ...notOfferedSend(
     "Makes a booking page (appointment schedule): people pick a free slot of the given length in the hours given, and their booking lands as an event."
   ),
+  approvalDescribe: describeId({
+    id: "google-calendar::appointment-schedules::create",
+  }),
   id: "google-calendar::appointment-schedules::create",
   input: Schema.Struct({
     account,
@@ -140,15 +159,17 @@ export const createAppointmentSchedule = defineFunction({
       })
     ),
   }),
+  onBehalf: "sends",
   output: Schema.Struct({
     booking_url: Schema.String,
     id: Schema.String,
   }),
+  refuses: "Google's API has no appointment schedules.",
 });
 
 export const updateSetting = defineFunction({
   ...writes,
-  ...refusing(
+  ...notOffered(
     "Changes one of the account's Google Calendar settings, such as weekStart or format24HourTime. Working hours, a calendar's notifications and its default reminders change now: google-calendar::calendars::update and google-calendar::calendar-list::update."
   ),
   id: "google-calendar::settings::update",
@@ -159,14 +180,19 @@ export const updateSetting = defineFunction({
     }),
     value: Schema.String,
   }),
+  onBehalf: "nobody_else",
   output: Setting,
+  refuses: "Google's API reads the account's settings but cannot change them.",
 });
 
 export const subscribeUrl = defineFunction({
   ...writes,
-  ...refusing(
+  ...notOfferedSend(
     "Subscribes the account to a calendar by its iCal address, which Google then keeps up to date (Other calendars, From URL). A copy at one moment works now: google-calendar::events::import-ics."
   ),
+  approvalDescribe: describeId({
+    id: "google-calendar::calendar-list::subscribe-url",
+  }),
   id: "google-calendar::calendar-list::subscribe-url",
   input: Schema.Struct({
     account,
@@ -180,82 +206,12 @@ export const subscribeUrl = defineFunction({
       description: "The calendar's iCal address, https:// or webcal://.",
     }),
   }),
+  onBehalf: "sends",
   output: ListEntry,
+  refuses: "Google's API adds no calendar by its iCal address.",
 });
 
-export const secretAddress = defineFunction({
-  ...reads,
-  ...refusing("Reads a calendar's secret iCal address (Integrate calendar)."),
-  id: "google-calendar::calendars::secret-address",
-  input: Schema.Struct({ account, calendar_id: calendarId }),
-  output: Schema.Struct({
-    secret_ical_url: Schema.String.annotate({
-      description:
-        "Opens every event of the calendar to anyone holding it, without signing in.",
-    }),
-  }),
-  returnsCredential:
-    "A person adding their own calendar to another app: the address opens all its events without signing in.",
-});
-
-export const printCalendar = defineFunction({
-  ...reads,
-  ...refusingTimes(
-    "Prints calendars for a span of time as a PDF, as Google Calendar's Print does. The same events as data come now from google-calendar::agenda."
-  ),
-  id: "google-calendar::calendars::print",
-  input: Schema.Struct({
-    account,
-    calendar_ids: Schema.optionalKey(
-      Schema.Array(CalendarId).check(
-        Schema.isMinLength(1),
-        Schema.isMaxLength(50)
-      )
-    ),
-    from: Instant,
-    to: Instant,
-    view: Schema.Literals(["day", "week", "month", "schedule"]),
-  }),
-  output: Schema.Struct({
-    content_type: Schema.Literal("application/pdf"),
-    pdf_base64: Schema.String,
-  }),
-});
-
-const Room = Schema.Struct({
-  building_id: Schema.NullOr(Schema.String),
-  capacity: Schema.NullOr(Schema.Int),
-  email: Schema.String.annotate({
-    description: "Add it as a guest of an event to book the room.",
-  }),
-  floor: Schema.NullOr(Schema.String),
-  free: Schema.NullOr(Schema.Boolean).annotate({
-    description: "Free throughout free_between; null when it was not given.",
-  }),
-  name: Schema.String,
-});
-
-export const listRooms = defineFunction({
-  ...reads,
-  ...refusingTimes(
-    "Finds the organization's meeting rooms, optionally only those free between two moments and big enough."
-  ),
-  id: "google-calendar::rooms::list",
-  input: Schema.Struct({
-    account,
-    building_id: Schema.optionalKey(Schema.String),
-    floor: Schema.optionalKey(Schema.String),
-    free_between: Schema.optionalKey(
-      Schema.Struct({ from: Instant, to: Instant }).annotate({
-        description: "Say which rooms are free throughout this span.",
-      })
-    ),
-    min_capacity: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
-  }),
-  output: Schema.Struct({ rooms: Schema.Array(Room) }),
-});
-
-const Task = Schema.Struct({
+export const Task = Schema.Struct({
   completed: Schema.Boolean,
   due: Schema.NullOr(Day),
   id: Schema.String,
@@ -264,23 +220,9 @@ const Task = Schema.Struct({
   title: Schema.String,
 });
 
-export const listTasks = defineFunction({
-  ...reads,
-  ...refusing("Lists the tasks Google Calendar shows, from Google Tasks."),
-  id: "google-calendar::tasks::list",
-  input: Schema.Struct({
-    account,
-    due_from: Schema.optionalKey(Day),
-    due_to: Schema.optionalKey(Day),
-    list_id: Schema.optionalKey(Schema.String),
-    show_completed: Schema.optionalKey(Schema.Boolean),
-  }),
-  output: Schema.Struct({ tasks: Schema.Array(Task) }),
-});
-
 export const createTask = defineFunction({
   ...writes,
-  ...refusing("Adds a task, as Google Calendar's Create, Task does."),
+  ...notOffered("Adds a task, as Google Calendar's Create, Task does."),
   id: "google-calendar::tasks::create",
   input: Schema.Struct({
     account,
@@ -289,5 +231,17 @@ export const createTask = defineFunction({
     notes: Schema.optionalKey(Schema.String),
     title: Schema.String.check(Schema.isMinLength(1)),
   }),
+  onBehalf: "nobody_else",
   output: Task,
+  refuses: "Tasks are Google Tasks, a separate API and scope.",
 });
+
+/** What the person approving each will read. They change nothing. */
+export const describeRestoreEvent = describeContract(restoreEvent);
+export const describeProposeTime = describeContract(proposeTime);
+export const describeChangeOwner = describeContract(changeOwner);
+export const describeEmailGuests = describeContract(emailGuests);
+export const describeCreateAppointmentSchedule = describeContract(
+  createAppointmentSchedule
+);
+export const describeSubscribeUrl = describeContract(subscribeUrl);

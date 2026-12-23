@@ -6,13 +6,15 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  duplicateEvent,
+  duplicateAnyEvent,
   exportCalendar,
   importIcs,
   BadTimes,
 } from "../src/contracts.ts";
 import { writeIcs } from "../src/ics-write.ts";
 import { readIcs } from "../src/ics.ts";
+import { allowed, runs } from "./approvals.ts";
+import type { Route } from "./approvals.ts";
 import { at, functions, google, withConnect } from "./harness.ts";
 
 const file = [
@@ -74,7 +76,7 @@ test("importing a file imports each event by its UID, a floating time in the cal
     functions(),
     google((asked) =>
       asked.method === "GET"
-        ? { timeZone: "America/New_York" }
+        ? { items: [], timeZone: "America/New_York" }
         : {
             end: { date: "2026-12-25" },
             id: `imported-${String(at(asked.body, "iCalUID"))}`.replaceAll(
@@ -92,11 +94,13 @@ test("importing a file imports each event by its UID, a floating time in the cal
   const imports = sent.filter(
     (each) => each.path === "/calendar/v3/calendars/primary/events/import"
   );
-  assert.deepEqual(at(imports[2]?.body, "start"), {
+  const imported = (uid: string) =>
+    imports.find(({ body }) => at(body, "iCalUID") === uid);
+  assert.deepEqual(at(imported("floating-1@example.com")?.body, "start"), {
     dateTime: "2026-12-10T09:00:00",
     timeZone: "America/New_York",
   });
-  assert.equal(at(imports[0]?.body, "iCalUID"), "zoned-1@example.com");
+  assert.ok(imported("zoned-1@example.com") !== undefined);
 });
 
 test("a calendar exports as an .ics file that reads back the same", async () => {
@@ -176,23 +180,36 @@ test("a copy of an event keeps what it is and gets its own times and a new Meet 
     end: { dateTime: "2026-12-09T11:00:00Z" },
     hangoutLink: "https://meet.google.com/abc-defg-hij",
     id: "e1",
+    organizer: { email: "ada@example.com", self: true },
     start: { dateTime: "2026-12-09T10:00:00Z" },
     summary: "Review",
   };
-  const { run, sent } = withConnect(
-    functions(),
-    google(() => original)
+  const copying = {
+    calendar_name: "Ada",
+    destination: "team@example.org",
+    destination_name: "Ada",
+    guests_now: 1,
+    id: "e1",
+    organizer_now: null,
+    public_destination: false,
+    repeats_now: false,
+    start: "2026-12-10T10:00:00Z",
+    start_now: "2026-12-09T10:00:00Z",
+    summary_now: "Review",
+  };
+  const has: Route = ({ path }) => {
+    if (path.endsWith("/acl")) {
+      return { items: [] };
+    }
+    return path.includes("/events") ? original : { id: "a", summary: "Ada" };
+  };
+  const { changes, result } = await allowed(
+    duplicateAnyEvent,
+    { ...copying, end: "2026-12-10T11:00:00Z" },
+    has
   );
-  const copy = await run(
-    call(duplicateEvent, {
-      destination: "team@example.org",
-      end: "2026-12-10T11:00:00Z",
-      id: "e1",
-      start: "2026-12-10T10:00:00Z",
-    })
-  );
-  assert.ok(copy._tag === "Success", JSON.stringify(copy));
-  const [, made] = sent;
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const [made] = changes;
   assert.equal(made?.path, "/calendar/v3/calendars/team%40example.org/events");
   assert.deepEqual(at(made?.body, "attendees"), [
     { email: "bo@example.com", optional: true },
@@ -202,10 +219,52 @@ test("a copy of an event keeps what it is and gets its own times and a new Meet 
     dateTime: "2026-12-10T10:00:00Z",
   });
   assert.equal(made?.query?.conferenceDataVersion, "1");
-  const half = await run(
-    call(duplicateEvent, { id: "e1", start: "2026-12-10T10:00:00Z" })
+  const half = await allowed(duplicateAnyEvent, copying, has);
+  assert.ok(half.failure instanceof BadTimes);
+  assert.deepEqual(half.changes, []);
+});
+
+const wholeDay = (uid: string) => [
+  "BEGIN:VEVENT",
+  `UID:${uid}`,
+  "DTSTART;VALUE=DATE:20261224",
+  "END:VEVENT",
+];
+
+test("a file's event the calendar has already is left as it is, and a UID given twice imports once", async () => {
+  const { changes, result } = await runs(
+    importIcs,
+    {
+      ics: [
+        "BEGIN:VCALENDAR",
+        ...wholeDay("old@example.com"),
+        ...wholeDay("new@example.com"),
+        ...wholeDay("new@example.com"),
+        "END:VCALENDAR",
+      ].join("\r\n"),
+    },
+    ({ method, path, query }) => {
+      if (method !== "GET") {
+        return { id: "made1" };
+      }
+      return path.endsWith("/events") && query?.iCalUID === "old@example.com"
+        ? { items: [{ id: "had1", status: "confirmed" }] }
+        : { items: [] };
+    }
   );
-  assert.ok(half._tag === "Failure" && half.failure instanceof BadTimes);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    already_there: [{ deleted: false, id: "had1", uid: "old@example.com" }],
+    failed: [
+      {
+        reason: "an earlier event of the file has the same UID",
+        uid: "new@example.com",
+      },
+    ],
+    imported: [{ id: "made1", uid: "new@example.com" }],
+    unreadable: [],
+  });
+  assert.equal(changes.length, 1);
 });
 
 test("what the reader leaves out it names, and what other writers write it reads", () => {
@@ -316,14 +375,14 @@ test("an export keeps a series' wall clock, a cancelled occurrence as EXDATE and
 test("a repeating event at a UTC moment imports with the zone it repeats in", async () => {
   const { run, sent } = withConnect(
     functions(),
-    google(() => ({ id: "x" }))
+    google((asked) => (asked.method === "GET" ? { items: [] } : { id: "x" }))
   );
   await run(
     call(importIcs, {
       ics: "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u1@example.com\r\nDTSTART:20261209T090000Z\r\nDTEND:20261209T100000Z\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\nEND:VCALENDAR",
     })
   );
-  assert.deepEqual(at(sent[0]?.body, "start"), {
+  assert.deepEqual(at(sent.at(-1)?.body, "start"), {
     dateTime: "2026-12-09T09:00:00Z",
     timeZone: "UTC",
   });
@@ -333,7 +392,7 @@ test("floating times whose calendar zone cannot be read fail, naming why", async
   const { run } = withConnect(
     functions(),
     google((asked) =>
-      asked.path.includes("calendarList") ? undefined : { id: "x" }
+      asked.path.includes("calendarList") ? undefined : { id: "x", items: [] }
     )
   );
   const result = await run(

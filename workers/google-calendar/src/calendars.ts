@@ -3,26 +3,41 @@ import { given } from "connect/service";
 // hours, event labels and public addresses.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
+import { heldTo, leftTo } from "./asks.ts";
 import {
   clearCalendar,
   createCalendar,
   deleteCalendar,
+  describeClearCalendar,
+  describeDeleteCalendar,
+  describeTransferCalendar,
+  describeUpdateCalendarAny,
   getCalendar,
   transferCalendar,
+  updateAnyCalendar,
   updateCalendar,
 } from "./calendar-contracts.ts";
+import {
+  clearLine,
+  deleteCalendarLine,
+  transferLine,
+  updateCalendarLine,
+} from "./calendar-lines.ts";
 import type { CalendarInfo, WorkingHours } from "./calendar-shapes.ts";
-import { PRIMARY } from "./events.ts";
 import { GoogleCalendar } from "./google-resources.ts";
-import { under, V3 } from "./google.ts";
-import type { At } from "./google.ts";
+import { PRIMARY, under, V3 } from "./google.ts";
 import { service } from "./service.ts";
-
-const calendarAt = (id: string): At => ({
-  params: { id },
-  path: `${V3}/calendars/{id}`,
-});
+import {
+  calendarAt,
+  isCalled,
+  isPublicAs,
+  notPublic,
+  readCalendar,
+} from "./sharing.ts";
+import { when } from "./when.ts";
+import { lineFor } from "./words.ts";
 
 const DAYS = new Set([
   "monday",
@@ -126,13 +141,9 @@ const logged = (what: string) =>
   });
 
 export const getCalendarLive = implement(getCalendar, (input) =>
-  service
-    .send({
-      account: input.account,
-      method: "GET",
-      ...calendarAt(input.calendar_id ?? PRIMARY),
-    })
-    .pipe(service.as(GoogleCalendar), Effect.map(infoOf))
+  readCalendar(input.account, input.calendar_id ?? PRIMARY).pipe(
+    Effect.map(infoOf)
+  )
 );
 
 export const createCalendarLive = implement(createCalendar, (input) =>
@@ -150,58 +161,159 @@ export const createCalendarLive = implement(createCalendar, (input) =>
   )
 );
 
-export const updateCalendarLive = implement(updateCalendar, (input) =>
-  logged("update").pipe(
-    Effect.andThen(
-      service.send({
-        account: input.account,
-        body: aboutOf(input),
-        method: "PATCH",
-        ...calendarAt(input.calendar_id),
-      })
+type Now = typeof GoogleCalendar.Type;
+
+const labelsOf = (calendar: Now) => calendar.labelProperties?.eventLabels ?? [];
+
+/** The names of the labels a change leaves out, a label's colour when it has none. */
+const labelsGone = (calendar: Now, { event_labels }: About) => {
+  if (event_labels === undefined) {
+    return [];
+  }
+  const kept = new Set(event_labels.map(({ id }) => id));
+  return labelsOf(calendar).flatMap(({ backgroundColor, id, name }) =>
+    kept.has(id) ? [] : [name ?? backgroundColor]
+  );
+};
+
+/** What the change replaces of the calendar; nothing for a field it does not give. */
+const replaced = (calendar: Now, input: About) =>
+  given({
+    description: when(
+      input.description !== undefined,
+      calendar.description ?? ""
     ),
-    service.as(GoogleCalendar),
-    Effect.map(infoOf)
-  )
+    event_labels: when(
+      input.event_labels !== undefined,
+      labelsOf(calendar).map(({ backgroundColor, id, name }) =>
+        given({ color: backgroundColor, id, name })
+      )
+    ),
+    location: when(input.location !== undefined, calendar.location ?? ""),
+    summary: when(input.summary !== undefined, calendar.summary ?? ""),
+    time_zone: when(input.time_zone !== undefined, calendar.timeZone),
+  });
+
+const patch = (
+  account: string | undefined,
+  calendar_id: string,
+  about: About
+) =>
+  service
+    .send({
+      account,
+      body: aboutOf(about),
+      method: "PATCH",
+      ...calendarAt(calendar_id),
+    })
+    .pipe(service.as(GoogleCalendar), Effect.map(infoOf));
+
+export const updateCalendarLive = implement(updateCalendar, (input) =>
+  Effect.gen(function* update() {
+    yield* logged("update");
+    const { account, calendar_id } = input;
+    yield* leftTo(
+      updateAnyCalendar,
+      "working_hours",
+      input.working_hours !== undefined
+    );
+    const now = yield* readCalendar(account, calendar_id);
+    yield* leftTo(
+      updateAnyCalendar,
+      "labels",
+      labelsGone(now, input).length > 0
+    );
+    yield* notPublic(account, calendar_id, updateAnyCalendar);
+    const changed = yield* patch(account, calendar_id, input);
+    const before = replaced(now, input);
+    return Object.keys(before).length === 0 ? changed : { ...changed, before };
+  })
+);
+
+const sorted = (names: readonly string[]) => JSON.stringify(names.toSorted());
+
+export const updateAnyCalendarLive = implement(updateAnyCalendar, (input) =>
+  Effect.gen(function* update() {
+    yield* requirePersonApproval(updateAnyCalendar);
+    yield* logged("update-any");
+    const { account, calendar_id, labels_gone } = input;
+    const now = yield* isCalled(account, calendar_id, input.calendar_name);
+    yield* isPublicAs(account, calendar_id, input.public_calendar);
+    yield* heldTo(
+      "calendar",
+      "other_labels",
+      sorted(labelsGone(now, input)) === sorted(labels_gone)
+    );
+    return yield* patch(account, calendar_id, input);
+  })
 );
 
 export const deleteCalendarLive = implement(deleteCalendar, (input) =>
-  logged("delete").pipe(
-    Effect.andThen(
-      service.send({
-        account: input.account,
-        method: "DELETE",
-        ...calendarAt(input.calendar_id),
-      })
-    ),
-    Effect.as({ calendar_id: input.calendar_id })
-  )
+  Effect.gen(function* deleting() {
+    yield* requirePersonApproval(deleteCalendar);
+    yield* logged("delete");
+    const { account, calendar_id } = input;
+    yield* isCalled(account, calendar_id, input.calendar_name);
+    yield* service.send({
+      account,
+      method: "DELETE",
+      ...calendarAt(calendar_id),
+    });
+    return { calendar_id };
+  })
 );
 
 export const clearCalendarLive = implement(clearCalendar, (input) =>
-  logged("clear").pipe(
-    Effect.andThen(
-      service.send({
-        account: input.account,
-        method: "POST",
-        ...under(calendarAt(PRIMARY), "clear"),
-      })
-    ),
-    Effect.as({ calendar_id: PRIMARY })
-  )
+  Effect.gen(function* clearing() {
+    yield* requirePersonApproval(clearCalendar);
+    yield* logged("clear");
+    yield* isCalled(input.account, PRIMARY, input.calendar_name);
+    yield* service.send({
+      account: input.account,
+      method: "POST",
+      ...under(calendarAt(PRIMARY), "clear"),
+    });
+    return { calendar_id: PRIMARY };
+  })
 );
 
 export const transferCalendarLive = implement(transferCalendar, (input) =>
-  logged("transfer").pipe(
-    Effect.andThen(
-      service.send({
-        account: input.account,
-        method: "POST",
-        ...under(calendarAt(input.calendar_id), "transferOwnership"),
-        // Google takes this only from a Workspace administrator, and only with useAdminAccess.
-        query: { newDataOwner: input.new_owner, useAdminAccess: true },
-      })
-    ),
-    Effect.as({ calendar_id: input.calendar_id, new_owner: input.new_owner })
-  )
+  Effect.gen(function* transferring() {
+    yield* requirePersonApproval(transferCalendar);
+    yield* logged("transfer");
+    const { account, calendar_id, calendar_name, new_owner, owner_now } = input;
+    const now = yield* isCalled(account, calendar_id, calendar_name);
+    yield* heldTo(
+      "calendar",
+      "other_owner",
+      now.dataOwner?.toLowerCase() === owner_now.toLowerCase()
+    );
+    yield* service.send({
+      account,
+      method: "POST",
+      ...under(calendarAt(calendar_id), "transferOwnership"),
+      // Google takes this only from a Workspace administrator, and only with useAdminAccess.
+      query: { newDataOwner: new_owner, useAdminAccess: true },
+    });
+    return { calendar_id, new_owner };
+  })
+);
+
+export const describeUpdateCalendarAnyLive = implementDescription(
+  describeUpdateCalendarAny,
+  (input: typeof updateAnyCalendar.input.Type) =>
+    lineFor(updateCalendarLine(input))
+);
+export const describeDeleteCalendarLive = implementDescription(
+  describeDeleteCalendar,
+  (input: typeof deleteCalendar.input.Type) =>
+    lineFor(deleteCalendarLine(input))
+);
+export const describeClearCalendarLive = implementDescription(
+  describeClearCalendar,
+  (input: typeof clearCalendar.input.Type) => lineFor(clearLine(input))
+);
+export const describeTransferCalendarLive = implementDescription(
+  describeTransferCalendar,
+  (input: typeof transferCalendar.input.Type) => lineFor(transferLine(input))
 );

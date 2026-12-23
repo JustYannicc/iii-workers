@@ -4,17 +4,17 @@ import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { CalendarEntry, entryOf } from "./google-resources.ts";
+import { PRIMARY, V3 } from "./google.ts";
+import type { At } from "./google.ts";
 import {
   addListEntry,
   getListEntry,
   removeListEntry,
   updateListEntry,
-} from "./calendar-contracts.ts";
-import { PRIMARY } from "./events.ts";
-import { CalendarEntry, entryOf } from "./google-resources.ts";
-import { V3 } from "./google.ts";
-import type { At } from "./google.ts";
+} from "./list-contracts.ts";
 import { service } from "./service.ts";
+import { when } from "./when.ts";
 
 const entryAt = (id: string): At => ({
   params: { id },
@@ -59,15 +59,44 @@ const rgb = (input: { color?: string; text_color?: string }) =>
     ? undefined
     : true;
 
-export const getListEntryLive = implement(getListEntry, (input) =>
+const readEntry = (account: string | undefined, id: string) =>
   service
-    .send({
-      account: input.account,
-      method: "GET",
-      ...entryAt(input.calendar_id ?? PRIMARY),
-    })
-    .pipe(service.as(CalendarEntry), Effect.map(entryOf))
+    .send({ account, method: "GET", ...entryAt(id) })
+    .pipe(service.as(CalendarEntry));
+
+export const getListEntryLive = implement(getListEntry, (input) =>
+  readEntry(input.account, input.calendar_id ?? PRIMARY).pipe(
+    Effect.map(entryOf)
+  )
 );
+
+/** What the change replaces of the entry; nothing for a field it does not give. */
+const replaced = (
+  now: CalendarEntry,
+  input: typeof updateListEntry.input.Type
+) => {
+  const shown = entryOf(now);
+  // A new background sets the text's colour too.
+  const recoloured = input.color ?? input.text_color;
+  return given({
+    color: when(recoloured !== undefined, now.backgroundColor),
+    default_reminders: when(
+      input.default_reminders !== undefined,
+      shown.default_reminders
+    ),
+    email_notifications: when(
+      input.email_notifications !== undefined,
+      shown.email_notifications
+    ),
+    hidden: when(input.hidden !== undefined, shown.hidden),
+    selected: when(input.selected !== undefined, shown.selected),
+    summary_override: when(
+      input.summary_override !== undefined,
+      now.summaryOverride ?? ""
+    ),
+    text_color: when(recoloured !== undefined, now.foregroundColor),
+  });
+};
 
 export const addListEntryLive = implement(addListEntry, (input) =>
   logged("list-add").pipe(
@@ -87,19 +116,22 @@ export const addListEntryLive = implement(addListEntry, (input) =>
 );
 
 export const updateListEntryLive = implement(updateListEntry, (input) =>
-  logged("list-update").pipe(
-    Effect.andThen(
-      service.send({
-        account: input.account,
+  Effect.gen(function* update() {
+    yield* logged("list-update");
+    const { account, calendar_id } = input;
+    const now = yield* readEntry(account, calendar_id);
+    const changed = yield* service
+      .send({
+        account,
         body: lookOf(input),
         method: "PATCH",
-        ...entryAt(input.calendar_id),
+        ...entryAt(calendar_id),
         query: { colorRgbFormat: rgb(input) },
       })
-    ),
-    service.as(CalendarEntry),
-    Effect.map(entryOf)
-  )
+      .pipe(service.as(CalendarEntry), Effect.map(entryOf));
+    const before = replaced(now, input);
+    return Object.keys(before).length === 0 ? changed : { ...changed, before };
+  })
 );
 
 export const removeListEntryLive = implement(removeListEntry, (input) =>
