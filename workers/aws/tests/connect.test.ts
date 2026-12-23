@@ -101,8 +101,8 @@ test("the AWS row says where to find both values for device sign-in", () => {
   assert.match(source.how, /SSO Start URL/u);
   assert.match(source.how, /SSO Region/u);
   assert.match(source.how, /Paste the SSO Start URL as shown/u);
-  assert.match(description.site.name, /SSO Start URL from Access keys/u);
-  assert.match(description.site.region, /SSO Region from IAM Identity Center/u);
+  assert.match(description.site.name, /Address of your AWS access portal/u);
+  assert.match(description.site.region, /^Region/u);
 });
 
 const site = { site: "example.awsapps.com" } as const;

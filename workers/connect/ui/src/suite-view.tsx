@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import { AccountItem } from "./account-row.tsx";
 import { appSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
-import { AddAccount, KeyAdder, NameAnother } from "./add-account.tsx";
+import { AddAccount, KeyAdder, SiteSignIn } from "./add-account.tsx";
 import { ticksAgain } from "./choices.ts";
 import { AfterRefusal, OpenChecklist } from "./choose-services.tsx";
 import type { Choosing } from "./choose-services.tsx";
@@ -39,7 +39,7 @@ import type { RowCode } from "./sign-in-buttons.tsx";
 import type { Opener } from "./sign-in-tab.ts";
 import { askedLast } from "./state.ts";
 import { SuiteLogo } from "./suite-logo.tsx";
-import { clientsAt } from "./suites.ts";
+import { anotherLabel, clientsAt } from "./suites.ts";
 import type { Action, SuiteRow } from "./suites.ts";
 import { useWebChoices, WebChoices } from "./web-choices.tsx";
 
@@ -100,9 +100,9 @@ const FirstActions = ({
       <KeyAdder give={give} label="first" problem={problem} suite={suite} />
     );
   }
-  // A sign-in whose address is each account's own asks for it, with a name, before it starts.
+  // A sign-in whose address is each account's own asks for it before it starts.
   if (suite.asksSite !== undefined) {
-    return <NameAnother first onStart={onStart} suite={suite} />;
+    return <SiteSignIn first onStart={onStart} suite={suite} />;
   }
   if (suite.choices !== undefined) {
     return (
@@ -313,7 +313,7 @@ const firstConsent = (
 const consentLine = (first: ReturnType<typeof firstConsent>) =>
   first === undefined ? null : (
     <p className={QUIET}>
-      {first.services[0]} · {first.account} · {first.client} · {first.address}
+      {first.services[0]} · {first.client} · {first.address}
     </p>
   );
 
@@ -420,7 +420,10 @@ const SuiteAccounts = ({
             give={give}
             manage={manage}
             onChoose={() => {
-              onChoose({ base: {}, naming: true });
+              onChoose({
+                base: { account: anotherLabel(suite) },
+                another: true,
+              });
             }}
             onStart={start}
             problem={problem}

@@ -194,9 +194,8 @@ export const portalSite = {
   kind: "host",
   // Connect takes the start URL as pasted (https://d-…awsapps.com/start, or a regional portal
   // whose address names its region) and keeps the portal by its host.
-  name: "SSO Start URL from Access keys in the AWS access portal",
-  region:
-    "SSO Region from IAM Identity Center credentials (empty when the start URL names it)",
+  name: "Address of your AWS access portal",
+  region: "Region (leave it empty when the address names one)",
 } as const;
 
 const deviceErrors = Schema.Union([ConnectNotReady, ServiceUnavailable]);
