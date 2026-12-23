@@ -2,10 +2,11 @@
 // one Google sign-in serves it, Gmail, Drive and the rest.
 //
 // Reading and changing are two services on the same origin, so a person can connect YouTube to
-// read only: `youtube` asks for youtube.readonly; `youtube-manage` asks for youtube, which every
-// write of the Data API needs (playlistItems.insert and delete, videos.rate, playlists.insert,
-// update and delete, subscriptions.insert and delete). Both are ticked on connect's page; untick
-// "YouTube (changes)" for an account that should only be read.
+// read only: `youtube` asks for youtube.readonly; `youtube-manage` asks for youtube.force-ssl,
+// which every write of the Data API takes (playlistItems.insert and delete, videos.rate,
+// playlists.insert, update and delete, subscriptions.insert and delete) and comments and captions
+// need. Both are ticked on connect's page; untick "YouTube (changes)" for an account that should
+// only be read.
 // Reference: https://developers.google.com/youtube/v3/docs
 import { defineService, suites } from "connect/service";
 
@@ -30,8 +31,8 @@ export const manage = defineService(
     id: "youtube-manage",
     name: "YouTube (changes)",
     // Add to and remove from playlists, make, rename and delete them, like and dislike,
-    // subscribe and unsubscribe. youtube.force-ssl would do as well and reads to Google's
-    // consent page as broader (it adds comments and captions), so youtube it is.
-    scopes: ["https://www.googleapis.com/auth/youtube"],
+    // subscribe and unsubscribe. The narrower `youtube` would do for these; force-ssl adds
+    // comments and captions, so nobody signs in again once those are built.
+    scopes: ["https://www.googleapis.com/auth/youtube.force-ssl"],
   })
 );

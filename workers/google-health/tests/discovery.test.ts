@@ -21,7 +21,7 @@ import * as contracts from "../src/contracts.ts";
 import { pointsAt } from "../src/google.ts";
 import { logRequest } from "../src/logs.ts";
 import { asJson, bodyOf } from "../src/points.ts";
-import { versionOf, writeScopeOf } from "../src/routes.ts";
+import { readerOf, versionOf, writeScopeOf } from "../src/routes.ts";
 import { SERVICES } from "../src/service.ts";
 import { DATA_TYPES, payloadField } from "../src/types.ts";
 import {
@@ -204,6 +204,7 @@ const built = [
 ].map(({ body, type }) => ({
   request: { body, method: "POST" as const, ...pointsAt(type) },
   scopes: [writeScopeOf(type) ?? `no scope logs ${type}`],
+  type,
 }));
 
 const Scoped = Schema.Struct({ scopes: Schema.Array(Schema.String) });
@@ -266,6 +267,16 @@ test("every log's request goes to create of its version's document, with its typ
     assert.equal(
       methodFor(docOf(request.path), "POST", request.path)?.id,
       "health.users.dataTypes.dataPoints.create"
+    );
+  }
+});
+
+test("the service a logged type is read through asks for the scope that writes it too", () => {
+  for (const { scopes, type } of built) {
+    const asked = scopesOf(readerOf(type).id);
+    assert.ok(
+      scopes.every((scope) => asked.includes(scope)),
+      `${type}'s service asks for ${scopes.join(", ")}`
     );
   }
 });

@@ -147,7 +147,7 @@ export const listNotifications = defineFunction({
 export const listComments = defineFunction({
   ...reads,
   description:
-    "The comments on a video. Under a person's sign-in, YouTube's API reads comments only with the youtube.force-ssl scope, which also allows posting, editing and deleting comments and captions; this worker does not ask for it, so it refuses with NotOffered.",
+    "The comments on a video. YouTube's API offers them and YouTube (changes) has the permission, but this worker does not read them yet, so it refuses with NotOffered.",
   error: NotOffered,
   id: "youtube::comments::list",
   input: Schema.Struct({ account, video_id: VideoId }),
@@ -164,11 +164,10 @@ export const postComment = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: POST_COMMENT }),
   description:
-    "Posts a comment on a video in the person's name, for everyone to read, so it is marked to run only on the person's approval of exactly this call. YouTube's API posts only under the youtube.force-ssl scope, which this worker does not ask for, so it refuses with NotOffered first, before any approval is asked for or used, and sends nothing.",
+    "Posts a comment on a video in the person's name, for everyone to read, so it is marked to run only on the person's approval of exactly this call. YouTube's API offers it and YouTube (changes) has the permission, but this worker does not post yet, so it refuses with NotOffered first, before any approval is asked for or used, and sends nothing.",
   error: Schema.Union([NotOffered, NeedsPersonApproval]),
   id: POST_COMMENT,
-  refuses:
-    "YouTube's API posts comments only under the youtube.force-ssl scope, which this worker does not ask for.",
+  refuses: "This worker does not post comments yet; YouTube's API offers it.",
   input: Schema.Struct({
     account,
     text: Schema.NonEmptyString.annotate({

@@ -8,10 +8,10 @@
 //
 // Connect turns a service on only when all its scopes were granted, so everything beyond the
 // everyday reads is a service of its own that a person turns on by itself (`opt_in`): each group of
-// restricted scopes. An account is read without granting a write, an ECG or a cycle.
+// restricted scopes. An account is read without granting an ECG or a cycle.
 // Google keeps one token per grant, so a request through one of these services carries the scopes
-// of the others turned on too. No service asks for a scope that writes,
-// but nutrition's, which is also how Google reads nutrition: the logs refuse (logs.ts).
+// of the others turned on too. Each asks to read and, where Google has a scope for it, to write
+// what it reads, so nobody signs in again once the logs, which refuse today (logs.ts), are built.
 import { defineService, suites } from "connect/service";
 
 /** Every Google Health scope begins so. */
@@ -29,18 +29,22 @@ export const service = defineService(
     about: "Read activity, sleep and body measurements",
     id: "google-health",
     name: "Google Health",
-    // Read only. Google says most of its health scopes are restricted, and an app it has not
+    // Google says most of its health scopes are restricted, and an app it has not
     // verified shows a warning at consent and is limited to 100 users
     // (https://developers.google.com/health/app-verification).
     scopes: [
       // Steps, distance, floors, active minutes, energy, exercise, VO2 max.
       `${SCOPE}.activity_and_fitness.readonly`,
+      `${SCOPE}.activity_and_fitness.writeonly`,
       // Heart rate, HRV, SpO2, breathing rate, temperature, weight, body fat, height, glucose.
       `${SCOPE}.health_metrics_and_measurements.readonly`,
+      `${SCOPE}.health_metrics_and_measurements.writeonly`,
       // Sleep sessions and their stages.
       `${SCOPE}.sleep.readonly`,
+      `${SCOPE}.sleep.writeonly`,
       // Paired devices and the account's settings (pairedDevices.list accepts no other scope).
       `${SCOPE}.settings.readonly`,
+      `${SCOPE}.settings.writeonly`,
     ],
   })
 );
@@ -99,7 +103,7 @@ export const cycle = optIn(
   "google-health-cycle",
   "Google Health (cycle)",
   "Read periods and ovulation tests",
-  ["reproductive_health.readonly"]
+  ["reproductive_health.readonly", "reproductive_health.writeonly"]
 );
 
 /** Moods, symptoms and mindfulness sessions, read. */
@@ -107,7 +111,12 @@ export const mind = optIn(
   "google-health-mind",
   "Google Health (mind and symptoms)",
   "Read moods, symptoms and mindfulness",
-  ["mindfulness.readonly", "logged_symptoms.readonly"]
+  [
+    "mindfulness.readonly",
+    "mindfulness.writeonly",
+    "logged_symptoms.readonly",
+    "logged_symptoms.writeonly",
+  ]
 );
 
 /** The person's profile: age, member since, stride lengths. */
@@ -115,12 +124,8 @@ export const profile = optIn(
   "google-health-profile",
   "Google Health (profile)",
   "Read age and stride length",
-  ["profile.readonly"]
+  ["profile.readonly", "profile.writeonly"]
 );
-
-// Logging (the other write-only scopes, routes.ts) and changing units and stride lengths
-// (settings.writeonly, profile.writeonly) have no service: the logs and google-health::settings::set
-// refuse, and a person is never asked to grant a scope nothing uses.
 
 /** A service of this worker, for a request to name the one it goes through. */
 export type HealthService = typeof service;

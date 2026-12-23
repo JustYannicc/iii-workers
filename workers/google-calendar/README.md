@@ -52,18 +52,7 @@ Whoever runs the engine sets up one Google OAuth app once ([connect's README, "S
 pnpm call connect::accounts::sign-in '{"service":"google-calendar","account":"work"}'   # the link to open
 ```
 
-Calendar asks Google for six scopes, the narrowest that cover the functions, each checked on its method's reference page:
-
-| Scope | For |
-| --- | --- |
-| `https://www.googleapis.com/auth/calendar.events` | Events on every calendar: read, list, create, change, move, import, answer, delete |
-| `https://www.googleapis.com/auth/calendar.events.freebusy` | Busy times on calendars the account can see |
-| `https://www.googleapis.com/auth/calendar.calendarlist` | The account's list of calendars: read, add, change how one shows, remove |
-| `https://www.googleapis.com/auth/calendar.calendars` | Calendars themselves: read, create, rename, delete, clear, transfer |
-| `https://www.googleapis.com/auth/calendar.acls` | Who a calendar is shared with: read, share, change, stop sharing |
-| `https://www.googleapis.com/auth/calendar.settings.readonly` | The account's Calendar settings, read only |
-
-Google's single `calendar` scope covers all six; asking for them one by one says what each part may do, and leaves out writing the account's settings. Colours are readable with any of them. Adding a scope later makes every connected account sign in again.
+Calendar asks Google for one scope, `https://www.googleapis.com/auth/calendar`. It covers all of Calendar: events, busy times, the account's list of calendars, the calendars themselves, who they are shared with, and the settings. An account connected before with the six narrower scopes keeps working as it is.
 
 ## Functions
 

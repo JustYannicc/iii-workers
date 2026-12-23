@@ -6,7 +6,7 @@ description: >-
 
 # google-cloud
 
-Cloud calls use one Google account in Connect. Supply `account` to choose it or omit it for the default. Each service is opt-in. Google’s discovery document omits the narrow project scopes this worker requests. Their availability is unverified. Turn on project reads to poll creation and resolve project IDs to numbers for Service Usage.
+Cloud calls use one Google account in Connect. Supply `account` to choose it or omit it for the default. Each service is opt-in. Turn on project reads to poll creation and resolve project IDs to numbers for Service Usage.
 
 ## When to Use
 
