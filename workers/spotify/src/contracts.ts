@@ -4,9 +4,11 @@
 // Functions that change nothing say so (`readOnly`); the rest act in the person's name.
 // This file has the catalog and the playlists; playback.contracts.ts has devices, playback and
 // the queue, saved.contracts.ts the library, listening.contracts.ts what the person listens to,
-// and approved.contracts.ts who can open and change a playlist, which waits for the person. Everything
-// else can be taken back, so it runs (`onBehalf: "nobody_else"`); replacing a playlist's items, which
-// only the person can take back, carries a line for the gate to ask them with.
+// and approved.contracts.ts who can open and change a playlist, which waits for the person. The rest
+// changes only what is theirs and runs (`onBehalf: "nobody_else"`), though not all of it can be taken
+// back here: items taken out of a playlist come back only from Spotify's own history of it, by the
+// person's hand. Swapping all of a playlist's items and taking things out of the library, which loses
+// when they were saved, carry a line for the gate to ask with.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
@@ -48,6 +50,7 @@ export {
 } from "./listening.contracts.ts";
 export {
   checkLibrary,
+  describeRemoveFromLibrary,
   followArtist,
   listSavedAlbums,
   listSavedEpisodes,
@@ -322,6 +325,10 @@ export const replacePlaylistItems = defineFunction({
     name_now: Schema.String.annotate({
       description:
         "The playlist's name as it is now. The person reads it when asked, and nothing changes when the id names another.",
+    }),
+    snapshot_id: Schema.String.annotate({
+      description:
+        "The playlist's version now, from spotify::playlists::get. Nothing changes when it is another: its items were changed since.",
     }),
     uris: Schema.Array(PlayableRef)
       .check(Schema.isMaxLength(100))

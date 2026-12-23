@@ -29,6 +29,22 @@ export const quoted = (words: string, most: number) => {
   return whole(`${start}…`);
 };
 
+/** As many of the names as fit in three times `most`, at least one, and how many more there are. */
+export const listed = (names: readonly string[], most: number) => {
+  const shown: string[] = [];
+  let length = 0;
+  for (const name of names) {
+    const next = quoted(name, most);
+    length += next.length + 2;
+    if (shown.length > 0 && length > 3 * most) {
+      break;
+    }
+    shown.push(next);
+  }
+  const more = names.length - shown.length;
+  return `${shown.join(", ")}${more === 0 ? "" : ` and ${more} more`}`;
+};
+
 /** Which account a call acts for, its name whole: another of the person's may begin the same. */
 const asAccount = (account: string | undefined) =>
   account === undefined ? "default account" : `account ${whole(account)}`;
@@ -43,17 +59,18 @@ const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
 const isShown = (line: string) => line.length <= SHOWN;
 
 /**
- * The line a person approves: what the call does, then whose account it is and the id it names. The
- * id says nothing to a person and is in the call, so it is left out before a text is shortened.
+ * The line a person approves: what the call does, then whose account it is and the id it names, when
+ * it names one. The id says nothing to a person and is in the call, so it is left out before a text
+ * is shortened.
  */
 export const fitted = (
   says: (most: number) => string,
   account: string | undefined,
-  id: string
+  id?: string
 ) => {
   const lines = LENGTHS.flatMap((most) => {
     const line = `${says(most)}. As ${asAccount(account)}`;
-    return [`${line} (${id})`, line];
+    return id === undefined ? [line] : [`${line} (${id})`, line];
   });
   return lines.find(isShown) ?? lines.at(-1) ?? "";
 };

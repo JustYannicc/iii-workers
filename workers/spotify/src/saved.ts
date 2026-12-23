@@ -3,14 +3,17 @@
 import { UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription } from "person-approval";
 
 import {
   checkLibrary,
+  describeRemoveFromLibrary,
   followArtist,
   listSavedAlbums,
   listSavedEpisodes,
   listSavedShows,
   listSavedTracks,
+  NotWhatWasApproved,
   removeFromLibrary,
   saveToLibrary,
   unfollowArtist,
@@ -25,6 +28,7 @@ import {
   Track,
   uriOf,
 } from "./shapes.ts";
+import { fitted, listed } from "./words.ts";
 
 /** Saves to the library or removes from it: things by their URI, artists among them. */
 const changeLibrary = (
@@ -51,12 +55,66 @@ export const saveToLibraryLive = implement(
   }
 );
 
+const KINDS = ["album", "episode", "show", "track"] as const;
+/** What a URI of something savable names; the contract takes no other kind. */
+const kindOf = (uri: string) =>
+  KINDS.find((kind) => uri.startsWith(`spotify:${kind}:`)) ?? "track";
+
+/** Where Spotify reads each, one at a time: it took reading several away in February 2026. */
+const PATHS = {
+  album: "/v1/albums/{id}",
+  episode: "/v1/episodes/{id}",
+  show: "/v1/shows/{id}",
+  track: "/v1/tracks/{id}",
+} as const;
+
+/** Reads at once, so that forty names do not take forty turns. */
+const AT_ONCE = 4;
+
+/** Fails unless Spotify calls the thing so. */
+const isCalled = Effect.fnUntraced(function* isCalled(
+  account: string | undefined,
+  uri: string,
+  name: string
+) {
+  const what = kindOf(uri);
+  const id = uri.slice(uri.lastIndexOf(":") + 1);
+  const found = yield* service
+    .send({ account, method: "GET", params: { id }, path: PATHS[what] })
+    .pipe(service.as(Schema.Struct({ name: Schema.String })));
+  if (found.name !== name) {
+    return yield* new NotWhatWasApproved({ id, what });
+  }
+});
+
 export const removeFromLibraryLive = implement(
   removeFromLibrary,
-  ({ account, uris: refs }) => {
-    const uris = refs.map(uriOf);
-    return changeLibrary(account, "DELETE", uris).pipe(Effect.as({ uris }));
-  }
+  ({ account, items }) =>
+    Effect.gen(function* removing() {
+      yield* Effect.forEach(
+        items,
+        ({ name_now, uri }) => isCalled(account, uriOf(uri), name_now),
+        { concurrency: AT_ONCE, discard: true }
+      );
+      const uris = items.map(({ uri }) => uriOf(uri));
+      yield* changeLibrary(account, "DELETE", uris);
+      return { uris };
+    })
+);
+
+/** What the person reads where the deployment asks before a removal. */
+export const describeRemoveFromLibraryLive = implementDescription(
+  describeRemoveFromLibrary,
+  ({ account, items }: typeof removeFromLibrary.input.Type) =>
+    fitted((most) => {
+      const names = listed(
+        items.map(({ name_now }) => name_now),
+        most
+      );
+      return items.length === 1
+        ? `Take ${names} out of your Spotify library. When it was saved is lost: saving it again gives it a new date`
+        : `Take ${items.length} things out of your Spotify library: ${names}. When they were saved is lost: saving them again gives them a new date`;
+    }, account)
 );
 
 const ARTIST = "spotify:artist:";
@@ -234,6 +292,7 @@ export const listSavedEpisodesLive = implement(listSavedEpisodes, (input) =>
 export const savedLive = [
   saveToLibraryLive,
   removeFromLibraryLive,
+  describeRemoveFromLibraryLive,
   followArtistLive,
   unfollowArtistLive,
   checkLibraryLive,

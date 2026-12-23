@@ -5,16 +5,18 @@
 # readOnly in their contracts.
 #
 # No write is listed: whether an agent's call of one waits for the person is then up to the
-# deployment's gate and its mode. Every one but the two below can be taken back here and
-# runs without asking; a playback command starts, stops or changes sound in a room someone may be in.
+# deployment's gate and its mode. Not every one can be taken back here: what
+# spotify::playlist-items::remove takes out only the person brings back, from Spotify's own history of
+# the playlist. A playback command starts, stops or changes sound in a room someone may be in.
 #
 # The worker itself refuses spotify::playlists::set-access, which sets who can open and change a playlist,
 # without the person's approval of exactly that call (package person-approval). Keep it in
 # approval-gate's always_ask, where no mode or grant lifts it. Its ::describe function is what the
 # person reads there; it changes nothing.
 #
-# Keep spotify::playlist-items::replace there too: the worker does not refuse it without an approval,
-# since the person can take it back in Spotify's app, but it swaps a whole playlist.
+# Keep spotify::playlist-items::replace and spotify::library::remove there too. The worker does not
+# refuse them without an approval, since they change only what is the person's own, but the first swaps
+# a whole playlist and the second loses for good when each thing was saved.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -39,3 +41,4 @@ rules:
   - spotify::top-artists::list
   - spotify::playlists::set-access::describe
   - spotify::playlist-items::replace::describe
+  - spotify::library::remove::describe
