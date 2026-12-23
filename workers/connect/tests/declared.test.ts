@@ -50,7 +50,11 @@ import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
-import { declaredAccountLine, declaredLines } from "../ui/src/declared.ts";
+import {
+  declaredAccountLine,
+  declaredLines,
+  KEPT_UNKNOWN,
+} from "../ui/src/declared.ts";
 import { accountLook, reconnectPlace, suiteLook } from "../ui/src/look.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { SuiteRow } from "../ui/src/suites.ts";
@@ -1453,6 +1457,76 @@ test("a key given once that a script stored shows as given, and connect's own ro
   assert.equal(await drawn(empty), "Not given yet");
   assert.equal(stored.made.secrets.get("TS_AUTH_KEY"), "kept-by-hand");
   assert.deepEqual(stored.made.readersOf.get("TS_AUTH_KEY"), ["tailscale"]);
+});
+
+test("a stored key whose name is there but whose value cannot be read is said as not checked, never as not given", async () => {
+  const { made, run, within } = world(declarationsOf(EXIT_ENTRY));
+  made.secrets.set("TS_AUTH_KEY", "kept-by-hand");
+  made.readersOf.set("TS_AUTH_KEY", ["tailscale"]);
+  // The store answers who may read it, and times out on the value.
+  made.refuseValues.add("TS_AUTH_KEY");
+  const exit = await run(
+    Effect.gen(function* halfAway() {
+      yield* registerDeclared;
+      const away = yield* listServicesLive.handler({});
+      made.refuseValues.clear();
+      return { away, back: yield* listServicesLive.handler({}) };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const away = rowOf(exit.value.away, [], "network-join");
+  assert.equal(away.declared?.keptUnknown, true);
+  assert.equal(away.declared?.keptElsewhere, false);
+  assert.equal(suiteLook(away).label, "Can't check");
+  assert.deepEqual(declaredLines(away), [KEPT_UNKNOWN]);
+  const back = rowOf(exit.value.back, [], "network-join");
+  assert.equal(suiteLook(back).label, "Given");
+});
+
+test("a stored value that cannot be the declared key is not given: the row says so, a paste still asks, and no answer holds it", async () => {
+  const joinKey = {
+    ...EXIT_ENTRY,
+    value: { characters: "alphanumeric_dash", prefix: "join-key-" },
+  };
+  const stored = async (value: string) => {
+    const { made, run, within } = world(declarationsOf(joinKey));
+    made.secrets.set("TS_AUTH_KEY", value);
+    made.readersOf.set("TS_AUTH_KEY", ["tailscale"]);
+    const exit = await run(
+      Effect.gen(function* drawAndPaste() {
+        yield* registerDeclared;
+        const listed = yield* listServicesLive.handler({});
+        const refused = yield* Effect.exit(
+          linkNewKeyLive.handler({
+            key: "join-key-new",
+            service: "network-join",
+          })
+        );
+        return { listed, refused };
+      }).pipe(within)
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.ok(!JSON.stringify(exit.value).includes(value));
+    // Whatever its shape, a key someone else stored is replaced only with the person's yes.
+    assert.equal(signInKind(exit.value.refused), "kept_elsewhere");
+    assert.equal(made.secrets.get("TS_AUTH_KEY"), value);
+    return rowOf(exit.value.listed, [], "network-join");
+  };
+  const wrong = await stored("made-up-other-value");
+  assert.equal(wrong.declared?.keptElsewhere, true);
+  assert.equal(wrong.declared?.keptUnlike, true);
+  assert.equal(suiteLook(wrong).label, "Needs attention");
+  assert.deepEqual(declaredLines(wrong), [
+    "The key kept here doesn't look like a key for Network join. Paste it again.",
+  ]);
+  // One a script stored with a line break after it is the key all the same.
+  const fitting = await Promise.all(
+    ["join-key-made-up", "join-key-made-up\n"].map(stored)
+  );
+  for (const right of fitting) {
+    assert.equal(right.declared?.keptUnlike, undefined);
+    assert.equal(suiteLook(right).label, "Given");
+  }
 });
 
 /**
