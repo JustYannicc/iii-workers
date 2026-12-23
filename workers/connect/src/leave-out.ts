@@ -61,7 +61,10 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
   );
   for (const other of apart) {
     yield* staysOn(other).length === 0
-      ? removeHeld({ account: other.account, service: other.service })
+      ? removeHeld(
+          { account: other.account, service: other.service },
+          Effect.void
+        )
       : updateAccount(other, (current) => ({
           ...current,
           on: Object.fromEntries(staysOn(current)),
@@ -80,7 +83,8 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
     );
   });
   return {
-    account: record.account,
+    // Read before a rename that waits can have its turn.
+    kept: yield* findAccount(suite, record.account),
     leftOut,
     suite,
     turnedOff: [...off, ...apart.flatMap(goesOff)],
@@ -112,7 +116,7 @@ const leavingOutAlone = Effect.fnUntraced(function* leavingOutAlone(
 export const leaveOutServicesLive = implement(leaveOutServices, (input) =>
   Effect.gen(function* leaveOutServicesHandler() {
     const listed = yield* services.list;
-    const { account, leftOut, suite, turnedOff } = yield* leavingOutAlone(
+    const { kept, leftOut, suite, turnedOff } = yield* leavingOutAlone(
       input,
       listed
     );
@@ -129,6 +133,6 @@ export const leaveOutServicesLive = implement(leaveOutServices, (input) =>
     log.set({
       connect: { left_out: leftOut, suite, turned_off: turnedOff },
     });
-    return yield* publicAccount(yield* findAccount(suite, account));
+    return yield* publicAccount(kept);
   })
 );

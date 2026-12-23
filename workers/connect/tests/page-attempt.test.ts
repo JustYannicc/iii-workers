@@ -164,6 +164,16 @@ test("one connect forgets after it brought its account ends quietly", async () =
   assert.equal(registry.get(announcement), null);
 });
 
+test("one connect forgets that brought back the account it was for ends quietly", async () => {
+  const { registry, settled } = forgetting([keyAccount("aws", "work")]);
+  registry.set(waitState, {
+    entry: { ...first, beside: ["work"], needed: true },
+    type: "start",
+  });
+  await settled();
+  assert.deepEqual(registry.get(problems), {});
+});
+
 test("an attempt connect forgets ends its wait, though Continue marked it as being checked", async () => {
   const answer = Promise.withResolvers<Outcome>();
   const { registry, start, settled } = page(async () => await answer.promise);

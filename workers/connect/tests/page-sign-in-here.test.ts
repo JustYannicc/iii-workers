@@ -152,6 +152,37 @@ const click = async (
   );
 };
 
+test("a sign-in given up while its consent is on its way opens nothing, and ends no later one", async () => {
+  const console = fakeConsole(connect());
+  const registry = await ready(console);
+  const panels = panelsSeen();
+  const consent = Promise.withResolvers<string | undefined>();
+  registry.set(startSignIn, {
+    action: {
+      consent: async () => await consent.promise,
+      input: { account: "work", service: "todoist" },
+      kind: "sign-in",
+    },
+    inBrowser: { private: false },
+    panels,
+    suite: todoist(),
+  });
+  assert.equal(registry.get(waitState).waiting.length, 1);
+  registry.set(waitState, { suite: "todoist", type: "stop" });
+  const later = { name: "Todoist", suite: "todoist" };
+  registry.set(waitState, { entry: later, type: "start" });
+  consent.resolve("consent-1");
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, startSignIn, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(
+    calledWith(console.calls, "connect::accounts::sign-in-here"),
+    []
+  );
+  assert.deepEqual(panels.opened, []);
+  assert.deepEqual(registry.get(waitState).waiting, [later]);
+});
+
 test("a click asks connect for the sign-in here, opens the Browser panel on its tab, opens no tab, and waits", async () => {
   const console = fakeConsole(connect());
   const registry = await ready(console);

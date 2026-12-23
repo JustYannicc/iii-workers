@@ -15,6 +15,7 @@ import {
   onOf,
   publicAccount,
   services,
+  updateAccount,
 } from "../src/accounts.ts";
 import { Attempts } from "../src/attempts.ts";
 import { recover } from "../src/check.ts";
@@ -852,6 +853,79 @@ test("a service taken out of a grant kept apart is not brought back by a sign-in
       assert.ok(refused._tag === "SignInFailed");
       assert.equal(refused.said?.id, "sign-in.account-changed");
       assert.deepEqual(yield* onIn("google-cloud", "ada"), ["apis"]);
+    })
+  );
+});
+
+test("a service left out of a grant kept apart is turned on from the other suite's account", async () => {
+  await world()(
+    Effect.gen(function* fromGoogle() {
+      yield* pressAs("u-ada", "ada", ["mail", "projects"]);
+      const cloud = yield* findAccount("google-cloud", "ada");
+      yield* updateAccount(cloud, (current) => ({
+        ...current,
+        left_out: ["apis"],
+      }));
+      const { done } = yield* press({
+        account: "ada",
+        service: "mail",
+        services: ["apis"],
+      });
+      assert.deepEqual(done.withheld, []);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), [
+        "apis",
+        "projects",
+      ]);
+    })
+  );
+});
+
+test("a new account turns on what the person had left out of a grant kept apart before", async () => {
+  await world()(
+    Effect.gen(function* cloudFirst() {
+      provider.person = { email: "u-ada@example.com", id: "u-ada" };
+      yield* press({
+        account: "ada",
+        service: "projects",
+        services: ["projects"],
+      });
+      const cloud = yield* findAccount("google-cloud", "ada");
+      yield* updateAccount(cloud, (current) => ({
+        ...current,
+        left_out: ["apis"],
+      }));
+      const { done } = yield* press({
+        account: "ada",
+        service: "mail",
+        services: ["mail", "apis"],
+      });
+      assert.deepEqual(done.withheld, []);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), [
+        "apis",
+        "projects",
+      ]);
+    })
+  );
+});
+
+test("a service taken out counts though another account of the person's named it as left out before", async () => {
+  await world()(
+    Effect.gen(function* oldEntry() {
+      yield* pressAs("u-ada", "ada", ["mail", "files", "projects"]);
+      const cloud = yield* findAccount("google-cloud", "ada");
+      yield* updateAccount(cloud, (current) => ({
+        ...current,
+        left_out: ["files"],
+      }));
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(member("google", "admin"), "ada", []);
+      yield* adaLeavesOut("files");
+      const refused = yield* signIns
+        .finish(provider.consent(late))
+        .pipe(Effect.flip);
+      assert.ok(refused._tag === "SignInFailed");
+      assert.equal(refused.said?.id, "sign-in.account-changed");
+      assert.deepEqual(yield* onIn("google", "ada"), ["mail"]);
     })
   );
 });

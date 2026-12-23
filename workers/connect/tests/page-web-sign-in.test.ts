@@ -214,6 +214,7 @@ test("a web sign-in asks connect, opens the Browser panel on its tab, opens no t
       attempt: "example-attempt",
       beside: ["home"],
       inBrowser: { service: "network" },
+      needed: true,
       webReconnect: true,
       name: "Network",
       suite: "network",

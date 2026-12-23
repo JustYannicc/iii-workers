@@ -19,6 +19,8 @@ export interface Waiting {
   readonly registration?: RedirectConfirmation;
   /** A check started before Reconnect can still announce the old account's status. */
   readonly webReconnect?: true;
+  /** Its account needed a sign-in at the click: once it works, this brought it back. */
+  readonly needed?: true;
   readonly retry?: Action;
   readonly suite: string;
   readonly name: string;
