@@ -20,6 +20,7 @@ import {
   endedWords,
   finishedSignIn,
   freeLabel,
+  notHereYet,
   serviceLook,
   titleOf,
   waitedFor,
@@ -179,9 +180,9 @@ export const McpAccountsCard = ({
     ...(service.taken ?? []),
   ]);
   const ended = problemNow(problem, name, accounts);
-  /** Connect, or Add another: nothing while the service can't be connected at all. */
+  /** Connect, or Add another: no button that cannot work, and an inert one while unchecked. */
   const adds = (first: boolean) =>
-    notYet !== undefined || free === null ? null : (
+    notYet !== undefined || notHereYet(row) || free === null ? null : (
       <Button
         disabled={!canSignIn || busy}
         onClick={() => {
