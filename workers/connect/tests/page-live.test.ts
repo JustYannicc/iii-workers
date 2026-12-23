@@ -390,6 +390,20 @@ test.each(["no_browser", "unknown"])(
   }
 );
 
+test.each(["elsewhere", "not_set_up"])(
+  "a website whose route only a change of settings brings up (%s) is not asked again on a timer",
+  async (state) => {
+    const page = await open();
+    page.blocked.set(SLOW_SITE, routeAway(state));
+    await page.console.fire(stepsWorkersChanged.id, {});
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(readiness(page).web, 4);
+    page.console.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(60_000);
+    assert.deepEqual(page.calls(), {});
+  }
+);
+
 for (const { id } of [accountChanged, checkAccounts, checksFinished]) {
   test(`a website's sign-in that is off for another reason is asked about again after ${id}`, async () => {
     const page = await open();
