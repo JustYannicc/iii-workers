@@ -36,6 +36,7 @@ test("all svgl files, their variants and the MIT notice match the pin", () => {
       "1password",
       "aws",
       "firecrawl",
+      "grok",
       "patreon",
       "planetscale",
       "posthog",

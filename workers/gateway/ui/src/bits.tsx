@@ -3,6 +3,7 @@
 import { Badge, StatusDot } from "@iii-dev/console-ui";
 import { CircleAlert } from "lucide-react";
 import type { ReactNode } from "react";
+import { Mark } from "service-logos/mark";
 
 import type { Tone } from "./account-state.ts";
 import { labLogos } from "./lab-logos.ts";
@@ -42,7 +43,7 @@ export const Meter = ({ share, label }: { share: number; label: string }) => {
   );
 };
 
-/** A lab's logo on a white tile, else its initial on the lab's ink. */
+/** A lab's logo in its own colours, else its initial on the lab's ink. */
 export const LabTile = ({
   lab,
   name,
@@ -52,7 +53,7 @@ export const LabTile = ({
   name: string;
   size?: "large" | "small";
 }) => {
-  const logo = labLogos[lab];
+  const logo = labLogos.get(lab);
   if (logo === undefined) {
     return (
       <span
@@ -73,7 +74,7 @@ export const LabTile = ({
       data-lab={lab}
       data-size={size}
     >
-      <img alt="" draggable={false} src={logo} />
+      <Mark decorative logo={logo} size={size === "small" ? 16 : 24} />
     </span>
   );
 };

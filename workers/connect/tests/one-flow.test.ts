@@ -189,8 +189,9 @@ const MAY_NAME: ReadonlyMap<string, readonly string[]> = new Map([
   // The page's words for connect's own phrases about exactly these: a sign-in AWS refused to start
   // (device-sign-in.request-refused), and an exit route that is not up (web-sign-in.route.*).
   ["failure-words.ts", ["aws", "tailscale"]],
-  // The Coding agents page says which tools connect's key page has a line for.
-  ["agents.ts", ["t3 code"]],
+  // The Coding agents page says which tools connect's key page has a line for. None is a service
+  // here; service-logos knows the names for the pages that show models.
+  ["agents.ts", ["claude", "codex", "t3 code"]],
 ]);
 
 test("nothing in the page's code names a service", () => {

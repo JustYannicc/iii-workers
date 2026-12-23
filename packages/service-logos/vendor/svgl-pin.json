@@ -44,6 +44,17 @@
       },
       "redistribution": "repository-license"
     },
+    "claude": {
+      "title": "Claude",
+      "url": "https://claude.ai/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "claude-ai-icon.svg",
+        "blob": "d3007012b79a7a0217ea442cb1a7666fb7e5b47e"
+      },
+      "redistribution": "repository-license"
+    },
     "clerk": {
       "title": "Clerk",
       "url": "https://clerk.com",
@@ -199,6 +210,21 @@
       "light": {
         "file": "grafana.svg",
         "blob": "87459a14a1b06767241f2da842c52f908c98be63"
+      },
+      "redistribution": "repository-license"
+    },
+    "grok": {
+      "title": "Grok",
+      "url": "https://grok.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "grok-light.svg",
+        "blob": "642d7b6b0da7a92a3e0da0ed5b2524424777fbf1"
+      },
+      "dark": {
+        "file": "grok-dark.svg",
+        "blob": "7057a3bfa6300cf5f60c58edab8f32f11411b531"
       },
       "redistribution": "repository-license"
     },

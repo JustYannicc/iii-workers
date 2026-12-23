@@ -1104,6 +1104,9 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      service-logos:
+        specifier: workspace:*
+        version: link:../../packages/service-logos
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -1638,6 +1641,9 @@ importers:
       selfsigned:
         specifier: 5.5.0
         version: 5.5.0
+      service-logos:
+        specifier: workspace:*
+        version: link:../../packages/service-logos
       typescript:
         specifier: 7.0.2
         version: 7.0.2

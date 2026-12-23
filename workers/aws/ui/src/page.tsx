@@ -28,8 +28,9 @@ import {
   useAtomValue,
   useStanding,
 } from "iii-effect-ui/react";
-import { Cloud } from "lucide-react";
 import { useId, useState } from "react";
+import { iconAws } from "service-logos/icons";
+import { Mark } from "service-logos/mark";
 
 import type { Accounts, AwsAccount, checkAccess } from "../../src/contracts.ts";
 import { SignInCard } from "./sign-in.tsx";
@@ -342,7 +343,7 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
         description={
           data === undefined ? "Accounts and roles" : `Sign-in ${data.sign_in}`
         }
-        icon={<Cloud />}
+        icon={<Mark decorative logo={iconAws} size={16} />}
         onClose={onRequestClose}
         title="AWS"
       />
