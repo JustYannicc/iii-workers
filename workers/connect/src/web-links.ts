@@ -5,7 +5,7 @@ import { Effect, Option, Semaphore } from "effect";
 import {
   accountsOf,
   findAccount,
-  findSuite,
+  suiteOfAccounts,
   onOf,
   services,
   suiteOf,
@@ -49,7 +49,7 @@ export const changingLinks = <A, E, R>(
 export const changingAccount =
   (id: string) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.flatMap(findSuite(id), ({ service }) =>
+    Effect.flatMap(suiteOfAccounts(id), ({ service }) =>
       changingLinks(effect, service)
     );
 

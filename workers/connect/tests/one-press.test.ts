@@ -75,8 +75,8 @@ const ALL = [
 ];
 const IDS = ALL.map(({ id }) => id);
 
-const world = () => {
-  const { close, run } = open(makeWorld());
+const world = (made = makeWorld()) => {
+  const { close, run } = open(made);
   onTestFinished(close);
   return async <A, E>(
     what: Effect.Effect<
@@ -291,6 +291,29 @@ test("another person on a later page connects nothing there", async () => {
       assert.equal(status.state, "done");
       assert.deepEqual(yield* onIn("google"), ["mail"]);
       assert.deepEqual(yield* accountsOf("google-cloud"), []);
+    })
+  );
+});
+
+test("a name connect gave by itself, taken on a later page, becomes another such name", async () => {
+  await world()(
+    Effect.gen(function* taken() {
+      for (const [id, account] of [
+        ["u-2", "main-2"],
+        ["u-3", "main-2"],
+      ] as const) {
+        provider.person = { email: `${id}@example.com`, id };
+        yield* press({
+          account,
+          service: "mail",
+          services: ["mail", "projects"],
+        });
+        yield* removeAccountLive.handler({ account, service: "google" });
+      }
+      const names = (yield* accountsOf("google-cloud")).map(
+        ({ account }) => account
+      );
+      assert.deepEqual(names.toSorted(), ["main", "main-2"]);
     })
   );
 });
@@ -538,7 +561,8 @@ test("while none of a suite's services is here, nothing done to its account reac
 });
 
 test("a service with the name of a suite kept apart, back in the first suite, never means that suite's account", async () => {
-  await world()(
+  const made = makeWorld();
+  await world(made)(
     Effect.gen(function* rolledBack() {
       yield* press({ service: "mail", services: ["mail", "projects"] });
       yield* services.set("google-cloud", member("google", "google-cloud"));
@@ -548,6 +572,10 @@ test("a service with the name of a suite kept apart, back in the first suite, ne
       });
       assert.deepEqual(yield* onIn("google"), ["mail"]);
       assert.deepEqual(yield* accountsOf("google-cloud"), []);
+      assert.equal(
+        made.events.at(-1)?.message,
+        "google-cloud (main) was removed."
+      );
       const refused = yield* removeAccountLive
         .handler({ account: "main", service: "google-cloud" })
         .pipe(Effect.flip);

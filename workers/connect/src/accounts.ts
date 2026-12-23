@@ -28,7 +28,7 @@ import {
   personMatcher,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
-import { appSuite } from "./apart.ts";
+import { apartOf, appSuite } from "./apart.ts";
 import { CheckRetry, missedRead } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
 import {
@@ -43,6 +43,7 @@ import {
 } from "./contracts.ts";
 import type { AccountEvent } from "./contracts.ts";
 import { displayName, isNamed } from "./display-name.ts";
+import { freeName, isOwnLabel } from "./own-label.ts";
 import { collection } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
 import {
@@ -683,6 +684,22 @@ export const findSuite = Effect.fnUntraced(function* findSuite(
   return { service, suite: suiteOf(service) };
 });
 
+/**
+ * The suite whose accounts an id means. google-cloud is a suite kept apart and a service's id: while
+ * an older worker has that service in Google's own suite, the name still means the suite kept apart,
+ * never Gmail's account.
+ */
+export const suiteOfAccounts = Effect.fnUntraced(function* suiteOfAccounts(
+  id: string
+) {
+  const found = yield* findSuite(id);
+  if (apartOf(id) === undefined || found.suite === id) {
+    return found;
+  }
+  const [own] = yield* membersOf(id);
+  return { service: own ?? found.service, suite: id };
+});
+
 /** The suite whose OAuth apps an id means, and a service that signs in through them (membersOfApp). */
 export const findAppSuite = Effect.fnUntraced(function* findAppSuite(
   id: string
@@ -795,6 +812,10 @@ export const accountApart = Effect.fnUntraced(function* accountApart(
     return theirs.account;
   }
   const taken = new Set(records.map(({ account }) => account));
+  // A name connect gave by itself stays one: the page shows who the account is instead of it.
+  if (taken.has(name) && isOwnLabel(name)) {
+    return freeName([...taken]);
+  }
   let free = name;
   for (let n = 2; taken.has(free); n += 1) {
     free = `${name.slice(0, 28)}-${n}`;

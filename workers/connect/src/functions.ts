@@ -28,11 +28,12 @@ import {
   suiteName,
   suiteOf,
   updateAccount,
+  suiteOfAccounts,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
-import { apartOf, appSuite } from "./apart.ts";
+import { appSuite } from "./apart.ts";
 import { sendAs, whyNotList } from "./api.ts";
 import { Attempts } from "./attempts.ts";
 import { checkAccount as check, checkAll } from "./check.ts";
@@ -120,11 +121,7 @@ const resolveAccount = Effect.fnUntraced(function* resolveAccount(input: {
   readonly service: string;
   readonly account?: string;
 }) {
-  const { service, suite: registeredIn } = yield* findSuite(input.service);
-  // google-cloud is a suite kept apart and a service's id. While an older worker has that service in
-  // Google's own suite, the name still means the suite kept apart, never Gmail's account.
-  const suite =
-    apartOf(input.service) === undefined ? registeredIn : input.service;
+  const { service, suite } = yield* suiteOfAccounts(input.service);
   const record = yield* findAccount(suite, input.account, service.id);
   const log = yield* EvlogLogger;
   log.set({ connect: { account: record.account, service: suite } });
