@@ -11,6 +11,7 @@ export {
   answerCard,
   cancelTurn,
   chatDeleted,
+  turnEnded,
   describeAgent,
   steerTurn,
   takeTurn,
