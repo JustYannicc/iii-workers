@@ -11,6 +11,7 @@ import { Effect, Option, Redacted, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
+import manifest from "../package.json" with { type: "json" };
 import { cookieOf } from "./bridges.ts";
 import type { Step } from "./bridges.ts";
 import { note } from "./shared.ts";
@@ -29,6 +30,22 @@ const secretDelete = defineFunction({
   input: Schema.Struct({ name: Schema.String }),
   output: Schema.Struct({ deleted: Schema.Boolean }),
 });
+
+/** What iii's secrets says of a name without its value: who may read it, or null for no such name. */
+export const secretGet = defineFunction({
+  description: "A secret's metadata, never its value.",
+  id: "secrets::get",
+  input: Schema.Struct({ name: Schema.String }),
+  output: Schema.NullOr(
+    Schema.Struct({ consumers: Schema.Array(Schema.String) })
+  ),
+});
+
+/** Whether a sign-in waits for `network`, asked without reading it. */
+export const isWaiting = (network: string) =>
+  call(secretGet, { name: waitingName(network) }).pipe(
+    Effect.map((found) => found?.consumers.includes(manifest.name) === true)
+  );
 
 /** What waits for a network: nothing, a secret that did not answer, or its text. */
 export type Waiting =
