@@ -85,7 +85,8 @@ export const Attendee = Schema.Struct({
   organizer: Schema.Boolean,
   response: Schema.NullOr(Response),
   self: Schema.Boolean.annotate({
-    description: "This guest is the account itself.",
+    description:
+      "This guest is the calendar the event was read from: the account itself in its own calendar, somebody else in theirs.",
   }),
 });
 
@@ -104,7 +105,7 @@ export const Event = Schema.Struct({
   }),
   auto_decline: Schema.Literals(["none", "all", "new"]).annotate({
     description:
-      "Which invitations at its time an out of office or focus time event declines.",
+      "Which invitations at its time an out of office or focus time event declines; all also when Google does not say.",
   }),
   busy: Schema.Boolean.annotate({
     description:
@@ -138,7 +139,7 @@ export const Event = Schema.Struct({
   }),
   my_response: Schema.NullOr(Response).annotate({
     description:
-      "What the account answered the invitation; null when it is not a guest, such as its own event without guests.",
+      "What the calendar the event was read from answered the invitation: the account in its own calendar, somebody else in theirs. null when it is not a guest, such as its own event without guests.",
   }),
   organizer: Schema.NullOr(Schema.String).annotate({
     description:

@@ -218,6 +218,7 @@ test("an all-day event sends dates, and a moment with its offset needs no time z
     google(() => ({
       end: { date: "2026-12-11" },
       id: "d1",
+      items: [],
       start: { date: "2026-12-09" },
     }))
   );
@@ -391,8 +392,9 @@ test("an event its organizer deleted reads as cancelled, without times, and cann
 });
 
 test("a create with its own id sends it, so a retry is refused rather than made twice", async () => {
+  // The meeting, and a list of nobody the calendar is shared with.
   const { run, sent } = withConnect(functions(), {
-    body: meeting,
+    body: { ...meeting, items: [] },
     status: 200,
   });
   const result = await run(

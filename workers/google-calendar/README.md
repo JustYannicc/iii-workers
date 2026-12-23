@@ -67,23 +67,26 @@ Every other write runs without asking. Where one function would sometimes do the
 
 | Runs | Leaves to | When |
 | --- | --- | --- |
-| `google-calendar::events::create` | `google-calendar::events::create-any` | Guests; `visibility` `public`; a public calendar |
-| `google-calendar::events::update` | `google-calendar::events::update-any` | Guests given or on the event, or someone else's event; details shown to more people; a public calendar; new times or dates for a repeating event with dates changed one by one, or for an event that declines invitations; an out of office or working location event, which tells others where the person is; who sees one date of a series, which Google changes for all of it |
-| `google-calendar::events::delete` | `google-calendar::events::delete-any` | Guests, or someone else's event; a repeating event with dates changed one by one; an event Google made from a mail or a contact |
-| `google-calendar::events::move` | `google-calendar::events::move-any` | As above for guests and changed dates; a calendar somebody else has access to |
-| `google-calendar::events::duplicate` | `google-calendar::events::duplicate-any` | Guests; details everyone who sees the calendar reads; a public calendar; another calendar somebody else has access to |
+| `google-calendar::events::create` | `google-calendar::events::create-any` | Guests; `visibility` `public`; somebody else's own calendar; a public calendar |
+| `google-calendar::events::update` | `google-calendar::events::update-any` | Guests given or on the event, or one another calendar organizes; somebody else's own calendar; details shown to more people, or to fewer where somebody else has access to the calendar; a public calendar; new times or dates for a repeating event with dates changed one by one, or for an event that declines invitations; an out of office or working location event, which tells others where the person is; who sees one date of a series, which Google changes for all of it |
+| `google-calendar::events::delete` | `google-calendar::events::delete-any` | Guests, or an event another calendar organizes; somebody else's own calendar; a repeating event with dates changed one by one; an event Google made from a mail or a contact |
+| `google-calendar::events::move` | `google-calendar::events::move-any` | As above for guests and changed dates; a calendar somebody else has access to, whether the event leaves it or goes there |
+| `google-calendar::events::duplicate` | `google-calendar::events::duplicate-any` | Guests; details everyone who sees the calendar reads; a copy in somebody else's own calendar, a public one, or another somebody else has access to |
 | `google-calendar::focus-time::create` | `google-calendar::focus-time::create-declining` | Declining invitations; a public calendar |
-| `google-calendar::calendars::update` | `google-calendar::calendars::update-any` | Leaving out a label; working hours; a public calendar |
+| `google-calendar::calendars::update` | `google-calendar::calendars::update-any` | Leaving out a label, or any labels when Google does not say which it has; working hours; somebody else's own calendar; a public calendar |
 
 - **Guests see every change**, also with `send_updates` `none`: that only decides whom Google [emails](https://developers.google.com/workspace/calendar/api/concepts/reminders). Without `send_updates`, Google emails guests who are not on Google Calendar.
-- **What guests do not see runs on any event**: the account's own reminders, and the event's colour or label.
-- **A calendar others see is no reason to ask** for an event without guests: it can be deleted again. Google emails someone about it only when they [switched that on](https://support.google.com/calendar/answer/37242) for that calendar. A calendar everyone on the internet can see, if only its busy times, is one. So is one whose sharing the account may not read, since nobody can tell then.
+- **What guests do not see runs with guests too**: the event's colour or label, and the account's own reminders, which Google keeps for [each account by itself](https://developers.google.com/workspace/calendar/api/concepts/reminders).
+- **Somebody else's own calendar is their day**: every write there asks, but for the account's own reminders and its own list of calendars. `google-calendar::events::import`, `google-calendar::events::import-ics` and `google-calendar::birthdays::create`, which nothing does there, fail with `SomebodyElsesOwn`. Only `primary`, the account's own address and a calendar somebody made (its id ends in `@group.calendar.google.com`) are known to be nobody else's; a room's calendar and any other address count as somebody's, since nobody can tell.
+- **A calendar others see is no reason to ask** for an event without guests there: it can be deleted again, and a deleted one restored. Moving one out of or into it asks, since others would lose sight of it or see it for the first time. Google emails someone about it only when they [switched that on](https://support.google.com/calendar/answer/37242) for that calendar. A calendar everyone on the internet can see, if only its busy times, is one. So is one whose sharing the account may not read, since nobody can tell then.
 - **Who has access** is what `google-calendar::acl::list` says. It does not name a group's members, the holders of the calendar's secret address, or a Workspace's administrators, who can see every calendar of their organization.
-- **An update hands back what it replaced** as `before`: give it back to undo the change. Showing an event's details to more people again asks. An answer that is lost loses `before` too, so read the thing first when it matters.
+- **An update hands back what it replaced** as `before`: give it back to undo the change. Showing an event's details to more people again asks. A Meet link it added is not in `before`, and nothing here takes one off: the person [removes it in Google Calendar](https://support.google.com/calendar/answer/9896550). An answer that is lost loses `before` too, so read the thing first when it matters.
 - **Deleted events** stay in Google Calendar's [bin](https://support.google.com/calendar/answer/37113) for 30 days, where the person restores them. Google does not say whether dates of a series changed one by one come back as they were, so deleting such a series asks.
+- **What Google leaves out is never read as none**: sharing rules, a series' dates, a calendar's labels, whether a focus time declines. The write asks or refuses then.
+- **A field a write does not take is refused** by its name (`FieldNotTaken`), never left out in silence.
 - **Between the look and the change** somebody can still add a guest. Google has a guard for that (`If-Match`), which connect cannot send yet.
 
-A call that asks carries what the person knows the thing by: `calendar_name`, and for an event `summary_now`, `start_now`, `organizer_now`, `repeats_now` and `guests_now`, as `google-calendar::events::get` gives them (`calendar_name` as `google-calendar::calendars::list` does). The person reads them in one line, and the worker checks each against Google before it changes anything; `NotWhatWasApproved` says which did not hold. The gate shows 256 characters of a line, so long titles are shortened in it. Guests who stay as they are come by their number. Whoever is added, taken off or given access is named whole, and a call that names more people than fit is refused: its line says how many are missing and that it will be. Add the rest with another `google-calendar::events::update-any`.
+A call that asks carries what the person knows the thing by: `calendar_name`, and for an event `summary_now`, `start_now`, `organizer_now`, `repeats_now` and `guests_now` (and `has_label_now` to move it, `public_details` to copy it, `whole_series` when one date's `visibility` changes them all), as `google-calendar::events::get` gives them (`calendar_name` as `google-calendar::calendars::list` does). The person reads them in one line, and the worker checks each against Google before it changes anything; `NotWhatWasApproved` says which did not hold. Every field a call sends, and everything it loses, is in that line. The gate shows 256 characters of it, so a long title, place or description is shortened, with its length (`"Road trip…" (250 characters)`); names of people, calendars, labels and accounts, and addresses of files, never are. Guests who stay as they are come by their number. A call that does not fit is refused, and its line says so: change less at once, or add the other guests with another `google-calendar::events::update-any`.
 
 ### All functions
 
@@ -97,18 +100,18 @@ A call that asks carries what the person knows the thing by: `calendar_name`, an
 | `google-calendar::events::instances` | The occurrences of one repeating event |
 | `google-calendar::events::create` | Creates an event without guests: all-day, at a local time in the calendar's time zone, or at a moment with its offset; recurrence rules (RRULE, EXDATE…), a Google Meet link, reminders, colour or label, privacy, Drive attachments, its own id for a safe retry |
 | `google-calendar::events::create-any` | The same with guests, optional ones too, what they may do and whom Google emails; or in a public calendar (**asks**) |
-| `google-calendar::events::update` | Changes the fields given of an event nobody else is on: reschedule (all-day and timed either way), rename, recurrence, reminders, free or busy, colour, privacy, attachments, a Meet link where it has none |
+| `google-calendar::events::update` | Changes the fields given of an event without guests: reschedule (all-day and timed either way), rename, recurrence, reminders, free or busy, colour, privacy, attachments, a Meet link where it has none |
 | `google-calendar::events::update-any` | The same on any event, and adds guests, takes them off or makes them optional; those not named stay, with their answers (**asks**) |
 | `google-calendar::events::respond` | Accepts, declines or tentatively accepts an invitation as the account, with an optional note; the other guests stay as they are (**asks**) |
-| `google-calendar::events::move` | Moves an event nobody else is on to another calendar only the person has access to |
+| `google-calendar::events::move` | Moves an event without guests between two calendars nobody else was given access to |
 | `google-calendar::events::move-any` | Moves any event to any calendar of the account (**asks**) |
-| `google-calendar::events::delete` | Deletes an event nobody else is on, or one occurrence |
+| `google-calendar::events::delete` | Deletes an event without guests, or one occurrence |
 | `google-calendar::events::delete-any` | Cancels an event with guests, or takes an invitation out of the calendar (**asks**) |
-| `google-calendar::events::import` | Puts a copy of an event from elsewhere into a calendar by its iCalendar UID, without guests; a UID that is there already fails with `AlreadyThere` |
+| `google-calendar::events::import` | Puts a copy of an event from elsewhere into a calendar by its iCalendar UID, without guests; a UID that is there already fails with `AlreadyThere`, one Google does not say this of with `CannotTellUid` |
 | `google-calendar::events::quick-add` | Creates an event from a sentence, as Google's quick add reads it, guests included (**asks**) |
 | `google-calendar::events::duplicate` | Copies an event without guests, as Google Calendar's Duplicate does, at its times or new ones |
 | `google-calendar::events::duplicate-any` | Copies one with its guests, who are invited, or into a calendar others have access to (**asks**) |
-| `google-calendar::events::import-ics` | Imports the events of an .ics file, each by its UID, one that is there already left as it is and named in `already_there`; Windows time zone names read as IANA ones; a changed occurrence (RECURRENCE-ID) or an unknown zone is named in `unreadable`, never guessed |
+| `google-calendar::events::import-ics` | Imports the events of an .ics file without their guests, each by its UID, private ones as private, one that is there already left as it is and named in `already_there`; Windows time zone names read as IANA ones; a changed occurrence (RECURRENCE-ID) or an unknown zone is named in `unreadable`, never guessed |
 | `google-calendar::calendars::export` | A calendar as an .ics file: each series at its wall clock (TZID), deleted occurrences as EXDATE, changed ones with RECURRENCE-ID |
 | `google-calendar::out-of-office::create` | Out of office between two times, declining invitations if asked (Workspace; **asks**) |
 | `google-calendar::focus-time::create` | Focus time, muting Chat if asked (Workspace) |
@@ -215,6 +218,9 @@ What a subscriber may rely on:
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
 | `NotWhatWasApproved` | The event, calendar or rule is not as the call says; nothing was changed. `reason` says what differs | Read it again and ask with what it says now |
 | `AlreadyThere` | The calendar, or its bin, has an event with the UID to import | Change that one, or have the person restore it |
+| `CannotTellUid` | Google did not say whether the calendar has the UID to import, which would then be replaced | Try again later, or make a new event |
+| `SomebodyElsesOwn` | An import or a birthday for somebody else's own calendar | `google-calendar::events::create-any`, which asks the person |
+| `FieldNotTaken` | The call names a field the function does not take; nothing was changed. `fields` says which | Leave it out, or use the function that takes it |
 | `NotInvited` | `google-calendar::events::respond` on an event the account is not a guest of | Nothing to answer |
 | `EventCancelled` | The event was deleted, or its organizer cancelled it | Nothing to answer, change or delete |
 
@@ -242,8 +248,10 @@ A calendar of an account that fails while the account's others answer is in the 
 | `src/event-read-contracts.ts`, `src/event-contracts.ts`, `src/event-action-contracts.ts`, `src/event-asks-contracts.ts` | One event: read, list, occurrences; create, change, import; delete, move, copy; and what asks the person |
 | `src/asks.ts` | How a write that runs refuses what belongs to one that asks, and how one that asks is held to what the person read |
 | `src/event-now.ts`, `src/event-before.ts` | An event just before a write: who else is on it, whether it is the one the person read, what a change replaces |
-| `src/sharing.ts` | Who can see a calendar, and what it is called |
-| `src/event-lines.ts`, `src/event-change-lines.ts`, `src/special-lines.ts`, `src/calendar-lines.ts` | The lines the person approving reads |
+| `src/sharing.ts`, `src/whose.ts` | Whose a calendar is, who can see it, and what it is called |
+| `src/takes.ts` | A field a function does not take refused by name; the lines served |
+| `src/uid.ts` | Whether a calendar has a UID already |
+| `src/event-lines.ts`, `src/event-change-lines.ts`, `src/event-parts.ts`, `src/special-lines.ts`, `src/calendar-lines.ts`, `src/planned-lines.ts` | The lines the person approving reads |
 | `src/words.ts`, `src/span.ts`, `src/when.ts` | A line fitted to what the gate shows; times as people read them; a value a change replaces |
 | `src/calendar-contracts.ts`, `src/list-contracts.ts`, `src/access-contracts.ts` | Calendars; the account's list of them; sharing, colours, settings |
 | `src/shapes.ts` | What they take and answer: calendar ids, times, an event, a calendar, a rule |

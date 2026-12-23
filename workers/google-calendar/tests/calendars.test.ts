@@ -68,6 +68,7 @@ test("a calendar is read, made and changed", async () => {
       "https://calendar.google.com/calendar/embed?src=team%40example.org",
     event_labels: [],
     id: "team@example.org",
+    labels_known: false,
     location: null,
     public_ical_url:
       "https://calendar.google.com/calendar/ical/team%40example.org/public/basic.ics",

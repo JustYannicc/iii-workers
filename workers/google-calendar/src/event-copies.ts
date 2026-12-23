@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { implementDescription, requirePersonApproval } from "person-approval";
+import { requirePersonApproval } from "person-approval";
 
-import { leftTo } from "./asks.ts";
+import { heldTo, leftTo } from "./asks.ts";
 import { BadTimes, SENT_TO } from "./common.ts";
 import { duplicateEvent } from "./event-action-contracts.ts";
 import {
@@ -19,9 +19,15 @@ import { isAsRead, read, withoutGuests } from "./event-now.ts";
 import type { Which } from "./event-now.ts";
 import { eventsAt, GoogleEvent, PRIMARY, toEvent } from "./google.ts";
 import { service } from "./service.ts";
-import { isCalled, isPublicAs, notPublic, notToOthers } from "./sharing.ts";
+import {
+  isCalled,
+  isPublicAs,
+  notAnothersOwn,
+  notPublic,
+  onlyTheirs,
+} from "./sharing.ts";
+import { describing, takesAll } from "./takes.ts";
 import { meetRequest, timesOf } from "./times.ts";
-import { lineFor } from "./words.ts";
 
 interface Copy extends Which {
   readonly destination?: string | undefined;
@@ -50,6 +56,11 @@ const copyTimes = Effect.fnUntraced(function* copyTimes(
   if ((input.start === undefined) !== (input.end === undefined)) {
     return yield* new BadTimes({
       reason: "give both start and end, or neither",
+    });
+  }
+  if (input.time_zone !== undefined && input.start === undefined) {
+    return yield* new BadTimes({
+      reason: "time_zone goes with start and end; the original's zone stays",
     });
   }
   // A repeating copy at new moments needs a zone, as its original's rules do.
@@ -112,6 +123,7 @@ const copy = Effect.fnUntraced(function* copy(
 
 export const duplicateEventLive = implement(duplicateEvent, (input) =>
   Effect.gen(function* copying() {
+    yield* takesAll(duplicateEvent, input);
     const { account, calendar_id = PRIMARY, destination } = input;
     const original = yield* read(input);
     yield* withoutGuests(original, duplicateAnyEvent);
@@ -120,9 +132,10 @@ export const duplicateEventLive = implement(duplicateEvent, (input) =>
       "public_event",
       original.visibility === "public"
     );
+    yield* notAnothersOwn(account, targetOf(input), duplicateAnyEvent);
     yield* destination === undefined || destination === calendar_id
       ? notPublic(account, calendar_id, duplicateAnyEvent)
-      : notToOthers(account, destination, duplicateAnyEvent);
+      : onlyTheirs(account, destination, duplicateAnyEvent);
     return yield* copy(input, original, "none");
   })
 );
@@ -130,6 +143,7 @@ export const duplicateEventLive = implement(duplicateEvent, (input) =>
 export const duplicateAnyEventLive = implement(duplicateAnyEvent, (input) =>
   Effect.gen(function* copying() {
     yield* requirePersonApproval(duplicateAnyEvent);
+    yield* takesAll(duplicateAnyEvent, input);
     const { account, destination, destination_name } = input;
     yield* isCalled(account, input.calendar_id, input.calendar_name);
     if (destination_name !== undefined) {
@@ -137,12 +151,17 @@ export const duplicateAnyEventLive = implement(duplicateAnyEvent, (input) =>
     }
     const original = yield* read(input);
     yield* isAsRead(original, input);
+    yield* heldTo(
+      "event",
+      "public_details",
+      (original.visibility === "public") === input.public_details
+    );
     yield* isPublicAs(account, targetOf(input), input.public_destination);
     return yield* copy(input, original, input.send_updates ?? SENT_TO);
   })
 );
 
-export const describeDuplicateAnyLive = implementDescription(
+export const describeDuplicateAnyLive = describing(
   describeDuplicateAny,
-  (input: typeof duplicateAnyEvent.input.Type) => lineFor(duplicateLine(input))
+  duplicateLine
 );

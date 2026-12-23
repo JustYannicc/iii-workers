@@ -5,7 +5,6 @@ import { Clock, Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { createAnyEvent } from "./event-asks-contracts.ts";
-import { withUid } from "./events.ts";
 import { GoogleCalendar } from "./google-resources.ts";
 import {
   EventList,
@@ -20,9 +19,11 @@ import { readIcs } from "./ics.ts";
 import type { IcsEvent } from "./ics.ts";
 import { exportCalendar, importIcs } from "./route-contracts.ts";
 import { service } from "./service.ts";
-import { notPublic } from "./sharing.ts";
+import { neverAnothersOwn, notPublic } from "./sharing.ts";
+import { takesAll } from "./takes.ts";
 import { withSeconds } from "./time-math.ts";
 import { calendarZone } from "./times.ts";
+import { withUid } from "./uid.ts";
 
 /** Each UID's first event; the rest are named, since a later one would replace the first. */
 const oncePerUid = (events: readonly IcsEvent[]) => {
@@ -77,6 +78,7 @@ const importOne = Effect.fnUntraced(function* importOne(
         recurrence: repeats ? event.recurrence : undefined,
         start: zoned(event.start, repeats, zone),
         summary: event.summary,
+        visibility: event.isPrivate ? "private" : undefined,
       }),
       method: "POST",
       ...under(eventsAt(calendarId), "import"),
@@ -87,10 +89,12 @@ const importOne = Effect.fnUntraced(function* importOne(
 
 export const importIcsLive = implement(importIcs, (input) =>
   Effect.gen(function* importFile() {
+    yield* takesAll(importIcs, input);
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
     const { events: found, unreadable } = readIcs(input.ics);
     const { again, events } = oncePerUid(found);
+    yield* neverAnothersOwn(input.account, calendarId);
     yield* notPublic(input.account, calendarId, createAnyEvent);
     // A time the file names no zone for is meant in the calendar's; when the calendar does not
     // say, those events fail rather than land hours off.

@@ -143,7 +143,9 @@ test("a change sends only the fields given, a Meet link where there is none", as
   const { attendees: _guests, ...alone } = series;
   const { run, sent } = withConnect(
     functions(),
-    google((asked) => (asked.path.endsWith("/acl") ? { items: [] } : alone))
+    google(({ path }) =>
+      path.endsWith("/acl") || path.endsWith("/events") ? { items: [] } : alone
+    )
   );
   const result = await run(
     call(updateEvent, {

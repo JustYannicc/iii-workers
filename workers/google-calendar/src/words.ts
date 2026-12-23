@@ -1,12 +1,15 @@
 // The line a person approves, and their words in it. The gate cuts a line at 256 characters, so a
-// long title is shortened here, where it can be seen, and never pushes out what the call does. Who
-// is invited, taken off or given access is never shortened: two addresses may differ only in what
-// would be left out.
+// long title or note is shortened here, where it can be seen, with its length. Nothing a call sends
+// or loses is left out: what does not fit is refused. Names of people, addresses, calendars and
+// accounts are never shortened: two may differ only in what would be left out.
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
 const TURNING =
   /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
+
+/** Below this a title says too little: the wording is cut before the texts are. */
+const READABLE = 30;
 
 /** A whole text in quotes, with what could pass for the end of it escaped. */
 export const whole = (words: string) =>
@@ -15,7 +18,10 @@ export const whole = (words: string) =>
     (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
   );
 
-/** The start of a text in quotes, at most `most` characters as shown, cut between characters. */
+/**
+ * A text in quotes, or its start, at most `most` characters as shown, cut between characters, and
+ * how long the whole of it is.
+ */
 export const quoted = (words: string, most: number) => {
   if (words.length <= most && whole(words).length <= most) {
     return whole(words);
@@ -28,7 +34,7 @@ export const quoted = (words: string, most: number) => {
     }
     start += segment;
   }
-  return whole(`${start}…`);
+  return `${whole(`${start}…`)} (${words.length}${most < READABLE ? "" : " characters"})`;
 };
 
 /** What the gate shows of a line. */
@@ -42,7 +48,7 @@ const isShown = (line: string) => line.length <= SHOWN;
 
 /** How a line is said at one length. */
 export interface Room {
-  /** Whether there is room for the long wording, and for what the person can do without. */
+  /** Whether there is room for the long wording; the short one says the same. */
   readonly isAmple: boolean;
   /** How long each text may be. */
   readonly most: number;
@@ -59,9 +65,6 @@ export interface Line {
   /** What the line says instead when more than its people do not fit. */
   readonly tooLong?: string;
 }
-
-/** Below this a title says too little: the wording is cut before the texts are. */
-const READABLE = 30;
 
 /** The fullest first: all there is to say, then the short wording, its texts ever shorter. */
 const ROOMS = [

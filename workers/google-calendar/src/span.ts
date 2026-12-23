@@ -42,23 +42,21 @@ export interface Span {
   readonly time_zone?: string | undefined;
 }
 
+/** The zone a call gives, which the event then has, whatever its times say. */
+export const inZone = (time_zone: string | undefined) =>
+  time_zone === undefined ? "" : ` (${time_zone})`;
+
 /** From when to when: whole days by their last day, which Google's end is the day after. */
-export const spanOf = ({ end, start, time_zone }: Span, isAmple = true) => {
+export const spanOf = ({ end, start, time_zone }: Span) => {
   const [from, to] = [partsOf(start), partsOf(end)];
   if (from.clock === undefined) {
     const last = to.day > from.day ? dayBefore(to.day) : to.day;
-    return last === from.day
-      ? `all day ${from.day}`
-      : `${from.day} through ${last}`;
+    return `${last === from.day ? `all day ${from.day}` : `${from.day} through ${last}`}${inZone(time_zone)}`;
   }
-  // An offset both share is said once, and says more than a zone's name.
+  // An offset both share is said once.
   const first =
     from.offset === to.offset ? `${from.day} ${from.clock}` : moment(start);
   const until =
     from.day === to.day ? `${to.clock}${to.offset ?? ""}` : moment(end);
-  const zone =
-    time_zone === undefined || from.offset !== undefined || !isAmple
-      ? ""
-      : ` (${time_zone})`;
-  return `${first} to ${until}${zone}`;
+  return `${first} to ${until}${inZone(time_zone)}`;
 };

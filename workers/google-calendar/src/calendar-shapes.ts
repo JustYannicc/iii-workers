@@ -110,6 +110,10 @@ export const CalendarInfo = Schema.Struct({
   }),
   event_labels: Schema.Array(EventLabel),
   id: Schema.String,
+  labels_known: Schema.Boolean.annotate({
+    description:
+      "Google said which event labels it has; when false, event_labels is [] and it may still have some.",
+  }),
   location: Schema.NullOr(Schema.String),
   public_ical_url: Schema.String.annotate({
     description:

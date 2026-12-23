@@ -63,11 +63,17 @@ const changedDates = Effect.fnUntraced(function* changedDates(
       },
     })
     .pipe(service.as(EventList));
-  return nextPageToken === undefined
-    ? (items ?? []).filter((each) => each.recurringEventId === event.id)
+  // Google does not document leaving items out, so an answer without them says nothing.
+  return nextPageToken === undefined && items !== undefined
+    ? items.filter((each) => each.recurringEventId === event.id)
     : null;
 });
 
+/**
+ * Whoever is on the event beside the calendar. An event nobody was invited to comes without the
+ * list; that Google left some of a list out, it says with attendeesOmitted
+ * (https://developers.google.com/workspace/calendar/api/v3/reference/events#attendeesOmitted).
+ */
 const others = ({ attendees }: GoogleEvent) =>
   (attendees ?? []).filter((each) => each.self !== true);
 
@@ -89,7 +95,10 @@ const guestsOn = (events: readonly GoogleEvent[] | null) => {
 const withDates = (event: GoogleEvent, dates: readonly GoogleEvent[] | null) =>
   dates === null ? null : [event, ...dates];
 
-/** Leaves the write to `asking` unless the calendar's own person is alone on every one of these. */
+/**
+ * Leaves the write to `asking` when anybody beside the calendar is on one of these, or another one
+ * organizes the event. Whose the calendar is, sharing.ts says: `self` means only that calendar.
+ */
 const nobodyElse = (
   events: readonly GoogleEvent[] | null,
   event: GoogleEvent,
@@ -122,7 +131,7 @@ const isTheirOwn = (event: GoogleEvent, asking: { readonly id: string }) =>
   nobodyElse([event], event, asking);
 
 /**
- * Leaves the write to `asking` unless nobody else is on the event or any date of it, and, when
+ * Leaves the write to `asking` unless neither the event nor any date of it has guests, and, when
  * `losesDates`, unless no date of it was changed one by one: Google does not say what becomes of
  * those when the whole event moves, is restored or gets other times.
  */

@@ -1,6 +1,6 @@
 // The lines a person reads when approving, against what the gate shows of one: 256 characters. A
-// long text is shortened where it can be seen; whoever a call adds, takes off or gives access is
-// whole, or the line says how many are missing and that the call will be refused, which it is.
+// long text is shortened where it can be seen, with its length; names of people, calendars, labels
+// and accounts are whole, or the line says that the call will be refused, which it is.
 import assert from "node:assert/strict";
 
 import type { FunctionSpec } from "iii-effect/contract";
@@ -22,10 +22,11 @@ import {
   describeUpdateCalendarAny,
   describeWorkingLocation,
   quickAdd,
+  updateAnyCalendar,
   updateAnyEvent,
 } from "../src/contracts.ts";
 import { lineOf, runs } from "./approvals.ts";
-import { MET, there } from "./there.ts";
+import { BOS, GARDEN_ID, MET, TEAM_ID, there } from "./there.ts";
 
 const SHOWN = 256;
 
@@ -60,7 +61,7 @@ const full = async <I>(
 
 for (const [kind, long] of TEXTS) {
   // Connect takes names of up to 32 characters.
-  const calendar = { account: "a".repeat(32), calendar_name: long };
+  const calendar = { account: "a".repeat(32), calendar_name: "Team" };
   const event = {
     ...calendar,
     guests_now: 14,
@@ -81,8 +82,14 @@ for (const [kind, long] of TEXTS) {
       ...when,
       attendees: [ADDRESS],
       description: long,
-      location: long,
       meet: true,
+      public_calendar: false,
+      summary: long,
+    });
+    await full(describeCreateAny, {
+      ...calendar,
+      ...when,
+      location: long,
       public_calendar: true,
       recurrence: ["RRULE:FREQ=DAILY"],
       summary: long,
@@ -105,29 +112,43 @@ for (const [kind, long] of TEXTS) {
     await full(describeUpdateAny, {
       ...event,
       description: long,
-      location: long,
       public_calendar: false,
       summary: long,
     });
+    await full(describeUpdateAny, {
+      ...event,
+      location: long,
+      public_calendar: false,
+      repeats_now: false,
+      visibility: "private",
+    });
     await full(describeDeleteAny, event);
-    await full(describeDeleteAny, { ...event, organizer_now: ADDRESS });
+    await full(describeDeleteAny, {
+      ...event,
+      organizer_now: ADDRESS,
+      repeats_now: false,
+    });
     await full(describeMoveAny, {
       ...event,
-      destination: "garden@example.org",
-      destination_name: long,
+      destination: GARDEN_ID,
+      destination_name: "Garden",
+      has_label_now: true,
       public_destination: true,
+      repeats_now: false,
     });
     await full(describeDuplicateAny, {
       ...event,
       ...when,
-      destination: "garden@example.org",
-      destination_name: long,
+      destination: GARDEN_ID,
+      destination_name: "Garden",
       public_destination: false,
+      public_details: false,
     });
     await full(describeRespond, {
       ...event,
       comment: long,
       organizer_now: ADDRESS,
+      repeats_now: false,
       response: "tentative",
     });
     for (const describe of [describeOutOfOffice, describeDecliningFocusTime]) {
@@ -150,13 +171,12 @@ for (const [kind, long] of TEXTS) {
     });
     await full(describeUpdateCalendarAny, {
       ...calendar,
-      calendar_id: "team@example.org",
+      calendar_id: TEAM_ID,
       description: long,
       event_labels: [],
-      labels_gone: [long, long, long],
+      labels_gone: ["Client", "Trip"],
       location: long,
       public_calendar: false,
-      summary: long,
       time_zone: "America/Chicago",
     });
     const shared = await full(describeShare, {
@@ -168,11 +188,11 @@ for (const [kind, long] of TEXTS) {
     assert.ok(shared.includes(`"${ADDRESS}"`));
     const given = await full(describeTransferCalendar, {
       ...calendar,
-      calendar_id: "team@example.org",
+      calendar_id: TEAM_ID,
       new_owner: `new.${ADDRESS}`,
       owner_now: ADDRESS,
     });
-    assert.ok(given.includes(`"${ADDRESS}" to "new.${ADDRESS}"`));
+    assert.ok(given.includes(`"${ADDRESS}", to "new.${ADDRESS}"`));
   });
 }
 
@@ -264,7 +284,7 @@ test("more changes than a line can say are refused, and the line says so", async
     guests_can_modify: true,
     location: "x",
     may_decline: true,
-    meet: true,
+    meet: true as const,
     public_calendar: true,
     reminders: [],
     repeats_now: true,
@@ -295,11 +315,11 @@ for (const [time, said] of [
 for (const [input, said] of [
   [
     { repeats_now: true, start: "2026-12-10T11:00" },
-    /ALL dates of "Plants", first .*start it 2026-12-10 11:00\. What was changed on single dates may be LOST/u,
+    /ALL dates of "Plants", first .*move it: start 2026-12-10 11:00\. What was changed on single dates may be LOST/u,
   ],
   [
     { end: "2026-12-26", start: "2026-12-24" },
-    /move it to 2026-12-24 through 2026-12-25/u,
+    /move it: 2026-12-24 through 2026-12-25/u,
   ],
   [
     { may_decline: true, time_zone: "Asia/Tokyo" },
@@ -307,11 +327,11 @@ for (const [input, said] of [
   ],
   [
     { public_calendar: true, visibility: "public" as const },
-    /show its details to all who see the calendar.*\. Calendar is PUBLIC/u,
+    /details for all who see the calendar.*\. Calendar is PUBLIC/u,
   ],
   [
     { attachments: [], busy: true, reminders: null },
-    /change its files, then 0, busy or free, reminders/u,
+    /NO files, shown as busy, the calendar's reminders/u,
   ],
   [
     { guests_now: null, summary: "x" },
@@ -333,3 +353,41 @@ for (const [input, said] of [
     );
   });
 }
+
+test("a calendar, a label or an owner is never shortened: a name with no room refuses the call", async () => {
+  const long = "Road trip ".repeat(25);
+  for (const input of [
+    { calendar_name: long, labels_gone: [] },
+    { calendar_name: "Team", labels_gone: [long] },
+    { calendar_name: "Team", labels_gone: [], summary: long },
+  ]) {
+    const asked = {
+      calendar_id: TEAM_ID,
+      description: "x",
+      public_calendar: false,
+      ...input,
+    };
+    // oxlint-disable-next-line no-await-in-loop -- one line after the other.
+    const [line, { changes, failure }] = await Promise.all([
+      lineOf(describeUpdateCalendarAny, asked),
+      runs(updateAnyCalendar, asked, there()),
+    ]);
+    assert.equal(
+      line,
+      "Too many changes to show at once: this will be refused"
+    );
+    assert.equal(codeOf(failure), "invalid_input");
+    assert.deepEqual(changes, []);
+  }
+});
+
+test("a cut text says how long it is, and somebody else's own calendar whose it is", async () => {
+  const line = await lineOf(describeDeleteAny, {
+    ...event,
+    calendar_id: BOS,
+    calendar_name: "Bo",
+    summary_now: "Road trip ".repeat(25),
+  });
+  assert.match(line, /"Road trip [^"]*…" \(250 characters\)/u);
+  assert.match(line, /calendar "Bo" of "bo@example\.com"/u);
+});

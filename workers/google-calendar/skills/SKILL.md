@@ -29,10 +29,10 @@ It needs `connect` running on the same engine and a Google account with Calendar
 
 ## Boundaries
 
-- `AsksFirst` means nothing was changed, because others are on the event, would see it, or something could be lost: call the function in `function_id`, which asks the person.
+- `AsksFirst` means nothing was changed, because the event has guests, others would see it or lose sight of it, the calendar is somebody else's own, or something could be lost: call the function in `function_id`, which asks the person. `FieldNotTaken` names a field the function does not take.
 - The functions that ask fail with `NeedsPersonApproval` until the person approves exactly that call. They take what the thing is now, which the person reads: `calendar_name` from `google-calendar::calendars::list`, and `summary_now`, `start_now`, `organizer_now` (null for the calendar's own), `repeats_now` and `guests_now` (attendees whose `self` is false) from `google-calendar::events::get`. `NotWhatWasApproved` says which did not hold: read again.
 - `public_calendar` and `public_destination` are true when `google-calendar::acl::list` has a `default` rule, or the account may not read it.
-- The person reads every guest a call names, so only as many as fit one line go in one call: add the rest with another `google-calendar::events::update-any`.
+- The person reads every guest and every change a call names, whole, so only what fits one line goes in one call: change the rest with another `google-calendar::events::update-any`.
 - An update hands back what it replaced as `before`; give it back to undo it.
 - `google-calendar::calendar-list::remove` may lose a calendar until its owner shares it again: hide it with `google-calendar::calendar-list::update` instead.
 - It is not told of changes as they happen yet: the watch functions refuse until a public address takes Google's notices. Meanwhile look again: `google-calendar::events::list` with `updated_since` for events; list sharing, the calendar list and settings whole. It reads settings but cannot change them.
@@ -49,11 +49,11 @@ It needs `connect` running on the same engine and a Google account with Calendar
 - `google-calendar::free-busy` — busy intervals merged across accounts, and each account's own.
 - `google-calendar::calendars::list` — each account's calendars with ids, time zones, access and whether they are shown.
 - `google-calendar::events::get`, `google-calendar::events::list`, `google-calendar::events::instances` — one event; a calendar's events with their recurrence; a series' occurrences.
-- `google-calendar::events::create`, `google-calendar::events::update`, `google-calendar::events::delete`, `google-calendar::events::move`, `google-calendar::events::duplicate` — make, change, delete, move and copy events nobody but the person is on.
-- `google-calendar::events::create-any`, `google-calendar::events::update-any`, `google-calendar::events::delete-any`, `google-calendar::events::move-any`, `google-calendar::events::duplicate-any` — the same with guests, for invitations and where others would see it; asks the person.
+- `google-calendar::events::create`, `google-calendar::events::update`, `google-calendar::events::delete`, `google-calendar::events::move`, `google-calendar::events::duplicate` — make, change, delete, move and copy events without guests, not in somebody else's own calendar.
+- `google-calendar::events::create-any`, `google-calendar::events::update-any`, `google-calendar::events::delete-any`, `google-calendar::events::move-any`, `google-calendar::events::duplicate-any` — the same with guests, for invitations, in somebody else's own calendar and where others would see it or lose sight of it; asks the person.
 - `google-calendar::events::respond` — accept, decline or tentatively accept an invitation; asks the person.
 - `google-calendar::events::quick-add` — make an event from a sentence, inviting whom Google reads in it; asks the person.
-- `google-calendar::events::import`, `google-calendar::events::import-ics`, `google-calendar::calendars::export` — copy an event in by its UID; .ics files in and out. An event that is there already stays as it is.
+- `google-calendar::events::import`, `google-calendar::events::import-ics`, `google-calendar::calendars::export` — copy an event in by its UID; .ics files in and out. An event that is there already stays as it is. Never into somebody else's own calendar.
 - `google-calendar::focus-time::create`, `google-calendar::birthdays::create` — block focus time; a yearly birthday.
 - `google-calendar::focus-time::create-declining`, `google-calendar::out-of-office::create`, `google-calendar::working-location::set` — decline invitations, or tell others where the person is; asks the person.
 - `google-calendar::calendars::get`, `google-calendar::calendars::create`, `google-calendar::calendars::update` — a calendar itself: read, make, rename.

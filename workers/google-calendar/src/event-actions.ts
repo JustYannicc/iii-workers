@@ -2,9 +2,9 @@
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { implementDescription, requirePersonApproval } from "person-approval";
+import { requirePersonApproval } from "person-approval";
 
-import { leftTo } from "./asks.ts";
+import { heldTo, leftTo } from "./asks.ts";
 import { NotInvited, SENT_TO } from "./common.ts";
 import { deleteEvent, moveEvent } from "./event-action-contracts.ts";
 import {
@@ -39,8 +39,8 @@ import {
   under,
 } from "./google.ts";
 import { service } from "./service.ts";
-import { isCalled, isPublicAs, notToOthers } from "./sharing.ts";
-import { lineFor } from "./words.ts";
+import { isCalled, isPublicAs, notAnothersOwn, onlyTheirs } from "./sharing.ts";
+import { describing, takesAll } from "./takes.ts";
 
 const noted = (event_id: string) =>
   Effect.gen(function* note() {
@@ -67,7 +67,10 @@ const remove = ({ account, calendar_id, id }: Which, sendUpdates: string) =>
 
 export const deleteEventLive = implement(deleteEvent, (input) =>
   Effect.gen(function* deleting() {
+    yield* takesAll(deleteEvent, input);
     yield* noted(input.id);
+    const { account, calendar_id = PRIMARY } = input;
+    yield* notAnothersOwn(account, calendar_id, deleteAnyEvent);
     const event = yield* readThere(input);
     yield* leftTo(deleteAnyEvent, "not_made_again", isGooglesOwn(event));
     yield* isTheirOwnWhole(input, event, deleteAnyEvent, true);
@@ -78,6 +81,7 @@ export const deleteEventLive = implement(deleteEvent, (input) =>
 export const deleteAnyEventLive = implement(deleteAnyEvent, (input) =>
   Effect.gen(function* deleting() {
     yield* requirePersonApproval(deleteAnyEvent);
+    yield* takesAll(deleteAnyEvent, input);
     yield* noted(input.id);
     yield* isCalled(input.account, input.calendar_id, input.calendar_name);
     yield* isWholeAsRead(input, yield* readThere(input), input);
@@ -104,22 +108,37 @@ const moveTo = (
 
 export const moveEventLive = implement(moveEvent, (input) =>
   Effect.gen(function* moving() {
+    yield* takesAll(moveEvent, input);
     yield* noted(input.id);
+    const { account, calendar_id = PRIMARY, destination } = input;
     const event = yield* readThere(input);
     yield* isTheirOwnWhole(input, event, moveAnyEvent, true);
-    yield* notToOthers(input.account, input.destination, moveAnyEvent);
-    return yield* moveTo(input, input.destination, "none");
+    // Those who see it now would lose it, and moving it back shows it to them again, which asks.
+    for (const each of [calendar_id, destination]) {
+      yield* notAnothersOwn(account, each, moveAnyEvent);
+      yield* onlyTheirs(account, each, moveAnyEvent);
+    }
+    const moved = yield* moveTo(input, destination, "none");
+    const { label_id } = toEvent(calendar_id, event);
+    return label_id === null ? moved : { ...moved, before: { label_id } };
   })
 );
 
 export const moveAnyEventLive = implement(moveAnyEvent, (input) =>
   Effect.gen(function* moving() {
     yield* requirePersonApproval(moveAnyEvent);
+    yield* takesAll(moveAnyEvent, input);
     yield* noted(input.id);
     const { account, destination } = input;
     yield* isCalled(account, input.calendar_id, input.calendar_name);
     yield* isCalled(account, destination, input.destination_name);
-    yield* isWholeAsRead(input, yield* readThere(input), input);
+    const event = yield* readThere(input);
+    yield* isWholeAsRead(input, event, input);
+    yield* heldTo(
+      "event",
+      "label_or_not",
+      (toEvent(destination, event).label_id !== null) === input.has_label_now
+    );
     yield* isPublicAs(account, destination, input.public_destination);
     return yield* moveTo(input, destination, input.send_updates ?? SENT_TO);
   })
@@ -128,6 +147,7 @@ export const moveAnyEventLive = implement(moveAnyEvent, (input) =>
 export const respondLive = implement(respond, (input) =>
   Effect.gen(function* answer() {
     yield* requirePersonApproval(respond);
+    yield* takesAll(respond, input);
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
     log.set({ responded: { event_id: input.id, response: input.response } });
@@ -159,7 +179,7 @@ export const respondLive = implement(respond, (input) =>
         },
         method: "PATCH",
         ...eventsAt(calendarId, input.id),
-        query: { sendUpdates: input.send_updates },
+        query: { sendUpdates: input.send_updates ?? SENT_TO },
       })
       .pipe(service.as(GoogleEvent));
     return toEvent(calendarId, updated);
@@ -169,6 +189,7 @@ export const respondLive = implement(respond, (input) =>
 export const quickAddLive = implement(quickAdd, (input) =>
   Effect.gen(function* add() {
     yield* requirePersonApproval(quickAdd);
+    yield* takesAll(quickAdd, input);
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
     yield* isCalled(input.account, calendarId, input.calendar_name);
@@ -178,7 +199,10 @@ export const quickAddLive = implement(quickAdd, (input) =>
         account: input.account,
         method: "POST",
         ...under(eventsAt(calendarId), "quickAdd"),
-        query: { sendUpdates: input.send_updates, text: input.text },
+        query: {
+          sendUpdates: input.send_updates ?? SENT_TO,
+          text: input.text,
+        },
       })
       .pipe(service.as(GoogleEvent));
     log.set({ created: { event_id: event.id, quick: true } });
@@ -186,19 +210,7 @@ export const quickAddLive = implement(quickAdd, (input) =>
   })
 );
 
-export const describeDeleteAnyLive = implementDescription(
-  describeDeleteAny,
-  (input: typeof deleteAnyEvent.input.Type) => lineFor(deleteLine(input))
-);
-export const describeMoveAnyLive = implementDescription(
-  describeMoveAny,
-  (input: typeof moveAnyEvent.input.Type) => lineFor(moveLine(input))
-);
-export const describeRespondLive = implementDescription(
-  describeRespond,
-  (input: typeof respond.input.Type) => lineFor(respondLine(input))
-);
-export const describeQuickAddLive = implementDescription(
-  describeQuickAdd,
-  (input: typeof quickAdd.input.Type) => lineFor(quickAddLine(input))
-);
+export const describeDeleteAnyLive = describing(describeDeleteAny, deleteLine);
+export const describeMoveAnyLive = describing(describeMoveAny, moveLine);
+export const describeRespondLive = describing(describeRespond, respondLine);
+export const describeQuickAddLive = describing(describeQuickAdd, quickAddLine);

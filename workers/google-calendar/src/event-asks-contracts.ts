@@ -22,7 +22,7 @@ import {
 } from "./asks.ts";
 import { BadTimes, NotInvited, SendUpdates } from "./common.ts";
 import { createLine, updateLine } from "./event-change-lines.ts";
-import { addMeet, changeable, newEvent } from "./event-contracts.ts";
+import { changeable, MEET, newEvent } from "./event-contracts.ts";
 import { invited } from "./event-extras.ts";
 import {
   deleteLine,
@@ -45,7 +45,7 @@ export const createAnyEvent = defineFunction({
   ...writes,
   ...CREATE,
   approvalDescribe: describeId(CREATE),
-  description: `Creates an event where google-calendar::events::create refuses: with guests, whom Google invites; with its details for everyone who sees the calendar; or in a calendar everyone on the internet can see. ${ASKS} The person reads every guest, so only as many as fit in one line go in one call: invite the rest with google-calendar::events::update-any.`,
+  description: `Creates an event where google-calendar::events::create refuses: with guests, whom Google invites; with its details for everyone who sees the calendar; in somebody else's own calendar; or in one everyone on the internet can see. ${ASKS} The person reads every guest and everything else it is given, so only as many as fit in one line go in one call: invite the rest with google-calendar::events::update-any.`,
   error: Schema.Union([SendFailure, BadTimes]),
   input: CreateInput.check(showsWhole(createLine)),
   onBehalf: "sends",
@@ -53,7 +53,9 @@ export const createAnyEvent = defineFunction({
 });
 
 const guests = (description: string) =>
-  Schema.optionalKey(Schema.Array(Email).annotate({ description }));
+  Schema.optionalKey(
+    Schema.Array(Email).check(Schema.isMinLength(1)).annotate({ description })
+  );
 
 const UPDATE = { id: "google-calendar::events::update-any" };
 const UpdateInput = Schema.Struct({
@@ -71,16 +73,24 @@ const UpdateInput = Schema.Struct({
         "true exactly when the event declines invitations (its auto_decline is all or new) and this changes its times or how it repeats: Google may then decline others. The person reads it when approving, and nothing changes when it is otherwise.",
     })
   ),
-  meet: addMeet,
+  meet: Schema.optionalKey(
+    Schema.Literal(true).annotate({ description: MEET })
+  ),
   public_calendar: publicCalendar,
   remove_guests: guests("Guests to take off it, by address."),
   send_updates: SendUpdates,
+  whole_series: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "true exactly when visibility is given and the id is one date of a repeating event (its recurring_event_id is not null): Google then changes every date of it, and ignores the change when it would show more. The person reads it when approving, and nothing changes when it is otherwise.",
+    })
+  ),
 });
 export const updateAnyEvent = defineFunction({
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
-  description: `Changes an event where google-calendar::events::update refuses, guests included: they see the change. Only the fields given change, and guests not named stay, with their answers. On a repeating event it changes every occurrence; on an occurrence's id, that one. ${ASKS} The person reads every guest it names, so only as many as fit in one line go in one call.`,
+  description: `Changes an event where google-calendar::events::update refuses, guests included: they see the change. Only the fields given change, and guests not named stay, with their answers. On a repeating event it changes every occurrence; on an occurrence's id, that one. ${ASKS} The person reads every guest it names and every change, so only as many as fit in one line go in one call.`,
   error: EventSendFailure,
   input: UpdateInput.check(
     showsWhole(updateLine),
@@ -134,7 +144,7 @@ export const deleteAnyEvent = defineFunction({
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
-  description: `Deletes an event where google-calendar::events::delete refuses: with guests, who see it cancelled; an invitation, whose organizer is told the account declines; a repeating one with dates changed one by one; or one Google made from a mail or a contact. Google Calendar's bin keeps it for 30 days; guests of one it brings back have to answer again. ${ASKS}`,
+  description: `Deletes an event where google-calendar::events::delete refuses: with guests, who see it cancelled; an invitation, whose organizer is told the account declines; a repeating one with dates changed one by one; one Google made from a mail or a contact; or one in somebody else's own calendar. Google Calendar's bin keeps it for 30 days; guests of one it brings back have to answer again. ${ASKS}`,
   error: EventSendFailure,
   input: DeleteInput.check(showsWhole(deleteLine)),
   onBehalf: "sends",
@@ -148,6 +158,10 @@ const MoveInput = Schema.Struct({
     description: "The calendar it moves to.",
   }),
   destination_name: nameNow,
+  has_label_now: Schema.Boolean.annotate({
+    description:
+      "Whether it has one of its calendar's labels, which it may lose: its label_id is not null. The person reads it when approving, and nothing changes when it is otherwise.",
+  }),
   public_destination: publicDestination,
   send_updates: SendUpdates,
 });
@@ -155,7 +169,7 @@ export const moveAnyEvent = defineFunction({
   ...writes,
   ...MOVE,
   approvalDescribe: describeId(MOVE),
-  description: `Moves an event to another calendar of the account where google-calendar::events::move refuses: with guests, or to a calendar somebody else has access to. That calendar becomes its organizer. ${ASKS}`,
+  description: `Moves an event to another calendar of the account where google-calendar::events::move refuses: with guests, a repeating one with dates changed one by one, or from or to a calendar somebody else has access to. Whoever sees only the first calendar loses sight of it. The second becomes its organizer. A label belongs to its calendar, and Google does not say whether the event keeps it. ${ASKS}`,
   error: EventSendFailure,
   input: MoveInput.check(showsWhole(moveLine)),
   onBehalf: "sends",
@@ -177,6 +191,10 @@ const DuplicateInput = Schema.Struct({
       "How many are on the event beside the calendar's own person, whom Google invites to the copy: its attendees whose self is false. An event whose attendees_omitted is true cannot be copied. The person reads it when approving, and nothing changes when it is otherwise.",
   }),
   public_destination: publicDestination,
+  public_details: Schema.Boolean.annotate({
+    description:
+      "Whether its details are for everyone who sees the calendar, and the copy's then too: its visibility is public. The person reads it when approving, and nothing changes when it is otherwise.",
+  }),
   send_updates: SendUpdates,
   start: Schema.optionalKey(
     EventTime.annotate({
@@ -190,7 +208,7 @@ export const duplicateAnyEvent = defineFunction({
   ...writes,
   ...DUPLICATE,
   approvalDescribe: describeId(DUPLICATE),
-  description: `Copies an event where google-calendar::events::duplicate refuses: with its guests, whom Google invites to the copy; one whose details everyone who sees the calendar reads; or into a calendar somebody else has access to. Dates of a repeating event changed one by one are copied as they were. ${ASKS}`,
+  description: `Copies an event where google-calendar::events::duplicate refuses: with its guests, whom Google invites to the copy; one whose details everyone who sees the calendar reads; or into somebody else's own calendar, one everyone on the internet can see, or another somebody else has access to. Dates of a repeating event changed one by one are copied as they were. ${ASKS}`,
   error: Schema.Union([SendFailure, BadTimes]),
   input: DuplicateInput.check(
     showsWhole(duplicateLine),

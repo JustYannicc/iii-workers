@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
-import { Effect, Layer } from "effect";
-import type { Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { call, serve } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
 
@@ -14,6 +14,24 @@ import { functions, google } from "./harness.ts";
 
 /** What Google has at a path; undefined for nothing there (404). */
 export type Route = (sent: Sent) => typeof Schema.Json.Type | undefined;
+
+/**
+ * The contract as a caller without its types sees it, such as an agent: whatever fields it names
+ * arrive, where a typed call leaves out what the contract does not have.
+ */
+export const untyped = <I, O, E>({
+  description,
+  error,
+  id,
+  output,
+}: FunctionSpec<I, O, E>) =>
+  defineFunction({
+    description,
+    error,
+    id,
+    input: Schema.Record(Schema.String, Schema.Json),
+    output,
+  });
 
 interface Failed extends Error {
   readonly _tag: string;
@@ -84,17 +102,27 @@ export const denied = async <I, O, E extends Failed>(
   };
 };
 
-/** What the person approving the call reads. */
-export const lineOf = async <I>(
-  describe: FunctionSpec<
-    { readonly arguments: I },
-    { readonly summary: string },
-    never
-  >,
-  input: I
+type Describe<I> = FunctionSpec<
+  { readonly arguments: I },
+  { readonly summary: string },
+  never
+>;
+
+/** What the person approving each of these calls reads, all from one worker. */
+export const linesOf = async <I>(
+  describe: Describe<I>,
+  inputs: readonly I[]
 ) => {
   const { run } = worker(() => ({}));
-  const result = await run(call(describe, { arguments: input }));
+  const result = await run(
+    Effect.all(inputs.map((input) => call(describe, { arguments: input })))
+  );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  return result.success.summary;
+  return result.success.map(({ summary }) => summary);
+};
+
+/** What the person approving the call reads. */
+export const lineOf = async <I>(describe: Describe<I>, input: I) => {
+  const [line = ""] = await linesOf(describe, [input]);
+  return line;
 };

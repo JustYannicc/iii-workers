@@ -11,22 +11,26 @@ import {
   BadTimes,
   calendarId,
   EventCancelled,
-  Failure,
+  WriteFailure,
 } from "./common.ts";
 import { isWhole } from "./words.ts";
 import type { Line } from "./words.ts";
 
 const WHY = {
+  anothers_own:
+    "the calendar is somebody else's own, or nobody can tell whose it is, and what changes is in their day",
   declines:
     "it declines invitations, or could decline others at its new time, and their organizers are told",
   guests:
     "somebody else is on the event or would be, or Google does not say, and what changes is seen by them",
+  hides_details:
+    "somebody else has access to the calendar, or Google does not say who has, and they could no longer read its details",
   labels:
-    "a label left out is taken off every event that has it, and Google does not say that it comes back",
+    "a label left out is taken off every event that has it, and Google does not say that it comes back; or Google does not say which labels the calendar has",
   not_made_again:
     "Google made it from a mail or a contact, and it could not be made again",
   other_calendar:
-    "somebody else has access to the calendar it goes to, or Google does not say who has, and they would see it for the first time",
+    "somebody else has access to the calendar it is in or the one it goes to, or Google does not say who has, and they would lose sight of it or see it for the first time",
   public_calendar:
     "everyone on the internet can see the calendar, or Google does not say whether they can",
   public_event:
@@ -50,8 +54,10 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
     })
   ),
   reason: Schema.Literals([
+    "anothers_own",
     "declines",
     "guests",
+    "hides_details",
     "labels",
     "not_made_again",
     "other_calendar",
@@ -80,12 +86,18 @@ const NOT_SO = {
     "declines invitations and gets a new time, or does not, otherwise than this call says",
   other_guests:
     "has another number of guests than this call says, hides some of them, or does not have, or has already, a guest it changes",
-  other_labels: "would lose other labels than this call says",
+  label_or_not: "has a label, or has none, otherwise than this call says",
+  one_date:
+    "is one date of a repeating event, or not, otherwise than this call says",
+  other_labels:
+    "would lose other labels than this call says, or Google does not say which it has (labels_gone is null then)",
   other_name: "is called otherwise than this call says",
   other_organizer: "is organized by someone else than this call says",
   other_owner: "belongs to someone else than this call says",
   other_role: "gives another role than this call says",
   other_time: "starts at another time than this call says",
+  public_details:
+    "shows its details to everyone who sees the calendar, or does not, otherwise than this call says",
   public_or_not:
     "can be seen by everyone on the internet, or not, otherwise than this call says",
   repeats_or_not: "repeats, or does not, otherwise than this call says",
@@ -97,6 +109,8 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   {
     reason: Schema.Literals([
       "declines",
+      "label_or_not",
+      "one_date",
       "other_guests",
       "other_labels",
       "other_name",
@@ -104,6 +118,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       "other_owner",
       "other_role",
       "other_time",
+      "public_details",
       "public_or_not",
       "repeats_or_not",
     ]),
@@ -124,11 +139,11 @@ export const heldTo = (
   holds ? Effect.void : Effect.fail(new NotWhatWasApproved({ reason, what }));
 
 /** What a write that runs, and leaves some of it to one that asks, can fail with. */
-export const RunFailure = Schema.Union([Failure, AsksFirst]);
+export const RunFailure = Schema.Union([WriteFailure, AsksFirst]);
 
 /** What a function that asks the person can fail with. */
 export const SendFailure = Schema.Union([
-  Failure,
+  WriteFailure,
   NeedsPersonApproval,
   NotWhatWasApproved,
 ]);

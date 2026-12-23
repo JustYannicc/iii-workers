@@ -80,14 +80,10 @@ test("an event's colour, label, privacy, guests' rights, optional guests and att
       attachments: [
         { file_url: "https://drive.google.com/open?id=f1", title: "Agenda" },
       ],
-      attendees: ["ada@example.com"],
       calendar_name: "Team",
       color_id: "5",
       end: "2026-12-09T11:00:00Z",
-      guests_can_modify: true,
-      guests_can_see_other_guests: false,
       label_id: "l1",
-      optional_attendees: ["bo@example.com"],
       public_calendar: false,
       start: "2026-12-09T10:00:00Z",
       summary: "Call",
@@ -96,13 +92,30 @@ test("an event's colour, label, privacy, guests' rights, optional guests and att
     having({ ...zoneless, summary: "Team" })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
+  // The line says every field, so the guests and what they may do take a call of their own.
+  const met = await allowed(
+    createAnyEvent,
+    {
+      attendees: ["ada@example.com"],
+      calendar_name: "Team",
+      end: "2026-12-09T11:00:00Z",
+      guests_can_modify: true,
+      guests_can_see_other_guests: false,
+      optional_attendees: ["bo@example.com"],
+      public_calendar: false,
+      start: "2026-12-09T10:00:00Z",
+      summary: "Call",
+    },
+    having({ ...zoneless, summary: "Team" })
+  );
+  const [meeting] = met.changes;
   const [create] = changes;
   assert.deepEqual(create?.query, {
     eventLabelVersion: "1",
     sendUpdates: "externalOnly",
     supportsAttachments: "true",
   });
-  assert.deepEqual(at(create?.body, "attendees"), [
+  assert.deepEqual(at(meeting?.body, "attendees"), [
     { email: "ada@example.com" },
     { email: "bo@example.com", optional: true },
   ]);
@@ -113,11 +126,11 @@ test("an event's colour, label, privacy, guests' rights, optional guests and att
     ["colorId", "5"],
     ["eventLabelId", "l1"],
     ["visibility", "private"],
-    ["guestsCanModify", true],
-    ["guestsCanSeeOtherGuests", false],
   ] as const) {
     assert.equal(at(create?.body, field), value, field);
   }
+  assert.equal(at(meeting?.body, "guestsCanModify"), true);
+  assert.equal(at(meeting?.body, "guestsCanSeeOtherGuests"), false);
 });
 
 test("an all-day event made timed clears its date, and the other way round", async () => {

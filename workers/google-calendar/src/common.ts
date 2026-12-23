@@ -49,6 +49,40 @@ export class AlreadyThere extends Schema.TaggedError<AlreadyThere>()(
   }
 }
 
+/** The call names a field the function does not take. Nothing was changed. */
+export class FieldNotTaken extends Schema.TaggedError<FieldNotTaken>()(
+  "FieldNotTaken",
+  { fields: Schema.Array(Schema.String), function_id: Schema.String }
+) {
+  override get message() {
+    return `Nothing was changed: ${this.function_id} does not take ${this.fields.join(", ")}. Leave it out, or use the function that takes it.`;
+  }
+}
+
+const instead = Schema.String.annotate({
+  description: "The function that makes an event of its own instead.",
+});
+
+/** Google did not say whether the calendar has this UID, which importing would then replace. */
+export class CannotTellUid extends Schema.TaggedError<CannotTellUid>()(
+  "CannotTellUid",
+  { function_id: instead }
+) {
+  override get message() {
+    return `Nothing was imported: Google did not say whether the calendar has an event with this UID already, and importing would replace it. ${this.function_id} makes a new one.`;
+  }
+}
+
+/** The calendar is somebody else's own, where this function writes nothing. */
+export class SomebodyElsesOwn extends Schema.TaggedError<SomebodyElsesOwn>()(
+  "SomebodyElsesOwn",
+  { function_id: instead }
+) {
+  override get message() {
+    return `Nothing was made: the calendar is somebody else's own, or nobody can tell whose it is, and this function does not write there. ${this.function_id} makes an event there, once the person approved exactly that call.`;
+  }
+}
+
 /**
  * Something a person can do in Google Calendar that Google's API does not offer, and how the
  * worker means to reach it. The function exists so the gap is seen, never silent.
@@ -65,6 +99,9 @@ export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
 /** What any Calendar function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;
 export const { account } = service;
+
+/** The same for a write, which refuses a field it does not take. */
+export const WriteFailure = Schema.Union([Failure, FieldNotTaken]);
 
 export const calendarId = Schema.optionalKey(
   CalendarId.annotate({

@@ -12,6 +12,8 @@ export interface IcsEvent {
   readonly start: Readonly<Record<string, string>>;
   readonly end: Readonly<Record<string, string>>;
   readonly recurrence: readonly string[];
+  /** It says it is private or confidential, so only its calendar's writers may read its details. */
+  readonly isPrivate: boolean;
   /** A time without a zone, meant in the calendar's own. */
   readonly floating: boolean;
 }
@@ -209,6 +211,9 @@ const eventOf = (block: readonly Property[], position: number): Read => {
     description: text("DESCRIPTION"),
     end: end.time,
     floating: start.floating || end.floating,
+    // One without a CLASS is public to whoever sees the calendar; a CLASS nobody knows is private
+    // (RFC 5545, 3.8.1.3).
+    isPrivate: (get("CLASS")?.value ?? "PUBLIC").toUpperCase() !== "PUBLIC",
     location: text("LOCATION"),
     recurrence: block
       .filter((each) => RECURRENCE.has(each.name))

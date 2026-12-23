@@ -106,6 +106,14 @@ export const timesOf = (
 ) =>
   Effect.gen(function* times() {
     const { end, start } = input;
+    if (
+      input.time_zone !== undefined &&
+      [start, end].some((each) => each !== undefined && kindOf(each) === "day")
+    ) {
+      return yield* new BadTimes({
+        reason: "a whole day has no time zone: leave time_zone out",
+      });
+    }
     const reason =
       start === undefined || end === undefined ? undefined : misfit(start, end);
     if (reason !== undefined) {

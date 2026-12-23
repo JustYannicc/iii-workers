@@ -8,7 +8,7 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { implementDescription, refusing } from "person-approval";
+import { refusing } from "person-approval";
 
 import { NeedsAnotherRoute } from "./common.ts";
 import {
@@ -28,12 +28,20 @@ import {
   updateSetting,
 } from "./planned-contracts.ts";
 import {
+  bookingLine,
+  changeOwnerLine,
+  emailGuestsLine,
+  proposeLine,
+  restoreLine,
+  subscribeLine,
+} from "./planned-lines.ts";
+import {
   listRooms,
   listTasks,
   printCalendar,
   secretAddress,
 } from "./planned-read-contracts.ts";
-import { spanOf } from "./span.ts";
+import { describing } from "./takes.ts";
 import {
   NO_ADDRESS,
   stopChannel,
@@ -42,7 +50,6 @@ import {
   watchEvents,
   watchSettings,
 } from "./watch-contracts.ts";
-import { lineFor, quoted, whole } from "./words.ts";
 
 const BROWSER =
   "iii's browser worker on Google Calendar's own page, with the account signed in to Google in the browser worker's profile";
@@ -257,58 +264,23 @@ const stopChannelLive = implement(
       })
   )
 );
-const line = (account: string | undefined, says: string) =>
-  lineFor({ account, says: () => says });
-
-const describeRestoreEventLive = implementDescription(
-  describeRestoreEvent,
-  ({ account, id }: typeof restoreEvent.input.Type) =>
-    line(
-      account,
-      `Take the event ${whole(id)} back out of the bin, for its guests too`
-    )
-);
-const describeProposeTimeLive = implementDescription(
-  describeProposeTime,
-  ({ account, id, ...times }: typeof proposeTime.input.Type) =>
-    line(
-      account,
-      `Propose to the organizer of the event ${whole(id)} another time: ${spanOf(times)}`
-    )
-);
-const describeChangeOwnerLive = implementDescription(
+const describeRestoreEventLive = describing(describeRestoreEvent, restoreLine);
+const describeProposeTimeLive = describing(describeProposeTime, proposeLine);
+const describeChangeOwnerLive = describing(
   describeChangeOwner,
-  ({ account, id, new_owner }: typeof changeOwner.input.Type) =>
-    line(
-      account,
-      `Ask ${whole(new_owner)} to take over the event ${whole(id)}: Google emails them`
-    )
+  changeOwnerLine
 );
-const describeEmailGuestsLive = implementDescription(
+const describeEmailGuestsLive = describing(
   describeEmailGuests,
-  ({ account, body, id }: typeof emailGuests.input.Type) =>
-    lineFor({
-      account,
-      says: ({ most }) =>
-        `Email the guests of the event ${whole(id)}: ${quoted(body, most)}`,
-    })
+  emailGuestsLine
 );
-const describeCreateAppointmentScheduleLive = implementDescription(
+const describeCreateAppointmentScheduleLive = describing(
   describeCreateAppointmentSchedule,
-  ({ account, summary }: typeof createAppointmentSchedule.input.Type) =>
-    lineFor({
-      account,
-      says: ({ most }) =>
-        `Make the booking page ${quoted(summary, most)}: whoever has its link sees free times and can book`,
-    })
+  bookingLine
 );
-const describeSubscribeUrlLive = implementDescription(
+const describeSubscribeUrlLive = describing(
   describeSubscribeUrl,
-  ({ account, url }: typeof subscribeUrl.input.Type) =>
-    line(
-      account,
-      `Have Google fetch the calendar at ${whole(url)} from now on: whoever runs that address sees it`
-    )
+  subscribeLine
 );
 
 export const plannedLive = [

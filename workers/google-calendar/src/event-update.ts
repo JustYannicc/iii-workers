@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { implementDescription, requirePersonApproval } from "person-approval";
+import { requirePersonApproval } from "person-approval";
 
 import { heldTo, leftTo } from "./asks.ts";
 import { SENT_TO } from "./common.ts";
@@ -15,6 +15,7 @@ import { replaced, visibilityNow } from "./event-before.ts";
 import { updateLine } from "./event-change-lines.ts";
 import { updateEvent } from "./event-contracts.ts";
 import { extrasBody, extrasQuery } from "./event-extras.ts";
+import type { guestsElsewhere } from "./event-extras.ts";
 import { isTheirOwnWhole, isWholeAsRead, readThere } from "./event-now.ts";
 import { remindersOf } from "./events.ts";
 import {
@@ -25,14 +26,41 @@ import {
   toEvent,
 } from "./google.ts";
 import { service } from "./service.ts";
-import { isCalled, isPublicAs, notPublic } from "./sharing.ts";
+import {
+  isCalled,
+  isPublicAs,
+  notAnothersOwn,
+  notPublic,
+  onlyTheirs,
+} from "./sharing.ts";
+import { describing, takesAll } from "./takes.ts";
 import { calendarZone, meetRequest, timesOf } from "./times.ts";
-import { lineFor } from "./words.ts";
 
-type Input = Omit<
-  typeof updateEvent.input.Type,
-  "attendees" | "optional_attendees"
->;
+type Asked = typeof updateEvent.input.Type;
+type Input = Omit<Asked, keyof ReturnType<typeof guestsElsewhere>>;
+
+/** The call without the guest fields, and whether it gives any of them. */
+const withoutGuestFields = ({
+  add_guests,
+  add_optional_guests,
+  attendees,
+  make_optional,
+  make_required,
+  optional_attendees,
+  remove_guests,
+  ...input
+}: Asked) => ({
+  input,
+  isGiven: [
+    add_guests,
+    add_optional_guests,
+    attendees,
+    make_optional,
+    make_required,
+    optional_attendees,
+    remove_guests,
+  ].some((each) => each !== undefined),
+});
 
 const transparencyOf = (busy: boolean) => (busy ? "opaque" : "transparent");
 
@@ -45,16 +73,17 @@ const movesIt = (input: Input) =>
 const changesTimes = (input: Input) =>
   movesIt(input) || input.recurrence !== undefined;
 
-/** Whether the change is one others cannot see: the account's reminders, the event's look. */
-const isPrivateChange = ({
-  account: _account,
-  calendar_id: _calendar,
-  color_id: _color,
-  id: _id,
-  label_id: _label,
-  reminders: _reminders,
-  ...seen
-}: Input) => Object.values(seen).every((value) => value === undefined);
+const WHICH = ["account", "calendar_id", "id"];
+/** What Google keeps for each account by itself. */
+const OWN_VIEW = new Set([...WHICH, "reminders"]);
+/** That, and what guests do not see: the event's look in this calendar. */
+const NOT_SEEN = new Set([...OWN_VIEW, "color_id", "label_id"]);
+
+/** Whether the call changes nothing beside these fields. */
+const changesOnly = (input: Input, fields: ReadonlySet<string>) =>
+  Object.entries(input).every(
+    ([name, value]) => value === undefined || fields.has(name)
+  );
 
 /**
  * A zone alone, or a repeat added to a timed event written without one (Google needs it): the zone
@@ -148,6 +177,18 @@ const reachesNobody = Effect.fnUntraced(function* reachesNobody(
     input.visibility !== undefined &&
       OPENNESS[input.visibility] > OPENNESS[visibilityNow(current)]
   );
+  if (
+    input.visibility !== undefined &&
+    OPENNESS[input.visibility] < OPENNESS[visibilityNow(current)]
+  ) {
+    // A more private event is hidden from those who read it now.
+    yield* onlyTheirs(
+      input.account,
+      input.calendar_id ?? PRIMARY,
+      updateAnyEvent,
+      "hides_details"
+    );
+  }
   yield* leftTo(
     updateAnyEvent,
     "status",
@@ -167,27 +208,26 @@ const reachesNobody = Effect.fnUntraced(function* reachesNobody(
   yield* notPublic(input.account, input.calendar_id ?? PRIMARY, updateAnyEvent);
 });
 
-export const updateEventLive = implement(
-  updateEvent,
-  ({ attendees, optional_attendees, ...input }) =>
-    Effect.gen(function* update() {
-      const log = yield* EvlogLogger;
-      log.set({ event_id: input.id });
-      yield* leftTo(
-        updateAnyEvent,
-        "guests",
-        attendees !== undefined || optional_attendees !== undefined
-      );
-      const current = yield* readThere(input);
-      if (!isPrivateChange(input)) {
-        yield* reachesNobody(input, current);
-      }
-      const changed = yield* patch(input, current, "none");
-      const before = replaced(current, input);
-      return Object.keys(before).length === 0
-        ? changed
-        : { ...changed, before };
-    })
+export const updateEventLive = implement(updateEvent, (asked) =>
+  Effect.gen(function* update() {
+    const log = yield* EvlogLogger;
+    log.set({ event_id: asked.id });
+    yield* takesAll(updateEvent, asked);
+    const { input, isGiven } = withoutGuestFields(asked);
+    // An empty list too: it could mean that nobody is to stay.
+    yield* leftTo(updateAnyEvent, "guests", isGiven);
+    const calendarId = input.calendar_id ?? PRIMARY;
+    if (!changesOnly(input, OWN_VIEW)) {
+      yield* notAnothersOwn(input.account, calendarId, updateAnyEvent);
+    }
+    const current = yield* readThere(input);
+    if (!changesOnly(input, NOT_SEEN)) {
+      yield* reachesNobody(input, current);
+    }
+    const changed = yield* patch(input, current, "none");
+    const before = replaced(current, input);
+    return Object.keys(before).length === 0 ? changed : { ...changed, before };
+  })
 );
 
 interface GuestChanges {
@@ -244,6 +284,7 @@ const guestsThen = (current: GoogleEvent, changes: GuestChanges) => {
 export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
   Effect.gen(function* update() {
     yield* requirePersonApproval(updateAnyEvent);
+    yield* takesAll(updateAnyEvent, input);
     const log = yield* EvlogLogger;
     log.set({ event_id: input.id });
     const calendarId = input.calendar_id ?? PRIMARY;
@@ -257,6 +298,13 @@ export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
       (changesTimes(input) && declinesOf(current) !== "none") ===
         (input.may_decline ?? false)
     );
+    yield* heldTo(
+      "event",
+      "one_date",
+      (input.visibility !== undefined &&
+        current.recurringEventId !== undefined) ===
+        (input.whole_series ?? false)
+    );
     const attendees = guestsThen(current, input);
     yield* heldTo("event", "other_guests", attendees !== null);
     return yield* patch(
@@ -268,7 +316,4 @@ export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
   })
 );
 
-export const describeUpdateAnyLive = implementDescription(
-  describeUpdateAny,
-  (input: typeof updateAnyEvent.input.Type) => lineFor(updateLine(input))
-);
+export const describeUpdateAnyLive = describing(describeUpdateAny, updateLine);

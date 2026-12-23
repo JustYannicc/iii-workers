@@ -3,8 +3,8 @@
 import { seenByAll } from "./event-lines.ts";
 import { spanOf } from "./span.ts";
 import type { Span } from "./span.ts";
-import { quoted } from "./words.ts";
-import type { Line } from "./words.ts";
+import { quoted, whole } from "./words.ts";
+import type { Line, Room } from "./words.ts";
 
 interface Marked extends Span {
   readonly public_calendar: boolean;
@@ -18,14 +18,16 @@ interface Declining extends Marked {
 }
 
 /** Which invitations Google declines, and that their organizers are told. */
-const declined = (input: Declining, most: number) => {
+const declined = (input: Declining, { isAmple, most }: Room) => {
   const { auto_decline = "none", decline_message } = input;
   if (auto_decline === "none") {
-    return "";
+    return decline_message === undefined
+      ? ""
+      : `. Declines nothing, but keeps the note ${quoted(decline_message, most)}`;
   }
   const which =
     auto_decline === "all"
-      ? "all invitations then, accepted ones too"
+      ? `all${isAmple ? " invitations" : ""} then, accepted ones too`
       : "new invitations then";
   const note =
     decline_message === undefined
@@ -36,14 +38,21 @@ const declined = (input: Declining, most: number) => {
 
 export const outOfOfficeLine = (input: Declining): Line => ({
   account: input.account,
-  says: ({ isAmple, most }) =>
-    `Say ${quoted(input.summary ?? "Out of office", most)}, ${spanOf(input, isAmple)}, on the person's own calendar, to all who see it${seenByAll(input.public_calendar)}${declined(input, most)}`,
+  says: (room) =>
+    `Say ${quoted(input.summary ?? "Out of office", room.most)}, ${spanOf(input)}, on the person's ${room.isAmple ? "own " : ""}calendar, to all who see it${seenByAll(input.public_calendar)}${declined(input, room)}`,
 });
 
-export const decliningFocusLine = (input: Declining): Line => ({
+const CHAT = {
+  available: ", Chat status available",
+  doNotDisturb: ", Chat status do not disturb",
+} as const;
+
+export const decliningFocusLine = (
+  input: Declining & { readonly chat_status?: keyof typeof CHAT }
+): Line => ({
   account: input.account,
-  says: ({ isAmple, most }) =>
-    `Block ${quoted(input.summary ?? "Focus time", most)}, ${spanOf(input, isAmple)}, on the person's own calendar${seenByAll(input.public_calendar)}${declined(input, most)}`,
+  says: (room) =>
+    `Block ${quoted(input.summary ?? "Focus time", room.most)}, ${spanOf(input)}, on the person's own calendar${input.chat_status === undefined ? "" : CHAT[input.chat_status]}${seenByAll(input.public_calendar)}${declined(input, room)}`,
 });
 
 const WHERE = {
@@ -55,14 +64,19 @@ const WHERE = {
 export const workingLocationLine = (
   input: Marked & {
     readonly account?: string | undefined;
+    readonly building_id?: string;
     readonly label?: string;
     readonly where: keyof typeof WHERE;
   }
 ): Line => ({
   account: input.account,
-  says: ({ isAmple, most }) => {
+  says: ({ most }) => {
+    const building =
+      input.building_id === undefined
+        ? ""
+        : `, building ${whole(input.building_id)}`;
     const label =
       input.label === undefined ? "" : `, ${quoted(input.label, most)}`;
-    return `Show that the person works from ${WHERE[input.where]}${label}, ${spanOf(input, isAmple)}, to all who see their calendar, even only its busy times${seenByAll(input.public_calendar)}`;
+    return `Show that the person works from ${WHERE[input.where]}${label}${building}, ${spanOf(input)}, to all who see their calendar, even only its busy times${seenByAll(input.public_calendar)}`;
   },
 });
