@@ -12,7 +12,7 @@ import {
 } from "./contracts.ts";
 import { accessAfter, readPlaylist, sendPlaylistChange } from "./library.ts";
 import { OtherAccess } from "./other-access.ts";
-import { asAccount, quoted } from "./words.ts";
+import { fitted, quoted } from "./words.ts";
 
 export const setPlaylistAccessLive = implement(
   setPlaylistAccess,
@@ -81,7 +81,12 @@ export const describeSetPlaylistAccessLive = implementDescription(
     id,
     name_now,
   }: typeof setPlaylistAccess.input.Type) =>
-    `${THEN[access]}${NO_LONGER[access_now]}. Spotify playlist ${quoted(name_now, 48)} (${id}), ${asAccount(account)}`
+    fitted(
+      (most) =>
+        `${THEN[access]}${NO_LONGER[access_now]}. Spotify playlist ${quoted(name_now, most)}`,
+      account,
+      id
+    )
 );
 
 export const approvedLive = [

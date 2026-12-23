@@ -69,8 +69,16 @@ const cases: readonly (readonly [
   ],
   [
     "replacing a playlist's items",
-    call(replacePlaylistItems, { id: ID, uris: [] }),
-    ["PUT /v1/playlists/37i9dQZF1DXcBWIGoYBM5M/items"],
+    call(replacePlaylistItems, {
+      id: ID,
+      items_now: 3,
+      name_now: `Playlist ${ID}`,
+      uris: [],
+    }),
+    [
+      "GET /v1/playlists/37i9dQZF1DXcBWIGoYBM5M",
+      "PUT /v1/playlists/37i9dQZF1DXcBWIGoYBM5M/items",
+    ],
   ],
   [
     "removing items from a playlist",

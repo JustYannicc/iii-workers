@@ -10,9 +10,11 @@ import { test } from "vitest";
 import {
   addPlaylistItems,
   createPlaylist,
+  describeReplacePlaylistItems,
   getPlaylist,
   listPlaylistItems,
   listPlaylists,
+  NotWhatWasApproved,
   OtherAccess,
   removePlaylist,
   removePlaylistItems,
@@ -176,18 +178,21 @@ const MESSAGE = {
   unknown: /Spotify did not say who can open it now/u,
 } as const;
 
+/** What Spotify answers to closing it; an answer that is lost may have closed it all the same. */
+const CLOSING = { lost: 503, refused: 403, taken: 200 } as const;
+
 /**
  * Spotify saying each in turn of a new playlist: in its answer to making it, then each time it is
  * read. "lost" is an answer that does not come.
  */
 const spotifySaying = (
   answers: readonly (Says | "lost")[],
-  closing: "taken" | "refused" = "taken"
+  closing: "taken" | "refused" | "lost" = "taken"
 ) => {
   let asked = 0;
   return withConnect(functions, ({ method }) => {
     if (method === "PUT") {
-      return { body: null, status: closing === "taken" ? 200 : 500 };
+      return { body: null, status: CLOSING[closing] };
     }
     const said = answers[asked] ?? "lost";
     asked += 1;
@@ -215,6 +220,10 @@ for (const answers of [
   ["private", "lost", "private"],
   ["public", "public", "private"],
   ["unknown", "unknown", "private"],
+  // Open in the answer itself, though it is read as private then.
+  ["public", "private", "private"],
+  ["collaborative", "private", "private"],
+  ["unknown", "private", "private"],
 ] as const) {
   test(`a new playlist Spotify calls ${answers.join(", then ")} is closed again and handed on as private`, async () => {
     const { run, sent } = spotifySaying(answers);
@@ -231,11 +240,14 @@ for (const [answers, closing, access] of [
   [["private", "unknown", "unknown"], "taken", "unknown"],
   // Closed, and then not to be read: nobody knows.
   [["public", "public", "lost"], "taken", "unknown"],
-  // Not closed: what was last said of it holds.
-  [["private", "public"], "refused", "public"],
-  [["public", "lost"], "refused", "public"],
-  [["private", "unknown"], "refused", "unknown"],
-  [["private", "lost"], "refused", "unknown"],
+  // Not closed: what is read then holds, or what was last said when it cannot be read.
+  [["private", "public", "public"], "refused", "public"],
+  [["private", "public", "lost"], "refused", "public"],
+  [["public", "lost", "lost"], "refused", "public"],
+  [["private", "unknown", "unknown"], "refused", "unknown"],
+  // The answer to closing it is lost, so only another look says what it is.
+  [["private", "public", "public"], "lost", "public"],
+  [["private", "public", "lost"], "lost", "unknown"],
 ] as const) {
   test(`a new playlist Spotify calls ${answers.join(", then ")}, closing it ${closing}, is said to exist and be ${access}`, async () => {
     const { run, sent } = spotifySaying(answers, closing);
@@ -253,6 +265,13 @@ for (const [answers, closing, access] of [
     assert.equal(sent.filter(({ method }) => method === "POST").length, 1);
   });
 }
+
+test("a new playlist whose closing is not answered is looked at again, not said to be open", async () => {
+  const { run, sent } = spotifySaying(["private", "public", "private"], "lost");
+  const made = success(await run(call(createPlaylist, { name: "Test" })));
+  assert.deepEqual([made.public, made.collaborative], [false, false]);
+  assert.deepEqual(sent.map(wentTo), CLOSED);
+});
 
 test("removing a playlist removes it from the library", async () => {
   const { run, sent } = withConnect(functions, { body: null, status: 200 });
@@ -325,15 +344,105 @@ test("reordering moves a range, against the version it was planned on", async ()
   });
 });
 
-test("replacing with an empty list empties the playlist", async () => {
-  const { run, sent } = withConnect(functions, {
-    body: { snapshot_id: "snap4" },
+/** Spotify with a playlist of three items, taking a change of them. */
+const withThree = () =>
+  withConnect(functions, ({ method }) => ({
+    body: method === "GET" ? playlistAnswer("p1") : { snapshot_id: "snap4" },
     status: 200,
-  });
-  success(await run(call(replacePlaylistItems, { id: "p1", uris: [] })));
-  assert.deepEqual(sent[0]?.body, { uris: [] });
-  assert.equal(sent[0]?.method, "PUT");
+  }));
+const three = { id: "p1", items_now: 3, name_now: "Playlist p1" };
+
+test("replacing with an empty list empties the playlist the call names", async () => {
+  const { run, sent } = withThree();
+  success(await run(call(replacePlaylistItems, { ...three, uris: [] })));
+  assert.deepEqual(sent.map(wentTo), [
+    "GET /v1/playlists/p1",
+    "PUT /v1/playlists/p1/items",
+  ]);
+  assert.deepEqual(sent[1]?.body, { uris: [] });
 });
+
+for (const [what, wrong] of [
+  ["another name", { name_now: "Focus" }],
+  ["another number of items", { items_now: 2 }],
+  ["a number Spotify gives as unknown", { items_now: null }],
+] as const) {
+  test(`nothing is replaced in a playlist the call gives ${what}`, async () => {
+    const { run, sent } = withThree();
+    const result = await run(
+      call(replacePlaylistItems, { ...three, ...wrong, uris: [] })
+    );
+    assert.ok(
+      Result.isFailure(result) && result.failure instanceof NotWhatWasApproved
+    );
+    // A failure ends up in traces: it never holds the name.
+    assert.doesNotMatch(
+      `${result.failure.message}${JSON.stringify(result.failure)}`,
+      /Focus|Playlist p1/u
+    );
+    assert.deepEqual(sent.map(wentTo), ["GET /v1/playlists/p1"]);
+  });
+}
+
+const URI = "spotify:track:t1";
+for (const [items_now, uris, says_] of [
+  [
+    52,
+    [URI, URI],
+    'Take all 52 songs and episodes out of the Spotify playlist "Home" and put 2 in',
+  ],
+  [
+    1,
+    [],
+    'Take the one song or episode out of the Spotify playlist "Home" and leave it empty',
+  ],
+  [
+    null,
+    [URI],
+    'Take every song and episode, however many, out of the Spotify playlist "Home" and put 1 in',
+  ],
+] as const) {
+  test(`the line of a replacement says what goes and what comes: ${items_now} and ${uris.length}`, async () => {
+    const { run } = withConnect(functions, { body: null, status: 200 });
+    const line = success(
+      await run(
+        call(describeReplacePlaylistItems, {
+          arguments: { id: "p1", items_now, name_now: "Home", uris },
+        })
+      )
+    );
+    assert.equal(
+      line.summary,
+      `${says_}. For 30 days you can bring the old ones back from its History in Spotify's phone app. As default account (p1)`
+    );
+  });
+}
+
+for (const [kind, long] of [
+  ["words", "Road trip ".repeat(40)],
+  ["control characters", "\u0001".repeat(300)],
+  ["characters that turn the line round", "\u202E".repeat(300)],
+] as const) {
+  test(`the line of a replacement fits what the gate shows: ${kind}`, async () => {
+    const { run } = withConnect(functions, { body: null, status: 200 });
+    const { summary } = success(
+      await run(
+        call(describeReplacePlaylistItems, {
+          arguments: {
+            account: "a".repeat(32),
+            id: "37i9dQZF1DXcBWIGoYBM5M",
+            items_now: 10_000,
+            name_now: long,
+            uris: Array.from({ length: 100 }, () => URI),
+          },
+        })
+      )
+    );
+    assert.ok(summary.length <= 256, `${summary.length}: ${summary}`);
+    assert.match(summary, /put 100 in\. For 30 days .*\. As account "a{32}"/u);
+    assert.doesNotMatch(summary, /[\p{Cc}\u202E]/u);
+  });
+}
 
 test("removing items sends each as an object with its URI", async () => {
   const { run, sent } = withConnect(functions, {

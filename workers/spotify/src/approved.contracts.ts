@@ -17,16 +17,16 @@ import { Playlist, SpotifyId } from "./shapes.ts";
 const { account, Failure } = service;
 
 /**
- * A call the person approved says something of the playlist that Spotify does not: its name, or who
- * can open it now. Nothing was changed. It never says the name: that is the person's, a failure ends
- * up in traces, and the caller has it.
+ * A call says something of the playlist to the person that Spotify does not: its name, how many items
+ * it holds, or who can open it now. Nothing was changed. It never says the name: that is the person's,
+ * a failure ends up in traces, and the caller has it.
  */
 export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
   "NotWhatWasApproved",
   { id: Schema.String }
 ) {
   override get message() {
-    return `The playlist ${this.id} is called otherwise, or open to others than this call says, which is what the person approved: nothing was changed. Read it again and ask with what it is now.`;
+    return `The playlist ${this.id} is called otherwise, holds another number of items, or is open to others than this call says, which is what the person reads: nothing was changed. Read it again and ask with what it is now.`;
   }
 }
 

@@ -5,11 +5,14 @@
 // This file has the catalog and the playlists; playback.contracts.ts has devices, playback and
 // the queue, saved.contracts.ts the library, listening.contracts.ts what the person listens to,
 // and approved.contracts.ts who can open and change a playlist, which waits for the person. Everything
-// else can be taken back, so it runs (`onBehalf: "nobody_else"`).
+// else can be taken back, so it runs (`onBehalf: "nobody_else"`); replacing a playlist's items, which
+// only the person can take back, carries a line for the gate to ask them with.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
 import { AsksFirst, SET_ACCESS } from "./access.ts";
+import { NotWhatWasApproved } from "./approved.contracts.ts";
 import { OtherAccess } from "./other-access.ts";
 import { service } from "./service.ts";
 import {
@@ -187,7 +190,7 @@ export const createPlaylist = defineFunction({
 });
 
 export const updatePlaylist = defineFunction({
-  description: `Renames one of the person's own playlists or changes its description; fields left out stay. Who can open or change it fails with AsksFirst, changing nothing: ${SET_ACCESS} sets that.`,
+  description: `Renames one of the person's own playlists or changes its description; fields left out stay. The old words come back as before: read the playlist first when they matter, since an answer that is lost loses them too. Who can open or change it fails with AsksFirst, changing nothing: ${SET_ACCESS} sets that.`,
   error: RunsOrAsks,
   id: "spotify::playlists::update",
   input: Schema.Struct({
@@ -222,7 +225,7 @@ export const updatePlaylist = defineFunction({
       name: Schema.optionalKey(Schema.String),
     }).annotate({
       description:
-        "The words this call replaced, as they were just before: give them back to undo it. A description of null means there was none, or Spotify does not say.",
+        "The words this call replaced, as they were just before: give them back to undo it. A description that is empty or null cannot be given back, since Spotify takes no empty one: a first description can only be removed in Spotify's app.",
     }),
     id: SpotifyId,
   }),
@@ -301,14 +304,25 @@ export const reorderPlaylistItems = defineFunction({
   output: Snapshot,
 });
 
+const REPLACE_ITEMS = { id: "spotify::playlist-items::replace" };
+
 export const replacePlaylistItems = defineFunction({
+  ...REPLACE_ITEMS,
+  approvalDescribe: describeId(REPLACE_ITEMS),
   description:
-    "Replaces every item of a playlist with the ones given, in their order. An empty list empties it. This worker cannot undo it: for 30 days the person can restore an earlier version from its History, in Spotify's app on a phone or tablet.",
-  error: Failure,
-  id: "spotify::playlist-items::replace",
+    "Replaces every item of a playlist with the ones given, in their order. An empty list empties it. This worker cannot undo it: for 30 days the person can restore an earlier version from its History, in Spotify's app on a phone or tablet. Ask them first.",
+  error: Schema.Union([Failure, NotWhatWasApproved]),
   input: Schema.Struct({
     account,
     id: playlistId,
+    items_now: Schema.NullOr(NonNegativeInt).annotate({
+      description:
+        "How many items it holds now, items_total of spotify::playlists::get, null included. The person reads it when asked, and nothing changes when it is another number.",
+    }),
+    name_now: Schema.String.annotate({
+      description:
+        "The playlist's name as it is now. The person reads it when asked, and nothing changes when the id names another.",
+    }),
     uris: Schema.Array(PlayableRef)
       .check(Schema.isMaxLength(100))
       .annotate({ description: "The playlist's new items: up to 100." }),
@@ -316,6 +330,10 @@ export const replacePlaylistItems = defineFunction({
   onBehalf: "nobody_else",
   output: Snapshot,
 });
+
+/** What the person reads where the deployment asks before it; it changes nothing. */
+export const describeReplacePlaylistItems =
+  describeContract(replacePlaylistItems);
 
 export const removePlaylistItems = defineFunction({
   description:

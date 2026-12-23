@@ -1,33 +1,59 @@
-// A person's words in the line they approve. The gate cuts a line at 256 characters, so a long text
-// is shortened here, where it can be seen, and never pushes out what the call does.
+// The line a person approves, and their words in it. The gate cuts a line at 256 characters, so a
+// long text is shortened here, where it can be seen, and never pushes out what the call does.
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
-/** Characters that turn the direction of what follows them, or end its line. */
-const TURNING = /[\u0085\u061C\u200E\u200F\u2028-\u202E\u2066-\u2069]/gu;
+/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
+const TURNING =
+  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
 
-/** In quotes, with what could pass for the end of the text escaped. */
-const escaped = (words: string) =>
+/** A whole text in quotes, with what could pass for the end of it escaped. */
+const whole = (words: string) =>
   JSON.stringify(words).replaceAll(
     TURNING,
     (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
   );
 
 /** The start of a text in quotes, at most `most` characters as shown, cut between characters. */
-export const quoted = (words: string, most = 60) => {
-  if (words.length <= most && escaped(words).length <= most) {
-    return escaped(words);
+export const quoted = (words: string, most: number) => {
+  if (words.length <= most && whole(words).length <= most) {
+    return whole(words);
   }
   let start = "";
   // One more than fits, so a long text is not taken apart to its end.
   for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (escaped(`${start}${segment}…`).length > most) {
+    if (whole(`${start}${segment}…`).length > most) {
       break;
     }
     start += segment;
   }
-  return escaped(`${start}…`);
+  return whole(`${start}…`);
 };
 
-/** Which account a call acts for. */
-export const asAccount = (account: string | undefined) =>
-  account === undefined ? "default account" : `account ${quoted(account, 24)}`;
+/** Which account a call acts for, its name whole: another of the person's may begin the same. */
+const asAccount = (account: string | undefined) =>
+  account === undefined ? "default account" : `account ${whole(account)}`;
+
+/** What the gate shows of a line. */
+const SHOWN = 256;
+
+/** How long each text of a line may be, the longest that fits first. */
+const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
+
+/** Whether the gate shows all of a line. */
+const isShown = (line: string) => line.length <= SHOWN;
+
+/**
+ * The line a person approves: what the call does, then whose account it is and the id it names. The
+ * id says nothing to a person and is in the call, so it is left out before a text is shortened.
+ */
+export const fitted = (
+  says: (most: number) => string,
+  account: string | undefined,
+  id: string
+) => {
+  const lines = LENGTHS.flatMap((most) => {
+    const line = `${says(most)}. As ${asAccount(account)}`;
+    return [`${line} (${id})`, line];
+  });
+  return lines.find(isShown) ?? lines.at(-1) ?? "";
+};

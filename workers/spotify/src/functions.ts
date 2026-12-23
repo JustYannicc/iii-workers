@@ -6,6 +6,7 @@ import { approvedLive } from "./approved.ts";
 import {
   addPlaylistItemsLive,
   createPlaylistLive,
+  describeReplacePlaylistItemsLive,
   getPlaylistLive,
   listPlaylistItemsLive,
   listPlaylistsLive,
@@ -45,6 +46,7 @@ export const functions = serve(
   addPlaylistItemsLive,
   reorderPlaylistItemsLive,
   replacePlaylistItemsLive,
+  describeReplacePlaylistItemsLive,
   removePlaylistItemsLive,
   listDevicesLive,
   getPlaybackLive,
