@@ -60,6 +60,14 @@ const opened = async (tab?: string, checking = false) => {
   return { finished, page, text };
 };
 
+/** What the account's menu offers. */
+const menu = async (page: Awaited<ReturnType<typeof opened>>["page"]) => {
+  await page.press("More for Network at Network");
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (item) => item.textContent
+  );
+};
+
 test("a page opened while a sign-in waits says so and offers to finish it, never another one", async () => {
   const { finished, page, text } = await opened("tab-1");
   assert.match(text(), /Waiting for you to sign in/u);
@@ -94,16 +102,13 @@ test("while the site is still being asked the row goes on saying the sign-in is 
   assert.match(text(), /Waiting for you to sign in/u);
   assert.match(text(), /Open the tab/u);
   assert.doesNotMatch(text(), /Needs sign-in|Stop waiting/u);
+  const items = await menu(page);
+  assert.ok(items.includes("Start the sign-in over"));
 });
 
 test("a sign-in whose tab no longer works can be started over from the account's menu", async () => {
   const { page } = await opened("tab-1");
-  await page.press("More for Network at Network");
-  const items = new Set(
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
-      (item) => item.textContent
-    )
-  );
-  assert.ok(items.has("Start the sign-in over"));
-  assert.ok(!items.has("Reconnect"));
+  const items = await menu(page);
+  assert.ok(items.includes("Start the sign-in over"));
+  assert.ok(!items.includes("Reconnect"));
 });
