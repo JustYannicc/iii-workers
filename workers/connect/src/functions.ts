@@ -5,6 +5,7 @@ import { appCaller, callerIs, EvlogLogger, implement } from "iii-effect";
 
 import {
   accountFor,
+  accountsOf,
   Announce,
   defaultOf,
   deleteAccount,
@@ -381,18 +382,26 @@ export const renameAccountLive = implement(renameAccount, (input) =>
     if (input.to === record.account) {
       return { account: record.account, service: suite };
     }
-    // web-sessions keeps a web account's session under its name: the two would part.
     const members = (yield* services.list).filter(
       (member) => suiteOf(member) === suite
     );
-    if (webSites(members).length > 0) {
-      return yield* notRenamed(
-        say("functions.rename-web", { suite: suiteNameOf(service) })
-      );
-    }
+    const web = webSites(members).length > 0;
     const taken = yield* storedAccount({ account: input.to, service: suite });
     if (Option.isSome(taken)) {
       return yield* new NameTaken({ account: input.to, service: suite });
+    }
+    if (web) {
+      // web-sessions keeps the session under the account's own name, so only its title changes.
+      const titled = (yield* accountsOf(suite)).some(
+        (other) => other.account !== record.account && other.title === input.to
+      );
+      if (titled) {
+        return yield* new NameTaken({ account: input.to, service: suite });
+      }
+      yield* modifyAccount(record, (stored) =>
+        Option.some({ ...stored, title: input.to })
+      );
+      return { account: record.account, service: suite };
     }
     const wasDefault = Option.contains(yield* defaultOf(suite), record.account);
     // The sign-in moves first: if that fails, the account is still whole under its old name.
