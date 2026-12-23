@@ -27,6 +27,7 @@ import {
   registerServiceLive,
 } from "../workers/connect/src/services.ts";
 import { stepsListLive } from "../workers/connect/src/steps-manage.ts";
+import { StockConnections } from "../workers/connect/src/stock-connections.ts";
 import { workerSteps } from "../workers/connect/src/worker-steps.ts";
 import { makeWorld, open } from "../workers/connect/tests/harness.ts";
 import {
@@ -37,6 +38,7 @@ import {
   CONTRACT,
   register as registerSite,
 } from "../workers/web-sessions/src/contracts.ts";
+import { hasLogo } from "./connection-logos.ts";
 import { servicesOf } from "./connection-sources.ts";
 import { tsFiles } from "./contract-imports.ts";
 import { callsIn, pathOf } from "./source-tree.ts";
@@ -169,6 +171,7 @@ const register = (worker: string, description: Description) =>
 const stepServices = networks([
   { network: "whatsapp" },
   { network: "twitter" },
+  { network: "signal" },
 ]);
 
 test("every declared sign-in reaches the page with its owner, including each suite member", async () => {
@@ -214,7 +217,7 @@ test("every declared sign-in reaches the page with its owner, including each sui
           assert.ok(Exit.isSuccess(result), `${service.id} ${String(result)}`);
         }
       }
-      assert.equal(stepServices.length, 2);
+      assert.equal(stepServices.length, 3);
       for (const network of stepServices) {
         const answer = yield* registerOnce(network).pipe(
           Effect.provide(
@@ -227,6 +230,25 @@ test("every declared sign-in reaches the page with its owner, including each sui
       }
       const { services } = yield* listServicesLive.handler({});
       const steps = yield* stepsListLive.handler({});
+      // Whatever registered it, and however, every row has a logo, as has every worker's own row
+      // and each of iii's workers connect has a row for.
+      const stock = yield* StockConnections;
+      const pages = new Map(
+        groups.flatMap(({ descriptions }) =>
+          descriptions.map(({ id, vendor_site }) => [id, vendor_site] as const)
+        )
+      );
+      assert.deepEqual(
+        [
+          ...services.map(({ id }) => id),
+          ...steps.services.map(({ id }) => id),
+          ...workers.flatMap(({ needs, worker }) =>
+            needs.length > 0 ? [worker] : []
+          ),
+          ...stock.keys(),
+        ].filter((id) => !hasLogo({ id, vendor_site: pages.get(id) })),
+        []
+      );
       assert.equal(services.length, expected.size);
       assert.equal(steps.services.length, stepServices.length);
       assert.deepEqual(

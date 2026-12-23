@@ -12,6 +12,12 @@ const projections = new Map([
   ["8723fe6334fbc9defa94960757be26ab1d9a5593", "googleslides"],
   ["f5568a7dcff160ec85105a35c9c4d662f9ebe99a", "obsidian"],
   ["4d6937e27a00e7afdb46fd3847df3ed1dcce3c85", "todoist"],
+  ["b2d9005714c6410092ab32fe582db7d2e022ffa4", "aws"],
+  ["25ea3b08dc87e3db3167bc22c2b7dbba80f39ae2", "aws"],
+  ["468b6119a3bff660e376ebf296d9aea2f643e100", "clerk"],
+  ["f8f3a8c3e0ed13042aee24110dd821a9ff146edd", "modelcontextprotocol"],
+  ["6d14c726cac93163690ffbc3d1fe7f5bc1f580a2", "slack"],
+  ["d12912b993e3a286c26465a5dd6445dca56bdb95", "workos"],
 ]);
 
 // Only strip the parts accounted for by the matching projection. Leave
@@ -47,6 +53,40 @@ export const projectedSvg = (
         .replaceAll(/<g transform="[^"]+" id="layer"\s*>/gu, "<g>")
         .replaceAll(/ style="[^"]+"\s+transform="[^"]+"/gu, "")
         .replaceAll(' stroke-linecap="round"', "");
+    }
+    case "aws": {
+      return text.replace(' x="0" y="0"', "");
+    }
+    case "clerk": {
+      // The dot as two half-circle arcs.
+      return text.replace(
+        '<circle cx="64" cy="64" r="20" fill="#6C47FF"/>',
+        '<path fill="#6C47FF" d="M44 64a20 20 0 1 0 40 0a20 20 0 1 0-40 0Z"/>'
+      );
+    }
+    case "modelcontextprotocol": {
+      return text
+        .replace(
+          ' fill-rule="evenodd" height="1em" style="flex:none;line-height:1"',
+          ""
+        )
+        .replace(' width="1em"', "")
+        .replace("<title>ModelContextProtocol</title>", "")
+        .replaceAll("<path ", '<path fill-rule="evenodd" ');
+    }
+    case "slack": {
+      return text
+        .replace('enable-background="new 0 0 2447.6 2452.5"', "")
+        .replace(' clip-rule="evenodd" fill-rule="evenodd"', "")
+        .replaceAll("<path", '<path fill-rule="evenodd"');
+    }
+    case "workos": {
+      // Its one style rule colours both paths. The rest is Illustrator's own metadata.
+      return text
+        .replace(/<svg [^>]*>/u, '<svg viewBox="0 0 55.4 48">')
+        .replace(/<style[^>]*>[^<]*<\/style>/u, "")
+        .replace(/<metadata>.*<\/metadata>/su, "")
+        .replaceAll(/ id="logo-icon(?:_1_)?" class="st0"/gu, ' fill="#6363F1"');
     }
     case "obsidian": {
       return text.replace(' fill-opacity=".3"', "");

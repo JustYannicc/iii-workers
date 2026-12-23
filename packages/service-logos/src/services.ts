@@ -1,43 +1,50 @@
 // Each service a worker of ours offers, by the id Connect and the worker use, with its name and
-// the slug of its own logo. A service defaults to a monogram when we have no suitable
-// mark, the licence keeps it out (Anki's is AGPL-3.0-only), the brand's rules keep others
-// from using its mark (Apple's), or another product's mark would misname it
-// (Google Admin under Google's G). A more specific id Connect uses (`luma-api`, `plex-tv`,
-// `google-maps-routes`) takes the entry of the longest id here it starts with. `cloudflare` and
-// `tailscale` are here for the rows a declaration names them on (Connect's declared `logo`), with no
-// worker of ours behind them. `scripts/generate.ts` copies only the icons named here into `icons.ts`.
+// the slug of its logo. A product whose own mark no source has wears its vendor's (Google Admin,
+// Jira Service Management). One whose vendor has no mark we may ship (ASVZ, Luma, SBB), or only one
+// too wide to read in a small square (Zoho), names the vendor's `site` instead: Connect fetches the
+// icon from there while it runs. `pnpm check:worker` fails for a service with neither.
+// A more specific id Connect uses (`luma-api`, `plex-tv`, `google-maps-routes`) takes the entry of
+// the longest id here it starts with. Some ids have no worker of ours behind them: the ones a deployment declares to Connect
+// (`cloudflare`, `github`, `notion`) and iii's own workers (`judge-typesafe`, `mcp-client`).
+// `scripts/generate.ts` copies only the icons named here into `icons.ts`.
 
 export interface Service {
   readonly title: string;
   readonly icon?: string;
-  /** A monogram's letters when its initials would misname it, as an acronym's would. */
-  readonly letters?: string;
+  /** Where there is no icon: the vendor's public https page to fetch its site icon from. */
+  readonly site?: string;
+  /** Only for this very id, never for a longer one that starts with it. */
+  readonly exact?: true;
 }
 
 export const SERVICES = {
-  anki: { title: "Anki" },
-  "apple-health": { title: "Apple Health" },
-  asvz: { title: "ASVZ" },
+  anki: { site: "https://ankiweb.net/", title: "Anki" },
+  "apple-health": { site: "https://www.apple.com/", title: "Apple Health" },
+  asvz: { site: "https://www.asvz.ch/", title: "ASVZ" },
   atlassian: { icon: "atlassian", title: "Atlassian" },
   audible: { icon: "audible", title: "Audible" },
-  aws: { letters: "AWS", title: "AWS" },
-  chatgpt: { title: "ChatGPT" },
-  cloakbrowser: { title: "CloakBrowser" },
+  aws: { icon: "aws", title: "AWS" },
+  chatgpt: { icon: "openai", title: "ChatGPT" },
+  clerk: { icon: "clerk", title: "Clerk" },
+  cloakbrowser: { site: "https://cloakbrowser.dev/", title: "CloakBrowser" },
   cloudflare: { icon: "cloudflare", title: "Cloudflare" },
   confluence: { icon: "confluence", title: "Confluence" },
-  dropout: { title: "Dropout" },
+  dropout: { site: "https://www.dropout.tv/", title: "Dropout" },
   exa: { icon: "exa", title: "Exa" },
   firecrawl: { icon: "firecrawl", title: "Firecrawl" },
+  gateway: { icon: "own-gateway", title: "Gateway" },
+  github: { icon: "github", title: "GitHub" },
   gitlab: { icon: "gitlab", title: "GitLab" },
   gmail: { icon: "gmail", title: "Gmail" },
   google: { icon: "google", title: "Google" },
-  "google-admin": { title: "Google Admin" },
+  "google-admin": { icon: "google", title: "Google Admin" },
   "google-calendar": { icon: "googlecalendar", title: "Google Calendar" },
-  "google-contacts": { title: "Google Contacts" },
+  "google-cloud": { icon: "googlecloud", title: "Google Cloud" },
+  "google-contacts": { icon: "google", title: "Google Contacts" },
   "google-docs": { icon: "googledocs", title: "Google Docs" },
   "google-drive": { icon: "googledrive", title: "Google Drive" },
   "google-forms": { icon: "googleforms", title: "Google Forms" },
-  "google-health": { title: "Google Health" },
+  "google-health": { icon: "google", title: "Google Health" },
   "google-maps": { icon: "googlemaps", title: "Google Maps" },
   "google-meet": { icon: "googlemeet", title: "Google Meet" },
   "google-photos": { icon: "googlephotos", title: "Google Photos" },
@@ -46,32 +53,49 @@ export const SERVICES = {
   grafana: { icon: "grafana", title: "Grafana" },
   "home-assistant": { icon: "homeassistant", title: "Home Assistant" },
   jira: { icon: "jira", title: "Jira" },
-  "jira-service-management": { title: "Jira Service Management" },
-  linkedin: { title: "LinkedIn" },
-  luma: { title: "Luma" },
+  "jira-service-management": {
+    icon: "atlassian",
+    title: "Jira Service Management",
+  },
+  "judge-typesafe": { icon: "typesafe", title: "TypeSafe" },
+  kernel: { site: "https://www.kernel.sh/", title: "Kernel" },
+  linkedin: { icon: "linkedin", title: "LinkedIn" },
+  luma: { site: "https://luma.com/", title: "Luma" },
+  "mcp-client": { icon: "modelcontextprotocol", title: "MCP" },
+  "messages-bridges": {
+    exact: true,
+    icon: "own-messages",
+    title: "Messages Bridges",
+  },
   // The networks messages-bridges signs in, each a service of its own.
+  "messages-bridges-signal": { icon: "signal", title: "Signal" },
   "messages-bridges-twitter": { icon: "x", title: "X" },
   "messages-bridges-whatsapp": { icon: "whatsapp", title: "WhatsApp" },
-  migros: { title: "Migros" },
+  migros: { site: "https://www.migros.ch/", title: "Migros" },
   miro: { icon: "miro", title: "Miro" },
   nebula: { icon: "nebula", title: "Nebula" },
+  notion: { icon: "notion", title: "Notion" },
   npm: { icon: "npm", title: "npm" },
   obsidian: { icon: "obsidian", title: "Obsidian" },
   onepassword: { icon: "1password", title: "1Password" },
   patreon: { icon: "patreon", title: "Patreon" },
   planetscale: { icon: "planetscale", title: "PlanetScale" },
   plex: { icon: "plex", title: "Plex" },
-  sbb: { letters: "SBB", title: "SBB" },
+  posthog: { icon: "posthog", title: "PostHog" },
+  sbb: { site: "https://digital.sbb.ch/de/", title: "SBB" },
+  sentry: { icon: "sentry", title: "Sentry" },
   simplelogin: { icon: "simplelogin", title: "SimpleLogin" },
+  slack: { icon: "slack", title: "Slack" },
   spotify: { icon: "spotify", title: "Spotify" },
   tailscale: { icon: "tailscale", title: "Tailscale" },
   todoist: { icon: "todoist", title: "Todoist" },
   trello: { icon: "trello", title: "Trello" },
   twitch: { icon: "twitch", title: "Twitch" },
   vercel: { icon: "vercel", title: "Vercel" },
-  withings: { title: "Withings" },
+  withings: { site: "https://developer.withings.com/", title: "Withings" },
+  workos: { icon: "workos", title: "WorkOS" },
   youtube: { icon: "youtube", title: "YouTube" },
   zendesk: { icon: "zendesk", title: "Zendesk" },
-  zoho: { icon: "zoho", title: "Zoho" },
-  "zoho-people": { title: "Zoho People" },
+  zoho: { site: "https://www.zoho.com/", title: "Zoho" },
+  "zoho-people": { site: "https://www.zoho.com/", title: "Zoho People" },
 } as const satisfies Readonly<Record<string, Service>>;
