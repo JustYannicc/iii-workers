@@ -127,7 +127,7 @@ const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
         chat.deleted = true;
         return false;
       }
-      const { created } = yield* call(ensureChat, {
+      const { created, meta } = yield* call(ensureChat, {
         harness: AGENT,
         metadata: { agent: AGENT, t3_thread: chat.threadId },
         session_id: chat.sessionId,
@@ -141,7 +141,8 @@ const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
         return false;
       }
       yield* keepFate(chat.sessionId, "shown");
-      chat.title = created ? view.title : undefined;
+      // As it is there: setting it again would put the chat on top of the list.
+      chat.title = meta.title;
       chat.shown = created ? new Map() : yield* readShown(chat);
       const last = yield* call(turnStatus, { session_id: chat.sessionId });
       if (last?.status === "running" && last.turn_id !== null) {

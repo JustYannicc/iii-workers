@@ -247,6 +247,8 @@ test("a run in T3 stands in iii with its text and end, and a restart writes noth
         "assistant: Running them",
       ]);
       assert.equal(statusIn(stock, session), "running");
+      // Naming a chat again would put it on top of iii's list after every restart.
+      assert.equal(stock.renamed(), 0);
     })
   );
 });

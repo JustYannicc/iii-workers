@@ -36,6 +36,7 @@ export const harness = () => {
   let turns = 0;
   let isAway = false;
   let refusals = 0;
+  let renamed = 0;
 
   const sessionOf = (id: string) => {
     const known = sessions.get(id);
@@ -99,7 +100,7 @@ export const harness = () => {
         if (created) {
           sessionOf(session_id).title = title;
         }
-        return { created };
+        return { created, meta: { title: sessionOf(session_id).title } };
       })
     ),
     implement(listChats, () =>
@@ -109,6 +110,7 @@ export const harness = () => {
     ),
     implement(setMeta, ({ session_id, title }) =>
       Effect.sync(() => {
+        renamed += 1;
         sessionOf(session_id).title = title;
         return {};
       })
@@ -210,6 +212,7 @@ export const harness = () => {
     },
     live,
     refused: () => refusals,
+    renamed: () => renamed,
     sessions,
     write,
   };

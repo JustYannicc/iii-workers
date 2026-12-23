@@ -118,7 +118,10 @@ export const ensureChat = defineFunction({
     session_id: Schema.String,
     title: Schema.String,
   }),
-  output: Schema.Struct({ created: Schema.Boolean }),
+  output: Schema.Struct({
+    created: Schema.Boolean,
+    meta: Schema.Struct({ title: Schema.String }),
+  }),
 });
 
 export const listChats = defineFunction({
