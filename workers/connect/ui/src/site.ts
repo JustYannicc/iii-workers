@@ -14,7 +14,13 @@ export const fieldName = (name: string): string =>
     ? name.charAt(0).toLowerCase() + name.slice(1)
     : `the ${name}`;
 
+// A device of a tailnet may name a port; connect judges whether the tailnet is its own.
+const TAILNET_DEVICE = /^(?:[a-z0-9-]+\.){2}ts\.net:[1-9]\d{0,4}$/u;
+
 const validHost = (site: string): boolean => {
+  if (TAILNET_DEVICE.test(site)) {
+    return true;
+  }
   const address = `https://${site}`;
   return (
     hasHostLabels(site) &&

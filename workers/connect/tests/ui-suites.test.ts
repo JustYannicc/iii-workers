@@ -359,6 +359,8 @@ test("a suite needs an app only while the instance has none for it; a key is giv
   assert.deepEqual(of("zendesk")?.needsApp, {
     redirect: "https://engine.example.com:3111/connect/callback",
     site: "Your Zendesk subdomain",
+    siteExample: "your-company",
+    siteKind: "label",
   });
   // Google has its app; Todoist registers its own.
   assert.equal(of("google")?.needsApp, undefined);
