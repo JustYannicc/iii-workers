@@ -74,7 +74,9 @@ export const replaceFileLive = implement(replaceFile, (input) =>
     const { account, file, from } = input;
     yield* asApproved(account, file);
     const source = yield* asApproved(account, from);
-    // Nobody else can change what the person approved between their yes and this.
+    // Nobody else can change what the person approved between their yes and this, and no function an
+    // agent may call without asking changes a file's bytes. Should one ever, the approval has to name
+    // the content too, by Drive's md5Checksum.
     if (source.shared !== false || source.ownedByMe !== true) {
       return yield* refuse(
         403,

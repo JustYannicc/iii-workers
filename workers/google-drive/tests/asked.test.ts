@@ -122,6 +122,7 @@ test.each([
   ["text/csv", "+41 44 123 45 67;Ada (work)"],
   ["text/csv; charset=utf-8", "name,sum\nx,=B2+B3"],
   ["text/tab-separated-values", "a\tb (c)"],
+  ["text/csv", "d\n-5\n-6\nx (y)"],
 ])("a table without a function becomes a Sheet: %s %s", (type, text) => {
   assert.equal(isPlainTable(type, csv(text)), true);
 });
@@ -137,6 +138,11 @@ test.each([
   ["text/csv", 'x", "+5\n+IMAGE(A1)"'],
   ["text/csv", '"+5"&IMAGE(A1)'],
   ["text/csv", "a:+IMAGE(A1)"],
+  ["text/csv", "a,\u0085\u200B\u00A0+IMAGE(A1)"],
+  ["text/csv", '"+\nIMAGE(B1)"'],
+  ["text/csv", '"+\tIMAGE(B1)"'],
+  ["text/csv", "+'My tab'!A1&IMAGE(B1)"],
+  ["text/csv", '"+""a""&IMAGE(B1)"'],
   ["text/csv", "a\n\uFF1DIMAGE\uFF08B1\uFF09"],
   ["text/csv; charset=utf-16", "a"],
   ["text/csv; charset=utf-7", "+AD0-IMAGE+ACg-B1)"],
@@ -155,6 +161,22 @@ const table = (text: string) =>
     convert_to: "spreadsheet",
     name: "table",
   });
+
+test.each([
+  ["blank lines", "\n"],
+  ["spaces", " "],
+  ["signs", "-"],
+  ["quotes", '"'],
+  ["numbers", "-1\n"],
+])(
+  "a table of a few megabytes of %s is read through in a moment",
+  (_, text) => {
+    const bytes = csv(text.repeat(3_000_000 / text.length));
+    const started = performance.now();
+    isPlainTable("text/csv", bytes);
+    assert.ok(performance.now() - started < 5000);
+  }
+);
 
 test("an upload that may run a function is not made a Google Sheet", async () => {
   const { run, sent } = drive();
