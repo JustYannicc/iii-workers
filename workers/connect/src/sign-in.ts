@@ -136,10 +136,7 @@ interface Attempt {
   readonly onPage: boolean;
   /** The services the person left out, when they were asked. */
   readonly leftOut: readonly string[] | undefined;
-  /**
-   * What the person had left out when the press began, in every suite of the app; absent where
-   * nobody knew yet who it is, and in a record kept before this was.
-   */
+  /** What was left out when the press began (leftOutInApp); absent in a record kept before this was. */
   readonly leftOutThen: readonly string[] | undefined;
   /** What the same press asks for after this one, each a grant of its own (apart.ts). */
   readonly later: readonly (readonly OAuthService[])[];
@@ -155,14 +152,26 @@ interface Going {
   /** The provider's page the person confirmed for the press: every page of it is that one. */
   readonly page: string;
   readonly later: readonly (readonly OAuthService[])[];
-  /** What the person had left out when the press began (Attempt's). */
-  readonly leftOutThen: readonly string[];
+  /** What was left out when the press began (Attempt's). */
+  readonly leftOutThen: readonly string[] | undefined;
   readonly sofar: Finished;
 }
 
-/** What an account leaves out, each by the suite whose account says so: two may name one service. */
-const leftOutOn = ({ left_out: ids = [], service }: AccountRecord) =>
-  ids.map((id) => `${service}/${id}`);
+/**
+ * What an account leaves out, each by the suite and the person whose account says so: two accounts
+ * may name one service.
+ */
+const leftOutOn = ({ identity, left_out: ids = [], service }: AccountRecord) =>
+  ids.map((id) => `${service}/${id}/${identity.id}`);
+
+/**
+ * What is left out now on every account of an app (leftOutOn), whoever's it is: nobody knows who
+ * signs in when a press for a new account begins.
+ */
+const leftOutInApp = (suite: string) =>
+  accountsOfApp(suite).pipe(
+    Effect.map((records) => records.flatMap(leftOutOn))
+  );
 
 /** What a person leaves out now, on each of their accounts of an app (leftOutOn). */
 const leftOutBy = (suite: string, person: string) =>
@@ -174,18 +183,9 @@ const leftOutBy = (suite: string, person: string) =>
     )
   );
 
-/** What was left out when a sign-in starts on an account: a later page has the press's own. */
-const leftOutAtStart = (
-  going: Going | undefined,
-  existing: AccountRecord | undefined
-) => {
-  if (going !== undefined) {
-    return Effect.succeed(going.leftOutThen);
-  }
-  return existing === undefined
-    ? Effect.succeed(undefined)
-    : leftOutBy(existing.service, existing.identity.id);
-};
+/** What was left out when a sign-in starts: a later page has the press's own. */
+const leftOutAtStart = (going: Going | undefined, suite: string) =>
+  going === undefined ? leftOutInApp(suite) : Effect.succeed(going.leftOutThen);
 
 /**
  * The services the person took out since a press began: their later word, which no page of it undoes.
@@ -197,9 +197,11 @@ const takenOut = (
 ): readonly string[] =>
   then === undefined
     ? []
-    : current.flatMap((each) =>
-        then.includes(each) ? [] : [each.slice(each.indexOf("/") + 1)]
-      );
+    : current.flatMap((each) => {
+        // The person's id is the service's own, and may hold anything.
+        const [, id = ""] = each.split("/");
+        return then.includes(each) ? [] : [id];
+      });
 
 /**
  * Whether a renewal finds its account gone, or any service it would save off, as the account is
@@ -929,7 +931,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           onPage: yield* BegunOnPage,
           site: chosen,
           startedOn,
-          leftOutThen: yield* leftOutAtStart(going, existing),
+          leftOutThen: yield* leftOutAtStart(going, suiteOf(service)),
           verifier,
           later,
           page,
@@ -1323,7 +1325,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             sofar: undefined,
             startedOn:
               existing === undefined ? undefined : yield* accountIdOf(existing),
-            leftOutThen: yield* leftOutAtStart(undefined, existing),
+            leftOutThen: yield* leftOutInApp(suiteOf(service)),
             verifier: "",
           };
           return {
@@ -1374,14 +1376,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       ) {
         const withheld = [...before.withheld];
         const { identity } = before.record;
-        // Where nobody knew who it is when the press began: what they leave out as it is known.
-        const then =
-          attempt.leftOutThen ??
-          (yield* leftOutBy(before.record.service, identity.id).pipe(
-            Effect.catchDefect(() => Effect.succeed([]))
-          ));
         for (const [index, wanted] of attempt.later.entries()) {
-          const out = yield* takenOutOf(before.record, then);
+          const out = yield* takenOutOf(before.record, attempt.leftOutThen);
           const group = wanted.filter(({ id }) => !out.includes(id));
           const [first] = group;
           if (first === undefined) {
@@ -1409,7 +1405,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                 undefined,
                 {
                   later: attempt.later.slice(index + 1),
-                  leftOutThen: then,
+                  leftOutThen: attempt.leftOutThen,
                   page: attempt.page,
                   progress: attempt.progress,
                   sofar,
@@ -1528,10 +1524,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             {
               clientRef: reviewed?.ref ?? existing.client_ref,
               later,
-              leftOutThen: yield* leftOutBy(
-                existing.service,
-                existing.identity.id
-              ),
+              leftOutThen: yield* leftOutInApp(existing.service),
               onPage: yield* BegunOnPage,
               origin: yield* StartedFrom,
               page,
