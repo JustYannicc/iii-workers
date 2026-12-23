@@ -11,7 +11,7 @@ export type Limits = NonNullable<ResetResult["limits"]>;
 export type Unknown = Extract<AccountResets, { state: "unknown" }>["reason"];
 export type Outcome = ResetResult["outcome"];
 
-/** The accounts the proxy lists, as far as their resets need it. Never returned or logged. */
+/** The accounts the proxy lists, as far as their resets need it. Never logged. */
 export const ResetFiles = Schema.Struct({
   files: Schema.Array(
     Schema.Struct({
@@ -20,9 +20,13 @@ export const ResetFiles = Schema.Struct({
       disabled: Schema.optionalKey(Schema.Boolean),
       email: Schema.optionalKey(Schema.NullOr(Schema.String)),
       id_token: Schema.optionalKey(
-        Schema.Struct({ chatgpt_account_id: Schema.optionalKey(Schema.String) })
+        Schema.Struct({
+          chatgpt_account_id: Schema.optionalKey(Schema.String),
+          plan_type: Schema.optionalKey(Schema.String),
+        })
       ),
       provider: Schema.String,
+      rate_limit_tier: Schema.optionalKey(Schema.String),
     })
   ),
 });
@@ -41,6 +45,8 @@ export interface Reading {
   /** What tells the account from every other, only ever hashed. */
   readonly identity: string;
   readonly organization?: string;
+  /** The organization's name, when the vendor says it. */
+  readonly organizationName?: string | undefined;
   readonly unreadable: number;
   /** The limits, when the vendor states them in the same answer. */
   readonly windows?: Limits["windows"] | undefined;

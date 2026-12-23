@@ -33,6 +33,7 @@ export const useQuestion = (account: Account, confirm: Confirm) => {
     mode: "promise",
   });
   const readAgain = useAtomRefresh(State.resets);
+  const listAgain = useAtomRefresh(State.accounts);
   const { read: now } = useAtomValue(State.clock);
   const [problem, setProblem] = useState<string>();
 
@@ -56,7 +57,15 @@ export const useQuestion = (account: Account, confirm: Confirm) => {
       readAgain();
       return undefined;
     }
-    const { lines, title } = question(accountName(account), reset, entry);
+    const { holder } = entry;
+    // The row was drawn from an earlier list: the question is only ever about the account in it.
+    if (holder === undefined || accountName(holder) !== accountName(account)) {
+      setProblem(refusedText({ reason: "account_changed" }));
+      listAgain();
+      readAgain();
+      return undefined;
+    }
+    const { lines, title } = question(holder, reset, entry);
     const sure = await confirm({
       confirmLabel: "Use the reset",
       description: (

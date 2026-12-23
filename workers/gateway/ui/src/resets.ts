@@ -3,10 +3,13 @@
 import type {
   AccountResets,
   Reset,
+  ResetHolder,
   ResetProvider,
   ResetRefused,
   ResetResult,
 } from "../../src/resets-contract.ts";
+import { accountName, accountTag } from "./account-name.ts";
+import { planName } from "./format.ts";
 import { windowLabel } from "./limits.ts";
 import { formatMoment, readerFormat } from "./pool/moments.ts";
 import type { LimitWindow } from "./types.ts";
@@ -91,7 +94,7 @@ export const unknownText = (
 ) => {
   const vendor = vendorName(entry.provider);
   const reason = {
-    no_account_id: "the sign-in does not name its OpenAI account",
+    no_account_id: "the sign-in does not say whose OpenAI account it is",
     no_answer: `no answer from ${vendor}`,
     no_organization: `${vendor} did not say which organization the account belongs to`,
     no_record: "the gateway cannot read its record of earlier uses",
@@ -154,15 +157,34 @@ const affectedLines = (
   }
 };
 
+/** "Claude account anna@example.com · Max 20x · organization “Example” · claude-bbbbbb." */
+const holderText = (
+  holder: ResetHolder,
+  { index, provider }: Pick<ReadResets, "index" | "provider">
+) => {
+  const name = accountName(holder);
+  const tag = accountTag({ index, label: holder.label });
+  const parts = [
+    name === holder.label ? tag : name,
+    holder.plan === undefined ? undefined : planName(holder.plan),
+    holder.organization === undefined
+      ? undefined
+      : `organization “${holder.organization}”`,
+    name === holder.label ? undefined : tag,
+  ].filter((part) => part !== undefined);
+  return `${provider === "claude" ? "Claude" : "Codex"} account ${parts.join(" · ")}.`;
+};
+
 /**
- * The question before a use: what it refills, how those limits stand by themselves, that it is
- * final, and how many are left.
+ * The question before a use: whose account it is as just read, what it refills, how those limits
+ * stand by themselves, that it is final, and how many are left.
  */
 export const question = (
-  name: string,
+  holder: ResetHolder,
   reset: Reset,
-  { limits, provider }: Pick<ReadResets, "limits" | "provider">
+  entry: Pick<ReadResets, "index" | "limits" | "provider">
 ) => {
+  const { limits, provider } = entry;
   const vendor = vendorName(provider);
   const quoted = reset.says === undefined ? "" : ` It says: “${reset.says}”.`;
   const does = {
@@ -176,11 +198,12 @@ export const question = (
   const after = reset.left - 1;
   return {
     lines: [
+      holderText(holder, entry),
       does,
       ...affectedLines(reset.refills, limits?.windows ?? []),
       `This cannot be undone. Left of this kind afterwards: ${after === 0 ? "none" : after}.`,
     ],
-    title: `Use a limit reset on ${name}?`,
+    title: `Use a limit reset on ${accountName(holder)}?`,
   };
 };
 

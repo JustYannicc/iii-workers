@@ -1,4 +1,5 @@
 // Made-up limit resets for the page's tests and for looking at the page outside the console.
+import { present } from "../../src/fields.ts";
 import type {
   AccountResets,
   ResetResult,
@@ -115,7 +116,14 @@ export const fixtureResets = (scene: ResetScene = "available") => {
         return [
           scene === "moved"
             ? { ...entry, resets: [] }
-            : { ...entry, limits: before(kind) },
+            : {
+                ...entry,
+                holder: {
+                  label: account.label,
+                  ...present({ email: account.email, plan: account.plan }),
+                },
+                limits: before(kind),
+              },
         ];
       }),
       instance: "fixture",

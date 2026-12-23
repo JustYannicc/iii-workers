@@ -55,11 +55,31 @@ const ResetLine = Schema.Struct({
   ),
 });
 
+const Holder = Schema.Struct({
+  email: Schema.optionalKey(Schema.String),
+  label: Schema.String.annotate({
+    description:
+      "The label from the instance settings, or <kind>-<first 6 of index>.",
+  }),
+  organization: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "The organization's name, when Claude says it",
+    })
+  ),
+  plan: Schema.optionalKey(Schema.String),
+});
+
 const ResetAccount = Schema.Union([
   Schema.Struct({
     account: Schema.String.annotate({
       description: "A fingerprint of the vendor's account behind this index",
     }),
+    holder: Schema.optionalKey(
+      Holder.annotate({
+        description:
+          "Whose account the resets are, from the same read, for the question's words. Only when one account was asked for.",
+      })
+    ),
     index: Schema.String,
     limits: Schema.optionalKey(
       Limits.annotate({
@@ -182,6 +202,7 @@ export const resetUse = defineFunction({
 });
 
 export type AccountResets = typeof ResetAccount.Type;
+export type ResetHolder = typeof Holder.Type;
 export type Reset = typeof ResetLine.Type;
 export type ResetResult = typeof resetUse.output.Type;
 export type ResetProvider = typeof Provider.Type;

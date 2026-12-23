@@ -206,6 +206,7 @@ test("a turned-off account and one without an account id are unknown and nothing
     files: [
       { ...claudeActive, disabled: true },
       { ...codexIdle, id_token: { plan_type: "plus" } },
+      { ...codexIdle, auth_index: "no-address", email: null },
       apiKey,
       { ...claudeActive, account_type: "api_key", auth_index: "key" },
     ],
@@ -219,6 +220,7 @@ test("a turned-off account and one without an account id are unknown and nothing
     [
       [CLAUDE, "turned_off"],
       [CODEX, "no_account_id"],
+      ["no-address", "no_account_id"],
     ]
   );
   assert.deepEqual(calls, []);
@@ -237,6 +239,12 @@ test("one account read for the question brings its limits, and no other account 
       ["7d_Fable", 40],
     ]
   );
+  assert.deepEqual(found.holder, {
+    email: "active@example.com",
+    label: "claude-bbbbbb",
+    organization: "Example",
+  });
+  assertNothingPrivate(JSON.stringify(claude.events));
   assert.equal(found.limits?.observedAt, new Date(FIXTURE_NOW).toISOString());
   // Claude says both in one answer, so it is asked once.
   assert.deepEqual(
@@ -246,6 +254,11 @@ test("one account read for the question brings its limits, and no other account 
   const codex = world();
   const [credits] = await codex.check(CODEX);
   assert.ok(credits?.state === "read");
+  assert.deepEqual(credits.holder, {
+    email: "codex@example.com",
+    label: "codex-cccccc",
+    plan: "plus",
+  });
   assert.equal(credits.limits?.windows.length, 2);
   assert.deepEqual(
     codex.calls.map(({ url }) => url),

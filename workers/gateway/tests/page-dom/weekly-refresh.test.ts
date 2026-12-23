@@ -31,8 +31,10 @@ test("weekly gauges never reuse an old account list while an update is pending o
   assert.ok(meter());
   await act(async () => {
     await host.fire(setEnabled.id);
+    await vi.waitFor(() => {
+      assert.equal(reads, 2);
+    });
   });
-  assert.equal(reads, 2);
   assert.ok(meter() === null);
   await act(async () => {
     next.reject(new Error("Cannot refresh"));

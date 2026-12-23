@@ -24,6 +24,7 @@ import type { Account, SignInProvider } from "./types.ts";
 
 const ManagedAccountRow = ({
   account,
+  alike,
   announce,
   confirm,
   now,
@@ -32,6 +33,7 @@ const ManagedAccountRow = ({
   when,
 }: {
   account: Account;
+  alike: boolean;
   announce: Announce;
   confirm: ReturnType<typeof useConfirm>["confirm"];
   now: number;
@@ -98,6 +100,7 @@ const ManagedAccountRow = ({
     <AccountRow
       account={account}
       actions={row}
+      alike={alike}
       limits={limits}
       now={now}
       resets={line}
@@ -183,6 +186,11 @@ export const AccountsSection = ({
                 {members.map((account) => (
                   <ManagedAccountRow
                     account={account}
+                    alike={members.some(
+                      (other) =>
+                        other.index !== account.index &&
+                        accountName(other) === accountName(account)
+                    )}
                     announce={announce}
                     confirm={confirm}
                     onRemoved={onRemoved}
