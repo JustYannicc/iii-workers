@@ -173,9 +173,40 @@ test("a fare prices the very connection that leaves at the given time", async ()
   const priced = success(result);
   assert.equal(sent[0]?.url.searchParams.get("time"), "08:32");
   assert.equal(sent[1]?.method, "POST");
+  assert.equal(sent[1]?.through, "web::fetch");
   assert.deepEqual(sent[1]?.body, connection);
   assert.deepEqual(priced.second, { full: 53, half_fare: 26.5 });
   assert.equal(priced.journey.legs[0]?.line?.name, "IC 1");
+});
+
+test("a fare is priced through web::send where web::fetch only reads", async () => {
+  const { result, sent } = await run(
+    call(fare, {
+      departure: "2026-12-11T08:32:00+01:00",
+      from: "Basel SBB",
+      to: "Bern",
+    }),
+    (request) =>
+      request.url.pathname === "/v1/fare"
+        ? {
+            json: {
+              currency: "CHF",
+              fares: { "2nd": { full: 53, halfFare: 26.5 } },
+            },
+          }
+        : { json: { connections: [connection], from: BASEL, to: BERN } },
+    {},
+    { webOnlyReads: true }
+  );
+  assert.deepEqual(success(result).second, { full: 53, half_fare: 26.5 });
+  assert.deepEqual(
+    sent.map(({ method, through }) => [through, method]),
+    [
+      ["web::fetch", "GET"],
+      ["web::send", "POST"],
+    ]
+  );
+  assert.deepEqual(sent[1]?.body, connection);
 });
 
 test("a journey nobody can price is NotFound, not a refusal", async () => {

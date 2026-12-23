@@ -106,7 +106,7 @@ The catalogue functions read any dataset already. When one is used every day, gi
 
 ## Being a good client
 
-Every request goes out through `web::fetch`, with the `client_name` User-Agent and the `contact` when one is set. At most `requests_per_host` requests are open to one service at a time. Answers are reused while fresh: 30 seconds for departures and journeys, 2 minutes for disruptions, 5 minutes for warnings, an hour for forecasts and the catalogue, a day for stops and addresses. A failure is never reused. Kept answers take at most `cache_megabytes`.
+Every request goes out through `web::fetch`, with the `client_name` User-Agent and the `contact` when one is set. Pricing a journey is a `POST`: where `web::fetch` is kept to reads and refuses it as `read_only`, it goes through that worker's `web::send`. At most `requests_per_host` requests are open to one service at a time. Answers are reused while fresh: 30 seconds for departures and journeys, 2 minutes for disruptions, 5 minutes for warnings, an hour for forecasts and the catalogue, a day for stops and addresses. A failure is never reused. Kept answers take at most `cache_megabytes`.
 
 What each service publishes about its limits, and how the worker stays inside them:
 

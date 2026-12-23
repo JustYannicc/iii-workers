@@ -77,29 +77,41 @@ export class Sources extends Context.Service<Sources, SourcesShape>()(
   "swiss-open-data/Sources"
 ) {}
 
+const WebRequest = Schema.Struct({
+  headers: Schema.Record(Schema.String, Schema.String),
+  json: Schema.optionalKey(Schema.Json),
+  max_bytes: Schema.Int,
+  method: Schema.Literals(["GET", "POST"]),
+  response_format: Schema.Literal("base64"),
+  timeout_ms: Schema.Int,
+  url: Schema.String,
+});
+// The worker leaves absent fields out; null is accepted as well.
+const WebAnswer = Schema.Struct({
+  body: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  bytes_truncated: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  error: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  message: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  ok: Schema.Boolean,
+  status: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+});
+
 /** iii's web worker: outbound HTTP whose address guard checks every hop. */
 export const webFetch = defineFunction({
   description:
     "Outbound HTTP with an address guard on every hop (iii's web worker).",
   id: "web::fetch",
-  input: Schema.Struct({
-    headers: Schema.Record(Schema.String, Schema.String),
-    json: Schema.optionalKey(Schema.Json),
-    max_bytes: Schema.Int,
-    method: Schema.Literals(["GET", "POST"]),
-    response_format: Schema.Literal("base64"),
-    timeout_ms: Schema.Int,
-    url: Schema.String,
-  }),
-  // The worker leaves absent fields out; null is accepted as well.
-  output: Schema.Struct({
-    body: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    bytes_truncated: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-    error: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    message: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    ok: Schema.Boolean,
-    status: Schema.optionalKey(Schema.NullOr(Schema.Int)),
-  }),
+  input: WebRequest,
+  output: WebAnswer,
+});
+
+/** Where a web worker whose web::fetch only reads takes any other method. */
+export const webSend = defineFunction({
+  description:
+    "Outbound HTTP that is no read, on a web worker whose web::fetch only reads.",
+  id: "web::send",
+  input: WebRequest,
+  output: WebAnswer,
 });
 
 /** The full address a request goes to. */
@@ -183,7 +195,7 @@ export const makeSourcesLayer = (resolve: Resolve = systemResolve) =>
             new URL(address).host,
             now.requests_per_host
           );
-          const answer = yield* call(webFetch, {
+          const wanted = {
             headers: {
               accept: "application/json, text/csv, text/plain, */*",
               "user-agent": userAgentOf(now.client_name, now.contact),
@@ -194,9 +206,17 @@ export const makeSourcesLayer = (resolve: Resolve = systemResolve) =>
             response_format: "base64",
             timeout_ms: PATIENCE_MS,
             url: address,
-          }).pipe(
-            Effect.mapError((failed) =>
-              unavailable(`web::fetch: ${failed.message}`)
+          } as const;
+          const ask = (through: typeof webFetch) =>
+            call(through, wanted).pipe(
+              Effect.mapError((failed) =>
+                unavailable(`${through.id}: ${failed.message}`)
+              )
+            );
+          const answer = yield* ask(webFetch).pipe(
+            // A web::fetch that only reads has sent nothing when it says so.
+            Effect.flatMap((first) =>
+              first.error === "read_only" ? ask(webSend) : Effect.succeed(first)
             ),
             Semaphore.withPermits(permits, 1)
           );
