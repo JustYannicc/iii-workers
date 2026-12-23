@@ -64,7 +64,7 @@ export const thread = {
   worktreePath: null,
 };
 
-const snapshot = (
+export const snapshot = (
   projects: readonly Schema.Json[],
   threads: readonly Schema.Json[]
 ) => ({
@@ -84,14 +84,15 @@ export interface Asked {
 }
 
 /** What T3 answers one request: values of a stream, or the end of a call. */
-type Answer = (
+export type Answer = (
   asked: Asked
 ) =>
+  | { readonly breaks: "answer" | "socket" }
   | { readonly fail: Schema.Json }
   | { readonly stream: readonly Schema.Json[] }
   | { readonly value: Schema.Json };
 
-const usual: Answer = ({ tag }) =>
+export const usual: Answer = ({ tag }) =>
   tag === "orchestration.subscribeShell"
     ? {
         stream: [
@@ -147,6 +148,22 @@ export const standIn = (options: {
           const one = { payload: frame.payload, tag: frame.tag };
           asked.push(one);
           const answer = (options.answer ?? usual)(one);
+          if ("breaks" in answer) {
+            if (answer.breaks === "socket") {
+              ws.terminate();
+              return;
+            }
+            // T3 reports a defect of its own as the end of the call, on an open connection.
+            send({
+              _tag: "Exit",
+              exit: {
+                _tag: "Failure",
+                cause: [{ _tag: "Die", defect: "something broke" }],
+              },
+              requestId,
+            });
+            return;
+          }
           if ("stream" in answer) {
             sockets.set(ws, requestId);
             for (const value of answer.stream) {

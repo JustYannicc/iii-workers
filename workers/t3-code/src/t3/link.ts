@@ -2,6 +2,7 @@
 // opens a new one whenever T3 comes back.
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import {
+  Cause,
   Deferred,
   Effect,
   Layer,
@@ -17,7 +18,7 @@ import type { RpcClientError } from "effect/rpc/RpcClientError";
 import { Socket } from "effect/socket";
 
 import { T3Away, T3Refused } from "./failures.ts";
-import { listItem, T3Calls } from "./wire.ts";
+import { listItem, project, T3Calls, thread } from "./wire.ts";
 import type { Command, LaunchRequest, ListItem } from "./wire.ts";
 
 export interface T3Link {
@@ -42,7 +43,51 @@ export interface T3Link {
   ) => Stream.Stream<unknown, T3Away | T3Refused>;
 }
 
-const readListItem = Schema.decodeUnknownEffect(listItem);
+const readSent = Schema.decodeUnknownOption(listItem);
+const readProject = Schema.decodeUnknownOption(project);
+const readThread = Schema.decodeUnknownOption(thread);
+
+/** One item of T3's list; none for one this worker cannot read, which it says and passes over. */
+const readListItem = (
+  item: Parameters<typeof readSent>[0]
+): Effect.Effect<Option.Option<ListItem>> =>
+  Effect.gen(function* reading() {
+    const sent = Option.getOrUndefined(readSent(item));
+    if (sent === undefined) {
+      yield* Effect.logWarning(
+        "T3 Code sent a change of its list this worker cannot read"
+      );
+      return Option.none();
+    }
+    if (sent.kind !== "snapshot") {
+      return Option.some(sent);
+    }
+    const { snapshot } = sent;
+    const projects = snapshot.projects.flatMap((row) =>
+      Option.toArray(readProject(row))
+    );
+    const threads = snapshot.threads.flatMap((row) =>
+      Option.toArray(readThread(row))
+    );
+    const unread =
+      snapshot.projects.length +
+      snapshot.threads.length -
+      projects.length -
+      threads.length;
+    if (unread > 0) {
+      yield* Effect.logWarning(
+        `T3 Code sent ${unread} projects or threads this worker cannot read`
+      );
+    }
+    return Option.some(
+      sent.resolvedRepositoryIdentityRoots === undefined
+        ? { kind: "whole" as const, projects, threads }
+        : { kind: "projects" as const, projects }
+    );
+  });
+
+/** What T3 answers when it broke on a call: it may or may not have done it. */
+export const BROKE = "InternalError";
 
 /** T3's refusals keep their tag; a connection that broke during a call is T3 away. */
 const failed =
@@ -50,6 +95,20 @@ const failed =
     error._tag === "RpcClientError"
       ? new T3Away({ reason: "unreachable" })
       : new T3Refused({ call, refusal: error._tag });
+
+/**
+ * The end of a call as one of this worker's failures. T3 sends its own defects and interruptions
+ * as the end of a call, on a connection that stays open.
+ */
+const endOf =
+  (call: string) =>
+  (
+    cause: Cause.Cause<RpcClientError | { readonly _tag: string }>
+  ): T3Away | T3Refused =>
+    Option.match(Cause.findErrorOption(cause), {
+      onNone: () => new T3Refused({ call, refusal: BROKE }),
+      onSome: failed(call),
+    });
 
 // `ws` ends a handshake T3 answered with a status as an error event with this message.
 const REFUSED_STATUS = /^Unexpected server response: (?:401|403)$/u;
@@ -62,13 +121,20 @@ const turnedAway = ({ reason }: RpcClientError) =>
   Predicate.isString(reason.cause.message) &&
   REFUSED_STATUS.test(reason.cause.message);
 
+// What a header takes and T3's tokens are made of.
+const TOKEN = /^[\w.~+/=-]+$/u;
+
 /** Opens a connection to T3 at `address` with `token`; fails when T3 does not take it. */
 export const openLink = (address: string, token: Redacted.Redacted) =>
   Effect.gen(function* opening() {
+    const secret = Redacted.value(token).trim();
+    if (!TOKEN.test(secret)) {
+      return yield* new T3Away({ reason: "bad_token" });
+    }
     const opened = yield* Deferred.make<true, T3Away>();
     const lost = yield* Deferred.make<true>();
     const socket = Socket.layerWebSocket(address, {
-      headers: { authorization: `Bearer ${Redacted.value(token)}` },
+      headers: { authorization: `Bearer ${secret}` },
     }).pipe(Layer.provide(NodeWS.layerWebSocketConstructor));
     const protocol = RpcClient.layerProtocolSocket({
       onTransientError: (error) =>
@@ -102,27 +168,21 @@ export const openLink = (address: string, token: Redacted.Redacted) =>
     const link: T3Link = {
       dispatch: (command) =>
         calls["orchestration.dispatchCommand"](command).pipe(
-          Effect.mapError(failed(command.type))
+          Effect.catchCause((cause) => Effect.fail(endOf(command.type)(cause)))
         ),
       launch: (launch) =>
         calls["orchestration.launchThread"](launch).pipe(
-          Effect.mapError(failed("launchThread"))
+          Effect.catchCause((cause) =>
+            Effect.fail(endOf("launchThread")(cause))
+          )
         ),
       list: calls["orchestration.subscribeShell"]({
         requestCompletionMarker: true,
       }).pipe(
-        Stream.mapError(failed("subscribeShell")),
-        // An item this worker cannot read is said and passed over; the ones after it still count.
-        Stream.mapEffect((item) =>
-          readListItem(item).pipe(
-            Effect.map(Option.some),
-            Effect.catchTag("SchemaError", () =>
-              Effect.logWarning(
-                "T3 Code sent a change of its list this worker cannot read"
-              ).pipe(Effect.as(Option.none<ListItem>()))
-            )
-          )
+        Stream.catchCause((cause) =>
+          Stream.fail(endOf("subscribeShell")(cause))
         ),
+        Stream.mapEffect(readListItem),
         Stream.filter(Option.isSome),
         Stream.map((item) => item.value)
       ),
@@ -131,7 +191,11 @@ export const openLink = (address: string, token: Redacted.Redacted) =>
         calls["orchestration.subscribeThread"]({
           requestCompletionMarker: true,
           threadId,
-        }).pipe(Stream.mapError(failed("subscribeThread"))),
+        }).pipe(
+          Stream.catchCause((cause) =>
+            Stream.fail(endOf("subscribeThread")(cause))
+          )
+        ),
     };
     return link;
   });

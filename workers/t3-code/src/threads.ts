@@ -1,5 +1,7 @@
 // What any caller in iii may ask of T3 Code: its projects and threads, and a new thread.
-import { Effect, Random } from "effect";
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -8,11 +10,13 @@ import {
   projects,
   start,
   status,
+  T3Unanswered,
   threads,
 } from "./contracts.ts";
 import { idFor } from "./ids.ts";
 import { settings } from "./settings.ts";
-import { isListed } from "./t3/list.ts";
+import { BROKE } from "./t3/link.ts";
+import { isListed, openProjects } from "./t3/list.ts";
 import type { T3List } from "./t3/list.ts";
 import { T3 } from "./t3/t3.ts";
 import type { Project } from "./t3/wire.ts";
@@ -20,12 +24,6 @@ import type { Project } from "./t3/wire.ts";
 const THREADS_LISTED = 50;
 
 type ShownProject = (typeof projects.output.Type)["projects"][number];
-
-/** T3's projects without the archived ones. */
-const openProjects = (list: T3List) =>
-  [...list.projects.values()].filter(
-    (project) => (project.archivedAt ?? null) === null
-  );
 
 /** The one project `given` names, by id, folder or name. */
 export const findProject = (list: T3List, given: string) => {
@@ -68,7 +66,7 @@ export const statusLive = implement(status, () =>
     return state._tag === "Connected"
       ? {
           connected: true,
-          projects: state.list.projects.size,
+          projects: openProjects(state.list).length,
           since: state.since,
           threads: [...state.list.threads.values()].filter(isListed).length,
         }
@@ -149,28 +147,40 @@ export const startLive = implement(start, (input) =>
         provider: model.instanceId,
       },
     });
-    const request = input.request_id ?? String(yield* Random.nextInt);
+    const request =
+      input.request_id ?? (yield* Effect.sync(() => randomUUID()));
+    // The project and the message are part of it: two callers may count their requests alike.
+    const same = [request, project.id, input.message];
     const link = yield* t3.link;
-    const started = yield* link.launch({
-      commandId: idFor("start", request),
-      generateTitle: input.title === undefined,
-      initialMessage: {
-        attachments: [],
-        messageId: idFor("start-message", request),
-        text: input.message,
-      },
-      interactionMode: "default",
-      modelSelection: model,
-      projectId: project.id,
-      // As T3 starts its own: the agent may do what the person may.
-      runtimeMode: "full-access",
-      threadId: idFor("start-thread", request),
-      title: input.title ?? titleFrom(input.message),
-      workspaceStrategy:
-        input.worktree === undefined
-          ? { type: "root" }
-          : { baseRef: input.worktree, type: "worktree" },
-    });
+    const started = yield* link
+      .launch({
+        commandId: idFor("start", ...same),
+        generateTitle: input.title === undefined,
+        initialMessage: {
+          attachments: [],
+          messageId: idFor("start-message", ...same),
+          text: input.message,
+        },
+        interactionMode: "default",
+        modelSelection: model,
+        projectId: project.id,
+        // As T3 starts its own: the agent may do what the person may.
+        runtimeMode: "full-access",
+        threadId: idFor("start-thread", ...same),
+        title: input.title ?? titleFrom(input.message),
+        workspaceStrategy:
+          input.worktree === undefined
+            ? { type: "root" }
+            : { baseRef: input.worktree, type: "worktree" },
+      })
+      .pipe(
+        // T3 goes on with what it has taken, so a new request would start a second agent.
+        Effect.mapError((failure) =>
+          failure._tag === "T3Away" || failure.refusal === BROKE
+            ? new T3Unanswered({ request_id: request })
+            : failure
+        )
+      );
     log.set({ t3: { resumed: started.resumed, thread: started.threadId } });
     return { already_started: started.resumed, thread_id: started.threadId };
   })

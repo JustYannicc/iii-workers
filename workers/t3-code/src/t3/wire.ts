@@ -37,7 +37,11 @@ export const thread = Schema.Struct({
   id: Schema.String,
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.String)),
   latestRunId: Schema.NullOr(Schema.String),
-  lineage: Schema.Struct({ parentThreadId: Schema.NullOr(Schema.String) }),
+  lineage: Schema.Struct({
+    relationshipToParent: Schema.NullOr(Schema.String),
+    sideChat: Schema.optional(Schema.Boolean),
+    workflowStep: Schema.optional(Schema.Boolean),
+  }),
   modelSelection: modelChoice,
   pendingRuntimeRequest: Schema.NullOr(Waiting),
   projectId: Schema.String,
@@ -62,9 +66,9 @@ export const listItem = Schema.Union([
       Schema.Array(Schema.String)
     ),
     snapshot: Schema.Struct({
-      archivedThreads: Schema.Array(thread),
-      projects: Schema.Array(project),
-      threads: Schema.Array(thread),
+      // Read one by one (`link.ts`): a row T3 has changed must not hide all the others.
+      projects: Schema.Array(Schema.Unknown),
+      threads: Schema.Array(Schema.Unknown),
     }),
   }),
   Schema.Struct({ kind: Schema.Literal("synchronized") }),
@@ -84,7 +88,25 @@ export const listItem = Schema.Union([
     threadId: Schema.String,
   }),
 ]);
-export type ListItem = typeof listItem.Type;
+type SentItem = typeof listItem.Type;
+
+/** Every project and every thread that is not archived. */
+export interface WholeList {
+  readonly kind: "whole";
+  readonly projects: readonly Project[];
+  readonly threads: readonly Thread[];
+}
+
+/** Some projects, read again by T3; nothing about threads. */
+export interface SomeProjects {
+  readonly kind: "projects";
+  readonly projects: readonly Project[];
+}
+
+export type ListItem =
+  | Exclude<SentItem, { readonly kind: "snapshot" }>
+  | SomeProjects
+  | WholeList;
 
 /** What T3 answers a call it refuses: a tag and, for a person, a message. */
 const Refusal = Schema.Struct({

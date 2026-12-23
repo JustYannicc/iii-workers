@@ -4,9 +4,9 @@
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
-import { T3Away, T3Refused } from "./t3/failures.ts";
+import { awayReason, T3Away, T3Refused, T3Unanswered } from "./t3/failures.ts";
 
-export { T3Away, T3Refused } from "./t3/failures.ts";
+export { T3Away, T3Refused, T3Unanswered } from "./t3/failures.ts";
 
 /** No project of T3's has this id, name or folder, or two have this name. */
 export class NoSuchProject extends Schema.TaggedError<NoSuchProject>()(
@@ -39,9 +39,9 @@ export const status = defineFunction({
     connected: Schema.Boolean,
     projects: Schema.Int,
     reason: Schema.optionalKey(
-      Schema.Literals(["off", "no_token", "refused", "unreachable"]).annotate({
+      awayReason.annotate({
         description:
-          "off: the machine names no T3 Code. no_token: the token's secret cannot be read. refused: T3 Code does not take the token. unreachable: it does not answer.",
+          "off: the machine names no T3 Code. no_token: the token's secret cannot be read. bad_token: what the secret holds is no token. refused: T3 Code does not take the token. unreachable: it does not answer. failing: it answers with an error of its own.",
       })
     ),
     since: Schema.String,
@@ -108,7 +108,13 @@ export const threads = defineFunction({
 export const start = defineFunction({
   description:
     "Starts a thread in T3 Code: a coding agent works on the message in the project's folder, or in a worktree of its own. Answers as soon as T3 Code has taken it, not when the agent is done.",
-  error: Schema.Union([T3Away, T3Refused, NoSuchProject, NoModelChosen]),
+  error: Schema.Union([
+    T3Away,
+    T3Refused,
+    T3Unanswered,
+    NoSuchProject,
+    NoModelChosen,
+  ]),
   id: "t3-code::threads::start",
   input: Schema.Struct({
     message: Schema.NonEmptyString.annotate({
@@ -132,7 +138,7 @@ export const start = defineFunction({
     request_id: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          "Your own id for this request: the same one again answers the thread it started and starts nothing",
+          "Your own id for this request: with the same project and message again, it answers the thread it started and starts nothing",
       })
     ),
     title: Schema.optionalKey(
@@ -152,7 +158,7 @@ export const start = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     already_started: Schema.Boolean.annotate({
-      description: "The same request_id had started this thread before",
+      description: "This very request had started the thread before",
     }),
     thread_id: Schema.String,
   }),

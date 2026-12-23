@@ -15,6 +15,7 @@ import {
   status,
   T3Away,
   T3Refused,
+  T3Unanswered,
   threads,
 } from "../src/contracts.ts";
 import { settings } from "../src/settings.ts";
@@ -26,7 +27,8 @@ import {
   statusLive,
   threadsLive,
 } from "../src/threads.ts";
-import { project, standIn, thread } from "./stand-in.ts";
+import { project, snapshot, standIn, thread, usual } from "./stand-in.ts";
+import type { Asked } from "./stand-in.ts";
 
 const projectNamed = (id: string, title: string) => ({
   ...project,
@@ -114,7 +116,13 @@ test("an address becomes T3's socket, and nothing else does", () => {
     socketAddress("unix:/run/t3-bridge/t3.sock"),
     "ws+unix:/run/t3-bridge/t3.sock:/ws?orchestrationProtocol=2"
   );
-  for (const nothing of [undefined, "", "t3.sock", "file:///etc/passwd"]) {
+  for (const nothing of [
+    undefined,
+    "",
+    "t3.sock",
+    "file:///etc/passwd",
+    "unix:/run/with space/t3.sock",
+  ]) {
     assert.equal(socketAddress(nothing), undefined);
   }
 });
@@ -172,7 +180,11 @@ test("a sub-agent's thread is not listed, and a change T3 sends is", async () =>
             thread: {
               ...thread,
               id: "th-child",
-              lineage: { parentThreadId: "th-1" },
+              lineage: {
+                ...thread.lineage,
+                parentThreadId: "th-1",
+                relationshipToParent: "subagent",
+              },
             },
           });
           t3.send({ kind: "something-newer", sequence: 41 });
@@ -357,6 +369,141 @@ test("says which project or model is missing, and what T3 refused by its kind on
           assert.ok(!JSON.stringify(refused).includes("secret-plan"));
         })
       );
+    })
+  );
+});
+
+const isList = ({ tag }: Asked) => tag === "orchestration.subscribeShell";
+
+test("a defect of T3's own ends in a new connection, not in a frozen list", async () => {
+  await run(
+    Effect.gen(function* recovering() {
+      let isBroken = true;
+      const t3 = yield* standIn({
+        answer: (asked) =>
+          isList(asked) && isBroken ? { breaks: "answer" } : usual(asked),
+        token: () => "good",
+      });
+      yield* against(
+        t3.url,
+        () => "good"
+      )(() =>
+        Effect.gen(function* asking() {
+          yield* until(
+            "T3's own error",
+            call(status, {}).pipe(
+              Effect.map((answer) => answer.reason === "failing")
+            )
+          );
+          isBroken = false;
+          yield* until("the new connection", connected);
+        })
+      );
+    })
+  );
+});
+
+test("a start whose answer is lost says so, and the same request again is the same thread", async () => {
+  await run(
+    Effect.gen(function* losing() {
+      let isLosing = true;
+      const t3 = yield* standIn({
+        answer: (asked) =>
+          !isList(asked) && isLosing ? { breaks: "socket" } : usual(asked),
+        token: () => "good",
+      });
+      yield* against(t3.url, () => "good", { model: "m", provider: "codex" })(
+        () =>
+          Effect.gen(function* asking() {
+            yield* until("the connection", connected);
+            const request = { message: "x", project: "p-demo" };
+            const lost = yield* failing(request);
+            assert.ok(lost instanceof T3Unanswered);
+            isLosing = false;
+            yield* until(
+              "the next connection",
+              call(start, { ...request, request_id: lost.request_id }).pipe(
+                Effect.as(true)
+              )
+            );
+            const ids = t3.asked
+              .filter((asked) => !isList(asked))
+              .map(({ payload }) => payload);
+            assert.equal(ids.length, 2);
+            assert.deepEqual(ids[0], ids[1]);
+            // Another caller's request that happens to carry the same id is another one.
+            yield* call(start, {
+              message: "y",
+              project: "p-demo",
+              request_id: lost.request_id,
+            });
+            assert.notDeepEqual(t3.asked.at(-1)?.payload, ids[1]);
+          })
+      );
+    })
+  );
+});
+
+test("a row T3 has changed hides only itself, and a fork is listed", async () => {
+  await run(
+    Effect.gen(function* reading() {
+      const fork = {
+        ...thread,
+        id: "th-fork",
+        lineage: {
+          ...thread.lineage,
+          parentThreadId: "th-1",
+          relationshipToParent: "fork",
+        },
+      };
+      const t3 = yield* standIn({
+        answer: (asked) =>
+          isList(asked)
+            ? {
+                stream: [
+                  { kind: "synchronized" },
+                  snapshot([project], [{ id: "th-new-shape" }, fork]),
+                ],
+              }
+            : usual(asked),
+        token: () => "good",
+      });
+      yield* against(
+        t3.url,
+        () => "good"
+      )(() =>
+        Effect.gen(function* asking() {
+          yield* until("the connection", connected);
+          const listed = yield* call(threads, {});
+          assert.deepEqual(
+            listed.threads.map(({ thread_id }) => thread_id),
+            ["th-fork"]
+          );
+        })
+      );
+    })
+  );
+});
+
+test("a secret that holds no token is named, and one with a line end works", async () => {
+  await run(
+    Effect.gen(function* tokens() {
+      const t3 = yield* standIn({ token: () => "good" });
+      yield* against(
+        t3.url,
+        () => "two words\nand a line"
+      )(() =>
+        until(
+          "the bad token",
+          call(status, {}).pipe(
+            Effect.map((answer) => answer.reason === "bad_token")
+          )
+        )
+      );
+      yield* against(
+        t3.url,
+        () => "good\n"
+      )(() => until("the connection", connected));
     })
   );
 });

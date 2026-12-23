@@ -37,7 +37,7 @@ It needs iii's `secrets` and a running T3 Code that speaks orchestration protoco
    # { "thread_id": "iii:…", "already_started": false }
    ```
 
-A new token counts within 15 seconds, without a restart.
+A new token counts at the next connection, without a restart: within 15 seconds while T3 Code refuses the old one.
 
 ## Configuration
 
@@ -51,20 +51,20 @@ Where the token goes is the machine's to say, never a setting:
 
 | Environment | What it is |
 | --- | --- |
-| `T3_CODE_URL` | T3 Code's address over http or https, such as `http://127.0.0.1:3773`, or `unix:/path/to.sock` for a Unix socket. Unset, the worker runs without T3 Code and says `off` |
+| `T3_CODE_URL` | T3 Code's address over http or https, such as `http://127.0.0.1:3773`, or `unix:/path/to.sock` for a Unix socket (letters, digits, `.`, `_`, `-` and `/`). Unset, the worker runs without T3 Code and says `off` |
 
 ## Functions
 
-- `t3-code::status`: whether T3 Code is connected, and if not, why (`off`, `no_token`, `refused`, `unreachable`).
+- `t3-code::status`: whether T3 Code is connected, and if not, why (`off`, `no_token`, `bad_token`, `refused`, `unreachable`, `failing`).
 - `t3-code::projects::list`: T3 Code's projects.
-- `t3-code::threads::list`: its threads that are not archived, the last changed first. A sub-agent's thread is left out.
-- `t3-code::threads::start`: a new thread with its first message. It answers as soon as T3 Code has taken the thread, not when the agent is done. With the same `request_id` again it answers the same thread and starts nothing.
+- `t3-code::threads::list`: its threads that are not archived, the last changed first. What T3 Code shows inside another thread is left out: a sub-agent's thread, a side chat, a workflow's step.
+- `t3-code::threads::start`: a new thread with its first message. It answers as soon as T3 Code has taken the thread, not when the agent is done. With the same `request_id`, project and message again it answers the same thread and starts nothing.
 
-A new thread runs with full access, as T3 Code starts its own: the agent may do in the project what the person may. Agents in iii may call it without approval.
+A new thread runs with full access, as T3 Code starts its own: the agent may do in the project what the person may, any command included. So no rule lets an agent in iii call `threads::start` by itself: list it in the approval gate's `always_ask`.
 
 ## What T3 Code refuses
 
-A refusal arrives as `T3Refused` with T3 Code's own error tag, never its words, which may name a folder or a branch. While there is no connection, calls fail with `T3Away` and the reason.
+A refusal arrives as `T3Refused` with T3 Code's own error tag, never its words, which may name a folder or a branch. While there is no connection, calls fail with `T3Away` and the reason. When the connection breaks during `threads::start`, T3 Code may have started the thread: the call fails with `T3Unanswered`, and the same call with its `request_id` finds out without starting a second one.
 
 ## Building on the connection
 

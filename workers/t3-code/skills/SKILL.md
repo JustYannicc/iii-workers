@@ -16,10 +16,10 @@ T3 Code runs coding agents in a person's projects, one thread per task. This wor
 ## Boundaries
 
 - `t3-code::threads::start` answers once T3 Code has taken the thread. The agent works on after that; look at the thread's `status` later instead of waiting.
-- Give a `request_id` when the same request may be sent twice: the second answers the thread the first one started.
+- `T3Unanswered`: the thread may have started. Send the same call again with the `request_id` the failure names; without it a second agent starts.
 - `NoSuchProject` with `found` above 0 means several projects share the name: use a `project_id` from `t3-code::projects::list`.
 - `NoModelChosen`: give `provider` and `model` together. The project and the settings have no default.
-- `T3Away` says why T3 Code is not connected. `refused` and `no_token` need a person: the token has to be issued anew.
+- `T3Away` says why T3 Code is not connected. `refused`, `no_token` and `bad_token` need a person: the token has to be issued anew. `unreachable` and `failing` pass by themselves.
 
 ## Functions
 

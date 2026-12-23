@@ -4,6 +4,7 @@ import { PROTOCOL } from "./wire.ts";
 
 const PATH = `/ws?orchestrationProtocol=${PROTOCOL}`;
 const UNIX = "unix:";
+const FILE = /^\/[\w./-]+$/u;
 
 /**
  * The address of T3's socket for `T3_CODE_URL`: an http or https address, or `unix:` and the path of
@@ -11,9 +12,11 @@ const UNIX = "unix:";
  */
 export const socketAddress = (given: string | undefined) => {
   const text = given?.trim() ?? "";
-  if (text.startsWith(`${UNIX}/`)) {
-    // ws's own form for a Unix socket: ws+unix:<file>:<path>.
-    return `ws+unix:${text.slice(UNIX.length)}:${PATH}`;
+  if (text.startsWith(UNIX)) {
+    const file = text.slice(UNIX.length);
+    // ws's own form for a Unix socket: ws+unix:<file>:<path>. It reads it as a URL, so a file with
+    // any other character would become another one.
+    return FILE.test(file) ? `ws+unix:${file}:${PATH}` : undefined;
   }
   if (!URL.canParse(text)) {
     return;

@@ -26,14 +26,12 @@ const withRow = <Row extends { readonly id: string }>(
 /** `list` after T3 sent `item`. */
 export const applyItem = (list: T3List, item: ListItem): T3List => {
   switch (item.kind) {
-    case "snapshot": {
-      const { projects, threads } = item.snapshot;
-      if (item.resolvedRepositoryIdentityRoots === undefined) {
-        return { projects: byId(projects), threads: byId(threads) };
-      }
-      // Some projects read again, and nothing said about threads.
+    case "whole": {
+      return { projects: byId(item.projects), threads: byId(item.threads) };
+    }
+    case "projects": {
       return {
-        projects: new Map([...list.projects, ...byId(projects)]),
+        projects: new Map([...list.projects, ...byId(item.projects)]),
         threads: list.threads,
       };
     }
@@ -66,6 +64,18 @@ export const applyItem = (list: T3List, item: ListItem): T3List => {
   }
 };
 
-/** A thread a person sees in T3's list: not a sub-agent's, not deleted. */
-export const isListed = (thread: Thread) =>
-  thread.deletedAt === null && thread.lineage.parentThreadId === null;
+/**
+ * A thread that stands in T3's own list (its `isListedThreadLineage`): a fork does, a sub-agent's
+ * thread, a side chat and a workflow's step stand inside another one's view.
+ */
+export const isListed = ({ deletedAt, lineage }: Thread) =>
+  deletedAt === null &&
+  lineage.relationshipToParent !== "subagent" &&
+  lineage.sideChat !== true &&
+  lineage.workflowStep !== true;
+
+/** T3's projects without the archived ones. */
+export const openProjects = (list: T3List) =>
+  [...list.projects.values()].filter(
+    (project) => (project.archivedAt ?? null) === null
+  );
