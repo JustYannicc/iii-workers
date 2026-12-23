@@ -39,6 +39,8 @@ Each connection carries one newline-terminated JSON object with `title`, `messag
 
 A durable reservation prevents duplicate dispatch across restarts. Service acceptance does not confirm the phone rang. Only definite refusals are eligible for retry. Cron retries ordinary notices for up to a day. Inbox alone may retry its refused notices after checking they still wait. A crash during dispatch can lose a notice. Unconfirmed attempts are never sent again automatically. `notify::status` counts unknown attempts for two days from the first attempt, expired notices for a day after expiry and Inbox refusals for a day after the last retry time. Disappearing from the display never authorizes a resend. Receipts have no automatic expiry. Monitor state growth and keep the state store private.
 
+Read `notify::status` on opening and reconnecting. Observe the private `notify::on-status-change` event for a snapshot on the first observed update and then on changes. It carries only `pending`, `retrying`, `unknown`, `expired` and `storageFailure`. Updates can coalesce. Only the `retrying` subset of pending notices is retried automatically by notify. Expired notices went unsent for a day and retries stopped. A storage failure means iii had trouble saving or checking alerts. Counts may be incomplete. Check Inbox. A healthy sweep clears the warning.
+
 For a settled item Inbox can ask for withdrawal by delivery ID. The publisher receives `{"withdraw":"<receipt>"}` and sends a native ntfy delete event for that sequence. The original remains in the cache until it expires. A device may still sound before it receives the deletion. Opening a decision link must never decide anything.
 
 ## How it stays the person's

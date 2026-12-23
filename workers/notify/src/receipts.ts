@@ -6,6 +6,7 @@ import { CurrentInvocation, implement } from "iii-effect";
 
 import { delivery, withdraw } from "./contracts.ts";
 import { publish } from "./ntfy.ts";
+import { refreshStatus } from "./status-change.ts";
 import { lookup, replace } from "./store.ts";
 
 const runtimePath = (path: string) => {
@@ -88,7 +89,7 @@ export const dismiss = (
     return {
       status: changed ? ("withdrawn" as const) : ("unconfirmed" as const),
     };
-  });
+  }).pipe(Effect.ensuring(refreshStatus));
 
 export const withdrawLive = implement(withdraw, ({ deliveryId }) =>
   Effect.gen(function* withdrawNotice() {

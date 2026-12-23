@@ -4,9 +4,10 @@ import { Effect, Layer, Schedule } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { statusLive, sweep } from "./outbox.ts";
+import { report, statusLive, sweep } from "./outbox.ts";
 import { receiptLive, withdrawLive } from "./receipts.ts";
 import { notifyLive } from "./send.ts";
+import { statusChangedLive, statusUpdates } from "./status-change.ts";
 import { checkNamespace } from "./store.ts";
 
 const worker = layer({
@@ -23,15 +24,27 @@ const phone = () =>
       Effect.retry({ times: 5, schedule: Schedule.spaced("1 second") }),
       Effect.as(
         Layer.merge(
-          serve(notifyLive, statusLive, receiptLive, withdrawLive),
+          serve(
+            notifyLive,
+            statusLive,
+            statusChangedLive,
+            receiptLive,
+            withdrawLive
+          ),
           sweep().layer
-        )
+        ).pipe(Layer.provide(statusUpdates(report)))
       )
     )
   );
 runMain(
   (process.env.NOTIFY_BACKEND === "ntfy"
     ? phone()
-    : serve(notifyLive, statusLive, receiptLive, withdrawLive)
+    : serve(
+        notifyLive,
+        statusLive,
+        statusChangedLive,
+        receiptLive,
+        withdrawLive
+      )
   ).pipe(Layer.provide(worker))
 );
