@@ -7,20 +7,24 @@ import type { McpAccountRow } from "./mcp-accounts.ts";
 import { grantMcpAccess, stopMcpAccess } from "./state.ts";
 
 const STATUS = {
-  granted: "All agents may use reviewed reads for this sign-in.",
-  off: "Agent access is off.",
-  previous: "Access was for a previous sign-in. Allow again for this one.",
-  unknown: "A grant is saved. This sign-in could not be checked.",
+  granted: "All agents can read through this account.",
+  off: "Agents can't use this account.",
+  previous:
+    "Agents could read through your last sign-in. Allow it again for this one.",
+  unknown: "Agents were allowed to read here. Can't check that right now.",
 };
 
 export const AgentAccess = ({
   row,
+  title,
   busy,
   canGrant,
   confirm,
   run,
 }: {
   row: McpAccountRow;
+  /** What the account is called on its row. */
+  title: string;
   busy: boolean;
   canGrant: boolean;
   confirm: ReturnType<typeof useConfirm>["confirm"];
@@ -35,13 +39,16 @@ export const AgentAccess = ({
   const { generation, revision, state } = access;
   const status =
     state === "unknown" && row.state === "sign_in_again"
-      ? "A grant is saved. Sign in again to check agent access."
+      ? "Agents were allowed to read here. Sign in again to check that."
       : STATUS[state];
   const allow = async () => {
     if (
       generation === undefined ||
       !(await confirm({
-        title: `Allow all agents to read Cloudflare through ${label}?`,
+        title:
+          title === "Cloudflare"
+            ? "Allow all agents to read Cloudflare?"
+            : `Allow all agents to read Cloudflare through ${title}?`,
         description:
           "Agents can read data through the approved tools without asking each time. Access ends when you stop it or change sign-ins.",
         confirmLabel: "Allow agent reads",
@@ -51,13 +58,13 @@ export const AgentAccess = ({
     }
     await run(async () => {
       await grant({ service: "cloudflare", label, generation, revision });
-      return `Allowed agent reads for ${label}.`;
+      return `Allowed agent reads for ${title}.`;
     });
   };
   const revoke = () => {
     void run(async () => {
       await stop({ service: "cloudflare", label });
-      return `Stopped agent access for ${label}.`;
+      return `Stopped agent access for ${title}.`;
     });
   };
   return (
@@ -67,7 +74,7 @@ export const AgentAccess = ({
         generation !== undefined &&
         (state === "off" || state === "previous") && (
           <Button
-            aria-label={`Allow agent reads for ${label}`}
+            aria-label={`Allow agent reads for ${title}`}
             disabled={busy}
             onClick={() => {
               void allow();
@@ -80,7 +87,7 @@ export const AgentAccess = ({
         )}
       {state !== "off" && (
         <Button
-          aria-label={`Stop agent access for ${label}`}
+          aria-label={`Stop agent access for ${title}`}
           disabled={busy}
           onClick={revoke}
           size="sm"

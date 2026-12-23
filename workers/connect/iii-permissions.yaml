@@ -100,7 +100,7 @@ rules:
   - "!connect::mcp-clients::*"
   # The signed-in listener's clients: client-auth reads the digests and functions, the page makes and takes back.
   - "!connect::engine-clients::*"
-  # An MCP server's accounts as mcp-client entries: added, signed in and out, and removed on the
+  # An MCP server's accounts as mcp-client entries: added, signed in and out, named and removed on the
   # page. Adding one approves an entry in mcp-client, so it is the person's alone.
   - "!connect::mcp-accounts::*"
   # Only the person changes grants. Only mcp-access reads the recorded bindings.
