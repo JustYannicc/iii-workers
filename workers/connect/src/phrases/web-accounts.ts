@@ -20,7 +20,7 @@ export const webAccountsPhrases = {
   "web-accounts.reason.sign-in-incomplete":
     "Time ran out or the tab closed. Sign in again and press Continue when you finish.",
   "web-accounts.reason.sign-in-unavailable":
-    "This server couldn’t check or save your sign-in. Try again. If it keeps happening, ask the server operator for help.",
+    "Your sign-in couldn’t be checked or saved. Try again in a moment.",
   "web-accounts.why.consent": "consent",
   "web-accounts.why.unexpected-redirect": "unexpected_redirect",
   "web-accounts.reason.consent":

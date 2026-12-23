@@ -8,8 +8,9 @@ import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
 import { catalogue } from "../../ui/src/service-list.ts";
+import { keptSort } from "../../ui/src/service-sort.ts";
 import { Services, targetRow } from "../../ui/src/services.tsx";
-import type { Account, Snapshot } from "../../ui/src/suites.ts";
+import type { Account } from "../../ui/src/suites.ts";
 import { apps, chat, keyAccount, listed, service } from "../service-answers.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -47,11 +48,7 @@ test("a sign-in's tab that came back names the row of its service", () => {
   assert.equal(targetRow(back("nobody"), rows, listed.services), undefined);
 });
 
-const page = (
-  alternative = false,
-  refused: Snapshot["refused_registrations"] = [],
-  managed = false
-) => {
+const page = (alternative = false, managed = false) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -115,7 +112,6 @@ const page = (
       act(() => {
         root.render(
           createElement(Services, {
-            refused,
             active: new Set(
               active ? [alternative ? "audible" : "example"] : []
             ),
@@ -169,67 +165,59 @@ const broken: Account = {
   status: "needs_sign_in",
 };
 
-test("refusals sort with services and count only toward attention", () => {
-  const { show, container, select, selected } = page(false, [
-    {
-      count: 3,
-      last_at: new Date(0).toISOString(),
-      said: "the registration sentence",
-      said_id: "services.bad-id",
-      worker: "notes",
-    },
-  ]);
-  show([broken], false);
-  assert.match(container.textContent, /0 of 1 connected, 2 need attention\./u);
-  assert.match(container.textContent, /Needs attention2/u);
-  const entries = () => [...selected().querySelectorAll("li")];
-  for (const tab of ["All", "Needs attention"]) {
-    select(tab);
-    const rows = entries();
-    assert.equal(rows.length, 2);
-    assert.equal(rows[0]?.textContent, "Example");
-    assert.match(
-      rows[1]?.textContent ?? "",
-      /^notes tried.*The service id must/u
-    );
-    assert.equal(rows[1]?.querySelector("button, a, input"), null);
-  }
-  for (const tab of ["Connected", "Available"]) {
-    select(tab);
-    assert.equal(entries().length, 0);
-  }
-});
-
-test("MCP accounts share the sorted list and counts with suites and refusals", () => {
-  const { show, container, select, selected } = page(
-    false,
-    [
-      {
-        count: 1,
-        last_at: new Date(0).toISOString(),
-        said: "failed",
-        said_id: "services.bad-id",
-        worker: "delta",
-      },
-    ],
-    true
-  );
+test("MCP accounts share the sorted list and counts with suites", () => {
+  const { show, container, select, selected } = page(false, true);
   show([broken], false);
   const names = () =>
     [...selected().querySelectorAll("li")].map((row) => row.textContent);
-  assert.match(container.textContent, /1 of 2 connected, 2 need attention\./u);
-  assert.equal(names().length, 3);
-  assert.equal(names()[0], "Cloudflare 2");
-  assert.match(names()[1] ?? "", /^delta tried/u);
-  assert.equal(names()[2], "Example");
+  assert.match(container.textContent, /1 of 2 connected, 1 needs attention\./u);
+  assert.deepEqual(names(), ["Cloudflare 2", "Example"]);
   select("Connected");
   assert.deepEqual(names(), ["Cloudflare 2"]);
   select("Needs attention");
-  assert.equal(names().length, 2);
-  assert.match(names()[0] ?? "", /^delta tried/u);
-  assert.equal(names()[1], "Example");
+  assert.deepEqual(names(), ["Example"]);
   select("Available");
   assert.deepEqual(names(), []);
+});
+
+test("the order picked puts those first, by name within them, and is there when the page opens again", async () => {
+  onTestFinished(() => {
+    localStorage.clear();
+  });
+  const first = page(false, true);
+  first.show([broken], false);
+  const names = (view: ReturnType<typeof page>) =>
+    [...view.selected().querySelectorAll("li")].map((row) => row.textContent);
+  assert.deepEqual(names(first), ["Cloudflare 2", "Example"]);
+  const picker = first.container.querySelector<HTMLElement>(
+    '[aria-label="Sort services by"]'
+  );
+  assert.ok(picker);
+  assert.match(picker.textContent, /^Name/u);
+  await act(async () => {
+    picker.click();
+    await Promise.resolve();
+  });
+  const choice = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((each) => each.textContent === "Needs attention first");
+  assert.ok(choice);
+  await act(async () => {
+    choice.click();
+    await Promise.resolve();
+  });
+  assert.deepEqual(names(first), ["Example", "Cloudflare 2"]);
+  const again = page(false, true);
+  again.show([broken], false);
+  assert.deepEqual(names(again), ["Example", "Cloudflare 2"]);
+});
+
+test("a kept order this page does not know lists by name", () => {
+  onTestFinished(() => {
+    localStorage.clear();
+  });
+  localStorage.setItem("connect.services-sort", "by colour");
+  assert.equal(keptSort(), "name");
 });
 
 test("a workspace request reveals and focuses the service once, even after filtering", () => {

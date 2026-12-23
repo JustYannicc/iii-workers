@@ -136,7 +136,6 @@ const ListedServices = (props: { confirm: Confirm; openTab: OpenTab }) => {
   return createElement(Services, {
     rows,
     services: data.services,
-    refused: [],
     onStart: constVoid,
     render: (suite) =>
       createElement(

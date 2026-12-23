@@ -28,7 +28,6 @@ const Listing = () => {
   );
   return createElement(Services, {
     rows,
-    refused: [],
     render: () => null,
     renderMcp: () => null,
     renderStep: () => null,

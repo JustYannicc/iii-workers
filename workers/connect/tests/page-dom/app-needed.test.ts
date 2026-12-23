@@ -173,10 +173,7 @@ const existingClient: OAuthApp = {
   isDefault: false,
   name: "Work",
   redirects: {
-    changed: true,
     from: { how: "Open the app settings.", url: "https://example.com/apps" },
-    next: "https://auth.example.com/connect/callback",
-    recorded: "https://old.example.com/connect/callback",
     redirect: "https://engine.example.com/connect/callback",
   },
   ref: "app123",
@@ -414,7 +411,6 @@ test("editing a bound client keeps its ID, shows redirects and never reads back 
   );
   assert.doesNotMatch(container.textContent, /keep the saved secret/u);
   assert.doesNotMatch(container.textContent ?? "", /old\.example/u);
-  assert.match(container.textContent ?? "", /After the move/u);
   assert.equal(
     container.querySelector("code")?.textContent,
     existingClient.redirects.redirect

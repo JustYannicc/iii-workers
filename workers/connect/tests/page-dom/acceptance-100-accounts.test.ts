@@ -62,7 +62,6 @@ test("one of a hundred accounts needs attention and reconnects by its own name",
           { value: new Map([[tasks.id, { ready: true }]]) },
           createElement(Services, {
             rows,
-            refused: [],
             onStart: (_, action) => {
               starts.push(action);
             },

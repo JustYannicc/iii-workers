@@ -235,6 +235,12 @@ export const noteRegistration = (id: string, failure?: ServiceRejected) =>
       worker,
     };
     if (before === undefined) {
+      // The Connections page says nothing of it: only whoever runs the server can mend it.
+      yield* Effect.logWarning("A service's registration was refused", {
+        said: entry.said,
+        service,
+        worker,
+      });
       return yield* add(history, key, entry, at);
     }
     yield* keep(rows, key, entry, at);

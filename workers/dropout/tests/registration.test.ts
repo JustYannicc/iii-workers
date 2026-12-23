@@ -47,7 +47,7 @@ test("starting the worker registers the matching service and site", async () => 
   );
   assert.deepEqual(service, web.service);
   assert.equal(service.id, "dropout");
-  assert.equal(service.name, "Dropout (lists untried with a real account)");
+  assert.equal(service.name, "Dropout");
   assert.equal(service.connecting, undefined);
   assert.equal(service.vendor_site, "https://www.dropout.tv");
   assert.deepEqual(site, {

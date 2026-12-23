@@ -66,13 +66,10 @@ const type = (form: HTMLFormElement, part: string, text: string) => {
 const checkRegistration = async (form: HTMLElement) => {
   assert.deepEqual(
     [...form.querySelectorAll("dd code")].map((item) => item.textContent),
-    [current, target]
+    [current]
   );
   await click(form, "Copy the redirect address");
   assert.equal(await navigator.clipboard.readText(), current);
-  await click(form, "Copy the planned redirect address");
-  assert.equal(await navigator.clipboard.readText(), target);
-  assert.match(form.textContent, /Not in use yet/u);
 };
 const add = async (
   container: HTMLElement,
@@ -118,7 +115,9 @@ const choose = async (
     });
     scope = form;
   }
-  const trigger = scope.querySelector<HTMLElement>('[role="combobox"]');
+  const trigger = scope.querySelector<HTMLElement>(
+    '[role="combobox"]:not([aria-label="Sort services by"])'
+  );
   assert.ok(trigger, scope.textContent);
   await act(async () => {
     trigger.click();
@@ -287,7 +286,6 @@ test("without a planned address the sign-in button is available immediately", as
     button(container, `Connect ${planetscale.service.name}`).disabled,
     false
   );
-  assert.doesNotMatch(container.textContent, /Not in use yet|After the move/u);
   assert.equal(container.querySelector("dd code")?.textContent, current);
 });
 
@@ -302,7 +300,7 @@ test("optional app setup leaves automatic registration available after removal",
   );
 });
 
-test("an app added during a move keeps sign-in history separate from registration after the switch", async () => {
+test("an app added during a move shows the address sent now, and the new one after the switch", async () => {
   const { container, move } = await draw(gmail.service);
   await add(container, "Set up the app", "Work");
   const addresses = () =>
@@ -310,20 +308,9 @@ test("an app added during a move keeps sign-in history separate from registratio
       label.textContent,
       label.nextElementSibling?.querySelector("code")?.textContent,
     ]);
-  assert.deepEqual(addresses(), [
-    ["Now", current],
-    ["After the move", target],
-    ["Sign-in address at setup", current],
-  ]);
+  assert.deepEqual(addresses(), [["Redirect address to add", current]]);
   assert.equal(button(container, "Connect Google").disabled, false);
-  assert.match(container.textContent, /Not in use yet/u);
   await act(move);
   assert.equal(button(container, "Connect Google").disabled, false);
-  assert.deepEqual(addresses(), [
-    ["Now", target],
-    ["Sign-in address at setup", current],
-  ]);
-  assert.match(container.textContent, /sign-in address has since changed/u);
-  assert.match(container.textContent, /no edit is needed/u);
-  assert.doesNotMatch(container.textContent, /Wait until|After the move/u);
+  assert.deepEqual(addresses(), [["Redirect address to add", target]]);
 });
