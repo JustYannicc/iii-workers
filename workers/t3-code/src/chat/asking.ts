@@ -2,7 +2,7 @@
 // Which question has which card follows from the ids, so a restart loses none.
 import { Clock, Effect } from "effect";
 import { call } from "iii-effect";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import { cardFor, isAsking, isOpen } from "./cards.ts";
 import { remark, write } from "./chat.ts";

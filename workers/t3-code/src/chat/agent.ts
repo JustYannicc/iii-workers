@@ -8,7 +8,7 @@ import {
   implement,
   saidOnce,
 } from "iii-effect";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import { NotFromHarness } from "../failures.ts";
 import type { NoModelChosen, NoSuchProject } from "../failures.ts";
