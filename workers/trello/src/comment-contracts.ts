@@ -1,4 +1,4 @@
-// The comments on a card: read, reworded and deleted, both changes on the person's approval of
+// The comments on a card: read, added, reworded and deleted, all three changes on the person's approval of
 // exactly that call (`onBehalf: "sends"`). Trello lets a person reword only their own.
 import { Id } from "connect/service";
 import { Schema } from "effect";
@@ -70,6 +70,21 @@ export const listComments = defineFunction({
   readOnly: true,
 });
 
+export const createComment = defineFunction({
+  approvalDescribe: describeId({ id: "trello::comments::create" }),
+  description: `Adds a comment to a Trello card, in the person's name; Trello tells those it mentions and those who follow the card. ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
+  error: ChangeFailure,
+  id: "trello::comments::create",
+  input: Schema.Struct({
+    ...onCard,
+    text: Schema.NonEmptyString.annotate({
+      description: "The comment, Markdown.",
+    }),
+  }),
+  onBehalf: "sends",
+  output: Comment,
+});
+
 export const updateComment = defineFunction({
   approvalDescribe: describeId({ id: "trello::comments::update" }),
   description: `Replaces the text of one of the person's comments on a Trello card. ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
@@ -96,5 +111,6 @@ export const deleteComment = defineFunction({
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
+export const describeCreateComment = describeContract(createComment);
 export const describeUpdateComment = describeContract(updateComment);
 export const describeDeleteComment = describeContract(deleteComment);

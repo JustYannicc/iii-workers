@@ -1,4 +1,4 @@
-// One change others may see, as the tests put it through its paces: without the person's approval,
+// One change that asks the person first, as the tests put it through its paces: without the person's approval,
 // approved for something else than the id names, refused by the service, and approved. The table in
 // changes.ts holds one per function.
 import assert from "node:assert/strict";
@@ -70,8 +70,10 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
   >;
   readonly expected: Change["expected"];
   readonly input: I;
+  /** What Trello has at a path the change reads, when it is not the usual. */
+  readonly has?: (sent: Sent) => Json;
 }): Change => {
-  const { answers, contract, describe, expected, input } = spec;
+  const { answers, contract, describe, expected, has = there, input } = spec;
   const allow = () => {
     gate.clear();
     gate.allow(contract, input, SESSION);
@@ -84,9 +86,7 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
   return {
     approved: async () => {
       allow();
-      const worker = standIn((sent) =>
-        reads(sent) ? ok(there(sent)) : answers
-      );
+      const worker = standIn((sent) => (reads(sent) ? ok(has(sent)) : answers));
       const result = await worker.run(call(contract, input, fromSession));
       assert.ok(result._tag === "Success", JSON.stringify(result));
       const failure = nameOf(await failing(worker));
@@ -95,7 +95,7 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
     denied: async () => {
       gate.clear();
       gate.decide("person_denies", SESSION, contract.id, input);
-      const worker = standIn((sent) => ok(there(sent)));
+      const worker = standIn((sent) => ok(has(sent)));
       return { failure: nameOf(await failing(worker)), sent: worker.sent };
     },
     elsewhere: async () => {
@@ -124,7 +124,7 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
       allow();
       const worker = standIn((sent) =>
         reads(sent)
-          ? ok(there(sent))
+          ? ok(has(sent))
           : { body: { error: "words of the service" }, status: 403 }
       );
       const failure = await failing(worker);

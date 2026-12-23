@@ -1,11 +1,13 @@
-// What is attached to a card: read, a link added, and one removed, both changes on the person's
-// approval of exactly that call (`onBehalf: "sends"`). Files are not uploaded here.
+// What is attached to a card: read, a link added, and one removed. Others see a new link, and one
+// removed is gone, so both run only on the person's approval of exactly that call
+// (`onBehalf: "sends"`), but for a link on a board that is the person's alone
+// (`onBehalf: "nobody_else"`). Files are not uploaded here.
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
-import { ChangeFailure, SendFailure } from "./failures.ts";
+import { ChangeFailure, RunsOrAsks, SendFailure } from "./failures.ts";
 import {
   account,
   ASKS,
@@ -26,22 +28,33 @@ export const listAttachments = defineFunction({
   readOnly: true,
 });
 
+const link = {
+  name: optional(
+    Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+    "What the link is called on the card; its address unless given."
+  ),
+  url: Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u)).annotate({
+    description: "The whole web address, its http or https included.",
+  }),
+};
+
 export const createAttachment = defineFunction({
   approvalDescribe: describeId({ id: "trello::attachments::create" }),
-  description: `Attaches a link to a Trello card. ${ASKS}`,
+  description: `Attaches a link to a Trello card, for everyone who sees the board. ${ASKS} On a private board only the person is on, trello::attachments::create-on-own-board does it without asking.`,
   error: ChangeFailure,
   id: "trello::attachments::create",
-  input: Schema.Struct({
-    ...onCard,
-    name: optional(
-      Schema.NonEmptyString.check(Schema.isMaxLength(256)),
-      "What the link is called on the card; its address unless given."
-    ),
-    url: Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u)).annotate({
-      description: "The whole web address, its http or https included.",
-    }),
-  }),
+  input: Schema.Struct({ ...onCard, ...link }),
   onBehalf: "sends",
+  output: Attachment,
+});
+
+export const createOwnAttachment = defineFunction({
+  description:
+    "Attaches a link to a card of a private Trello board nobody but the person is on. On any other board it fails with AsksFirst, attaching nothing: trello::attachments::create does that.",
+  error: RunsOrAsks,
+  id: "trello::attachments::create-on-own-board",
+  input: Schema.Struct({ ...link, account, card_id: onCard.card_id }),
+  onBehalf: "nobody_else",
   output: Attachment,
 });
 

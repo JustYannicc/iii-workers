@@ -1,16 +1,23 @@
 // The checklists of a card: read, added and removed, and their items added, ticked, reworded and
-// removed, each change on the person's approval of exactly that call (`onBehalf: "sends"`).
+// removed. What can be taken back runs (`onBehalf: "nobody_else"`); what Trello tells someone of,
+// and what deletes, runs only on the person's approval of exactly that call (`onBehalf: "sends"`).
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
-import { ChangeFailure, SendFailure } from "./failures.ts";
+import {
+  ChangeFailure,
+  RunFailure,
+  RunsOrAsks,
+  SendFailure,
+} from "./failures.ts";
 import {
   account,
   ASKS,
   changesSomething,
   Done,
+  due,
   Failure,
   nameNow,
   onCard,
@@ -39,16 +46,17 @@ export const listChecklists = defineFunction({
 });
 
 export const createChecklist = defineFunction({
-  approvalDescribe: describeId({ id: "trello::checklists::create" }),
-  description: `Adds an empty checklist to a Trello card; trello::check-items::create fills it. ${ASKS}`,
-  error: ChangeFailure,
+  description:
+    "Adds an empty checklist to a Trello card; trello::check-items::create fills it.",
+  error: RunFailure,
   id: "trello::checklists::create",
   input: Schema.Struct({
-    ...onCard,
+    account,
+    card_id: onCard.card_id,
     name: text.annotate({ description: "The checklist's title." }),
     pos: position,
   }),
-  onBehalf: "sends",
+  onBehalf: "nobody_else",
   output: Checklist,
 });
 
@@ -63,34 +71,63 @@ export const deleteChecklist = defineFunction({
   output: Done,
 });
 
+const TELLING = "trello::check-items::update-telling";
+
+/** Refused where it does not belong, so that nobody takes it for done. */
+const username = optional(
+  Schema.NullOr(Id),
+  `Not taken here: ${TELLING} assigns an item.`
+);
+
 export const createCheckItem = defineFunction({
-  approvalDescribe: describeId({ id: "trello::check-items::create" }),
-  description: `Adds an item to a checklist of a Trello card. ${ASKS}`,
-  error: ChangeFailure,
+  description: `Adds an item to a checklist of a Trello card, assigned to nobody. One that mentions someone (@name), whom Trello tells, or a username fails with AsksFirst, adding nothing: add it without, then ${TELLING} does that.`,
+  error: RunsOrAsks,
   id: "trello::check-items::create",
   input: Schema.Struct({
-    ...onCard,
+    account,
     checked: optional(Schema.Boolean, "Whether it starts ticked."),
     checklist_id: Id,
-    checklist_name: nameNow("checklist"),
+    due,
     name: text.annotate({ description: "What the item says." }),
     pos: position,
+    username,
   }),
-  onBehalf: "sends",
+  onBehalf: "nobody_else",
   output: CheckItem,
 });
 
 export const updateCheckItem = defineFunction({
-  approvalDescribe: describeId({ id: "trello::check-items::update" }),
-  description: `Ticks an item of a Trello card's checklist, unticks it, or changes what it says or its place. ${ASKS}`,
-  error: ChangeFailure,
+  description: `Ticks an item of a Trello card's checklist, unticks it, or changes what it says, its date or its place. Assigning it, and words that mention someone (@name), fail with AsksFirst, changing nothing: ${TELLING} does those.`,
+  error: RunsOrAsks,
   id: "trello::check-items::update",
   input: Schema.Struct({
-    ...onItem,
+    account,
+    card_id: onCard.card_id,
     checked: optional(Schema.Boolean, "true ticks it, false unticks it."),
+    due,
+    id: onItem.id,
     name: optional(text, "What the item says from now on."),
     pos: position,
-  }).check(changesSomething("checked", "name", "pos")),
+    username,
+  }).check(changesSomething("checked", "due", "name", "pos", "username")),
+  onBehalf: "nobody_else",
+  output: CheckItem,
+});
+
+export const updateCheckItemTelling = defineFunction({
+  approvalDescribe: describeId({ id: TELLING }),
+  description: `Assigns an item of a Trello card's checklist to someone on the board, or to nobody, or changes its words to some that mention someone (@name): Trello tells them. A date can be given with it. ${ASKS}`,
+  error: ChangeFailure,
+  id: TELLING,
+  input: Schema.Struct({
+    ...onItem,
+    due,
+    name: optional(text, "What the item says from now on."),
+    username: optional(
+      Schema.NullOr(Id),
+      "Who it is assigned to, by the username trello::board-members::list gives; null for nobody."
+    ),
+  }).check(changesSomething("due", "name", "username")),
   onBehalf: "sends",
   output: CheckItem,
 });
@@ -107,8 +144,8 @@ export const deleteCheckItem = defineFunction({
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeCreateChecklist = describeContract(createChecklist);
 export const describeDeleteChecklist = describeContract(deleteChecklist);
-export const describeCreateCheckItem = describeContract(createCheckItem);
-export const describeUpdateCheckItem = describeContract(updateCheckItem);
+export const describeUpdateCheckItemTelling = describeContract(
+  updateCheckItemTelling
+);
 export const describeDeleteCheckItem = describeContract(deleteCheckItem);

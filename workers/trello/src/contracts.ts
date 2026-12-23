@@ -5,28 +5,33 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { account, Failure, optional } from "./fields.ts";
-import { Board, Card, Comment, List, Member } from "./shapes.ts";
+import { AsksFirst } from "./asks-first.ts";
+import { account, due, Failure, optional } from "./fields.ts";
+import { Board, Card, List, Member } from "./shapes.ts";
 
 export {
   ChangedBoard,
   createBoard,
   deleteBoard,
-  describeCreateBoard,
   describeDeleteBoard,
   describeInvite,
+  describeMoveBoard,
+  describeOpenUpBoard,
   describeRemoveBoardMember,
-  describeUpdateBoard,
+  describeReopenBoard,
   invite,
   listBoardMembers,
   listWorkspaces,
+  moveBoard,
+  openUpBoard,
   removeBoardMember,
+  reopenBoard,
   updateBoard,
 } from "./board-contracts.ts";
 export {
   createList,
-  describeCreateList,
-  describeUpdateList,
+  describeMoveList,
+  moveList,
   updateList,
 } from "./list-contracts.ts";
 export {
@@ -34,22 +39,27 @@ export {
   deleteCard,
   describeCopyCard,
   describeDeleteCard,
+  describeMoveCard,
+  describeSetCardMembers,
+  moveCard,
+  setCardMembers,
 } from "./card-contracts.ts";
 export {
   createCheckItem,
   createChecklist,
   deleteCheckItem,
   deleteChecklist,
-  describeCreateCheckItem,
-  describeCreateChecklist,
   describeDeleteCheckItem,
   describeDeleteChecklist,
-  describeUpdateCheckItem,
+  describeUpdateCheckItemTelling,
   listChecklists,
   updateCheckItem,
+  updateCheckItemTelling,
 } from "./checklist-contracts.ts";
 export {
+  createComment,
   deleteComment,
+  describeCreateComment,
   describeDeleteComment,
   describeUpdateComment,
   listComments,
@@ -58,20 +68,20 @@ export {
 export {
   createLabel,
   deleteLabel,
-  describeCreateLabel,
   describeDeleteLabel,
-  describeUpdateLabel,
   listLabels,
   updateLabel,
 } from "./label-contracts.ts";
 export {
   createAttachment,
+  createOwnAttachment,
   deleteAttachment,
   describeCreateAttachment,
   describeDeleteAttachment,
   listAttachments,
 } from "./attachment-contracts.ts";
 export { find, FoundCard, listNotifications } from "./find-contracts.ts";
+export { AsksFirst } from "./asks-first.ts";
 export {
   AlreadyOnBoard,
   GuestsAffected,
@@ -184,10 +194,6 @@ export const getCard = defineFunction({
   readOnly: true,
 });
 
-const due = optional(
-  Schema.NullOr(Schema.String),
-  "When it is due, as an ISO 8601 time such as 2026-12-24T17:00:00Z; null clears it."
-);
 const position = optional(
   Schema.Literals(["top", "bottom"]),
   "Where in the list it goes."
@@ -198,12 +204,13 @@ const labelIds = optional(
 );
 const memberIds = optional(
   Schema.Array(Id),
-  "The ids of the members to put on it; replaces the ones it has."
+  "Not taken here: trello::cards::set-members puts people on a card."
 );
 
 export const createCard = defineFunction({
-  description: "Creates a card in a list of a Trello board.",
-  error: Failure,
+  description:
+    "Creates a card in a list of a Trello board, with nobody on it. Members fail with AsksFirst, making nothing: trello::cards::set-members puts them on it, once the person approved it.",
+  error: Schema.Union([Failure, AsksFirst]),
   id: "trello::cards::create",
   input: Schema.Struct({
     account,
@@ -215,13 +222,14 @@ export const createCard = defineFunction({
     name: Schema.NonEmptyString.annotate({ description: "The card's title." }),
     pos: position,
   }),
+  onBehalf: "nobody_else",
   output: Card,
 });
 
 export const updateCard = defineFunction({
   description:
-    "Changes one Trello card: its title, description, due date, labels or members, moves it to another list, or archives it. Fields left out stay as they are.",
-  error: Failure,
+    "Changes one Trello card: its title, description, due date or labels, moves it to another list of its board, or archives it. Fields left out stay as they are. Another board, and members, fail with AsksFirst, changing nothing: trello::cards::move and trello::cards::set-members do those, once the person approved it.",
+  error: Schema.Union([Failure, AsksFirst]),
   id: "trello::cards::update",
   input: Schema.Struct({
     account,
@@ -237,7 +245,10 @@ export const updateCard = defineFunction({
     ),
     id: Id,
     label_ids: labelIds,
-    list_id: optional(Id, "Moves it to this list."),
+    list_id: optional(
+      Id,
+      "Moves it to this list of the same board; trello::cards::move takes it to another."
+    ),
     member_ids: memberIds,
     name: optional(Schema.NonEmptyString, "The card's new title."),
     pos: position,
@@ -248,20 +259,6 @@ export const updateCard = defineFunction({
         : "give at least one field to change"
     )
   ),
+  onBehalf: "nobody_else",
   output: Card,
-});
-
-export const createComment = defineFunction({
-  description:
-    "Adds a comment to a Trello card, in the connected account's name.",
-  error: Failure,
-  id: "trello::comments::create",
-  input: Schema.Struct({
-    account,
-    card_id: Id.annotate({ description: "The card to comment on." }),
-    text: Schema.NonEmptyString.annotate({
-      description: "The comment, Markdown.",
-    }),
-  }),
-  output: Comment,
 });

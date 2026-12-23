@@ -1,19 +1,23 @@
-import { given, Id } from "connect/service";
-// Cards and their comments: one request through connect each. Trello takes a card's labels and
-// members as comma-separated ids, so lists are joined before they are sent.
+// Cards read, made and changed. Trello takes a card's labels as comma-separated ids, so a list is
+// joined before it is sent. Putting someone on a card, or taking it to another board, is left to
+// the functions that ask.
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
+import { AsksFirst } from "./asks-first.ts";
 import {
   Card,
   createCard,
-  createComment,
   fieldsOf,
   getCard,
   listCards,
+  moveCard,
+  setCardMembers,
   updateCard,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
+import { boardOfCard, boardOfList } from "./who.ts";
 
 const CARD_FIELDS = fieldsOf(Card);
 
@@ -24,7 +28,6 @@ const cardBody = ({
   due_complete,
   label_ids,
   list_id,
-  member_ids,
   ...same
 }: {
   readonly desc?: string;
@@ -33,7 +36,6 @@ const cardBody = ({
   readonly closed?: boolean;
   readonly label_ids?: readonly string[];
   readonly list_id?: string;
-  readonly member_ids?: readonly string[];
   readonly name?: string;
   readonly pos?: "top" | "bottom";
 }) =>
@@ -42,7 +44,6 @@ const cardBody = ({
     dueComplete: due_complete,
     idLabels: joined(label_ids),
     idList: list_id,
-    idMembers: joined(member_ids),
   });
 
 export const listCardsLive = implement(
@@ -87,63 +88,64 @@ export const getCardLive = implement(getCard, ({ account, id }) =>
   )
 );
 
-export const createCardLive = implement(createCard, ({ account, ...fields }) =>
-  note({ list_id: fields.list_id }).pipe(
-    Effect.andThen(
-      service.send({
-        account,
-        body: cardBody(fields),
-        method: "POST",
-        path: "/1/cards",
-      })
-    ),
-    service.as(Card),
-    Effect.tap(({ id }) => note({ card_id: id }))
-  )
+/** Refuses to put anyone on a card from a function that does not ask. */
+const membersAsk = (card: { readonly id?: string } = {}) =>
+  new AsksFirst({
+    ...card,
+    function_id: setCardMembers.id,
+    reason: "members",
+  });
+
+export const createCardLive = implement(
+  createCard,
+  ({ account, member_ids = [], ...fields }) =>
+    Effect.gen(function* creating() {
+      yield* note({ list_id: fields.list_id });
+      if (member_ids.length > 0) {
+        yield* membersAsk();
+      }
+      const made = yield* service
+        .send({
+          account,
+          body: cardBody(fields),
+          method: "POST",
+          path: "/1/cards",
+        })
+        .pipe(service.as(Card));
+      yield* note({ card_id: made.id });
+      return made;
+    })
 );
 
 export const updateCardLive = implement(
   updateCard,
-  ({ account, id, ...fields }) => {
-    const body = cardBody(fields);
-    // Which fields changed, never what they were changed to.
-    return note({ card_id: id, changed: Object.keys(body).join(",") }).pipe(
-      Effect.andThen(
-        service.send({
+  ({ account, id, member_ids, ...fields }) =>
+    Effect.gen(function* updating() {
+      const body = cardBody(fields);
+      // Which fields changed, never what they were changed to.
+      yield* note({ card_id: id, changed: Object.keys(body).join(",") });
+      if (member_ids !== undefined) {
+        yield* membersAsk({ id });
+      }
+      if (
+        fields.list_id !== undefined &&
+        (yield* boardOfList(account, fields.list_id)) !==
+          (yield* boardOfCard(account, id))
+      ) {
+        yield* new AsksFirst({
+          function_id: moveCard.id,
+          id,
+          reason: "other_board",
+        });
+      }
+      return yield* service
+        .send({
           account,
           body,
           method: "PUT",
           params: { id },
           path: `/1/cards/{id}`,
         })
-      ),
-      service.as(Card)
-    );
-  }
-);
-
-// A comment is a commentCard action; its text sits under data.
-const CommentAction = Schema.Struct({
-  data: Schema.Struct({ text: Schema.String }),
-  date: Schema.String,
-  id: Id,
-});
-
-export const createCommentLive = implement(
-  createComment,
-  ({ account, card_id, text }) =>
-    note({ card_id }).pipe(
-      Effect.andThen(
-        service.send({
-          account,
-          body: { text },
-          method: "POST",
-          params: { card_id },
-          path: `/1/cards/{card_id}/actions/comments`,
-        })
-      ),
-      service.as(CommentAction),
-      Effect.tap(({ id }) => note({ comment_id: id })),
-      Effect.map(({ data, date, id }) => ({ date, id, text: data.text }))
-    )
+        .pipe(service.as(Card));
+    })
 );

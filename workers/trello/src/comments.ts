@@ -1,5 +1,5 @@
-// The comments on a card. Rewording and deleting one waits for the person's approval, then checks
-// its first words and its author are what they read. It is looked for among its card's, page after
+// The comments on a card. Every change waits for the person's approval, then checks the card is the
+// one they read about, and of a comment there that its first words and its author are what they read. It is looked for among its card's, page after
 // page, which takes no right beyond reading boards; reading a comment by its id alone would.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
@@ -16,7 +16,9 @@ import {
 import { ENOUGH } from "./comment-contracts.ts";
 import {
   By,
+  createComment,
   deleteComment,
+  describeCreateComment,
   describeDeleteComment,
   describeUpdateComment,
   listComments,
@@ -139,6 +141,31 @@ const isComment = Effect.fnUntraced(function* isComment(
   );
 });
 
+export const createCommentLive = implement(createComment, ({ text, ...card }) =>
+  Effect.gen(function* commenting() {
+    yield* requirePersonApproval(createComment);
+    yield* note({ card_id: card.card_id });
+    yield* isCard(card);
+    const made = yield* service
+      .send({
+        account: card.account,
+        body: { text },
+        method: "POST",
+        params: { card: card.card_id },
+        path: "/1/cards/{card}/actions/comments",
+      })
+      .pipe(service.as(CommentAction));
+    yield* note({ comment_id: made.id });
+    yield* asAsked(
+      "comment",
+      made.id,
+      { text: [text, made.data.text] },
+      "made"
+    );
+    return toComment(made);
+  })
+);
+
 export const updateCommentLive = implement(
   updateComment,
   ({ text, ...comment }) =>
@@ -189,6 +216,12 @@ const named = (comment: Omit<typeof deleteComment.input.Type, "account">) => {
   return `the comment ${whose}${words}, on ${cardOf(comment)}`;
 };
 
+export const describeCreateCommentLive = implementDescription(
+  describeCreateComment,
+  ({ account, text, ...card }: typeof createComment.input.Type) =>
+    `Comment ${quoted(text)} on ${cardOf(card)}, as ${asAccount(account)}, for everyone who sees the board; those it mentions and those who follow the card are told`
+);
+
 export const describeUpdateCommentLive = implementDescription(
   describeUpdateComment,
   ({ account, text, ...comment }: typeof updateComment.input.Type) =>
@@ -203,8 +236,10 @@ export const describeDeleteCommentLive = implementDescription(
 
 export const commentsLive = [
   listCommentsLive,
+  createCommentLive,
   updateCommentLive,
   deleteCommentLive,
+  describeCreateCommentLive,
   describeUpdateCommentLive,
   describeDeleteCommentLive,
 ] as const;

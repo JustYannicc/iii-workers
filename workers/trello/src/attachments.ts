@@ -1,5 +1,6 @@
 // What is attached to a card. Adding a link and removing one wait for the person's approval, then
-// check the card or attachment is the one they read about.
+// check the card or attachment is the one they read about; on a board that is the person's alone a
+// link goes on without asking.
 import { given, UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
@@ -12,10 +13,13 @@ import {
   isAttachment,
   isCard,
   quoted,
+  seenByNow,
 } from "./approved.ts";
+import { AsksFirst } from "./asks-first.ts";
 import {
   Attachment,
   createAttachment,
+  createOwnAttachment,
   deleteAttachment,
   describeCreateAttachment,
   describeDeleteAttachment,
@@ -23,6 +27,7 @@ import {
   listAttachments,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
+import { boardOfCard, isAloneOn } from "./who.ts";
 
 export const listAttachmentsLive = implement(
   listAttachments,
@@ -50,40 +55,69 @@ const Added = Schema.Union([Attachment, Schema.Array(Attachment)]);
 /** An address in one form, so the closing slash a bare site gets is no difference. */
 const addressOf = (url: string) => URL.parse(url)?.href ?? url;
 
+/** Attaches the link and holds Trello's answer to it. */
+const attach = Effect.fnUntraced(function* attach({
+  account,
+  card_id,
+  name,
+  url,
+}: typeof createOwnAttachment.input.Type) {
+  const answer = yield* service
+    .send({
+      account,
+      body: given({ name, url }),
+      method: "POST",
+      params: { card: card_id },
+      path: "/1/cards/{card}/attachments",
+    })
+    .pipe(service.as(Added));
+  const added = "id" in answer ? answer : answer.at(-1);
+  if (added === undefined) {
+    return yield* new UnexpectedAnswer({
+      reason: "Trello answered a new attachment with nothing.",
+      service: "Trello",
+    });
+  }
+  yield* asAsked(
+    "attachment",
+    added.id,
+    {
+      address: [addressOf(url), addressOf(added.url)],
+      name: [name, added.name],
+    },
+    "made"
+  );
+  return added;
+});
+
 export const createAttachmentLive = implement(
   createAttachment,
-  ({ name, url, ...card }) =>
+  ({ board_name, card_name, ...link }) =>
     Effect.gen(function* attaching() {
       yield* requirePersonApproval(createAttachment);
-      yield* note({ card_id: card.card_id });
-      yield* isCard(card);
-      const answer = yield* service
-        .send({
-          account: card.account,
-          body: given({ name, url }),
-          method: "POST",
-          params: { card: card.card_id },
-          path: "/1/cards/{card}/attachments",
-        })
-        .pipe(service.as(Added));
-      const added = "id" in answer ? answer : answer.at(-1);
-      if (added === undefined) {
-        return yield* new UnexpectedAnswer({
-          reason: "Trello answered a new attachment with nothing.",
-          service: "Trello",
-        });
-      }
-      yield* asAsked(
-        "attachment",
-        added.id,
-        {
-          address: [addressOf(url), addressOf(added.url)],
-          name: [name, added.name],
-        },
-        "made"
-      );
-      return added;
+      yield* note({ card_id: link.card_id });
+      yield* isCard({ ...link, board_name, card_name });
+      return yield* attach(link);
     })
+);
+
+export const createOwnAttachmentLive = implement(createOwnAttachment, (link) =>
+  Effect.gen(function* attaching() {
+    const { account, card_id } = link;
+    yield* note({ card_id });
+    const board = yield* boardOfCard(account, card_id);
+    const level = yield* seenByNow(account, board);
+    // Trello's reference calls a board its members alone see private in one place, board in another.
+    const isPrivate = level === "private" || level === "board";
+    if (!isPrivate || !(yield* isAloneOn(account, board))) {
+      yield* new AsksFirst({
+        function_id: createAttachment.id,
+        id: card_id,
+        reason: "shared_board",
+      });
+    }
+    return yield* attach(link);
+  })
 );
 
 export const deleteAttachmentLive = implement(
@@ -118,6 +152,7 @@ export const describeDeleteAttachmentLive = implementDescription(
 export const attachmentsLive = [
   listAttachmentsLive,
   createAttachmentLive,
+  createOwnAttachmentLive,
   deleteAttachmentLive,
   describeCreateAttachmentLive,
   describeDeleteAttachmentLive,

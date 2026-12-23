@@ -2,19 +2,15 @@
 // and nothing that was not given. No engine, no connect, no Trello.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { wentTo, withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
-import {
-  createCardLive,
-  createCommentLive,
-  updateCardLive,
-} from "../src/cards.ts";
-import { createCard, createComment, updateCard } from "../src/contracts.ts";
+import { createCardLive, updateCardLive } from "../src/cards.ts";
+import { createCard, updateCard } from "../src/contracts.ts";
 import { CARD } from "./fixtures.ts";
 
-const functions = serve(createCardLive, updateCardLive, createCommentLive);
+const functions = serve(createCardLive, updateCardLive);
 const LABEL = "5abbe4b7ddc1b351ef961430";
 const OTHER_LABEL = "5abbe4b7ddc1b351ef961431";
 
@@ -68,7 +64,12 @@ test("updating a card moves, archives and clears only what was asked", async () 
       list_id: "5abbe4b7ddc1b351ef961416",
     })
   );
-  assert.deepEqual(sent, [
+  // The card and the list are on one board, which is looked at first.
+  assert.deepEqual(sent.slice(0, 2).map(wentTo), [
+    "GET /1/lists/5abbe4b7ddc1b351ef961416?fields=idBoard",
+    `GET /1/cards/${CARD.id}?fields=idBoard`,
+  ]);
+  assert.deepEqual(sent.slice(2), [
     {
       body: {
         closed: true,
@@ -89,34 +90,4 @@ test("an update that changes nothing is refused before anything is sent", async 
   const result = await run(call(updateCard, { account: "work", id: CARD.id }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
-});
-
-test("a comment goes on the card, and comes back as its text, time and id", async () => {
-  const { run, sent } = withConnect(functions, {
-    body: {
-      data: { card: { id: CARD.id }, text: "Looks good" },
-      date: "2026-12-08T10:00:00.000Z",
-      id: "5abbe4b7ddc1b351ef961440",
-      idMemberCreator: "5abbe4b7ddc1b351ef961401",
-      type: "commentCard",
-    },
-    status: 200,
-  });
-  const result = await run(
-    call(createComment, { card_id: CARD.id, text: "Looks good" })
-  );
-  assert.deepEqual(sent, [
-    {
-      body: { text: "Looks good" },
-      method: "POST",
-      path: `/1/cards/${CARD.id}/actions/comments`,
-      service: "trello",
-    },
-  ]);
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
-    date: "2026-12-08T10:00:00.000Z",
-    id: "5abbe4b7ddc1b351ef961440",
-    text: "Looks good",
-  });
 });

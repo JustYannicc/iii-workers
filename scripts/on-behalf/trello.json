@@ -1,7 +1,6 @@
 {
-  "sendsOrSpends": {
-    "trello::cards::create": "a post on a shared tracker; its participants are notified",
-    "trello::cards::update": "Unsure: can add members, who are notified",
-    "trello::comments::create": "a comment the card's members are notified of"
-  }
+  "exits": [
+    {"id":"trello::cards::create","to":"nobody_else","why":"adds a card with nobody on it, which can be archived again; refuses members, whom Trello tells, naming trello::cards::set-members, which asks"},
+    {"id":"trello::cards::update","to":"nobody_else","why":"changes a card in ways that can be changed back; refuses members and another board, naming trello::cards::set-members and trello::cards::move, which ask"}
+  ]
 }

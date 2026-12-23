@@ -1,14 +1,17 @@
-// Lists (columns) added, renamed, archived and moved, each on the person's approval of exactly
-// that call (`onBehalf: "sends"`). Trello has no way to delete a list.
+// Lists (columns) added, renamed, archived and moved. On its own board that can be taken back and
+// runs (`onBehalf: "nobody_else"`); moving one to another board shows its cards to others, and runs
+// only on the person's approval of exactly that call (`onBehalf: "sends"`). Trello has no way to
+// delete a list.
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
-import { ChangeFailure } from "./failures.ts";
+import { ChangeFailure, RunFailure, RunsOrAsks } from "./failures.ts";
 import {
   account,
   ASKS,
+  changesSomething,
   nameNow,
   onBoard,
   optional,
@@ -17,66 +20,60 @@ import {
 } from "./fields.ts";
 import { List } from "./shapes.ts";
 
+const MOVE = "trello::lists::move";
+
 export const createList = defineFunction({
-  approvalDescribe: describeId({ id: "trello::lists::create" }),
-  description: `Adds a list (column) to a Trello board. ${ASKS}`,
-  error: ChangeFailure,
+  description:
+    "Adds a list (column) to a Trello board. trello::lists::update archives it.",
+  error: RunFailure,
   id: "trello::lists::create",
   input: Schema.Struct({
-    ...onBoard,
+    account,
+    board_id: onBoard.board_id,
     name: Schema.NonEmptyString.annotate({ description: "The list's name." }),
     pos: position,
   }),
-  onBehalf: "sends",
+  onBehalf: "nobody_else",
   output: List,
 });
 
 export const updateList = defineFunction({
-  approvalDescribe: describeId({ id: "trello::lists::update" }),
-  description: `Renames a list of a Trello board, archives it with its cards (closed: true) or brings it back, or moves it: to the first or last place, or to another board. Fields left out stay. ${ASKS}`,
-  error: ChangeFailure,
+  description: `Renames a list of a Trello board, archives it with its cards (closed: true) or brings it back, or puts it first or last. Fields left out stay. Another board fails with AsksFirst, changing nothing: ${MOVE} does that.`,
+  error: RunsOrAsks,
   id: "trello::lists::update",
   input: Schema.Struct({
     account,
-    board_name: nameNow("list's board"),
     closed: optional(
       Schema.Boolean,
       "true archives the list, false brings it back."
     ),
     id: Id,
     name: optional(Schema.NonEmptyString, "The list's new name."),
+    pos: position,
+    to_board_id: optional(Id, `Not taken here: ${MOVE} moves it.`),
+  }).check(changesSomething("name", "closed", "pos", "to_board_id")),
+  onBehalf: "nobody_else",
+  output: List,
+});
+
+export const moveList = defineFunction({
+  approvalDescribe: describeId({ id: MOVE }),
+  description: `Moves a list of a Trello board, with its cards, to another board, whose members then see them. ${ASKS}`,
+  error: ChangeFailure,
+  id: MOVE,
+  input: Schema.Struct({
+    ...seenBy,
+    account,
+    board_name: nameNow("list's board"),
+    id: Id,
     name_now: nameNow("list"),
     pos: position,
-    to_board_id: optional(
-      Id,
-      "Moves it, with its cards, to this board. Give to_board_name, to_public_board and to_workspace_board with it."
-    ),
-    to_board_name: Schema.optionalKey(nameNow("other board")),
-    to_public_board: Schema.optionalKey(seenBy.to_public_board),
-    to_workspace_board: Schema.optionalKey(seenBy.to_workspace_board),
-  }).check(
-    Schema.makeFilter((input) => {
-      const { closed, name, pos, to_board_id } = input;
-      const move = [
-        to_board_id,
-        input.to_board_name,
-        input.to_public_board,
-        input.to_workspace_board,
-      ].filter((value) => value !== undefined);
-      if (move.length !== 0 && move.length !== 4) {
-        return "give to_board_id, to_board_name, to_public_board and to_workspace_board together";
-      }
-      return [closed, name, pos, to_board_id].some(
-        (value) => value !== undefined
-      )
-        ? true
-        : "give at least one of name, closed, pos and to_board_id";
-    })
-  ),
+    to_board_id: Id.annotate({ description: "The board it goes to." }),
+    to_board_name: nameNow("other board"),
+  }),
   onBehalf: "sends",
   output: List,
 });
 
-/** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeCreateList = describeContract(createList);
-export const describeUpdateList = describeContract(updateList);
+/** What the person approving a move reads; approval-gate calls it. It changes nothing. */
+export const describeMoveList = describeContract(moveList);

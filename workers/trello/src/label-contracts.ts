@@ -1,14 +1,14 @@
-// The labels of a board: read, made, changed and deleted, each change on the person's approval of
+// The labels of a board: read, made, changed (`onBehalf: "nobody_else"`: it can be taken back) and
+// deleted, which takes one off every card for good and runs only on the person's approval of
 // exactly that call (`onBehalf: "sends"`). A label may have no name, so its color goes with it.
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
-import { ChangeFailure, SendFailure } from "./failures.ts";
+import { RunFailure, SendFailure } from "./failures.ts";
 import {
   account,
-  ASKS,
   changesSomething,
   Done,
   Failure,
@@ -57,32 +57,33 @@ export const listLabels = defineFunction({
 });
 
 export const createLabel = defineFunction({
-  approvalDescribe: describeId({ id: "trello::labels::create" }),
-  description: `Makes a label on a Trello board. ${ASKS}`,
-  error: ChangeFailure,
+  description: "Makes a label on a Trello board.",
+  error: RunFailure,
   id: "trello::labels::create",
   input: Schema.Struct({
-    ...onBoard,
+    account,
+    board_id: onBoard.board_id,
     color: Color.annotate({
       description: "Its color; null keeps it off the front of cards.",
     }),
     name: Schema.String.annotate({ description: "Its name; may be empty." }),
   }),
-  onBehalf: "sends",
+  onBehalf: "nobody_else",
   output: Label,
 });
 
 export const updateLabel = defineFunction({
-  approvalDescribe: describeId({ id: "trello::labels::update" }),
-  description: `Renames a label of a Trello board or changes its color, on every card that has it. ${ASKS}`,
-  error: ChangeFailure,
+  description:
+    "Renames a label of a Trello board or changes its color, on every card that has it.",
+  error: RunFailure,
   id: "trello::labels::update",
   input: Schema.Struct({
-    ...onLabel,
+    account,
     color: optional(Color, "Its new color; null keeps it off the front."),
+    id: Id,
     name: optional(Schema.String, "Its new name; empty for none."),
   }).check(changesSomething("color", "name")),
-  onBehalf: "sends",
+  onBehalf: "nobody_else",
   output: Label,
 });
 
@@ -97,7 +98,5 @@ export const deleteLabel = defineFunction({
   output: Done,
 });
 
-/** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeCreateLabel = describeContract(createLabel);
-export const describeUpdateLabel = describeContract(updateLabel);
+/** What the person approving a deletion reads; approval-gate calls it. It changes nothing. */
 export const describeDeleteLabel = describeContract(deleteLabel);

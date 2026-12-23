@@ -9,14 +9,8 @@ import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import { getMemberLive, listListsLive } from "../src/boards.ts";
+import { getCardLive, listCardsLive, updateCardLive } from "../src/cards.ts";
 import {
-  createCommentLive,
-  getCardLive,
-  listCardsLive,
-  updateCardLive,
-} from "../src/cards.ts";
-import {
-  createComment,
   getCard,
   getMember,
   listAttachments,
@@ -36,8 +30,7 @@ const functions = serve(
   listListsLive,
   listCardsLive,
   getCardLive,
-  updateCardLive,
-  createCommentLive
+  updateCardLive
 );
 
 // Ids and short links are letters, digits, _ and - (connect/service's Id), so nothing in them
@@ -97,11 +90,6 @@ const cases: readonly Case[] = [
     "updating a card",
     call(updateCard, { account: "work", closed: true, id: CARD }),
     ["PUT /1/cards/Card_1-a"],
-  ],
-  [
-    "commenting on a card",
-    call(createComment, { account: "work", card_id: CARD, text: "a b/c" }),
-    ["POST /1/cards/Card_1-a/actions/comments"],
   ],
 ];
 

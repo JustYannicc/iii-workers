@@ -3,11 +3,7 @@
 import {
   copyCard,
   createAttachment,
-  createBoard,
-  createCheckItem,
-  createChecklist,
-  createLabel,
-  createList,
+  createComment,
   deleteAttachment,
   deleteBoard,
   deleteCard,
@@ -17,11 +13,7 @@ import {
   deleteLabel,
   describeCopyCard,
   describeCreateAttachment,
-  describeCreateBoard,
-  describeCreateCheckItem,
-  describeCreateChecklist,
-  describeCreateLabel,
-  describeCreateList,
+  describeCreateComment,
   describeDeleteAttachment,
   describeDeleteBoard,
   describeDeleteCard,
@@ -30,19 +22,25 @@ import {
   describeDeleteComment,
   describeDeleteLabel,
   describeInvite,
+  describeMoveBoard,
+  describeMoveCard,
+  describeMoveList,
+  describeOpenUpBoard,
   describeRemoveBoardMember,
-  describeUpdateBoard,
-  describeUpdateCheckItem,
+  describeReopenBoard,
+  describeSetCardMembers,
+  describeUpdateCheckItemTelling,
   describeUpdateComment,
-  describeUpdateLabel,
-  describeUpdateList,
   invite,
+  moveBoard,
+  moveCard,
+  moveList,
+  openUpBoard,
   removeBoardMember,
-  updateBoard,
-  updateCheckItem,
+  reopenBoard,
+  setCardMembers,
+  updateCheckItemTelling,
   updateComment,
-  updateLabel,
-  updateList,
 } from "../src/contracts.ts";
 import { change } from "./change.ts";
 import type { Change } from "./change.ts";
@@ -63,13 +61,14 @@ import {
   LIST_ID,
   NOTHING,
   ok,
+  there,
+  WHO,
   WORKSPACE,
 } from "./fixtures.ts";
 
-/** The new board as Trello answers it, described and seen as asked. */
+/** The board as Trello answers it once its Workspace sees it. */
 const ORG_BOARD = {
   ...CHANGED_BOARD,
-  desc: "Ours",
   prefs: { permissionLevel: "org" },
 };
 const board = { account: "work", board_id: "dQHqCohZ", board_name: "Roadmap" };
@@ -94,55 +93,178 @@ const label = {
   name_now: "Overdue",
 };
 
+/** Another board, where a card is before it moves. */
+const IDEAS = { id: "5abbe4b7ddc1b351ef961498", name: "Ideas" };
+
 export const changes: readonly Change[] = [
   change({
     answers: ok(ORG_BOARD),
-    contract: createBoard,
-    describe: describeCreateBoard,
+    contract: openUpBoard,
+    describe: describeOpenUpBoard,
     expected: {
       answer: ORG_BOARD,
-      body: {
-        defaultLists: false,
-        desc: "Ours",
-        idOrganization: WORKSPACE.id,
-        name: "Roadmap",
-        prefs_permissionLevel: "org",
-      },
-      line: 'Make the Trello board "Roadmap", as account work, seen by everyone in its Workspace, in the Workspace "Organization Name", without any list, described as "Ours"',
+      body: {},
+      line: 'Show the Trello board "Roadmap" (dQHqCohZ), as account work, with all its cards, to its whole Workspace: everyone in the Workspace, not only the board\'s members',
       paths: [
-        "GET /1/organizations/5abbe4b7ddc1b351ef961419?fields=displayName",
-        "POST /1/boards/",
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
+        "PUT /1/boards/dQHqCohZ?prefs%2FpermissionLevel=org",
       ],
     },
+
+    input: { ...board, visibility: "org" },
+  }),
+  change({
+    answers: ok(BOARD),
+    contract: reopenBoard,
+    describe: describeReopenBoard,
+    expected: {
+      answer: CHANGED_BOARD,
+      body: { closed: false },
+      line: 'Bring back the Trello board "Roadmap" (dQHqCohZ), as account work, for everyone who could see it. This can make guests of the board cost the Workspace money, or take them off the board: it is done only if Trello says it touches none',
+      paths: [
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
+        "GET /1/organizations/5abbe4b7ddc1b351ef961419/newBillableGuests/5abbe4b7ddc1b351ef961414",
+        "PUT /1/boards/dQHqCohZ",
+      ],
+    },
+
+    input: board,
+  }),
+  change({
+    answers: ok(BOARD),
+    contract: moveBoard,
+    describe: describeMoveBoard,
+    expected: {
+      answer: CHANGED_BOARD,
+      body: { idOrganization: WORKSPACE.id },
+      line: 'Move the Trello board "Roadmap" (dQHqCohZ), as account work, to the Workspace "Organization Name" (5abbe4b7ddc1b351ef961419); if its whole Workspace sees it, everyone in that one then does. This can make guests of the board cost the Workspace money, or take them off the board: it is done only if Trello says it touches none',
+      paths: [
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
+        "GET /1/organizations/5abbe4b7ddc1b351ef961419?fields=displayName",
+        "GET /1/organizations/5abbe4b7ddc1b351ef961419/newBillableGuests/5abbe4b7ddc1b351ef961414",
+        "PUT /1/boards/dQHqCohZ",
+      ],
+    },
+
     input: {
-      account: "work",
-      default_lists: false,
-      desc: "Ours",
-      name: "Roadmap",
-      visibility: "org",
+      ...board,
       workspace_id: WORKSPACE.id,
       workspace_name: WORKSPACE.displayName,
     },
   }),
   change({
-    answers: ok({ ...BOARD, closed: true, name: "Old roadmap" }),
-    contract: updateBoard,
-    describe: describeUpdateBoard,
+    answers: ok({ ...LIST, subscribed: false }),
+    contract: moveList,
+    describe: describeMoveList,
     expected: {
-      answer: { ...CHANGED_BOARD, closed: true, name: "Old roadmap" },
-      body: { closed: true, name: "Old roadmap" },
-      line: 'Change the Trello board "Roadmap" (dQHqCohZ), as account work, for everyone on it: archive it, rename it to "Old roadmap", make it private: only its members see it',
+      answer: LIST,
+      body: { idBoard: BOARD_ID, pos: "top" },
+      line: 'Move the Trello list "To do" (5abbe4b7ddc1b351ef961415) of the board "Roadmap", as account work, with its cards to the board "Roadmap" (dQHqCohZ), first, whose members then see its cards',
       paths: [
+        "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
         "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
-        "PUT /1/boards/dQHqCohZ?prefs%2FpermissionLevel=private",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",
+        "PUT /1/lists/5abbe4b7ddc1b351ef961415",
       ],
     },
+
     input: {
-      ...board,
-      closed: true,
-      name: "Old roadmap",
-      visibility: "private",
+      account: "work",
+      board_name: "Roadmap",
+      id: LIST_ID,
+      name_now: "To do",
+      pos: "top",
+      to_board_id: "dQHqCohZ",
+      to_board_name: "Roadmap",
+      to_public_board: false,
+      to_workspace_board: false,
     },
+  }),
+  change({
+    answers: ok(CARD),
+    contract: moveCard,
+    describe: describeMoveCard,
+    expected: {
+      answer: CARD_KEPT,
+      body: { idBoard: BOARD_ID, idList: LIST_ID },
+      line: 'Move the Trello card "Quarterly report" (AbCd1234) on the board "Ideas", with everything on it, into the list "To do" (5abbe4b7ddc1b351ef961415) of ANOTHER board, "Roadmap", whose members then see it, as account work',
+      paths: [
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
+        "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",
+        "PUT /1/cards/AbCd1234",
+      ],
+    },
+    has: (sent) =>
+      sent.path === "/1/cards/AbCd1234"
+        ? { ...CARD, board: IDEAS, idBoard: IDEAS.id }
+        : there(sent),
+    input: {
+      ...card,
+      board_name: "Ideas",
+      to_board_name: "Roadmap",
+      to_list_id: LIST_ID,
+      to_list_name: "To do",
+      to_public_board: false,
+      to_workspace_board: false,
+    },
+  }),
+  change({
+    answers: ok({ ...CARD, idMembers: [WHO.id] }),
+    contract: setCardMembers,
+    describe: describeSetCardMembers,
+    expected: {
+      answer: { ...CARD_KEPT, idMembers: [WHO.id] },
+      body: { idMembers: WHO.id },
+      line: 'Put bentleycook on the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work, and take off whoever else is on it; they are told',
+      paths: [
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414/memberships?member=true&member_fields=fullName%2Cusername",
+        "PUT /1/cards/AbCd1234",
+      ],
+    },
+
+    input: { ...card, usernames: ["bentleycook"] },
+  }),
+  change({
+    answers: ok({
+      ...CHECK_ITEM_ANSWER,
+      due: "2026-12-24T17:00:00.000Z",
+      idMember: WHO.id,
+    }),
+    contract: updateCheckItemTelling,
+    describe: describeUpdateCheckItemTelling,
+    expected: {
+      answer: { ...CHECK_ITEM, due: "2026-12-24T17:00:00.000Z" },
+      body: { due: "2026-12-24T17:00:00Z", idMember: WHO.id },
+      line: 'Change the checklist item "Ask Bentley" (5dc9b509f02f4314edc4303a) of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work: assign it to bentleycook, make it due 2026-12-24T17:00:00Z. Whoever it is assigned to or mentions is told',
+      paths: [
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
+        "GET /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a?fields=name",
+        "GET /1/boards/5abbe4b7ddc1b351ef961414/memberships?member=true&member_fields=fullName%2Cusername",
+        "PUT /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a",
+      ],
+    },
+
+    input: { ...item, due: "2026-12-24T17:00:00Z", username: "bentleycook" },
+  }),
+  change({
+    answers: ok(COMMENT),
+    contract: createComment,
+    describe: describeCreateComment,
+    expected: {
+      answer: { date: COMMENT.date, id: COMMENT.id, text: COMMENT.data.text },
+      body: { text: COMMENT.data.text },
+      line: 'Comment "Can never go wrong with bowie" on the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work, for everyone who sees the board; those it mentions and those who follow the card are told',
+      paths: [
+        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
+        "POST /1/cards/AbCd1234/actions/comments",
+      ],
+    },
+
+    input: { ...card, text: COMMENT.data.text },
   }),
   change({
     answers: NOTHING,
@@ -198,51 +320,6 @@ export const changes: readonly Change[] = [
     input: { ...board, username: "bentleycook" },
   }),
   change({
-    answers: ok({ ...LIST, limits: {} }),
-    contract: createList,
-    describe: describeCreateList,
-    expected: {
-      answer: LIST,
-      body: { idBoard: BOARD_ID, name: "To do", pos: "bottom" },
-      line: 'Add the list "To do" to the Trello board "Roadmap" (dQHqCohZ), last, as account work',
-      paths: [
-        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
-        "POST /1/lists",
-      ],
-    },
-    input: { ...board, name: "To do", pos: "bottom" },
-  }),
-  change({
-    answers: ok({ ...LIST, name: "Next", subscribed: false }),
-    contract: updateList,
-    describe: describeUpdateList,
-    expected: {
-      answer: { ...LIST, name: "Next" },
-      body: { closed: false, idBoard: BOARD_ID, name: "Next", pos: "top" },
-      line: 'Change the Trello list "To do" (5abbe4b7ddc1b351ef961415) of the board "Roadmap", as account work, for everyone on the board: bring it back, rename it to "Next", move it with its cards to the board "Roadmap" (dQHqCohZ), whose members then see its cards, put it first',
-      paths: [
-        "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
-        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
-        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
-        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",
-        "PUT /1/lists/5abbe4b7ddc1b351ef961415",
-      ],
-    },
-    input: {
-      account: "work",
-      board_name: "Roadmap",
-      closed: false,
-      id: LIST_ID,
-      name: "Next",
-      name_now: "To do",
-      pos: "top",
-      to_board_id: "dQHqCohZ",
-      to_board_name: "Roadmap",
-      to_public_board: false,
-      to_workspace_board: false,
-    },
-  }),
-  change({
     answers: ok({ ...CARD, name: "Next report" }),
     contract: copyCard,
     describe: describeCopyCard,
@@ -293,27 +370,6 @@ export const changes: readonly Change[] = [
     input: card,
   }),
   change({
-    answers: ok({
-      id: CHECKLIST.id,
-      idBoard: BOARD_ID,
-      idCard: CARD.id,
-      name: "Before Friday",
-      pos: 16_384,
-    }),
-    contract: createChecklist,
-    describe: describeCreateChecklist,
-    expected: {
-      answer: { checkItems: [], id: CHECKLIST.id, name: "Before Friday" },
-      body: { name: "Before Friday" },
-      line: 'Add the checklist "Before Friday" to the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work',
-      paths: [
-        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
-        "POST /1/cards/AbCd1234/checklists",
-      ],
-    },
-    input: { ...card, name: "Before Friday" },
-  }),
-  change({
     answers: NOTHING,
     contract: deleteChecklist,
     describe: describeDeleteChecklist,
@@ -328,45 +384,6 @@ export const changes: readonly Change[] = [
       ],
     },
     input: { ...card, id: CHECKLIST.id, name_now: "Before Friday" },
-  }),
-  change({
-    answers: ok({ ...CHECK_ITEM_ANSWER, state: "complete" }),
-    contract: createCheckItem,
-    describe: describeCreateCheckItem,
-    expected: {
-      answer: { ...CHECK_ITEM, state: "complete" },
-      body: { checked: true, name: "Ask Bentley", pos: "bottom" },
-      line: 'Add the ticked item "Ask Bentley" to the checklist "Before Friday" (5dc9b507756e182c76007621) of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", last, as account work',
-      paths: [
-        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
-        "GET /1/cards/AbCd1234/checklists?checkItems=none&fields=name",
-        "POST /1/checklists/5dc9b507756e182c76007621/checkItems",
-      ],
-    },
-    input: {
-      ...card,
-      checked: true,
-      checklist_id: CHECKLIST.id,
-      checklist_name: "Before Friday",
-      name: "Ask Bentley",
-      pos: "bottom",
-    },
-  }),
-  change({
-    answers: ok({ ...CHECK_ITEM_ANSWER, state: "complete" }),
-    contract: updateCheckItem,
-    describe: describeUpdateCheckItem,
-    expected: {
-      answer: { ...CHECK_ITEM, state: "complete" },
-      body: { state: "complete" },
-      line: 'Change the checklist item "Ask Bentley" (5dc9b509f02f4314edc4303a) of the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as account work: tick it',
-      paths: [
-        "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
-        "GET /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a?fields=name",
-        "PUT /1/cards/AbCd1234/checkItem/5dc9b509f02f4314edc4303a",
-      ],
-    },
-    input: { ...item, checked: true },
   }),
   change({
     answers: NOTHING,
@@ -415,37 +432,6 @@ export const changes: readonly Change[] = [
       ],
     },
     input: comment,
-  }),
-  change({
-    answers: ok({ ...LABEL, idBoard: BOARD_ID, limits: {} }),
-    contract: createLabel,
-    describe: describeCreateLabel,
-    expected: {
-      answer: LABEL,
-      body: { color: "yellow", idBoard: BOARD_ID, name: "Overdue" },
-      line: 'Make the yellow label "Overdue" on the Trello board "Roadmap" (dQHqCohZ), as account work',
-      paths: [
-        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
-        "POST /1/labels",
-      ],
-    },
-    input: { ...board, color: "yellow", name: "Overdue" },
-  }),
-  change({
-    answers: ok({ ...LABEL, color: null, idBoard: BOARD_ID, name: "Late" }),
-    contract: updateLabel,
-    describe: describeUpdateLabel,
-    expected: {
-      answer: { ...LABEL, color: null, name: "Late" },
-      body: { color: null, name: "Late" },
-      line: 'Change the yellow label "Overdue" (5abbe4b7ddc1b351ef961431) of the Trello board "Roadmap", as account work, on every card that has it: rename it to "Late", take its color away',
-      paths: [
-        "GET /1/labels/5abbe4b7ddc1b351ef961431?fields=color%2Cname%2CidBoard",
-        "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
-        "PUT /1/labels/5abbe4b7ddc1b351ef961431",
-      ],
-    },
-    input: { ...label, color: null, name: "Late" },
   }),
   change({
     answers: NOTHING,
