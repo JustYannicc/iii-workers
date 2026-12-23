@@ -12,6 +12,11 @@ export type Class = "reads" | "asks" | "never";
 export interface Marks {
   readonly readOnly: boolean;
   readonly onBehalf: string | undefined;
+  /**
+   * It says who calls it, and that no agent does (`called_by`), so it asks no person's approval
+   * itself: the one mark believed of any worker, since it only refuses.
+   */
+  readonly calledBy: boolean;
 }
 
 /** One registered function, as the engine lists it, with its worker's version when it has one. */
@@ -89,6 +94,7 @@ export type Basis =
   | "not_registered"
   | "person"
   | "definition"
+  | "called_by"
   | "reviewed_mark"
   | "reviewed_unmarked"
   | "unclassified";
@@ -106,18 +112,20 @@ export type Verdict =
       readonly worker?: string;
     };
 
-/** Marks of a reviewed worker that let an agent call the function (the gate holds the last three). */
+/** Marks of a reviewed worker that let an agent call the function (the gate holds the last four). */
 const MARKS_FOR_AGENTS: ReadonlySet<string | undefined> = new Set([
   "nobody_else",
   "sends_to_person",
   "spends",
   "sends",
   "acts_physically",
+  "deletes_for_good",
 ]);
 const HELD_BY_GATE: ReadonlySet<string | undefined> = new Set([
   "spends",
   "sends",
   "acts_physically",
+  "deletes_for_good",
 ]);
 
 const named = (list: readonly string[], fn: Registered): boolean =>
@@ -157,6 +165,11 @@ export const classOf = (
 
 /** What a registered function's own registration lets through, in mode `default_deny`. */
 export const decideRegistered = (known: Known, fn: Registered): Verdict => {
+  // Before anyone's choice: the worker asks no approval of its own, so a yes given anywhere else, to
+  // the gate or by the person's class for it, would run it for an agent.
+  if (fn.marks.calledBy) {
+    return { basis: "called_by", decision: "deny", worker: fn.worker };
+  }
   const classified = classOf(known, fn);
   if (classified !== undefined) {
     return classified.cls === "never"
@@ -187,6 +200,14 @@ export const decideRegistered = (known: Known, fn: Registered): Verdict => {
 export const alwaysDenied = (functionId: string): boolean =>
   OWN_WRITES.includes(functionId) || functionId.endsWith("::failure-detail");
 
+/** What a call may reach: every registration of the id when it names no namespace. */
+const candidatesOf = (registry: Registry, call: Call): Registered[] =>
+  call.namespace === undefined
+    ? [...registry.values()].filter((fn) => fn.function_id === call.functionId)
+    : [registry.get(keyOf(call.namespace, call.functionId))].filter(
+        (fn): fn is Registered => fn !== undefined
+      );
+
 /**
  * The verdict for one call. A call that names no namespace may reach any registration of the id,
  * so it goes on only when every one of them would.
@@ -200,19 +221,19 @@ export const decide = (known: Known, call: Call): Verdict => {
     return { basis: "list", decision: "deny", matched };
   }
   if (known.mode === "list") {
-    return { asks: false, basis: "list", decision: "continue" };
+    // The one mark that holds here too, once the engine's functions have been read.
+    const own =
+      known.registry === undefined
+        ? undefined
+        : candidatesOf(known.registry, call).find((fn) => fn.marks.calledBy);
+    return own === undefined
+      ? { asks: false, basis: "list", decision: "continue" }
+      : { basis: "called_by", decision: "deny", worker: own.worker };
   }
   if (known.registry === undefined) {
     return { basis: "starting", decision: "deny" };
   }
-  const candidates =
-    call.namespace === undefined
-      ? [...known.registry.values()].filter(
-          (fn) => fn.function_id === call.functionId
-        )
-      : [known.registry.get(keyOf(call.namespace, call.functionId))].filter(
-          (fn): fn is Registered => fn !== undefined
-        );
+  const candidates = candidatesOf(known.registry, call);
   if (candidates.length === 0) {
     return { basis: "not_registered", decision: "deny" };
   }

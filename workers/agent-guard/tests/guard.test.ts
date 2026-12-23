@@ -390,7 +390,7 @@ test("failure-detail is hard-denied with an old stored list and a reviewed read-
   const registered: Registered = {
     description: "Generated one-shot failure detail read.",
     function_id: functionId,
-    marks: { onBehalf: undefined, readOnly: true },
+    marks: { calledBy: false, onBehalf: undefined, readOnly: true },
     namespace: "default",
     version: "1.0.0",
     worker: "reviewed-worker@1.0.0",

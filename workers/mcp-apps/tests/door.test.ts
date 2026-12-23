@@ -1284,7 +1284,13 @@ test("a function marked to need a person's approval of each call is never offere
     name: "shop__pay",
   });
   assert.equal(unknown.error?.code, -32_602);
-  for (const mark of ["spends", "sends", "acts_physically", "administers"]) {
+  for (const mark of [
+    "spends",
+    "sends",
+    "acts_physically",
+    "deletes_for_good",
+    "administers",
+  ]) {
     const offer = offerOf("pay", [
       {
         function_id: "pay::it",

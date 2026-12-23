@@ -99,7 +99,13 @@ export const viewMetadata = (
     spec.approvedBy === undefined
       ? marked
       : { ...marked, approved_by: spec.approvedBy };
-  return Object.keys(approved).length === 0 ? undefined : approved;
+  // A deletion no agent can call says who does: agent-guard refuses it to agents by this, and a
+  // listing tells it from one the gate has to ask about.
+  const known =
+    spec.calledBy === undefined
+      ? approved
+      : { ...approved, called_by: spec.calledBy };
+  return Object.keys(known).length === 0 ? undefined : known;
 };
 
 // `pnpm pack-worker` replaces this name with the worker's views, read from `views/` at build.
