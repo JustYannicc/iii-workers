@@ -39,6 +39,7 @@ const listFunctions = defineFunction({
             Schema.Struct({
               read_only: Schema.optionalKey(Schema.Unknown),
               on_behalf: Schema.optionalKey(Schema.Unknown),
+              called_by: Schema.optionalKey(Schema.Unknown),
             })
           )
         ),
@@ -98,6 +99,8 @@ export const readRegistry: Effect.Effect<Registry, unknown, IIIWorker> =
           description: fn.description ?? "",
           function_id: fn.function_id,
           marks: {
+            // Whatever it holds: a worker that says it badly still says that no agent calls it.
+            calledBy: (fn.metadata?.called_by ?? undefined) !== undefined,
             onBehalf: isText(onBehalf) ? onBehalf : undefined,
             readOnly: fn.metadata?.read_only === true,
           },

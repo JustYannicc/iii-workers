@@ -10,7 +10,7 @@ description: >-
 
 An MCP server that iii's `mcp-client` connects gets an address the same way, `/mcp/mcp::<server>`, once a person has opened it in the door's `openServers`: its tools under their own names and its views, as the server itself offered them.
 
-One address per app or server is the security boundary: a view can call only the server that showed it, so it reaches only its own app's functions, and of those only the read-only and the view-only ones. Nobody at the door is proven, so every call through it is an agent's: `agent-guard` and then `approval-gate`'s probe decide each tool call and each view read before it runs. The door never asks a person: a call the gate wants a person to approve is refused, to be made where the agent harness runs. A function only its worker and console page call (`callers: "app"`), whose answer is a credential, or that needs a person's approval of each call (`on_behalf` `spends`, `sends`, `acts_physically`, `administers`) is never offered.
+One address per app or server is the security boundary: a view can call only the server that showed it, so it reaches only its own app's functions, and of those only the read-only and the view-only ones. Nobody at the door is proven, so every call through it is an agent's: `agent-guard` and then `approval-gate`'s probe decide each tool call and each view read before it runs. The door never asks a person: a call the gate wants a person to approve is refused, to be made where the agent harness runs. A function only its worker and console page call (`callers: "app"`), whose answer is a credential, or that needs a person's approval of each call (`on_behalf` `spends`, `sends`, `acts_physically`, `deletes_for_good`, `administers`) is never offered.
 
 ## When to Use
 

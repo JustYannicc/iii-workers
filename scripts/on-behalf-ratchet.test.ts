@@ -110,6 +110,16 @@ const marks = new Map<string, Mark>([
 const none = { base: [], head: [] };
 const added = (head: Exit[]) => ({ base: [], head });
 
+test("a write leaves the baseline by saying that it deletes for good, without a line", () => {
+  const { problems } = exitsSince(
+    { backlog: { shop: ["shop::wipe"] }, sendsOrSpends: {} },
+    empty,
+    new Map([["shop::wipe", marked("deletes_for_good")]]),
+    none
+  );
+  assert.deepEqual(problems, []);
+});
+
 test("a write leaves the baseline by saying it sends, spends or acts; every other exit fails, from either list", () => {
   const { left, problems } = exitsSince(base, empty, marks, none);
   assert.deepEqual(

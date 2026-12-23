@@ -98,15 +98,25 @@ export interface FunctionSpec<I, O, E> {
   /** What it does in a person's name; see `OnBehalf` and `person-approval`. */
   readonly onBehalf?: OnBehalf | undefined;
   /**
-   * Why a write cannot act yet, beside the `onBehalf` mark of what it would be (any of the six,
+   * Why nothing is lost for good, for a `"nobody_else"` write whose name sounds as if something
+   * were (`…::remove`, `…::clear`). See `defineFunction`.
+   */
+  readonly keeps?: string | undefined;
+  /**
+   * Who calls this `"deletes_for_good"` write, and why that is not an agent: it asks for no
+   * approval. See `defineFunction`.
+   */
+  readonly calledBy?: string | undefined;
+  /**
+   * Why a write cannot act yet, beside the `onBehalf` mark of what it would be (any of the seven,
    * never `readOnly`): it answers its refusal before anything else, asking no one. Removing it
    * makes what the mark requires (`requirePersonApproval`, `thePerson`) required again; an
    * `administers` write always says it.
    */
   readonly refuses?: string | undefined;
   /**
-   * The hub function that asks the person for this write: a backend's send, spend or act, called
-   * only by its hub after the person's approval there. See `defineFunction`.
+   * The hub function that asks the person for this write: a backend's send, spend, act or deletion,
+   * called only by its hub after the person's approval there. See `defineFunction`.
    */
   readonly approvedBy?: string | undefined;
   /** Plumbing nobody looks up: the engine's default listings leave it out (`metadata: { internal: true }`). */
@@ -120,11 +130,13 @@ export interface FunctionSpec<I, O, E> {
 /**
  * What a function does in a person's name, for `person-approval` and `pnpm check:worker`:
  * `spends` their money, `sends` something to someone else as them, `acts_physically` in the
- * world (a lock, a heater, a garage door), `sends_to_person`, to the person themselves at the
- * account's own address, or `nobody_else`: it changes the person's own things, shared ones in a
- * way that can be taken back, or the worker's own state, costs nothing, reaches nobody and shows
- * nobody anything new (`sends` when it cannot tell). The first three run only on a person's
- * approval of exactly that call (`requirePersonApproval`); `sends_to_person` takes its recipient
+ * world (a lock, a heater, a garage door), `deletes_for_good`: it reaches nobody else, but the
+ * person cannot get back what it takes (no bin, archive or version history gives it back whole;
+ * also when it cannot tell), `sends_to_person`, to the person themselves at the account's own
+ * address, or `nobody_else`: it changes the person's own things or shared ones in a way that can be
+ * taken back, or the worker's own state, costs nothing, reaches nobody and shows nobody anything new
+ * (`sends` when it cannot tell). The first four run only on a person's approval of exactly that
+ * call (`requirePersonApproval`); `sends_to_person` takes its recipient
  * from the account (`thePerson`), never from an argument. `administers` is a write no single
  * approval bounds: running arbitrary code with an account's rights, replacing a whole system's
  * setup, changing who else may use it. It is never reachable through an agent, and for now it
@@ -134,6 +146,7 @@ export type OnBehalf =
   | "spends"
   | "sends"
   | "acts_physically"
+  | "deletes_for_good"
   | "administers"
   | "sends_to_person"
   | "nobody_else";
@@ -142,6 +155,7 @@ const ON_BEHALF: readonly OnBehalf[] = [
   "spends",
   "sends",
   "acts_physically",
+  "deletes_for_good",
   "administers",
   "sends_to_person",
   "nobody_else",
@@ -152,6 +166,7 @@ const APPROVED_AT_HUB = new Set<OnBehalf | undefined>([
   "spends",
   "sends",
   "acts_physically",
+  "deletes_for_good",
 ]);
 
 /**
@@ -281,15 +296,72 @@ export const assertFinite = (where: string, schema: Schema.Top): void => {
   }
 };
 
+/** Throws unless `keeps` says something, beside the one mark that promises nothing is lost. */
+const assertKeeps = ({
+  id,
+  keeps,
+  onBehalf,
+}: {
+  readonly id: string;
+  readonly keeps?: string | undefined;
+  readonly onBehalf?: OnBehalf | undefined;
+}) => {
+  if (keeps === undefined) {
+    return;
+  }
+  if (onBehalf !== "nobody_else") {
+    throw new Error(
+      `${id}: keeps is only for a write marked onBehalf "nobody_else", saying why nothing is lost for good`
+    );
+  }
+  if (keeps.trim() === "") {
+    throw new Error(`${id}: keeps needs why nothing is lost for good`);
+  }
+};
+
+/** Throws unless `calledBy` says something, beside the one mark that may go without an approval. */
+const assertCalledBy = ({
+  approvedBy,
+  calledBy,
+  id,
+  onBehalf,
+}: {
+  readonly id: string;
+  readonly approvedBy?: string | undefined;
+  readonly calledBy?: string | undefined;
+  readonly onBehalf?: OnBehalf | undefined;
+}) => {
+  if (calledBy === undefined) {
+    return;
+  }
+  if (onBehalf !== "deletes_for_good") {
+    throw new Error(
+      `${id}: calledBy is only for a write marked onBehalf "deletes_for_good" that no agent can call`
+    );
+  }
+  if (calledBy.trim() === "") {
+    throw new Error(`${id}: calledBy needs who calls it, and why not an agent`);
+  }
+  if (approvedBy !== undefined) {
+    throw new Error(
+      `${id}: calledBy says that nobody is asked, approvedBy that its hub asked the person; keep one`
+    );
+  }
+};
+
 /** Throws when what a function says it does in a person's name does not hold together. */
 const assertMarks = (spec: {
   readonly id: string;
   readonly onBehalf?: OnBehalf | undefined;
   readonly readOnly?: boolean | undefined;
   readonly refuses?: string | undefined;
+  readonly keeps?: string | undefined;
+  readonly calledBy?: string | undefined;
   readonly approvedBy?: string | undefined;
   readonly returnsCredential?: string | undefined;
 }) => {
+  assertKeeps(spec);
+  assertCalledBy(spec);
   if (
     spec.returnsCredential !== undefined &&
     spec.returnsCredential.trim() === ""
@@ -321,7 +393,7 @@ const assertMarks = (spec: {
   if (spec.approvedBy !== undefined) {
     if (!APPROVED_AT_HUB.has(spec.onBehalf)) {
       throw new Error(
-        `${spec.id}: approvedBy is only for a write marked onBehalf "spends", "sends" or "acts_physically", whose hub asks the person`
+        `${spec.id}: approvedBy is only for a write marked onBehalf "spends", "sends", "acts_physically" or "deletes_for_good", whose hub asks the person`
       );
     }
     if (spec.approvedBy.trim() === "") {
@@ -379,6 +451,7 @@ export const defineFunction = <I, O, E = never>(spec: {
   readonly approvalDescribe?: string | undefined;
   /**
    * What it does in a person's name: `spends` money, `sends` to someone else, `acts_physically`,
+   * `deletes_for_good` (the person cannot get back what it takes; also when it cannot tell),
    * `administers` (what no single approval bounds; never through an agent, refuses for now),
    * `sends_to_person`, or `nobody_else` (it changes only the person's own things, the worker's own
    * state, or something shared in a way that can be taken back, costs nothing, reaches nobody and
@@ -387,18 +460,33 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly onBehalf?: OnBehalf | undefined;
   /**
+   * For a `"nobody_else"` write that deletes, removes or replaces by its name: in one sentence, why
+   * nothing is lost for good ("it stays in the library", "the service gives it back for 30 days").
+   * `pnpm check:worker` asks for it; a write that has no such sentence is `"deletes_for_good"`.
+   */
+  readonly keeps?: string | undefined;
+  /**
+   * For a `"deletes_for_good"` write no agent can call: who calls it, and why that is not an agent
+   * (the person, by a button on the worker's page; connect, once the person removed the account).
+   * It then asks for no approval, which only an agent's call can carry. Nothing in the function
+   * refuses an agent for it: `callers: "app"` does, or agent-guard on the engine, and
+   * `pnpm check:worker` holds it to one of the two.
+   */
+  readonly calledBy?: string | undefined;
+  /**
    * For a write whose route is not built yet: why it cannot act, in a few words. It keeps the
-   * `onBehalf` mark of what it would be, any of the six (never `readOnly`), and its handler
+   * `onBehalf` mark of what it would be, any of the seven (never `readOnly`), and its handler
    * is person-approval's `refusing`, which answers the refusal and does nothing else; one marked
-   * `"spends"`, `"sends"`, `"acts_physically"` or `"administers"` keeps its `NeedsPersonApproval`
-   * failure and describe line, and calls no `requirePersonApproval`. Required with
-   * `"administers"`.
+   * `"spends"`, `"sends"`, `"acts_physically"`, `"deletes_for_good"` or `"administers"` keeps its
+   * `NeedsPersonApproval` failure and describe line, and calls no `requirePersonApproval`. Required
+   * with `"administers"`.
    */
   readonly refuses?: string | undefined;
   /**
-   * For a backend's `"spends"`, `"sends"` or `"acts_physically"` write that only its hub calls:
-   * the full id of the hub function, marked the same, that asks for the person's approval. The
-   * handler refuses every caller but the hub's worker first, and asks no one itself.
+   * For a backend's `"spends"`, `"sends"`, `"acts_physically"` or `"deletes_for_good"` write that
+   * only its hub calls: the full id of the hub function, marked the same, that asks for the
+   * person's approval. The handler refuses every caller but the hub's worker first, and asks no one
+   * itself.
    */
   readonly approvedBy?: string | undefined;
   /**
@@ -483,9 +571,15 @@ export const defineFunction = <I, O, E = never>(spec: {
     spec.refuses === undefined
       ? approved
       : { ...approved, refuses: spec.refuses };
+  // Only a write whose name sounds like a deletion says why it is none.
+  const kept =
+    spec.keeps === undefined ? refusing : { ...refusing, keeps: spec.keeps };
+  // Only a deletion no agent can call says who does.
+  const called =
+    spec.calledBy === undefined ? kept : { ...kept, calledBy: spec.calledBy };
   return spec.keyGuard === undefined
-    ? refusing
-    : { ...refusing, keyGuard: spec.keyGuard };
+    ? called
+    : { ...called, keyGuard: spec.keyGuard };
 };
 
 /** "Anything but null": how Effect writes a struct without fields, with any annotations beside. */

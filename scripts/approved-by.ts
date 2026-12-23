@@ -1,10 +1,10 @@
-// A backend's send, spend or physical act that only its hub calls (`approvedBy`): the person's
-// approval is asked and spent at the hub, so the backend cannot ask again, and what keeps it safe
-// is that nobody else reaches it. Its handler refuses every caller but the hub's worker before
-// anything else, agents are not offered it, and the hub it names asks for the same mark. Workers on
-// the engine are trusted to be what they say; the caller is the engine's name for it. Pure, so the
-// rule is tested without a worker on disk; on-behalf.ts applies it and check-worker.ts reads the
-// hub's worker.
+// A backend's send, spend, physical act or deletion for good that only its hub calls
+// (`approvedBy`): the person's approval is asked and spent at the hub, so the backend cannot ask
+// again, and what keeps it safe is that nobody else reaches it. Its handler refuses every caller
+// but the hub's worker before anything else, agents are not offered it, and the hub it names asks
+// for the same mark. Workers on the engine are trusted to be what they say; the caller is the
+// engine's name for it. Pure, so the rule is tested without a worker on disk; on-behalf.ts applies
+// it and check-worker.ts reads the hub's worker.
 import { parse } from "yaml";
 
 import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";

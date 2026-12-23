@@ -2,6 +2,7 @@
 import { Effect, Option, Predicate, Schema } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
+import type { OnBehalf } from "iii-effect/contract";
 
 import { NeedsPersonApproval } from "./contract.ts";
 import type { describeContract, Reason } from "./contract.ts";
@@ -46,12 +47,20 @@ const WORDS: Record<Reason, string> = {
     "This call arrived without the name of the worker that made it, so it cannot be told apart from another worker's call and nothing is approved; calling again usually carries the name.",
 };
 
-const refusal = (id: string, reason: Reason) =>
+/** What a function that asks does in the person's name, by its mark. */
+const DOES: Partial<Record<OnBehalf, string>> = {
+  acts_physically: "acts in the physical world on a person's behalf",
+  deletes_for_good: "deletes something of a person's for good",
+  sends: "sends on a person's behalf",
+  spends: "spends on a person's behalf",
+};
+
+const refusal = ({ id, onBehalf }: ApprovalSpec, reason: Reason) =>
   new NeedsPersonApproval({
     message:
       reason === "administers_not_for_agents"
         ? `${id}: ${WORDS[reason]}`
-        : `${id} spends or sends on a person's behalf and runs only after the person approves exactly this call in approval-gate (it must be in approval-gate's always_ask). ${WORDS[reason]}`,
+        : `${id} ${(onBehalf === undefined ? undefined : DOES[onBehalf]) ?? "acts on a person's behalf"} and runs only after the person approves exactly this call in approval-gate (it must be in approval-gate's always_ask). ${WORDS[reason]}`,
     reason,
   });
 
@@ -187,12 +196,12 @@ const REFUSED: Record<
 /**
  * Succeeds only when a person allowed exactly this call, with exactly these arguments, in
  * approval-gate, and spends that approval so it counts once. Call it first in the handler of a
- * function that spends or sends. Anything else fails with `NeedsPersonApproval`, whose `reason`
- * says which case it is. A spec marked `onBehalf: "administers"` always fails
- * (`administers_not_for_agents`), before any receipt is taken.
+ * function that spends, sends, acts in the world or deletes for good. Anything else fails with
+ * `NeedsPersonApproval`, whose `reason` says which case it is. A spec marked `"administers"`
+ * always fails (`administers_not_for_agents`), before any receipt is taken.
  *
  * What it returns is the proof, `PersonApproved<typeof spec>`: when the person decided, which
- * contract, and the arguments they approved. A kit that spends or sends takes it as an argument,
+ * contract, and the arguments they approved. A kit that does such a thing takes it as an argument,
  * so only a handler that got the approval can reach the act; `approvalOf` tells a real proof from
  * a forged one or a copy.
  */
@@ -203,7 +212,7 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     const refuse = (reason: Reason) =>
       Effect.gen(function* refused() {
         log.set({ personApproval: { approved: false, reason } });
-        return yield* refusal(spec.id, reason);
+        return yield* refusal(spec, reason);
       });
     // Refused before anything is read or spent: whatever receipt the gate holds, no approval of
     // one call covers what an administering write would do.
