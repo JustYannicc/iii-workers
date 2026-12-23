@@ -20,7 +20,6 @@ test("a worker that serves no answer, or says yes, leaves its row startable", as
   const steps = opened();
   const unasked = await rowNow(steps);
   assert.equal(unasked?.unavailable, undefined);
-  await steps.restart();
   steps.worker.availability = "yes";
   const yes = await rowNow(steps);
   assert.equal(yes?.unavailable, undefined);

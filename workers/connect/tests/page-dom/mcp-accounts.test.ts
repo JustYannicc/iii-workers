@@ -1200,6 +1200,8 @@ test("the visible list follows mcp-client restarts and still refreshes on OAuth 
     row = { ...ROW, mcp_client };
     await act(async () => {
       await page.client.fire(stepsWorkersChanged.id, {});
+      // A second change within a second is read when that second is over.
+      await vi.advanceTimersByTimeAsync(1000);
     });
   };
   await changed("cant_check");

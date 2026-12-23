@@ -3,9 +3,10 @@
 // again once it is back.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import * as TestClock from "effect/testing/TestClock";
+import { call } from "iii-effect/client";
 import { defineFunction } from "iii-effect/contract";
 import { onTestFinished, test, vi } from "vitest";
 
@@ -13,6 +14,7 @@ import {
   changes,
   consoleClient,
   consoleWorker,
+  live,
   query,
   tabReturn,
 } from "../src/index.ts";
@@ -137,7 +139,7 @@ const listeners = () => {
 const inTab = async (
   sources: Parameters<typeof changes>[0],
   scenario: (tab: {
-    readonly call: Effect.Effect<void>;
+    readonly change: Effect.Effect<void>;
     readonly focus: Effect.Effect<void>;
     readonly show: (hidden: boolean) => Effect.Effect<void>;
     readonly told: () => number;
@@ -167,7 +169,7 @@ const inTab = async (
       );
       yield* settled;
       yield* scenario({
-        call: Effect.promise(async () => {
+        change: Effect.promise(async () => {
           await console.fire(CHANGED);
         }).pipe(Effect.andThen(settled)),
         focus: Effect.sync(() => {
@@ -191,12 +193,12 @@ const inTab = async (
 };
 
 test("a hidden tab is told nothing, and once when it is shown", async () => {
-  await inTab([CHANGED], ({ call, focus, show, told }) =>
+  await inTab([CHANGED], ({ change, focus, show, told }) =>
     Effect.gen(function* hiding() {
       yield* show(true);
-      yield* call;
+      yield* change;
       yield* TestClock.adjust("1 minute");
-      yield* call;
+      yield* change;
       yield* TestClock.adjust("1 minute");
       assert.equal(told(), 0);
       yield* show(false);
@@ -312,17 +314,27 @@ test("a tab that is back before its worker keeps the last answer and reads until
   assert.equal(reads(), settled);
 });
 
-test("a worker that stays away is asked ever less often, and what it said last stays", async () => {
-  const { after, console, read, reads, shown, worker } = await page();
+test("a worker that stays away is said to after a few tries, and asked ever less often", async () => {
+  const { after, console, read, reads, worker } = await page();
   console.connection("disconnected");
   worker.down = true;
   console.connection("connected");
-  await after(60_000);
+  await after(16_000);
+  assert.ok(AsyncResult.isSuccess(read()));
+  assert.equal(read().waiting, true);
+  await after(14_000);
+  const said = read();
+  assert.ok(AsyncResult.isFailure(said));
+  assert.equal(said.waiting, false);
+  // What it said last is still there beside the failure.
+  assert.deepEqual(Option.getOrUndefined(AsyncResult.value(said)), { rows: 0 });
   const before = reads();
   await after(600_000);
   assert.equal(reads() - before, 20);
-  assert.equal(shown(), 0);
-  assert.equal(read().waiting, true);
+  assert.ok(AsyncResult.isFailure(read()));
+  worker.down = false;
+  await after(30_000);
+  assert.ok(AsyncResult.isSuccess(read()));
 });
 
 test("a read that fails while the connection is up is said at once, and tried again after five seconds", async () => {
@@ -348,28 +360,84 @@ test("a query that is not paced reads each change at once", async () => {
   assert.equal(shown(), 2);
 });
 
-test("a failure the function answers with is shown, and not asked about again", async () => {
+/** A page reading an account's rows, whose function says itself why it cannot answer. */
+const answering = () => {
   vi.useFakeTimers();
   onTestFinished(() => {
     vi.useRealTimers();
   });
-  const missing = defineFunction({
+  const rows = defineFunction({
     description: "Lists the rows of an account.",
     error: NoAccount,
     id: "example::account-rows",
     input: Schema.Struct({}),
     output: Schema.Struct({ rows: Schema.Finite }),
   });
+  const worker = { refuses: true };
   const console = fakeConsole((id) => {
-    throw typedFailure(id, { _tag: "NoAccount", account: "work" });
+    if (worker.refuses) {
+      throw typedFailure(id, { _tag: "NoAccount", account: "work" });
+    }
+    return { rows: 1 };
   });
   const registry = console.registry();
   onTestFinished(() => {
     registry.dispose();
   });
-  const atom = query(missing, {}, [CHANGED]);
+  const atom = query(rows, {}, [CHANGED]);
   registry.mount(atom);
+  return { console, read: () => registry.get(atom), worker };
+};
+
+test("a failure the function answers with is shown, and not asked about again", async () => {
+  const { console, read } = answering();
   await vi.advanceTimersByTimeAsync(600_000);
-  assert.ok(AsyncResult.isFailure(registry.get(atom)));
+  assert.ok(AsyncResult.isFailure(read()));
   assert.equal(console.calls.length, 1);
+});
+
+test("after a reconnect such a failure may mean not up yet: it is shown, and asked about again", async () => {
+  const { console, read, worker } = answering();
+  await vi.advanceTimersByTimeAsync(0);
+  console.connection("disconnected");
+  console.connection("connected");
+  await vi.advanceTimersByTimeAsync(3000);
+  assert.ok(AsyncResult.isFailure(read()));
+  worker.refuses = false;
+  await vi.advanceTimersByTimeAsync(10_000);
+  assert.ok(AsyncResult.isSuccess(read()));
+  // One that goes on saying so is asked every half minute.
+  console.connection("disconnected");
+  worker.refuses = true;
+  console.connection("connected");
+  await vi.advanceTimersByTimeAsync(600_000);
+  const asked = console.calls.length;
+  await vi.advanceTimersByTimeAsync(600_000);
+  assert.equal(console.calls.length - asked, 20);
+  assert.ok(AsyncResult.isFailure(read()));
+});
+
+test("an answer that is not complete yet is shown, and asked for again like a failed one", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  let rows = 0;
+  const console = fakeConsole(() => ({ rows }));
+  const registry = console.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  const atom = live(() => call(list, {}), [CHANGED], {
+    complete: (answer) => answer.rows > 0,
+  });
+  registry.mount(atom);
+  await vi.advanceTimersByTimeAsync(4999);
+  assert.ok(AsyncResult.isSuccess(registry.get(atom)));
+  assert.equal(console.calls.length, 1);
+  rows = 1;
+  await vi.advanceTimersByTimeAsync(1);
+  assert.equal(console.calls.length, 2);
+  await vi.advanceTimersByTimeAsync(600_000);
+  assert.equal(console.calls.length, 2);
 });

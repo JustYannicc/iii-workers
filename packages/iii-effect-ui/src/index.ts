@@ -20,5 +20,5 @@ export {
   query,
   tabReturn,
 } from "./page.ts";
-export type { PaceOptions, Source } from "./page.ts";
+export type { LiveOptions, PaceOptions, Source } from "./page.ts";
 export { failureOf } from "./result.ts";

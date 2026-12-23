@@ -5,7 +5,6 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
-import { stepsWorkersChanged } from "../../src/contracts.ts";
 import type { Account } from "../../ui/src/suites.ts";
 import { answers, service, withReadiness } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
@@ -130,8 +129,6 @@ const draw = async (again: boolean, readiness: Promise<object>) => {
         message: "",
         at: home.connected_at,
       });
-      // Another service's account asks nobody anything; a worker that comes or goes does.
-      await client.fire(stepsWorkersChanged.id, {});
     });
   };
   return { blocked, start, refresh, press: page.press, calls: page.calls };
@@ -166,7 +163,7 @@ for (const again of [false, true]) {
 const accountName = () =>
   document.querySelector<HTMLInputElement>('[role="dialog"] input');
 
-test("asking again when a worker comes keeps what is typed in an open form", async () => {
+test("asking again when another service changes keeps what is typed in an open form", async () => {
   const page = await draw(true, Promise.resolve({ ready: true }));
   await page.press("Rename home at Network");
   const field = accountName();

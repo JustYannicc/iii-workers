@@ -294,9 +294,16 @@ export const observeCalls = (
     return agreed.every(Boolean);
   });
 
-/** How long after a failed read it is tried again: longer each time, and then every half minute. */
+/** How long after a read without an answer it is tried again: longer each time, then every half minute. */
 const RETRY_FIRST_MS = 5000;
 const RETRY_MOST_MS = 30_000;
+/** A reconnect reads twice within seconds; only what comes after those two is a wait of its own. */
+const RECONNECT_READS = 2;
+/**
+ * How many reads in a row may go without an answer after a reconnect before the page says so: about
+ * a quarter of a minute, in which a worker that starts with the engine is back.
+ */
+const QUIET_READS = 4;
 
 /** Ends when the tab is shown: at once where it is, or where there is no tab. */
 const untilShown = Effect.gen(function* waitForTab() {
@@ -319,28 +326,39 @@ type Read<A, E> = (
   get: Atom.AtomContext
 ) => Effect.Effect<A, E, AtomRegistry | IIIWorker | Scope.Scope>;
 
-/** `live`, told by `unanswered` which failures are no answer: only those are read again. */
+/** What a read's outcome means for reading again. */
+interface Outcomes<A, E> {
+  /** Whether a failure is no answer at all: one the function itself gives is its answer. */
+  readonly unanswered: (cause: Cause.Cause<E>) => boolean;
+  /** Whether an answer has everything: one that has not is shown, and asked for again. */
+  readonly complete: (answer: A) => boolean;
+}
+
 const kept = <A, E>(
   read: Read<A, E>,
   refreshOn: readonly Source[],
   paced: boolean,
-  unanswered: (cause: Cause.Cause<E>) => boolean
+  { complete, unanswered }: Outcomes<A, E>
 ): Atom.Atom<AsyncResult.AsyncResult<A, E>> => {
   const changed = consoleRuntime.atom(
     signals(refreshOn, { paced, reconnects: true })
   );
   const current = consoleRuntime.atom(read);
-  /** The tab is back and its worker has not answered yet: the last answer stays shown. */
+  /** The connection came back and nothing was answered since: the worker may not be up yet. */
   const settling = Atom.make(false);
-  /** How many reads in a row got no answer and are to be made again. */
-  const failed = Atom.make(0);
+  /** How many reads in a row are to be made again. */
+  const missed = Atom.make(0);
   const retry = consoleRuntime.atom((get) => {
-    const times = get(failed);
+    const times = get(missed);
     if (times === 0) {
       return Effect.void;
     }
+    const waits = Math.max(
+      0,
+      times - (get.once(settling) ? RECONNECT_READS : 1)
+    );
     return Effect.sleep(
-      Math.min(RETRY_FIRST_MS * 2 ** (times - 1), RETRY_MOST_MS)
+      Math.min(RETRY_FIRST_MS * 2 ** waits, RETRY_MOST_MS)
     ).pipe(
       Effect.andThen(untilShown),
       Effect.andThen(
@@ -366,22 +384,21 @@ const kept = <A, E>(
         return;
       }
       again = false;
-      // A change is a reason of its own to ask: the wait for the next try starts over.
-      get.set(failed, 0);
       get.refresh(current);
     });
     get.subscribe(current, (result) => {
       if (result.waiting) {
         return;
       }
-      const lost = AsyncResult.isFailure(result) && unanswered(result.cause);
-      if (!lost) {
+      let readAgain = false;
+      if (AsyncResult.isSuccess(result)) {
         get.set(settling, false);
+        readAgain = !complete(result.value);
+      } else if (AsyncResult.isFailure(result)) {
+        // Some functions say "not up yet" as a failure of their own.
+        readAgain = get.once(settling) || (paced && unanswered(result.cause));
       }
-      get.set(
-        failed,
-        lost && (paced || get.once(settling)) ? get.once(failed) + 1 : 0
-      );
+      get.set(missed, readAgain ? get.once(missed) + 1 : 0);
       if (again) {
         again = false;
         get.refresh(current);
@@ -391,7 +408,8 @@ const kept = <A, E>(
   return Atom.transform(current, (get) => {
     get.mount(keeper);
     const result = get(current);
-    return get(settling) && AsyncResult.isFailure(result)
+    const quiet = get(settling) && get(missed) < QUIET_READS;
+    return quiet && AsyncResult.isFailure(result) && unanswered(result.cause)
       ? Option.match(result.previousSuccess, {
           onNone: () => result,
           onSome: (last) => AsyncResult.waiting(last),
@@ -400,20 +418,29 @@ const kept = <A, E>(
   });
 };
 
+/** How `live` reads again. */
+export interface LiveOptions<A> extends PaceOptions {
+  /**
+   * Whether an answer has everything it was asked for. One that has not is shown, and asked for
+   * again as after a failed read.
+   */
+  readonly complete?: (answer: A) => boolean;
+}
+
 /**
  * A read as an atom that keeps itself current: it reads again when one of `refreshOn` runs and when
  * the tab's connection comes back, as `changes` paces it. What it observes outlives each read, so no
  * change falls between two of them. A change during a read waits for it and is read after: a read
  * that is slower than the changes still ends. A read that fails is made again, after five seconds
- * and then less often, while the tab is shown. After a reconnect the last answer stays shown until
- * there is another. Refreshing it reads again at once.
+ * and then less often, while the tab is shown. After a reconnect the last answer stays shown for the
+ * first few of those, and then the failure is. Refreshing it reads again at once.
  */
 export const live = <A, E>(
   read: Read<A, E>,
   refreshOn: readonly Source[],
-  { paced = true }: PaceOptions = {}
+  { complete = () => true, paced = true }: LiveOptions<A> = {}
 ): Atom.Atom<AsyncResult.AsyncResult<A, E>> =>
-  kept(read, refreshOn, paced, () => true);
+  kept(read, refreshOn, paced, { complete, unanswered: () => true });
 
 /** A query's input read from other atoms. */
 type Reader<I> = (get: Atom.AtomContext) => I;
@@ -428,8 +455,8 @@ const isReader = <I>(input: I | Reader<I>): input is Reader<I> =>
  * to the tab); while it does, the last output stays shown (`waiting`). `input` may read other atoms
  * (`(get) => ({ name: get(name) })`): it reads again when they change, with the same watcher.
  * `options` are `call`'s, such as `timeout` (the console's default without it), and `paced`. A
- * failure the contract types is the function's answer, and is not read again by itself. Define queries
- * once, at module level or in an `Atom.family`, not while rendering.
+ * failure the contract types is the function's answer, and is read again by itself only after a
+ * reconnect, when it may mean "not up yet". Define queries once, at module level or in an `Atom.family`, not while rendering.
  */
 export const query = <I, O, E>(
   contract: FunctionSpec<I, O, E>,
@@ -443,11 +470,14 @@ export const query = <I, O, E>(
     (get) => call(contract, isReader(input) ? input(get) : input, options),
     sources,
     paced,
-    (cause) =>
-      Option.match(Cause.findErrorOption(cause), {
-        onNone: () => true,
-        onSome: (failure) => failure instanceof CallFailed,
-      })
+    {
+      complete: () => true,
+      unanswered: (cause) =>
+        Option.match(Cause.findErrorOption(cause), {
+          onNone: () => true,
+          onSome: (failure) => failure instanceof CallFailed,
+        }),
+    }
   );
 };
 

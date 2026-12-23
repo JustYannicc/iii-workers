@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { checksFinished } from "../../src/contracts.ts";
 import { answers, keyAccount, service } from "../service-answers.ts";
@@ -41,6 +41,8 @@ test("an accepted key stays connected with a quiet note until the retry finishes
   await act(async () => {
     await client.fire(checksFinished.id, {});
   });
-  assert.doesNotMatch(container.textContent, /Couldn't check just now/u);
+  await vi.waitFor(() => {
+    assert.doesNotMatch(container.textContent, /Couldn't check just now/u);
+  });
   assert.match(container.textContent, /Connected/u);
 });
