@@ -140,3 +140,24 @@ test("a form that opens filled in says so, and folds the address nobody has to c
   // One that is there is opened in the list of apps, not made again.
   assert.equal(draw(app, of).container.querySelector("a")?.href, URL);
 });
+
+test("a link to the app the person has reads otherwise than one to the form for a new app", () => {
+  const newUrl = `${URL}?new=1`;
+  const of = { ...service, appFrom: { newUrl, url: URL } };
+  const linkOf = (editing: App | undefined) => {
+    const link = draw(editing, of).container.querySelector("a");
+    return [link?.href, link?.textContent.trim()];
+  };
+  assert.deepEqual(linkOf(undefined), [newUrl, "Make the app at Board"]);
+  assert.deepEqual(linkOf(app), [URL, "Find your app at Board"]);
+});
+
+test("a guide is never said to be where the person finds their app", () => {
+  const guide = "https://help.example.com/oauth";
+  const link = draw(app, {
+    ...service,
+    appFrom: { url: guide },
+  }).container.querySelector("a");
+  assert.equal(link?.href, guide);
+  assert.equal(link?.textContent.trim(), "Where to get the app");
+});
