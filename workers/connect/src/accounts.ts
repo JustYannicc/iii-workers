@@ -180,8 +180,9 @@ const RecordFields = {
   // have none until their owner reads the key. Older versions ignore it.
   key_revision: Schema.optionalKey(Schema.String),
   // For a key whose service says nobody's name (its identity is connect's own, unnamedIdentity):
-  // when a request with it first went through, the only sign such a key works. Absent, nothing has
-  // shown it works yet. A key pasted again starts without it. An older connect ignores it, and
+  // when a request with it first went through, or the service gave a client its token as it was
+  // linked, the only signs such a key works. Absent, nothing has shown it works yet. A key pasted
+  // again starts without it. An older connect ignores it, and
   // drops it when it writes the record back: the key then reads as not checked until it is used.
   key_worked_at: Schema.optionalKey(Schema.String),
   check_retry: Schema.optionalKey(CheckRetry),

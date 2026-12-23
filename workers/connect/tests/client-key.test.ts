@@ -146,6 +146,47 @@ test("a client whose service names nobody is connected once the service gave it 
   assert.equal(suiteLook(suite).status, "connected");
 });
 
+test("replacing a client asks the service again, whatever token is still held", async () => {
+  const world = makeWorld();
+  const runtime = ManagedRuntime.make(world.layer);
+  onTestFinished(async () => {
+    await runtime.dispose();
+  });
+  const { identity: _nobody, ...unnamed } = fleet;
+  await runtime.runPromise(services.set(fleet.id, unnamed));
+  const key = crypto.randomUUID();
+  const user = "client-9";
+  provider.clients.set(user, {
+    person: { email: "ada@example.com", id: "ada" },
+    secret: key,
+  });
+  const give = async (input: typeof linkNewKey.input.Type) =>
+    await runtime.runPromise(
+      linkNewKeyLive.handler(input).pipe(
+        Effect.match({
+          onFailure: (failed) => failed._tag,
+          onSuccess: () => "linked",
+        })
+      )
+    );
+  const first = { key, service: fleet.id, user };
+  assert.equal(await give(first), "linked");
+  const { account } = await runtime.runPromise(
+    findAccount(fleet.id, undefined)
+  );
+  const again = { ...first, account };
+  const minted = provider.machineTokens;
+  assert.equal(await give(again), "linked");
+  assert.equal(provider.machineTokens, minted + 1);
+  // The same secret with an id the service does not know.
+  assert.equal(await give({ ...again, user: "nobody" }), "SignInFailed");
+  // The very same client, revoked at the service since.
+  provider.clients.delete(user);
+  assert.equal(await give(again), "SignInFailed");
+  const after = await runtime.runPromise(findAccount(fleet.id, account));
+  assert.equal(after.user, user);
+});
+
 test.each([
   { service: fleet.id, retry: "Paste the client secret again." },
   { service: notes.id, retry: "Paste the key again." },

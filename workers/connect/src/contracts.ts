@@ -1195,7 +1195,7 @@ export const Account = Schema.Struct({
   key_unchecked: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "A saved key that neither a declared key check nor its own worker has confirmed yet. Absent once the key works, and for every other account.",
+        "A saved key that nothing has confirmed yet: no declared key check, no report of its own worker and, for a client of its own, no token given as it was linked. Absent once the key works, and for every other account.",
     })
   ),
   not_confirmed: Schema.optionalKey(
