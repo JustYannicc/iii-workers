@@ -1,6 +1,7 @@
 // The groups a person ticks for a coding agent's key (workers/connect/src/agent-key-groups.ts) name
 // functions of other workers by id. Each must be one its worker still has, and a plain read any agent
-// may call: never one a page alone may call, one that answers a credential, or a write.
+// may call: never one a page alone may call, one that answers a credential, a write, or one that is
+// not built yet, which would reach keys made before anyone knew what it reads.
 import assert from "node:assert/strict";
 import path from "node:path";
 
@@ -27,6 +28,7 @@ test.each([...new Set(ids.map(workerOf))])(
     for (const id of ids.filter((each) => workerOf(each) === worker)) {
       const spec = specs.get(id);
       assert.ok(spec, `${id} is gone: take it off its group`);
+      assert.doesNotMatch(spec.description, /not offered yet|deprecated/iu, id);
       assert.deepEqual(
         {
           callers: spec.callers === "app",

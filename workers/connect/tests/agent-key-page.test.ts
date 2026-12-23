@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, CurrentInvocation, serve } from "iii-effect";
-import { stateList, stateSwap, stateTake } from "iii-effect/state";
+import { IIIWorker } from "iii-effect/client";
+import { stateList, stateSet, stateSwap, stateTake } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import {
@@ -819,7 +820,24 @@ test("a list is changed only by its own page's answer, from the person it was sh
   });
 });
 
-test("a key for everything has no list to change, and is never given one", async () => {
+/** What another key's list page would carry, asked for `client` instead. */
+const changeWith = (page: string, client: string, functions: string) => {
+  const { length, request_body } = formBody({
+    client,
+    functions,
+    limit: "only",
+    token: tokenOf(page),
+    was: markIn(page),
+  });
+  return agentKeyMadePageLive.handler({
+    headers: { ...FROM_PAGE, "content-length": length },
+    method: "POST",
+    query_params: {},
+    request_body,
+  });
+};
+
+test("a key for everything has no list to change, and is never given one, whatever token asks", async () => {
   const { run } = world();
   const exit = await run(
     withDoor(
@@ -827,21 +845,107 @@ test("a key for everything has no list to change, and is never given one", async
         yield* post();
         const { edit, id } = yield* row;
         const page = yield* openList(id);
-        const answer = yield* change(id, {
-          functions: "a::b",
-          token: tokenOf((yield* openList(id)).body),
-        });
-        return { answer, edit, functions: (yield* row).functions, page };
+        yield* post({ ...DESK, key: "0".repeat(64), label: "Desk" });
+        const { clients } = yield* mcpClientsShownLive.handler({});
+        const other = clients.find(({ label }) => label === "Desk")?.id ?? "";
+        const { body } = yield* openList(other);
+        const answer = yield* changeWith(body, id, "a::b");
+        const after = yield* mcpClientsShownLive.handler({});
+        return {
+          edit,
+          lists: after.clients.map(({ functions, label }) => [
+            label,
+            functions,
+          ]),
+          page,
+          status: answer.status_code,
+        };
       })
     )
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { answer, edit, functions, page } = exit.value;
-  assert.deepEqual([edit, functions], [undefined, undefined]);
+  const { edit, lists, page, status } = exit.value;
+  assert.equal(edit, undefined);
   assert.equal(page.status_code, 409);
   assert.match(page.body, /can’t be narrowed/u);
-  assert.equal(answer.status_code, 403);
+  assert.equal(status, 404);
+  assert.deepEqual(lists, [
+    ["Laptop", undefined],
+    ["Desk", [HOLIDAYS]],
+  ]);
 });
+
+test("a list page's token changes a list once", async () => {
+  const { run } = world();
+  const exit = await run(
+    withDoor(
+      Effect.gen(function* once() {
+        yield* post(DESK);
+        const { id } = yield* row;
+        const { body } = yield* openList(id);
+        const first = yield* changeWith(body, id, HOLIDAYS);
+        // The same list again, so nothing but the token can refuse the second.
+        const second = yield* changeWith(body, id, HOLIDAYS);
+        return [first.status_code, second.status_code];
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, [200, 403]);
+});
+
+test.each([
+  ["a revoke", "revoke", 404, undefined],
+  ["another save", "save", 409, ["c::d"]],
+] as const)(
+  "%s between the read and the write of a save wins, and the save changes nothing",
+  async (_what, kind, status, left) => {
+    const scope = "connect.mcp-clients-bounded";
+    // Lands in the state worker just before the save's own write does.
+    let between = Option.none<Effect.Effect<unknown>>();
+    const made = makeWorld(
+      { allow_logins: [PERSON], public_address: ADDRESS },
+      ({ functionId }, proceed) => {
+        if (Option.isNone(between) || functionId !== stateSwap.id) {
+          return proceed;
+        }
+        const first = between.value;
+        between = Option.none();
+        return first.pipe(Effect.andThen(proceed));
+      }
+    );
+    const { close, run } = open(made);
+    onTestFinished(close);
+    const exit = await run(
+      withDoor(
+        Effect.gen(function* race() {
+          yield* post(DESK);
+          const { id } = yield* row;
+          const { body } = yield* openList(id);
+          const worker = yield* IIIWorker;
+          const value = {
+            digest: DIGEST,
+            functions: ["c::d"],
+            id,
+            label: "Laptop",
+          };
+          between = Option.some(
+            (kind === "revoke"
+              ? call(stateTake, { key: id, scope })
+              : call(stateSet, { key: id, scope, value })
+            ).pipe(Effect.orDie, Effect.provideService(IIIWorker, worker))
+          );
+          const answer = yield* changeWith(body, id, "a::b");
+          const { clients } = yield* mcpClientsShownLive.handler({});
+          return { clients, status: answer.status_code };
+        })
+      )
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.equal(exit.value.status, status);
+    assert.deepEqual(exit.value.clients[0]?.functions, left);
+  }
+);
 
 test("a list can be changed while the door has no address, and a key still cannot be made", async () => {
   const { run } = world();

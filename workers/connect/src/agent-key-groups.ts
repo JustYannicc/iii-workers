@@ -16,7 +16,7 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
   {
     about: "Search the web and read pages. Calls can cost money.",
     functions: [
-      ...of("exa", "pages::read", "web::answer", "web::search"),
+      ...of("exa", "web::answer", "web::search"),
       ...of("firecrawl", "extract-json", "map", "search"),
     ],
     title: "Web",
@@ -36,7 +36,8 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
     title: "Maps",
   },
   {
-    about: "Trains, weather, holidays, addresses and maps of Switzerland.",
+    about:
+      "Trains, weather, holidays, addresses, bin collections, maps and open data.",
     functions: of(
       "swiss-open-data",
       "addresses::search",
@@ -74,7 +75,8 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
     title: "Tasks",
   },
   {
-    about: "Your Google calendars, with the guests and notes in them.",
+    about:
+      "Your Google calendars with their guests and notes, and when colleagues are free.",
     functions: of(
       "google-calendar",
       "agenda",
@@ -83,8 +85,7 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
       "events::get",
       "events::instances",
       "events::list",
-      "free-busy",
-      "tasks::list"
+      "free-busy"
     ),
     title: "Calendar",
   },
@@ -103,7 +104,7 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
     title: "Mail",
   },
   {
-    about: "Search and read your chats.",
+    about: "Search and read your chats, and look up the people in them.",
     functions: of(
       "messages",
       "accounts::list",
@@ -133,7 +134,7 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
     title: "Files",
   },
   {
-    about: "The people in your Google Contacts.",
+    about: "Your Google Contacts, and people Google kept from your mail.",
     functions: of(
       "google-contacts",
       "people::get",
