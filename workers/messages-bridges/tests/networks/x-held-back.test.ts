@@ -175,3 +175,16 @@ test("a sign-in that finishes as a held-back login is kept: ending it would only
   const keeping = await finishedAs(w, LOGIN);
   assert.ok(keeping.kept);
 });
+
+test("Check now says nothing of a held-back account, and that a signed-out one does not work", async () => {
+  const w = await onX();
+  const ask = async () => await w.run(call(c.check, row), "connect");
+  w.says(HELD);
+  const held = await ask();
+  assert.ok(held._tag === "Failure", JSON.stringify(held));
+  assert.equal(held.failure._tag, "StepUnavailable");
+  w.says(SIGNED_OUT);
+  const out = await ask();
+  assert.ok(out._tag === "Success", JSON.stringify(out));
+  assert.deepEqual(out.success, { works: false });
+});
