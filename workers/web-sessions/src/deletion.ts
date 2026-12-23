@@ -1,0 +1,107 @@
+// What the approval of a deletion for good must hold beyond a spend's or a send's. The person
+// cannot get back what goes, so it has to tell them something (never only an id), and a json write
+// may send nothing they did not approve: a field nobody bound can widen what is deleted (`all`,
+// an empty list of ids).
+import { Option, Schema } from "effect";
+
+/** Something to read: a letter, a digit, a mark or a symbol, not only spaces or what is unseen. */
+const READABLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+export const isReadable = (text: string): boolean => READABLE.test(text);
+
+/**
+ * Ids as services write them: six digits or more, a UUID, sixteen or more hex digits, or sixteen or
+ * more of a token's characters with a capital, a small letter and a digit. Kept narrow, since a
+ * thing can be called "1984" or "report-2024".
+ */
+const BARE_IDS = [
+  /^\d{6,}$/u,
+  /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu,
+  /^[\da-f]{16,}$/iu,
+  /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])[\w-]{16,}$/u,
+];
+
+/** Whether a text tells a person what goes: something to read that is no bare id. */
+export const tellsWhat = (text: string): boolean =>
+  isReadable(text) && !BARE_IDS.some((id) => id.test(text.trim()));
+
+export const JsonList = Schema.Array(Schema.Json);
+export const JsonRecord = Schema.Record(Schema.String, Schema.Json);
+
+/** One value a request holds, by where; `empty` for a null, an empty list or an empty object. */
+interface Held {
+  readonly empty: boolean;
+  readonly place: string;
+}
+
+/** What a list or an object holds, by key; undefined for a text, a number or a boolean. */
+const entriesOf = (
+  value: Schema.Json
+): readonly (readonly [string, Schema.Json])[] | undefined => {
+  if (value === null) {
+    return [];
+  }
+  const list = Schema.decodeUnknownOption(JsonList)(value);
+  if (Option.isSome(list)) {
+    return list.value.map((item, index) => [String(index), item]);
+  }
+  const record = Schema.decodeUnknownOption(JsonRecord)(value);
+  return Option.isSome(record) ? Object.entries(record.value) : undefined;
+};
+
+/** Every value in a body, by its JSON pointer. */
+const heldIn = (value: Schema.Json, place: string): Held[] => {
+  const entries = entriesOf(value) ?? [];
+  return entries.length === 0
+    ? [{ empty: entriesOf(value) !== undefined, place }]
+    : entries.flatMap(([key, item]) =>
+        heldIn(
+          item,
+          `${place}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`
+        )
+      );
+};
+
+/** A body that says nothing: `{}`. An empty list is not one, since it can mean all. */
+const saysNothing = (body: Schema.Json) =>
+  Option.exists(
+    Schema.decodeUnknownOption(JsonRecord)(body),
+    (record) => Object.keys(record).length === 0
+  );
+
+/** The parts of a json write that can hold a value. */
+interface Request {
+  readonly binds: Readonly<Record<string, Schema.Json>>;
+  readonly body?: Schema.Json;
+  readonly fixed?: readonly string[] | undefined;
+  readonly params?: Readonly<Record<string, string>>;
+  readonly query?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The places of a json write that hold what the person did not approve: neither bound nor said to be
+ * `fixed`. A bind over a null, an empty list or an empty object covers nothing, since it holds no
+ * fact to compare. A body that is `{}` as a whole holds nothing.
+ */
+export const unapprovedPlaces = ({
+  binds,
+  body,
+  fixed = [],
+  params = {},
+  query = {},
+}: Request): string[] => {
+  const held: Held[] = [
+    ...(body === undefined || saysNothing(body) ? [] : heldIn(body, "")),
+    ...Object.keys(query).map((name) => ({ empty: false, place: `?${name}` })),
+    ...Object.keys(params).map((name) => ({
+      empty: false,
+      place: `{${name}}`,
+    })),
+  ];
+  const bound = Object.keys(binds);
+  const isBound = ({ empty, place }: Held) =>
+    !empty &&
+    bound.some((bind) => place === bind || place.startsWith(`${bind}/`));
+  return held.flatMap((value) =>
+    isBound(value) || fixed.includes(value.place) ? [] : [value.place]
+  );
+};

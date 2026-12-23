@@ -6,13 +6,14 @@ import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { FunctionSpec, IIIWorker } from "iii-effect";
 import { NeedsPersonApproval, requirePersonApproval } from "person-approval";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import { afterAll, test } from "vitest";
 
 import type { ApprovedJson } from "../src/approved-json.ts";
 import { json, register, signIn } from "../src/contracts.ts";
+import { tellsWhat, unapprovedPlaces } from "../src/deletion.ts";
 import { defineSite } from "../src/site.ts";
 import { asWorker, harness } from "./harness.ts";
 import {
@@ -283,16 +284,20 @@ const lessonsSent = (id: string) =>
   site.requests.filter((r) => r === `DELETE /api/lessons/${id}/enrollment`)
     .length;
 
-/** Enrols with the person's allow, the request built by `build`; how it ended. */
-const enrolledAs = async (build: (l: typeof Lesson.Type) => ApprovedJson) => {
+/** Runs a function with the person's allow, its request built by `build`; how it ended. */
+const allowedAs = async <I>(
+  contract: FunctionSpec<I, typeof Ended.Type, NeedsPersonApproval>,
+  args: I,
+  build: (input: I) => ApprovedJson
+) => {
   const gate = new GateStandIn();
-  gate.allow(enrol, lesson, "s_1");
-  const live = implement(enrol, (l) =>
+  gate.allow(contract, args, "s_1");
+  const live = implement(contract, (input) =>
     Effect.gen(function* send() {
-      const proof = yield* requirePersonApproval(enrol);
+      const proof = yield* requirePersonApproval(contract);
       return yield* ended(
         shop
-          .approvedJson(proof, build(l))
+          .approvedJson(proof, build(input))
           .pipe(Effect.flatMap((intent) => shop.json(intent)))
       );
     })
@@ -310,11 +315,14 @@ const enrolledAs = async (build: (l: typeof Lesson.Type) => ApprovedJson) => {
           yield* call(signIn, { account, login, site: shop.site.id });
         })
       );
-      const answer = yield* call(enrol, lesson, session);
+      const answer = yield* call(contract, args, session);
       return answer.ended;
     }).pipe(Effect.provide(h.worker))
   );
 };
+
+const enrolledAs = async (build: (l: typeof Lesson.Type) => ApprovedJson) =>
+  await allowedAs(enrol, lesson, build);
 
 test("a path placeholder binds an approved number in its decimal form, and the filled path is what is sent", async () => {
   const before = lessonsSent("800001");
@@ -366,6 +374,90 @@ test("a query value binds too", async () => {
     site.requests.slice(before).includes("DELETE /api/lessons/enrollment"),
     JSON.stringify(site.requests.slice(before))
   );
+});
+
+const Record = Schema.Struct({ lesson_id: Schema.Int, title: Schema.String });
+const record = { lesson_id: 800_001, title: "Boxing, 3 May" };
+
+const forget = defineFunction({
+  approvalDescribe: "stand-in-shop::records::forget::describe",
+  description: "Deletes the record of a lesson for good.",
+  error: NeedsPersonApproval,
+  id: "stand-in-shop::records::forget",
+  input: Record,
+  onBehalf: "deletes_for_good",
+  output: Ended,
+});
+
+/** Deletes the record with the person's allow, its request changed by `fields`; how it ended. */
+const forgetAs = async (fields: Partial<ApprovedJson>) =>
+  await allowedAs(forget, record, (r) => ({
+    ...enrolment(r),
+    named: r.title,
+    terms: { removed: ["{lesson}"] },
+    ...fields,
+  }));
+
+test("a json deletion for good sends only what the person approved, and tells them what goes", async () => {
+  const before = lessonsSent("800001");
+  const [fixed, idOnly, otherName, all] = await Promise.all([
+    // The worker's own value, the same in every call, and said to be so.
+    forgetAs({ body: { confirm: true }, fixed: ["/confirm"] }),
+    // Only the id, or a name the person did not approve.
+    forgetAs({ named: undefined }),
+    forgetAs({ named: "Yoga, 4 May" }),
+    // What could widen the deletion.
+    forgetAs({ body: { all: true } }),
+  ]);
+  assert.deepEqual(
+    { all, fixed, idOnly, otherName },
+    {
+      all: "NotAllowed",
+      fixed: "ok",
+      idOnly: "NotAllowed",
+      otherName: "NotAllowed",
+    }
+  );
+  assert.equal(lessonsSent("800001") - before, 1);
+});
+
+test("what a deletion sends is bound or fixed, wherever it is, and nothing empty counts as bound", () => {
+  const binds = { "/item": "Milk", "{lesson}": "800001" };
+  const params = { lesson: "800001" };
+  const places = (request: Partial<Parameters<typeof unapprovedPlaces>[0]>) =>
+    unapprovedPlaces({ binds, params, ...request });
+  assert.deepEqual(places({}), []);
+  assert.deepEqual(places({ body: {} }), []);
+  assert.deepEqual(places({ body: { item: { name: "Milk" } } }), []);
+  assert.deepEqual(places({ body: { all: true }, fixed: ["/all"] }), []);
+  assert.deepEqual(places({ body: { all: true, item: "Milk" } }), ["/all"]);
+  assert.deepEqual(places({ body: { "a/b": [1, { c: null }] } }), [
+    "/a~1b/0",
+    "/a~1b/1/c",
+  ]);
+  assert.deepEqual(places({ query: { scope: "all" } }), ["?scope"]);
+  assert.deepEqual(places({ params: { lesson: "800001", seat: "4" } }), [
+    "{seat}",
+  ]);
+  // An empty list of ids can mean all of them, bound or not.
+  assert.deepEqual(places({ body: { item: [] } }), ["/item"]);
+  assert.deepEqual(places({ body: [] }), [""]);
+});
+
+test("what tells a person what goes: a name or a date, never an id or something unseen", () => {
+  for (const name of ["1984", "report-2024", "2024-12-24", "Milk", "🥛"]) {
+    assert.ok(tellsWhat(name), name);
+  }
+  for (const nothing of [
+    "800001",
+    "  ",
+    "\u200B",
+    "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+    "507f1f77bcf86cd799439011",
+    "PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
+  ]) {
+    assert.ok(!tellsWhat(nothing), nothing);
+  }
 });
 
 afterAll(async () => {
