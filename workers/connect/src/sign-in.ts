@@ -258,8 +258,11 @@ export interface SignInsShape {
     /** The services the person left out for this account, kept once it finishes. */
     leftOut?: readonly string[]
   ) => Effect.Effect<Started, SignInFailed, AccountsEnv | CurrentSettings>;
-  /** Forget a sign-in that was started and will not be finished: its consent page never opened. */
-  readonly forget: (state: string) => Effect.Effect<void>;
+  /**
+   * Forget a sign-in that was started and will not be finished: its consent page never opened, or
+   * `why` it ended, told to whoever follows it.
+   */
+  readonly forget: (state: string, why?: Said) => Effect.Effect<void>;
   /** The attempt a `state` belongs to, waiting or finished, for the way back to the console. */
   readonly attemptOf: (state: string | undefined) => string | undefined;
   /** Finish the sign-in the service sent the browser back for. */
@@ -753,9 +756,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             replace,
             clientRef
           ).pipe(Effect.map((started) => started.url)),
-        forget: (state) =>
-          Effect.sync(() => {
+        forget: (state, why) =>
+          Effect.gen(function* forget() {
+            const attempt = attempts.get(state);
             attempts.delete(state);
+            if (attempt !== undefined && why !== undefined) {
+              yield* attempt.progress.failed(why);
+            }
           }),
         attemptOf: (state = "") =>
           attempts.get(state)?.progress.id ?? finished.get(state)?.attempt,

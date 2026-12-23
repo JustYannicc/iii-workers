@@ -32,7 +32,7 @@ import type { NotHere, Service } from "./contracts.ts";
 import { BegunOnPage, consented } from "./declared-gate.ts";
 import { Operator } from "./operator.ts";
 import { servedBy } from "./redirects.ts";
-import { say } from "./said.ts";
+import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
@@ -162,6 +162,8 @@ interface Pending {
   readonly of: SignInOf;
   tab: string | undefined;
   ended: boolean;
+  /** A later sign-in for the same account took its place. */
+  replaced?: true;
   readonly until: number;
   readonly arrived: Deferred.Deferred<string | undefined>;
 }
@@ -180,10 +182,15 @@ interface Tabs {
    * is closed at once.
    */
   readonly bind: (state: string, tab: string) => Effect.Effect<void>;
-  /** Earlier sign-ins still under way for the same suite and account as this one, by state. */
-  readonly earlier: (state: string) => Effect.Effect<readonly string[]>;
-  /** A sign-in another took the place of: its tab closes, and the panel stays for the other. */
-  readonly drop: (state: string) => Effect.Effect<void>;
+  /**
+   * This sign-in takes the place of those started before it for the same suite and account: each is
+   * forgotten by `forget` first, since without its tab on record a callback from anywhere could
+   * finish it, and then its tab closes. The panel stays for this one.
+   */
+  readonly replaceEarlier: (
+    state: string,
+    forget: (earlier: string) => Effect.Effect<void>
+  ) => Effect.Effect<void>;
   /** A sign-in whose tab never opened: forgotten. */
   readonly forget: (state: string) => Effect.Effect<void>;
   /**
@@ -247,10 +254,13 @@ export const signInTabsLayer = (
         yield* leaveBrowserPanel(opens ? undefined : before);
       }).pipe(Effect.provideContext(env));
       // Counted while it runs: a panel still closing is not one the person had open.
-      const leaving = <A, E, R>(first: Effect.Effect<A, E, R>) => {
+      const leaving = <A, E, R>(
+        first: Effect.Effect<A, E, R>,
+        then: Effect.Effect<void> = leavePanel
+      ) => {
         closing += 1;
         return first.pipe(
-          Effect.andThen(leavePanel),
+          Effect.andThen(then),
           Effect.ensuring(
             Effect.sync(() => {
               closing -= 1;
@@ -260,23 +270,34 @@ export const signInTabsLayer = (
           Effect.asVoid
         );
       };
+      const stop = (tab: string) =>
+        call(browserStop, { session_id: tab }).pipe(
+          Effect.tapError(() =>
+            Effect.logWarning("a sign-in's tab was not closed")
+          ),
+          // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
+          Effect.ignore,
+          Effect.provideContext(env)
+        );
       const close = (tab: string, afterMs: number) =>
+        leaving(Effect.sleep(afterMs).pipe(Effect.andThen(stop(tab))));
+      // The panel is left to the sign-ins still under way, the one that took its place among them.
+      const closeReplaced = (tab: string) =>
         leaving(
-          Effect.sleep(afterMs).pipe(
-            Effect.andThen(call(browserStop, { session_id: tab })),
-            Effect.tapError(() =>
-              Effect.logWarning("a sign-in's tab was not closed")
-            ),
-            // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
-            Effect.ignore,
-            Effect.provideContext(env)
-          )
+          stop(tab),
+          Effect.suspend(() => (pending.size === 0 ? leavePanel : Effect.void))
         );
       return SignInTabs.of({
         bind: (state, tab) =>
           Effect.gen(function* bind() {
             const held = pending.get(state);
             if (held === undefined) {
+              return;
+            }
+            if (held.replaced === true) {
+              pending.delete(state);
+              yield* Deferred.succeed(held.arrived, undefined);
+              yield* closeReplaced(tab);
               return;
             }
             if (held.ended) {
@@ -290,29 +311,27 @@ export const signInTabsLayer = (
             held.tab = tab;
             yield* Deferred.succeed(held.arrived, tab);
           }),
-        earlier: (state) =>
-          Effect.sync(() => {
+        replaceEarlier: (state, forget) =>
+          Effect.gen(function* replaceEarlier() {
             const of = pending.get(state)?.of;
-            return [...pending].flatMap(([other, held]) =>
-              other !== state &&
-              held.of.suite === of?.suite &&
-              held.of.account === of.account
-                ? [other]
-                : []
-            );
-          }),
-        drop: (state) =>
-          Effect.gen(function* drop() {
-            const held = pending.get(state);
-            if (held?.tab === undefined) {
-              // The browser has not said which tab yet: bind closes it when it does.
-              if (held !== undefined) {
-                held.ended = true;
+            for (const [other, held] of pending) {
+              if (other === state) {
+                return;
               }
-              return;
+              if (
+                held.of.suite === of?.suite &&
+                held.of.account === of.account
+              ) {
+                yield* forget(other);
+                if (held.tab === undefined) {
+                  // The browser has not said which tab yet: bind closes it when it does.
+                  held.replaced = true;
+                } else {
+                  pending.delete(other);
+                  yield* closeReplaced(held.tab);
+                }
+              }
             }
-            pending.delete(state);
-            yield* close(held.tab, 0);
           }),
         forget: (state) =>
           Effect.gen(function* forget() {
@@ -537,14 +556,15 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       return elsewhere("not_allowed");
     }
     const tab = opened.value.session_id;
+    // One left unfinished for the same account, such as at a page where the provider refused it,
+    // would keep the panel open. A row still waiting for it, in another console, hears of it.
+    yield* tabs.replaceEarlier(started.state, (earlier) =>
+      signIns.forget(
+        earlier,
+        say("sign-in.replaced", { suite: suiteNameOf(service) })
+      )
+    );
     yield* tabs.bind(started.state, tab);
-    // One left unfinished for the same account, such as at a page where the provider refused it:
-    // this one takes its place, so its tab does not keep the panel open.
-    for (const other of yield* tabs.earlier(started.state)) {
-      // The sign-in first: without its tab on record, a callback from anywhere could finish it.
-      yield* signIns.forget(other);
-      yield* tabs.drop(other);
-    }
     log.set({ connect: { here: "opened", private: input.private === true } });
     return {
       account,

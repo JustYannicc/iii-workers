@@ -1329,7 +1329,8 @@ test("a new sign-in for the same account takes the place of the one left unfinis
       const input = { account: "work", service: tasks.id };
       yield* signInHereLive.handler({ ...input, account: "home" });
       screens.add("ext:browser");
-      yield* signInHereLive.handler(input);
+      const earlier = yield* signInHereLive.handler(input);
+      assert.ok(earlier.outcome === "opened");
       // Refused by the browser, a new one leaves the earlier one as it is.
       seen.refusesNext = true;
       yield* signInHereLive.handler(input);
@@ -1344,6 +1345,12 @@ test("a new sign-in for the same account takes the place of the one left unfinis
           within: "5 seconds",
         }
       );
+      // Another console's row that waited for it hears what became of it.
+      const status = yield* accountAttemptLive.handler({
+        attempt: earlier.attempt,
+      });
+      assert.ok(status.state === "failed", JSON.stringify(status));
+      assert.equal(status.reason.key, "sign-in.replaced");
       // Its own tab alone, not the other account's, and the panel stays for the new one.
       assert.deepEqual(seen.stopped, ["tab-2"]);
       assert.ok(screens.has("ext:browser"));
@@ -1370,28 +1377,116 @@ test("a new sign-in for the same account takes the place of the one left unfinis
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
-test("an earlier sign-in still opening when a new one for its account opens is closed once its tab is known", async () => {
-  const answerWhen = Deferred.makeUnsafe<boolean>();
-  const seen = browser();
+for (const first of ["the earlier", "the newer"] as const) {
+  test(`of two starts for one account the newer stays when the browser answers ${first} first`, async () => {
+    const screens = new Set<string>();
+    const answers = [
+      Deferred.makeUnsafe<boolean>(),
+      Deferred.makeUnsafe<boolean>(),
+    ] as const;
+    const seen = browser({ screens });
+    const { close, run } = open(makeWorld(CONFIGURED));
+    provider.person = { email: "ada@example.com", id: "u-1" };
+    const exit = await run(
+      Effect.gen(function* overtaken() {
+        yield* services.set(tasks.id, tasks);
+        const input = { account: "work", service: tasks.id };
+        const starting = [];
+        for (const [index, answerWhen] of answers.entries()) {
+          Object.assign(seen, { answerWhen });
+          starting.push(
+            yield* signInHereLive.handler(input).pipe(Effect.forkChild)
+          );
+          yield* waitFor(
+            "it to ask the browser",
+            () => seen.started.length === index + 1,
+            { within: "5 seconds" }
+          );
+        }
+        const order = first === "the earlier" ? [0, 1] : [1, 0];
+        for (const index of order) {
+          const [answerWhen, start] = [answers[index], starting[index]];
+          assert.ok(answerWhen !== undefined && start !== undefined);
+          yield* Deferred.succeed(answerWhen, true);
+          yield* Fiber.join(start);
+        }
+        yield* waitFor("a tab to close", () => seen.stopped.length > 0, {
+          within: "5 seconds",
+        });
+        assert.deepEqual(seen.stopped, ["tab-1"]);
+        // Nobody finished: the console is left as the person has it.
+        assert.deepEqual([...screens], []);
+        const [, newer] = seen.started;
+        assert.ok(newer !== undefined);
+        yield* cameBack(provider.consent(newer.url), "tab-2");
+        assert.equal((yield* work)?.status, "connected");
+      }).pipe(Effect.provide(browserAs(seen)))
+    );
+    await close();
+    assert.ok(Exit.isSuccess(exit), String(exit));
+  });
+}
+
+test("taking a sign-in's place leaves the person on the new one's page, though another finished before", async () => {
+  const screens = new Set(["ext:connect-accounts"]);
+  const seen = browser({ screens });
   const { close, run } = open(makeWorld(CONFIGURED));
   const exit = await run(
-    Effect.gen(function* overtaken() {
+    Effect.gen(function* afterAnother() {
       yield* services.set(tasks.id, tasks);
       const input = { account: "work", service: tasks.id };
-      Object.assign(seen, { answerWhen });
-      const slow = yield* signInHereLive.handler(input).pipe(Effect.forkChild);
-      yield* waitFor("the first to start", () => seen.started.length === 1, {
+      yield* signInHereLive.handler({ ...input, account: "home" });
+      screens.add("ext:browser");
+      yield* signInHereLive.handler(input);
+      const [home] = seen.started;
+      assert.ok(home !== undefined);
+      provider.person = { email: "bob@example.com", id: "u-2" };
+      yield* cameBack(provider.consent(home.url), "tab-1");
+      yield* waitFor("its panel step", () => seen.listedAfterStop, {
         within: "5 seconds",
       });
-      Object.assign(seen, { answerWhen: undefined });
+      screens.delete("ext:connect-accounts");
       yield* signInHereLive.handler(input);
-      yield* Deferred.succeed(answerWhen, true);
-      yield* Fiber.join(slow);
+      yield* waitFor("the old tab to close", () => seen.stopped.length === 2, {
+        within: "5 seconds",
+      });
+      const last = seen.started.at(-1);
+      assert.ok(last !== undefined);
+      assert.deepEqual([...screens], ["ext:browser"]);
+      provider.person = { email: "ada@example.com", id: "u-1" };
+      yield* cameBack(provider.consent(last.url), "tab-3");
+      yield* waitFor("the panel to close", () => !screens.has("ext:browser"), {
+        within: "5 seconds",
+      });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("another service's sign-in under the same account name keeps its tab", async () => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const other = { ...tasks, id: "notes-app", name: "Notes app" };
+  const exit = await run(
+    Effect.gen(function* twoServices() {
+      yield* services.set(tasks.id, tasks);
+      yield* services.set(other.id, other);
+      yield* signInHereLive.handler({ account: "main", service: tasks.id });
+      const kept = yield* signInHereLive.handler({
+        account: "main",
+        service: other.id,
+      });
+      assert.ok(kept.outcome === "opened");
+      yield* signInHereLive.handler({ account: "main", service: tasks.id });
       yield* waitFor("a tab to close", () => seen.stopped.length > 0, {
         within: "5 seconds",
       });
-      // The one the person clicked last stays.
       assert.deepEqual(seen.stopped, ["tab-1"]);
+      const status = yield* accountAttemptLive.handler({
+        attempt: kept.attempt,
+      });
+      assert.equal(status.state, "waiting");
     }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
