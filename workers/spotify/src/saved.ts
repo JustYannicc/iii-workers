@@ -13,7 +13,7 @@ import {
   removeFromLibrary,
   saveToLibrary,
 } from "./contracts.ts";
-import { service } from "./service.ts";
+import { requireScope, service } from "./service.ts";
 import {
   Album,
   Episode,
@@ -57,11 +57,24 @@ export const removeFromLibraryLive = implement(
   }
 );
 
+const ARTIST = "spotify:artist:";
+// Whether a playlist is in the library takes a right every account has.
+const PLAYLIST = "spotify:playlist:";
+
 export const checkLibraryLive = implement(
   checkLibrary,
   ({ account, uris: refs }) =>
     Effect.gen(function* checking() {
       const uris = refs.map(uriOf);
+      const artists = uris.some((uri) => uri.startsWith(ARTIST));
+      const saved = uris.some(
+        (uri) => !(uri.startsWith(ARTIST) || uri.startsWith(PLAYLIST))
+      );
+      yield* requireScope(
+        account,
+        ...(saved ? (["user-library-read"] as const) : []),
+        ...(artists ? (["user-follow-read"] as const) : [])
+      );
       // One answer for each URI, in the order they were asked for.
       const answers = yield* service
         .send({
@@ -103,24 +116,25 @@ const TracksPage = pageOf(
 );
 
 export const listSavedTracksLive = implement(listSavedTracks, (input) =>
-  service
-    .send({
-      account: input.account,
-      method: "GET",
-      path: "/v1/me/tracks",
-      query: query(input),
-    })
-    .pipe(
-      service.as(TracksPage),
-      Effect.tap((page) => noted("tracks", page)),
-      Effect.map((page) => ({
-        next_offset: nextOffset(page),
-        total: page.total,
-        tracks: page.items.flatMap(({ added_at, track }) =>
-          track === null ? [] : [{ added_at, track }]
-        ),
-      }))
-    )
+  requireScope(input.account, "user-library-read").pipe(
+    Effect.andThen(
+      service.send({
+        account: input.account,
+        method: "GET",
+        path: "/v1/me/tracks",
+        query: query(input),
+      })
+    ),
+    service.as(TracksPage),
+    Effect.tap((page) => noted("tracks", page)),
+    Effect.map((page) => ({
+      next_offset: nextOffset(page),
+      total: page.total,
+      tracks: page.items.flatMap(({ added_at, track }) =>
+        track === null ? [] : [{ added_at, track }]
+      ),
+    }))
+  )
 );
 
 const AlbumsPage = pageOf(
@@ -133,24 +147,25 @@ const AlbumsPage = pageOf(
 );
 
 export const listSavedAlbumsLive = implement(listSavedAlbums, (input) =>
-  service
-    .send({
-      account: input.account,
-      method: "GET",
-      path: "/v1/me/albums",
-      query: query(input),
-    })
-    .pipe(
-      service.as(AlbumsPage),
-      Effect.tap((page) => noted("albums", page)),
-      Effect.map((page) => ({
-        albums: page.items.flatMap(({ added_at, album }) =>
-          album === null ? [] : [{ added_at, album }]
-        ),
-        next_offset: nextOffset(page),
-        total: page.total,
-      }))
-    )
+  requireScope(input.account, "user-library-read").pipe(
+    Effect.andThen(
+      service.send({
+        account: input.account,
+        method: "GET",
+        path: "/v1/me/albums",
+        query: query(input),
+      })
+    ),
+    service.as(AlbumsPage),
+    Effect.tap((page) => noted("albums", page)),
+    Effect.map((page) => ({
+      albums: page.items.flatMap(({ added_at, album }) =>
+        album === null ? [] : [{ added_at, album }]
+      ),
+      next_offset: nextOffset(page),
+      total: page.total,
+    }))
+  )
 );
 
 const ShowsPage = pageOf(
@@ -158,24 +173,25 @@ const ShowsPage = pageOf(
 );
 
 export const listSavedShowsLive = implement(listSavedShows, (input) =>
-  service
-    .send({
-      account: input.account,
-      method: "GET",
-      path: "/v1/me/shows",
-      query: query(input),
-    })
-    .pipe(
-      service.as(ShowsPage),
-      Effect.tap((page) => noted("shows", page)),
-      Effect.map((page) => ({
-        next_offset: nextOffset(page),
-        shows: page.items.flatMap(({ added_at, show }) =>
-          show === null ? [] : [{ added_at, show }]
-        ),
-        total: page.total,
-      }))
-    )
+  requireScope(input.account, "user-library-read").pipe(
+    Effect.andThen(
+      service.send({
+        account: input.account,
+        method: "GET",
+        path: "/v1/me/shows",
+        query: query(input),
+      })
+    ),
+    service.as(ShowsPage),
+    Effect.tap((page) => noted("shows", page)),
+    Effect.map((page) => ({
+      next_offset: nextOffset(page),
+      shows: page.items.flatMap(({ added_at, show }) =>
+        show === null ? [] : [{ added_at, show }]
+      ),
+      total: page.total,
+    }))
+  )
 );
 
 const EpisodesPage = pageOf(
@@ -183,24 +199,25 @@ const EpisodesPage = pageOf(
 );
 
 export const listSavedEpisodesLive = implement(listSavedEpisodes, (input) =>
-  service
-    .send({
-      account: input.account,
-      method: "GET",
-      path: "/v1/me/episodes",
-      query: query(input),
-    })
-    .pipe(
-      service.as(EpisodesPage),
-      Effect.tap((page) => noted("episodes", page)),
-      Effect.map((page) => ({
-        episodes: page.items.flatMap(({ added_at, episode }) =>
-          episode === null ? [] : [{ added_at, episode }]
-        ),
-        next_offset: nextOffset(page),
-        total: page.total,
-      }))
-    )
+  requireScope(input.account, "user-library-read").pipe(
+    Effect.andThen(
+      service.send({
+        account: input.account,
+        method: "GET",
+        path: "/v1/me/episodes",
+        query: query(input),
+      })
+    ),
+    service.as(EpisodesPage),
+    Effect.tap((page) => noted("episodes", page)),
+    Effect.map((page) => ({
+      episodes: page.items.flatMap(({ added_at, episode }) =>
+        episode === null ? [] : [{ added_at, episode }]
+      ),
+      next_offset: nextOffset(page),
+      total: page.total,
+    }))
+  )
 );
 
 export const savedLive = [

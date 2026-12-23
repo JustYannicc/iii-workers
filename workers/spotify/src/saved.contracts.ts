@@ -48,7 +48,7 @@ export const saveToLibrary = defineFunction({
 
 export const removeFromLibrary = defineFunction({
   description:
-    "Takes tracks, albums, shows or episodes out of a Spotify account's library. They can be saved again.",
+    "Takes tracks, albums, shows or episodes out of a Spotify account's library. Saving one again gives it a new date, so its place among the saved ones, such as in Liked Songs, is lost.",
   error: Failure,
   id: "spotify::library::remove",
   input: Schema.Struct({

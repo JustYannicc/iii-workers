@@ -113,6 +113,12 @@ export const describeUnfollowArtistLive = implementDescription(
     `Stop following ${quoted(name_now)} (${id}) on Spotify, as ${asAccount(account)}`
 );
 
+/** Who can open a playlist, as Spotify's own page on playlists says it. */
+const OPENED = {
+  private: "make it private: only you and people you invite can open it",
+  public: "make it public: anyone with the link can open it",
+} as const;
+
 export const describeUpdatePlaylistLive = implementDescription(
   describeUpdatePlaylist,
   ({
@@ -127,9 +133,7 @@ export const describeUpdatePlaylistLive = implementDescription(
     `Change the Spotify playlist ${quoted(name_now)} (${id}), as ${asAccount(account)}: ${[
       name === undefined ? [] : `rename it to ${quoted(name)}`,
       description === undefined ? [] : `describe it as ${quoted(description)}`,
-      shown === undefined
-        ? []
-        : `${shown ? "show it on" : "take it off"} your profile`,
+      shown === undefined ? [] : OPENED[shown ? "public" : "private"],
       collaborative === undefined
         ? []
         : `${collaborative ? "let others" : "no longer let others"} change it`,

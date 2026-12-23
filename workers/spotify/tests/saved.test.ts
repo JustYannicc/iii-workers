@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { refusedWith, withConnect } from "connect/testing";
+import { refusedWith, withConnect as connectStandIn } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -23,8 +24,20 @@ import {
   saveToLibrary,
   seek,
 } from "../src/contracts.ts";
-import { functions } from "../src/functions.ts";
+import { functions as served } from "../src/functions.ts";
+import { spotify } from "../src/service.ts";
 import { album, artist, episode, page, show, track } from "./fixtures.ts";
+
+/** Every right a sign-in from today is granted. */
+const GRANTED = [...spotify.auth.scopes, ...spotify.auth.more_scopes];
+
+const withConnect = (
+  functions: typeof served,
+  answer: Answer | ((sent: Sent) => Answer),
+  scopes: readonly string[] = GRANTED
+) => connectStandIn(functions, answer, { account: { scopes: [...scopes] } });
+
+const functions = served;
 
 const ADDED = "2026-12-01T10:00:00Z";
 const ARTIST = { id: "a1", name: "Some Artist", uri: "spotify:artist:a1" };
@@ -313,6 +326,36 @@ test("what was played last says when and from where, and how to read further bac
   assert.equal(sent.length, 1);
 });
 
+for (const [name, input, next] of [
+  ["Spotify has no more, whatever its cursors say", {}, null],
+  [
+    "only what came after a moment was asked for",
+    { after: 1_764_570_000_000 },
+    "https://api.spotify.com/v1/me/player/recently-played?after=1",
+  ],
+] as const) {
+  test(`there is nothing earlier to read on to when ${name}`, async () => {
+    const { run } = withConnect(functions, {
+      body: {
+        cursors: { after: "1764583200000", before: "1764579600000" },
+        items: [
+          {
+            context: null,
+            played_at: "2025-12-01T10:00:00.000Z",
+            track: track("t1"),
+          },
+        ],
+        next,
+      },
+      status: 200,
+    });
+    const result = await run(call(listRecentlyPlayed, input));
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.next_before, null);
+    assert.equal(result.success.played.length, 1);
+  });
+}
+
 test("nothing played further back has no cursor to read on from", async () => {
   const { run } = withConnect(functions, {
     body: { cursors: null, items: [], limit: 20, next: null },
@@ -371,7 +414,68 @@ test("seeking sends the place in milliseconds, on the device given", async () =>
   assert.deepEqual(result.success, { accepted: true });
 });
 
-test("a right the sign-in does not have reaches the caller as Spotify's status, without its words", async () => {
+test("an account from before the new rights is sent to sign in, and Spotify is not asked", async () => {
+  const { run, sent } = withConnect(
+    functions,
+    { body: null, status: 200 },
+    spotify.auth.scopes
+  );
+  const failures = [
+    await run(call(listSavedTracks, {})),
+    await run(call(listSavedAlbums, {})),
+    await run(call(listSavedShows, {})),
+    await run(call(listSavedEpisodes, {})),
+    await run(call(listFollowedArtists, {})),
+    await run(call(listRecentlyPlayed, {})),
+    await run(call(listTopTracks, {})),
+    await run(call(listTopArtists, {})),
+    await run(call(checkLibrary, { uris: ["spotify:track:t1"] })),
+    await run(call(checkLibrary, { uris: ["spotify:artist:a1"] })),
+  ].map((result) => (result._tag === "Failure" ? result.failure : undefined));
+  assert.deepEqual(
+    failures.map((failure) =>
+      failure?._tag === "SignInRequired"
+        ? /grant (?<scopes>[\w -]+), which/u.exec(failure.reason)?.groups
+            ?.scopes
+        : failure?._tag
+    ),
+    [
+      "user-library-read",
+      "user-library-read",
+      "user-library-read",
+      "user-library-read",
+      "user-follow-read",
+      "user-read-recently-played",
+      "user-top-read",
+      "user-top-read",
+      "user-library-read",
+      "user-follow-read",
+    ]
+  );
+  assert.ok(
+    failures.every(
+      (failure) =>
+        failure?._tag === "SignInRequired" && failure.sign_in_url !== ""
+    )
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("what every account may do needs no new sign-in", async () => {
+  const { run, sent } = withConnect(
+    functions,
+    ({ method }) => ({ body: method === "GET" ? [true] : null, status: 200 }),
+    spotify.auth.scopes
+  );
+  const saved = await run(call(saveToLibrary, { uris: ["spotify:track:t1"] }));
+  const playlist = await run(
+    call(checkLibrary, { uris: ["spotify:playlist:p1"] })
+  );
+  assert.ok(saved._tag === "Success" && playlist._tag === "Success");
+  assert.equal(sent.length, 2);
+});
+
+test("Spotify's refusal reaches the caller as its status, without its words", async () => {
   const { run } = withConnect(functions, {
     body: { error: { message: "Insufficient client scope", status: 403 } },
     status: 403,

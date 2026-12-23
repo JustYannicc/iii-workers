@@ -52,7 +52,7 @@ export const changes: readonly Change[] = [
         name: "Updated Playlist Name",
         public: false,
       },
-      line: `Change the Spotify playlist "Pitbull" (${PLAYLIST}), as account personal: rename it to "Updated Playlist Name", describe it as "Updated playlist description", take it off your profile, no longer let others change it`,
+      line: `Change the Spotify playlist "Pitbull" (${PLAYLIST}), as account personal: rename it to "Updated Playlist Name", describe it as "Updated playlist description", make it private: only you and people you invite can open it, no longer let others change it`,
       paths: [
         `GET /v1/playlists/${PLAYLIST}?fields=name`,
         `PUT /v1/playlists/${PLAYLIST}`,

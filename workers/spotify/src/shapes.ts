@@ -136,7 +136,7 @@ export const Playlist = Schema.Struct({
   id: Schema.String,
   items_total: Schema.NullOr(Schema.Int).annotate({
     description:
-      "How many items it holds; null when Spotify does not say, as for a playlist the person neither owns nor collaborates on.",
+      "How many items it holds; null when Spotify does not say, as for a playlist of its own.",
   }),
   name: Schema.String,
   owner: Owner,

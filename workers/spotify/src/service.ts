@@ -1,6 +1,7 @@
 // How Spotify signs people in and where its Web API lives: everything connect needs to offer
 // "Connect Spotify". Connect's README explains each field.
-import { defineService } from "connect/service";
+import { defineService, SignInRequired } from "connect/service";
+import { Effect } from "effect";
 
 /** Spotify's description as connect keeps it. */
 export const spotify = {
@@ -67,4 +68,27 @@ export const service = defineService(spotify);
 
 /** What a function that needs one of more_scopes says of it. */
 export const LATER_RIGHT =
-  "An account connected before this right was asked for may have to sign in again.";
+  "An account connected before this right was asked for has to sign in again: SignInRequired carries the link.";
+
+/** A right connect asks Spotify for beside those every account has. */
+type LaterScope = (typeof spotify.auth.more_scopes)[number];
+
+/**
+ * Fails before asking Spotify when the account's sign-in lacks a right from more_scopes: Spotify
+ * would only say it does not allow this, and signing in again is what gives it.
+ */
+export const requireScope = Effect.fnUntraced(function* requireScope(
+  named: string | undefined,
+  ...needed: readonly LaterScope[]
+) {
+  const { account, scopes, sign_in_url } = yield* service.find(named);
+  const missing = needed.filter((scope) => !scopes.includes(scope));
+  if (missing.length > 0) {
+    yield* new SignInRequired({
+      account,
+      reason: `the sign-in did not grant ${missing.join(" and ")}, which this needs; signing in again asks for it.`,
+      service: service.id,
+      sign_in_url,
+    });
+  }
+});
