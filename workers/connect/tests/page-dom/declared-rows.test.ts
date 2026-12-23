@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import { act, createElement, Fragment, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { logoOf } from "service-logos";
+import { ICONS, logoOf } from "service-logos";
 import { onTestFinished, test } from "vitest";
 
 import type { Give } from "../../ui/src/actions.ts";
@@ -266,9 +266,11 @@ const pathOf = (id: string) => {
 test("a row wears the logo its declaration names, and a declared id that starts with a known one wears that one's", () => {
   assert.equal(markOf(drawLogo(exitNode)), pathOf("tailscale"));
   assert.equal(markOf(drawLogo(cloudflare())), pathOf("cloudflare"));
-  // A row with no logo of its own and no known id shows its initials.
+  // A row with no logo of its own and no known id shows the plug, never its initials.
   const { logo: _logo, ...plain } = exitNode.declared ?? KEY;
-  assert.equal(markOf(drawLogo({ ...exitNode, declared: plain })), undefined);
+  const unknown = drawLogo({ ...exitNode, declared: plain });
+  assert.equal(markOf(unknown), ICONS["own-service"].path);
+  assert.equal(unknown.querySelector("text"), null);
 });
 
 /** A key's adder as the page draws it, with a page that records what it was asked to link. */

@@ -1649,7 +1649,7 @@ export const DeclaredEntry = Schema.Struct({
   logo: Schema.optionalKey(
     Schema.Unknown.annotate({
       description:
-        "Whose logo its row wears: a key service-logos knows exactly, such as cloudflare or tailscale; without it, the row's own id. Anything else, a key it does not know or a value that is not text, is left out, never refused, and the row shows its initials.",
+        "Whose logo its row wears: a key service-logos knows exactly, such as cloudflare or tailscale; without it, the row's own id. Anything else, a key it does not know or a value that is not text, is left out, never refused, and the row wears its own id's logo.",
     })
   ),
 });
@@ -2084,7 +2084,7 @@ export const listServices = defineFunction({
             logo: Schema.optionalKey(
               Schema.String.annotate({
                 description:
-                  "The service id whose logo the row wears, as the declaration names it; only one the page has a mark for.",
+                  "The service id whose logo the row wears, as the declaration names it; only one service-logos knows.",
               })
             ),
           }).annotate({

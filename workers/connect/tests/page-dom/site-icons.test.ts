@@ -7,18 +7,24 @@ import { ConsolePage } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
+import { ICONS } from "service-logos";
 import { onTestFinished, test } from "vitest";
 
+import { listSiteIcons } from "../../src/contracts.ts";
 import { AppConnection } from "../../ui/src/app-connection.tsx";
 import { ConnectionLogo } from "../../ui/src/connection-logo.tsx";
+import { McpAccountsCard } from "../../ui/src/mcp-accounts-view.tsx";
 import { iconSources, siteIcons } from "../../ui/src/state.ts";
 import { SuiteLogo } from "../../ui/src/suite-logo.tsx";
 import { signInsOf } from "../../ui/src/suites.ts";
+import { DescriptionRemoval, UnservedRow } from "../../ui/src/unserved.tsx";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const src = `data:image/png;base64,${png}`;
+
+const confirm = async () => await Promise.resolve(false);
 
 test("registration and the later icon save each refresh the page's icon map", async () => {
   const icons: { service: string; png_base64: string }[] = [];
@@ -48,7 +54,7 @@ test("registration and the later icon save each refresh the page's icon map", as
   assert.equal(console.calls.length, 3);
 });
 
-test("declared and bundled marks precede a site PNG, then initials", async () => {
+test("declared and bundled marks precede a site PNG, then a plug, never initials", async () => {
   const console = fakeConsole(() => ({
     icons: ["bulletin", "gmail"].map((service) => ({
       service,
@@ -81,18 +87,74 @@ test("declared and bundled marks precede a site PNG, then initials", async () =>
   await act(async () => {
     await console.fire("connect::site-icons::on-changed");
   });
-  const [declared, bundled, downloaded, letters] = [...container.children];
+  const [declared, bundled, downloaded, waiting] = [...container.children];
   assert.equal(declared?.querySelector("title")?.textContent, "Cloudflare");
   assert.equal(bundled?.querySelector("title")?.textContent, "Gmail");
   const image = downloaded?.querySelector("img");
   assert.ok(image);
   assert.equal(image.getAttribute("src"), src);
-  assert.ok(letters?.querySelector("text"));
+  const plug = ICONS["own-service"].path;
+  assert.equal(waiting?.querySelector("path")?.getAttribute("d"), plug);
   act(() => {
     image.dispatchEvent(new Event("error"));
   });
   assert.equal(container.querySelector("img"), null);
-  assert.ok(container.children[2]?.querySelector("text"));
+  assert.equal(
+    container.children[2]?.querySelector("path")?.getAttribute("d"),
+    plug
+  );
+  assert.equal(container.querySelector("text"), null);
+});
+
+test("an MCP server's row and an inactive listing wear their site icon too", async () => {
+  const console = fakeConsole((id) =>
+    id === listSiteIcons.id
+      ? { icons: [{ service: "bulletin", png_base64: png }] }
+      : {}
+  );
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+  });
+  const row = {
+    id: "bulletin",
+    name: "Bulletin",
+    suite: "bulletin",
+    suite_name: "Bulletin",
+  };
+  act(() => {
+    root.render(
+      createElement(ConsolePage, {
+        host: console,
+        children: createElement(
+          Fragment,
+          null,
+          createElement(McpAccountsCard, {
+            confirm,
+            openTab: () => assert.fail("no sign-in starts here"),
+            row: undefined,
+            service: row,
+          }),
+          createElement(DescriptionRemoval, {
+            confirm,
+            children: createElement(UnservedRow, { row }),
+          })
+        ),
+      })
+    );
+  });
+  await act(async () => {
+    await console.fire("connect::site-icons::on-changed");
+  });
+  assert.deepEqual(
+    [...container.querySelectorAll("img")].map((image) =>
+      image.getAttribute("src")
+    ),
+    [src, src]
+  );
 });
 
 test("a suite uses its owner's sign-in service even when another worker sorts first", async () => {

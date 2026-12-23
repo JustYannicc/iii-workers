@@ -35,6 +35,11 @@ import { DEFAULT_DENY } from "../workers/agent-guard/src/settings.ts";
 import { administersProblems } from "./administers.ts";
 import { offeredToAgents } from "./approved-by.ts";
 import {
+  byHandOf,
+  connectionLogoProblems,
+  networksOf,
+} from "./connection-logos.ts";
+import {
   connectionSourceProblems,
   readPendingSources,
   servicesOf,
@@ -535,6 +540,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const layered = isLayer(read("iii.worker.yaml"));
 
   const named = await namedContracts(dir);
+  const services = await servicesOf(dir);
   const specs = named.map(({ spec }) => spec);
   // What acts in a person's name keeps to person-approval: the contract's mark against the source.
   const acts = named.map(actsFor);
@@ -679,10 +685,13 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       )
     ),
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
-    ...connectionSourceProblems(
-      await servicesOf(dir),
-      pendingSources[folder] ?? []
-    ),
+    ...connectionSourceProblems(services, pendingSources[folder] ?? []),
+    ...connectionLogoProblems({
+      name,
+      connections: pkg.connections,
+      networks: await networksOf(dir, name),
+      services: [...services, ...(await byHandOf(dir))],
+    }),
     ...connectionsProblems({
       declared: pkg.connections,
       dependencies: isRecord(pkg.dependencies)

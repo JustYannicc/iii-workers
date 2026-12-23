@@ -18,6 +18,7 @@ import {
   refreshOn,
 } from "../src/site-icon-store.ts";
 import { fetchIconPart } from "../src/site-icons.ts";
+import { stepServices } from "../src/steps-records.ts";
 import { replaceMembers } from "../src/suite-replaced.ts";
 import { inScope, makeWorld } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
@@ -47,6 +48,43 @@ const respond = (visited: string[]): Intercept => {
 };
 
 const iconKey = inScope("connect.site-icons");
+
+test("a row signed in by its worker's steps gets the icon of the page service-logos names, asked for once", async () => {
+  const visited: string[] = [];
+  const saved = Effect.runSync(Deferred.make<true>());
+  const next = respond(visited);
+  const world = makeWorld({}, (request, proceed) =>
+    request.functionId === stateSet.id && iconKey(request.payload)
+      ? proceed.pipe(Effect.tap(() => Deferred.succeed(saved, true)))
+      : next(request, proceed)
+  );
+  await Effect.runPromise(
+    Effect.gen(function* rows() {
+      yield* stepServices.set("kernel-steps", {
+        id: "kernel-steps",
+        kept: "on_machine",
+        name: "Kernel",
+        worker: "kernel",
+      });
+      const list = listSiteIconsLive.handler({});
+      assert.deepEqual(yield* list, { icons: [] });
+      yield* Deferred.await(saved);
+      const { icons: found } = yield* list;
+      assert.deepEqual(
+        found.map(({ service: id }) => id),
+        ["kernel-steps"]
+      );
+      assert.deepEqual(visited, [
+        "https://www.kernel.sh/",
+        "https://www.kernel.sh/icon",
+      ]);
+      // Once a service takes the id, the earlier icon is not its own.
+      yield* services.set("kernel-steps", { ...service, id: "kernel-steps" });
+      assert.deepEqual(yield* list, { icons: [] });
+    }).pipe(Effect.provide(world.layer))
+  );
+});
+
 const gate = () => Effect.runSync(Deferred.make<true>());
 
 test.each(["remove", "replace"])(

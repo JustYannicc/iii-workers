@@ -29,6 +29,32 @@
       },
       "redistribution": "repository-license"
     },
+    "aws": {
+      "title": "Amazon Web Services",
+      "url": "https://aws.amazon.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "aws_light.svg",
+        "blob": "b2d9005714c6410092ab32fe582db7d2e022ffa4"
+      },
+      "dark": {
+        "file": "aws_dark.svg",
+        "blob": "25ea3b08dc87e3db3167bc22c2b7dbba80f39ae2"
+      },
+      "redistribution": "repository-license"
+    },
+    "clerk": {
+      "title": "Clerk",
+      "url": "https://clerk.com",
+      "license": "MIT",
+      "brandUrl": "https://clerk.com/design",
+      "light": {
+        "file": "clerk-icon-light.svg",
+        "blob": "468b6119a3bff660e376ebf296d9aea2f643e100"
+      },
+      "redistribution": "repository-license"
+    },
     "cloudflare": {
       "title": "Cloudflare",
       "url": "https://www.cloudflare.com/",
@@ -52,6 +78,17 @@
       "dark": {
         "file": "firecrawl-dark.svg",
         "blob": "c38014c3a952cd77b646cd8d1f269bc5639cd288"
+      },
+      "redistribution": "repository-license"
+    },
+    "github": {
+      "title": "GitHub",
+      "url": "https://github.com/",
+      "license": "MIT",
+      "brandUrl": "https://brand.github.com/",
+      "light": {
+        "file": "github_light.svg",
+        "blob": "a808c6c58b325128748af02bdb6e0075fb17bffb"
       },
       "redistribution": "repository-license"
     },
@@ -96,6 +133,17 @@
       "light": {
         "file": "google-calendar.svg",
         "blob": "f4973a9054e56dfb4d9737906b3cf43c4eb7b186"
+      },
+      "redistribution": "repository-license"
+    },
+    "googlecloud": {
+      "title": "Google Cloud",
+      "url": "https://cloud.google.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "google-cloud.svg",
+        "blob": "71de948c3d6e4e99982229be290951dc55efa67c"
       },
       "redistribution": "repository-license"
     },
@@ -165,6 +213,39 @@
       },
       "redistribution": "repository-license"
     },
+    "linkedin": {
+      "title": "LinkedIn",
+      "url": "https://www.linkedin.com/",
+      "license": "MIT",
+      "brandUrl": "https://brand.linkedin.com/",
+      "light": {
+        "file": "linkedin.svg",
+        "blob": "4d5b353c5990a5488732cf3c150de78645b35f7d"
+      },
+      "redistribution": "repository-license"
+    },
+    "modelcontextprotocol": {
+      "title": "Model Context Protocol",
+      "url": "https://modelcontextprotocol.io/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "model-context-protocol-light.svg",
+        "blob": "f8f3a8c3e0ed13042aee24110dd821a9ff146edd"
+      },
+      "redistribution": "repository-license"
+    },
+    "notion": {
+      "title": "Notion",
+      "url": "https://notion.so/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "notion.svg",
+        "blob": "fd68d140fc736b96b30bd0398ecd5477b7e6bb96"
+      },
+      "redistribution": "repository-license"
+    },
     "obsidian": {
       "title": "Obsidian",
       "url": "https://obsidian.md/",
@@ -173,6 +254,17 @@
       "light": {
         "file": "obsidian.svg",
         "blob": "f5568a7dcff160ec85105a35c9c4d662f9ebe99a"
+      },
+      "redistribution": "repository-license"
+    },
+    "openai": {
+      "title": "OpenAI",
+      "url": "https://openai.com/",
+      "license": "MIT",
+      "brandUrl": "https://openai.com/brand/",
+      "light": {
+        "file": "openai.svg",
+        "blob": "708500e6314b8262020f71825487d33392e6edb4"
       },
       "redistribution": "repository-license"
     },
@@ -203,6 +295,39 @@
       "dark": {
         "file": "planetscale_dark.svg",
         "blob": "1b03638b7960bd9fbb104ef6606758e1539b629f"
+      },
+      "redistribution": "repository-license"
+    },
+    "posthog": {
+      "title": "PostHog",
+      "url": "https://posthog.com/",
+      "license": "MIT",
+      "brandUrl": "https://posthog.com/handbook/company/brand-assets",
+      "light": {
+        "file": "posthog.svg",
+        "blob": "8a3fcab9f9b8b7a201214fddc167114acf886f42"
+      },
+      "redistribution": "repository-license"
+    },
+    "sentry": {
+      "title": "Sentry",
+      "url": "https://sentry.io/",
+      "license": "MIT",
+      "brandUrl": "https://sentry.io/branding/",
+      "light": {
+        "file": "sentry.svg",
+        "blob": "250601867c51b0d596208b30c4dc618fdb0e8ab9"
+      },
+      "redistribution": "repository-license"
+    },
+    "slack": {
+      "title": "Slack",
+      "url": "https://www.slack.com",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "slack.svg",
+        "blob": "6d14c726cac93163690ffbc3d1fe7f5bc1f580a2"
       },
       "redistribution": "repository-license"
     },
@@ -250,6 +375,17 @@
       },
       "redistribution": "repository-license"
     },
+    "typesafe": {
+      "title": "TypeSafe AI",
+      "url": "https://typesafe.ai/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "typesafe-ai-light.svg",
+        "blob": "799f2453514e55dac7d4fde4944339d869b34eb8"
+      },
+      "redistribution": "repository-license"
+    },
     "vercel": {
       "title": "Vercel",
       "url": "https://vercel.com/",
@@ -273,6 +409,17 @@
       "light": {
         "file": "whatsapp-icon.svg",
         "blob": "b722289b1a1957a4869d25c4809a537689f771cc"
+      },
+      "redistribution": "repository-license"
+    },
+    "workos": {
+      "title": "WorkOS",
+      "url": "https://workos.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "workos.svg",
+        "blob": "d12912b993e3a286c26465a5dd6445dca56bdb95"
       },
       "redistribution": "repository-license"
     },

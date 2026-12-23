@@ -5,6 +5,7 @@ import { useAtom } from "iii-effect-ui/react";
 import { createContext, useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
+import { ConnectionLogo } from "./connection-logo.tsx";
 import { causeWords } from "./failure-words.ts";
 import { QUIET } from "./look.ts";
 import { removeDescription } from "./state.ts";
@@ -25,8 +26,18 @@ export const UnservedRow = ({ row }: { row: Unserved }) => {
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-      <span className={QUIET}>
-        {listed(row)} isn&apos;t available right now.
+      <span className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
+          <ConnectionLogo
+            decorative
+            name={row.name}
+            service={row.id}
+            size={24}
+          />
+        </span>
+        <span className={QUIET}>
+          {listed(row)} isn&apos;t available right now.
+        </span>
       </span>
       <Button
         aria-label={`Remove ${listed(row)} from the list`}
