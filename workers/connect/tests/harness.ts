@@ -106,6 +106,8 @@ export interface World {
   readsDown: boolean;
   /** Names the token store refuses to read, as a store failing on one would. */
   readonly refuseReads: Set<string>;
+  /** Names whose value the store cannot read while it still says who may, as a slow backend does. */
+  readonly refuseValues: Set<string>;
   /** Names the store refuses to write, as it does when it cannot answer. */
   readonly refuseWrites: Set<string>;
   /**
@@ -170,6 +172,7 @@ type StoreWorld = Pick<
   | "storeDown"
   | "readsDown"
   | "refuseReads"
+  | "refuseValues"
   | "refuseWrites"
   | "forbidden"
   | "listsDown"
@@ -202,7 +205,9 @@ const makeLayer = (
             tokenStoreFailed("read a sign-in", say("token-store.read-denied"))
           );
         }
-        return world.readsDown || world.refuseReads.has(name)
+        return world.readsDown ||
+          world.refuseReads.has(name) ||
+          world.refuseValues.has(name)
           ? Effect.fail(
               new TokenStoreFailed({
                 operation: "read a sign-in",
@@ -480,6 +485,7 @@ export const makeWorld = (
     storeDown: false,
     readsDown: false,
     refuseReads: new Set<string>(),
+    refuseValues: new Set<string>(),
     refuseWrites: new Set<string>(),
     forbidden: new Set<string>(),
     listsDown: false,

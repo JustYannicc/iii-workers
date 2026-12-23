@@ -9,8 +9,7 @@
 // A secret already kept under the declared name that connect did not write is left as it is: the
 // page says a key for this is already kept on this server, and only a key the person pastes after
 // confirming that replaces it. A one_time key keeps no account: the copy is all there is.
-import type { Redacted } from "effect";
-import { Effect, Option } from "effect";
+import { Effect, Option, Redacted } from "effect";
 
 import {
   accountFor,
@@ -635,16 +634,36 @@ export const reconcileReviews = Effect.fn("connect.declared.reconcileReviews")(
   }
 );
 
-/** Whether a secret connect did not write is kept under this copy's name now. */
-export const keptElsewhere = Effect.fn("connect.declared.keptElsewhere")(
-  function* keptElsewhere(key: string, secret: string) {
+/**
+ * What is kept under this copy's name that connect did not write: nothing, a secret `fits` takes, or
+ * one it does not. The value is read here and goes no further.
+ */
+export const keptThere = Effect.fn("connect.declared.keptThere")(
+  function* keptThere(
+    key: string,
+    secret: string,
+    fits: (value: string) => boolean
+  ) {
     const copy = yield* copies.get(key);
     if (Option.isSome(copy) && (yield* holdsCopy(copy.value, secret))) {
-      return false;
+      return "nothing" as const;
     }
-    return Option.isSome(yield* (yield* TokenStore).read(secret));
+    const found = yield* (yield* TokenStore).read(secret);
+    if (Option.isNone(found)) {
+      return "nothing" as const;
+    }
+    // A script often stores a line break after a key, which its reader trims.
+    return fits(Redacted.value(found.value).trim())
+      ? ("fits" as const)
+      : ("unlike" as const);
   }
 );
+
+/** Whether a secret connect did not write is kept under this copy's name now. */
+export const keptElsewhere = (key: string, secret: string) =>
+  keptThere(key, secret, () => true).pipe(
+    Effect.map((kept) => kept !== "nothing")
+  );
 
 /**
  * What a copy's one name holds, as connect may see it: a secret the store keeps for other workers
