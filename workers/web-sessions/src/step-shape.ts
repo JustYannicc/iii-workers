@@ -169,6 +169,14 @@ export const Step = Schema.Union([
           "For a send with no single recipient: which of this preview's fields are what is published, and who can see it, in a preview without each. A send's approval needs exactly one preview with a recipient or published, and the approved facts carry it",
       })
     ),
+    removed: Schema.optionalKey(
+      Schema.Array(Schema.NonEmptyString)
+        .check(Schema.isMinLength(1))
+        .annotate({
+          description:
+            "The fields that say what is deleted for good (its name, its date), in a preview without each. A deletion's approval needs exactly one preview with removed, and the approved facts carry it",
+        })
+    ),
   }).annotate({
     description:
       "Reads what the person is to approve, as read does, and returns its digest in `previews`. In a write run with no approval for it the run stops here; with one (intent.approved) it goes on only if the page shows exactly what was approved, else NotAsAgreed",
@@ -204,7 +212,7 @@ export const Step = Schema.Union([
 export type Step = typeof Step.Type;
 
 /** The step marked as the one that commits a write, if any. */
-/** The fields a preview names as a write's terms: what is paid, to whom it goes, what is published. */
+/** The fields a preview names as a write's terms: the total, the recipient, what is published or removed. */
 export const termFields = (step: Step): string[] =>
   step.do === "preview"
     ? [
@@ -215,6 +223,7 @@ export const termFields = (step: Step): string[] =>
             step.recipient,
             ...(step.published?.content ?? []),
             step.published?.audience,
+            ...(step.removed ?? []),
           ].filter((name) => name !== undefined)
         ),
       ]
@@ -262,7 +271,12 @@ export const Approval = Schema.Struct({
   ),
   contract: Schema.Struct({
     id: Schema.NonEmptyString,
-    on_behalf: Schema.Literals(["spends", "sends", "acts_physically"]),
+    on_behalf: Schema.Literals([
+      "spends",
+      "sends",
+      "acts_physically",
+      "deletes_for_good",
+    ]),
   }).annotate({
     description:
       "The function the person approved, one of the calling worker's own, and its mark",
