@@ -107,6 +107,11 @@ test("two accounts never read the same, nor a service twice in one name", () => 
     endsLines([ada, { ...ada, account: "work" }], now).map(({ who }) => who),
     ["Spotify (Ada, main)", "Spotify (Ada, work)"]
   );
+  const same = { ...ada, title: "Spotify" };
+  assert.deepEqual(
+    endsLines([same, { ...same, account: "work" }], now).map(({ who }) => who),
+    ["Spotify (main)", "Spotify (work)"]
+  );
   const second = { ...ada, account: "account-2", title: "Spotify 2" };
   assert.deepEqual(
     endsLines([account({}), second], now).map(({ who }) => who),

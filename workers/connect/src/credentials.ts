@@ -440,6 +440,36 @@ const credentialsOnly: Layer.Layer<
           })
         )
       );
+    /**
+     * Put a grant the service refused to renew in the store, only over the same sign-in: its access
+     * token works on and may have been in memory only. It is not the newest there can be: a refusal
+     * may mean another writer renewed it and stored what came of it, which stays. False when it did.
+     * A store that is away changes nothing, and the grant is not offered to it again.
+     */
+    const keepRefused = (name: string, grant: Grant) =>
+      Effect.gen(function* keeping() {
+        const there = yield* readStored(name);
+        const stored = there.pipe(
+          Option.flatMap((value) => decodeGrant(Redacted.value(value)))
+        );
+        if (
+          Option.isNone(stored) ||
+          stored.value.refresh_token !== grant.refresh_token ||
+          stored.value.generation !== grant.generation
+        ) {
+          return false;
+        }
+        if (stored.value.access_token === grant.access_token) {
+          return true;
+        }
+        const value = Redacted.make(encodeGrant(grant));
+        const written = yield* store.write(name, value, there);
+        if (written) {
+          lastStored.set(name, value);
+        }
+        return written;
+      }).pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(true)));
+
     const locks = new Map<string, Semaphore.Semaphore>();
     const lockOf = (name: string) => {
       const existing = locks.get(name);
@@ -1033,9 +1063,12 @@ const credentialsOnly: Layer.Layer<
           `the ${record.service} sign-in${named(record, exact)} was not renewed early: ${why}`
         );
         if (refused) {
-          // The end said is this token's, so it is kept through a restart: until now it may have
-          // been in memory only.
-          yield* persist(name, grant.value, exact);
+          // The end said is this token's, so it is kept through a restart.
+          if (!(yield* keepRefused(name, grant.value))) {
+            // The store holds a newer sign-in: the next call takes that one.
+            remembered.delete(name);
+            return;
+          }
           const refusedAt = yield* Clock.currentTimeMillis;
           yield* updateAccount(record, (account) =>
             mayWrite(account, record, exact) && account.status === "connected"

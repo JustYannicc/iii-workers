@@ -100,7 +100,9 @@ const whoIs = (
     return serviceName;
   }
   if (alike) {
-    return `${serviceName} (${title}, ${account})`;
+    return title === serviceName
+      ? `${serviceName} (${account})`
+      : `${serviceName} (${title}, ${account})`;
   }
   if (!named && others.length === 0) {
     return serviceName;

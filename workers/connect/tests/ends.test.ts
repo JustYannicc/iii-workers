@@ -2,7 +2,7 @@
 // token kept from resting too long, and one message per round that reaches them once.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { CallFailed, implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
@@ -22,11 +22,12 @@ import {
   renameAccountLive,
   requestLive,
 } from "../src/functions.ts";
-import { DISCARDED } from "../src/grant.ts";
+import { DISCARDED, Grant } from "../src/grant.ts";
 import { endNow, lineFor, signedOutNow, tellPerson } from "../src/notices.ts";
 import { NowhereToTell } from "../src/nowhere-to-tell.ts";
 import { say } from "../src/said.ts";
 import { accountsIncludingSteps } from "../src/steps-accounts.ts";
+import { tokenName } from "../src/token-store.ts";
 import { connect, inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -600,6 +601,72 @@ test("a token whose renewal was refused is kept through a restart, with the end 
   const [row] = later.value;
   assert.equal(row?.status, "connected");
   assert.equal(row.ends?.at, day(38));
+});
+
+const GrantJson = Schema.fromJsonString(Grant);
+const NAME = tokenName(desk.id, "main");
+
+/** Desk refused on its eighth day, after another writer renewed it: what the store holds then. */
+const refusedAfterAnother = async (away: boolean) => {
+  const { run, world } = told();
+  provider.lifetime = 30 * 86_400;
+  provider.refusesRenewals = true;
+  onTestFinished(() => {
+    provider.lifetime = 3600;
+    provider.refusesRenewals = false;
+    provider.onRefusal = undefined;
+  });
+  const newer = () => {
+    const held = Schema.decodeUnknownSync(GrantJson)(world.secrets.get(NAME));
+    world.secrets.set(
+      NAME,
+      Schema.encodeSync(GrantJson)({
+        ...held,
+        access_token: "access-newer",
+        refresh_token: "refresh-newer",
+      })
+    );
+  };
+  const exit = await run(
+    Effect.gen(function* refusing() {
+      yield* TestClock.setTime(START);
+      yield* connect(provider, "main", desk);
+      yield* TestClock.adjust("8 days");
+      provider.onRefusal = () => {
+        if (away) {
+          world.readsDown = true;
+          world.storeDown = true;
+        } else {
+          newer();
+        }
+      };
+      yield* checkAll(true);
+      provider.onRefusal = undefined;
+      if (away) {
+        world.readsDown = false;
+        world.storeDown = false;
+        newer();
+      }
+      const [row] = yield* accountsIncludingSteps(desk.id);
+      yield* checkAll(true);
+      return row;
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value?.status, "connected");
+  return {
+    ends: exit.value.ends,
+    held: Schema.decodeUnknownSync(GrantJson)(world.secrets.get(NAME)),
+  };
+};
+
+test("a refused token never replaces a newer one another writer stored", async () => {
+  const during = await refusedAfterAnother(false);
+  assert.equal(during.held.refresh_token, "refresh-newer");
+  // The newer one was not refused, so nothing ends.
+  assert.equal(during.ends, undefined);
+  const after = await refusedAfterAnother(true);
+  assert.equal(after.held.refresh_token, "refresh-newer");
 });
 
 test("an account whose OAuth app is gone works until its token runs out", async () => {
