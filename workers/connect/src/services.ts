@@ -20,6 +20,7 @@ import { whyNotConnecting } from "./connecting.ts";
 import {
   isAmazon,
   isCenter,
+  isGitHubCli,
   isPin,
   isStepsDescription,
   listServices,
@@ -517,9 +518,18 @@ const siteOf = ({ site }: Service): SiteShown => {
 const signInWithOf = (service: Service): { readonly sign_in_with?: string } =>
   service.auth.type === "amazon_device" ? { sign_in_with: "Amazon" } : {};
 
+/** Whether an account's sign-in ends at the provider when it is removed (github-tokens.ts). */
+const removalOf = (
+  service: Service
+): { readonly removal_ends_sign_in?: true } =>
+  isGitHubCli(service) ? { removal_ends_sign_in: true } : {};
+
 /** Whether Connections shows this sign-in's code on the row (connect::accounts::code-sign-in). */
 const byCodeOf = (service: Service): { readonly sign_in_by_code?: true } =>
-  isCenter(service) || isPin(service) || isAmazon(service)
+  isCenter(service) ||
+  isPin(service) ||
+  isAmazon(service) ||
+  isGitHubCli(service)
     ? { sign_in_by_code: true }
     : {};
 
@@ -787,6 +797,11 @@ export const registerServiceLive = implement(registerService, (service) =>
     if (service.auth.type === "mcp_client" && !(yield* Declaring)) {
       return yield* serviceRejected(
         say("services.mcp-client-declared", { service: nameOf(service) })
+      );
+    }
+    if (isGitHubCli(service) && !(yield* Declaring)) {
+      return yield* serviceRejected(
+        say("services.github-cli-declared", { service: nameOf(service) })
       );
     }
     // A suite a declaration closed takes no worker's service, so none can sign an account in for
@@ -1067,6 +1082,7 @@ export const listServicesLive = implement(listServices, () =>
           ...siteOf(service),
           ...signInWithOf(service),
           ...byCodeOf(service),
+          ...removalOf(service),
           ...choiceShown(
             service,
             known.some(

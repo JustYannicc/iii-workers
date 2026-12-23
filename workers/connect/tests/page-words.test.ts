@@ -260,6 +260,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "services.declared-suite",
       "services.deliver-account",
       "services.deliver-mcp",
+      "services.github-cli-declared",
       "services.mcp-client-declared",
       "services.deliver-secret",
       "services.deliver-web",

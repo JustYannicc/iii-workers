@@ -14,7 +14,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { callbackUri, configuredBase } from "./callback.ts";
-import { isOAuth, listClients } from "./contracts.ts";
+import { hasConsentPage, listClients } from "./contracts.ts";
 import type { OAuthService } from "./contracts.ts";
 import { serviceRejected } from "./failures.ts";
 import { boundTo, clientServes, clientsOf, pickFor } from "./oauth-clients.ts";
@@ -172,12 +172,12 @@ const clientRows = Effect.fnUntraced(function* clientRows() {
   const redirect = yield* redirects;
   const place = yield* ownPlace;
   const rows = yield* Effect.forEach(
-    suitesOf((yield* services.list).filter(isOAuth)),
+    suitesOf((yield* services.list).filter(hasConsentPage)),
     ({ members, name, suite }) =>
       clientsOf(suite).pipe(
         Effect.map((view) =>
           suiteRows(
-            members.filter(isOAuth),
+            members.filter(hasConsentPage),
             name,
             suite,
             redirect,
@@ -214,7 +214,7 @@ export const listClientsLive = implement(listClients, () =>
 export const prepareAnswer = Effect.fnUntraced(function* prepareAnswer(
   suite: string
 ) {
-  const members = (yield* membersOf(suite)).filter(isOAuth);
+  const members = (yield* membersOf(suite)).filter(hasConsentPage);
   const redirect = yield* redirects;
   const place = yield* ownPlace;
   return (view: Clients, ref: string, records: readonly AccountRecord[]) => {

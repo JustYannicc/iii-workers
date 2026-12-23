@@ -49,6 +49,8 @@ export const servicesPhrases = {
     "an MCP server keeps its own session in mcp-client; nothing is delivered",
   "services.mcp-client-declared":
     "{{service}}'s accounts are entries mcp-client keeps for connect: whoever runs the engine declares it; no worker registers it.",
+  "services.github-cli-declared":
+    "{{service}} is signed in to with GitHub's own command line tool: whoever runs the engine declares it; no worker registers it.",
   "services.sign-in-origins":
     "sign_in_origins takes origins only (scheme and host), and one it lists is not one",
   "services.center-host":

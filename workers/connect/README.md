@@ -68,6 +68,7 @@ Whoever runs the engine makes these choices in the worker's environment (the com
 | `CONNECT_WEB_SESSION_KEEPERS` | `web-sessions` | The workers that keep web accounts' sessions: they may ask where one is kept, and connect reads their list of accounts. Separated by spaces or commas |
 | `CONNECT_DESCRIPTIONS_FILE` | nothing new is declared; what was declared before is held as it was | A JSON file, relative to connect's working directory or absolute, of services no worker registers, each with the worker it belongs to and where a copy of its credential is kept: see [Services whoever runs the engine declares](#services-whoever-runs-the-engine-declares). Read once, at start |
 | `CONNECT_DECLARED_LOOPBACK` | unset | `1` lets a declared service be reached over plain HTTP on this machine (`127.0.0.1`, `localhost`), for tests and a scratch engine; no other near address. Unset, every declared address is HTTPS to a host on the internet |
+| `CONNECT_GITHUB_CLI` | `gh`, as connect's `PATH` finds it | GitHub's command line tool, 2.79.0 or later, which connect runs to sign a person in to GitHub (see [GitHub through its own command line tool](#github-through-its-own-command-line-tool)), relative to connect's working directory or absolute |
 
 ## What a person does
 
@@ -506,7 +507,7 @@ Some services have no worker that registers them with connect: a stock worker su
   | `description_refused` | `connect::services::register` refused the description; `phrase` says which of its phrases |
   | `store_as_and_deliver` | both `store_as` and the description's `deliver` |
   | `store_as_name` | a name connect keeps for itself (`connect.…`, `IMPORT_…`), for `store_as` and `deliver_on_allow` alike |
-  | `store_as_auth` | a copy (`store_as`, `deliver`, or `deliver_on_allow`) for a sign-in that does not begin on connect's page in the console: only an OAuth sign-in (`oauth2`) or a key (`api_key`) keeps one; a sign-in by code, as a device, a client's own token, a session another worker keeps or an MCP server's (`mcp` or `mcp_client`) does not |
+  | `store_as_auth` | a copy (`store_as`, `deliver`, or `deliver_on_allow`) for a sign-in that does not begin on connect's page in the console: only an OAuth sign-in (`oauth2`) or a key (`api_key`) keeps one; a sign-in by code of any other type, as a device, a client's own token, a session another worker keeps or an MCP server's (`mcp` or `mcp_client`) does not |
   | `readers_not_owner` | `readers` other than `[]` or `[owner]` |
   | `deliver_not_owner` | the description's `deliver.worker` is not `owner` |
   | `one_time_not_key` | `kind: "one_time"` on a service that is not an API key |
@@ -525,6 +526,7 @@ Some services have no worker that registers them with connect: a stock worker su
   | `file_unreadable` | the file named in `CONNECT_DESCRIPTIONS_FILE` is missing or did not read: an id declared before is held as it was, said with this code |
   | `suite_shared` | the description's suite already holds a service the file does not declare: declare them all, naming the suite on each, or remove the others first |
   | `not_registered_yet` | connect has not got to it since it started |
+  | `github_cli_address` | a service signed in to with `gh` (`client.type: "github_cli"`) that names an address other than GitHub's API or site: its token goes to each of them |
   | `mcp_client_owner` | an `mcp_client` service whose `owner` is not `mcp-client`: its accounts are mcp-client's entries |
   | `client_metadata_url_invalid` | the client document needs an exact public HTTPS URL with a non-root path and no user information, query or fragment |
   | `mcp_scopes_invalid` | the document has no explicit scopes, or the list is empty, repeats a scope or contains an invalid OAuth scope token |
@@ -582,6 +584,39 @@ Some services have no worker that registers them with connect: a stock worker su
 What is new against main is the first three, and only at names in the file: overwriting a secret connect never wrote (1 and 3), a declared copy holding an account of the client's own (3), and a `one_time` key whose value nothing checks beyond its shape (2). A consent binds a replace to one name, once, within five minutes; it does not tell connect's page from another. This closes when the console tells a worker's own page apart from another's.
 
 **Later.** The replace box on an attempt's page would be bound to a consent connect gave for that copy's name, as a sign-in in iii's browser is, so a forged Origin would no longer stand for it. A name changed only in case would move the copy to the new spelling; today it stays under the old one. Each declared key is kept twice today, once for its account and once as its copy. Keeping it only under the declared name would halve the items in the secret store (and in a 1Password vault behind it); it needs the account to point at the declared name and the take-back rules to tell the two apart. Whether connect may read a key is told by the name `connect` among the secret's readers, as the take-back already is; a worker of the same name in another namespace would match it too. When the page falls back to its generic sentence, nothing records which phrase it had no words for; it should, so a gap shows the first time it happens.
+
+### GitHub through its own command line tool
+
+A declared service whose OAuth client is `{ "type": "github_cli" }` signs the person in with GitHub's own `gh`. Nobody registers an app, and an organisation that restricts OAuth apps lets it through, since GitHub counts `gh` among its [privileged apps](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/privileged-oauth-apps).
+
+```json
+{
+  "owner": "github",
+  "description": {
+    "id": "github",
+    "name": "GitHub",
+    "api": { "base_url": "https://api.github.com" },
+    "auth": {
+      "type": "oauth2",
+      "client": { "type": "github_cli" },
+      "issuer": "https://github.com",
+      "authorization_endpoint": "https://github.com/login/oauth/authorize",
+      "token_endpoint": "https://github.com/login/oauth/access_token",
+      "scopes": ["repo", "workflow", "notifications"]
+    },
+    "identity": { "path": "/user", "id": "id", "name": "login" }
+  },
+  "store_as": { "secret": "GH_TOKEN", "readers": ["github"] }
+}
+```
+
+- **What the person does.** **Connect** shows a code on the row. They open GitHub's page, enter the code and approve. GitHub names the app GitHub CLI there and lists the scopes, which are the declaration's plus the three `gh` always asks for (`repo`, `read:org`, `gist`).
+- **The token acts as the person** wherever they can go, on every repository, as far as its scopes reach. GitHub cannot cut it down to one repository. Whoever reads the copy can do all of that.
+- **Who gets it.** Only the declared copy. `connect::request`, `auth::get_token` and every delivery refuse, as for `deliver_on_allow`, and it cannot be imported. Only a declaration may use this client, and only for GitHub's own addresses.
+- **A key already kept under the copy's name** that connect did not write is not replaced. The account that copy is for cannot be signed in until whoever runs the server removed it, and the row says so.
+- **How long it lasts.** Connect asks `gh` for a token without an end. GitHub ends one unused for a year. If it gives one that ends sooner, the row asks for a new sign-in then.
+- **Where it is meanwhile.** `gh` gets nothing of connect's environment but `PATH`, and no way to the person's keyring. It runs in a folder made for that one sign-in (under `XDG_RUNTIME_DIR` when that can be written to) and writes its token there. Connect reads it and deletes the folder before it saves the account. A connect killed in that moment leaves the folder behind, and one it cannot delete is named in its log.
+- **Ending it.** A token that nobody uses any more ends at GitHub too (`POST /credentials/revoke`): after the account is removed, after a new sign-in replaced it, and when a sign-in was not kept, such as another person's. Connect does this in the background, ends one only once it has seen that no stored sign-in and no copy it wrote holds it, and tries again every ten minutes. What is still open when connect stops stays alive at GitHub. So does a token `gh` was given but could not hand over, as when the network fails at the very end; connect's log says that this may be so. GitHub tells the person by email about each one ended. In GitHub's settings, under Applications, the person can end every GitHub CLI sign-in of theirs at once, their own computer's included.
 
 ### On a server
 
@@ -1178,6 +1213,7 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 | `src/grant.ts`, `src/credentials.ts` | The sign-in as it is stored, keys, and the one place a credential is handed out and renewed |
 | `src/api.ts`, `src/request-headers.ts` | Requests as an account, pinned to the service's origin, and the protocol headers a service declares |
 | `src/code-sign-in.ts`, `src/saving-sign-in.ts` | A sign-in by code started on its row on Connections, and saving one the person approved |
+| `src/github-cli.ts`, `src/github-sign-in.ts`, `src/github-tokens.ts` | Signing in to GitHub with `gh`: running it for a code and a token, saving the account, and ending a token nobody uses at GitHub |
 | `src/pin-sign-in.ts`, `src/pin-route.ts`, `src/json-pointer.ts` | A sign-in by code (`auth.type: "pin"`): the code, the asks for the token and the saved account, its page, and reading an answer by JSON pointer |
 | `src/discovered.ts`, `src/discovered-bounds.ts` | Origins an account discovers (`api.discovered`): the list connect reads and keeps, requests to a `target`, and the bounds on which addresses may carry an item's token |
 | `src/identity-center.ts`, `src/device-sign-in.ts`, `src/device-route.ts`, `src/device-start.ts`, `src/signed.ts` | AWS IAM Identity Center: its OIDC and portal APIs, the device sign-in and its page, and requests signed as a role |

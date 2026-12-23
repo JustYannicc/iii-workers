@@ -16,8 +16,8 @@ import path from "node:path";
 
 import { Context, Effect, Option, Schema } from "effect";
 
-import { publicAddress } from "./addresses.ts";
-import { DeclaredEntry, ServiceId } from "./contracts.ts";
+import { isLoopbackHttp, publicAddress } from "./addresses.ts";
+import { DeclaredEntry, isGitHubCli, ServiceId } from "./contracts.ts";
 import type { DeclaredReason, Service } from "./contracts.ts";
 import { overlap, patternOf, reserved } from "./declared-names.ts";
 import type { NamePattern } from "./declared-names.ts";
@@ -261,6 +261,32 @@ const declaredAddresses = (service: Service): readonly string[] => {
   ];
 };
 
+/** GitHub's API and its site, the only places a sign-in made with gh may be sent to. */
+const GITHUB_API = "https://api.github.com";
+const GITHUB_SITE = "https://github.com";
+
+/** Why a service signed in to with gh cannot be declared as given: it is GitHub's and no other's. */
+const whyNotGitHubCli = (
+  { description }: DeclaredEntry,
+  loopback: boolean
+): DeclaredReason | undefined => {
+  if (!isGitHubCli(description)) {
+    return undefined;
+  }
+  const addresses = declaredAddresses(description);
+  const { api, auth } = description;
+  // Every address: the token goes to whichever answers who signed in, too.
+  const atGitHub =
+    new URL(api.base_url).origin === GITHUB_API &&
+    auth.issuer === GITHUB_SITE &&
+    addresses.every((address) =>
+      [GITHUB_API, GITHUB_SITE].includes(new URL(address).origin)
+    );
+  return atGitHub || (loopback && addresses.every(isLoopbackHttp))
+    ? undefined
+    : "github_cli_address";
+};
+
 /**
  * Why a declared description's addresses cannot be taken: each must be HTTPS to a host on the
  * internet (plain HTTP to this machine only with `loopback`), and none may be chosen later, by an
@@ -337,6 +363,7 @@ export const judge = (
       whyNotHandover(entry) ??
       whyNotOneTime(entry, handover) ??
       whyNotAddresses(entry, loopback) ??
+      whyNotGitHubCli(entry, loopback) ??
       whyNotName(handover, names);
     if (reason !== undefined) {
       return { ...base, reason };
