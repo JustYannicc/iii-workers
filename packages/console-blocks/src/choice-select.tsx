@@ -62,7 +62,10 @@ export const ChoiceSelect = ({
       </Combobox.Trigger>
       <Combobox.Portal>
         <Combobox.Positioner className="isolate z-50" sideOffset={4}>
-          <Combobox.Popup className="bg-popover text-popover-foreground ring-foreground/10 flex max-h-[min(20rem,var(--available-height))] w-(--anchor-width) flex-col overflow-hidden rounded-lg text-sm shadow-md ring-1 outline-none">
+          <Combobox.Popup
+            aria-label={label}
+            className="bg-popover text-popover-foreground ring-foreground/10 flex max-h-[min(20rem,var(--available-height))] w-(--anchor-width) flex-col overflow-hidden rounded-lg text-sm shadow-md ring-1 outline-none"
+          >
             {/* The arrow keys go through the field, so a short list has it too, out of sight. */}
             <Combobox.Input
               aria-label={hasField ? "Find in the list" : label}
@@ -71,6 +74,15 @@ export const ChoiceSelect = ({
                   ? "placeholder:text-muted-foreground border-b bg-transparent px-2.5 py-2 text-sm outline-none"
                   : "sr-only"
               }
+              inputMode={hasField ? undefined : "none"}
+              // Out of sight, it is there for the arrow keys alone: a letter would drop the choice.
+              onKeyDown={(event) => {
+                const types =
+                  event.key.length === 1 && !event.ctrlKey && !event.metaKey;
+                if (!hasField && types) {
+                  event.preventDefault();
+                }
+              }}
               placeholder={hasField ? "Type to find" : undefined}
             />
             {hasField && (
