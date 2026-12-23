@@ -24,7 +24,7 @@ The scratch engine supplies state, secrets and configuration. Watching needs a d
 
 ## Quickstart
 
-Open **Connections** in the iii console. Choose **Nebula**, name the account and press **Connect**. Finish signing in by hand in the private tab in **Browser**, and Connections shows the account as connected by itself. If it doesn't, press **I'm signed in**. Web-sessions saves the session in Connect’s secret for that account.
+Open **Connections** in the iii console. Find **Nebula** and press **Connect Nebula**. Finish signing in by hand in the private tab in **Browser**, and Connections shows the account as connected by itself. If it doesn't, press **I'm signed in**. Web-sessions saves the session in Connect’s secret for that account.
 
 ```sh
 iii call watching::lists::list services='["nebula"]'
@@ -33,7 +33,7 @@ iii call watching::list-items::list service=nebula list=followed-channels accoun
 iii call watching::subscriptions::list services='["nebula"]' accounts='{"nebula":["personal"]}'
 ```
 
-Use the account name you chose in place of `personal`. Omit the account to use Connect’s default. Each read opens the selected account’s own tab. If the session expires, open the `sign_in_url` in the `sign_in_required` failure or reconnect in Connections. Calls across services put the failure in `problems`.
+Use your account's own name in place of `personal`: `main` for the first, `main-2` for the next. Renaming an account on Connections doesn't change it. Omit the account to use Connect’s default. Each read opens the selected account’s own tab. If the session expires, open the `sign_in_url` in the `sign_in_required` failure or reconnect in Connections. Calls across services put the failure in `problems`.
 
 ## Configuration
 

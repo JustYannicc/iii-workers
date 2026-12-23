@@ -147,9 +147,9 @@ Posting, reacting, pinning, uploading and managing bookmarks need additional sco
 
 Repeat these steps for each workspace.
 
-1. Open **Connections** in iii's console. In the **Slack** row, choose **Connect Slack** for the first workspace. For each additional workspace, choose **Add another Slack account** and give the account a name.
+1. Open **Connections** in iii's console. In the **Slack** row, choose **Connect Slack** for the first workspace. For each additional workspace, choose **Add another Slack account**.
 2. In the new tab, choose the workspace and consent at Slack. If Slack asks you to request admin approval, wait for approval and connect again.
-3. Return to **Connections**. The account shows **Not in use yet**. Make sure its name matches the token reference in the `slack` settings. The first account starts as `main`. Use **Name it** or **Rename** to change it to `work` for the example above.
+3. Return to **Connections**. The account shows **Not in use yet**. Make sure its name matches the token reference in the `slack` settings. The first account starts as `main`. Use **Rename** to change it to `work` for the example above.
 4. Choose **Review** beside that account. You may see “Connect could not check all the permissions granted to this account.” If so, return to **Connections** and choose **Reconnect** from that account's menu. Sign in to the same workspace, then choose **Review** again.
 5. When Connect asks **Let slack use your Slack sign-in?**, check the account, your Slack identity, the receiving worker (`slack`) and the scopes Slack granted. Choose **Allow slack** to let Connect copy this account's token. To cancel, close the tab. Each workspace needs its own approval.
 

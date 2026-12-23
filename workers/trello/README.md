@@ -37,7 +37,7 @@ An app that is a Power-Up gets workspace-restricted tokens: a person who wants b
 
 ### Connect an account
 
-With connect and this worker running, open the Connections page in iii's console, give the account a name, such as `work`, and press **Connect Trello**. Trello asks for consent; the person comes back connected. An agent can hand over the same thing as a link with `connect::accounts::sign-in` `{"service":"trello","account":"work"}`.
+With connect and this worker running, open the Connections page in iii's console and press **Connect Trello**. Trello asks for consent; the person comes back connected. An agent can hand over the same thing as a link with `connect::accounts::sign-in` `{"service":"trello","account":"work"}`.
 
 ## How Trello signs in
 
