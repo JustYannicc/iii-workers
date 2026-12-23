@@ -86,6 +86,36 @@ const wait = setInterval(() => {
 }, 10);
 `;
 
+/** A made-up registration token of a repository. */
+export const registrationOf = (repository: string) => ({
+  expires_at: "2026-12-24T10:00:00.000+01:00",
+  token: `REGISTERS${repository.replaceAll(/[^A-Za-z]/gu, "").toUpperCase()}`,
+});
+
+/** What GitHub answers about a repository, and for a registration token. */
+const repositoryAnswer = (
+  repositories: ReadonlyMap<
+    number,
+    { readonly full_name: string; readonly private: boolean }
+  >,
+  call: string
+) => {
+  const found = [...repositories].find(
+    ([, { full_name }]) => call === `GET /repos/${full_name}`
+  );
+  if (found !== undefined) {
+    const [id, repository] = found;
+    return { body: JSON.stringify({ id, ...repository }), status: 200 };
+  }
+  const named = [...repositories.values()].find(
+    ({ full_name }) =>
+      call === `POST /repos/${full_name}/actions/runners/registration-token`
+  );
+  return named === undefined
+    ? { body: "{}", status: 404 }
+    : { body: JSON.stringify(registrationOf(named.full_name)), status: 201 };
+};
+
 export const startGitHub = async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "connect-gh-test-"));
   const gh = path.join(folder, "gh");
@@ -95,6 +125,14 @@ export const startGitHub = async () => {
   const people = new Map<string, Person>();
   const revoked: { readonly token: string; readonly signedIn: boolean }[] = [];
   const state = { down: false, silent: false };
+  /** The repositories it has, by number. */
+  const repositories = new Map<
+    number,
+    { readonly full_name: string; readonly private: boolean }
+  >();
+  /** What was asked of them, with what is answered where that is not what GitHub would. */
+  const calls: string[] = [];
+  const instead = new Map<string, { status: number; body: string }>();
   const server = createServer((request, response) => {
     const answering = async () => {
       let text = "";
@@ -121,6 +159,21 @@ export const startGitHub = async () => {
       }
       const token = (request.headers.authorization ?? "").slice(7);
       const person = people.get(token);
+      const call = `${request.method ?? ""} ${request.url ?? ""}`;
+      if ((request.url ?? "").startsWith("/repos/")) {
+        calls.push(call);
+        const { body, status } =
+          instead.get(call) ??
+          (person === undefined
+            ? { body: "{}", status: 401 }
+            : repositoryAnswer(repositories, call));
+        response.writeHead(status, {
+          "content-type": "application/json",
+          location: "/user",
+        });
+        response.end(body);
+        return;
+      }
       response.writeHead(person === undefined ? 401 : 200, {
         "content-type": "application/json",
       });
@@ -140,6 +193,7 @@ export const startGitHub = async () => {
     await rename(next, path.join(folder, "answer"));
   };
   return {
+    calls,
     close: async () => {
       server.closeAllConnections();
       server.close();
@@ -160,6 +214,7 @@ export const startGitHub = async () => {
       await answer({ before: waits.length - tokens.length, tokens });
     },
     gh,
+    instead,
     /** The next sign-in waits for an answer of its own. */
     next: async () => {
       await rm(path.join(folder, "answer"), { force: true });
@@ -169,6 +224,7 @@ export const startGitHub = async () => {
     refuse: async (words = "access_denied") => {
       await answer({ words });
     },
+    repositories,
     revoked,
     silent: async () => {
       await writeFile(path.join(folder, "silent"), "");
