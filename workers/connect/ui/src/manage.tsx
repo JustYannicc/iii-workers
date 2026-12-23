@@ -48,11 +48,12 @@ export interface Manage {
 }
 
 /** Why a new name for an account cannot be used, if it cannot. */
-const whyNotRename = (suite: SuiteRow, from: string, to: string) => {
+const whyNotRename = (suite: SuiteRow, renamed: AccountRow, to: string) => {
+  const from = renamed.account;
   if (to === "") {
     return "Give it a name, such as work or personal.";
   }
-  if (to === from) {
+  if (to === (renamed.title ?? from)) {
     return "It has that name already.";
   }
   if (isOwnLabel(to)) {
@@ -98,8 +99,12 @@ export const RenameAccount = ({
         Rename
       </Button>
       <OneLine
-        check={(typed) => whyNotRename(suite, row.account, tidyName(typed))}
-        description="Anything set to use this account by its name has to use the new name. The sign-in stays as it is."
+        check={(typed) => whyNotRename(suite, row, tidyName(typed))}
+        description={
+          suite.takes === "web"
+            ? `Only the name shown here changes. Approvals and anything set to use this account go on calling it ${row.account}.`
+            : "Anything set to use this account by its name has to use the new name. The sign-in stays as it is."
+        }
         initial={renameStart(row).initial}
         label="New name"
         onOpenChange={setOpen}

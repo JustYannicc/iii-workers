@@ -222,7 +222,7 @@ const PLAIN = new Map<string, string>([
   ],
   [
     "importer.other-site",
-    "This account is connected to another address now. Use Add another account for this one.",
+    "This account is connected to another address now. Give this one another name.",
   ],
   [
     "importer.wrong-person",
@@ -541,7 +541,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "sites.kept-elsewhere",
     (name) =>
-      `This account is connected to another ${name} site. Use Add another account for another site.`,
+      `This account is connected to another ${name} site. An account at another site needs a name of its own, or Add another account.`,
   ],
   [
     "services.apps-one-site",
@@ -968,7 +968,10 @@ const sentenceOf = (key: string, name: string) => {
 
 /** Whether a sentence says that an account's session from before still works. */
 export const saysOldWorks = (problem: string) =>
-  problem === webAccountsPhrases["web-accounts.reason.not-confirmed-connected"];
+  // With several accounts the message begins with which.
+  problem.endsWith(
+    webAccountsPhrases["web-accounts.reason.not-confirmed-connected"]
+  );
 
 export const attemptWords = (
   key: string,
