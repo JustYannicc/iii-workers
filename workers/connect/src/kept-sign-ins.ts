@@ -299,7 +299,10 @@ export const keptSignIn = (
     )
   );
 
-/** The service an attempt is for and when it runs out, while its sign-in is kept. */
+/**
+ * The service an attempt is for and when it runs out, while its sign-in is kept. It fails when the
+ * state worker does not answer: that says nothing of the sign-in.
+ */
 export const keptAttempt = (id: string) =>
   store.list.pipe(
     Effect.map((all) => {
@@ -309,7 +312,9 @@ export const keptAttempt = (id: string) =>
           (kept) => kept.used !== true && kept.attempts.includes(attempt)
         )
       );
-    })
+    }),
+    Effect.timeout(STATE_WITHIN),
+    Effect.orDie
   );
 
 /** Takes out those nobody came back for. */

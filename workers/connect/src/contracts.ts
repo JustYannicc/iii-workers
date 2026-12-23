@@ -4514,7 +4514,7 @@ export const signInHereFn = defineFunction({
       attempt: AttemptId,
       expires_at: Schema.String.annotate({
         description:
-          "When the sign-in runs out (ISO 8601), with the time of every page it goes through: the tab closes then and the sign-in is forgotten. A connect that restarts meanwhile keeps it.",
+          "When the sign-in runs out (ISO 8601), with the time of every page it goes through: the tab closes then at the latest. One whose first page nobody answers ends sooner, at that page's own time. A connect that restarts meanwhile keeps it.",
       }),
       outcome: Schema.Literal("opened"),
       tab: Schema.String.annotate({
@@ -4581,7 +4581,7 @@ export const attemptEnded = defineFunction({
 
 export const accountChanged = defineFunction({
   description:
-    "Called by connect when an account is connected, needs a person, or is removed. Observe it and filter on input.status to react, for example needs_sign_in. Only connect calls it.",
+    "Called by connect when an account is connected, needs a person, or is removed. Observe it and filter on input.status to react, for example needs_sign_in. An account already connected may be said to be connected again, for instance once a sign-in of several pages is over. Only connect calls it.",
   id: "connect::accounts::on-changed",
   input: AccountEvent,
   output: AccountEvent,

@@ -493,10 +493,8 @@ export const renameAccountLive = implement(renameAccount, (input) =>
       yield* moveTold(suite, record.account, input.to);
       return { record, wasDefault };
     });
-    // Another account of the app may be getting the name this one is given.
-    const moved = yield* sharesApp(suite)
-      ? moving.pipe(oneInApp(suite))
-      : moving;
+    // A sign-in may be saving this account now, or another account of the app getting this name.
+    const moved = yield* moving.pipe(oneInApp(suite));
     if (moved === undefined) {
       return { account: found.account, service: suite };
     }

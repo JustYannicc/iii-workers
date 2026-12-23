@@ -401,6 +401,27 @@ const noteApart = (
       : current
   );
 
+/** Announces a press's account once more, with what it was not given, while it is still that one. */
+const sayWithout = Effect.fnUntraced(function* sayWithout(
+  name: string,
+  record: AccountRecord,
+  withheld: readonly string[]
+) {
+  const current = yield* storedAccount(record);
+  if (
+    Option.isSome(current) &&
+    sameAccount(current.value, record) &&
+    current.value.status === "connected"
+  ) {
+    yield* announceConnected(
+      name,
+      current.value,
+      yield* now,
+      `, without ${withheld.join(", ")}`
+    );
+  }
+});
+
 /** What is lost when that note cannot be written, for the log. */
 const NOTED = "noted with what a later page gave";
 
@@ -1490,12 +1511,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             (sofar !== undefined || attempt.later.length > 0)
           ) {
             yield* savedAfterwards(
-              announceConnected(
-                suiteName(service),
-                record,
-                yield* now,
-                `, without ${withheld.join(", ")}`
-              )
+              sayWithout(suiteName(service), record, withheld)
             );
           }
           yield* attempt.progress.done(record.account);
@@ -1667,7 +1683,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           return yield* used(attempt, state, at).pipe(
             Effect.flatMap((mine) =>
               settle(attempt, state, params).pipe(
-                Effect.tap(() =>
+                // Refused or not: it is over, and a restart brings back none that is.
+                Effect.ensuring(
                   mine === "no_answer" ? forgetSignIn(state) : Effect.void
                 )
               )

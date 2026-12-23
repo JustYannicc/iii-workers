@@ -491,6 +491,58 @@ test("a state worker that cannot say a sign-in is used up finishes none, and one
   assert.deepEqual(await after(connected), []);
 });
 
+test("a sign-in the person declined stays over after a restart, though it could not be marked used", async () => {
+  let down = false;
+  const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+    down && functionId === stateSwap.id && inScope("connect.sign-ins")(payload)
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  const after = from(world);
+  const url = await after(
+    Effect.gen(function* declines() {
+      yield* setUp;
+      const started = yield* press();
+      const { state = "" } = provider.consent(started.url);
+      down = true;
+      yield* asTimePasses(
+        callbackPageLive.handler({
+          headers: {},
+          query_params: { error: "access_denied", state },
+        })
+      );
+      down = false;
+      return started.url;
+    })
+  );
+  await after(asTimePasses(answer(url).send));
+  assert.deepEqual(await after(connected), []);
+});
+
+test("a state worker that hangs answers no question about a sign-in from before a restart, within seconds", async () => {
+  let hangs = false;
+  const world = makeWorld({}, ({ payload }, proceed) =>
+    hangs && inScope("connect.sign-ins")(payload) ? Effect.never : proceed
+  );
+  const after = from(world);
+  const { attempt } = await after(Effect.andThen(setUp, press()));
+  hangs = true;
+  await after(
+    Effect.gen(function* asks() {
+      const began = yield* Clock.currentTimeMillis;
+      const said = yield* asTimePasses(
+        accountAttemptLive.handler({ attempt }).pipe(Effect.exit)
+      );
+      // Not "gone": nobody could say.
+      assert.ok(Exit.isFailure(said));
+      assert.ok((yield* Clock.currentTimeMillis) - began <= 3000);
+      hangs = false;
+      const { state } = yield* accountAttemptLive.handler({ attempt });
+      assert.equal(state, "waiting");
+    })
+  );
+});
+
 test("one started from a link is followed by the link's id, and leads back to the console it named", async () => {
   const after = from(makeWorld({ consoles }));
   const { attempt, page } = await after(

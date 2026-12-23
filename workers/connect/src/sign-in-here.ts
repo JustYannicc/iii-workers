@@ -4,8 +4,8 @@
 // connect's own path (`allow`), which the browser honours only when its operator listed that path
 // for connect, and which connect asks about before anyone clicks; the callback is taken only from
 // that tab, finishes the sign-in and closes it. The tab lives exactly as long as the sign-in: past
-// its expiry the browser closes it and connect forgets the sign-in. Sign-ins and their tabs are
-// kept in memory: a connect that restarts has forgotten them, and the page says they expired.
+// its expiry the browser closes it and connect forgets the sign-in. A connect that restarts
+// meanwhile finishes it when its tab comes back (kept-sign-ins.ts).
 import { Clock, Context, Deferred, Effect, Layer, Option } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
