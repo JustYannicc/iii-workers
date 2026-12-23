@@ -367,7 +367,7 @@
     "workers/google-docs/live/fake/more.ts": 1,
     "workers/google-docs/live/fake/threads.ts": 1,
     "workers/google-drive/live/fake-files.ts": 2,
-    "workers/google-drive/src/bytes.ts": 3,
+    "workers/google-drive/src/bytes.ts": 2,
     "workers/google-drive/src/files.ts": 1,
     "workers/google-forms/live/fake.ts": 1,
     "workers/google-sheets/live/seed.ts": 1,
