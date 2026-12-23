@@ -9,7 +9,7 @@ import type { Change } from "./change.ts";
 
 const PLAYLIST = "37i9dQZF1DXcBWIGoYBM5M";
 const playlist = { account: "personal", id: PLAYLIST, name_now: "Pitbull" };
-const WHICH = `Spotify playlist "Pitbull" (${PLAYLIST}), account "personal"`;
+const WHICH = `Spotify playlist "Pitbull". As account "personal" (${PLAYLIST})`;
 
 /** What Spotify says of a playlist's access. */
 const says = {

@@ -3,14 +3,17 @@ import { given } from "connect/service";
 // shapes this worker stands behind.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription } from "person-approval";
 
 import { accessOf, AsksFirst, fieldsOf, SET_ACCESS } from "./access.ts";
 import {
   addPlaylistItems,
   createPlaylist,
+  describeReplacePlaylistItems,
   getPlaylist,
   listPlaylistItems,
   listPlaylists,
+  NotWhatWasApproved,
   removePlaylist,
   removePlaylistItems,
   reorderPlaylistItems,
@@ -35,6 +38,7 @@ import {
   uriOf,
 } from "./shapes.ts";
 import type { Playlist } from "./shapes.ts";
+import { fitted, quoted } from "./words.ts";
 
 /** A playlist, by its id. */
 const playlist = (id: string) => ({
@@ -153,8 +157,8 @@ export const accessAfter = (account: string | undefined, id: string) =>
 
 /**
  * Holds a new playlist to private. Spotify's answer to making one is no proof, so it is read again;
- * unless Spotify says then that it is private it is closed and looked at once more, and this fails
- * when that did not hold.
+ * unless both say that it is private it is closed and looked at once more, also when the answer to
+ * closing it is lost, and this fails when it is not private then.
  */
 const keptPrivate = Effect.fnUntraced(function* keptPrivate(
   account: string | undefined,
@@ -162,29 +166,30 @@ const keptPrivate = Effect.fnUntraced(function* keptPrivate(
 ) {
   const { id } = made;
   const log = yield* EvlogLogger;
+  const answered = accessOf(made);
   const seen = yield* accessAfter(account, id);
-  if (seen === "private") {
+  if (seen === "private" && answered === "private") {
     return;
   }
-  const answered = accessOf(made);
   const known = seen === "unknown" && answered !== "private" ? answered : seen;
   log.set({ spotify: { left_open: known } });
-  const access = yield* sendPlaylistChange(
+  const refused = yield* sendPlaylistChange(
     account,
     id,
     fieldsOf("private")
   ).pipe(
-    Effect.tapError(({ _tag }) =>
-      Effect.sync(() => {
-        log.set({ spotify: { closing: _tag } });
-      })
-    ),
-    Effect.matchEffect({
-      // It was not closed, so what was known of it still holds.
-      onFailure: () => Effect.succeed(known),
-      onSuccess: () => accessAfter(account, id),
+    Effect.as(false),
+    Effect.catch((error) => {
+      log.set({ spotify: { closing: error._tag } });
+      // From 500 on Spotify may have done it all the same.
+      return Effect.succeed(
+        error._tag === "ServiceRefused" && error.status < 500
+      );
     })
   );
+  const after = yield* accessAfter(account, id);
+  // Spotify refused to close it, so what was known of it still holds when it cannot be read.
+  const access = after === "unknown" && refused ? known : after;
   if (access !== "private") {
     yield* new OtherAccess({ access, id, made: true });
   }
@@ -302,8 +307,42 @@ export const reorderPlaylistItemsLive = implement(
 
 export const replacePlaylistItemsLive = implement(
   replacePlaylistItems,
-  ({ account, id, uris }) =>
-    change(account, id, "PUT", { uris: uris.map(uriOf) })
+  ({ account, id, items_now, name_now, uris }) =>
+    Effect.gen(function* replacing() {
+      const now = yield* readPlaylist(account, id);
+      if (now.name !== name_now || now.items_total !== items_now) {
+        yield* new NotWhatWasApproved({ id });
+      }
+      return yield* change(account, id, "PUT", { uris: uris.map(uriOf) });
+    })
+);
+
+/** What goes out of a playlist whose items are replaced. */
+const allOf = (items: number | null) => {
+  if (items === null) {
+    return "every song and episode, however many,";
+  }
+  return items === 1
+    ? "the one song or episode"
+    : `all ${items} songs and episodes`;
+};
+
+/** What the person reads where the deployment asks before the items are replaced. */
+export const describeReplacePlaylistItemsLive = implementDescription(
+  describeReplacePlaylistItems,
+  ({
+    account,
+    id,
+    items_now,
+    name_now,
+    uris,
+  }: typeof replacePlaylistItems.input.Type) =>
+    fitted(
+      (most) =>
+        `Take ${allOf(items_now)} out of the Spotify playlist ${quoted(name_now, most)} and ${uris.length === 0 ? "leave it empty" : `put ${uris.length} in`}. For 30 days you can bring the old ones back from its History in Spotify's phone app`,
+      account,
+      id
+    )
 );
 
 export const removePlaylistItemsLive = implement(
