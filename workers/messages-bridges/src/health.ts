@@ -18,8 +18,8 @@ import { loginsOf } from "./bridges.ts";
 import type { BridgeLogin } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
-import { healthOf } from "./portals.ts";
-import { settings } from "./settings.ts";
+import { endsAtOf, healthOf } from "./portals.ts";
+import { MOST_REPORT_MINUTES, settings } from "./settings.ts";
 import { keptAccounts } from "./sign-in-state.ts";
 
 /**
@@ -62,18 +62,6 @@ export const shownNothing = (
     told.delete(keyOf(bridge, service, account));
   });
 
-/** How long WhatsApp keeps a linked device after the bridge's warning: it warns after 12 days
- * without the phone, and WhatsApp unlinks after about 14
- * (https://github.com/mautrix/whatsapp/blob/main/pkg/connector/phoneping.go). */
-const PHONE_WARNING_MS = 2 * 86_400_000;
-
-/** When the network ends a login unless the person opens its app on their phone, if it said so. */
-export const endsAtOf = (login: BridgeLogin | undefined) =>
-  login?.state?.error === "wa-phone-offline" &&
-  login.state.timestamp !== undefined
-    ? new Date(login.state.timestamp * 1000 + PHONE_WARNING_MS).toISOString()
-    : undefined;
-
 /** Each bridge's logins as a status read saw them. */
 type Seen = readonly {
   readonly bridge: Bridge;
@@ -87,6 +75,7 @@ type Seen = readonly {
 export const reportHealthOf = (seen: Seen) =>
   Effect.gen(function* reporting() {
     const { reportMinutes } = yield* settings.get;
+    const every = Math.min(reportMinutes, MOST_REPORT_MINUTES) * 60 * 1000;
     const now = yield* Clock.currentTimeMillis;
     const kept = yield* keptAccounts.pipe(
       saidOnce("messages-bridges account health", { say: "kind" })
@@ -99,19 +88,17 @@ export const reportHealthOf = (seen: Seen) =>
         if (each.kept.network === bridge.network) {
           const login = logins.find((one) => one.id === each.kept.login);
           const health = healthOf(bridge.network, login);
-          const endsAt =
-            health === "sign_in_again" ? undefined : endsAtOf(login);
+          const ok = health === "works";
+          const endsAt = ok ? endsAtOf(login) : undefined;
           const warned = endsAt !== undefined;
-          // The bridge gives this warning in place of "connected": the login still works.
-          const ok = health === "works" || warned;
           const key = keyOf(bridge, each.service, each.account);
           const last = told.get(key);
           const due =
-            (health !== "unsaid" || warned) &&
+            health !== "unsaid" &&
             (last === undefined ||
               last.ok !== ok ||
               (last.warned === true) !== warned ||
-              now - last.at >= reportMinutes * 60 * 1000);
+              now - last.at >= every);
           if (due) {
             const sent = yield* call(
               reportAccount,
