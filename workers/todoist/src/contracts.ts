@@ -25,6 +25,7 @@ import {
 import {
   Comment,
   Due,
+  givenTo,
   Label,
   NextCursor,
   Project,
@@ -219,7 +220,7 @@ export const createTask = defineFunction({
   id: "todoist::tasks::create",
   input: Schema.Struct(newTask),
   onBehalf: "nobody_else",
-  output: Task,
+  output: Schema.Struct({ ...Task.fields, ...givenTo }),
 });
 
 const taskChanges = {
@@ -241,6 +242,7 @@ export const updateTask = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Task.fields,
+    ...givenTo,
     before: replaced({
       content: Schema.optionalKey(Schema.String),
       description: Schema.optionalKey(Schema.String),

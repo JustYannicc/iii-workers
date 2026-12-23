@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 
 import { refusedWith, withConnect as connectStandIn } from "connect/testing";
-import type { Answer, Sent } from "connect/testing";
+import type { Answer, Sent, StandInOptions } from "connect/testing";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -38,10 +38,14 @@ const TASK = {
   user_id: "not part of the contract",
 };
 
-const withConnect = (answer: Answer | ((sent: Sent) => Answer)) =>
+const withConnect = (
+  answer: Answer | ((sent: Sent) => Answer),
+  options: StandInOptions = {}
+) =>
   connectStandIn(
     serve(listTasksLive, createTaskLive, getTaskLive, updateTaskLive),
-    answer
+    answer,
+    options
   );
 
 test("listing tasks asks connect for the account's tasks and keeps the contract's fields", async () => {
@@ -175,4 +179,52 @@ test("an id that is not an id never becomes part of the address", async () => {
   const result = await run(call(getTask, { id: ".." }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
+});
+
+test.each([
+  ["nobody", { responsible_uid: null }, undefined],
+  ["Todoist not saying", {}, undefined],
+  ["someone", { responsible_uid: "u-jane" }, "u-jane"],
+])(
+  "a new task that Todoist gives to %s: the answer and the log say whom",
+  async (_, held, given_to) => {
+    const events: string[] = [];
+    const { run } = withConnect(
+      { body: { ...TASK, ...held }, status: 200 },
+      {
+        onEvent: (event) => {
+          events.push(JSON.stringify(event));
+        },
+      }
+    );
+    const result = await run(call(createTask, { content: "Call +Jane" }));
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.given_to, given_to);
+    assert.equal(
+      events.some((event) => event.includes("given_to_someone")),
+      given_to !== undefined
+    );
+    // Whose id it is stays out of the log.
+    assert.ok(events.length > 0);
+    assert.doesNotMatch(events.join("\n"), /u-jane/u);
+  }
+);
+
+test.each([
+  ["had it before", "u-jane", undefined],
+  ["got it with this change", null, "u-jane"],
+  ["took it from somebody else", "u-ben", "u-jane"],
+])("a changed task whose holder %s", async (_, before, given_to) => {
+  const { run } = withConnect(({ method }) => ({
+    body: {
+      ...TASK,
+      responsible_uid: method === "GET" ? before : "u-jane",
+    },
+    status: 200,
+  }));
+  const result = await run(
+    call(updateTask, { content: "Call +Jane", id: "t1" })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.given_to, given_to);
 });
