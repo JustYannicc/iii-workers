@@ -25,10 +25,11 @@ type Record = typeof Started.Type;
 const AGENTS = new Set(["harness", "mcp-apps", "mcp-server"]);
 
 /**
- * Through these a person calls, or a schedule: the console, the command line and iii's cron. Anyone
- * else is counted, since an agent reaches this through what it can run: a script, a workflow.
+ * Through these a person calls, or a schedule: a page of the console, the command line, and iii's
+ * cron, whose ticks can come from the engine itself. Everyone else is counted: an agent's script or
+ * workflow comes as another worker.
  */
-const UNCOUNTED = new Set(["ade", "cron", "iii-cli:call"]);
+const UNCOUNTED = /^(?:ade|browser:[\w-]+|cron|iii-cli:call|iii-engine)$/u;
 
 const Marked = Schema.Struct({ __harness_session: Schema.String });
 const readMark = Schema.decodeUnknownOption(Marked);
@@ -40,7 +41,7 @@ export const asker = Effect.gen(function* asking() {
   const session = Option.getOrUndefined(readMark(invocation?.metadata));
   return {
     isAgent: worker !== undefined && AGENTS.has(worker),
-    isCounted: worker === undefined || !UNCOUNTED.has(worker),
+    isCounted: worker === undefined || !UNCOUNTED.test(worker),
     session: worker === "harness" ? session?.__harness_session : undefined,
     worker,
   };
@@ -48,10 +49,13 @@ export const asker = Effect.gen(function* asking() {
 type Asker = Effect.Success<typeof asker>;
 
 /** The line under the first message that says where the thread comes from. */
-export const signature = ({ isAgent, session, worker }: Asker) =>
+export const signature = ({ isAgent, isCounted, session, worker }: Asker) =>
   Effect.gen(function* signing() {
     if (worker === undefined) {
       return "";
+    }
+    if (!isCounted) {
+      return "\n\n(Started from iii.)";
     }
     if (!isAgent) {
       return `\n\n(Started from iii by ${worker}.)`;

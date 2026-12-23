@@ -249,6 +249,9 @@ export const chatsLayer = Layer.effect(
         )
       );
 
+    /** Copies a person has made their own: they are not asked about again. */
+    const theirs = new Set<string>();
+
     const isInUse = (threadId: string) => {
       const chat = chats.get(threadId);
       return (
@@ -283,12 +286,15 @@ export const chatsLayer = Layer.effect(
           if (
             !isCopy(sessionId) ||
             kept.has(sessionId) ||
-            isInUse(threadId) ||
-            (yield* fateOf(sessionId)) === "kept"
+            theirs.has(sessionId) ||
+            isInUse(threadId)
           ) {
             continue;
           }
-          if (yield* isTheirs(sessionId)) {
+          if ((yield* fateOf(sessionId)) === "kept") {
+            theirs.add(sessionId);
+          } else if (yield* isTheirs(sessionId)) {
+            theirs.add(sessionId);
             yield* keepFate(sessionId, "kept");
           } else if (!isInUse(threadId)) {
             chats.delete(threadId);

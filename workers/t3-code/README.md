@@ -46,7 +46,7 @@ A new token counts at the next connection, without a restart: within 15 seconds 
 | `token` | `secret://T3_CODE_TOKEN` | The secret holding the token T3 Code issued |
 | `project` | empty | The project of a chat begun in the console when its folder is not a project's: name, folder or id. Not needed while there is only one |
 | `agent_threads_running` | `5` | How many threads started by iii's agents may be at work at once |
-| `agent_threads_daily` | `20` | How many iii's agents may start in 24 hours. Whatever an agent may have set off counts too: a script, a workflow, another worker. What comes from the console, the command line or iii's `cron` does not |
+| `agent_threads_daily` | `20` | How many iii's agents may start in 24 hours. Threads that scripts, workflows and other workers start count too. What comes from the console, the command line or iii's schedules does not, so an agent that may use a terminal can get around it |
 | `shown_threads` | `40` | How many of the latest threads stand among iii's chats |
 | `shown_days` | `7` | Threads nobody used for longer stay in T3 Code only |
 | `provider` | empty | The agent of a new thread when neither the caller nor the project names one, by the id of its entry in T3 Code, such as `codex` |
@@ -65,7 +65,7 @@ T3 Code is one of the agents a chat can run on, beside iii's own.
 - **Which threads are shown:** the latest ones, by the settings above, and every thread an agent works in. An older one appears once it is opened or continued in T3 Code. One you made your own stays: you wrote in it, named it or left a text in its input box. What T3 Code shows inside another thread is not a chat of its own.
 - **Messages from both sides:** what is written in T3 Code appears in iii and the other way round, each once. While the agent works, a message waits, or goes to the agent at once when T3 Code's agent takes one in between. A message that did not reach T3 Code is said to be unsent, and one whose connection broke on the way to be uncertain: this worker never sends it a second time by itself.
 - **Agent and model** of a thread stay as they are in T3 Code, with their options, until you pick another one in the chat.
-- **Stop** stops the run in T3 Code and takes back what you wrote in iii that still waits behind it. What somebody wrote in T3 Code waits there. A Stop that T3 Code cannot take at that moment is carried out as soon as it can, after a restart of this worker too; the chat says so while T3 Code is away.
+- **Stop** stops the run in T3 Code and takes back what you wrote in iii that still waits behind it. What somebody wrote in T3 Code waits there. A Stop that T3 Code cannot take at that moment is carried out as soon as it can: after a restart of this worker, and when T3 Code goes on by itself after a restart of its own; the chat says so while T3 Code is away.
 - **After a Stop** your next message also sends on what T3 Code held back, as in T3 Code itself.
 - **Archived threads:** a message in the chat of one brings the thread back into T3 Code's list.
 - **The title** follows T3 Code's until you give the chat a name of your own.

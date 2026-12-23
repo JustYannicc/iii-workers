@@ -36,6 +36,7 @@ const STOPS = "t3-code-stops";
 const Kept = Schema.Struct({
   at: Schema.Finite,
   entryId: Schema.optional(Schema.String),
+  isBlind: Schema.Boolean,
   runs: Schema.Array(Schema.String),
   turnId: Schema.String,
 });
@@ -43,13 +44,14 @@ const readStop = Schema.decodeUnknownOption(Kept);
 
 export const keepStop = (
   sessionId: string,
-  { at, entryId, runs, turnId }: Stop
+  { at, entryId, isBlind, runs, turnId }: Stop
 ) =>
   call(stateSet, {
     key: sessionId,
     scope: STOPS,
     value: {
       at,
+      isBlind,
       runs: [...runs],
       turnId,
       ...(entryId === undefined ? undefined : { entryId }),

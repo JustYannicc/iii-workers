@@ -667,7 +667,7 @@ test("iii's agents have a number of threads, and each says which chat it came fr
         t3.url,
         () => "good",
         chosen,
-        "cron"
+        "browser:ab12"
       )(() =>
         Effect.gen(function* asking() {
           yield* until("the connection", connected);
@@ -677,7 +677,7 @@ test("iii's agents have a number of threads, and each says which chat it came fr
           assert.equal(t3Threads.taken.length, 9);
           assert.ok(
             JSON.stringify(t3.asked.at(-1)?.payload).includes(
-              "(Started from iii by cron.)"
+              "(Started from iii.)"
             )
           );
         })

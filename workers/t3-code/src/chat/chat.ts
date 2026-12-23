@@ -49,11 +49,15 @@ export interface Stop {
   readonly at: number;
   /** The message of the stopped turn, until T3 shows the run it is in. */
   entryId?: string | undefined;
-  /** The runs it is about whatever their time: open when it was pressed, or with that message. */
+  /** T3 was not read when it was pressed, so its times say which runs are meant. */
+  readonly isBlind: boolean;
+  /** The runs it is about: open when it was pressed, with that message, or going on with one. */
   readonly runs: Set<string>;
   /** What T3 was asked already, and answered: a run, or a run with its status. */
   readonly settled: Set<string>;
   readonly turnId: string;
+  /** Until when T3 may still go on by itself with a run that ended without this Stop. */
+  until?: number | undefined;
 }
 
 /** What this worker remembers of a chat while it runs. Everything here can be read again. */
@@ -78,6 +82,8 @@ export interface Chat {
   /** When a person last stopped the agent here, in epoch milliseconds. */
   stoppedAt?: number;
   readonly threadId: string;
+  /** The model a message from iii last changed the thread to. */
+  changedTo?: string;
   /** The title and model of T3's this chat was last given. */
   told?: Told;
   turn?: Turn | undefined;

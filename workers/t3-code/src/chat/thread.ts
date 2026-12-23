@@ -15,6 +15,8 @@ export const run = Schema.Struct({
   queueHeld: Schema.optional(Schema.Boolean),
   /** When somebody sent the message it begins with. */
   requestedAt: Schema.optional(Schema.String),
+  /** The run T3 goes on with by itself after its own restart. */
+  restartContinuationOfRunId: Schema.optional(Schema.String),
   status: Schema.String,
   userMessageId: Schema.String,
 });

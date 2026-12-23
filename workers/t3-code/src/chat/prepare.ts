@@ -33,6 +33,10 @@ export const readTurn = (chat: Chat): Work<void> =>
     }
   });
 
+/** Whether a chat titled `title` has that name from a person: T3's last one was another. */
+const isNamedByPerson = ({ sessionId, told }: Chat, title: string) =>
+  title !== told?.title && (told?.title !== undefined || isCopy(sessionId));
+
 /**
  * Gives the chat T3's title and model when T3 changed them. A name a person gave the chat in iii
  * stays, and the chat keeps its place in the list.
@@ -48,22 +52,24 @@ const keepAbout = (chat: Chat, view: ThreadView): Work<void> =>
     }
     const about = yield* call(chatAbout, { session_id: chat.sessionId });
     const now = yield* Clock.currentTimeMillis;
-    const isNamed =
-      about !== null &&
-      about.meta.title !== told?.title &&
-      (told?.title !== undefined || isCopy(chat.sessionId));
+    // A change that came with a message from iii leaves the choices of those that wait there alone.
+    const modelAt =
+      isMoved && chat.changedTo !== model ? now : (told?.modelAt ?? 0);
+    const isNamed = about !== null && isNamedByPerson(chat, about.meta.title);
     yield* call(patchMeta, {
       session_id: chat.sessionId,
       set: {
         [TITLE]: view.title,
-        ...(isMoved ? { [MODEL]: model, [MODEL_AT]: now, model } : undefined),
+        ...(isMoved
+          ? { [MODEL]: model, [MODEL_AT]: modelAt, model }
+          : undefined),
       },
       touch: false,
       ...(isRetitled && !isNamed ? { title: view.title } : undefined),
     });
     chat.told = {
       model: model ?? told?.model,
-      modelAt: isMoved ? now : (told?.modelAt ?? 0),
+      modelAt,
       title: view.title,
     };
   });

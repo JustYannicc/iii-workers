@@ -326,6 +326,9 @@ const bringToThread = (chat: Chat, turn: Turn, entryId: string) =>
             )
           );
       }
+      if (changed !== undefined) {
+        chat.changedTo = modelKey(changed);
+      }
       yield* maybeTaken(
         passOn(chat, link, turn.message, entryId, changed),
         entryId

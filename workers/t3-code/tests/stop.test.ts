@@ -12,6 +12,7 @@ import { messageFromChat, sessionOf } from "../src/chat/ids.ts";
 import {
   answering,
   dispatched,
+  listed,
   ready,
   run,
   statusIn,
@@ -296,6 +297,121 @@ test("the next message waits until the stop before it has reached T3", async () 
         );
         assert.ok(stop >= 1);
         assert.ok(message > stop);
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
+test("a stop pressed while T3 restarts holds when T3 goes on by itself, at once or later", async () => {
+  await run(
+    Effect.gen(function* restarting() {
+      const at = Date.now();
+      const threads = ["at-once", "later"].map((id) => {
+        const one = thread3(id);
+        one.run("run-1", "running", "web:1");
+        one.writes("web:1", "run-1", "Fix it");
+        return one;
+      });
+      const [one, two] = threads;
+      assert.ok(one !== undefined && two !== undefined);
+      const stock = harness();
+      let token = "good";
+      const t3 = yield* standIn({
+        answer: answering(threads, () => "run-1"),
+        token: () => token,
+      });
+      const goesOn = (it: typeof one) => {
+        it.writes("server:1", "run-2", "Continue where you left off");
+        return it.run("run-2", "running", "server:1", {
+          requestedAt: new Date(at + 60_000).toISOString(),
+          restartContinuationOfRunId: "run-1",
+        });
+      };
+      yield* Effect.gen(function* pressing() {
+        const services = yield* Effect.context<IIIWorker>();
+        const isReady = call(describeAgent, {}).pipe(
+          Effect.map(({ state }) => state === "ready"),
+          Effect.orElseSucceed(() => false),
+          Effect.provide(services)
+        );
+        yield* waitFor("both turns", () =>
+          threads.every(
+            ({ id }) => statusIn(stock, sessionOf(id)) === "running"
+          )
+        );
+        token = "another";
+        t3.drop();
+        yield* waitFor(
+          "T3 to be away",
+          isReady.pipe(Effect.map((now) => !now))
+        );
+        for (const { id } of threads) {
+          yield* call(cancelTurn, turnOf(stock, sessionOf(id)));
+        }
+        for (const it of threads) {
+          it.run("run-1", "failed", "web:1");
+        }
+        goesOn(one);
+        token = "good";
+        const stops = () =>
+          commands(t3, "run.interrupt").map((sent) => JSON.stringify(sent));
+        yield* waitFor("the first stop", () =>
+          stops().some((sent) => sent.includes("at-once"))
+        );
+        yield* waitFor(
+          "the second chat to end",
+          () => statusIn(stock, sessionOf(two.id)) !== "running"
+        );
+        goesOn(two);
+        t3.send({
+          kind: "thread.updated",
+          location: "active",
+          sequence: 61,
+          thread: { ...listed(two, "run-2"), title: "Goes on" },
+        });
+        yield* waitFor("the second stop", () =>
+          stops().some((sent) => sent.includes("later"))
+        );
+        assert.ok(stops().every((sent) => sent.includes("run-2")));
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
+test("a stop with T3 in view leaves a later message alone, however T3's clock runs", async () => {
+  await run(
+    Effect.gen(function* slow() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Fix it");
+      one.says("a-1", "run-1", "Working");
+      const stock = harness();
+      const session = sessionOf(one.id);
+      const t3 = yield* standIn({
+        answer: answering([one], () => "run-1"),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* talking() {
+        yield* waitFor("the turn", () =>
+          textsIn(stock, session).includes("assistant: Working")
+        );
+        yield* call(cancelTurn, turnOf(stock, session));
+        // T3's clock is behind: by it, this came before the stop.
+        t3.sendTo(one.id, one.writes("web:2", "run-2", "Next"));
+        t3.sendTo(
+          one.id,
+          one.run("run-2", "running", "web:2", {
+            requestedAt: new Date(Date.now() - 60_000).toISOString(),
+          })
+        );
+        t3.sendTo(one.id, one.run("run-1", "interrupted", "web:1"));
+        t3.sendTo(one.id, one.says("a-2", "run-2", "On it"));
+        yield* waitFor("the next run", () =>
+          textsIn(stock, session).includes("assistant: On it")
+        );
+        assert.partialDeepStrictEqual(commands(t3, "run.interrupt"), [
+          { runId: "run-1" },
+        ]);
       }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
     })
   );
