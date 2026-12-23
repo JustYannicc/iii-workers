@@ -47,8 +47,8 @@ check as it is. It still points at a placeholder API. To make it ${name}, change
                           ${id}::orders::place is an example: replace it with the service's own
                           spending or sending function (one that keeps person-approval), or delete it.
                           A function that changes nothing is readOnly: true; every other says in
-                          whose name with onBehalf ("nobody_else" when it changes only the person's
-                          own things or its own state, costs nothing and reaches nobody else)
+                          whose name with onBehalf ("nobody_else" when it costs nothing, reaches
+                          nobody and shows nobody anything new)
   src/functions.ts        their handlers, one connect request each
   ui/                     its page in iii's console: ui/src/state.ts (atoms over the contracts),
                           ui/src/page.tsx (Dashboard Blocks from console-blocks, in iii's

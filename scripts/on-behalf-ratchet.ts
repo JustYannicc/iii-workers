@@ -55,7 +55,7 @@ export const baselineProblems = (
     listed.includes(id)
       ? []
       : [
-          `${id} changes something but does not say in whose name. Fix: onBehalf in its contract: "spends", "sends" or "acts_physically" (person-approval), "administers" (never through an agent, refuses for now), "sends_to_person", or "nobody_else" when it changes only the person's own things or the worker's own state, costs nothing and reaches nobody else; readOnly: true when it changes nothing`,
+          `${id} changes something but does not say in whose name. Fix: onBehalf in its contract: "spends", "sends" or "acts_physically" (person-approval), "administers" (never through an agent, refuses for now), "sends_to_person", or "nobody_else" when it costs nothing, reaches nobody and shows nobody anything new; readOnly: true when it changes nothing`,
         ]
   ),
   ...listed.flatMap((id) =>
