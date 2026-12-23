@@ -30,7 +30,11 @@ export const RedirectUris = ({
         Add it to your app&apos;s allowed redirect or callback URLs.
       </p>
     )}
-    <GetIt from={app.from} what="the app" />
+    <GetIt
+      from={app.from}
+      has={app.saved === true}
+      what={app.saved === true ? "your app" : "the app"}
+    />
   </div>
 );
 

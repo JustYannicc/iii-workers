@@ -204,3 +204,32 @@ test("a configured Google app keeps the service's redirect instructions once", (
   assert.ok(row.textContent.includes(how));
   assert.equal(row.textContent.split("Authorized redirect URIs").length, 2);
 });
+
+test("a link to the app the person has reads otherwise than one to the form for a new app", () => {
+  const url = "https://dev.example.com/apps";
+  const form = "https://dev.example.com/apps?new=1";
+  const services = sample.services
+    .filter((service) => service.id === "zendesk")
+    .map((service) => ({
+      ...service,
+      connecting: { app_from: { how: "Create it.", new_url: form, url } },
+    }));
+  const linkOf = (change: Partial<ClientEntry>) => {
+    const [suite] = signInsOf(
+      services,
+      [],
+      sample.clients.map((client) => ({ ...client, ...change }))
+    );
+    assert.ok(suite);
+    const link = rowOf(suite).querySelector("a");
+    return [link?.href, link?.textContent.trim()];
+  };
+  assert.deepEqual(linkOf({ state: "needed" }), [
+    form,
+    "Where to get the app (dev.example.com) (opens in a new tab)",
+  ]);
+  assert.deepEqual(linkOf({ client_id: "existing", state: "set" }), [
+    url,
+    "Find your app (dev.example.com) (opens in a new tab)",
+  ]);
+});
