@@ -7,11 +7,11 @@ import { test, vi } from "vitest";
 
 import {
   accounts,
+  asTyped,
   challenge,
   connectAws,
   dismissSignIn,
   region,
-  signInName,
   signInPrompt,
   startUrl,
 } from "../ui/src/state.ts";
@@ -60,7 +60,6 @@ test("a scheduled read after removal clears the renewal fields before offering a
   const registry = console.registry();
   registry.mount(startUrl);
   registry.mount(region);
-  registry.mount(signInName);
   await Effect.runPromise(Effect.flip(read(registry)));
   assert.deepEqual(registry.get(signInPrompt), {
     kind: "renew",
@@ -82,10 +81,23 @@ test("a scheduled read after removal clears the renewal fields before offering a
   );
   assert.equal(registry.get(startUrl), "");
   assert.equal(registry.get(region), "");
-  assert.equal(registry.get(signInName), undefined);
   assert.ok(
     console.calls.every((call) => call.functionId === "aws::accounts::list")
   );
+});
+
+test("a new sign-in sends no name, and signing in again names the account it renews", () => {
+  const portal = input.start_url;
+  assert.deepEqual(asTyped(portal, input.region, undefined), {
+    region: input.region,
+    start_url: portal,
+  });
+  assert.deepEqual(asTyped(portal, " ", undefined), { start_url: portal });
+  assert.deepEqual(asTyped(portal, "", "work"), {
+    account: "work",
+    again: true,
+    start_url: portal,
+  });
 });
 
 test("a background listing cannot hide an active verification code", async () => {
@@ -198,14 +210,10 @@ for (const state of ["failed", "over"] as const) {
     registry.mount(signInPrompt);
     registry.mount(startUrl);
     registry.mount(region);
-    registry.mount(signInName);
     await Effect.runPromise(Effect.flip(read(registry)));
     assert.deepEqual(registry.get(signInPrompt), prompt);
     registry.set(startUrl, work.start_url);
     registry.set(region, work.region);
-    if (!renew) {
-      registry.set(signInName, work.account);
-    }
     registry.set(connectAws, work);
     await asked.promise;
     available = true;
@@ -224,7 +232,6 @@ for (const state of ["failed", "over"] as const) {
     assert.deepEqual(registry.get(signInPrompt), prompt);
     assert.equal(registry.get(startUrl), work.start_url);
     assert.equal(registry.get(region), work.region);
-    assert.equal(registry.get(signInName), renew ? undefined : "work");
     assert.deepEqual(await answer(), decision);
     registry.set(connectAws, work);
     assert.deepEqual(await answer(), decision);

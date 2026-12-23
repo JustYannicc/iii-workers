@@ -15,7 +15,7 @@ const start = {
 };
 const follow = { attempt: "example-attempt" };
 
-test("the AWS page sends the typed portal, region and name, then follows only its attempt", async () => {
+test("the sign-in goes to connect with its portal, region and name, then only its attempt is followed", async () => {
   const world = standIn({}, page);
   const result = await world.run(
     Effect.gen(function* signingIn() {

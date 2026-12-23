@@ -18,12 +18,12 @@ import { useId } from "react";
 import { portalSite, ServiceUnavailable } from "../../src/contracts.ts";
 import type { startSignIn } from "../../src/contracts.ts";
 import {
+  asTyped,
   challenge,
   chooseSignIn,
   connectAws,
   dismissSignIn,
   region,
-  signInName,
   startUrl,
 } from "./state.ts";
 import type { signInPrompt } from "./state.ts";
@@ -53,14 +53,12 @@ type Prompt = NonNullable<Atom.Type<typeof signInPrompt>>;
 const SignInForm = ({ renew }: { readonly renew: string | undefined }) => {
   const [url, setUrl] = useAtom(startUrl);
   const [where, setRegion] = useAtom(region);
-  const [typed, setName] = useAtom(signInName);
   const [result, start] = useAtom(connectAws);
   const id = useId();
   const waiting = useAtomValue(challenge);
   if (waiting !== undefined) {
     return <Verification {...waiting} />;
   }
-  const name = renew ?? typed ?? "main";
   const error = failureOf(result);
   let reason =
     error instanceof ServiceUnavailable ? error.reason : error?.message;
@@ -72,15 +70,7 @@ const SignInForm = ({ renew }: { readonly renew: string | undefined }) => {
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        const input =
-          where.trim() === ""
-            ? { start_url: url }
-            : { start_url: url, region: where };
-        if (renew !== undefined) {
-          start({ ...input, account: renew, again: true });
-          return;
-        }
-        start(name.trim() === "" ? input : { ...input, account: name });
+        start(asTyped(url, where, renew));
       }}
     >
       <Field>
@@ -109,20 +99,6 @@ const SignInForm = ({ renew }: { readonly renew: string | undefined }) => {
           value={where}
           onChange={(event) => {
             setRegion(event.target.value);
-          }}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={`${id}-name`}>Sign-in name</FieldLabel>
-        <Input
-          id={`${id}-name`}
-          autoComplete="off"
-          maxLength={32}
-          readOnly={renew !== undefined}
-          placeholder="Leave empty for the next free name"
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
           }}
         />
       </Field>
