@@ -33,7 +33,7 @@ Miro lets no app register itself, so whoever runs the engine creates one Miro ap
 1. In Miro, open **Settings → Your apps** (the Developer Hub) and create an app in the team you will connect.
 2. Set its **Redirect URI for OAuth2.0** to `<public_url>/connect/callback`; `connect::clients::list` shows the exact address.
 3. Tick `boards:read` and `boards:write`, which are all its REST API has outside Miro's Enterprise plan; the others listed for every plan (microphone, screen, webcam) are for apps that run inside a board. Turning on **expiring access tokens** is better: a stolen token then stops working within the hour.
-4. On the Connections page in iii's console, under **Needs an app**, give the app's client ID and paste its secret: the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
+4. On the Connections page in iii's console, **Set up the app**: give the app's client ID and paste its secret: the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
 An app that is not shared on Miro's marketplace can only be installed in the team it was made in, and by people in that team; Miro calls that a draft app. Installing it in another team needs the app shared, or its own app.
 
