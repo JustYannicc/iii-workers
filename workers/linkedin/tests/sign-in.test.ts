@@ -48,7 +48,7 @@ import {
 } from "../../web-sessions/tests/harness.ts";
 import manifest from "../package.json" with { type: "json" };
 import { describeLinkedIn } from "../src/site.ts";
-import { PASSWORD, startStandIn, USER } from "./stand-in/site.ts";
+import { APPROVAL, PASSWORD, startStandIn, USER } from "./stand-in/site.ts";
 
 const site = await startStandIn();
 afterAll(async () => {
@@ -473,9 +473,7 @@ test("pressing twice while LinkedIn waits for the approval in its app keeps no v
     person: async (tab) => {
       presses += 1;
       if (presses === 1) {
-        await Effect.runPromise(
-          tab.go(`${other.origin}/checkpoint/challengesV2/approve`)
-        );
+        await Effect.runPromise(tab.go(`${other.origin}${APPROVAL}`));
       }
       return presses < 3;
     },
