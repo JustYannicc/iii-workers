@@ -48,6 +48,8 @@ export interface SignIn {
   /** Whether the network signs in with a code typed on the phone too, offered beside a QR code. */
   offersCode?: boolean;
   waiting: Fiber.Fiber<Step, Failed> | undefined;
+  /** The sign-in from the person's own browser this one used, by its mark, deleted once done. */
+  own?: { readonly mark: string | undefined };
   /** The browser sign-in web-sessions holds for the bridge's cookies step, by its id, while it waits. */
   handOver?: { readonly id: string; readonly signIn: string } | undefined;
 }

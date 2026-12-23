@@ -6,6 +6,7 @@ import { eventText } from "iii-effect";
 import { test } from "vitest";
 
 import { plain } from "../../../connect/src/steps-words.ts";
+import { dropStale } from "../../src/sign-in-waiting.ts";
 import { ENDS, refusedWith } from "../../src/sign-in-words.ts";
 import {
   COOKIE_MARKER,
@@ -33,8 +34,8 @@ test("a waiting sign-in goes to the bridge, no page of X's opens, and the PIN fi
   ]);
   assert.deepEqual(x.web.started, []);
   assert.deepEqual(x.cookiesSent, [COOKIES]);
-  // Used once: nothing of it stays in iii's secrets.
-  assert.deepEqual(x.deleted, DELETED);
+  // It stays until the sign-in is done.
+  assert.deepEqual(x.deleted, []);
   assert.deepEqual(
     await x.advance({
       ...row,
@@ -43,8 +44,43 @@ test("a waiting sign-in goes to the bridge, no page of X's opens, and the PIN fi
     }),
     { done: { id: LOGIN, name: "@example" } }
   );
+  assert.deepEqual(x.deleted, DELETED);
   assert.ok(!eventText(x.events).includes(COOKIE_MARKER));
   assert.ok(!JSON.stringify(x.stateCalls).includes(COOKIE_MARKER));
+});
+
+test("a PIN prompt closed before it was answered costs nothing: the next start uses the same sign-in", async () => {
+  const x = await xBrowser({ own });
+  const first = await x.advance(row);
+  assert.ok("ask" in first);
+  await x.stop(first.sign_in_id);
+  assert.deepEqual(x.deleted, []);
+  assert.ok("ask" in (await x.advance(row)));
+  assert.deepEqual(x.cookiesSent, [COOKIES, COOKIES]);
+  assert.deepEqual(x.web.started, []);
+});
+
+test("a sign-in sent again while an older one finishes is not deleted with it", async () => {
+  const x = await xBrowser({ own });
+  const asked = await x.advance(row);
+  assert.ok("ask" in asked);
+  x.send(JSON.stringify({ ...COOKIES, ct0: "a newer one" }));
+  const done = await x.advance({
+    ...row,
+    input: { pin: PIN },
+    sign_in_id: asked.sign_in_id,
+  });
+  assert.ok("done" in done);
+  assert.deepEqual(x.deleted, []);
+});
+
+test("the sweep deletes one nobody used within its hours, and only then", async () => {
+  const x = await xBrowser({ own });
+  const now = Date.now();
+  await x.run(dropStale("twitter", 24, now));
+  assert.deepEqual(x.deleted, []);
+  await x.run(dropStale("twitter", 24, now + 25 * 3_600_000));
+  assert.deepEqual(x.deleted, DELETED);
 });
 
 test("only the cookies the bridge names are sent on", async () => {
@@ -90,6 +126,43 @@ const ends: readonly (readonly [string, XBrowser, string, boolean])[] = [
     false,
   ],
   [
+    // v0.2609.0 answers it with 429.
+    "X holds back for now, as the pinned bridge says it,",
+    {
+      cookiesFailure: {
+        errcode: "FI.MAU.TWITTER.RATE_LIMITED",
+        status: 429,
+      },
+      own,
+    },
+    refusedWith("X", 429),
+    false,
+  ],
+  [
+    "X wants checked on its own page first",
+    { afterCookies: "account_access", own },
+    refusedWith("X", 403),
+    false,
+  ],
+  [
+    "of a suspended account",
+    {
+      cookiesFailure: {
+        errcode: "FI.MAU.TWITTER.ACCOUNT_SUSPENDED",
+        status: 403,
+      },
+      own,
+    },
+    refusedWith("X", 403),
+    true,
+  ],
+  [
+    "this worker may not read",
+    { own: { code: "SECRET_FORBIDDEN" } },
+    ENDS.setup("X"),
+    false,
+  ],
+  [
     "of a locked account",
     {
       cookiesFailure: {
@@ -108,9 +181,9 @@ const ends: readonly (readonly [string, XBrowser, string, boolean])[] = [
     false,
   ],
   [
-    "the bridge does not answer for",
+    "the bridge fails on",
     { cookiesFailure: { errcode: "M_UNKNOWN", status: 503 }, own },
-    ENDS.unreachable("X"),
+    refusedWith("X", 503),
     false,
   ],
   [

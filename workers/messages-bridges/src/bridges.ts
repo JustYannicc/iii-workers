@@ -76,6 +76,8 @@ export const CookiesParams = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed([]))
   ),
   hidden: Schema.optionalKey(Schema.Boolean),
+  /** The step cannot be done without its script (bridgev2 from v0.34.0). */
+  js_required: Schema.optionalKey(Schema.Boolean),
   url: Schema.String,
   user_agent: Schema.optionalKey(Schema.String),
   wait_for_url_pattern: Schema.optionalKey(Schema.String),

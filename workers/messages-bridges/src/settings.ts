@@ -37,6 +37,13 @@ export const settings = defineSettings({
       "Browser sign-in cleanup limit (hours)",
       "How long to retry cleanup after a restart. Older records are forgotten. Any login left at the bridge is listed as found."
     ),
+    ownSignInHours: between(
+      1,
+      168,
+      24,
+      "Keep an unused sign-in from your browser (hours)",
+      "How long a sign-in sent from your own browser waits for you to press Connect. After that it is deleted and has to be sent again."
+    ),
     logoutSeconds: between(
       1,
       45,

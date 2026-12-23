@@ -23,7 +23,6 @@ import { randomUUID } from "node:crypto";
 
 import { fromConnect, StepUnavailable } from "connect/worker-steps";
 import { Cause, Effect, Exit, Fiber, Option, Result } from "effect";
-import type { Redacted } from "effect";
 import { implement } from "iii-effect";
 
 import {
@@ -69,7 +68,14 @@ import {
   sharesRooms,
 } from "./sign-in-state.ts";
 import { answersFrom, dropWaiting, waitingFor } from "./sign-in-waiting.ts";
-import { ENDS, ownRefusal, sameLogin, secondAccount } from "./sign-in-words.ts";
+import type { Waiting } from "./sign-in-waiting.ts";
+import {
+  ENDS,
+  ownRefusal,
+  refusedWith,
+  sameLogin,
+  secondAccount,
+} from "./sign-in-words.ts";
 
 /** How long a background wait at the bridge may hold its request. */
 const WAIT_SECONDS = 120;
@@ -78,6 +84,8 @@ const SUBMIT_SECONDS = 45;
 const ENDED = ENDS.ended();
 /** What the bridge answers a login that timed out or was stopped. */
 const GONE = 410;
+/** What it answers for an account that is locked or has to be checked at the network first. */
+const REFUSED = 403;
 /** Why a sign-in does not start, or a finished one is not kept, in the network's name. */
 const NOT_KEPT: Record<
   "changed" | "live" | "not_split" | "history" | "ended",
@@ -119,6 +127,9 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
     sign,
     Effect.gen(function* keepingIt() {
       const kept = yield* keepFinished(sign, bridge, login);
+      if (sign.own !== undefined) {
+        yield* dropWaiting(bridge.network, sign.own.mark);
+      }
       if (!kept.kept) {
         yield* note({ not_kept: kept.why });
         const network = networkOf(bridge.network);
@@ -182,14 +193,15 @@ const withOwn = (
   sign: SignIn,
   bridge: Bridge,
   asked: Step,
-  value: Redacted.Redacted
+  { mark, value }: Extract<Waiting, { kind: "held" }>
 ) =>
   Effect.gen(function* takingOver() {
     const { label } = networkOf(bridge.network);
+    const drop = dropWaiting(bridge.network, mark);
     const answers = answersFrom(asked, value);
     if (answers === undefined) {
       yield* note({ waiting_sign_in: "incomplete" });
-      yield* dropWaiting(bridge.network);
+      yield* drop;
       return { ended: yield* end(id, sign, ENDS.ownIncomplete(label)) };
     }
     const { user } = yield* Machine;
@@ -203,31 +215,34 @@ const withOwn = (
     ).pipe(Effect.result);
     if (Result.isFailure(sent)) {
       const { failure } = sent;
-      if (failure._tag === "BackendUnavailable") {
-        yield* note({ waiting_sign_in: "unreached" });
-        return { ended: yield* end(id, sign, ENDS.unreachable(label)) };
-      }
+      const status = "status" in failure ? failure.status : undefined;
       const { usedUp, why } = ownRefusal(
         label,
-        failure.status,
+        status,
         "errcode" in failure ? failure.errcode : undefined
       );
       yield* note({
-        refused_status: failure.status ?? "none",
-        waiting_sign_in: usedUp ? "refused" : "held_back",
+        refused_status: status ?? "none",
+        waiting_sign_in: usedUp ? "refused" : "kept",
       });
       if (usedUp) {
-        yield* dropWaiting(bridge.network);
+        yield* drop;
       }
       return { ended: yield* end(id, sign, why) };
     }
-    yield* dropWaiting(bridge.network);
-    // The network's sign-in page again: it did not go on with these cookies.
     if (sent.success.type === "cookies") {
-      yield* note({ waiting_sign_in: "asked_again" });
-      return { ended: yield* end(id, sign, ENDS.ownRefused(label)) };
+      // The network's sign-in page again: it did not go on with these cookies. Another page is a
+      // check X wants the person to do there first (v0.2612.0's account_access, login.go L786).
+      const again = sent.success.step_id === asked.step_id;
+      yield* note({ waiting_sign_in: again ? "asked_again" : "check_first" });
+      if (again) {
+        yield* drop;
+      }
+      const why = again ? ENDS.ownRefused(label) : refusedWith(label, REFUSED);
+      return { ended: yield* end(id, sign, why) };
     }
     yield* note({ waiting_sign_in: "taken" });
+    sign.own = { mark };
     return { next: sent.success };
   });
 
@@ -249,11 +264,14 @@ const answerFor = (id: string, sign: SignIn, answered: Step) =>
       }
       sign.step = next;
       sign.fields = new Map();
+      const { label } = networkOf(bridge.network);
+      if (waiting.kind === "forbidden") {
+        return yield* end(id, sign, ENDS.setup(label));
+      }
       if (waiting.kind === "unread") {
-        const { label } = networkOf(bridge.network);
         return yield* end(id, sign, ENDS.ownUnread(label));
       }
-      const own = yield* withOwn(id, sign, bridge, next, waiting.value);
+      const own = yield* withOwn(id, sign, bridge, next, waiting);
       if ("ended" in own) {
         return own.ended;
       }

@@ -209,6 +209,8 @@ const HELD_BACK = new Set([
   "FI.MAU.TWITTER.LOGIN_BLOCKED",
   "FI.MAU.TWITTER.RATE_LIMITED",
 ]);
+/** An account no sign-in helps, so what was sent is of no more use. */
+const SUSPENDED = "FI.MAU.TWITTER.ACCOUNT_SUSPENDED";
 const HOLDS_BACK = 429;
 const NOT_TAKEN = 401;
 
@@ -220,7 +222,7 @@ interface OwnRefusal {
 
 /**
  * What the bridge's refusal of the person's own sign-in says, and whether it is used up: only one
- * the network no longer takes is. A 401 without the network's own code is this machine's setup.
+ * the network no longer takes is. No status is a bridge that did not answer. A 401 without the network's own code is this machine's setup.
  */
 export const ownRefusal = (
   label: string,
@@ -230,8 +232,11 @@ export const ownRefusal = (
   if (code !== undefined && HELD_BACK.has(code)) {
     return { usedUp: false, why: refusedWith(label, HOLDS_BACK) };
   }
+  if (status === undefined) {
+    return { usedUp: false, why: ENDS.unreachable(label) };
+  }
   if (status !== NOT_TAKEN) {
-    return { usedUp: false, why: refusedWith(label, status) };
+    return { usedUp: code === SUSPENDED, why: refusedWith(label, status) };
   }
   return code?.startsWith("FI.MAU.") === true
     ? { usedUp: true, why: ENDS.ownRefused(label) }
