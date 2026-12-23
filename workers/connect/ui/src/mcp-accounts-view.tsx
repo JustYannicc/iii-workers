@@ -5,6 +5,7 @@
 // Only connect's own functions.
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
+import { useAtomValue } from "iii-effect-ui/react";
 import { ExternalLink, Plus } from "lucide-react";
 import { useState } from "react";
 import { ServiceLogo } from "service-logos/react";
@@ -17,7 +18,6 @@ import {
   accountLook,
   CANT_CHECK,
   connectable,
-  endedWords,
   finishedSignIn,
   freeLabel,
   notHereYet,
@@ -28,22 +28,8 @@ import {
 } from "./mcp-accounts.ts";
 import type { McpAccountRow, McpRow, McpServiceShown } from "./mcp-accounts.ts";
 import { AgentAccess } from "./mcp-grants-view.tsx";
+import { mcpUnconfirmed } from "./state.ts";
 import type { Waiting } from "./waiting.ts";
-
-/** How the last sign-in ended, unless the list shows by now that it connected after all. */
-const problemNow = (
-  problem: string | undefined,
-  name: string,
-  accounts: readonly McpAccountRow[]
-) =>
-  accounts.some(
-    ({ label, state }) =>
-      state === "connected" &&
-      problem ===
-        endedWords("sign-in.unconfirmed", name, titleOf(name, accounts, label))
-  )
-    ? undefined
-    : problem;
 
 /** The sign-in the row waits for, in a tab of its own. */
 const SignInWait = ({
@@ -179,7 +165,13 @@ export const McpAccountsCard = ({
     ...accounts.map((account) => account.label),
     ...(service.taken ?? []),
   ]);
-  const ended = problemNow(problem, name, accounts);
+  // By the account itself, never by the sentence, which two accounts may share.
+  const unconfirmed = useAtomValue(mcpUnconfirmed)[id];
+  const ended = accounts.some(
+    ({ server, state }) => server === unconfirmed && state === "connected"
+  )
+    ? undefined
+    : problem;
   /** Connect, or Add another: no button that cannot work, and an inert one while unchecked. */
   const adds = (first: boolean) =>
     notYet !== undefined || notHereYet(row) || free === null ? null : (

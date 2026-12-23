@@ -16,7 +16,7 @@ import { manageMcpAccount } from "./state.ts";
 type Action = ManualAccount["actions"][number];
 
 const METHODS: Record<ManualAccount["auth"], string> = {
-  bearer: "Uses a saved token",
+  bearer: "Uses a saved key",
   client_credentials: "Uses a saved ID and secret",
   header: "Uses a saved key",
   oauth: "You sign in to it in your browser",
