@@ -75,7 +75,7 @@ const NUMBER = /^[+\-\u2212][\d\s'\u2019.,()/%-]*$/u;
  * a table's column; a quote that belongs to neither is a mark of its own.
  */
 const PART =
-  /(?<space>[\p{Z}\t\n\r]+)|(?<value>"[^"]*(?:""[^"]*)*"|'[^']*(?:''[^']*)*'!|\[[^[\]'"(]*\])|(?<mark>[\p{C}"'[\](){},;:!&=<>+\-*/^%@#\\])|(?<name>[^\p{Z}\p{C}"'[\](){},;:!&=<>+\-*/^%@#\\]+)/gu;
+  /(?<space>[\p{Z}\t\n\r]+)|(?<value>"[^"]*(?:""[^"]*)*"|'[^']*(?:''[^']*)*'!|\[[^[\]'"()]*\])|(?<mark>[\p{C}"'[\](){},;:!&=<>+\-*/^%@#\\])|(?<name>[^\p{Z}\p{C}"'[\](){},;:!&=<>+\-*/^%@#\\]+)/gu;
 /** After these a bracket only groups. */
 const GROUPS_AFTER = new Set("(,;{&=<>+-*/^\\:@".split(""));
 
@@ -207,7 +207,10 @@ export const staysInside = (typed: string): boolean => {
   for (const { groups } of text.slice(1).matchAll(PART)) {
     const { mark, name, value } = groups ?? {};
     let fine = true;
-    if (mark === "(") {
+    if (at.columns > 0 && (mark === "(" || mark === ")")) {
+      // In a column's name it opens and closes nothing, so which call an argument is of is not known.
+      fine = false;
+    } else if (mark === "(") {
       fine = opens(at);
     } else if (mark === ")") {
       fine = closes(at);
