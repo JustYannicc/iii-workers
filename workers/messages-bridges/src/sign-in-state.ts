@@ -28,7 +28,7 @@ import { cancelLogin, loginsOf, logout } from "./bridges.ts";
 import type { BridgeLogin } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
-import { accountId, signInAt } from "./portals.ts";
+import { accountId, endsAtOf, signInAt } from "./portals.ts";
 import { withoutReceiver, wouldShareRooms } from "./receivers.ts";
 import { settings } from "./settings.ts";
 import { bindOwner, matchesOwner } from "./unbound.ts";
@@ -110,7 +110,8 @@ const loginsAt = (bridge: Bridge) =>
 /**
  * How the login a name keeps is, or none kept: good (connected or on its way), so a sign-in for
  * that name would replace a working session; held back by its network, where a new one does not
- * help; or needed, one the bridge no longer has or that is signed out, which may be replaced. Read
+ * help; or needed, one the bridge no longer has, that is signed out, or that its network said it will
+ * end, which may be signed in again. Read
  * from the bridge's own report of its logins, which starts nothing there.
  */
 export const keptSignInOf = (bridge: Bridge, row: Row) =>
@@ -121,10 +122,12 @@ export const keptSignInOf = (bridge: Bridge, row: Row) =>
     }
     const { login } = kept.value;
     const logins = yield* loginsAt(bridge);
-    return signInAt(
-      bridge.network,
-      logins.find((each) => each.id === login)
-    );
+    const own = logins.find((each) => each.id === login);
+    // Its network said when it ends the login: linked again it is the same login, and another one
+    // is not kept while this one is live (keepAccount).
+    return endsAtOf(own) === undefined
+      ? signInAt(bridge.network, own)
+      : "needed";
   });
 
 /**

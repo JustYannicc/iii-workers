@@ -6,8 +6,8 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
 import { keeperShown } from "../ui/src/keeper.ts";
-import { suiteLook, accountTitle } from "../ui/src/look.ts";
-import { nextStep, rowOffers } from "../ui/src/next-step.ts";
+import { accountTitle } from "../ui/src/look.ts";
+import { accountsFrom, serviceFrom } from "../ui/src/one-flow/from-rows.ts";
 import type { Installation } from "../ui/src/page-lists.ts";
 import { catalogue, rowsUnder } from "../ui/src/service-list.ts";
 import { installations, installed, snapshot } from "../ui/src/state.ts";
@@ -109,7 +109,7 @@ test("the three list reads agree on one row per sign-in, including every install
   for (const name of ["Exa", "Firecrawl", "Google Maps"]) {
     const suite = rows.find((row) => row.name === name)?.suites[0];
     assert.ok(suite);
-    assert.equal(suiteLook(suite).label, "Not checked");
+    assert.equal(accountsFrom(suite)[0]?.status.state, undefined);
     assert.deepEqual(suite.accounts.map(accountTitle), [{ title: name }]);
   }
 });
@@ -218,8 +218,9 @@ test("Google Health, Contacts and Photos use one Google sign-in, and a service m
   assert.equal(shared[0]?.suites[0]?.services.length, members.length);
   const later = rows.find((row) => row.name === "Zoo")?.suites[0];
   assert.ok(later);
-  assert.equal(rowOffers(later), "none");
-  assert.equal(nextStep(later), "This sign-in isn't ready yet.");
+  assert.deepEqual(serviceFrom(later).cannotStart, {
+    said: "This sign-in isn't ready yet.",
+  });
 });
 
 test("a new sign-in kind stays visible once without borrowing another service's action", async ({

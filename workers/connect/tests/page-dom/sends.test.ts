@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-// Every form on the Connections page that sends a credential, drawn with the kit's own controls
-// in a DOM: from the click until connect answers, the form is inert, so a double click sends one
-// paste once; and a file is taken from its field, which is empty from the moment it is sent.
+// The form for one thing a service asks beside the sign-in, drawn in a DOM: from the click until
+// connect answers it is inert, so a double click sends once; and a file or a text is taken from its
+// field, which is empty from the moment it is sent. The dialog's key and app forms are
+// one-flow-secrets.test.ts's.
 import assert from "node:assert/strict";
 
 import * as Predicate from "effect/Predicate";
@@ -10,21 +11,14 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
-import { sample } from "../../ui/fixtures/sample.ts";
-import { AppNeeded } from "../../ui/src/app-needed.tsx";
-import type { AppInput } from "../../ui/src/app-needed.tsx";
 import { InputForm } from "../../ui/src/give.tsx";
 import type { InputValue } from "../../ui/src/give.tsx";
-import { KeyForm } from "../../ui/src/key-form.tsx";
-import type { KeyInput } from "../../ui/src/key-form.tsx";
 import {
   PANE_CHECK_MS,
   PaneContext,
   UNSEEN_PANE_IDLE_MS,
 } from "../../ui/src/pane-visible.ts";
-import { KIT_CONTROLS } from "../../ui/src/sheets.tsx";
-import { suitesOf } from "../../ui/src/suites.ts";
-import type { InputRow, SuiteRow } from "../../ui/src/suites.ts";
+import type { InputRow } from "../../ui/src/suites.ts";
 
 declare global {
   // React's switch for act() outside a test library.
@@ -33,14 +27,6 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const MARKER = "sends-pasted-secret-2b8e";
-
-const suite = (id: string): SuiteRow => {
-  const found = suitesOf(sample.services, sample.accounts).find(
-    (each) => each.id === id
-  );
-  assert.ok(found, `the sample has ${id}`);
-  return found;
-};
 
 /** A send connect has not answered yet: it never settles, so the form stays as a call leaves it. */
 const unanswered = async (): Promise<void> => {
@@ -94,69 +80,6 @@ const masked = (container: HTMLElement) => {
   assert.ok(field instanceof HTMLInputElement, "the form has a masked field");
   return field;
 };
-
-test("a double click on the app form sends the secret once, and the button waits for the answer", () => {
-  const saved: AppInput[] = [];
-  const { button, click, container } = mount(
-    createElement(AppNeeded, {
-      controls: KIT_CONTROLS,
-      onSave: async (given: AppInput) => {
-        saved.push(given);
-        await unanswered();
-      },
-      suite: {
-        ...suite("zendesk"),
-        needsApp: { redirect: "https://engine.example.com/connect/callback" },
-      },
-    })
-  );
-  const clientId = container.querySelector(
-    'input[placeholder="The app\'s client ID"]'
-  );
-  assert.ok(clientId instanceof HTMLInputElement);
-  const secret = masked(container);
-  act(() => {
-    type(clientId, "zd-app");
-    type(secret, MARKER);
-  });
-
-  click();
-  act(() => {
-    type(secret, MARKER);
-  });
-  click();
-
-  assert.deepEqual(saved, [
-    { clientId: "zd-app", name: "Zendesk", secret: MARKER },
-  ]);
-  assert.equal(button.disabled, true, "inert until connect answers");
-  assert.equal(secret.value, MARKER, "a second paste is not taken meanwhile");
-});
-
-test("a double click on the key form sends the key once, and its field is empty on the node", () => {
-  const linked: KeyInput[] = [];
-  const { button, click, container } = mount(
-    createElement(KeyForm, {
-      controls: KIT_CONTROLS,
-      onLink: async (given: KeyInput) => {
-        linked.push(given);
-        await unanswered();
-      },
-      suite: suite("notes"),
-    })
-  );
-  const key = masked(container);
-  act(() => {
-    type(key, MARKER);
-  });
-
-  click();
-  click();
-
-  assert.deepEqual(linked, [{ key: MARKER }]);
-  assert.equal(key.value, "", "the field holds nothing once the key is sent");
-  assert.equal(button.disabled, true, "inert until connect answers");
-});
 
 test("a file is taken from its field, which is empty from the moment it is sent", async () => {
   const given: InputValue[] = [];
@@ -260,30 +183,6 @@ const picker = (container: HTMLElement) => {
   assert.ok(found instanceof HTMLInputElement, "the form has a file field");
   return found;
 };
-
-test("a key form drawn again while the page's send of that key is pending sends nothing", () => {
-  const linked: KeyInput[] = [];
-  const { button, click, container } = mount(
-    createElement(KeyForm, {
-      controls: KIT_CONTROLS,
-      onLink: async (given: KeyInput) => {
-        linked.push(given);
-        await unanswered();
-      },
-      pending: true,
-      suite: suite("notes"),
-    })
-  );
-  const key = masked(container);
-  act(() => {
-    type(key, MARKER);
-  });
-
-  click();
-
-  assert.deepEqual(linked, []);
-  assert.equal(button.disabled, true, "inert while the page's send is pending");
-});
 
 test("a file read that ends after the form went hands nothing on", async () => {
   const given: InputValue[] = [];

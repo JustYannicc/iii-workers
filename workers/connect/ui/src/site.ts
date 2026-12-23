@@ -1,4 +1,4 @@
-import { portalOf } from "../../src/aws-portal.ts";
+import { portalOf } from "../../src/identity-center-portal.ts";
 import {
   insideHost,
   hasHostLabels,

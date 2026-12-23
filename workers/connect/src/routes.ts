@@ -239,13 +239,9 @@ const keyPage = Effect.fnUntraced(function* keyPage(
     }
   }
   if (account !== undefined && query.again === "1") {
-    const replace =
-      service.auth.type === "client_credentials"
-        ? "Replace secret"
-        : "Replace key";
     return pages.donePage(
-      `Reconnect ${account} at ${suiteName(service)}`,
-      `Find this account on the Connections page. Use Reconnect or ${replace} if available. Otherwise, check the message beside the account.`
+      `Sign in again to ${account} at ${suiteName(service)}`,
+      "Find this account on the Connections page and choose Sign in again in its menu. If that is off, check the message beside the account."
     );
   }
   return pages.donePage(
@@ -410,7 +406,7 @@ const mcpStart = Effect.fnUntraced(function* mcpStart(
 
 /** What a start a link or a form alone asks for, for a service whose sign-in writes a declared copy. */
 const START_IN_CONSOLE =
-  "This sign-in starts from the Connections page in iii's console. Open it there and press Connect or Reconnect.";
+  "This sign-in starts from the Connections page in iii's console. Open it there and press Add account, or Sign in again in an account's menu.";
 
 /** What a link of a declared service's key on this page says. */
 const KEY_IN_CONSOLE =

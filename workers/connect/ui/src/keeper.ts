@@ -12,6 +12,7 @@ import {
 } from "../../src/contracts.ts";
 import { downOnOwnServer } from "../../src/own-server.ts";
 import { connectionsListPhrases } from "../../src/phrases/connections-list.ts";
+import { VAULT_APP } from "../../src/vault-app.ts";
 import type { Installation } from "./page-lists.ts";
 
 export type KeeperAnswer = typeof keeperStatus.output.Type;
@@ -20,7 +21,7 @@ type VaultStatus = NonNullable<Installation["status"]>;
 // A previous Connect returned not_in_use only after a successful vault check.
 // A working local store, or a count of saved keys, proves nothing about access.
 export const vaultStatus = (answer: KeeperAnswer): VaultStatus | undefined => {
-  const vault = answer.keeper === "onepassword" ? answer : answer.vault;
+  const vault = answer.keeper === VAULT_APP.worker ? answer : answer.vault;
   if (vault === undefined) {
     return answer.state === "not_in_use" ? { state: "working" } : undefined;
   }
@@ -36,8 +37,12 @@ export const vaultStatus = (answer: KeeperAnswer): VaultStatus | undefined => {
   };
 };
 
+/** Whether an app is the one the keeper speaks for (src/vault-app.ts says what follows). */
+export const isVault = ({ worker }: Installation): boolean =>
+  worker === VAULT_APP.worker;
+
 export const reportsVault = (apps: readonly Installation[]) =>
-  apps.some((app) => app.worker === "onepassword" && app.status !== undefined);
+  apps.some((app) => isVault(app) && app.status !== undefined);
 
 // Older workers may declare only their needs. Keep the reported destination,
 // or use the unique form Connect found. Never guess an installation's id.
@@ -45,7 +50,7 @@ export const withVault = (
   apps: readonly Installation[],
   keeper: KeeperAnswer | null | undefined
 ): readonly Installation[] => {
-  const declared = apps.filter((app) => app.worker === "onepassword");
+  const declared = apps.filter(isVault);
   const current = declared.find((app) => app.status !== undefined);
   const form = keeper?.vault_configuration_id;
   const settings =
@@ -60,19 +65,18 @@ export const withVault = (
     return apps;
   }
   const app: Installation = {
-    name: "1Password",
-    worker: "onepassword",
+    ...VAULT_APP,
     needs: current?.needs ?? declared[0]?.needs ?? [],
     ...destination,
     status: status ?? {
       state: "cant_check",
-      said: "Couldn't check 1Password. Try again.",
+      said: connectionsListPhrases["connections-list.unavailable"],
     },
   };
-  return [...apps.filter((each) => each.worker !== "onepassword"), app];
+  return [...apps.filter((each) => !isVault(each)), app];
 };
 
-// A plain read asks no keeper anything new; Check now may wait on one request to 1Password.
+// A plain read asks no keeper anything new; Check now may wait on one request to the vault.
 const READ = { timeout: "20 seconds" } as const;
 
 const changed = consoleRuntime.atom(

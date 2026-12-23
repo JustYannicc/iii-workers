@@ -164,7 +164,7 @@ test("a missing source key withdraws the copy and requires fresh approval after 
       assert.equal((yield* answer(pending.offer)).status_code, 400);
       const missingPage = yield* ask("slack");
       assert.equal(missingPage.status_code, 400);
-      assert.match(missingPage.body, /Reconnect/u);
+      assert.match(missingPage.body, /Sign in again/u);
       made.secrets.set(name, "example");
       yield* syncDeclared();
       assert.equal(made.secrets.has(FIXED), false);

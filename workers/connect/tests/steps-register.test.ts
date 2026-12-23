@@ -307,6 +307,7 @@ test("only the service's own worker reports whether an account still works, said
       display_name: IDENTITY.name,
       name: IDENTITY.name,
       reason: "Chat signed this account out. Sign in again.",
+      reason_key: "steps.report.sign-in-again",
       status: "needs_sign_in",
     },
   ]);

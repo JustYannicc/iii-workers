@@ -4,7 +4,7 @@
 // below with why. Every sentence of ui/src/failure-words.ts and ui/src/declared.ts is walked: the
 // page's words for every phrase connect can say (every answer of a key check among them), for the
 // failures without one, for every reason a web sign-in cannot start or opens in a new tab, and
-// every line, label and sheet title of a declared row.
+// every line of a declared row.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -12,14 +12,10 @@ import { test } from "vitest";
 import { NotHere, WebNotReady, WebRouteState } from "../src/contracts.ts";
 import {
   declaredAccountLine,
-  declaredAccountLook,
   declaredLines,
-  declaredLook,
   KEPT_ELSEWHERE,
   KEPT_UNKNOWN,
   KEPT_UNREADABLE,
-  pasteWords,
-  REPLACE_IT,
   withNext,
   withPasteAgain,
 } from "../ui/src/declared.ts";
@@ -152,22 +148,11 @@ const DECLARED_ROWS: readonly SuiteRow[] = [
 ];
 
 /** What a declared row says, from each function that words it. */
-const declaredSentences = (suite: SuiteRow): readonly string[] => {
-  const sheet = pasteWords(suite);
-  const replacing = pasteWords(suite, { action: "replace", title: "work" });
-  return [
+const declaredSentences = (suite: SuiteRow): readonly string[] =>
+  [
     ...declaredLines(suite),
-    declaredLook(suite, suite.accounts)?.label ?? "",
-    sheet.button,
-    sheet.title,
-    replacing.button,
-    replacing.title,
-    ...suite.accounts.flatMap((account) => [
-      declaredAccountLine(suite, account) ?? "",
-      declaredAccountLook(suite, account)?.label ?? "",
-    ]),
-  ].filter((sentence) => sentence !== "");
-};
+    ...suite.accounts.map((account) => declaredAccountLine(suite, account)),
+  ].filter((sentence) => sentence !== undefined);
 
 /** What a key check's answer can mean, each answer with and without its status. */
 const CHECK_ANSWERS = [
@@ -223,7 +208,6 @@ const pageSentences = async (): Promise<
     ["kept elsewhere", KEPT_ELSEWHERE],
     ["kept unreadable", KEPT_UNREADABLE],
     ["kept unknown", KEPT_UNKNOWN],
-    ["replace it", REPLACE_IT],
     ["paste again", withPasteAgain("It was refused.")],
     ...DECLARED_ROWS.flatMap(declaredSentences).map(
       (sentence): readonly [string, string] => ["declared row", sentence]
@@ -257,21 +241,14 @@ test("every name the person types is said by the sentence it is excepted for", a
  * are read here too, since failure-words.ts is one of the page's sources.
  */
 const SOURCE_TEXTS_THE_PERSON_NEEDS = new Map<string, string>([
+  ["Copy the code", "The button that copies a sign-in's code to type it in."],
   [
     "Copy MCP server address",
     "The button puts the MCP address on the person's clipboard.",
   ],
   [
-    "No secret stored (older client): add one with Edit",
-    "An older app may have no client secret. Distinguish it from a saved secret that is never shown.",
-  ],
-  [
     "Copy the redirect address",
     "A button that puts the address on the person's clipboard: copying is what the person does.",
-  ],
-  [
-    "Use an account you signed in to elsewhere without signing in again. It must use the same app set up here. Save the exported sign-in as a secret on this server with a name starting with IMPORT_ and let only Connections read it. Connections renews the sign-in once, keeps it here and deletes the export.",
-    "The import form asks for the name of a secret made for the import, which starts with IMPORT_.",
   ],
   [
     "This isn't an export: an export's name starts with IMPORT_. Give the name of a secret made for this import.",
@@ -364,10 +341,9 @@ test("the source reading finds the page's own sentences", () => {
   for (const known of [
     "Outside services iii uses on your behalf",
     "Couldn't read the accounts.",
-    `No account connected yet. Connect ${NAME} so iii can use it.`,
-    // Says what iii does with the account, not that it acts as it.
-    "No account connected yet. Connect one so iii can use it.",
-    "Exported sign-in",
+    // Written in the one flow's own folder.
+    "The sign-in was not finished.",
+    `${NAME} takes one account on this machine for now.`,
     "MCP server address",
   ]) {
     assert.ok(texts.has(known), known);

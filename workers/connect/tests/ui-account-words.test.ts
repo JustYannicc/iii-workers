@@ -14,15 +14,9 @@ import { tokenStorePhrases } from "../src/phrases/token-store.ts";
 import { webAccountsPhrases } from "../src/phrases/web-accounts.ts";
 import { troubleOf } from "../src/proof.ts";
 import { cantCheck, canReconnect } from "../ui/src/declared.ts";
-import {
-  accountLook,
-  canCheckNow,
-  checkLine,
-  needsAttention,
-  noteOf,
-  reconnectPlace,
-  uncheckedLine,
-} from "../ui/src/look.ts";
+import { canCheckNow, needsAttention, noteOf } from "../ui/src/look.ts";
+import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
+import { STATE_WORDS, workedWords } from "../ui/src/one-flow/status.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { Account, ClientEntry, ServiceEntry } from "../ui/src/suites.ts";
 import { keyAccount, service } from "./service-answers.ts";
@@ -122,39 +116,43 @@ const KINDS = {
   "a website": { entry: service("exa", "Exa", "web") },
 } satisfies Readonly<Record<string, Kind>>;
 
-/** The badge and the lines of one account's row, and what the row offers. */
+/** The state and the lines of one account's row, and what the row offers. */
 const shown = ({ clients = [], entry }: Kind, more: Partial<Account>) => {
   const [suite] = suitesOf([entry], [{ ...ACCEPTED, ...more }], clients);
   const [row] = suite?.accounts ?? [];
   assert.ok(suite && row);
+  const [account] = accountsFrom(suite);
+  assert.ok(account);
+  const { status } = account;
   return {
-    badge: accountLook(suite, row)?.label,
+    badge: status.state && STATE_WORDS[status.state],
     cantCheck: cantCheck(suite, row),
+    fix: status.fix?.does,
     lines: [
-      checkLine(suite, row, NOW) ?? [],
-      noteOf(suite, row) ?? [],
-      uncheckedLine(suite) ?? [],
+      workedWords(status, NOW) ?? [],
+      // Of who it is, its row says the day it was added.
+      (account.about ?? []).filter((line) => !line.startsWith("Added on")),
+      status.said ?? [],
     ].flat(),
     note: noteOf(suite, row),
     offers: {
-      appSetup: suite.clients?.[0] !== undefined,
-      checkNow: canCheckNow(suite, row),
+      appSetup: status.fix?.does === "app",
+      checkNow: account.checks === true && canCheckNow(suite, row),
       signInAgain: canReconnect(suite, row),
     },
-    place: reconnectPlace(suite, row),
   };
 };
 
 /** What a line tells the person to do, by what their row must offer for it. */
 const ADVICE = {
-  appSetup: /under Sign-in setup/u,
+  appSetup: /client secret.*Give it again/u,
   checkNow: /check it (?:here|now)/iu,
   signInAgain:
     /sign(?:ing)? (?:it )?in again|paste a|give (?:it|them|a client|a key)|link it again/iu,
 } as const;
 /** Sentences that speak of these to say they are not needed, or don't help. */
 const NOT_ADVICE =
-  /You don't have to sign in again\.|Signing in again won't help|Give it again under Sign-in setup/gu;
+  /You don't have to sign in again\.|Signing in again won't help|app\. Give it again/gu;
 
 /** What a row says while connect goes on checking, and only then. */
 const ASKS_AGAIN = /iii (?:asks again|keeps trying)/u;
@@ -214,7 +212,7 @@ test.each(Object.entries(KINDS))(
         }
       }
       if (silent && note !== undefined) {
-        wrong.add(`beside Can't check: ${note}`);
+        wrong.add(`beside what nothing can tell: ${note}`);
       }
     }
     assert.ok(seen.size > 4, [...seen].join("\n"));
@@ -237,13 +235,13 @@ const cases: readonly [
   [
     "a key",
     { proof: "unreachable" },
-    "Checking…",
+    "Checking",
     ["Exa hasn't confirmed this account yet. iii keeps trying."],
   ],
   [
     "a key",
     { ...PAID, proof: "unreachable" },
-    "Not checked",
+    undefined,
     ["Exa hasn't confirmed this account. Check it now."],
   ],
   [
@@ -349,7 +347,7 @@ const cases: readonly [
   [
     "a declared key whose worker is stopped",
     { proof: "refused", trouble: "access_missing" },
-    "Can't check",
+    undefined,
     [],
   ],
   [
@@ -378,22 +376,22 @@ const cases: readonly [
     "Error",
     [
       "Last worked 3 hours ago.",
-      "iii no longer has the client secret of Exa's app. Give it again under Sign-in setup.",
+      "iii no longer has the client secret of Exa's app. Give it again.",
     ],
   ],
   [
     "a sign-in with an app",
     { ...WAS, proof: "proved", trouble: "app_secret_missing" },
-    undefined,
+    "Connected",
     [
       "Checked 3 hours ago",
-      "iii no longer has the client secret of Exa's app. Give it again under Sign-in setup.",
+      "iii no longer has the client secret of Exa's app. Give it again.",
     ],
   ],
   [
     "a sign-in",
     { ...WAS, proof: "unreachable", trouble: "saved_unreadable" },
-    undefined,
+    "Connected",
     [
       "Last checked 3 hours ago.",
       "iii isn't allowed to read what's saved for this account, so it can't check it. Whoever runs this server needs to allow that.",
@@ -402,7 +400,7 @@ const cases: readonly [
   [
     "a key",
     { proof: "unreachable", trouble: "saved_unreadable" },
-    "Not checked",
+    undefined,
     [
       "iii isn't allowed to read what's saved for this account, so it can't check it. Whoever runs this server needs to allow that.",
     ],
@@ -418,12 +416,11 @@ test.each(cases)("%s that is %j says %s: %j", (kind, stands, badge, lines) => {
 });
 
 test("a sign-in whose app lacks its secret isn't sent to sign in first: that fails for the same reason", () => {
-  const kind = KINDS["a sign-in with an app"];
-  const { place } = shown(kind, {
+  const { fix } = shown(KINDS["a sign-in with an app"], {
     proof: "refused",
     trouble: "app_secret_missing",
   });
-  assert.deepEqual([place.onRow, place.inMenu], [false, true]);
+  assert.equal(fix, "app");
 });
 
 test("one whose app lacks its secret needs attention while it still works", () => {
@@ -453,8 +450,7 @@ test("the day an account was connected is never said to be when it was last chec
   const linesOf = (more: Partial<Account>) =>
     shown(KINDS["a sign-in"], { proved_at: connected, ...more });
   const missed = linesOf({ proof: "unreachable" });
-  // Connected, whose badge has no words of its own.
-  assert.equal(missed.badge, undefined);
+  assert.equal(missed.badge, "Connected");
   assert.deepEqual(missed.lines, ["Couldn't check just now. We'll try again."]);
   for (const proof of ["refused", "unpaid"] as const) {
     assert.doesNotMatch(linesOf({ proof }).lines.join(" "), /Last/u, proof);
@@ -527,12 +523,18 @@ test("one kept apart from the row that has its app's setup names that row", () =
     );
     const [row] = suite?.accounts ?? [];
     assert.ok(suite && row);
+    // Signing in again fails for the same reason: where the form is known, only that is said.
+    const [listed] = accountsFrom(suite);
+    assert.notEqual(listed?.status.fix?.does, "app");
+    if (suite.appSetupOn !== undefined) {
+      assert.notEqual(listed?.status.fix?.does, "sign-in");
+    }
     return noteOf(suite, row);
   };
   const gone = "iii no longer has the client secret of Google Cloud's app.";
   assert.equal(
     noteWith([{ ...app, services: ["google"], suite: "google" }]),
-    `${gone} Give it again under Sign-in setup on Google's row.`
+    `${gone} Give it again for Google, under OAuth apps.`
   );
   assert.equal(noteWith([]), gone);
   // That row has no such form while its app was never given.

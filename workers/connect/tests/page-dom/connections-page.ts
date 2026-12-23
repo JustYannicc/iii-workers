@@ -5,7 +5,6 @@ import type {
   PageRenderProps,
   PanelOpenRequest,
 } from "@iii-dev/console-ui";
-import { ConfirmDialog } from "@iii-dev/console-ui";
 import { constVoid } from "effect/Function";
 import type { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
@@ -23,6 +22,8 @@ export const mountConnections = async (
   client: ReturnType<typeof fakeConsole>,
   options: {
     readonly panels?: boolean;
+    /** What the person answers when the console asks to confirm: no, unless told. */
+    readonly confirms?: boolean;
     /** What opened Connections, when something did: a sign-in's tab that came back. */
     readonly context?: Readonly<Record<string, string>> | undefined;
   } = {}
@@ -90,10 +91,9 @@ export const mountConnections = async (
         RowDialogs,
         {
           value: {
-            ConfirmDialog,
             confirm: async ({ title }) => {
               prompts.push(title);
-              return await Promise.resolve(false);
+              return await Promise.resolve(options.confirms === true);
             },
           },
         },
@@ -130,6 +130,13 @@ export const mountConnections = async (
     assert.equal(container.querySelector("h1")?.textContent, page.title);
   };
   await open("connect-accounts", options.context);
+  /** The page as a reload makes it: drawn anew, with nothing it remembered. */
+  const reload = async () => {
+    act(() => {
+      root.render(null);
+    });
+    await open("connect-accounts");
+  };
   const button = (label: string) => {
     const item = [...container.querySelectorAll("button")].find(
       (entry) =>
@@ -147,8 +154,10 @@ export const mountConnections = async (
   return {
     container,
     open,
+    reload,
     calls: client.calls,
     timeouts: client.timeouts,
+    fire: client.fire,
     said,
     prompts,
     opened,

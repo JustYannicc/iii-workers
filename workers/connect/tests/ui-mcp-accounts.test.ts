@@ -12,7 +12,7 @@ import {
   mcpAccountsRemoveLive,
 } from "../src/mcp-accounts.ts";
 import { listServicesLive } from "../src/services.ts";
-import { mcpUnder, serviceLook } from "../ui/src/mcp-accounts.ts";
+import { mcpUnder } from "../ui/src/mcp-accounts.ts";
 import type { McpRow } from "../ui/src/mcp-accounts.ts";
 import { catalogue } from "../ui/src/service-list.ts";
 import { mcpAccountRows, snapshot } from "../ui/src/state.ts";
@@ -194,15 +194,6 @@ test("an MCP account being checked, or not reached just now, needs nobody; a bro
       ["attention"],
       state
     );
-    const row = {
-      accounts: [{ ...main, state }],
-      guard: "ready",
-      guard_glob: "mcp::cloudflare-*::*",
-      mcp_client: "ready",
-      service: "cloudflare",
-    } as const;
-    const idle = { checking: false, waiting: false };
-    assert.notEqual(serviceLook({ row }, idle).label, "Needs attention", state);
   }
   assert.deepEqual(under({ accounts: [{ ...main, state: "sign_in_again" }] }), [
     "attention",
@@ -211,7 +202,14 @@ test("an MCP account being checked, or not reached just now, needs nobody; a bro
 
 test("a blocked web sign-in keeps its exit route beside an available MCP service", () => {
   const block = {
-    exit: { configuration: "tailscale", route: "office" },
+    exit: {
+      app: {
+        name: "Exits",
+        page: { id: "exits", section: "routes" },
+        settings: () => "#/configuration/workers/exits",
+      },
+      route: "office",
+    },
     message: "The exit route is offline.",
   };
   const { rows } = catalogue(

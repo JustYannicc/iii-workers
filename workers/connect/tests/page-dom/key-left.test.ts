@@ -25,8 +25,8 @@ const press = async (named: RegExp) => {
 
 /** Remove in the menu of the key's account, and the yes to it. */
 const remove = async () => {
-  await press(/^(?:More|Manage|Actions|Options)/iu);
-  await press(/^Remove…$/u);
+  await press(/^More for Account at Exa$/u);
+  await press(/^Remove$/u);
   await press(/^Remove$/u);
 };
 

@@ -17,7 +17,6 @@ import {
   linkOf,
   modifyAccount,
   now,
-  onOf,
   publicAccount,
   publicUrl,
   saveAccount,
@@ -35,7 +34,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
-import { appSuite, sharesApp } from "./apart.ts";
+import { sharesApp } from "./apart.ts";
 import { sendAs, whyNotList } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
@@ -49,7 +48,6 @@ import {
   checkAccounts,
   getAccount,
   labelAccount,
-  leaveOutServices,
   listAccounts,
   isAmazon,
   isGitHubCli,
@@ -93,7 +91,6 @@ import { heedsUse } from "./proof.ts";
 import { sweepRefusals } from "./refused-registrations.ts";
 import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import { wrongDoor } from "./secret-answers.ts";
-import { keptOut, rechosen } from "./service-choice.ts";
 import { serviceForRequest, whyNotSent } from "./service-for-request.ts";
 import { Roles, sendSigned } from "./signed.ts";
 import { atSite } from "./sites.ts";
@@ -128,16 +125,18 @@ const resolve = Effect.fnUntraced(function* resolve(input: {
  * The account a call about accounts means: of a suite, named by the suite or by any of its
  * services. Answers the suite and a service to name it by.
  */
-const resolveAccount = Effect.fnUntraced(function* resolveAccount(input: {
-  readonly service: string;
-  readonly account?: string;
-}) {
-  const { service, suite } = yield* suiteOfAccounts(input.service);
-  const record = yield* findAccount(suite, input.account, service.id);
-  const log = yield* EvlogLogger;
-  log.set({ connect: { account: record.account, service: suite } });
-  return { name: suiteName(service), record, service, suite };
-});
+export const resolveAccount = Effect.fnUntraced(
+  function* resolveAccount(input: {
+    readonly service: string;
+    readonly account?: string;
+  }) {
+    const { service, suite } = yield* suiteOfAccounts(input.service);
+    const record = yield* findAccount(suite, input.account, service.id);
+    const log = yield* EvlogLogger;
+    log.set({ connect: { account: record.account, service: suite } });
+    return { name: suiteName(service), record, service, suite };
+  }
+);
 
 export const listAccountsLive = implement(listAccounts, (input) =>
   Effect.gen(function* listAccountsHandler() {
@@ -308,29 +307,28 @@ export const labelAccountLive = implement(labelAccount, (input) =>
   })
 );
 
-export const leaveOutServicesLive = implement(leaveOutServices, (input) =>
-  Effect.gen(function* leaveOutServicesHandler() {
-    const { record, suite } = yield* resolveAccount(input);
-    // One list on the page holds the suites kept apart from this one too.
-    const members = new Set(
-      (yield* services.list)
-        .filter((member) => appSuite(suiteOf(member)) === appSuite(suite))
-        .map(({ id }) => id)
-    );
-    const leftOut = input.left_out.filter((id) => members.has(id));
-    // Leaving out a service the provider withheld settles it.
-    yield* updateAccount(record, (current) =>
-      rechosen(current, {
-        asked: [],
-        leftOut: keptOut(current, leftOut, [...members]),
-        on: Object.keys(onOf(current)),
-      })
-    );
-    const log = yield* EvlogLogger;
-    log.set({ connect: { left_out: leftOut, suite } });
-    return yield* publicAccount(yield* findAccount(suite, record.account));
-  })
-);
+/**
+ * Takes back what connect handed on for an account or a service it no longer has on: what it
+ * delivered to another worker, and a declared copy of its credential. Now, not at the next check.
+ */
+export const takeBackHandedOn = Effect.gen(function* takeBackHandedOn() {
+  yield* deliverAll().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        "its deliveries were not taken back yet; the next check does",
+        cause
+      )
+    )
+  );
+  yield* syncDeclared().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        "its declared copies were not taken back yet; the next check does",
+        cause
+      )
+    )
+  );
+});
 
 const removed = Effect.fnUntraced(function* removed(
   name: string,
@@ -346,8 +344,9 @@ const removed = Effect.fnUntraced(function* removed(
   });
 });
 
-export const removeAccountLive = implement(removeAccount, (input) =>
-  Effect.gen(function* removeAccountHandler() {
+/** Removes an account, for whoever holds the lock of its suite already (changingAccount). */
+export const removeHeld = (input: typeof removeAccount.input.Type) =>
+  Effect.gen(function* removing() {
     const log = yield* EvlogLogger;
     const { name, record, service, suite } = yield* resolveAccount(input);
     yield* requireUnlinked(record);
@@ -419,24 +418,7 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     if (ended !== undefined) {
       log.set({ connect: { key: ended } });
     }
-    // What it delivered to another worker is taken back now, not at the next scheduled check.
-    yield* deliverAll().pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning(
-          "its deliveries were not taken back yet; the next check does",
-          cause
-        )
-      )
-    );
-    // A declared copy of its credential goes with it now.
-    yield* syncDeclared().pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning(
-          "its declared copies were not taken back yet; the next check does",
-          cause
-        )
-      )
-    );
+    yield* takeBackHandedOn;
     yield* tokenGoes;
     yield* tokens.soon;
     // web-sessions forgets the session connect deleted.
@@ -444,7 +426,10 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     yield* removed(name, suite, record.account);
     const gone = { account: record.account, service: suite };
     return ended === undefined ? gone : { ...gone, key: ended };
-  }).pipe(changingAccount(input.service))
+  });
+
+export const removeAccountLive = implement(removeAccount, (input) =>
+  removeHeld(input).pipe(changingAccount(input.service))
 );
 
 export const renameAccountLive = implement(renameAccount, (input) =>

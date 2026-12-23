@@ -1,13 +1,18 @@
 // What a suite's rows hand the page: a sign-in to open, and what the person gives on the page.
 // Nothing here calls the engine; page.tsx turns each into a call of state.ts.
-import type { AppInput } from "./app-needed.tsx";
 import type { InputValue } from "./give.tsx";
 import type { SignInWay } from "./here.ts";
-import type { KeyInput } from "./key-form.tsx";
 import { sendKey } from "./one-send.ts";
 import { pastedOnce } from "./state.ts";
 import type { KeyGiven } from "./state.ts";
-import type { AccountRow, Action, InputRow, SuiteRow } from "./suites.ts";
+import type {
+  AccountRow,
+  Action,
+  AppInput,
+  InputRow,
+  SuiteRow,
+  KeyInput,
+} from "./suites.ts";
 
 /** A sign-in click: in iii's browser where it can, unless the person asked otherwise (`way`). */
 export type Start = (suite: SuiteRow, action: Action, way?: SignInWay) => void;
@@ -61,11 +66,6 @@ export interface Give {
     input: InputRow,
     value: InputValue
   ) => Promise<void>;
-  readonly forgetInput: (
-    suite: SuiteRow,
-    row: AccountRow,
-    input: InputRow
-  ) => void;
   /** Stops asking for inputs a refused request wanted; what is given stays. */
   readonly putAwayInputs: (
     suite: SuiteRow,

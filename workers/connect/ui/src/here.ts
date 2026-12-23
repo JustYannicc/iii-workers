@@ -56,50 +56,6 @@ export const opensTab = (
   webSignInOf(suite, action) === undefined &&
   !goesHere(readiness, suite, action, way);
 
-/** What a suite's row says of iii's browser, under its button and beside its problem. */
-export interface HereNotes {
-  /** Why its sign-in cannot open in iii's browser now, said once: not again as its problem. */
-  readonly why: string | undefined;
-  /** The sign-in to open in a new tab instead, after one in iii's browser was refused or ran out. */
-  readonly instead: Action | undefined;
-}
-
-/**
- * A sign-in to start again later, without what the person confirmed on the checklist: where it
- * goes may have changed since, so it is asked about again.
- */
-const asksAgain = (action: Action): Action => {
-  if (action.confirmed !== true) {
-    return action;
-  }
-  const { confirmed: _confirmed, first: _first, ...again } = action;
-  return again;
-};
-
-export const hereNotes = (
-  readiness: Readiness,
-  suite: SuiteRow,
-  problem: string | null,
-  clickedHere: Action | undefined,
-  /** Whether its last sign-in in iii's browser was refused or ran out (state.ts hereFallback). */
-  fallen: boolean
-): HereNotes => {
-  const why = readiness.get(suite.id)?.why;
-  // Nothing where the row offers no sign-in at all, or shows its code itself, nor once an account
-  // is there: it signed in that way.
-  const signsIn =
-    suite.accounts.length === 0 &&
-    suite.byCode !== true &&
-    suite.notYet === undefined &&
-    suite.needsApp === undefined &&
-    suite.cannotStart === undefined;
-  return {
-    instead:
-      fallen && clickedHere !== undefined ? asksAgain(clickedHere) : undefined,
-    why: signsIn && why !== problem ? why : undefined,
-  };
-};
-
 /** Each suite's last sign-in click that went to iii's browser, after this click (`here` or not). */
 export const afterClick = (
   earlier: Readonly<Record<string, Action>>,

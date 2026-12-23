@@ -8,19 +8,23 @@ import {
 import type { Installation } from "./page-lists.ts";
 import { checkInstalledVault, installations, installed } from "./state.ts";
 
-const TYPE_SAFE = "judge-typesafe";
-
 const configurationPath = (id: string) =>
   ["#/configuration/workers", encodeURIComponent(id)].join("/");
 
 // The sidebar opens the form itself. Search and direct links can also name a field.
-const visits = (hash: string, form: string | undefined) =>
-  form !== undefined && (hash === form || hash.startsWith(`${form}/`));
+const visits = (hash: string, forms: readonly string[]) =>
+  forms.some((form) => hash === form || hash.startsWith(`${form}/`));
 
-export const settingsOf = ({ needs, settings, worker }: Installation) => {
+export const settingsOf = ({
+  needs,
+  settings,
+  status,
+  worker,
+}: Installation) => {
+  // Connect says how an app is only where it looked for its settings too: none found is none.
   if (
     settings === undefined &&
-    (worker === TYPE_SAFE ||
+    (status !== undefined ||
       !needs.some(
         (need) =>
           need !== "sign_in_by_hand" &&
@@ -48,11 +52,13 @@ export const useInstallations = () => {
   const checkVault = useAtomSet(checkInstalledVault);
   const refresh = useAtomRefresh(installed);
   // Rediscovering forms during the immediate refresh must not cancel the pending check.
-  const target = useRef<string | undefined>(undefined);
+  const forms = useRef<readonly string[]>([]);
   useEffect(() => {
-    const provider = listing.apps.find((app) => app.worker === TYPE_SAFE);
-    const id = provider?.settings?.configuration_id;
-    target.current = id === undefined ? undefined : configurationPath(id);
+    forms.current = listing.apps.flatMap(({ settings, status }) =>
+      settings === undefined || status === undefined
+        ? []
+        : [configurationPath(settings.configuration_id)]
+    );
   }, [listing.apps]);
 
   useEffect(() => {
@@ -61,7 +67,7 @@ export const useInstallations = () => {
     const navigate = (event: HashChangeEvent) => {
       const from = new URL(event.oldURL).hash;
       const to = new URL(event.newURL).hash;
-      if (visits(to, target.current)) {
+      if (visits(to, forms.current)) {
         clearTimeout(timer);
         visited = true;
       }
@@ -71,7 +77,7 @@ export const useInstallations = () => {
       ) {
         // Refresh the listing immediately. Only Check now requests a fresh vault check.
         checkVault("settings");
-        if (visited || visits(from, target.current)) {
+        if (visited || visits(from, forms.current)) {
           clearTimeout(timer);
           visited = false;
           timer = setTimeout(refresh, RECHECK_AFTER_RETURN_MS);

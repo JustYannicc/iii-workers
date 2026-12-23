@@ -1,0 +1,296 @@
+// The form of an OAuth app, the same for every service: the address to give the service, a link to
+// where the app is made, and the two values the service hands back.
+import { CopyButton } from "console-blocks/copy-button";
+import { Button } from "console-blocks/ui/button";
+import { Field, FieldGroup, FieldLabel } from "console-blocks/ui/field";
+import { Input } from "console-blocks/ui/input";
+import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
+import { useId, useState } from "react";
+
+import type { Mutable } from "../suites.ts";
+import { whyNotAppName } from "./app-name.ts";
+import { CLEARED, SecretInput, useSecret } from "./secret-input.tsx";
+import type { App, AppGiven, From, Service } from "./service.ts";
+import { SiteField, whyNotSiteOf } from "./site-field.tsx";
+import { typed } from "./typed.ts";
+
+const isHttps = (url: string): boolean => URL.parse(url)?.protocol === "https:";
+
+/** A link to where something is made or found, with what to do there under it. */
+export const GetIt = ({
+  from,
+  words,
+}: {
+  readonly from: From | undefined;
+  readonly words: string;
+}) =>
+  from === undefined ? null : (
+    <div className="flex flex-col items-start gap-1.5">
+      {from.url !== undefined && isHttps(from.url) && (
+        <Button
+          nativeButton={false}
+          render={
+            <a href={from.url} rel="noopener noreferrer" target="_blank">
+              {words}
+              <ExternalLinkIcon aria-hidden data-icon="inline-end" />
+            </a>
+          }
+          size="sm"
+          variant="outline"
+        />
+      )}
+      {from.how !== undefined && (
+        <p className="text-muted-foreground text-pretty">{from.how}</p>
+      )}
+    </div>
+  );
+
+export const Said = ({ said }: { readonly said: string | undefined }) =>
+  said === undefined ? null : (
+    <p className="text-destructive text-pretty" role="alert">
+      {said}
+    </p>
+  );
+
+const secretHint = ({ noSecret }: App): string =>
+  noSecret === true ? "None saved" : "Leave empty to keep it";
+
+/** What was typed, the secret aside. */
+const appTyped = (form: FormData, editing: App | undefined) => {
+  // An app accounts sign in through stays the same app.
+  const clientId =
+    editing?.inUse === true ? editing.clientId : typed(form, "client-id");
+  const given: Mutable<Omit<AppGiven, "secret">> = { clientId };
+  if (editing !== undefined) {
+    given.name = typed(form, "app-name");
+  }
+  if (form.has("make-default")) {
+    given.makeDefault = true;
+  }
+  return given;
+};
+
+/** Why it cannot be saved, the site and the secret aside. */
+const whyNotSaved = ({
+  clientId,
+  name,
+}: ReturnType<typeof appTyped>): string | undefined => {
+  if (clientId === "") {
+    return "Give the app's Client ID.";
+  }
+  return name === undefined ? undefined : whyNotAppName(name);
+};
+
+const REDIRECT = "Redirect address";
+
+/** The address the service sends people back to: folded away where nobody has to type it in. */
+const Redirect = ({
+  address,
+  folded,
+}: {
+  readonly address: string;
+  readonly folded: boolean;
+}) => {
+  const copied = (
+    <div className="bg-muted flex items-center gap-2 rounded-lg py-1 pr-1 pl-2.5">
+      <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">
+        {address}
+      </code>
+      <CopyButton label="Copy the redirect address" value={address} />
+    </div>
+  );
+  return folded ? (
+    <details className="group">
+      <summary className="text-muted-foreground flex cursor-pointer items-center gap-1">
+        <ChevronRightIcon
+          aria-hidden
+          className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+        />
+        {REDIRECT}
+      </summary>
+      <div className="pt-2">{copied}</div>
+    </details>
+  ) : (
+    <Field>
+      <FieldLabel>{REDIRECT}</FieldLabel>
+      {copied}
+    </Field>
+  );
+};
+
+/** What to do with the address, where the service says nothing itself. */
+const ALLOW_IT =
+  "Add the address below to the app's allowed redirect or callback URLs.";
+
+/** What to know of a form that connect opened with everything it needs. */
+const FILLED_IN =
+  "The name, the rights and the redirect address are filled in already.";
+
+/** Where the app is made, and the address it has to allow. */
+const Making = ({
+  editing,
+  service: { appFrom, name, redirect },
+}: {
+  readonly editing: App | undefined;
+  readonly service: Service;
+}) => {
+  if (editing?.outdated === true) {
+    return (
+      <p className="text-muted-foreground text-pretty">
+        It belongs to an address {name} no longer signs in at.
+      </p>
+    );
+  }
+  const making = editing === undefined;
+  const url = making ? (appFrom?.newUrl ?? appFrom?.url) : appFrom?.url;
+  const from: Mutable<From> = {};
+  if (url !== undefined) {
+    from.url = url;
+  }
+  if (making) {
+    from.how =
+      appFrom?.newUrl === undefined
+        ? (appFrom?.how ?? ALLOW_IT)
+        : [FILLED_IN, appFrom.how].filter(Boolean).join(" ");
+  }
+  return (
+    <>
+      <GetIt
+        from={from}
+        words={`${making ? "Make" : "Open"} the app at ${name}`}
+      />
+      {redirect !== undefined && (
+        <Redirect
+          address={redirect}
+          folded={!making || appFrom?.newUrl !== undefined}
+        />
+      )}
+    </>
+  );
+};
+
+/** What an app that is there has besides: a name, and whether new accounts use it. */
+const Name = ({ app }: { readonly app: App }) => {
+  const id = useId();
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>Name</FieldLabel>
+      <Input
+        autoComplete="off"
+        defaultValue={app.name}
+        id={id}
+        name="app-name"
+      />
+    </Field>
+  );
+};
+
+const Default = ({
+  app,
+  others,
+}: {
+  readonly app: App;
+  readonly others: boolean;
+}) =>
+  !others || app.isDefault === true || app.outdated === true ? null : (
+    <label className="flex items-center gap-2.5">
+      <input
+        className="accent-primary size-4 shrink-0"
+        name="make-default"
+        type="checkbox"
+      />
+      Use it for new accounts
+    </label>
+  );
+
+export const AppForm = ({
+  editing,
+  formId,
+  onSave,
+  others,
+  service,
+  site: givenSite = "",
+}: {
+  readonly editing: App | undefined;
+  readonly formId: string;
+  readonly onSave: (given: AppGiven) => void;
+  /** Whether another app is there that new accounts could sign in through. */
+  readonly others: boolean;
+  readonly service: Service;
+  /** The site given before, for a service whose apps belong to one. */
+  readonly site?: string | undefined;
+}) => {
+  const id = useId();
+  const { fieldRef, take, wasCleared } = useSecret();
+  const [problem, setProblem] = useState<string>();
+  const [site, setSite] = useState(givenSite);
+  const [wrongSite, setWrongSite] = useState<string>();
+  const appSite = editing === undefined ? service.appSite : undefined;
+  return (
+    <form
+      id={formId}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const given = appTyped(new FormData(event.currentTarget), editing);
+        // Checked before the secret is taken: neither is a reason to paste that again.
+        const whySite = appSite && whyNotSiteOf(appSite, site);
+        const why = whyNotSaved(given);
+        setWrongSite(whySite);
+        setProblem(why);
+        if (whySite !== undefined || why !== undefined) {
+          return;
+        }
+        const secret = take();
+        if (secret === "" && wasCleared()) {
+          setProblem(CLEARED);
+          return;
+        }
+        onSave(
+          appSite === undefined
+            ? { ...given, secret }
+            : { ...given, secret, site: site.trim() }
+        );
+      }}
+    >
+      <FieldGroup>
+        <Making editing={editing} service={service} />
+        {appSite !== undefined && (
+          <>
+            <SiteField
+              asked={appSite}
+              onChange={setSite}
+              problem={wrongSite}
+              value={site}
+            />
+            <GetIt from={appSite.from} words="Where to find it" />
+          </>
+        )}
+        {editing !== undefined && <Name app={editing} />}
+        <Field>
+          <FieldLabel htmlFor={`${id}-id`}>Client ID</FieldLabel>
+          <Input
+            autoComplete="off"
+            defaultValue={editing?.clientId}
+            disabled={editing?.inUse === true}
+            id={`${id}-id`}
+            name="client-id"
+            required
+            spellCheck={false}
+          />
+          {editing?.inUse === true && (
+            <p className="text-muted-foreground text-pretty">
+              It stays while accounts use this app.
+            </p>
+          )}
+        </Field>
+        <SecretInput
+          fieldRef={fieldRef}
+          label="Client Secret"
+          placeholder={editing && secretHint(editing)}
+        />
+        {editing !== undefined && <Default app={editing} others={others} />}
+        <Said said={problem} />
+      </FieldGroup>
+    </form>
+  );
+};

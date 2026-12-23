@@ -17,6 +17,7 @@ import {
 import { publicHost, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
 import { apartOf, appSuite } from "./apart.ts";
+import { GOOGLE_APP_FROM } from "./callback-words.ts";
 import { callbackUri } from "./callback.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
@@ -56,6 +57,7 @@ import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { whyNotMediaOrigins } from "./media.ts";
 import { newAppUrl } from "./new-app-link.ts";
 import { Operator } from "./operator.ts";
+import { checkCosts } from "./proof.ts";
 import { noteRegistration, refusedForPage } from "./refused-registrations.ts";
 import { registering } from "./registering.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
@@ -561,11 +563,21 @@ const gitHubCliOf = (
       }
     : {};
 
-/** Whether Connections shows this sign-in's code on the row (connect::accounts::code-sign-in). */
 /** Whether using a key of the service shows that it works. */
 const shownByUse = ({ api }: Service): { readonly shown_by_use?: true } =>
   api.key_check === undefined ? {} : { shown_by_use: true };
 
+/** What checking an account costs its person: one check stands for the whole suite. */
+const costOf = (
+  service: Service,
+  known: readonly Service[]
+): { readonly check_costs?: string } => {
+  const suite = suiteOf(service);
+  const costs = checkCosts(known.filter((each) => suiteOf(each) === suite));
+  return costs === undefined ? {} : { check_costs: costs };
+};
+
+/** Whether Connections shows this sign-in's code in its dialog (connect::accounts::code-sign-in). */
 const byCodeOf = (service: Service): { readonly sign_in_by_code?: true } =>
   isCenter(service) ||
   isPin(service) ||
@@ -1044,6 +1056,15 @@ const ownedBy = (service: Service, owners: ReadonlyMap<string, string>) => {
 const declaredOf = <A>(row: A | undefined): { declared?: A } =>
   row === undefined ? {} : { declared: row };
 
+/** A description's words, with today's on where Google's app is made: an older worker's lack some. */
+const saysWhereAppIsMade = (service: Service): Service["connecting"] =>
+  appSuite(suiteOf(service)) === "google" && takesOf(service) === "sign_in"
+    ? {
+        ...service.connecting,
+        app_from: { ...service.connecting?.app_from, ...GOOGLE_APP_FROM },
+      }
+    : service.connecting;
+
 /**
  * With the address of a new app's page finished: one app serves its suite and those kept apart from
  * it, so it is made with the scopes of every service of theirs.
@@ -1087,10 +1108,11 @@ const connectingOf = (
   known: readonly Service[],
   base: string
 ) => {
-  if (service.connecting === undefined) {
+  const described = saysWhereAppIsMade(service);
+  if (described === undefined) {
     return {};
   }
-  const connecting = appFromShown(service, service.connecting, known, base);
+  const connecting = appFromShown(service, described, known, base);
   const { part_of: parent, ...rest } = connecting;
   const owner = owners.get(service.id);
   const sameWorker =
@@ -1214,6 +1236,7 @@ export const listServicesLive = implement(listServices, () =>
           ...declaredOf(declaredRows.get(service.id)),
           ...savedKeyOf(service.id, saved),
           ...shownByUse(service),
+          ...costOf(service, known),
           suite: suiteOf(service),
           suite_name: suiteName(service),
           takes: takesOf(service),

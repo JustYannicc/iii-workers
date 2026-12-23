@@ -8,7 +8,7 @@ import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
-import { AWS_REGIONS } from "../../ui/src/aws-regions.ts";
+import { IDENTITY_CENTER_REGIONS } from "../../src/identity-center-regions.ts";
 import { SiteChoice } from "../../ui/src/site-choice.tsx";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -62,7 +62,7 @@ const mount = (options?: readonly Choice[]) => {
 };
 
 test("a choice, by its name, sends its value and shows its name", async () => {
-  const { field, sent, type } = mount(AWS_REGIONS);
+  const { field, sent, type } = mount(IDENTITY_CENTER_REGIONS);
   assert.equal(field.getAttribute("role"), "combobox");
   await type("switzerland (eu-central-2)");
   assert.equal(sent.at(-1), "eu-central-2");
@@ -74,7 +74,7 @@ test("a choice, by its name, sends its value and shows its name", async () => {
 });
 
 test("the region itself, typed, and one the list does not have are sent as they are", async () => {
-  const { field, sent, type } = mount(AWS_REGIONS);
+  const { field, sent, type } = mount(IDENTITY_CENTER_REGIONS);
   await type("us-east-1");
   assert.equal(sent.at(-1), "us-east-1");
   // Still as typed, so it can be corrected; its name comes on leaving the field.

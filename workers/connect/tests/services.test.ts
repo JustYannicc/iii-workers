@@ -24,7 +24,7 @@ import {
   registerServiceLive,
   whyNot,
 } from "../src/services.ts";
-import { nextStep } from "../ui/src/next-step.ts";
+import { serviceFrom } from "../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { connect, inScope, makeWorld, open, POSTED } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
@@ -958,7 +958,7 @@ test("the list and its link give the reason sign-in must wait, even before app s
   assert.ok(Exit.isSuccess(exit), String(exit));
   const [suite] = suitesOf(exit.value.listed.services, []);
   assert.ok(suite);
-  assert.equal(nextStep(suite), reason);
+  assert.deepEqual(serviceFrom(suite).cannotStart, { said: reason });
   assert.ok(exit.value.page.body.includes(reason));
   assert.doesNotMatch(exit.value.page.body, /<form/u);
   assert.equal(exit.value.page.headers.location, undefined);

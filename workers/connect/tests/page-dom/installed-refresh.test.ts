@@ -15,6 +15,7 @@ import { useInstallations } from "../../ui/src/app-settings.ts";
 import { catalogue } from "../../ui/src/service-list.ts";
 import { Services } from "../../ui/src/services.tsx";
 import { answers, listed, vault } from "../service-answers.ts";
+import { dialog, dialogNow, pressInDialog } from "./one-dialog.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -71,6 +72,14 @@ const mount = async (
   return row;
 };
 
+const buttonOf = (row: Element | undefined, label: string) => {
+  const found = [...(row?.querySelectorAll("button") ?? [])].find(
+    (each) => each.getAttribute("aria-label") === label
+  );
+  assert.ok(found, label);
+  return found;
+};
+
 const form = "#/configuration/workers/demo-judge-typesafe";
 test.each([
   { visit: 5000, route: "link", destination: null },
@@ -108,8 +117,12 @@ test.each([
       vi.useRealTimers();
     });
     const row = await mount(client);
-    assert.match(row()?.textContent ?? "", /Needs attention/u);
-    const link = row()?.querySelector("a")?.getAttribute("href");
+    assert.match(row()?.textContent ?? "", /Needs sign-in/u);
+    await act(async () => {
+      buttonOf(row(), "Sign in again: Account at TypeSafe (Jev)").click();
+      await Promise.resolve();
+    });
+    const link = dialog().querySelector("a")?.getAttribute("href");
     assert.ok(link !== null && link !== undefined);
     const path = destination ?? link;
     if (destination === null) {
@@ -136,7 +149,7 @@ test.each([
       [{ functionId: "connect::keeper::status", payload: {} }]
     );
     if (visit > 30_000) {
-      assert.match(row()?.textContent ?? "", /Needs attention/u);
+      assert.match(row()?.textContent ?? "", /Needs sign-in/u);
     }
     await act(async () => {
       await vi.advanceTimersByTimeAsync(34_000);
@@ -217,18 +230,18 @@ test.each([true, false])(
     const row = await mount(client, "1Password");
     const first = row();
     assert.ok(first);
-    assert.equal(first.closest("ul")?.querySelectorAll("li").length, 1);
+    assert.equal(first.closest("ul")?.children.length, 1);
     assert.equal(first.querySelectorAll("h3").length, 1);
-    assert.match(first.textContent, /Needs attention/u);
-    assert.match(first.textContent, /Once that is done, choose Check now/u);
+    assert.match(first.textContent, /Needs sign-in/u);
     assert.equal(first.querySelectorAll("input,textarea,form").length, 0);
-    const access = first.querySelector('a[target="_blank"]');
-    assert.equal(access?.textContent, "Sign in to 1Password");
-    assert.equal(
-      access?.getAttribute("href"),
-      "https://start.1password.com/developer-tools"
-    );
-    const settings = first
+    // Nothing of it is done at 1Password itself: its access is set in its settings.
+    assert.equal(first.querySelector('a[target="_blank"]'), null);
+    await act(async () => {
+      buttonOf(first, "Sign in again: Account at 1Password").click();
+      await Promise.resolve();
+    });
+    assert.equal(dialog().querySelectorAll("input,textarea").length, 0);
+    const settings = dialog()
       .querySelector('a[href^="#/configuration"]')
       ?.getAttribute("href");
     assert.equal(settings, "#/configuration/workers/sample-backend/vault");
@@ -238,14 +251,20 @@ test.each([true, false])(
     });
     assert.doesNotMatch(first.textContent, /Connected/u);
     ready = true;
-    const button = first.querySelector("button");
-    assert.ok(button);
-    await act(async () => {
-      button.click();
-      await Promise.resolve();
-    });
+    await pressInDialog("Check again");
+    assert.equal(dialogNow(), undefined);
     assert.match(row()?.textContent ?? "", /Connected/u);
-    assert.match(row()?.textContent ?? "", /Manage access/u);
+    // It takes one, which has the same menu as any other.
+    assert.deepEqual(
+      [...(row()?.querySelectorAll("button") ?? [])].map((each) => [
+        each.getAttribute("aria-label"),
+        each.disabled,
+      ]),
+      [
+        ["Add account for 1Password", true],
+        ["More for Account at 1Password", false],
+      ]
+    );
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
       await Promise.resolve();
@@ -268,7 +287,7 @@ test.each([true, false])(
       await client.fire("connect::keeper::on-settings-changed", {});
     });
     await vi.waitFor(() => {
-      assert.match(row()?.textContent ?? "", /Needs attention/u);
+      assert.match(row()?.textContent ?? "", /Needs sign-in/u);
     });
     assert.doesNotMatch(row()?.textContent ?? "", /Connected/u);
   }
@@ -292,9 +311,9 @@ test("a 1Password server of the person's own that is down is said as theirs, wit
   );
   const row = (await mount(client, "1Password"))();
   assert.ok(row);
-  assert.match(row.textContent, /Down on your server/u);
+  assert.match(row.textContent, /AccountError/u);
   assert.ok(row.textContent.includes(said));
   assert.equal(row.querySelector('a[target="_blank"]'), null);
   assert.doesNotMatch(row.textContent, /sets up access/u);
-  assert.match(row.textContent, /Check now/u);
+  assert.match(row.textContent, /Check now$/u);
 });

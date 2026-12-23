@@ -18,11 +18,8 @@ import {
 import type { AccountRecord } from "../src/accounts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
-import {
-  leaveOutServicesLive,
-  listAccountsLive,
-  removeAccountLive,
-} from "../src/functions.ts";
+import { listAccountsLive, removeAccountLive } from "../src/functions.ts";
+import { leaveOutServicesLive } from "../src/leave-out.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
 import { say } from "../src/said.ts";
 import { choiceAfter, sendsTo as sentTo } from "../src/service-choice.ts";
@@ -120,6 +117,16 @@ const tokenOf = (record: AccountRecord) =>
   Effect.gen(function* read() {
     const credentials = yield* Credentials;
     return Redacted.value(yield* credentials.token(mail, record));
+  });
+
+/** The access token a request of a service goes out with now, for the first account. */
+const tokenFor = (service: OAuthService) =>
+  Effect.gen(function* read() {
+    const credentials = yield* Credentials;
+    return yield* credentials.token(
+      service,
+      yield* findAccount("office", "main")
+    );
   });
 
 const account = (name = "main") =>
@@ -767,14 +774,14 @@ test("a second account has a choice of its own", async () => {
   );
 });
 
-test("what is left out can change without a sign-in, and turns nothing on or off", async () => {
+test("what is left out can change without a sign-in, and turns nothing on", async () => {
   await world()(
     Effect.gen(function* leaving() {
       yield* signIn({ service: "mail", services: ["mail"] });
       const kept = yield* leaveOutServicesLive.handler({
         account: "main",
-        // On already, and one this suite has never had.
-        left_out: ["admin", "photos", "mail", "elsewhere"],
+        // One this suite has never had among them.
+        left_out: ["admin", "photos", "elsewhere"],
         service: "office",
       });
       assert.deepEqual(kept.services, ["mail"]);
@@ -785,6 +792,143 @@ test("what is left out can change without a sign-in, and turns nothing on or off
         service: "office",
       });
       assert.deepEqual(fewer.left_out, ["admin"]);
+    })
+  );
+});
+
+test("what is left out goes off where it is on, and its next request is refused", async () => {
+  await world()(
+    Effect.gen(function* off() {
+      yield* signIn({ service: "mail", services: ["mail", "files"] });
+      yield* tokenFor(files);
+      const kept = yield* leaveOutServicesLive.handler({
+        account: "main",
+        left_out: ["files"],
+        service: "office",
+      });
+      assert.deepEqual(kept.services, ["mail"]);
+      assert.deepEqual(kept.left_out, ["files"]);
+      const refused = yield* tokenFor(files).pipe(Effect.flip);
+      assert.equal(refused._tag, "SignInRequired");
+      // The rest goes on with the same sign-in, and signing in again brings nothing back.
+      yield* tokenFor(mail);
+      const { asked } = yield* signIn({
+        account: "main",
+        again: true,
+        service: "mail",
+      });
+      assert.deepEqual(asked, ["mail.read"]);
+      assert.deepEqual((yield* account()).services, ["mail"]);
+      // The last one stays: an account with nothing on is one to remove.
+      const last = yield* leaveOutServicesLive
+        .handler({ account: "main", left_out: ["mail"], service: "office" })
+        .pipe(Effect.flip);
+      assert.equal(last._tag, "SignInFailed");
+      assert.deepEqual((yield* account()).services, ["mail"]);
+    })
+  );
+});
+
+test("a sign-in still open brings back nothing the person took out meanwhile: it is not kept, and says why", async () => {
+  await world()(
+    Effect.gen(function* takenOut() {
+      yield* signIn({ service: "mail", services: ["mail", "files"] });
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(photos, "main", []);
+      yield* leaveOutServicesLive.handler({
+        account: "main",
+        left_out: ["files"],
+        service: "office",
+      });
+      const before = yield* findAccount("office", "main");
+      const refused = yield* signIns
+        .finish(provider.consent(late))
+        .pipe(Effect.flip);
+      assert.ok(refused._tag === "SignInFailed");
+      assert.equal(refused.said?.id, "sign-in.account-changed");
+      assert.deepEqual(yield* findAccount("office", "main"), before);
+    })
+  );
+});
+
+test("a service that was off, asked for and taken out before the tab is finished is not turned on", async () => {
+  await world()(
+    Effect.gen(function* tickedThenOut() {
+      yield* signIn({ service: "mail", services: ["mail"] });
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(photos, "main", ["files"]);
+      yield* leaveOutServicesLive.handler({
+        account: "main",
+        left_out: ["files"],
+        service: "office",
+      });
+      const refused = yield* signIns
+        .finish(provider.consent(late))
+        .pipe(Effect.flip);
+      assert.ok(refused._tag === "SignInFailed");
+      assert.equal(refused.said?.id, "sign-in.account-changed");
+      const kept = yield* account();
+      assert.deepEqual(kept.services, ["mail"]);
+      assert.deepEqual(kept.left_out, ["files"]);
+      assert.equal(kept.withheld, undefined);
+    })
+  );
+});
+
+test("a service left out before the sign-in began is turned on by it", async () => {
+  await world()(
+    Effect.gen(function* changedTheirMind() {
+      yield* signIn({ service: "mail", services: ["mail"] });
+      yield* leaveOutServicesLive.handler({
+        account: "main",
+        left_out: ["files"],
+        service: "office",
+      });
+      yield* signIn({ account: "main", service: "files", services: ["files"] });
+      const kept = yield* account();
+      assert.deepEqual(kept.services.toSorted(), ["files", "mail"]);
+      assert.equal(kept.left_out, undefined);
+    })
+  );
+});
+
+test("a service taken out as a sign-in is being saved is off after both", async () => {
+  await world()(
+    Effect.gen(function* atOnce() {
+      yield* signIn({ service: "mail", services: ["mail", "files"] });
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(photos, "main", []);
+      yield* Effect.all(
+        [
+          signIns.finish(provider.consent(late)).pipe(Effect.result),
+          leaves("files"),
+        ],
+        { concurrency: "unbounded" }
+      );
+      const kept = yield* account();
+      assert.equal(kept.services.includes("files"), false);
+      assert.deepEqual(kept.left_out, ["files"]);
+    })
+  );
+});
+
+const leaves = (id: string) =>
+  leaveOutServicesLive
+    .handler({ account: "main", left_out: [id], service: "office" })
+    .pipe(Effect.result);
+
+test("two windows that each take out the other's service leave one on, never none", async () => {
+  await world()(
+    Effect.gen(function* two() {
+      yield* signIn({ service: "mail", services: ["mail", "files"] });
+      const ended = yield* Effect.all([leaves("mail"), leaves("files")], {
+        concurrency: "unbounded",
+      });
+      assert.deepEqual(ended.map(({ _tag }) => _tag).toSorted(), [
+        "Failure",
+        "Success",
+      ]);
+      assert.equal((yield* account()).services.length, 1);
     })
   );
 });

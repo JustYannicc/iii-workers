@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
-// An MCP server's card on the Connections page, rendered with React in a DOM: Connect opening the
-// sign-in in a tab opened in the click with nothing asked first, each account by its title and
-// state, actions only for one added here, Rename, why accounts can't be connected in plain words,
-// and Remove asked once. It calls connect's own functions only, and says refusals in the page's
-// own words.
+// An MCP server's row on the Connections page, rendered with React in a DOM: the one dialog opening
+// the sign-in in a tab opened in the click, each account by its name and state, actions only for one
+// added here, Rename, why accounts can't be connected in plain words, and Remove asked once. It
+// calls connect's own functions only, and says refusals in the page's own words.
 import assert from "node:assert/strict";
 
 import * as Effect from "effect/Effect";
@@ -29,25 +28,38 @@ import {
 } from "../../src/contracts.ts";
 import { sample } from "../../ui/fixtures/sample.ts";
 import { GENERIC } from "../../ui/src/failure-words.ts";
-import type { Confirm, OpenTab } from "../../ui/src/mcp-account-actions.ts";
-import { McpAccountsCard } from "../../ui/src/mcp-accounts-view.tsx";
-import {
-  accountLook,
-  accountWords,
-  manualRefusal,
-  refusalWords,
-} from "../../ui/src/mcp-accounts.ts";
+import { manualRefusal, refusalWords } from "../../ui/src/mcp-accounts.ts";
 import type { McpRow } from "../../ui/src/mcp-accounts.ts";
+import { AccountUses } from "../../ui/src/one-flow/account-uses.tsx";
+import type { Bound } from "../../ui/src/one-flow/account-uses.tsx";
+import { mcpAccountsFrom } from "../../ui/src/one-flow/from-mcp.ts";
+import { McpFlow } from "../../ui/src/one-flow/mcp-flow.tsx";
 import { catalogue } from "../../ui/src/service-list.ts";
 import { Services } from "../../ui/src/services.tsx";
-import type { Opener, SignInTab } from "../../ui/src/sign-in-tab.ts";
+import type { Opener, OpenTab, SignInTab } from "../../ui/src/sign-in-tab.ts";
 import {
   connectMcpAccount,
   mcpAccountRows,
+  removeMcpAccount,
   shown,
-  signOutMcpAccount,
 } from "../../ui/src/state.ts";
 import { service } from "../service-answers.ts";
+import {
+  accountsIn,
+  buttonIn,
+  choose,
+  click,
+  dialog,
+  dialogIsOpen,
+  findButton,
+  has,
+  isOff,
+  lineOf,
+  menuOf,
+  pressIn,
+  rename,
+  send,
+} from "./flow-dom.ts";
 
 declare global {
   // React's switch for act() outside a test library.
@@ -142,7 +154,9 @@ const settled = async (check: () => void | Promise<void>) => {
 /** How the stand-in console answers a call, as fakeConsole takes it. */
 type Answer = Parameters<typeof fakeConsole>[0];
 
-const ListedServices = (props: { confirm: Confirm; openTab: OpenTab }) => {
+const NOW = Date.UTC(2026, 0, 1);
+
+const ListedServices = ({ openTab }: { readonly openTab: OpenTab }) => {
   const { data } = useAtomValue(shown);
   const accounts = useAtomValue(mcpAccountRows);
   if (data === null) {
@@ -166,18 +180,20 @@ const ListedServices = (props: { confirm: Confirm; openTab: OpenTab }) => {
         {
           key: suite.id,
           "data-suite": suite.id,
-          "data-client": suite.importHere?.clientId,
+          "data-client": suite.clients?.find(({ isDefault }) => isDefault)
+            ?.clientId,
         },
         suite.accounts.map(({ account }) => account).join(", ")
       ),
     renderStep: () => null,
     renderMcp: (entry, onStart) =>
-      createElement(McpAccountsCard, {
-        ...props,
-        onStart,
+      createElement(McpFlow, {
         key: entry.id,
+        logo: null,
+        now: NOW,
+        onStart,
+        openTab,
         service: entry,
-        row: entry.row,
       }),
   });
 };
@@ -204,25 +220,19 @@ const draw = (
       unmount();
     }
   });
-  const asked: string[] = [];
-  let yes = false;
   const tab = tabStandIn();
-  const confirm: Confirm = async ({ title }) => {
-    asked.push(title);
-    return await Promise.resolve(yes);
-  };
   const openTab = () => tab.opener;
   act(() => {
     root.render(
       createElement(ConsolePage, {
         children:
           row === "listed"
-            ? createElement(ListedServices, { confirm, openTab })
-            : createElement(McpAccountsCard, {
-                confirm,
+            ? createElement(ListedServices, { openTab })
+            : createElement(McpFlow, {
+                logo: null,
+                now: NOW,
                 openTab,
-                row,
-                service: { ...SERVICE, id: serviceId, notYet, taken },
+                service: { ...SERVICE, id: serviceId, notYet, row, taken },
               }),
         host: client,
       })
@@ -240,70 +250,7 @@ const draw = (
     assert.ok(panel);
     return panel;
   };
-  const button = (name: string) => {
-    const found = [...selected().querySelectorAll("button")].find(
-      (each) => (each.getAttribute("aria-label") ?? each.textContent) === name
-    );
-    assert.ok(found, `no button ${name}`);
-    return found;
-  };
-  const press = (name: string) => {
-    act(() => {
-      button(name).click();
-    });
-  };
-  /** An account's menu, opened if it is not: its item by name. */
-  const menuItem = async (account: string, name: string) => {
-    if (document.querySelector('[role="menu"]') === null) {
-      await act(async () => {
-        button(`More for ${account}`).click();
-        await Promise.resolve();
-      });
-    }
-    const item = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ].find((each) => each.textContent === name);
-    assert.ok(item, `no ${name} in the menu of ${account}`);
-    return item;
-  };
-  const choose = async (account: string, name: string) => {
-    const item = await menuItem(account, name);
-    await act(async () => {
-      item.click();
-      await Promise.resolve();
-    });
-  };
-  const isOff = async (account: string, name: string) => {
-    const item = await menuItem(account, name);
-    return item.getAttribute("aria-disabled") === "true";
-  };
-  /** Whether a button is offered at all. */
-  const offers = (name: string) =>
-    [...selected().querySelectorAll("button")].some(
-      (each) => (each.getAttribute("aria-label") ?? each.textContent) === name
-    );
-  const rename = async (account: string, to: string) => {
-    press(`Rename ${account}`);
-    const field = document.querySelector<HTMLInputElement>("form input");
-    assert.ok(field);
-    const native:
-      | { readonly set?: (this: HTMLInputElement, next: string) => void }
-      | undefined = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value"
-    );
-    assert.ok(native?.set, "the DOM has an input value setter");
-    const { set } = native;
-    await act(async () => {
-      set.call(field, to);
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-      await Promise.resolve();
-    });
-    await act(async () => {
-      field.form?.requestSubmit();
-      await Promise.resolve();
-    });
-  };
+  const button = (name: string) => buttonIn(selected(), name);
   const select = (name: string) => {
     const trigger = [
       ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
@@ -313,30 +260,43 @@ const draw = (
       trigger.click();
     });
   };
+  /** Signs an account in again, from its button or, for a working one, from its menu. */
+  const again = async (account: string) => {
+    const signsIn = findButton(
+      lineOf(selected(), account),
+      `Sign in again: ${account}`
+    );
+    await (signsIn === undefined
+      ? choose(selected(), account, "Sign in again")
+      : click(signsIn));
+    await send();
+  };
   return {
-    answerYes: (to: boolean) => {
-      yes = to;
+    /** Adds an account, through the row's one button and the dialog's. */
+    add: async () => {
+      await pressIn(selected(), ADD);
+      await send();
     },
-    asked,
+    again,
     button,
-    /** What the page asked of connect, but for the icons every logo reads. */
+    /** What the page asked of connect, but for the icons every logo reads, and the list a row is given. */
     get calls() {
       return client.calls.filter(
-        ({ functionId }) => functionId !== listSiteIcons.id
+        ({ functionId }) =>
+          functionId !== listSiteIcons.id &&
+          (row === "listed" || functionId !== mcpAccountsList.id)
       );
     },
-    /** The button that adds an account: the first one's, or another's. */
-    addName: () =>
-      offers("Connect Cloudflare")
-        ? "Connect Cloudflare"
-        : "Add another Cloudflare account",
-    choose,
+    choose: async (account: string, name: string) => {
+      await choose(selected(), account, name);
+    },
     client,
     container,
-    isOff,
-    offers,
-    rename,
-    press,
+    isOff: async (account: string, name: string) =>
+      await isOff(selected(), account, name),
+    line: (account: string) => lineOf(selected(), account),
+    /** Whether an account can be added now. */
+    offersAdd: () => !button(ADD).disabled,
     register: async () => {
       await act(async () => {
         await client.fire("connect::services::register");
@@ -348,6 +308,8 @@ const draw = (
     unmount,
   };
 };
+
+const ADD = "Add account for Cloudflare";
 
 const refusing =
   (refusal: Pick<McpAccountRefused, "_tag" | "code" | "step">): Answer =>
@@ -372,26 +334,33 @@ const own = (
 const INNER =
   /mcp-client|MCP client|agent-guard|guard|deny|::|\*|\bentry\b|template|operator|\bmain\b/iu;
 
-test("each account says its state; only one added here offers Rename, Sign in again, Sign out and Remove", async () => {
+/** An entry of the menu that is off, on any account that has one. */
+const MENU = [
+  "Rename",
+  "Sign in again",
+  "What it may do",
+  "Limits",
+  "Remove",
+] as const;
+
+test("each account says its state; only one added here has a menu, the same as every service's", async () => {
   const page = draw(ROW, () => ({}));
   const text = page.container.textContent;
   assert.match(text, /Cloudflare/u);
   assert.match(text, /labConnected.*Set up outside this page/u);
-  assert.match(text, /opsNeeds attention.*uses this account's name/u);
+  assert.match(text, /opsError.*uses this account's name/u);
   assert.match(text, /workConnected/u);
   assert.doesNotMatch(text, INNER);
   const labels = [...page.container.querySelectorAll("button")].map(
     (each) => each.getAttribute("aria-label") ?? each.textContent
   );
-  assert.deepEqual(labels, [
-    "Rename work at Cloudflare",
-    "More for work at Cloudflare",
-    "Add another Cloudflare account",
-  ]);
-  assert.equal(await page.isOff("work at Cloudflare", "Sign in again"), false);
-  assert.equal(await page.isOff("work at Cloudflare", "Sign out"), false);
-  assert.equal(await page.isOff("work at Cloudflare", "Remove…"), false);
-  assert.equal(page.container.querySelector("form, input"), null);
+  assert.deepEqual(labels, [ADD, "More for work"]);
+  const entries = await menuOf(page.container, "work");
+  assert.deepEqual(
+    entries.map(({ name, off }) => [name, off]),
+    MENU.map((name) => [name, false])
+  );
+  assert.equal(has(page.container, "form, input"), false);
 });
 
 test("an account never says it was checked: nothing here asks its server", () => {
@@ -399,21 +368,26 @@ test("an account never says it was checked: nothing here asks its server", () =>
   assert.doesNotMatch(container.textContent, /Check(?:ed| now)/u);
 });
 
-test("an account that needs removal offers only Remove until it is connected again", () => {
+test("an account that needs removal offers only Remove until it is added again", async () => {
   const page = draw(
     { ...ROW, accounts: [own("remove_and_add", "work")] },
     () => ({})
   );
   assert.match(
     page.container.textContent,
-    /Needs attention.*Remove this account, then connect it again/u
+    /Error.*Remove this account, then add it again/u
   );
-  assert.equal(page.offers("Sign in again to work at Cloudflare"), false);
-  assert.equal(page.offers("More for work at Cloudflare"), false);
-  assert.equal(page.button("Remove work at Cloudflare").disabled, false);
+  assert.deepEqual(
+    [...page.line("work").querySelectorAll("button")].map(
+      (each) => each.textContent
+    ),
+    ["Remove", ""]
+  );
+  assert.equal(await page.isOff("work", "Sign in again"), true);
+  assert.equal(await page.isOff("work", "Remove"), false);
 });
 
-test("Connect asks for no name and opens the sign-in in the tab opened in the click", async () => {
+test("Add account shows Automatic as the app and opens the sign-in in the tab opened in the click", async () => {
   const answer = Promise.withResolvers<{
     attempt: string;
     authorize_url: string;
@@ -422,13 +396,23 @@ test("Connect asks for no name and opens the sign-in in the tab opened in the cl
   const page = draw(EMPTY, async (id) =>
     id === "connect::mcp-accounts::add" ? await answer.promise : {}
   );
-  assert.equal(page.container.querySelector("form, input"), null);
+  await pressIn(page.container, ADD);
   assert.match(
-    page.container.textContent,
-    /Not connected.*No account connected yet\. Connect one so iii can use it\.Connect Cloudflare/u
+    dialog().textContent,
+    /Add Cloudflare account.*OAuth app.*Automatic/u
   );
+  // Nobody is asked for a name, and no app of one's own is offered: connect takes none here.
+  assert.equal(has(dialog(), "input[type=text], input[name]"), false);
   assert.equal(page.tab.opened(), 0);
-  page.press("Connect Cloudflare");
+  await pressIn(dialog(), "OAuth app");
+  assert.deepEqual(
+    [...document.querySelectorAll('[role="option"]')].map(
+      (option) => option.textContent
+    ),
+    ["AutomaticCloudflare makes one by itself"]
+  );
+  assert.doesNotMatch(document.body.textContent, /Add OAuth app/u);
+  await send();
   // Before connect has answered: the tab is the click's own.
   assert.equal(page.tab.opened(), 1);
   assert.deepEqual(page.tab.sent, []);
@@ -461,8 +445,7 @@ test("another account gets the next free label, past one set up outside this pag
     undefined,
     ["main-3"]
   );
-  assert.equal(page.offers("Connect Cloudflare"), false);
-  page.press("Add another Cloudflare account");
+  await page.add();
   await settled(() => {
     assert.deepEqual(page.tab.sent, [authorize]);
   });
@@ -473,7 +456,7 @@ test("another account gets the next free label, past one set up outside this pag
 });
 
 test.each(["set_up_by_hand", "label_taken"] as const)(
-  "Connect goes on to the next free label when one the list leaves out is %s",
+  "Add account goes on to the next free label when one the list leaves out is %s",
   async (code) => {
     const page = draw(EMPTY, (id, payload) => {
       if (id !== "connect::mcp-accounts::add") {
@@ -485,7 +468,7 @@ test.each(["set_up_by_hand", "label_taken"] as const)(
       }
       return { attempt: ATTEMPT, authorize_url: authorize, label };
     });
-    page.press("Connect Cloudflare");
+    await page.add();
     await settled(() => {
       assert.deepEqual(page.tab.sent, [authorize]);
     });
@@ -497,34 +480,39 @@ test.each(["set_up_by_hand", "label_taken"] as const)(
         service: "cloudflare",
       }))
     );
-    assert.equal(page.container.querySelector('[role="alert"]'), null);
+    assert.equal(has(document, '[role="alert"]'), false);
   }
 );
 
-test("Connect tries no other label after any other refusal, and stops in the end", async () => {
+test("Add account tries no other label after any other refusal, and stops in the end", async () => {
   const other = draw(
     EMPTY,
     refusing({ _tag: "McpAccountRefused", code: "changed" })
   );
-  other.press("Connect Cloudflare");
-  await alertOf(other);
+  await other.add();
+  await alertOf();
   assert.equal(started(other.calls).length, 1);
+  other.unmount();
   const always = draw(
     EMPTY,
     refusing({ _tag: "McpAccountRefused", code: "label_taken" })
   );
-  always.press("Connect Cloudflare");
+  await always.add();
   assert.equal(
-    await alertOf(always),
+    await alertOf(),
     "The account couldn't be added just now. Reload the page and try again."
   );
   assert.equal(started(always.calls).length, 8);
   assert.ok(always.tab.isClosed());
 });
 
-test("a service whose name leaves no room for a label offers no Connect", () => {
+test("a service whose name leaves no room for a label says so and starts no sign-in", () => {
   const page = draw(EMPTY, () => ({}), undefined, [], "a".repeat(20));
-  assert.equal(page.container.querySelector("button"), null);
+  assert.equal(page.offersAdd(), false);
+  assert.match(
+    page.container.textContent,
+    /No more Cloudflare accounts can be added here\./u
+  );
 });
 
 test("accounts nobody named are the service's name, numbered from the second on", () => {
@@ -540,35 +528,36 @@ test("accounts nobody named are the service's name, numbered from the second on"
     },
     () => ({})
   );
-  const titles = [...page.container.querySelectorAll("li")].map(
-    (item) => item.querySelector("span > span")?.textContent
-  );
-  assert.deepEqual(titles, ["Cloudflare", "Cloudflare 2", "work", "Family"]);
+  assert.deepEqual(accountsIn(page.container), [
+    "Cloudflare",
+    "Cloudflare 2",
+    "work",
+    "Family",
+  ]);
   assert.doesNotMatch(page.container.textContent, INNER);
-  page.button("Sign in again to Cloudflare 2");
+  buttonIn(page.line("Cloudflare 2"), "Sign in again: Cloudflare 2");
 });
 
 test("Rename sends the account's label and the name typed, and refuses one another account shows", async () => {
   const accounts = [own("connected"), own("connected", "work")];
   const page = draw({ ...ROW, accounts }, () => ({ renamed: true }));
-  await page.rename("Cloudflare", " work ");
+  await rename(page.container, "Cloudflare", " work ");
   assert.match(
-    document.body.textContent,
+    dialog().textContent,
     /Cloudflare has an account called work already\./u
   );
   assert.deepEqual(page.calls, []);
-  await page.rename("Cloudflare", "Cloudflare 3");
+  await pressIn(dialog(), "Cancel");
+  await rename(page.container, "Cloudflare", "Cloudflare 3");
   assert.match(
-    document.body.textContent,
+    dialog().textContent,
     /The page itself uses names like Cloudflare 3\. Pick another\./u
   );
   assert.deepEqual(page.calls, []);
-  await page.rename("Cloudflare", " Office ");
+  await pressIn(dialog(), "Cancel");
+  await rename(page.container, "Cloudflare", " Office ");
   await settled(() => {
-    assert.match(
-      page.container.textContent,
-      /The account is now called Office\./u
-    );
+    assert.equal(dialogIsOpen(), false);
   });
   assert.deepEqual(page.calls, [
     {
@@ -582,12 +571,12 @@ test("Rename sends the account's label and the name typed, and refuses one anoth
 const started = (calls: ReturnType<typeof draw>["calls"]) =>
   calls.filter(({ functionId }) => functionId !== "connect::accounts::attempt");
 
-/** The alert the card shows, once it does. */
-const alertOf = async (page: ReturnType<typeof draw>) => {
+/** What the page says went wrong, in the dialog or on the row, once it does. */
+const alertOf = async () => {
   await settled(() => {
-    assert.ok(page.container.querySelector('[role="alert"]'));
+    assert.ok(has(document, '[role="alert"]'));
   });
-  return page.container.querySelector('[role="alert"]')?.textContent ?? "";
+  return document.querySelector('[role="alert"]')?.textContent ?? "";
 };
 
 test("a refusal is said in the page's words and its tab is closed", async () => {
@@ -595,9 +584,9 @@ test("a refusal is said in the page's words and its tab is closed", async () => 
     ROW,
     refusing({ _tag: "McpAccountRefused", code: "set_up_by_hand" })
   );
-  page.press("Add another Cloudflare account");
+  await page.add();
   assert.equal(
-    await alertOf(page),
+    await alertOf(),
     "Something set up outside this page uses this account's name, so it's left alone."
   );
   assert.ok(page.tab.isClosed());
@@ -608,11 +597,35 @@ test("NOT_OWNER on mcp-client's side reads as something to try again", async () 
     ROW,
     refusing({ _tag: "McpAccountRefused", code: "not_managing" })
   );
-  page.press("Add another Cloudflare account");
+  await page.add();
   assert.equal(
-    await alertOf(page),
+    await alertOf(),
     "This can't be changed here yet. Try again in a moment."
   );
+});
+
+test("Cancel before the address is there closes the tab, opens nothing and waits for nothing", async () => {
+  const answer = Promise.withResolvers<object>();
+  const page = draw(EMPTY, async (id) =>
+    id === "connect::mcp-accounts::add" ? await answer.promise : {}
+  );
+  await page.add();
+  await pressIn(dialog(), "Cancel");
+  await act(async () => {
+    answer.resolve({
+      attempt: ATTEMPT,
+      authorize_url: authorize,
+      label: "main",
+    });
+    await answer.promise;
+  });
+  await settled(() => {
+    assert.ok(page.tab.isClosed());
+  });
+  assert.deepEqual(page.tab.sent, []);
+  assert.equal(dialogIsOpen(), false);
+  assert.equal(has(document, '[role="alert"]'), false);
+  assert.doesNotMatch(page.container.textContent, /tab that opened/u);
 });
 
 const reason = "Waiting for setup.";
@@ -664,7 +677,7 @@ const managedPage = async (
     return id === "connect::clients::list" ? { clients: [] } : { accounts: [] };
   });
   await settled(() => {
-    assert.equal(page.button(page.addName()).disabled, false);
+    assert.equal(page.offersAdd(), true);
   });
   if (tab !== "All") {
     page.select(tab);
@@ -672,21 +685,18 @@ const managedPage = async (
   return page;
 };
 
-const WORK = "work at Cloudflare";
-const AGAIN = `Sign in again to ${WORK}`;
+const WORK = "work";
 
 const tryStart = async (page: ReturnType<typeof draw>, action: string) => {
-  if (action === "add") {
-    page.press(page.addName());
-  } else if (page.offers(AGAIN)) {
-    page.press(AGAIN);
-  } else {
-    await page.choose(WORK, "Sign in again");
-  }
+  await (action === "add" ? page.add() : page.again(WORK));
 };
 
 const checkServiceLeftWithoutAlert = async (page: ReturnType<typeof draw>) => {
   await page.register();
+  // Its row stays under the open dialog, where the person pressed, and goes with it.
+  assert.equal(dialogIsOpen(), true);
+  assert.match(page.selected().textContent, /Cloudflare/u);
+  await pressIn(dialog(), "Cancel");
   await settled(() => {
     assert.match(
       page.selected().textContent,
@@ -694,7 +704,7 @@ const checkServiceLeftWithoutAlert = async (page: ReturnType<typeof draw>) => {
     );
   });
   assert.equal(
-    page.container.querySelector('[role="alert"]')?.textContent,
+    document.querySelector('[role="alert"]')?.textContent,
     undefined
   );
 };
@@ -714,7 +724,7 @@ test.each([
     page.tab.block();
     await tryStart(page, action);
     assert.equal(
-      await alertOf(page),
+      await alertOf(),
       "The browser did not open a new tab. Allow this console to open tabs and try again."
     );
     assert.deepEqual(page.tab.sent, []);
@@ -749,7 +759,6 @@ test.each([
     await tryStart(page, action);
     await settled(() => {
       assert.deepEqual(page.tab.sent, [authorize]);
-      assert.equal(page.button(page.addName()).disabled, false);
     });
     unavailable = true;
     await checkServiceLeftWithoutAlert(page);
@@ -813,7 +822,7 @@ test.each([
       page.tab.failNavigation();
     }
     await tryStart(page, action);
-    assert.equal(await alertOf(page), expected);
+    assert.equal(await alertOf(), expected);
     assert.ok(
       page.calls.some(
         ({ functionId }) => functionId === `connect::mcp-accounts::${action}`
@@ -846,7 +855,7 @@ test.each(["success", "invalid link"])(
     page.select("All");
     await tryStart(page, "add");
     page.select("Needs attention");
-    page.press(AGAIN);
+    await page.again(WORK);
     await settled(() => {
       assert.ok(page.calls.some(({ functionId }) => functionId === signIn));
     });
@@ -864,7 +873,7 @@ test.each(["success", "invalid link"])(
     });
     blocked = true;
     again.reject(blockedStart(signIn));
-    assert.equal(await alertOf(page), `Cloudflare · ${reason}`);
+    assert.equal(await alertOf(), `Cloudflare · ${reason}`);
   }
 );
 
@@ -887,12 +896,10 @@ test.each([
       }
     );
     await tryStart(page, action);
-    if (tab === "All") {
-      assert.equal(
-        await alertOf(page),
-        "This service cannot be connected yet."
-      );
-    } else {
+    assert.equal(await alertOf(), "This service cannot be connected yet.");
+    if (tab !== "All") {
+      // The row goes with its dialog; what it would say is said in its place.
+      await pressIn(dialog(), "Cancel");
       await settled(() => {
         assert.equal(
           page.container.querySelector('[role="tab"][aria-selected="true"]')
@@ -900,12 +907,12 @@ test.each([
           tab
         );
         assert.equal(
-          page.container.querySelector('[role="alert"]')?.textContent,
+          document.querySelector('[role="alert"]')?.textContent,
           `Cloudflare · ${reason}`
         );
       });
       page.select("All");
-      assert.equal(page.container.querySelector('[role="alert"]'), null);
+      assert.equal(has(page.container, '[role="alert"]'), false);
     }
     assert.ok(page.tab.isClosed());
     await settled(() => {
@@ -915,17 +922,13 @@ test.each([
       page.container.textContent,
       /Raw failure|raw-argument/u
     );
-    assert.equal(page.container.querySelector("form"), null);
+    if (dialogIsOpen()) {
+      await pressIn(dialog(), "Cancel");
+    }
     if (tab === "Available") {
       return;
     }
-    if (page.offers(AGAIN)) {
-      assert.equal(page.button(AGAIN).disabled, true);
-    } else {
-      assert.equal(await page.isOff(WORK, "Sign in again"), true);
-    }
-    assert.equal(await page.isOff(WORK, "Sign out"), false);
-    assert.equal(await page.isOff(WORK, "Remove…"), false);
+    await onlyCleanup(page);
   }
 );
 
@@ -938,88 +941,54 @@ test("an unfamiliar sign-in refusal stays generic", async () => {
       said: { id: "connecting.unknown", args: {} },
     });
   });
-  await page.choose(WORK, "Sign in again");
-  assert.equal(await alertOf(page), GENERIC);
+  await page.again(WORK);
+  assert.equal(await alertOf(), GENERIC);
   assert.ok(page.tab.isClosed());
 });
 
-/** Signing in is off, and signing out and removing are not. */
+/** Signing in is off, and removing is not. */
 const onlyCleanup = async (page: ReturnType<typeof draw>) => {
   assert.equal(await page.isOff(WORK, "Sign in again"), true);
-  assert.equal(await page.isOff(WORK, "Sign out"), false);
-  assert.equal(await page.isOff(WORK, "Remove…"), false);
+  assert.equal(await page.isOff(WORK, "Remove"), false);
 };
 
-test("a waiting service shows its reason instead of Connect and keeps cleanup available", async () => {
+test("a waiting service shows its reason, starts no sign-in and keeps cleanup available", async () => {
   const page = draw(ROW, () => ({}), "Waiting for setup.");
   assert.match(page.container.textContent, /Waiting for setup\./u);
-  assert.equal(page.offers("Connect Cloudflare"), false);
-  assert.equal(page.offers("Add another Cloudflare account"), false);
+  assert.equal(page.offersAdd(), false);
   await onlyCleanup(page);
+  page.unmount();
   const first = draw(EMPTY, () => ({}), "Waiting for setup.");
-  assert.match(
-    first.container.textContent,
-    /Not connectable yet.*Waiting for setup\./u
-  );
-  assert.equal(first.container.querySelector("button"), null);
+  assert.match(first.container.textContent, /Waiting for setup\./u);
+  assert.equal(first.offersAdd(), false);
 });
 
 test.each(["missing", "unknown"] as const)(
-  "guard status %s blocks sign-in but leaves sign-out and removal available",
+  "guard status %s blocks sign-in but leaves removal available",
   async (guard) => {
     const page = draw({ ...ROW, guard }, () => ({}));
-    if (guard === "missing") {
-      assert.equal(page.offers("Add another Cloudflare account"), false);
-    } else {
-      assert.equal(
-        page.button("Add another Cloudflare account").disabled,
-        true
-      );
-    }
+    assert.equal(page.offersAdd(), false);
     await onlyCleanup(page);
   }
 );
 
 test.each([
-  [
-    { guard: "missing" },
-    "Not connectable yet",
-    "Cloudflare can't be connected here yet.",
-  ],
-  [
-    { mcp_client: "unsupported" },
-    "Not connectable yet",
-    "Cloudflare can't be connected here yet.",
-  ],
-  [
-    { mcp_client: "not_managing" },
-    "Not connectable yet",
-    "Cloudflare can't be connected here yet.",
-  ],
-  [
-    { guard: "unknown" },
-    "Can't check",
-    "Can't check this right now. Try again in a moment.",
-  ],
+  [{ guard: "missing" }, "Cloudflare can't be connected here yet."],
+  [{ mcp_client: "unsupported" }, "Cloudflare can't be connected here yet."],
+  [{ mcp_client: "not_managing" }, "Cloudflare can't be connected here yet."],
+  [{ guard: "unknown" }, "Can't check this right now. Try again in a moment."],
   [
     { mcp_client: "cant_check" },
-    "Can't check",
     "Can't check this right now. Try again in a moment.",
   ],
 ] as const)(
-  "%o is said plainly, with Connect off and nothing about what is behind it",
-  (part, status, sentence) => {
+  "%o is said plainly, with Add account off and nothing about what is behind it",
+  (part, sentence) => {
     const page = draw({ ...EMPTY, ...part }, () => ({}));
     const text = page.container.textContent;
-    assert.ok(text.includes(status), text);
     assert.ok(text.includes(sentence), text);
     assert.doesNotMatch(text, INNER);
-    // No button that cannot work: an inert one only while it may still be fine.
-    if (status === "Can't check") {
-      assert.equal(page.button("Connect Cloudflare").disabled, true);
-    } else {
-      assert.equal(page.container.querySelector("button"), null);
-    }
+    assert.equal(page.offersAdd(), false);
   }
 );
 
@@ -1041,20 +1010,28 @@ test("every refusal and state is said without what is behind the page", () => {
     }
   }
   for (const state of McpAccountState.literals) {
-    const said = `${accountWords(own(state)) ?? ""} ${accountLook(own(state)).label ?? ""}`;
-    assert.doesNotMatch(said, INNER);
+    const [account] = mcpAccountsFrom({
+      ...SERVICE,
+      row: { ...ROW, accounts: [own(state)] },
+    });
+    assert.ok(account);
+    assert.equal(
+      account.status.state === "error",
+      account.status.said !== undefined
+    );
+    assert.doesNotMatch(account.status.said ?? "", INNER);
   }
 });
 
 test.each(["not_listed", "unapproved"] as const)(
-  "an account whose adding stopped (%s) is finished by Sign in again, under its own label",
+  "an account whose adding stopped (%s) is finished by signing it in, under its own label",
   async (state) => {
     const page = draw({ ...ROW, accounts: [own(state)] }, () => ({
       attempt: ATTEMPT,
       authorize_url: authorize,
       label: "main",
     }));
-    page.press("Sign in again to Cloudflare");
+    await page.again("Cloudflare");
     await settled(() => {
       assert.deepEqual(page.tab.sent, [authorize]);
     });
@@ -1076,15 +1053,17 @@ test("Remove asks once, respects Cancel, and says where an incomplete removal st
       step: "sign_out",
     })
   );
-  await page.choose(WORK, "Remove…");
-  await settled(() => {
-    assert.deepEqual(page.asked, ["Remove work at Cloudflare?"]);
-  });
+  await page.choose(WORK, "Remove");
+  assert.match(
+    dialog().textContent,
+    /Remove work\?.*signs the account out and removes it here/u
+  );
+  await pressIn(dialog(), "Cancel");
   assert.deepEqual(page.calls, []);
-  page.answerYes(true);
-  await page.choose(WORK, "Remove…");
+  await page.choose(WORK, "Remove");
+  await pressIn(dialog(), "Remove");
   assert.equal(
-    await alertOf(page),
+    await alertOf(),
     "It isn't removed: signing out didn't go through. Remove it again."
   );
   assert.deepEqual(page.calls, [
@@ -1095,27 +1074,13 @@ test("Remove asks once, respects Cancel, and says where an incomplete removal st
   ]);
 });
 
-test("Sign out calls connect and says so", async () => {
-  const page = draw(ROW, () => ({ state: "sign_in_again" }));
-  await page.choose(WORK, "Sign out");
-  await settled(() => {
-    assert.match(page.container.textContent, /Signed out of work\./u);
-  });
-  assert.deepEqual(page.calls, [
-    {
-      functionId: "connect::mcp-accounts::sign-out",
-      payload: { label: "work", service: "cloudflare" },
-    },
-  ]);
-});
-
 test("a provider link the browser cannot use closes the tab without navigating", async () => {
   const page = draw(ROW, () => ({
     attempt: ATTEMPT,
     authorize_url: "http://mcp.example.com/authorize",
   }));
-  await page.choose(WORK, "Sign in again");
-  assert.match(await alertOf(page), /isn't an https address/u);
+  await page.again(WORK);
+  assert.match(await alertOf(), /isn't an https address/u);
   assert.ok(page.tab.isClosed());
   assert.deepEqual(page.tab.sent, []);
 });
@@ -1124,7 +1089,7 @@ test("Sign in again opens a tab for the selected account", async () => {
   const authorize_url =
     "https://mcp.example.com/authorize?server=cloudflare-work";
   const page = draw(ROW, () => ({ attempt: ATTEMPT, authorize_url }));
-  await page.choose(WORK, "Sign in again");
+  await page.again(WORK);
   await settled(() => {
     assert.deepEqual(page.tab.sent, [authorize_url]);
   });
@@ -1187,15 +1152,9 @@ test("the visible list follows mcp-client restarts and still refreshes on OAuth 
     assert.ok(ordinary);
     assert.equal(ordinary.textContent, "main, work");
     assert.equal(ordinary.dataset.client, "google-app");
-    assert.equal(page.button(page.addName()).disabled, disabled);
-    assert.equal(
-      page.offers(AGAIN)
-        ? page.button(AGAIN).disabled
-        : await page.isOff(WORK, "Sign in again"),
-      disabled
-    );
-    assert.equal(await page.isOff(WORK, "Sign out"), disabled);
-    assert.equal(await page.isOff(WORK, "Remove…"), disabled);
+    assert.equal(page.offersAdd(), !disabled);
+    assert.equal(await page.isOff(WORK, "Sign in again"), disabled);
+    assert.equal(await page.isOff(WORK, "Remove"), disabled);
   };
   await settled(async () => {
     await check(false);
@@ -1256,10 +1215,6 @@ test("the visible list follows mcp-client restarts and still refreshes on OAuth 
   assert.equal(reads(), 4);
 });
 
-/** Whether an account can be connected: the button is there and not inert. */
-const connects = (page: ReturnType<typeof draw>) =>
-  page.offers(page.addName()) && !page.button(page.addName()).disabled;
-
 const advance = async (ms: number) => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -1304,7 +1259,7 @@ test.each([
     });
     await advance(0);
     assert.equal(document.hidden, false);
-    assert.equal(page.button(page.addName()).disabled, false);
+    assert.equal(page.offersAdd(), true);
     assert.equal(reads, 1);
     const announce = async (count: number) => {
       await act(async () => {
@@ -1313,7 +1268,7 @@ test.each([
       // A second announcement within a second is read when that second is over.
       await advance(1000);
       assert.equal(reads, count);
-      assert.equal(connects(page), ready);
+      assert.equal(page.offersAdd(), ready);
     };
     // The connection and metadata can both arrive before the list functions.
     ready = false;
@@ -1338,19 +1293,19 @@ test.each([
       assert.equal(reads, 3);
       return;
     }
-    assert.equal(connects(page), ready);
+    assert.equal(page.offersAdd(), ready);
     assert.equal(reads, outcome === "already ready" ? 3 : 4);
     await advance(60_000);
     assert.equal(reads, outcome === "already ready" ? 3 : 4);
   }
 );
 
-test("the row reads again after sign-out and when the person returns from OAuth", async () => {
+test("the row reads again after a removal and when the person returns from OAuth", async () => {
   let connected = true;
   const client = fakeConsole((id) => {
-    if (id === "connect::mcp-accounts::sign-out") {
+    if (id === "connect::mcp-accounts::remove") {
       connected = false;
-      return { state: "sign_in_again" };
+      return { removed: true };
     }
     assert.equal(id, "connect::mcp-accounts::list");
     return {
@@ -1380,9 +1335,9 @@ test("the row reads again after sign-out and when the person returns from OAuth"
     return services[0]?.accounts[0]?.state;
   };
   assert.equal(await read(), "connected");
-  registry.set(signOutMcpAccount, { service: "cloudflare", label: "work" });
+  registry.set(removeMcpAccount, { service: "cloudflare", label: "work" });
   await Effect.runPromise(
-    AtomRegistry.getResult(registry, signOutMcpAccount, {
+    AtomRegistry.getResult(registry, removeMcpAccount, {
       suspendOnWaiting: true,
     })
   );
@@ -1480,13 +1435,17 @@ const accessRow = (
 
 test("allowing all agents requires confirmation of the displayed sign-in", async () => {
   const page = draw(accessRow("connected"), () => ({ granted: true }));
-  page.press("Allow agent reads for work");
-  await settled(() => {
-    assert.equal(page.asked.length, 1);
-  });
+  await page.choose(WORK, "What it may do");
+  assert.match(dialog().textContent, /Agents can't use this account\./u);
+  await pressIn(dialog(), "Allow agent reads");
+  assert.match(
+    dialog().textContent,
+    /Allow all agents to read Cloudflare through work\?.*without asking each time\. Access ends when you stop it or change sign-ins\./u
+  );
+  await pressIn(dialog(), "Cancel");
   assert.deepEqual(page.calls, []);
-  page.answerYes(true);
-  page.press("Allow agent reads for work");
+  await pressIn(dialog(), "Allow agent reads");
+  await pressIn(dialog(), "Allow agent reads");
   await settled(() => {
     assert.equal(page.calls.length, 1);
   });
@@ -1501,16 +1460,63 @@ test("allowing all agents requires confirmation of the displayed sign-in", async
   });
 });
 
-test("a saved grant says to sign in again when the account requires it", () => {
+test("a yes is bound to the sign-in the question was asked about, not to one the list has since", async () => {
+  const root = createRoot(document.createElement("div"));
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+  });
+  const allowed: Bound[] = [];
+  // Any service whose row carries a grant: this one has another name.
+  const show = (now: string) => {
+    act(() => {
+      root.render(
+        createElement(AccountUses, {
+          agents: {
+            access: { generation: now.repeat(32), revision: now, state: "off" },
+            busy: false,
+            canAllow: true,
+            onAllow: (bound) => {
+              allowed.push(bound);
+            },
+            onStop: () => assert.fail("nothing is stopped"),
+            said: undefined,
+            signedOut: false,
+          },
+          logo: null,
+          name: "Notes",
+          onClose: constVoid,
+          service: { id: "notes", kind: "mcp", name: "Notes" },
+        })
+      );
+    });
+  };
+  show("a");
+  await pressIn(dialog(), "Allow agent reads");
+  assert.match(dialog().textContent, /Allow all agents to read Notes\?/u);
+  show("b");
+  await pressIn(dialog(), "Allow agent reads");
+  assert.deepEqual(allowed, [{ generation: "a".repeat(32), revision: "a" }]);
+});
+
+test("an account without such a grant is asked nothing about agents", async () => {
+  const page = draw(ROW, () => ({}));
+  await page.choose(WORK, "What it may do");
+  assert.doesNotMatch(dialog().textContent, /agent/iu);
+});
+
+test("a saved grant says to sign in again when the account requires it", async () => {
   const page = draw(accessRow("sign_in_again"), () => ({}));
-  const text = page.container.textContent;
-  assert.match(text, /workNeeds sign-in/u);
+  assert.match(page.container.textContent, /workNeeds sign-in/u);
+  await page.choose(WORK, "What it may do");
+  const text = dialog().textContent;
   assert.match(
     text,
     /Agents were allowed to read here\. Sign in again to check that\./u
   );
   assert.doesNotMatch(text, /Can't check that right now/u);
-  assert.equal(page.button("Stop agent access for work").disabled, false);
+  assert.equal(buttonIn(dialog(), "Stop agent access").disabled, false);
   assert.doesNotMatch(text, /Allow agent reads/u);
 });
 
@@ -1519,14 +1525,15 @@ test("stop is available even when the guard or mcp-client cannot answer", async 
     { ...accessRow("unknown"), guard: "unknown", mcp_client: "cant_check" },
     () => ({ stopped: true })
   );
-  const text = page.container.textContent;
-  assert.match(text, /workCan't check/u);
+  assert.match(page.container.textContent, /workErrorCan't check/u);
+  await page.choose(WORK, "What it may do");
+  const text = dialog().textContent;
   assert.match(
     text,
     /Agents were allowed to read here\. Can't check that right now\./u
   );
   assert.doesNotMatch(text, /Allow agent reads/u);
-  page.press("Stop agent access for work");
+  await pressIn(dialog(), "Stop agent access");
   await settled(() => {
     assert.equal(page.calls.length, 1);
   });
@@ -1552,13 +1559,11 @@ test("a stale entry keeps Stop available while it waits for removal", async () =
     },
     () => ({ stopped: true })
   );
-  assert.equal(page.button("Remove work at Cloudflare").disabled, false);
-  assert.equal(page.offers(AGAIN), false);
-  assert.equal(
-    page.container.querySelector('[aria-label="Allow agent reads for work"]'),
-    null
-  );
-  page.press("Stop agent access for work");
+  assert.equal(buttonIn(page.line(WORK), "Remove: work").disabled, false);
+  assert.equal(await page.isOff(WORK, "Sign in again"), true);
+  await page.choose(WORK, "What it may do");
+  assert.doesNotMatch(dialog().textContent, /Allow agent reads/u);
+  await pressIn(dialog(), "Stop agent access");
   await settled(() => {
     assert.equal(page.calls.length, 1);
   });

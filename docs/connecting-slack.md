@@ -156,13 +156,13 @@ Slack takes user scopes in `user_scope` and returns the user token and granted s
 
 ## The app, once per workspace
 
-1. In the **Slack** row on the Connections page, choose **Set up the app** and open the link in its form. It opens Slack's page for a new app with the manifest above filled in: Connect puts in its redirect address and every scope below.
+1. In the **Slack** row on the Connections page, choose **Add account** and open the link in the dialog's form. It opens Slack's page for a new app with the manifest above filled in: Connect puts in its redirect address and every scope below.
 2. Pick the workspace, then **Next** and **Create**.
-3. Copy the **Client ID** and **Client Secret** from **Basic Information** into the row's form. The secret goes to the secret store with Connect as its reader.
+3. Copy the **Client ID** and **Client Secret** from **Basic Information** into the form. The secret goes to the secret store with Connect as its reader.
 
-For every other workspace, first open **Sign-in setup**, then **Add another client**: from now on only the link in that form opens Slack's page filled in. Continue as above and give the app a name in the form, such as the workspace's. An app works in the workspace it was made in without **Manage Distribution**, so leave that off: Slack gives an unlisted app outside its own workspace [the lowest rate limit and 15 messages a request](https://docs.slack.dev/apis/web-api/rate-limits/) for a channel's history.
+For every other workspace, choose **Add account**, then **Add OAuth app** under **OAuth app**. Its form opens Slack's page filled in, too. Continue as above and give the app a name, such as the workspace's. An app works in the workspace it was made in without **Manage Distribution**, so leave that off: Slack gives an unlisted app outside its own workspace [the lowest rate limit and 15 messages a request](https://docs.slack.dev/apis/web-api/rate-limits/) for a channel's history.
 
-An older Connect ignores `new_app` and opens Slack's list of apps. There, choose **Create New App**, **From a manifest**, and write the manifest out: the redirect address the row shows in place of `{redirect_uri}`, and a list of all the scopes below in place of `{scopes}`.
+An older Connect ignores `new_app` and opens Slack's list of apps. There, choose **Create New App**, **From a manifest**, and write the manifest out: the redirect address the form shows in place of `{redirect_uri}`, and a list of all the scopes below in place of `{scopes}`.
 
 Token rotation stays off: a user token then never expires, and connect uses it until Slack refuses it (`invalid_auth`, `token_revoked`), when the account asks its owner to sign in again.
 
@@ -190,15 +190,15 @@ The app asks for nearly everything a person can do in their workspace, so the wo
 | `dnd:read`, `dnd:write`, `users:write`, `users.profile:write` | Do Not Disturb, presence, status and profile |
 | `emoji:read`, `usergroups:read`, `usergroups:write`, `team:read` | custom emoji, user groups, the workspace |
 
-`more_scopes` needs a Connect that knows the field; an older one asks for `scopes` alone. An app made before this list grew needs the new scopes added under **OAuth & Permissions**, **User Token Scopes**. Restart Connect to load a changed declaration. Then, for each workspace, choose **Reconnect** in the account's menu and approve the new permissions at Slack.
+`more_scopes` needs a Connect that knows the field; an older one asks for `scopes` alone. An app made before this list grew needs the new scopes added under **OAuth & Permissions**, **User Token Scopes**. Restart Connect to load a changed declaration. Then, for each workspace, choose **Sign in again** in the account's menu and approve the new permissions at Slack.
 
 ## Signing in
 
-1. Open **Connections** in iii's console. In the **Slack** row, set up the app as above, then choose **Connect Slack**.
+1. Open **Connections** in iii's console. In the **Slack** row, choose **Add account**, with the app added as above, and sign in.
 2. In the new tab, choose the workspace and consent at Slack. If Slack asks you to request admin approval, wait for approval and connect again.
 3. Return to **Connections**. The account shows **Connected**, and `slack` has its token.
 
-For another workspace, add its app first, pick it under **Client for the next sign-in**, then choose **Add another Slack account**. With another workspace's app, Slack refuses the sign-in.
+For another workspace, choose **Add account** again and, under **OAuth app**, choose **Add OAuth app** for that workspace's own. With another workspace's app, Slack refuses the sign-in.
 
 `slack` uses `default_workspace` when a call names no workspace, whichever account is active on **Connections**.
 
@@ -215,6 +215,6 @@ Connect can wait for one more decision before it copies a token: declare `delive
 }
 ```
 
-The account then shows **Not in use yet** until its member opens **Review** and chooses **Allow slack** for exactly that account and those rights. A changed list of rights takes the copy back until they allow it again. It also keeps every other worker from sending requests with this sign-in through `connect::request`, which with `store_as` any worker on the engine can do, as with most other services.
+The account's row then says that nothing uses it until its member chooses **Allow** there and **Allow slack** for exactly that account and those rights. A changed list of rights takes the copy back until they allow it again. It also keeps every other worker from sending requests with this sign-in through `connect::request`, which with `store_as` any worker on the engine can do, as with most other services.
 
 It needs [Connect's Allow page](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#every-route-goes-through-the-connections-page): list the member's Tailscale login in `CONNECT_ALLOW_LOGINS`, and set `tailnet_url` if `public_url` is outside the tailnet. `connect::declared::status` then says `deliver: "on_allow"`; an older Connect that does not say it ignores the field and makes no copy.

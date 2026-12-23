@@ -7,26 +7,55 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
-import type { Account } from "../../ui/src/suites.ts";
 import { answers, keyAccount, service } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
+import {
+  dialogButtons,
+  dialogText,
+  menuOf,
+  pressInDialog,
+  pressInMenu,
+} from "./one-dialog.ts";
 
 const site = "network";
 
-interface World {
-  open: boolean;
-  status: Account["status"];
+interface SigningIn {
+  first?: true;
+  tab?: string;
 }
 
 /** Connections opened afresh while the account's sign-in is open; `open` false once it ended. */
-const opened = async (tab?: string, checking = false) => {
-  const world: World = { open: true, status: "needs_sign_in" };
+const opened = async ({
+  checking = false,
+  first = false,
+  tab,
+  works = false,
+}: {
+  readonly checking?: boolean;
+  /** Whether the account never had a session. */
+  readonly first?: boolean;
+  readonly tab?: string;
+  /** Whether the account's session from before still works. */
+  readonly works?: boolean;
+} = {}) => {
+  const world = {
+    kept: true,
+    open: true,
+    status: works ? "connected" : "needs_sign_in",
+  };
   const reply = answers([]);
   const finished: unknown[] = [];
+  const removed: unknown[] = [];
+  const started: unknown[] = [];
   const client = fakeConsole((id, payload) => {
     if (id === "connect::services::list") {
       return {
-        services: [{ ...service(site, "Network", "web"), accounts: ["main"] }],
+        services: [
+          {
+            ...service(site, "Network", "web"),
+            accounts: world.kept ? ["main"] : [],
+          },
+        ],
       };
     }
     if (id === "connect::accounts::list") {
@@ -35,16 +64,24 @@ const opened = async (tab?: string, checking = false) => {
         identity_unknown: _unknown,
         ...account
       } = keyAccount(site, "main");
-      const row: Account = {
-        ...account,
-        proof: world.status === "connected" ? "proved" : "none",
-        reason: "It has not been signed in yet.",
-        status: world.status,
-      };
-      const signingIn = tab === undefined ? {} : { tab };
-      return {
-        accounts: [world.open ? { ...row, signing_in: signingIn } : row],
-      };
+      // Connect drops the reason once the account connects.
+      const row =
+        world.status === "connected"
+          ? { ...account, proof: "proved" }
+          : {
+              ...account,
+              reason: "It has not been signed in yet.",
+              status: world.status,
+            };
+      const signingIn: SigningIn = {};
+      if (tab !== undefined) {
+        signingIn.tab = tab;
+      }
+      if (first) {
+        signingIn.first = true;
+      }
+      const listed = world.open ? { ...row, signing_in: signingIn } : row;
+      return { accounts: world.kept ? [listed] : [] };
     }
     if (id === "connect::accounts::web-continue") {
       finished.push(payload);
@@ -55,6 +92,23 @@ const opened = async (tab?: string, checking = false) => {
       world.status = "connected";
       return { continued: true };
     }
+    if (id === "connect::accounts::remove") {
+      removed.push(payload);
+      world.kept = false;
+      return { account: "main", removed: true, service: site };
+    }
+    if (id === "connect::accounts::web-sign-in") {
+      started.push(payload);
+      return {
+        account: "main",
+        attempt: "try-2",
+        state: "signing_in",
+        tab: "tab-2",
+      };
+    }
+    if (id === "connect::accounts::attempt") {
+      return { service: site, state: "waiting" };
+    }
     return reply(id, payload);
   });
   const page = await mountConnections(client, { panels: true });
@@ -64,27 +118,29 @@ const opened = async (tab?: string, checking = false) => {
   await vi.waitFor(() => {
     assert.match(text(), /Network/u);
   });
-  return { finished, page, text };
+  return { client, finished, page, removed, started, text };
 };
 
-/** What the account's menu offers. */
-const menu = async (page: Awaited<ReturnType<typeof opened>>["page"]) => {
-  await page.press("More for Network at Network");
-  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
-    (item) => item.textContent
-  );
-};
+const FINISH = "I'm signed in to Network";
+const OVER = "Try the Network sign-in again";
+const CANCEL = "Cancel the Network sign-in";
 
 test("a page opened while a sign-in waits says so and offers to finish it, never another one", async () => {
-  const { finished, page, text } = await opened("tab-1");
-  assert.match(text(), /Waiting for you to sign in/u);
-  assert.doesNotMatch(text(), /Needs sign-in|has not been signed in yet/u);
-  assert.doesNotMatch(text(), /Sign in again|Reconnect/u);
-  await page.press("Open the sign-in tab of Network at Network");
+  const { finished, page, text } = await opened({ tab: "tab-1" });
+  assert.match(text(), /Sign in at Network in the tab that opened/u);
+  assert.doesNotMatch(text(), /has not been signed in yet/u);
+  // Nothing beside it starts another.
+  assert.equal(
+    [...page.container.querySelectorAll("li button")].some(
+      ({ textContent }) => textContent === "Sign in again"
+    ),
+    false
+  );
+  await page.press("Open the tab of the Network sign-in");
   assert.deepEqual(page.opened, [
     { context: { sessionId: "tab-1" }, pageId: "browser" },
   ]);
-  await page.press("I'm signed in: Network at Network");
+  await page.press(FINISH);
   assert.deepEqual(finished, [{ account: "main", service: site }]);
   await vi.waitFor(async () => {
     await act(async () => {
@@ -92,7 +148,7 @@ test("a page opened while a sign-in waits says so and offers to finish it, never
     });
     assert.match(text(), /Connected/u);
   });
-  assert.doesNotMatch(text(), /Waiting for you|I'm signed in/u);
+  assert.doesNotMatch(text(), /in the tab that opened|I'm signed in/u);
 });
 
 test("without a known tab the row still lets the person say they are signed in", async () => {
@@ -102,20 +158,93 @@ test("without a known tab the row still lets the person say they are signed in",
 });
 
 test("while the site is still being asked the row goes on saying the sign-in is open", async () => {
-  const { finished, page, text } = await opened("tab-1", true);
-  await page.press("I'm signed in: Network at Network");
-  await page.press("I'm signed in: Network at Network");
+  const { finished, page, text } = await opened({
+    checking: true,
+    tab: "tab-1",
+  });
+  await page.press(FINISH);
+  await page.press(FINISH);
   assert.equal(finished.length, 2);
-  assert.match(text(), /Waiting for you to sign in/u);
+  assert.match(text(), /in the tab that opened/u);
   assert.match(text(), /Open the tab/u);
-  assert.doesNotMatch(text(), /Needs sign-in|Stop waiting/u);
-  const items = await menu(page);
-  assert.ok(items.includes("Start the sign-in over"));
+  assert.equal(page.button(OVER).disabled, false);
 });
 
-test("a sign-in whose tab no longer works can be started over from the account's menu", async () => {
-  const { page } = await opened("tab-1");
-  const items = await menu(page);
-  assert.ok(items.includes("Start the sign-in over"));
-  assert.ok(!items.includes("Reconnect"));
+for (const [where, press] of [
+  [
+    "its row",
+    async (page: { press: (label: string) => Promise<void> }) => {
+      await page.press(OVER);
+    },
+  ],
+  [
+    "the account's menu",
+    async (page: { press: (label: string) => Promise<void> }) => {
+      await pressInMenu(page.press, "Account at Network", "Sign in again");
+    },
+  ],
+] as const) {
+  test(`a sign-in whose tab no longer works can be started over from ${where}`, async () => {
+    const { page, started } = await opened({ tab: "tab-1" });
+    await press(page);
+    assert.deepEqual(started, [
+      { account: "main", again: true, service: site },
+    ]);
+    await vi.waitFor(() => {
+      assert.deepEqual(page.opened.at(-1), {
+        context: { sessionId: "tab-2" },
+        pageId: "browser",
+      });
+    });
+  });
+}
+
+test("the menu of an account that is signing in has the same entries as any other", async () => {
+  const { page } = await opened({ tab: "tab-1" });
+  assert.deepEqual(await menuOf(page.press, "Account at Network"), [
+    "Rename",
+    "Sign in again",
+    "What it may do",
+    "Limits",
+    "Remove",
+  ]);
+});
+
+test("Add account starts no second sign-in beside an open one, and says why", async () => {
+  const { page, started, text } = await opened({ tab: "tab-1" });
+  await page.press("Add account for Network");
+  assert.match(dialogText(), /A sign-in is already open\./u);
+  assert.deepEqual(dialogButtons(), ["Close", "Cancel"]);
+  await pressInDialog("Cancel");
+  assert.deepEqual(started, []);
+  assert.match(text(), /in the tab that opened/u);
+});
+
+test("Cancel ends a first sign-in with the account it was for, which has nothing to lose", async () => {
+  const { client, page, removed, text } = await opened({
+    first: true,
+    tab: "tab-1",
+  });
+  await page.press(CANCEL);
+  assert.deepEqual(removed, [{ account: "main", service: site }]);
+  await act(async () => {
+    await client.fire("connect::accounts::on-changed", {
+      account: "main",
+      at: "2026-01-01T00:00:00Z",
+      message: "",
+      service: site,
+      status: "removed",
+    });
+  });
+  await vi.waitFor(() => {
+    assert.doesNotMatch(text(), /in the tab that opened/u);
+  });
+});
+
+test("an account with a session is never removed to end its new sign-in, and says it works", async () => {
+  const { page, removed, text } = await opened({ tab: "tab-1", works: true });
+  assert.match(text(), /Connected/u);
+  assert.match(text(), /To give up, leave it: it ends by itself/u);
+  assert.throws(() => page.button(CANCEL));
+  assert.deepEqual(removed, []);
 });

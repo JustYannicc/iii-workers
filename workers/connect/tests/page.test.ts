@@ -271,6 +271,7 @@ test("a sign-in asks connect for its link and opens it in a tab of its own, wait
     {
       account: "main",
       attempt: "example-attempt",
+      beside: ["main"],
       name: "Todoist",
       suite: "todoist",
       retry: { kind: "sign-in", input: { service: "todoist" } },

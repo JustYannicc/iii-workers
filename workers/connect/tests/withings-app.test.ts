@@ -43,7 +43,6 @@ test("the shared setup shows the callback and requires the secret before offerin
       const [ready] = signInsOf(listed.services, [], [saved]);
       assert.ok(ready?.givenApp);
       assert.equal(ready.needsApp, undefined);
-      assert.equal(ready.importHere, undefined);
     }).pipe(Effect.provide(world.layer))
   );
 });

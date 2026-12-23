@@ -1,8 +1,8 @@
 // Where a declared row stands for the person, and what it says: the Services card counts Kept and
 // Connected as connected, a key given once as neither connected nor to connect, since nothing here
-// can check it, and files every other row under exactly one tab by whether it still needs the person; each sentence says what its badge does not; a day from another
-// year says its year; a key given once reads the lists again; and a copy of one name offers both
-// another account and a replacement key.
+// can check it, and files every other row under exactly one tab by whether it still needs the
+// person; each sentence says what its badge does not; a day from another year says its year; a key
+// given once reads the lists again; and a copy of one name takes both another account and a new key.
 import assert from "node:assert/strict";
 
 import * as Effect from "effect/Effect";
@@ -15,27 +15,20 @@ import {
   declaredLines,
   declaredStanding,
   lostBySwitch,
-  startReplacing,
   UNCHECKED,
   waitsOnKey,
 } from "../ui/src/declared.ts";
 import type { Standing } from "../ui/src/declared.ts";
-import {
-  accountLook,
-  canCheckNow,
-  checkLine,
-  suiteLook,
-  needsAttention,
-  reconnectPlace,
-  suitesUnder,
-} from "../ui/src/look.ts";
-import { nextStep, rowOffers } from "../ui/src/next-step.ts";
+import { done, needsAttention, suitesUnder } from "../ui/src/look.ts";
+import { statusFrom } from "../ui/src/one-flow/account-status.ts";
+import { accountsFrom, serviceFrom } from "../ui/src/one-flow/from-rows.ts";
+import type { Given } from "../ui/src/one-flow/service.ts";
+import { replacedBy, signInFrom } from "../ui/src/one-flow/to-connect.ts";
 import { serviceRows } from "../ui/src/service-list.ts";
 import { linkKeyHere, pastedOnce, shown, snapshot } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type {
   AccountRow,
-  Action,
   DeclaredRow,
   ServiceEntry,
   SuiteRow,
@@ -194,6 +187,9 @@ const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
   ],
 ];
 
+/** What the dialog hands on where nothing was asked. */
+const NOTHING: Given = { asked: {}, leftOut: [] };
+
 const TABS_OF: Readonly<
   Record<Standing, readonly ("connected" | "attention" | "available")[]>
 > = {
@@ -203,14 +199,14 @@ const TABS_OF: Readonly<
   unchecked: [],
 };
 
-test("a pending switch that needs sign-in asks the person to reconnect", () => {
+test("a pending switch that needs sign-in asks the person to sign in again", () => {
   const pending = {
     ...ACCOUNT,
     deliveryPending: true,
     needsPerson: true,
   } as const;
   const line = declaredAccountLine(row(KEPT, [pending]), pending);
-  assert.match(line ?? "", /Reconnect/u);
+  assert.match(line ?? "", /^Sign in again/u);
   assert.doesNotMatch(line ?? "", /next check/u);
 });
 
@@ -358,49 +354,25 @@ test("a key given once reads the lists again: connect raises nothing the page he
   assert.equal(reads(), 2);
 });
 
-test("a copy of one name offers another account and keeps Replace key on each account", () => {
-  const kept = row(KEPT, [ACCOUNT]);
-  assert.equal(rowOffers(kept), "another");
-  assert.deepEqual(reconnectPlace(kept, ACCOUNT), {
-    byKey: false,
-    inMenu: false,
-    onRow: false,
-    replaceKey: true,
-  });
-  // Connected as well as Kept.
-  assert.equal(
-    reconnectPlace(row({ ...KEY, oneCopy: true }, [ACCOUNT]), ACCOUNT)
-      .replaceKey,
-    true
-  );
-  // A copy per account keeps another account, and Replace key too: a key's account has no
-  // sign-in to reconnect with, in its menu or anywhere.
-  const perAccount = row(KEY, [ACCOUNT]);
-  assert.equal(rowOffers(perAccount), "another");
-  assert.deepEqual(reconnectPlace(perAccount, ACCOUNT), {
-    byKey: false,
-    inMenu: false,
-    onRow: false,
-    replaceKey: true,
-  });
-  // Not while it needs the person (Reconnect on the row pastes its key), nor when it is held.
+test("a declared key takes another account and a new key for each it has, unless it is held", () => {
+  for (const declared of [KEPT, { ...KEY, oneCopy: true as const }, KEY]) {
+    const suite = row(declared, [ACCOUNT]);
+    const { blocked, cannotStart } = serviceFrom(suite);
+    assert.equal(blocked, undefined);
+    assert.equal(cannotStart, undefined);
+    assert.equal(accountsFrom(suite)[0]?.cannot, undefined);
+  }
   const failed = { ...ACCOUNT, needsPerson: true };
-  assert.deepEqual(reconnectPlace(row(KEPT, [failed]), failed), {
-    byKey: true,
-    inMenu: false,
-    onRow: false,
-    replaceKey: false,
+  assert.deepEqual(statusFrom(row(KEPT, [failed]), failed), {
+    fix: { does: "sign-in" },
+    state: "needs_sign_in",
   });
-  assert.equal(
-    reconnectPlace(row({ ...KEPT, held: true }, [ACCOUNT]), ACCOUNT).replaceKey,
-    false
-  );
-  // A sign-in's row has no key to replace.
-  const { keyHere: _key, ...signsIn } = kept;
-  assert.equal(reconnectPlace(signsIn, ACCOUNT).replaceKey, false);
+  const held = row({ ...KEPT, held: true }, [failed]);
+  assert.deepEqual(accountsFrom(held)[0]?.cannot, ["again", "app"]);
+  assert.deepEqual(statusFrom(held, failed), { state: "needs_sign_in" });
 });
 
-test("Replace key sends the key for its account, so connect keeps it there rather than naming one anew", async () => {
+test("a new key is sent for its account, so connect keeps it there rather than naming one anew", async () => {
   const console = fakeConsole(() => ({
     account: "example-com",
     connected_at: GIVEN_AT,
@@ -449,22 +421,16 @@ test("a key kept where the copy goes that this page may not read says so and wha
     assert.deepEqual(declaredLines(suite), [
       "A key for this is already kept on this server, and this page can't replace it. Remove it on the server first, then connect it here.",
     ]);
-    assert.deepEqual(suiteLook(suite), {
-      label: "Already kept",
-      status: "error",
-    });
-    assert.equal(rowOffers(suite), "none");
-    assert.equal(nextStep(suite), null);
+    assert.equal(serviceFrom(suite).blocked, declaredLines(suite).join(" "));
+    assert.equal(serviceFrom(suite).note, undefined);
+    assert.equal(declaredStanding(suite), "attention");
   }
 });
 
 test("a key kept where the copy goes that this page may not read wins over a stopped or unknown worker, in one line; a store that could not say is said as that, with the paste still offered", () => {
   for (const owner of ["not_running", "unknown"] as const) {
     const suite = row({ ...ONCE, keptUnreadable: true, owner });
-    assert.deepEqual(suiteLook(suite), {
-      label: "Already kept",
-      status: "error",
-    });
+    assert.equal(declaredStanding(suite), "attention");
     assert.deepEqual(declaredLines(suite), [
       "A key for this is already kept on this server, and this page can't replace it. Remove it on the server first, then connect it here.",
     ]);
@@ -473,43 +439,31 @@ test("a key kept where the copy goes that this page may not read wins over a sto
   assert.deepEqual(declaredLines(unknown), [
     "This page couldn't check whether a key for this is already kept on this server. A paste is tried as usual; look again in a moment.",
   ]);
-  assert.equal(rowOffers(unknown), "first");
+  assert.equal(serviceFrom(unknown).blocked, undefined);
+  assert.equal(serviceFrom(unknown).note, declaredLines(unknown).join(" "));
 });
 
-test("an account's row offers nothing connect would refuse: Already kept and held offer nothing; a stopped worker or a store that could not say still offers Replace key", () => {
-  const nothing = {
-    byKey: false,
-    inMenu: false,
-    onRow: false,
-    replaceKey: false,
-  };
-  for (const declared of [
-    { ...KEPT, keptUnreadable: true as const },
-    { ...KEPT, held: true as const },
-  ]) {
-    assert.deepEqual(
-      reconnectPlace(row(declared, [ACCOUNT]), ACCOUNT),
-      nothing
-    );
-  }
-  for (const declared of [
-    { ...KEPT, owner: "not_running" as const },
-    { ...KEPT, owner: "unknown" as const },
-    { ...KEPT, keptUnknown: true as const },
-  ]) {
+test("an account is offered nothing connect would refuse: not while its key is already kept or it is held; a stopped worker or a store that could not say takes a new key still", () => {
+  for (const [declared, cannot] of [
+    [{ ...KEPT, keptUnreadable: true }, ["again", "app"]],
+    [{ ...KEPT, held: true }, ["again", "app"]],
+    [{ ...KEPT, owner: "not_running" }, undefined],
+    [{ ...KEPT, owner: "unknown" }, undefined],
+    [{ ...KEPT, keptUnknown: true }, undefined],
+  ] as const) {
+    const suite = row(declared, [ACCOUNT]);
+    assert.deepEqual(accountsFrom(suite)[0]?.cannot, cannot);
     assert.equal(
-      reconnectPlace(row(declared, [ACCOUNT]), ACCOUNT).replaceKey,
-      true
+      serviceFrom(suite).blocked !== undefined,
+      cannot !== undefined
     );
   }
 });
 
 test("a sole account whose copy is not confirmed never reads as connected on its service", () => {
   const pending = row(KEY, [{ ...ACCOUNT, deliveryPending: true }]);
-  assert.deepEqual(suiteLook(pending), {
-    label: "Not in use yet",
-    status: "error",
-  });
+  assert.equal(accountsFrom(pending)[0]?.status.state, "error");
+  assert.equal(done(pending), false);
 });
 
 test("a pending switch says what the person has to do when no check can finish it", () => {
@@ -538,7 +492,7 @@ test("a pending switch says what the person has to do when no check can finish i
   assert.ok(off !== undefined && pending !== undefined);
   assert.match(
     declaredAccountLine(off, pending) ?? "",
-    /^Turn on Files for this account to finish the switch\./u
+    /^Turn on Files under What it may do in its menu to finish the switch\./u
   );
   // A later service of the sign-in waits for the person's Allow.
   const url = "https://connect.example.com/connect/deliver?service=mail";
@@ -590,7 +544,7 @@ const acme = (
 const CANNOT_REPLACE =
   /^A key for Mail is already kept on this server, and this page can't replace it\./u;
 
-test("a sign-in replaces the key kept elsewhere of the very service it blocks, and asks for no other", async () => {
+test("a sign-in replaces the key kept elsewhere of the very service it blocks, and asks for no other", () => {
   const { home, suite } = acme("sign_in", { Files: COPIED, Mail: BLOCKED });
   assert.equal(home.keptElsewhere, true);
   assert.equal(home.again?.input.service, "mail");
@@ -598,40 +552,13 @@ test("a sign-in replaces the key kept elsewhere of the very service it blocks, a
   assert.equal(waitsOnKey(suite, "home", "files"), false);
   // Another account of the sign-in waits on neither.
   assert.equal(waitsOnKey(suite, "work", "mail"), false);
-  const asked: string[] = [];
-  const consented: (readonly [string | undefined, string])[] = [];
-  const started: Action[] = [];
-  const start = async (action: Action | undefined) => {
-    assert.ok(action !== undefined);
-    await startReplacing(
-      suite,
-      action,
-      true,
-      async () => {
-        asked.push(action.input.service);
-        return await Promise.resolve(true);
-      },
-      async (account, at) => {
-        consented.push([account, at]);
-        return await Promise.resolve("consent");
-      },
-      (sent) => {
-        started.push(sent);
-      }
-    );
-  };
-  await start(home.again);
-  await start(home.turnOn.find((each) => each.service === "notes")?.action);
-  assert.deepEqual(asked, ["mail"]);
-  // The consent is for the very account and service that sign-in is for.
-  assert.deepEqual(consented, [["home", "mail"]]);
-  assert.deepEqual(
-    started.map(({ input, replace }) => [input.service, replace]),
-    [
-      ["mail", "consent"],
-      ["notes", undefined],
-    ]
+  // Its sign-in replaces that very service's key, and turning another on replaces none.
+  assert.equal(replacedBy(suite, home, NOTHING), "mail");
+  assert.equal(
+    replacedBy(suite, home, { ...NOTHING, turnsOn: ["notes"] }),
+    undefined
   );
+  assert.equal(signInFrom(suite, home, NOTHING).input.service, "mail");
 });
 
 test("a pasted key always goes to the service its row is drawn from, whatever another one's copy waits on", () => {
@@ -645,7 +572,7 @@ test("a pasted key always goes to the service its row is drawn from, whatever an
   assert.equal(waitsOnKey(own.suite, "home"), true);
 });
 
-test("a key kept where a service that is off would go asks for no reconnect", () => {
+test("a key kept where a service that is off would go asks for no new sign-in", () => {
   const { home } = acme("sign_in", { Files: BLOCKED, Mail: COPIED }, ["mail"]);
   assert.equal(home.keptElsewhere, undefined);
   assert.equal(home.again?.input.service, "mail");
@@ -689,14 +616,14 @@ test("only the account a name follows is asked to replace the key kept there", (
   assert.equal(waitsOnKey(suite, "work"), false);
 });
 
-test("no account is told to reconnect while its row offers no reconnect", () => {
+test("no account is told to sign in again while its row does not offer it", () => {
   for (const stuck of [{ held: true }, { kept_unreadable: true }] as const) {
     const { home, suite } = acme("sign_in", {
       Files: { ...COPIED, ...stuck },
       Mail: BLOCKED,
     });
     assert.equal(home.keptElsewhere, undefined);
-    assert.equal(reconnectPlace(suite, home).onRow, false);
+    assert.deepEqual(accountsFrom(suite)[0]?.cannot, ["again", "app"]);
     assert.match(declaredAccountLine(suite, home) ?? "", CANNOT_REPLACE);
   }
 });
@@ -755,7 +682,7 @@ test("an account's line names only what its row offers", () => {
   ]) {
     const line = declaredAccountLine(suite, stuck) ?? "";
     assert.notEqual(line, "");
-    assert.doesNotMatch(line, /\b(?:Reconnect|Turn on|Paste)\b/u);
+    assert.doesNotMatch(line, /\b(?:Sign in again|Turn on|Paste)\b/u);
   }
 });
 
@@ -767,29 +694,13 @@ const PER_ACCOUNT = {
   readers: "owner",
 } as const;
 
-test("turning a service on asks for the key kept where this account's copy of it goes", async () => {
+test("turning a service on asks for the key kept where this account's copy of it goes", () => {
   const { home, suite } = acme("sign_in", { Files: PER_ACCOUNT }, ["mail"]);
   // The account's row waits on nothing: that service is off.
   assert.equal(home.keptElsewhere, undefined);
-  const turnOn = home.turnOn.find((each) => each.service === "files")?.action;
-  assert.ok(turnOn !== undefined);
-  const consented: (readonly [string | undefined, string])[] = [];
-  const started: Action[] = [];
-  await startReplacing(
-    suite,
-    turnOn,
-    true,
-    async () => await Promise.resolve(true),
-    async (account, at) => {
-      consented.push([account, at]);
-      return await Promise.resolve("consent");
-    },
-    (sent) => {
-      started.push(sent);
-    }
-  );
-  assert.deepEqual(consented, [["home", "files"]]);
-  assert.deepEqual(started, [{ ...turnOn, replace: "consent" }]);
+  const adding = { ...NOTHING, turnsOn: ["files"] };
+  assert.equal(replacedBy(suite, home, adding), "files");
+  assert.equal(signInFrom(suite, home, adding).input.service, "files");
 });
 
 /** One sign-in whose Files cannot be connected yet, beside the services `others` names. */
@@ -817,7 +728,7 @@ const filesNotYet = (
 test("an account whose copy is blocked never reads as connected while its service cannot sign in", () => {
   const { home, suite } = filesNotYet(PER_ACCOUNT, [], ["files"]);
   const { deliveryPending: _pending, ...settled } = home;
-  assert.equal(accountLook(suite, settled)?.label, "Not in use yet");
+  assert.equal(statusFrom(suite, settled).state, "error");
   assert.equal(
     declaredStanding({ ...suite, accounts: [settled] }),
     "attention"
@@ -841,7 +752,7 @@ test("a key kept for another account's name is not what the chosen account waits
   });
   assert.match(
     declaredAccountLine(suite, { ...home, needsPerson: true }) ?? "",
-    /^Reconnect this account to use it\./u
+    /^Sign in again to use this account\./u
   );
 });
 
@@ -893,7 +804,7 @@ test("a switch that one free name can finish is not blamed on another that is st
   const turnsOn = acme("sign_in", copied, ["notes"]);
   assert.match(
     declaredAccountLine(turnsOn.suite, turnsOn.home) ?? "",
-    /^Turn on Files for this account to finish the switch\./u
+    /^Turn on Files under What it may do in its menu to finish the switch\./u
   );
   // One paste turns on every service that takes the key, the stuck one too.
   const pastes = acme("key", copied, ["notes"]);
@@ -956,7 +867,7 @@ test("an account never reads as connected while the name declared for it holds a
     const { suite } = acme(takes, { Files: COPIED, Mail: named });
     const work = suite.accounts.find((each) => each.account === "work");
     assert.ok(work !== undefined);
-    assert.equal(accountLook(suite, work)?.label, "Not in use yet");
+    assert.equal(statusFrom(suite, work).state, "error");
     assert.match(declaredAccountLine(suite, work) ?? "", CANNOT_REPLACE);
     assert.equal(declaredStanding({ ...suite, accounts: [work] }), "attention");
     // It says nothing of an account that has that service off.
@@ -1137,15 +1048,15 @@ test("a switch is asked about only when it ends the Allow of a copy that is kept
   assert.equal(lostBySwitch(several.suite, several.work), undefined);
 });
 
-test("a row of one service reads as connected only while its active account is in use", () => {
-  assert.equal(suiteLook(oneService(COPIED).suite).status, "connected");
+test("a row of one service counts as connected only while its active account is in use", () => {
+  assert.equal(done(oneService(COPIED).suite), true);
   // The other account works, and gives the server nothing.
-  for (const [home, label] of [
-    [{ delivery_pending: true }, "Not in use yet"],
-    [{ status: "needs_sign_in" }, "Needs sign-in"],
+  for (const [home, state] of [
+    [{ delivery_pending: true }, "error"],
+    [{ status: "needs_sign_in" }, "needs_sign_in"],
   ] as const) {
     const { suite } = oneService(COPIED, home);
-    assert.equal(suiteLook(suite).label, label);
+    assert.equal(accountsFrom(suite)[0]?.status.state, state);
     assert.equal(declaredStanding(suite), "attention");
   }
   // Nor does one that works while the active one lacks what its service cannot do without.
@@ -1163,13 +1074,12 @@ test("a row of one service reads as connected only while its active account is i
     ...lacking,
     accounts: [active, { ...other, inputs: given }],
   };
-  assert.notEqual(suiteLook(beside).status, "connected");
   assert.equal(declaredStanding(beside), "attention");
-  // A copy per account is each account's own.
-  assert.equal(
-    suiteLook(oneService(PER_ACCOUNT, { status: "needs_sign_in" }).suite)
-      .status,
-    "connected"
+  // Each account still says its own: the other one works.
+  const both = oneService(PER_ACCOUNT, { status: "needs_sign_in" }).suite;
+  assert.deepEqual(
+    accountsFrom(both).map(({ status }) => status.state),
+    ["needs_sign_in", "connected"]
   );
 });
 
@@ -1190,7 +1100,7 @@ test("a key connect vouches for is done only once its service answered; kept, st
   );
 });
 
-test("a row that says Can't check says nothing of a check, and offers none", () => {
+test("an account nothing can tell of now is not called connected, says nothing of a check, and offers none", () => {
   for (const suite of [
     row({ ...KEY, owner: "not_running" }, [ACCOUNT]),
     row({ ...KEY, owner: "unknown" }, [ACCOUNT]),
@@ -1199,8 +1109,10 @@ test("a row that says Can't check says nothing of a check, and offers none", () 
     const [account] = suite.accounts;
     assert.ok(account);
     const checked = { ...account, provedAt: GIVEN_AT };
-    assert.equal(accountLook(suite, checked)?.label, "Can't check");
-    assert.equal(checkLine(suite, checked, Date.now()), undefined);
-    assert.equal(canCheckNow(suite, checked), false);
+    const [listed] = accountsFrom({ ...suite, accounts: [checked] });
+    assert.ok(listed);
+    assert.notEqual(listed.status.state, "connected");
+    assert.equal(listed.status.workedAt, undefined);
+    assert.equal(listed.checks, undefined);
   }
 });

@@ -1,27 +1,8 @@
-// How a declared service's row reads: a service whoever runs the engine declared for a worker that
-// does not register with connect. Connect says Connected only where it can vouch for it: while the
-// worker it belongs to runs, and only for a copy that worker reads. A copy nothing in iii reads is
-// Kept; a key given once is Not checked, since nothing here asks its service about it. No sentence
-// names a worker or where a key is kept. Plain data, so its tests need no browser.
-import type { ConnectionStatus } from "console-blocks/blocks/settings";
-
-import { failsUntilFixed, knownWho, lacksInput, proven } from "./suites.ts";
-import type { AccountRow, Action, DeclaredRow, SuiteRow } from "./suites.ts";
-
-/** A row's status, with the words shown in place of the status's own (look.ts's Look). */
-interface Look {
-  readonly status: ConnectionStatus;
-  readonly label?: string;
-}
-
-/** Neutral, never the connected look: what connect cannot vouch for. */
-const CANT_CHECK: Look = { label: "Can't check", status: "disconnected" };
-
-/** A key kept where the copy goes that no paste here can replace: the attention look. */
-const ALREADY_KEPT: Look = { label: "Already kept", status: "error" };
-
-/** An account whose copy waits on a key kept elsewhere: the attention look, as Needs sign-in. */
-const NOT_IN_USE: Look = { label: "Not in use yet", status: "error" };
+// What a declared service's row says: a service whoever runs the engine declared for a worker that
+// does not register with connect. No sentence names a worker or where a key is kept. Plain data, so
+// its tests need no browser.
+import { failsUntilFixed, lacksInput, proven } from "./suites.ts";
+import type { AccountRow, DeclaredRow, SuiteRow } from "./suites.ts";
 
 /** The person's words for a key already kept where a declared copy goes. */
 export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
@@ -34,9 +15,6 @@ export const UNCHECKED =
 export const KEPT_UNREADABLE =
   "A key for this is already kept on this server, and this page can't replace it. Remove it on the server first, then connect it here.";
 
-/** A key given once, stored by someone else, that cannot be the key this row takes. */
-const UNLIKE: Look = { label: "Needs attention", status: "error" };
-
 /** The person's words for it, with what to do. */
 const unlikeLine = (name: string): string =>
   `The key kept here doesn't look like a key for ${name}. Paste it again.`;
@@ -44,9 +22,6 @@ const unlikeLine = (name: string): string =>
 /** What a row says when the store could not say what is kept where its copy goes. */
 export const KEPT_UNKNOWN =
   "This page couldn't check whether a key for this is already kept on this server. A paste is tried as usual; look again in a moment.";
-
-/** What a paste over that key asks first. */
-export const REPLACE_IT = `${KEPT_ELSEWHERE} Replace it?`;
 
 /** A day as a person reads it: 19 December, with its year when that is not this one's. */
 export const dayOf = (at: string, now: Date = new Date()): string => {
@@ -90,61 +65,6 @@ export const waitsOnPage = (row: AccountRow): boolean =>
 const isGiven = (declared: DeclaredRow): boolean =>
   declared.givenAt !== undefined ||
   (declared.keptElsewhere && declared.keptUnlike !== true);
-
-/** A declared row's status, or none for a row that is not declared or reads as any other. */
-export const declaredLook = (
-  suite: SuiteRow,
-  working: readonly AccountRow[]
-): Look | undefined => {
-  const { declared } = suite;
-  if (declared === undefined) {
-    return undefined;
-  }
-  // A key kept there that no paste replaces wins over a worker stopped or unknown: it waits on
-  // someone, the other comes back by itself.
-  if (declared.held !== true && declared.keptUnreadable === true) {
-    return ALREADY_KEPT;
-  }
-  if (declared.held === true || declared.owner !== "running") {
-    return CANT_CHECK;
-  }
-  if (
-    working.length === 0 &&
-    suite.accounts.some((row) => row.reviewUnknown === true)
-  ) {
-    return CANT_CHECK;
-  }
-  if (
-    working.length === 0 &&
-    suite.accounts.some(
-      (row) =>
-        (waitsOnPage(row) || row.deliveryPending === true) && !row.needsPerson
-    )
-  ) {
-    return NOT_IN_USE;
-  }
-  if (declared.kind === "one_time") {
-    if (declared.keptUnlike === true) {
-      return UNLIKE;
-    }
-    if (declared.keptUnknown === true) {
-      return CANT_CHECK;
-    }
-    return {
-      label: isGiven(declared) ? "Not checked" : "Not given yet",
-      status: "disconnected",
-    };
-  }
-  if (declared.readers !== "none" || working.length === 0) {
-    return undefined;
-  }
-  // What the key can see, when there is one account to say it of.
-  const [only] = working;
-  const who = only === undefined ? undefined : knownWho(only);
-  return working.length === 1 && who !== undefined
-    ? { label: `Kept · can see ${who}`, status: "disconnected" }
-    : { label: "Kept", status: "disconnected" };
-};
 
 /**
  * Where a row stands for the person: nothing left to do, needs them, theirs to start, or given with
@@ -191,33 +111,20 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
   return vouched(suite) && !suite.accounts.some(proven) ? undefined : "done";
 };
 
-/** A declared row's account's status, or none for one that reads as any other. */
-export const declaredAccountLook = (
-  suite: SuiteRow,
-  row: AccountRow
-): Look | undefined => {
-  const { declared } = suite;
-  if (declared === undefined || row.needsPerson) {
-    return undefined;
-  }
-  if (declared.held === true || declared.owner !== "running") {
-    return CANT_CHECK;
-  }
-  if (row.reviewUnknown === true) {
-    return CANT_CHECK;
-  }
-  if (waitsOnPage(row) || row.deliveryPending === true) {
-    return NOT_IN_USE;
-  }
-  // One its service refuses reads as any other that is: what is wrong, not that it is kept.
-  return declared.readers === "none" && !failsUntilFixed(row)
-    ? { label: "Kept", status: "disconnected" }
-    : undefined;
-};
+/**
+ * Whether connect refuses every key and sign-in for a declared row: its entry is not one it can
+ * keep current, or a key it may not read is kept where the copy goes.
+ */
+export const takesNoKey = ({ declared }: SuiteRow): boolean =>
+  declared?.held === true || declared?.keptUnreadable === true;
 
-/** Whether an account's badge says it can't be checked, so nothing beside it speaks of a check. */
+/** Whether nothing can tell now how an account of a declared service is: its row says why. */
 export const cantCheck = (suite: SuiteRow, row: AccountRow): boolean =>
-  declaredAccountLook(suite, row) === CANT_CHECK;
+  suite.declared !== undefined &&
+  !row.needsPerson &&
+  (suite.declared.held === true ||
+    suite.declared.owner !== "running" ||
+    row.reviewUnknown === true);
 
 /**
  * Whether an account can be signed in again, or given a key, on its row now. A held declared row
@@ -232,16 +139,15 @@ export const canReconnect = (suite: SuiteRow, row: AccountRow): boolean =>
   row.siteBlocked !== true &&
   row.renewalBlocked !== true &&
   suite.cannotStart === undefined &&
-  suite.declared?.held !== true &&
-  suite.declared?.keptUnreadable !== true;
+  !takesNoKey(suite);
 
 /** What a chosen default waits for: only what its row offers is said to be the person's to do. */
 const pendingLine = (suite: SuiteRow, row: AccountRow): string => {
   const reconnects = canReconnect(suite, row);
   if (row.needsPerson) {
     return reconnects
-      ? "Reconnect this account to use it. Until then, an earlier sign-in may still be in use."
-      : "This account can't be reconnected here right now. Until it is, an earlier sign-in may still be in use.";
+      ? "Sign in again to use this account. Until then, an earlier sign-in may still be in use."
+      : "This account can't be signed in again here right now. Until it is, an earlier sign-in may still be in use.";
   }
   const needs = row.switchNeeds ?? [];
   if (suite.keyHere !== undefined && reconnects && needs.length > 0) {
@@ -251,7 +157,7 @@ const pendingLine = (suite: SuiteRow, row: AccountRow): string => {
     row.turnOn.some((each) => each.name === name)
   );
   return offered.length > 0
-    ? `Turn on ${offered.join(" or ")} for this account to finish the switch. A previous account may still be in use.`
+    ? `Turn on ${offered.join(" or ")} under What it may do in its menu to finish the switch. A previous account may still be in use.`
     : "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check. If this doesn't change, whoever runs this server needs to look at it.";
 };
 
@@ -285,8 +191,8 @@ export const declaredAccountLine = (
   }
   if (row.keptElsewhere === true) {
     return canReconnect(suite, row)
-      ? `Another ${suite.name} key for this account is already on this server. Reconnect to replace it.`
-      : `Another ${suite.name} key for this account is already on this server, and this account can't be reconnected here right now.`;
+      ? `Another ${suite.name} key for this account is already on this server. Sign in again to replace it.`
+      : `Another ${suite.name} key for this account is already on this server, and this account can't be signed in again here right now.`;
   }
   if (row.signInAgain === true) {
     return `This ${suite.name} account was connected somewhere other than this page. Sign it in again here before it can be used.`;
@@ -297,7 +203,7 @@ export const declaredAccountLine = (
   if (row.review !== undefined) {
     return row.review.url === undefined
       ? `Nothing uses this ${suite.name} account until you allow it, and allowing it is possible only from the tailnet. This server has no tailnet address set.`
-      : `Nothing uses this ${suite.name} account until you allow it. Review shows who would get it.`;
+      : `Nothing uses this ${suite.name} account until you allow it. The page that opens shows who would get it.`;
   }
   if (row.copyBlocked !== undefined) {
     return `A key for ${row.copyBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
@@ -336,13 +242,6 @@ export const withNext = (message: string, next?: string): string =>
   next === undefined || message.endsWith(next) || PASTE_AGAIN_END.test(message)
     ? message
     : `${message} ${next}`;
-
-/**
- * Whether a declared row is held: its entry refused, or the file unread. Then nothing on the row
- * can be done by the person: no key to paste, no account to connect.
- */
-export const heldDeclared = (suite: SuiteRow): boolean =>
-  suite.declared?.held === true;
 
 /** What a declared row says under its name, one sentence each. */
 export const declaredLines = (suite: SuiteRow): readonly string[] => {
@@ -388,57 +287,6 @@ export const declaredLines = (suite: SuiteRow): readonly string[] => {
   return lines;
 };
 
-/** A key sheet's title, and its button's words. */
-export interface SheetWords {
-  readonly button: string;
-  readonly title: string;
-}
-
-/**
- * An account's sheet names it as its row does. A first key is given once or connected.
- */
-export const pasteWords = (
-  suite: SuiteRow,
-  target?: { readonly action: "replace" | "reconnect"; readonly title: string }
-): SheetWords => {
-  if (target?.action === "reconnect") {
-    return {
-      button: "Reconnect",
-      title: `Reconnect ${target.title} at ${suite.name}`,
-    };
-  }
-  if (target !== undefined) {
-    if (suite.keyHere?.labels !== undefined) {
-      return {
-        button: "Replace secret",
-        title: `Replace the client secret for ${target.title} at ${suite.name}`,
-      };
-    }
-    return {
-      button: "Replace key",
-      title: `Replace the ${suite.name} key for ${target.title}`,
-    };
-  }
-  return suite.declared?.kind === "one_time"
-    ? {
-        button: isGiven(suite.declared) ? "Give a new key" : "Give the key",
-        title: `Give ${suite.name} its key`,
-      }
-    : { button: `Connect ${suite.name}`, title: `Connect ${suite.name}` };
-};
-
-/** What a paste's confirm is asked as: the question, and whether the person said yes. */
-export type AskReplace = (question: string) => Promise<boolean>;
-
-/**
- * A consent connect gives for the copy of an account (connect::accounts::replace-consent): bound
- * to that copy's name, used once. Undefined when connect gave none; the row says why.
- */
-export type GetConsent = (
-  account: string | undefined,
-  service: string
-) => Promise<string | undefined>;
-
 /** The service a row's paste, or its sign-in of nobody yet, is for. */
 const drawnAt = (suite: SuiteRow): string =>
   suite.keyHere?.service ?? suite.connect.input.service;
@@ -469,68 +317,4 @@ export const waitsOnKey = (
       : account === copyAccount;
   }
   return accounts.length === 0 || own?.isDefault === true;
-};
-
-/**
- * After the person's yes, a consent for exactly this account's copy; nothing on a no, or when
- * connect gave none.
- */
-const consentAfterYes = async (
-  ask: AskReplace,
-  consent: GetConsent,
-  account: string | undefined,
-  service: string
-): Promise<string | undefined> =>
-  (await ask(REPLACE_IT)) ? await consent(account, service) : undefined;
-
-/**
- * Sends a pasted key: over a key kept where a declared copy goes that connect did not write, only
- * once the person said replace, with the consent connect gave for that copy's name; else as it is.
- * Nothing is sent on a no. `account` is the account the paste is for, when its row is.
- */
-export const pasteKey = async <K extends object>(
-  suite: SuiteRow,
-  key: K,
-  ask: AskReplace,
-  consent: GetConsent,
-  send: (key: K & { readonly replace?: string }) => Promise<void>,
-  account?: string
-): Promise<void> => {
-  if (!waitsOnKey(suite, account)) {
-    await send(key);
-    return;
-  }
-  const given = await consentAfterYes(ask, consent, account, drawnAt(suite));
-  if (given !== undefined) {
-    await send({ ...key, replace: given });
-  }
-};
-
-/**
- * Starts a sign-in from a declared row. Where a key connect did not write is kept where its
- * account's copy goes, a sign-in confirmed in Connections asks first and carries the consent connect gave
- * for that copy's name; nothing starts on a no. A sign-in by external link starts at once,
- * in the click (a browser blocks a tab opened later), and connect's own page asks there instead.
- */
-export const startReplacing = async (
-  suite: SuiteRow,
-  action: Action,
-  onPage: boolean,
-  ask: AskReplace,
-  consent: GetConsent,
-  start: (action: Action) => void
-): Promise<void> => {
-  if (
-    action.kind !== "sign-in" ||
-    !waitsOnKey(suite, action.input.account, action.input.service) ||
-    !onPage
-  ) {
-    start(action);
-    return;
-  }
-  const { account, service } = action.input;
-  const given = await consentAfterYes(ask, consent, account, service);
-  if (given !== undefined) {
-    start({ ...action, replace: given });
-  }
 };

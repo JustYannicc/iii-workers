@@ -3,10 +3,7 @@
 // The other writes can still send the value in their holder.
 import assert from "node:assert/strict";
 
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Option from "effect/Option";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -18,9 +15,7 @@ import { sample } from "../ui/fixtures/sample.ts";
 import { NOT_CONNECTED } from "../ui/src/failure-words.ts";
 import {
   announcement,
-  checkImportHere,
   giveInput,
-  importHere,
   linkKeyHere,
   pastedOnce,
   problems,
@@ -284,45 +279,4 @@ test("a key saved on the page before, or an app without a secret, is refused wit
     notes: NOT_CONNECTED,
     zendesk: NOT_CONNECTED,
   });
-});
-
-const IMPORT = {
-  clientId: "google-app",
-  refreshToken: "secret://IMPORT_GOOGLE_HOME",
-} as const;
-
-/** What a form is shown when a write it ran fails: the failure's message. */
-const formSees = (exit: Exit.Exit<unknown, unknown>) => {
-  assert.ok(Exit.isFailure(exit));
-  const failure = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
-  return failure instanceof Error ? failure.message : undefined;
-};
-
-test("an import's dry run and the import itself, while not connected, send nothing and tell the form", async () => {
-  const google = suite("google");
-  await Promise.all(
-    DOWN.map(async (state) => {
-      const console = consoleIn(state);
-      const registry = console.registry();
-      registry.set(checkImportHere, { ...IMPORT, suite: google });
-      const checked = await settled(registry, checkImportHere);
-      registry.set(importHere, { ...IMPORT, suite: google });
-      const imported = await settled(registry, importHere);
-      assert.equal(formSees(checked), NOT_CONNECTED, state);
-      assert.equal(formSees(imported), NOT_CONNECTED, state);
-      assert.deepEqual(console.calls, [], state);
-      assert.equal(registry.get(announcement), null);
-    })
-  );
-});
-
-test("an import's dry run, once connected, goes to connect as before", async () => {
-  const console = consoleIn("connected");
-  const registry = console.registry();
-  registry.set(checkImportHere, { ...IMPORT, suite: suite("google") });
-  assert.ok(Exit.isSuccess(await settled(registry, checkImportHere)));
-  assert.deepEqual(
-    console.calls.map(({ functionId }) => functionId),
-    ["connect::accounts::import-check"]
-  );
 });

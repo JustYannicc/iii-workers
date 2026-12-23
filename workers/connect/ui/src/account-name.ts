@@ -72,11 +72,28 @@ export const accountNames = (
             identity(peer) === undefined
         ).length
       : 0;
-  return {
+  const names = {
     displayName: display,
     serviceName: earlier === 0 ? service : `${service} ${earlier + 1}`,
     named,
     who: account.identity.name,
     whoUnknown: who === undefined,
+  };
+  // Named after its service alone, by connect or here: the row says that name already.
+  const shown = slugOf(display ?? names.serviceName);
+  if (
+    named ||
+    (display === undefined && who !== undefined) ||
+    !generated(shown)
+  ) {
+    return names;
+  }
+  const count = /-(?<nth>\d+)$/u.exec(shown)?.groups?.nth;
+  return {
+    ...names,
+    nameless: {
+      addedAt: account.connected_at,
+      name: count === undefined ? "Account" : `Account ${count}`,
+    },
   };
 };

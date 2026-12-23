@@ -10,6 +10,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { onTestFinished, test } from "vitest";
 
 import { connectionsAt } from "../src/consoles.ts";
+import { accountChanged } from "../src/contracts.ts";
 import type { accountAttempt } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import {
@@ -133,11 +134,18 @@ test("opening Connections again does not say the same result again", () => {
 });
 
 /** The page after a tab came back: what connect answers for the attempt decides what it says. */
-const comesBack = async (attempt: typeof accountAttempt.output.Type) => {
+type Answer = typeof accountAttempt.output.Type;
+
+const comesBack = async (
+  attempt: () => Answer,
+  /** The account the page waits for, when it started the sign-in itself. */
+  account?: string,
+  meanwhile?: (console: ReturnType<typeof fakeConsole>) => Promise<void>
+) => {
   const console = fakeConsole((functionId) => {
     switch (functionId) {
       case "connect::accounts::attempt": {
-        return attempt;
+        return attempt();
       }
       case "connect::accounts::list": {
         return { accounts: sample.accounts };
@@ -164,7 +172,25 @@ const comesBack = async (attempt: typeof accountAttempt.output.Type) => {
   );
   const wait = waitForAttempt(eventFor("todoist"), read);
   assert.ok(wait !== undefined);
-  registry.set(waitState, wait);
+  registry.set(
+    waitState,
+    account === undefined || wait.type !== "start"
+      ? wait
+      : { ...wait, entry: { ...wait.entry, account } }
+  );
+  if (meanwhile !== undefined) {
+    await Effect.runPromise(
+      waitFor(
+        "the attempt to be read",
+        () =>
+          console.calls.some(
+            ({ functionId }) => functionId === "connect::accounts::attempt"
+          ),
+        { within: "5 seconds" }
+      )
+    );
+    await meanwhile(console);
+  }
   await Effect.runPromise(
     waitFor(
       "the row to stop waiting",
@@ -172,25 +198,98 @@ const comesBack = async (attempt: typeof accountAttempt.output.Type) => {
       { within: "5 seconds" }
     )
   );
-  return registry;
+  return Object.assign(registry, { fire: console.fire });
 };
 
 test("a sign-in the person cancelled says so on its row", async () => {
-  const registry = await comesBack({
+  const registry = await comesBack(() => ({
     reason: { key: "sign-in.declined", text: "planted-words" },
     service: "todoist",
     state: "failed",
-  });
+  }));
   const said = registry.get(problems).todoist ?? "";
   assert.match(said, /declined\. Try again/u);
   assert.ok(!said.includes("planted-words"));
 });
 
+const replaced: typeof accountAttempt.output.Type = {
+  reason: { key: "sign-in.replaced", text: "planted-words" },
+  service: "todoist",
+  state: "failed",
+};
+const connected = (account: string) => ({
+  account,
+  at: "2026-01-01T00:00:00Z",
+  message: "-",
+  service: "todoist",
+  status: "connected" as const,
+});
+
+test("that a newer sign-in took its place is said until that account connects", async () => {
+  const registry = await comesBack(() => replaced, "work");
+  const said = () => registry.get(problems).todoist;
+  assert.match(said() ?? "", /took this one's place/u);
+  await registry.fire(accountChanged.id, connected("home"));
+  assert.match(said() ?? "", /took this one's place/u);
+  await registry.fire(accountChanged.id, connected("work"));
+  await Effect.runPromise(
+    waitFor("the sentence to go", () => said() === undefined, {
+      within: "5 seconds",
+    })
+  );
+});
+
+test("an account that connects takes only that sentence away, not another its row says by then", async () => {
+  const registry = await comesBack(() => replaced, "work");
+  registry.set(problems, { todoist: "something else" });
+  await registry.fire(accountChanged.id, connected("work"));
+  await registry.fire(accountChanged.id, connected("work"));
+  assert.equal(registry.get(problems).todoist, "something else");
+});
+
+test("an account that connected before the page read that a newer sign-in took over is told nothing of it", async () => {
+  const waiting = { service: "todoist", state: "waiting" } as const;
+  let answer: typeof accountAttempt.output.Type = waiting;
+  const registry = await comesBack(
+    () => answer,
+    "work",
+    async ({ fire }) => {
+      answer = replaced;
+      await fire(accountChanged.id, connected("work"));
+    }
+  );
+  assert.equal(registry.get(problems).todoist, undefined);
+});
+
+test("one that still waited after its account connected is told when a later one takes its place", async () => {
+  const waiting = { service: "todoist", state: "waiting" } as const;
+  let answer: Answer = waiting;
+  const registry = await comesBack(
+    () => answer,
+    "work",
+    async (console) => {
+      const reads = () =>
+        console.calls.filter(
+          ({ functionId }) => functionId === "connect::accounts::attempt"
+        ).length;
+      const before = reads();
+      await console.fire(accountChanged.id, connected("work"));
+      await Effect.runPromise(
+        waitFor("it to be read again", () => reads() > before, {
+          within: "5 seconds",
+        })
+      );
+      answer = replaced;
+    }
+  );
+  assert.match(registry.get(problems).todoist ?? "", /took this one's place/u);
+});
+
 test("a sign-in that connected leaves no problem on its row", async () => {
-  const registry = await comesBack({
+  const registry = await comesBack(() => ({
     account: "main",
     service: "todoist",
     state: "done",
-  });
+  }));
   assert.equal(registry.get(problems).todoist, undefined);
 });

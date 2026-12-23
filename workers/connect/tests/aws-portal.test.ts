@@ -10,12 +10,12 @@ import { Effect, Exit, Option } from "effect";
 import { onTestFinished, test } from "vitest";
 
 import { services, storedAccount } from "../src/accounts.ts";
-import { portalOf } from "../src/aws-portal.ts";
 import type { Service } from "../src/contracts.ts";
 import { isCenter } from "../src/contracts.ts";
 import { startDeviceSignIn } from "../src/device-route.ts";
 import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
+import { portalOf } from "../src/identity-center-portal.ts";
 import { describeAws, startAwsStandIn } from "./aws-stand-in.ts";
 import { makeWorld, open } from "./harness.ts";
 

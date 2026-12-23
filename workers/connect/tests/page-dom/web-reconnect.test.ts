@@ -13,6 +13,7 @@ import { keepWaitingWebAccount } from "../../src/web-session-custody.ts";
 import { makeWorld, open } from "../harness.ts";
 import { answers, service } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
+import { pressInMenu } from "./one-dialog.ts";
 
 const site = "network";
 const network = {
@@ -24,7 +25,7 @@ const network = {
 const key = { service: site, account: "home" };
 const checked = "2026-01-01T00:00:00Z";
 
-test("Connections keeps a saved account on Connected through Stop waiting and expiry until a real sign-out", async () => {
+test("Connections keeps a saved account on Connected through Cancel and expiry until a real sign-out", async () => {
   const world = makeWorld();
   const { run, close } = open(world);
   onTestFinished(close);
@@ -89,30 +90,22 @@ test("Connections keeps a saved account on Connected through Stop waiting and ex
   const { list, find } = searchList(page.container);
   find("Network");
   const saved = () => {
-    const item = page.button("More for home at Network").closest("li");
+    const item = page.button("More for home").closest("li");
     assert.ok(item);
     assert.match(item.textContent, /Connected/u);
     assert.doesNotMatch(list()?.textContent ?? "", /Needs sign-in/u);
   };
   const retry = async () => {
-    await page.press("More for home at Network");
-    const menu = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ].find((e) => e.textContent === "Reconnect");
-    assert.ok(menu, document.body.textContent);
-    await act(async () => {
-      menu.click();
-      await Promise.resolve();
-    });
+    await pressInMenu(page.press, "home", "Sign in again");
     await vi.waitFor(() => {
-      assert.match(list()?.textContent ?? "", /Stop waiting/u);
+      assert.match(list()?.textContent ?? "", /I'm signed in/u);
     });
     saved();
   };
   await vi.waitFor(saved);
   await retry();
-  await page.press("Stop waiting for the Network sign-in");
-  assert.doesNotMatch(list()?.textContent ?? "", /Stop waiting/u);
+  await page.press("Cancel the Network sign-in");
+  assert.doesNotMatch(list()?.textContent ?? "", /I'm signed in/u);
   saved();
   await retry();
   await act(async () => {
@@ -126,7 +119,7 @@ test("Connections keeps a saved account on Connected through Stop waiting and ex
   await vi.waitFor(() => {
     assert.match(list()?.textContent ?? "", /sign-in expired/u);
   });
-  assert.doesNotMatch(list()?.textContent ?? "", /Stop waiting/u);
+  assert.doesNotMatch(list()?.textContent ?? "", /I'm signed in/u);
   saved();
   const signedOut = await run(
     applyWebState({
@@ -146,7 +139,7 @@ test("Connections keeps a saved account on Connected through Stop waiting and ex
   });
 });
 
-test("Reopen keeps the explicit Reconnect choice when the account still needs sign-in", async () => {
+test("Sign in after one that failed asks for the same account again, which still needs it", async () => {
   const reply = answers([]);
   const starts: unknown[] = [];
   const row = service(site, "Network", "web");
@@ -200,12 +193,11 @@ test("Reopen keeps the explicit Reconnect choice when the account still needs si
   });
   const page = await mountConnections(client, { panels: true });
   searchList(page.container).find("Network");
-  await page.press("Sign in again for home at Network");
-  const label = "Reopen the Network sign-in";
+  await page.press("Sign in again: home");
   await vi.waitFor(() => {
-    assert.equal(page.button(label).disabled, false);
+    assert.doesNotMatch(page.container.textContent, /I'm signed in/u);
   });
-  await page.press(label);
+  await page.press("Sign in again: home");
   const expected = { ...key, again: true };
   assert.deepEqual(starts, [expected, expected]);
   assert.equal(page.button("I'm signed in to Network").disabled, false);

@@ -1,4 +1,3 @@
-import { GOOGLE_REDIRECT } from "../../src/callback-words.ts";
 import type {
   AppRedirects,
   ClientEntry,
@@ -30,54 +29,15 @@ const agreedFrom = (
 };
 
 /** Where a new app is made: the service's own form, filled in, when it can be opened so. */
-const newAppFrom = (from: AppFrom | undefined): GetItRow | undefined => {
-  if (from?.new_url === undefined) {
-    return from;
-  }
-  const { new_url: url, ...rest } = from;
-  return { ...rest, url };
-};
-
-const appLink = (from: GetItRow | undefined): GetItRow | undefined =>
-  from?.url === undefined ? undefined : { url: from.url };
-
-/** Where to add the callbacks, for both a new app and one already given. */
-const appRedirects = (
-  client: ClientEntry,
-  setup: AppFrom | undefined,
-  registering = false
-): AppRedirects => {
-  // Registration steps can ask for a fresh secret. An existing app only needs its callback edited.
-  const from =
-    !registering && client.suite !== "google"
-      ? appLink(setup)
-      : newAppFrom(setup);
-  const app: Mutable<AppRedirects> = { redirect: client.redirect_uri };
-  // Only a service that names a form for new apps names, beside it, where the existing ones are:
-  // elsewhere the one page it names may be a guide, on which nobody finds an app.
-  if (!registering && setup?.new_url !== undefined) {
-    app.saved = true;
-  }
-  if (
-    client.suite === "google" &&
-    from?.how?.includes("Authorized redirect URIs") !== true
-  ) {
-    app.from = {
-      ...from,
-      how:
-        from?.how === undefined || !registering
-          ? GOOGLE_REDIRECT
-          : `${GOOGLE_REDIRECT} ${from.how}`,
-    };
-  } else if (from !== undefined) {
-    app.from = from;
-  }
-  return app;
-};
+const newAppFrom = ({
+  new_url: newUrl,
+  ...from
+}: AppFrom): NonNullable<AppRedirects["from"]> =>
+  newUrl === undefined ? from : { ...from, newUrl };
 
 type SuiteApps = Pick<
   SuiteRow,
-  "providerTab" | "clients" | "needsApp" | "givenApp" | "newApp" | "importHere"
+  "providerTab" | "clients" | "needsApp" | "givenApp" | "newApp"
 >;
 
 /** Setup rows have no ref. A client saved at a previous address can still be edited or removed. */
@@ -103,11 +63,10 @@ export const appOf = (
     const usable = item.state === "set";
     const client: Mutable<OAuthApp> = {
       accounts: item.accounts_bound,
-      firstSignIns: item.first_sign_ins,
       clientId: item.client_id,
       isDefault: usable && item.default,
       name: item.name,
-      redirects: { ...appRedirects(item, from), ...site },
+      redirects: { redirect: item.redirect_uri, ...site },
       ref: item.client_ref,
       secretSet: item.secret_set,
       site: item.site,
@@ -123,9 +82,12 @@ export const appOf = (
     result.clients = clients;
   }
   const setup: Mutable<AppRedirects> = {
-    ...appRedirects(entry, from, true),
+    redirect: entry.redirect_uri,
     ...site,
   };
+  if (from !== undefined) {
+    setup.from = newAppFrom(from);
+  }
   if (siteFrom !== undefined) {
     setup.siteFrom = siteFrom;
   }
@@ -145,15 +107,8 @@ export const appOf = (
       result.newApp = setup;
     }
   } else {
-    result.givenApp = appRedirects(entry, from);
+    result.givenApp = { redirect: entry.redirect_uri };
     result.newApp = setup;
-    const chosen = clients.find((client) => client.isDefault);
-    if (chosen !== undefined && first.id !== "withings") {
-      result.importHere =
-        first.site === undefined
-          ? { clientId: chosen.clientId }
-          : { site: first.site };
-    }
   }
   return result;
 };

@@ -17,6 +17,7 @@ import {
 import { getAccountLive } from "../src/functions.ts";
 import { defineService } from "../src/kit.ts";
 import { PinnedOwners } from "../src/service-owners.ts";
+import { stepsListLive } from "../src/steps-manage.ts";
 import { accountKey, stepAccounts } from "../src/steps-records.ts";
 import { PUBLIC_URL } from "./harness.ts";
 import {
@@ -300,6 +301,67 @@ test("a worker report renders its phrase without the login", async () => {
     [waiting]
   );
   assert.deepEqual(await get(steps, "b"), waiting);
+});
+
+test("a report that the service was not reached, or holds the account back, takes no sign-in from it and tells nobody", async () => {
+  const steps = stepsWorld({ caller: WORKER });
+  onTestFinished(steps.close);
+  const key = accountKey(SERVICE, "a");
+  const record = {
+    account: "a",
+    checked_at: "2026-01-02T00:00:00.000Z",
+    connected_at: "2026-01-01T00:00:00.000Z",
+    identity: { id: "71", name: "71" },
+    service: SERVICE,
+    status: "connected",
+  } as const;
+  success(await steps.run(stepAccounts.set(key, record)));
+  const raised = steps.world.events.length;
+  const reported = async (
+    kind?: "held_by_service" | "service_unavailable" | "sign_in_again"
+  ) => {
+    success(
+      await steps.run(
+        call(reportAccount, {
+          account: "a",
+          ...(kind === undefined ? undefined : { kind }),
+          ok: kind === undefined,
+          service: SERVICE,
+        })
+      )
+    );
+    // Read as the page's function answers it, whoever this world's caller is.
+    const { services: rows } = success(
+      await steps.run(stepsListLive.handler({}))
+    );
+    const [account] = rows[0]?.accounts ?? [];
+    assert.ok(account);
+    return account;
+  };
+  const away = await reported("service_unavailable");
+  assert.equal(away.status, "connected");
+  assert.equal(away.reason_key, "steps.report.unavailable");
+  // Nobody was reached, so the last answer is still the last.
+  assert.equal(away.checked_at, record.checked_at);
+  const held = await reported("held_by_service");
+  assert.equal(held.status, "connected");
+  assert.equal(held.reason_key, "steps.report.held");
+  assert.equal(
+    held.reason,
+    "Chat is holding this account back. Open Chat to see what it wants."
+  );
+  // Not reached since: it is held back until its service says otherwise.
+  const still = await reported("service_unavailable");
+  assert.equal(still.reason_key, "steps.report.held");
+  const works = await reported();
+  assert.deepEqual([works.status, works.reason], ["connected", undefined]);
+  assert.equal(steps.world.events.length, raised);
+  // One that needs a sign-in goes on needing it, whatever could not be reached.
+  await reported("sign_in_again");
+  const waits = await reported("service_unavailable");
+  assert.equal(waits.status, "needs_sign_in");
+  assert.equal(waits.reason_key, "steps.report.sign-in-again");
+  assert.equal(steps.world.events.length, raised + 1);
 });
 
 test("a worker's warning that the service will end an account shows its first day in both lists until it is withdrawn", async () => {

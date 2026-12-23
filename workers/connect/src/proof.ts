@@ -39,6 +39,14 @@ const rankOf = (service: Service) => {
 export const bestToProve = (members: readonly Service[]): readonly Service[] =>
   members.toSorted((a, b) => rankOf(a) - rankOf(b));
 
+/** What a check of a suite's accounts costs, in the service's words; none where one is free. */
+export const checkCosts = (members: readonly Service[]): string | undefined => {
+  const [best] = bestToProve(members);
+  return best !== undefined && costsToProve(best)
+    ? best.api.check?.costs
+    : undefined;
+};
+
 /**
  * What a new account's record says of its proof: connecting asked the service who is signed in, and
  * it answered, or nothing has shown yet that it works.

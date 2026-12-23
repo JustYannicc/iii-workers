@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Make active on the whole Connections page: a service kept on the person's Allow is said to stop
+// Make default on the whole Connections page: a service kept on the person's Allow is said to stop
 // before anything is sent, inside the account's key sheet as anywhere, and nothing is asked where
 // nothing stops.
 import assert from "node:assert/strict";
@@ -60,7 +60,7 @@ const click = async (element: Element | null | undefined) => {
   });
 };
 
-/** The page over one service with two accounts, and what it sent to make one active. */
+/** The page over one service with two accounts, and what it sent to make one the default. */
 const page = async (listed: ServiceEntry) => {
   const lists = { accounts: [account("home"), account("work")] };
   const client = fakeConsole((id) => {
@@ -87,10 +87,10 @@ const page = async (listed: ServiceEntry) => {
     }
   });
   const drawn = await mountConnections(client);
-  await click(drawn.button("More for work@example.com at Tasks"));
+  await click(drawn.button("More for work@example.com"));
   await click(
     [...document.querySelectorAll('[role="menuitem"]')].find(
-      (item) => item.textContent === "Make active"
+      (item) => item.textContent === "Make default"
     )
   );
   return {
@@ -102,30 +102,32 @@ const page = async (listed: ServiceEntry) => {
     reads: async (work: Partial<Account>) => {
       lists.accounts = [account("home"), account("work", work)];
       await act(async () => {
-        await client.fire("connect::accounts::check-all", {});
+        await client.fire("connect::accounts::on-checks-finished", {});
       });
     },
   };
 };
 
-const asked = () => document.querySelector('[role="alertdialog"]');
+const asked = () => document.querySelector('[role="dialog"]');
 
 test.each(["key", "sign_in"] as const)(
-  "a service kept on an Allow, by %s, is said to stop before another account is made active",
+  "a service kept on an Allow, by %s, is said to stop before another account is made the default",
   async (takes) => {
     const { chosen, reads } = await page(service(takes, kept));
-    const said =
-      /Tasks stops working on this server at once, until you review and allow it for this account\. Switching back needs a new Allow too\./u;
-    assert.match(asked()?.textContent ?? "", said);
+    assert.match(
+      asked()?.textContent ?? "",
+      /Tasks stops working on this server at once, until you review and allow it for this account\. Switching back needs a new Allow too\./u
+    );
     assert.deepEqual(chosen(), []);
     // The account's state changes under the open question, which stays.
-    await reads({ last_error: "The last check did not go through." });
-    assert.match(asked()?.textContent ?? "", said);
     await reads({ status: "needs_sign_in" });
-    assert.match(asked()?.textContent ?? "", said);
-    const yes = asked()?.querySelector("button");
-    assert.equal(yes?.textContent, "Make active");
-    await click(yes);
+    assert.deepEqual(chosen(), []);
+    assert.ok(asked(), "the question stays");
+    await click(
+      [...(asked()?.querySelectorAll("button") ?? [])].find(
+        ({ textContent }) => textContent === "Make default"
+      )
+    );
     assert.deepEqual(chosen(), [{ account: "work", service: "tasks" }]);
   }
 );
@@ -133,6 +135,6 @@ test.each(["key", "sign_in"] as const)(
 test("nothing is asked where nothing stops", async () => {
   const { on_allow: _allow, ...moves } = kept;
   const { chosen } = await page(service("key", moves));
-  assert.equal(document.querySelectorAll('[role="alertdialog"]').length, 0);
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 0);
   assert.deepEqual(chosen(), [{ account: "work", service: "tasks" }]);
 });

@@ -34,8 +34,9 @@ export const usePanelReturn = (
   };
 };
 
-export const OpenTailscale = ({
-  exit,
+/** Opens the route a website goes out through, at the app that keeps it. */
+export const OpenExitApp = ({
+  exit: { app, route },
   panels,
   leaving,
 }: {
@@ -43,24 +44,19 @@ export const OpenTailscale = ({
   panels: Panels | undefined;
   leaving: () => void;
 }) => {
-  const { configuration, route } = exit;
+  const opens = `Open ${app.name}`;
   if (panels === undefined) {
-    const href = [
-      "#/configuration/workers",
-      encodeURIComponent(configuration),
-      "egress/routes",
-      encodeURIComponent(route),
-      "exit_nodes",
-    ].join("/");
     return (
       <Button
         nativeButton={false}
-        render={<a href={href} aria-label="Open Tailscale settings" />}
+        render={
+          <a aria-label={`${opens} settings`} href={app.settings(route)} />
+        }
         onClick={leaving}
         size="sm"
         variant="outline"
       >
-        Open Tailscale settings
+        {opens} settings
       </Button>
     );
   }
@@ -69,14 +65,14 @@ export const OpenTailscale = ({
       onClick={() => {
         leaving();
         panels.open({
-          context: { route, section: "egress-routes" },
-          pageId: "tailscale",
+          context: { route, section: app.page.section },
+          pageId: app.page.id,
         });
       }}
       size="sm"
       variant="outline"
     >
-      Open Tailscale
+      {opens}
     </Button>
   );
 };

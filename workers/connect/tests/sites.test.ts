@@ -15,13 +15,8 @@ import {
 import { listServicesLive, whyNot as whyNotSaid } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { atSite, isSite, placeOf, siteOf } from "../src/sites.ts";
-import {
-  accountLook,
-  needsAttention,
-  reconnectPlace,
-  suiteLook,
-  noteOf,
-} from "../ui/src/look.ts";
+import { needsAttention, noteOf } from "../ui/src/look.ts";
+import { statusFrom } from "../ui/src/one-flow/account-status.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -351,18 +346,15 @@ test("a blocked site needs server attention on the Connections page until the ad
   const [row] = suite.accounts;
   assert.ok(row);
   assert.equal(needsAttention(suite), true);
-  assert.equal(accountLook(suite, row)?.label, "Needs attention");
-  assert.equal(suiteLook(suite).label, "Needs attention");
+  // Said as an error with nothing to press, since signing in again would not help.
+  assert.deepEqual(statusFrom(suite, row), {
+    said: noteOf(suite, row),
+    state: "error",
+  });
   assert.match(
     noteOf(suite, row) ?? "",
     /server's address settings.*Desk.*Signing in again won't help/u
   );
-  assert.deepEqual(reconnectPlace(suite, row), {
-    byKey: false,
-    inMenu: false,
-    onRow: false,
-    replaceKey: false,
-  });
   assert.equal(restored.status, "connected");
   assert.equal(restored.reason, undefined);
 });

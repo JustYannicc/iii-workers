@@ -225,7 +225,7 @@ test.each(["omitted", "broader", "unchanged"])(
         const page = yield* ask("work");
         if (change === "omitted") {
           assert.equal(page.status_code, 400);
-          assert.match(page.body, /Reconnect/u);
+          assert.match(page.body, /Sign in again/u);
           assert.equal(page.offer, "");
           yield* signInOnPage("work");
         } else {

@@ -2,9 +2,10 @@
 // them (visibility: hidden, and display: none elsewhere), and the tab's document stays visible, so
 // no visibilitychange fires; the page's sheets are drawn in a portal outside the pane, so they
 // would stay open with whatever was pasted in them. Nothing tells the page its pane was hidden, so
-// a sheet that holds a secret asks, while it is open, whether the page's root is still shown
-// (sheets.tsx). An IntersectionObserver would not do: it ignores visibility.
+// a form that holds a secret asks, while it is open, whether the page's root is still shown. An IntersectionObserver would not do: it ignores visibility.
 import { createContext, useMemo, useRef } from "react";
+
+import { IDLE_BLANK_MS } from "./secret-field.ts";
 
 /** How often an open sheet holding a secret checks that the page's pane is still shown. */
 export const PANE_CHECK_MS = 250;
@@ -22,6 +23,10 @@ export interface Pane {
   /** Whether this browser lets the page tell at all; where it cannot, `shown` says true. */
   readonly canTell: boolean;
 }
+
+/** How long a pasted secret may sit unsent: shorter where the page cannot tell its pane is shown. */
+export const idleFor = (pane: Pane): number =>
+  pane.canTell ? IDLE_BLANK_MS : UNSEEN_PANE_IDLE_MS;
 
 /** Outside a page that says otherwise, a pane is taken as shown. */
 export const PaneContext = createContext<Pane>({

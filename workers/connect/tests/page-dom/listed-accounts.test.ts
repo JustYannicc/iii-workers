@@ -4,19 +4,20 @@ import assert from "node:assert/strict";
 import * as Effect from "effect/Effect";
 import { constVoid } from "effect/Function";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { ConsolePage } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
 import { accountTitle } from "../../ui/src/look.ts";
+import { StepFlow } from "../../ui/src/one-flow/step-flow.tsx";
 import { catalogue } from "../../ui/src/service-list.ts";
 import { Services } from "../../ui/src/services.tsx";
 import { snapshot } from "../../ui/src/state.ts";
-import { StepServiceRow } from "../../ui/src/step-row.tsx";
 import { stepRows } from "../../ui/src/steps-state.ts";
-import { IDLE } from "../../ui/src/steps.ts";
 import { answers, chat, keyAccount, service } from "../service-answers.ts";
+import { lineOf } from "./flow-dom.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -87,47 +88,42 @@ test("a sign-in in both lists appears once beside ordinary and managed MCP accou
   );
   act(() => {
     root.render(
-      createElement(Services, {
-        rows,
-        onStart: constVoid,
-        render: (suite) =>
-          suite.accounts.map((row) =>
-            createElement("span", { key: row.account }, accountTitle(row).title)
-          ),
-        renderMcp: (entry) =>
-          createElement(
-            "span",
-            { key: entry.id },
-            entry.row?.accounts.map((account) => account.label)
-          ),
-        renderStep: (row, secondary) =>
-          createElement(StepServiceRow, {
-            actions: {
-              answer: constVoid,
-              cancel: constVoid,
-              forget: constVoid,
-              instead: constVoid,
-              openTab: constVoid,
-              rename: constVoid,
-              retry: constVoid,
-              start: constVoid,
-            },
-            key: row.id,
-            phase: IDLE,
-            problems: {},
-            row,
-            secondary,
-          }),
+      createElement(ConsolePage, {
+        host: client,
+        children: createElement(Services, {
+          rows,
+          onStart: constVoid,
+          render: (suite) =>
+            suite.accounts.map((row) =>
+              createElement(
+                "span",
+                { key: row.account },
+                accountTitle(row).title
+              )
+            ),
+          renderMcp: (entry) =>
+            createElement(
+              "span",
+              { key: entry.id },
+              entry.row?.accounts.map((account) => account.label)
+            ),
+          renderStep: (row, secondary) =>
+            createElement(StepFlow, {
+              heading: secondary ? `${row.name} on this machine` : undefined,
+              key: row.id,
+              logo: null,
+              now: 0,
+              panels: undefined,
+              row,
+            }),
+        }),
       })
     );
   });
   assert.match(container.textContent, /Research/u);
   assert.equal(container.textContent.match(/office/gu)?.length, 1);
   assert.equal(container.textContent.match(/Travel phone/gu)?.length, 1);
-  const phone = container
-    .querySelector('[aria-label="Remove Travel phone"]')
-    ?.closest("li");
-  assert.ok(phone);
+  const phone = lineOf(container, "Travel phone");
   assert.match(phone.textContent, /Travel phoneConnected/u);
-  assert.doesNotMatch(phone.textContent, /Turn on|Reconnect/u);
+  assert.doesNotMatch(phone.textContent, /Turn on|Sign in/u);
 });

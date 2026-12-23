@@ -13,6 +13,7 @@ import {
   service,
 } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
+import { dialog, dialogText, pressInDialog } from "./one-dialog.ts";
 
 const mount = async (
   withings: "unregistered" | "needed" | "set" = "unregistered"
@@ -116,8 +117,7 @@ test("Connections lists Gateway once and leaves key creation to Coding agents", 
     /Everything installed|Coding agents|Create key|Key label|Home exit node|Cloudflare DNS|retired/iu
   );
   assert.equal(
-    container.querySelectorAll('a[href="#/configuration/workers/gateway"]')
-      .length,
+    container.querySelectorAll('[aria-label="Add account for Gateway"]').length,
     1
   );
   assert.equal(
@@ -144,26 +144,21 @@ test("one searchable list includes installed apps, sign-ins and inactive listing
   assert.equal(vault.children.length, 1);
   assert.equal(vault.querySelectorAll("h3").length, 1);
   assert.equal(vault.querySelector("h3")?.textContent, "1Password");
-  assert.equal(
-    vault.querySelectorAll('a[aria-label="Sign in to 1Password"]').length,
-    1
+  const signIn = vault.querySelector<HTMLButtonElement>(
+    '[aria-label="Sign in again: Account at 1Password"]'
   );
-  assert.equal(
-    vault.querySelectorAll(
-      'a[href="#/configuration/workers/sample-backend/vault"]'
-    ).length,
-    1
-  );
-  const check = vault.querySelector("button");
-  assert.ok(check);
-  assert.equal(check.textContent, "Check now");
-  await act(async () => {
-    check.click();
-    await Promise.resolve();
+  assert.ok(signIn);
+  act(() => {
+    signIn.click();
   });
+  assert.equal(
+    dialog().querySelector("a")?.getAttribute("href"),
+    "#/configuration/workers/sample-backend/vault"
+  );
+  await pressInDialog("Check again");
   assert.equal(search.value, "1password");
   assert.equal(list()?.children.length, 1);
-  assert.match(list()?.textContent ?? "", /Manage access/u);
+  assert.match(list()?.textContent ?? "", /1Password.*AccountConnected/u);
   assert.deepEqual(
     calls
       .filter(({ functionId }) => functionId === "connect::keeper::status")
@@ -171,12 +166,22 @@ test("one searchable list includes installed apps, sign-ins and inactive listing
     [{ fresh: true }]
   );
   find("  WiTHiNGs  ");
-  assert.match(list()?.textContent ?? "", /Withings.*Sign-in unavailable/u);
+  assert.match(
+    list()?.textContent ?? "",
+    /Withings is installed\. Its app must provide account authorization/u
+  );
   assert.doesNotMatch(
     container.textContent,
     /Needs an account|no sign-in for it|Old calendar|Gateway/u
   );
-  assert.equal(list()?.querySelector("button, a, input"), null);
+  // Nothing on this page connects it: its one button is off, with why beside it.
+  assert.deepEqual(
+    [...(list()?.querySelectorAll("button, a, input") ?? [])].map((each) => [
+      each.getAttribute("aria-label"),
+      each.hasAttribute("disabled"),
+    ]),
+    [["Add account for Withings", true]]
+  );
   assert.match(container.textContent, /Matching services/u);
   find("old cal");
   assert.ok(
@@ -194,16 +199,16 @@ test("one searchable list includes installed apps, sign-ins and inactive listing
   assert.equal(search.value, "");
   assert.ok(
     document.activeElement?.querySelector(
-      'a[href="#/configuration/workers/gateway"]'
+      '[aria-label="Add account for Gateway"]'
     )
   );
   assert.match(list()?.textContent ?? "", /Gateway.*Old calendar.*Withings/u);
 });
 
 test.each(["needed", "set"] as const)(
-  "one Withings row offers the right action when its app is %s",
+  "one Withings row asks for what is missing when its app is %s",
   async (state) => {
-    const { container } = await mount(state);
+    const { container, press } = await mount(state);
     const titles = [...container.querySelectorAll("h3")].filter(
       (title) => title.textContent === "Withings"
     );
@@ -211,14 +216,18 @@ test.each(["needed", "set"] as const)(
     const row = titles[0]?.closest("li");
     assert.ok(row);
     assert.doesNotMatch(row.textContent, /Sign-in unavailable/u);
-    const actions = [...row.querySelectorAll("button")].filter(
-      (button) =>
-        !button.disabled &&
-        ["Set up the app", "Connect Withings"].includes(button.textContent)
-    );
     assert.deepEqual(
-      actions.map((button) => button.textContent),
-      [state === "needed" ? "Set up the app" : "Connect Withings"]
+      [...row.querySelectorAll("button")].map(({ textContent }) => textContent),
+      ["Add account"]
+    );
+    await press("Add account for Withings");
+    const asksForApp = state === "needed";
+    assert.equal(dialogText().includes("Client Secret"), asksForApp);
+    assert.deepEqual(
+      [...dialog().querySelectorAll('button[type="submit"]')].map(
+        ({ textContent }) => textContent
+      ),
+      [asksForApp ? "Save and sign in" : "Sign in"]
     );
   }
 );

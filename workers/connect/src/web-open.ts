@@ -121,7 +121,13 @@ export const openSignIns = Effect.fnUntraced(function* openSignIns(
   const at = yield* Clock.currentTimeMillis;
   return new Map(
     (yield* accountsOf(service)).flatMap(
-      ({ account, service: suite, web_open: open }) => {
+      ({
+        account,
+        service: suite,
+        web_open: open,
+        status,
+        web_session_at: placed,
+      }) => {
         if (
           open === undefined ||
           (open.until !== undefined && Date.parse(open.until) <= at)
@@ -129,7 +135,14 @@ export const openSignIns = Effect.fnUntraced(function* openSignIns(
           return [];
         }
         const shown: typeof OpenSignIn.Type = Struct.omit(open, ["id"]);
-        return [[`${suite}/${account}`, shown] as const];
+        return [
+          [
+            `${suite}/${account}`,
+            placed === undefined && status !== "connected"
+              ? { ...shown, first: true as const }
+              : shown,
+          ] as const,
+        ];
       }
     )
   );

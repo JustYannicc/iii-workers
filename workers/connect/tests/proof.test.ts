@@ -15,7 +15,7 @@ import { checksFinished, isServiceAccount } from "../src/contracts.ts";
 import type { Account, OAuthService, Service } from "../src/contracts.ts";
 import { listAccountsLive, requestLive } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
-import { proofOf, provedAt } from "../src/proof.ts";
+import { checkCosts, proofOf, provedAt } from "../src/proof.ts";
 import { whyNot } from "../src/services.ts";
 import {
   CHECK,
@@ -238,6 +238,16 @@ test("a key the service did not answer for is kept, and checked again as any new
       assert.equal((yield* row).proof, "proved");
     })
   );
+});
+
+test("a suite's check costs what its cheapest does: nothing where one is free or none is there", () => {
+  const { check: _check, ...unchecked } = search.api;
+  const none: Service = { ...search, api: unchecked };
+  assert.equal(checkCosts([costly]), "a tenth of a US cent");
+  assert.equal(checkCosts([none, costly]), "a tenth of a US cent");
+  assert.equal(checkCosts([costly, search]), undefined);
+  assert.equal(checkCosts([none]), undefined);
+  assert.equal(checkCosts([]), undefined);
 });
 
 test("a check that costs something runs once as the key is given, and then only when the person asks", async () => {

@@ -31,12 +31,9 @@ import {
 } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive } from "../src/services.ts";
-import {
-  declaredAccountLine,
-  declaredAccountLook,
-} from "../ui/src/declared.ts";
-import { reconnectPlace } from "../ui/src/look.ts";
-import { rowOffers } from "../ui/src/next-step.ts";
+import { declaredAccountLine } from "../ui/src/declared.ts";
+import { statusFrom } from "../ui/src/one-flow/account-status.ts";
+import { serviceFrom } from "../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import {
   accessOf,
@@ -187,16 +184,15 @@ test("nothing is copied before the Allow, which writes exactly the named secret 
   const work = suite?.accounts.find(({ account }) => account === "work");
   assert.ok(suite !== undefined && work !== undefined);
   assert.deepEqual(work.review, {});
-  assert.deepEqual(declaredAccountLook(suite, work), {
-    label: "Not in use yet",
-    status: "error",
+  // A Review is no sign-in, and without an address there is nothing to press for it either.
+  assert.deepEqual(statusFrom(suite, work), {
+    said: declaredAccountLine(suite, work),
+    state: "error",
   });
   assert.match(
     declaredAccountLine(suite, work) ?? "",
     /possible only from the tailnet/u
   );
-  // A Review is no sign-in: nothing to reconnect on its row.
-  assert.equal(reconnectPlace(suite, work).onRow, false);
   const allowed = await run(
     Effect.gen(function* allowed() {
       const page = yield* ask("work");
@@ -393,7 +389,7 @@ test("a fixed name is the default account's alone: Review only for it, and taken
         ({ id }) => id === "slack"
       );
       assert.ok(suite);
-      assert.equal(rowOffers(suite), "another");
+      assert.equal(serviceFrom(suite).cannotStart, undefined);
       const stale = yield* ask("work");
       const home = yield* ask("home");
       const done = yield* allow("work");
@@ -613,7 +609,7 @@ test("Review needs a fresh sign-in when the original grant kept only requested s
       const old = yield* ask("work");
       assert.equal(old.status_code, 400);
       assert.equal(old.offer, "");
-      assert.match(old.body, /Reconnect/u);
+      assert.match(old.body, /Sign in again/u);
       yield* signInOnPage("work");
       const fresh = yield* ask("work");
       assert.equal(fresh.status_code, 200);

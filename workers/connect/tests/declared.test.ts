@@ -53,9 +53,12 @@ import { tokenName } from "../src/token-store.ts";
 import {
   declaredAccountLine,
   declaredLines,
+  declaredStanding,
   KEPT_UNKNOWN,
 } from "../ui/src/declared.ts";
-import { accountLook, reconnectPlace, suiteLook } from "../ui/src/look.ts";
+import { statusFrom } from "../ui/src/one-flow/account-status.ts";
+import { accountsFrom, serviceFrom } from "../ui/src/one-flow/from-rows.ts";
+import { catalogue } from "../ui/src/service-list.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { SuiteRow } from "../ui/src/suites.ts";
 import { expectEnded, expectWaiting } from "./attempt-checks.ts";
@@ -898,7 +901,7 @@ test("a pasted key is kept for its account, then copied under its account's name
     ],
     "notes"
   );
-  assert.deepEqual(suiteLook(row), { status: "connected" });
+  assert.equal(accountsFrom(row)[0]?.status.state, "connected");
 });
 
 /** An account as the page reads it, for drawing a row. */
@@ -950,15 +953,8 @@ test("a copy nobody in iii reads says Kept and what the key can see, never Conne
       [{ ...ACCOUNT, ...shown, default: true, services: ["dns"] }],
       "dns"
     );
-    const look = suiteLook(row);
-    assert.notEqual(look.status, "connected");
-    assert.equal(look.label, "Kept · can see example.com");
-    const [only] = row.accounts;
-    assert.ok(only);
-    assert.deepEqual(accountLook(row, only), {
-      label: "Kept",
-      status: "disconnected",
-    });
+    // Named for what the key can see.
+    assert.equal(accountsFrom(row)[0]?.name, "example.com");
     assert.deepEqual(declaredLines(row), [
       "Kept for the server's own setup to use; nothing on this page uses it.",
     ]);
@@ -978,10 +974,11 @@ test("a copy nobody in iii reads says Kept and what the key can see, never Conne
     ],
     "dns"
   );
-  assert.deepEqual(suiteLook(failed), {
-    label: "Needs sign-in",
-    status: "error",
-  });
+  const [refused] = accountsFrom(failed);
+  assert.equal(refused?.status.state, "needs_sign_in");
+  assert.deepEqual(refused.about, [
+    "DNS provider refused the key (HTTP 401). Check it was copied whole.",
+  ]);
 });
 
 test("a key given once keeps no account and is never checked: only its copy, and when it was given", async () => {
@@ -1015,14 +1012,13 @@ test("a key given once keeps no account and is never checked: only its copy, and
     day: "numeric",
     month: "long",
   });
-  assert.deepEqual(declaredLines(row), [
+  const lines = [
     `Given to Network join on ${day}.`,
     "iii can't check it. Whether it works shows when it's used.",
-  ]);
-  assert.deepEqual(suiteLook(row), {
-    label: "Not checked",
-    status: "disconnected",
-  });
+  ];
+  assert.deepEqual(declaredLines(row), lines);
+  assert.equal(serviceFrom(row).note, lines.join(" "));
+  assert.equal(declaredStanding(row), "unchecked");
 });
 
 test("a declared row says when its copy has one name, and wears the logo its declaration names only when the page has it", async () => {
@@ -1030,7 +1026,7 @@ test("a declared row says when its copy has one name, and wears the logo its dec
     declarationsOf(
       { ...DNS_ENTRY, logo: "cloudflare" },
       { ...NOTES_ENTRY, logo: "no-such-mark" },
-      { ...EXIT_ENTRY, logo: "tailscale" }
+      { ...EXIT_ENTRY, logo: "tailscale", setup_only: true }
     )
   );
   const exit = await run(
@@ -1052,6 +1048,17 @@ test("a declared row says when its copy has one name, and wears the logo its dec
   // A key given once keeps no account at all.
   assert.equal(declared("network-join")?.one_copy, undefined);
   assert.equal(declared("network-join")?.logo, "tailscale");
+  // One set up on the server alone is said to be, and the page leaves it out.
+  assert.equal(declared("network-join")?.setup_only, true);
+  assert.equal(declared("dns")?.setup_only, undefined);
+  const { rows } = catalogue(
+    { accounts: [], clients: [], services: exit.value.services },
+    [],
+    [],
+    undefined
+  );
+  assert.equal(rows.length, 2);
+  assert.ok(!rows.some(({ name }) => name === "Network join"));
   const row = rowOf(exit.value, [], "dns");
   assert.equal(row.declared?.oneCopy, true);
   assert.equal(row.declared?.logo, "cloudflare");
@@ -1236,7 +1243,7 @@ test("a DNS token re-issued for its zone and one more, listing the other first, 
   assert.equal(made.secrets.get("DNS_API_TOKEN"), "k-dns-reissued");
 });
 
-test("while its owner is not running the row says Can't check, a key can still be pasted, and it never says Connected", async () => {
+test("while its owner is not running the row says so, and a key can still be pasted", async () => {
   provider.keys.set("k-bob", { email: "bob@example.com", id: "u-bob" });
   const { made, run, within } = world(declarationsOf(NOTES_ENTRY), ["connect"]);
   const exit = await run(
@@ -1257,16 +1264,10 @@ test("while its owner is not running the row says Can't check, a key can still b
     "notes"
   );
   assert.equal(row.declared?.owner, "not_running");
-  assert.deepEqual(suiteLook(row), {
-    label: "Can't check",
-    status: "disconnected",
-  });
-  const [only] = row.accounts;
-  assert.ok(only);
-  assert.deepEqual(accountLook(row, only), {
-    label: "Can't check",
-    status: "disconnected",
-  });
+  const service = serviceFrom(row);
+  assert.equal(service.blocked, undefined);
+  assert.equal(service.cannotStart, undefined);
+  assert.equal(service.note, declaredLines(row).join(" "));
   assert.deepEqual(declaredLines(row), [
     "The part of the server that uses this isn't running right now. This comes back by itself once it runs.",
   ]);
@@ -1458,10 +1459,10 @@ test("a key given once that a script stored shows as given, and connect's own ro
       }).pipe(within)
     );
     assert.ok(Exit.isSuccess(exit), String(exit));
-    return suiteLook(rowOf(exit.value, [], "network-join")).label;
+    return declaredStanding(rowOf(exit.value, [], "network-join"));
   };
-  assert.equal(await drawn(stored), "Not checked");
-  assert.equal(await drawn(empty), "Not given yet");
+  assert.equal(await drawn(stored), "unchecked");
+  assert.equal(await drawn(empty), "available");
   assert.equal(stored.made.secrets.get("TS_AUTH_KEY"), "kept-by-hand");
   assert.deepEqual(stored.made.readersOf.get("TS_AUTH_KEY"), ["tailscale"]);
 });
@@ -1484,10 +1485,10 @@ test("a stored key whose name is there but whose value cannot be read is said as
   const away = rowOf(exit.value.away, [], "network-join");
   assert.equal(away.declared?.keptUnknown, true);
   assert.equal(away.declared?.keptElsewhere, false);
-  assert.equal(suiteLook(away).label, "Can't check");
+  assert.equal(serviceFrom(away).note, KEPT_UNKNOWN);
   assert.deepEqual(declaredLines(away), [KEPT_UNKNOWN]);
   const back = rowOf(exit.value.back, [], "network-join");
-  assert.equal(suiteLook(back).label, "Not checked");
+  assert.equal(declaredStanding(back), "unchecked");
 });
 
 test("a stored value that cannot be the declared key is not given: the row says so, a paste still asks, and no answer holds it", async () => {
@@ -1522,7 +1523,7 @@ test("a stored value that cannot be the declared key is not given: the row says 
   const wrong = await stored("made-up-other-value");
   assert.equal(wrong.declared?.keptElsewhere, true);
   assert.equal(wrong.declared?.keptUnlike, true);
-  assert.equal(suiteLook(wrong).label, "Needs attention");
+  assert.equal(declaredStanding(wrong), "attention");
   assert.deepEqual(declaredLines(wrong), [
     "The key kept here doesn't look like a key for Network join. Paste it again.",
   ]);
@@ -1532,7 +1533,7 @@ test("a stored value that cannot be the declared key is not given: the row says 
   );
   for (const right of fitting) {
     assert.equal(right.declared?.keptUnlike, undefined);
-    assert.equal(suiteLook(right).label, "Not checked");
+    assert.equal(declaredStanding(right), "unchecked");
   }
 });
 
@@ -2230,23 +2231,16 @@ test("an account whose copy waits on a key kept elsewhere is named, not in use, 
   const work = row.accounts.find(({ account }) => account === "work");
   const personal = row.accounts.find(({ account }) => account === "personal");
   assert.ok(work && personal);
-  assert.deepEqual(accountLook(row, work), {
-    label: "Not in use yet",
-    status: "error",
+  assert.deepEqual(statusFrom(row, work), {
+    fix: { does: "sign-in" },
+    state: "needs_sign_in",
   });
   assert.equal(
     declaredAccountLine(row, work),
-    "Another Slack key for this account is already on this server. Reconnect to replace it."
+    "Another Slack key for this account is already on this server. Sign in again to replace it."
   );
-  assert.deepEqual(reconnectPlace(row, work), {
-    byKey: false,
-    inMenu: false,
-    onRow: true,
-    replaceKey: false,
-  });
-  assert.deepEqual(accountLook(row, personal), { status: "connected" });
+  assert.equal(statusFrom(row, personal).state, "connected");
   assert.equal(declaredAccountLine(row, personal), undefined);
-  assert.deepEqual(suiteLook(row), { status: "connected" });
   // Replaced: the copy is written, and the account is in use, with no line.
   assert.notEqual(
     made.secrets.get("SLACK_WORK_USER_TOKEN"),
@@ -2257,7 +2251,7 @@ test("an account whose copy waits on a key kept elsewhere is named, not in use, 
   const again = rowOf(replaced, accounts, "slack");
   const workAgain = again.accounts.find(({ account }) => account === "work");
   assert.ok(workAgain);
-  assert.deepEqual(accountLook(again, workAgain), { status: "connected" });
+  assert.equal(statusFrom(again, workAgain).state, "connected");
   assert.equal(declaredAccountLine(again, workAgain), undefined);
 });
 

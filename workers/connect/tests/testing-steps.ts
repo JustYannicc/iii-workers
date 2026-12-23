@@ -14,6 +14,9 @@ import {
 } from "../src/steps-manage.ts";
 import { accountKey, stepAccounts } from "../src/steps-records.ts";
 import { stepsStepLive } from "../src/steps.ts";
+import { stepAccountsFrom } from "../ui/src/one-flow/from-steps.ts";
+import { STATE_WORDS } from "../ui/src/one-flow/status.ts";
+import type { StepRow } from "../ui/src/steps.ts";
 import { makeWorld } from "./harness.ts";
 
 export const stepAccount = (service: string, account: string) =>
@@ -50,5 +53,10 @@ export const stepWorker = (state: MemoryState, worker: string) =>
     )
   );
 
-// The labels on the service and each account, from the page's own presentation functions.
-export { accountLook, doThis, phaseOf, rowLook } from "../ui/src/steps.ts";
+// What the page says of a step and of each account, from its own presentation functions.
+export { doThis, phaseOf } from "../ui/src/steps.ts";
+
+export const accountStates = (row: StepRow) =>
+  stepAccountsFrom(row, { now: Date.now() }).map(
+    ({ status }) => status.state && STATE_WORDS[status.state]
+  );

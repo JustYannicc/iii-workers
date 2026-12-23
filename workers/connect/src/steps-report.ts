@@ -9,7 +9,8 @@ import { publicUrl, signInUrl } from "./accounts.ts";
 import { AccountNotFound, NotOwner } from "./contracts.ts";
 import type { Account, reportAccount } from "./contracts.ts";
 import { rereadPages } from "./pages-reread.ts";
-import { sayingOf } from "./said.ts";
+import { fromSaying, sayingOf } from "./said.ts";
+import type { Said } from "./said.ts";
 import {
   accountKey,
   accountsOfStep,
@@ -30,6 +31,7 @@ type Report = typeof reportAccount.input.Type;
 const REASONS: Readonly<
   Record<NonNullable<Report["kind"]> | "none", ServicePhrase>
 > = {
+  held_by_service: "steps.report.held",
   none: "steps.report.does-not-work",
   permission_missing: "steps.report.permission-missing",
   service_unavailable: "steps.report.unavailable",
@@ -54,6 +56,28 @@ const shownAccount = (
   sign_in_url: signInUrl(base, record.service),
   status: record.status,
 });
+
+/**
+ * What a report that says nothing against the sign-in leaves of an account: signed in as it was,
+ * with why it does not work now. One nobody reached keeps what its worker last knew, and the time.
+ * One that needs a sign-in goes on needing it.
+ */
+const keptSignedIn = (
+  record: StepAccount,
+  kind: "held_by_service" | "service_unavailable",
+  reason: Said,
+  at: string
+): StepAccount | undefined => {
+  if (record.status !== "connected") {
+    return;
+  }
+  if (kind === "held_by_service") {
+    return { ...record, checked_at: at, reason: sayingOf(reason) };
+  }
+  return record.reason === undefined
+    ? { ...record, reason: sayingOf(reason) }
+    : undefined;
+};
 
 /** An account as it was when its worker was asked about it. */
 type Asked = Pick<StepAccount, "checked_at" | "connected_at">;
@@ -88,6 +112,12 @@ export const keepStepAnswer = Effect.fnUntraced(function* keepStepAnswer(
       if (heldUnanswered(record) || movedOn(record, asked)) {
         return Option.none();
       }
+      if (
+        !ok &&
+        (kind === "held_by_service" || kind === "service_unavailable")
+      ) {
+        return Option.fromUndefinedOr(keptSignedIn(record, kind, reason, at));
+      }
       const { ends_at: ended, ...kept } = record;
       if (ok) {
         const { reason: _was, ...rest } = kept;
@@ -107,12 +137,14 @@ export const keepStepAnswer = Effect.fnUntraced(function* keepStepAnswer(
       });
     }
   );
-  const before = Option.getOrUndefined(changed)?.before;
-  // Said again as it was, only its time is new: nobody is told.
+  const { after, before } = Option.getOrUndefined(changed) ?? {};
+  // Said again as it was, only its time is new: nobody is told. Nor of one that is still signed in:
+  // its row says what is wrong.
   const same =
     before === undefined ||
+    (!ok && after?.status === "connected") ||
     (ok
-      ? before.status === "connected" && before.reason === undefined
+      ? before.status === "connected"
       : before.status === "needs_sign_in" &&
         before.reason?.id === sayingOf(reason).id);
   if (same) {
@@ -138,7 +170,7 @@ export const reportStep = (input: Report, service: StepService) =>
       return yield* new NotOwner({ service: service.id });
     }
     const base = yield* publicUrl;
-    const { reason } = yield* keepStepAnswer(service, input.account, input);
+    yield* keepStepAnswer(service, input.account, input);
     const peers = yield* accountsOfStep(service.id);
     const now = peers.find((record) => record.account === input.account);
     if (now === undefined) {
@@ -150,5 +182,7 @@ export const reportStep = (input: Report, service: StepService) =>
       });
     }
     const shown = shownAccount(now, base, stepDisplayName(now, peers, service));
-    return now.reason === undefined ? shown : { ...shown, reason: reason.text };
+    return now.reason === undefined
+      ? shown
+      : { ...shown, reason: fromSaying(now.reason).text };
   });

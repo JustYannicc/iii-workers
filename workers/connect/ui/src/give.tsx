@@ -1,7 +1,6 @@
 // The form for one of an account's inputs: a text or a file, read from a native field only when it
 // is sent and handed to connect, which keeps it for itself alone. Where it is kept is connect's to
-// know, so nothing here names a secret. A key service's key is key-form.tsx, and the OAuth app's form
-// app-needed.tsx.
+// know, so nothing here names a secret.
 import { Button } from "console-blocks/ui/button";
 import {
   Field,
@@ -13,13 +12,12 @@ import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
 import { useOneSend } from "./one-send.ts";
-import { PANE_CHECK_MS, PaneContext } from "./pane-visible.ts";
+import { idleFor, PANE_CHECK_MS, PaneContext } from "./pane-visible.ts";
 import {
   SECRET_INPUT_CLASS,
   takeSecret,
   useSecretField,
 } from "./secret-field.ts";
-import { idleFor } from "./sheets.tsx";
 import type { InputRow } from "./suites.ts";
 
 /** What the input form hands the page: a text as typed, or a file's bytes in base64. */

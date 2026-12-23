@@ -20,12 +20,12 @@ import { Attempts } from "../src/attempts.ts";
 import { recover } from "../src/check.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import {
-  leaveOutServicesLive,
   listAccountsLive,
   removeAccountLive,
   renameAccountLive,
 } from "../src/functions.ts";
 import { importLive } from "../src/importer.ts";
+import { leaveOutServicesLive } from "../src/leave-out.ts";
 import {
   addClientLive,
   removeClientLive,
@@ -308,6 +308,13 @@ const pressAs = (id: string, account: string, also: readonly string[] = []) =>
   Effect.suspend(() => {
     provider.person = { email: `${id}@example.com`, id };
     return press({ account, service: "mail", services: ["mail", ...also] });
+  });
+
+const adaLeavesOut = (...ids: string[]) =>
+  leaveOutServicesLive.handler({
+    account: "ada",
+    left_out: ids,
+    service: "google",
   });
 
 /** Whose each name is, in every suite of the app. */
@@ -756,6 +763,133 @@ test("a private account leaves off by itself what it can never use, and is not a
       });
       assert.deepEqual(left.left_out, ["admin", "projects"]);
       assert.equal(left.not_for_account, undefined);
+    })
+  );
+});
+
+test("a grant kept apart goes once nothing of it is left on, and another person's stays", async () => {
+  await world()(
+    Effect.gen(function* apart() {
+      yield* pressAs("u-bob", "bob", ["mail", "projects"]);
+      yield* pressAs("u-ada", "ada", ["mail", "projects", "apis"]);
+      const onApart = Effect.gen(function* read() {
+        return (yield* accountsOf("google-cloud")).map((record) => [
+          record.account,
+          Object.keys(onOf(record)).toSorted(),
+        ]);
+      });
+      assert.deepEqual((yield* adaLeavesOut("projects")).left_out, [
+        "projects",
+      ]);
+      assert.deepEqual(yield* onApart, [
+        ["ada", ["apis"]],
+        ["bob", ["projects"]],
+      ]);
+      yield* adaLeavesOut("projects", "apis");
+      assert.deepEqual(yield* onApart, [["bob", ["projects"]]]);
+      assert.deepEqual(yield* onIn("google", "ada"), ["mail"]);
+    })
+  );
+});
+
+test("a grant kept apart that gets a service while its last one is taken out is kept with it, or never got it", async () => {
+  await world()(
+    Effect.gen(function* race() {
+      yield* pressAs("u-ada", "ada", ["mail", "projects"]);
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(
+        member("google-cloud", "apis"),
+        "ada",
+        []
+      );
+      const [ended] = yield* Effect.all(
+        [
+          signIns.finish(provider.consent(late)).pipe(Effect.result),
+          adaLeavesOut("projects"),
+        ],
+        { concurrency: "unbounded" }
+      );
+      const left = (yield* accountsOf("google-cloud")).map((record) =>
+        Object.keys(onOf(record)).toSorted()
+      );
+      assert.deepEqual(left, ended._tag === "Success" ? [["apis"]] : []);
+    })
+  );
+});
+
+test("taking a service out and renaming the grant kept apart never wait for each other for good", async () => {
+  await world()(
+    Effect.gen(function* both() {
+      yield* pressAs("u-ada", "ada", ["mail", "projects", "apis"]);
+      const ended = yield* Effect.all(
+        [
+          adaLeavesOut("projects"),
+          renameAccountLive
+            .handler({ account: "ada", service: "google-cloud", to: "lab" })
+            .pipe(Effect.result),
+        ],
+        { concurrency: "unbounded" }
+      ).pipe(Effect.timeoutOption("5 seconds"));
+      assert.equal(ended._tag, "Some");
+    })
+  );
+});
+
+test("a service taken out of a grant kept apart is not brought back by a sign-in of that grant still open", async () => {
+  await world()(
+    Effect.gen(function* apartOpen() {
+      yield* pressAs("u-ada", "ada", ["mail", "projects", "apis"]);
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(
+        member("google-cloud", "apis"),
+        "ada",
+        []
+      );
+      yield* adaLeavesOut("projects");
+      const refused = yield* signIns
+        .finish(provider.consent(late))
+        .pipe(Effect.flip);
+      assert.ok(refused._tag === "SignInFailed");
+      assert.equal(refused.said?.id, "sign-in.account-changed");
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["apis"]);
+    })
+  );
+});
+
+test("a service taken out while an earlier page is open is not asked for on a later one, and not called withheld", async () => {
+  await world()(
+    Effect.gen(function* betweenPages() {
+      yield* pressAs("u-ada", "ada");
+      const review = yield* signInTabLive.handler({
+        account: "ada",
+        service: "mail",
+        services: ["files", "projects", "sleep"],
+      });
+      assert.ok("confirm" in review);
+      const started = yield* signInTabLive.handler({
+        account: "ada",
+        confirm: review.confirm,
+        service: "mail",
+        services: ["files", "projects", "sleep"],
+      });
+      assert.ok("url" in started);
+      yield* adaLeavesOut("projects");
+      const signIns = yield* SignIns;
+      const first = yield* signIns.finish(provider.consent(started.url));
+      assert.ok(first.next);
+      assert.equal(first.next.suite, "google-health");
+      // Taken out with its own page open: that page gives nothing, and nobody withheld it.
+      yield* adaLeavesOut("projects", "sleep");
+      const done = yield* signIns.finish(provider.consent(first.next.url));
+      assert.equal(done.next, undefined);
+      assert.deepEqual(done.withheld, []);
+      assert.deepEqual(yield* accountsOf("google-cloud"), []);
+      assert.deepEqual(yield* accountsOf("google-health"), []);
+      const shown = yield* findAccount("google", "ada").pipe(
+        Effect.flatMap(publicAccount)
+      );
+      assert.deepEqual(shown.left_out, ["projects", "sleep"]);
+      assert.equal(shown.withheld, undefined);
     })
   );
 });

@@ -5,8 +5,8 @@ import type { ComponentType, ReactNode } from "react";
 
 import { AgentsPage } from "./agents-page.tsx";
 import { CONNECTIONS_PAGE, openWhenBack } from "./come-back.ts";
-import type { OpenTab } from "./mcp-account-actions.ts";
 import { AccountsPage } from "./page.tsx";
+import type { OpenTab } from "./sign-in-tab.ts";
 
 export type ConsoleUi = Pick<
   typeof Ui,

@@ -97,8 +97,10 @@ export const reviewProvider = async (
   validateReview(review, externalHost);
   const registration = confirmationFor(suite, review);
   const askPerson = async (check: boolean) => {
-    // The checklist showed all of this beside the button the person pressed.
-    if (action.confirmed === true) {
+    // All of this stood beside the button the person pressed, but an address that moved since is news
+    // unless the review they saw said so.
+    const seen = action.first !== undefined || review.moves.length === 0;
+    if (action.confirmed === true && seen) {
       return true;
     }
     const changes = review.moves.map(

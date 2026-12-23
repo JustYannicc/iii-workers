@@ -1,0 +1,49 @@
+// What the page does with an account besides signing it in: rename it, make it the default, choose
+// what it may do, check it, remove it. Each is a function only this page may call.
+import { isOwnLabel } from "../../src/own-label.ts";
+import { accountTitle } from "./look.ts";
+import type { AccountRow, SuiteRow } from "./suites.ts";
+
+/** Each takes the account's row: connect's name for it is sent, its identity named. */
+export interface Manage {
+  readonly makeDefault: (suite: SuiteRow, row: AccountRow) => void;
+  readonly rename: (suite: SuiteRow, row: AccountRow, to: string) => void;
+  readonly leaveOut: (
+    suite: SuiteRow,
+    row: AccountRow,
+    services: readonly string[]
+  ) => void;
+  readonly remove: (suite: SuiteRow, row: AccountRow) => void;
+  /** The person says the open website sign-in is done; settles when connect has answered. */
+  readonly finishSignIn: (suite: SuiteRow, row: AccountRow) => Promise<void>;
+  /** Shows a tab of iii's browser beside the page; none on a console without panels. */
+  readonly openTab?: ((tab: string) => void) | undefined;
+  /** Checks a web account's unconfirmed sign-in again; settles when connect has answered. */
+  readonly checkAgain: (suite: SuiteRow, row: AccountRow) => Promise<void>;
+  readonly discard: (suite: SuiteRow, row: AccountRow) => Promise<void>;
+}
+
+/** Why a new name for an account cannot be used, if it cannot. */
+export const whyNotRename = (
+  suite: SuiteRow,
+  renamed: AccountRow,
+  to: string
+) => {
+  const from = renamed.account;
+  if (to === "") {
+    return "Give it a name, such as work or personal.";
+  }
+  if (to === (renamed.title ?? from)) {
+    return "It has that name already.";
+  }
+  if (isOwnLabel(to)) {
+    return "Pick a name that tells it apart, such as work or personal.";
+  }
+  return suite.accounts.some(
+    (row) =>
+      row.account !== from &&
+      (row.account === to || accountTitle(row).title === to)
+  )
+    ? `${suite.name} has an account called ${to} already.`
+    : null;
+};
