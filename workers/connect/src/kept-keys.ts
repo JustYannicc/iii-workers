@@ -22,7 +22,7 @@ const connectsOwn = (binding: KeyBinding) =>
   binding.purpose === undefined &&
   binding.pending !== true;
 
-/** Says that a key goes, before its account does: whether it is connect's to delete. */
+/** Says that the key an account holds goes, before the account does: whether it is connect's to delete. */
 export const markLeaving = Effect.fnUntraced(function* markLeaving(
   reference: string | undefined
 ) {
@@ -107,6 +107,9 @@ export const endKey = Effect.fnUntraced(function* endKey(
   );
 });
 
+/** What connect's log says works or fails, once for each change. */
+const DELETING = "deleting the keys no account holds any more";
+
 /** At every scheduled check: the keys that could not be deleted, or whose end was cut short. */
 export const sweepLeaving = Effect.gen(function* sweepLeaving() {
   let left = 0;
@@ -120,11 +123,15 @@ export const sweepLeaving = Effect.gen(function* sweepLeaving() {
       left += ended === "later" ? 1 : 0;
     }
   }
+  if (left === 0) {
+    yield* sayOnChange(DELETING, undefined);
+    return;
+  }
   yield* sayOnChange(
-    "deleting the keys no account holds any more",
-    left === 0
-      ? undefined
-      : "the secret store did not delete one, or an account does not read"
+    DELETING,
+    Option.isNone(yield* everyAccount)
+      ? "an account's record does not read, and it could hold any of them"
+      : "the secret store did not delete one"
   );
 }).pipe(
   Effect.catchCause((cause) =>
