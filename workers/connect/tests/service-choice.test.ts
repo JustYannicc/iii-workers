@@ -18,7 +18,11 @@ import {
 import type { AccountRecord } from "../src/accounts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
-import { leaveOutServicesLive, listAccountsLive } from "../src/functions.ts";
+import {
+  leaveOutServicesLive,
+  listAccountsLive,
+  removeAccountLive,
+} from "../src/functions.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
 import { say } from "../src/said.ts";
 import { choiceAfter, sendsTo as sentTo } from "../src/service-choice.ts";
@@ -370,6 +374,80 @@ test("the later of two sign-ins is connected too when both asked for a service t
   );
 });
 
+test("the later of two sign-ins is connected too when the provider gives it less than the first, and says nothing is missing", async () => {
+  await world()(
+    Effect.gen(function* less() {
+      const both = { turnsOn: [mail, photos] };
+      const ended = yield* oneAfterTheOther(
+        yield* begun(both),
+        yield* begun(both),
+        () => {
+          provider.withhold = ["photos.read"];
+        }
+      );
+      assert.deepEqual(bothConnected(ended).withheld, []);
+      assert.deepEqual(ended.after, ended.before);
+    })
+  );
+});
+
+test("the later of two sign-ins is connected too when it was granted more for a service the account cannot use", async () => {
+  await world()(
+    Effect.gen(function* notTurnedOn() {
+      const staff = { ...admin, not_for: ["example.com"] };
+      yield* services.set(staff.id, staff);
+      const ended = yield* oneAfterTheOther(
+        yield* begun({ turnsOn: [mail] }),
+        yield* begun({ turnsOn: [mail, staff] })
+      );
+      bothConnected(ended);
+      assert.deepEqual(ended.after.not_for_account, ["admin"]);
+    })
+  );
+});
+
+for (const [what, change] of [
+  ["someone else's by now", { account_id: "another", left_out: ["photos"] }],
+  ["in need of a sign-in by now", { status: "needs_sign_in" }],
+] as const) {
+  test(`the later of two sign-ins says nothing untrue when the account is ${what}, as its choice is written`, async () => {
+    let armed = false;
+    const made = makeWorld({}, (asked, proceed) => {
+      if (
+        armed &&
+        asked.functionId === stateSwap.id &&
+        JSON.stringify(asked.payload).includes('"scope":"connect.accounts"')
+      ) {
+        armed = false;
+        made.changeAccount("office", "main", (record) => ({
+          ...record,
+          ...change,
+        }));
+      }
+      return proceed;
+    });
+    await world(
+      undefined,
+      made
+    )(
+      Effect.gen(function* changedAsWritten() {
+        const ended = yield* oneAfterTheOther(
+          yield* begun({ turnsOn: [mail] }),
+          yield* begun({ leftOut: ["files"], turnsOn: [mail] }),
+          () => {
+            armed = true;
+          }
+        );
+        assert.equal(armed, false);
+        assert.ok(ended.later._tag === "Failure");
+        if ("account_id" in change) {
+          assert.deepEqual(ended.after.left_out, change.left_out);
+        }
+      })
+    );
+  });
+}
+
 test("what the person left out in the later of two sign-ins is kept, and fails it when the account has it on", async () => {
   await world()(
     Effect.gen(function* leftOut() {
@@ -406,6 +484,16 @@ test("the later of two sign-ins fails for someone else, another service or anoth
         yield* oneAfterTheOther(
           yield* begun(onlyMail),
           yield* begun({ turnsOn: [files] })
+        )
+      );
+      // One that needs no permission of its own counts too.
+      const plain = { ...photos, auth: { ...photos.auth, scopes: [] } };
+      yield* services.set(plain.id, plain);
+      yield* removeAccountLive.handler({ account: "main", service: "mail" });
+      laterFailed(
+        yield* oneAfterTheOther(
+          yield* begun(onlyMail),
+          yield* begun({ turnsOn: [mail, plain] })
         )
       );
     })
@@ -449,6 +537,17 @@ for (const [what, changed] of [
       api: {
         ...mail.api,
         media_origins: [`${provider.service.api.base_url}0`],
+      },
+    },
+  ],
+  [
+    "asks who is signed in somewhere else",
+    {
+      ...mail,
+      identity: {
+        id: "id",
+        name: "email",
+        url: `${provider.service.api.base_url.replace("127.0.0.1", "localhost")}/api/me`,
       },
     },
   ],

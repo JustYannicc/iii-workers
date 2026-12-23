@@ -374,7 +374,7 @@ export const pinSignInsLive: Layer.Layer<
         const others = yield* accountsOf(suite);
         const existing = others.find((record) => record.account === account);
         const theirs = madeMeanwhile(
-          { on: { [service.id]: boundOf(service) }, startedOn },
+          { on: [service], startedOn },
           existing,
           (record) => record.identity.id === identity.id
         );
