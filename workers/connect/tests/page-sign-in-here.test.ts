@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { waitFor } from "iii-effect";
 import { fakeConsole } from "iii-effect-ui/testing";
-import { onTestFinished, test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import type { NotHere } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
@@ -351,10 +351,15 @@ test("a readiness read that fails is not ready, says nothing, and the click open
       },
     })
   );
-  const registry = await ready(console);
+  const registry = console.registry();
+  registry.mount(waitState);
+  registry.mount(snapshot);
+  registry.mount(canSignInHere);
+  await vi.waitFor(() => {
+    assert.equal(registry.get(canSignInHere)._tag, "Failure");
+  });
   const read = registry.get(canSignInHere);
-  assert.ok(read._tag === "Success");
-  assert.deepEqual(read.value.get("todoist"), { ready: false });
+  assert.equal(read._tag, "Failure");
   const tabs = browser();
   await click(registry, {
     browser: tabs,

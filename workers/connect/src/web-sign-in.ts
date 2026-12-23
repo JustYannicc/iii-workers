@@ -372,7 +372,7 @@ export interface WebAsks<E, R> {
 }
 
 const askedNow = {
-  listing: askListing,
+  listing: (site: string) => askListing(site),
   lists: keeperLists,
   serves: keeperServes,
   site: (site: string) => call(webCanSignIn, { site }).pipe(Effect.option),

@@ -1,12 +1,17 @@
 import { Effect, Option } from "effect";
+import type { Duration } from "effect";
 import { call } from "iii-effect";
 
 import { webAccountsList } from "./callees.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 
 /** What web-sessions lists of a site, asked now; none when it does not answer. */
-export const askListing = (site: string) =>
-  call(webAccountsList, { site }).pipe(Effect.option);
+export const askListing = (site: string, timeout?: Duration.Input) =>
+  call(
+    webAccountsList,
+    { site },
+    timeout === undefined ? {} : { timeout }
+  ).pipe(Effect.option);
 
 /** Whether a keeper answers what it lists: the same for every site. */
 export const keeperLists = servedByKeeper(webAccountsList.id);

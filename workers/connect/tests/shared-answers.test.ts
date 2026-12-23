@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { connectionsContract, implement, serve } from "iii-effect";
+import { connectionsContract, implement, serve, waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
@@ -57,6 +57,8 @@ interface EngineState {
   available: boolean;
   connection: string;
   ready: boolean;
+  /** Sites web-sessions never answers for. */
+  silent?: ReadonlySet<string>;
 }
 
 /** The workers the engine lists, and what each was asked, by function id. */
@@ -105,14 +107,18 @@ const makeEngine = () => {
       note(browserCanStart.id, () => ({ exception_tabs: 1, granted: true }))
     ),
     implement(webCanSignIn, ({ site }) =>
-      note(`${webCanSignIn.id} ${site}`, () =>
-        state.ready
-          ? { ready: true }
-          : { ready: false, why: "browser_unavailable" }
-      )
+      state.silent?.has(site) === true
+        ? Effect.never
+        : note(`${webCanSignIn.id} ${site}`, () =>
+            state.ready
+              ? { ready: true }
+              : { ready: false, why: "browser_unavailable" }
+          )
     ),
-    implement(webAccountsList, () =>
-      note(webAccountsList.id, () => ({ accounts: [], sites: [] }))
+    implement(webAccountsList, ({ site = "" }) =>
+      state.silent?.has(`list ${site}`) === true
+        ? Effect.never
+        : note(webAccountsList.id, () => ({ accounts: [], sites: [] }))
     ),
     implement(available, ({ service }) =>
       note(`${available.id} ${service}`, () =>
@@ -270,6 +276,34 @@ test("what a worker needs is asked once per connection, and again after it start
       yield* list;
       yield* list;
       assert.deepEqual(times(needs), [1]);
+    })
+  );
+});
+
+test("a site that never answers costs its own row alone, well within what the page waits", async () => {
+  await exercise(({ asked: told, state }) =>
+    Effect.gen(function* silentSites() {
+      for (const id of SITES) {
+        yield* services.set(id, website(id));
+      }
+      state.silent = new Set(["site-1", "list site-2"]);
+      const asked = yield* Effect.forkChild(
+        signInReadinessLive.handler({ web: SITES })
+      );
+      // Eight sites answered both questions; the two silent ones hold one each.
+      yield* waitFor(
+        "the sites that answer",
+        () => told.filter((id) => id === webAccountsList.id).length === 8
+      );
+      yield* TestClock.adjust("4 seconds");
+      const { web } = yield* Fiber.join(asked);
+      assert.deepEqual(
+        web
+          .filter(({ ready }) => !ready)
+          .map(({ service, why }) => [service, why]),
+        [["site-1", "not_answered"]]
+      );
+      assert.equal(web.length, SITES.length);
     })
   );
 });

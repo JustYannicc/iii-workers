@@ -22,6 +22,11 @@ const NO_HOLDS = "3 seconds";
 const DECLARED_WITHIN = "5 seconds";
 /** A worker that says nothing this long after it connected serves no declaration. */
 const SETTLED_MS = 60_000;
+/**
+ * How long web-sessions has for each question about a site. The page waits 20 seconds for all rows
+ * together, so a site that never answers costs only its own row.
+ */
+const SITE_WITHIN = "4 seconds";
 /** More rows, sites or workers than one engine has. */
 const CAPACITY = 500;
 
@@ -120,10 +125,16 @@ export const sharedAnswersLayer = Layer.effect(
       (answer) => Option.isSome(answer) && !answer.value.available
     );
     const sites = yield* kept(
-      (site) => call(webCanSignIn, { site }).pipe(Effect.option),
+      (site) =>
+        call(webCanSignIn, { site }, { timeout: SITE_WITHIN }).pipe(
+          Effect.option
+        ),
       (answer) => Option.isNone(answer) || !answer.value.ready
     );
-    const listings = yield* kept(askListing, Option.isNone);
+    const listings = yield* kept(
+      (site) => askListing(site, SITE_WITHIN),
+      Option.isNone
+    );
     const said = new Map<
       string,
       { readonly id: string; readonly declared: Option.Option<Declaration> }

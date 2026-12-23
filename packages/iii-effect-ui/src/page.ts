@@ -2,11 +2,14 @@
 // client; `query` reads a function and reads it again whenever a function it names runs (in this
 // tab or anywhere else), as iii's useWorkerLive does; `action` calls a function when asked.
 import type { ExtensionIii } from "@iii-dev/console-ui";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -15,7 +18,8 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { call, IIIWorker } from "iii-effect/client";
 import type { CallOptions, ObserveSource } from "iii-effect/client";
-import type { CallFailed, FunctionSpec } from "iii-effect/contract";
+import { CallFailed } from "iii-effect/contract";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import { consoleWorker } from "./console.ts";
 
@@ -102,9 +106,6 @@ const browserTab = (): Tab | undefined => {
   return listenable(win) && listenable(doc) ? { doc, win } : undefined;
 };
 
-/** Whether the page's tab is behind another now: false where there is no tab (a test). */
-export const tabHidden = (): boolean => browserTab()?.doc.hidden === true;
-
 /** The tab a page is in, asked when a watcher starts; a test hands in one of its own. */
 export const BrowserTab = Context.Reference<() => Tab | undefined>(
   "iii-effect-ui/BrowserTab",
@@ -157,11 +158,15 @@ interface Signal {
 /**
  * When what `sources` say may have changed, at most once a second and never while the tab is hidden:
  * a burst is one signal at once and one for the rest, and what is held back while the tab is hidden
- * is one signal when it is shown. The engine tells an observer that is away nothing later, so a
- * reconnect is a signal too.
+ * is one signal when it is shown. Not `paced`, each change is a signal at once. With `reconnects`,
+ * so is the connection coming back: the engine tells an observer that is away nothing later.
  */
 const signals = (
-  sources: readonly Source[]
+  sources: readonly Source[],
+  {
+    paced,
+    reconnects,
+  }: { readonly paced: boolean; readonly reconnects: boolean }
 ): Stream.Stream<Signal, never, IIIWorker> =>
   Stream.callback<Signal, never, IIIWorker>((queue) =>
     Effect.gen(function* watchSignals() {
@@ -181,7 +186,7 @@ const signals = (
         if (!open || !due || tab?.doc.hidden === true) {
           return;
         }
-        open = false;
+        open = !paced;
         due = false;
         Queue.offerUnsafe(queue, { back, count });
         back = false;
@@ -213,7 +218,7 @@ const signals = (
       if (tab !== undefined) {
         yield* onReturn(tab, cameBack, returns);
       }
-      yield* worker.reconnects.pipe(
+      yield* (reconnects ? worker.reconnects : Stream.empty).pipe(
         Stream.runForEach(() =>
           Effect.gen(function* reconnected() {
             changed(true);
@@ -232,17 +237,28 @@ const signals = (
     })
   );
 
+/** How changes are followed. */
+export interface PaceOptions {
+  /**
+   * False for a page with a pace of its own: each change is told at once, and a read that failed is
+   * left to the page to make again.
+   */
+  readonly paced?: boolean;
+}
+
 /**
- * Counts what may have changed while it runs: the calls of `sources`, told at most once a second,
- * held while the tab is hidden and told when it is shown, and the tab's connection coming back.
- * With no sources, or when the console refuses to observe one, it also counts the times the person
- * comes back to the tab, as iii's useWorkerLive does; with no sources it registers nothing with
- * the engine.
+ * Counts what may have changed while it runs: the calls of `sources`, told at most once a second
+ * unless `paced` is false, held while the tab is hidden and told when it is shown. With no sources,
+ * or when the console refuses to observe one, it also counts the times the person comes back to the
+ * tab, as iii's useWorkerLive does; with no sources it registers nothing with the engine.
  */
 export const changes = (
-  sources: readonly Source[]
+  sources: readonly Source[],
+  { paced = true }: PaceOptions = {}
 ): Stream.Stream<number, never, IIIWorker> =>
-  signals(sources).pipe(Stream.map(({ count }) => count));
+  signals(sources, { paced, reconnects: false }).pipe(
+    Stream.map(({ count }) => count)
+  );
 
 /**
  * Observe `sources` while the scope lives, handing `onCall` what each call returned (an event
@@ -278,36 +294,95 @@ export const observeCalls = (
     return agreed.every(Boolean);
   });
 
-/**
- * A read as an atom that keeps itself current: it reads again when one of `refreshOn` runs and when
- * the tab's connection comes back, as `changes` paces it. What it
- * observes outlives each read, so no change falls between two of them. A change during a read waits
- * for it and is read after: a read that is slower than the changes still ends. Refreshing it reads
- * again at once.
- */
-export const live = <A, E>(
-  read: (
-    get: Atom.AtomContext
-  ) => Effect.Effect<A, E, AtomRegistry | IIIWorker | Scope.Scope>,
-  refreshOn: readonly Source[]
+/** How long after a failed read it is tried again: longer each time, and then every half minute. */
+const RETRY_FIRST_MS = 5000;
+const RETRY_MOST_MS = 30_000;
+
+/** Ends when the tab is shown: at once where it is, or where there is no tab. */
+const untilShown = Effect.gen(function* waitForTab() {
+  const tab = (yield* BrowserTab)();
+  if (tab?.doc.hidden !== true) {
+    return;
+  }
+  const shown = yield* Deferred.make<boolean>();
+  yield* onReturn(
+    tab,
+    () => {
+      Deferred.doneUnsafe(shown, Effect.succeed(true));
+    },
+    false
+  );
+  yield* Deferred.await(shown);
+}).pipe(Effect.scoped);
+
+type Read<A, E> = (
+  get: Atom.AtomContext
+) => Effect.Effect<A, E, AtomRegistry | IIIWorker | Scope.Scope>;
+
+/** `live`, told by `unanswered` which failures are no answer: only those are read again. */
+const kept = <A, E>(
+  read: Read<A, E>,
+  refreshOn: readonly Source[],
+  paced: boolean,
+  unanswered: (cause: Cause.Cause<E>) => boolean
 ): Atom.Atom<AsyncResult.AsyncResult<A, E>> => {
-  const changed = consoleRuntime.atom(signals(refreshOn));
+  const changed = consoleRuntime.atom(
+    signals(refreshOn, { paced, reconnects: true })
+  );
   const current = consoleRuntime.atom(read);
+  /** The tab is back and its worker has not answered yet: the last answer stays shown. */
+  const settling = Atom.make(false);
+  /** How many reads in a row got no answer and are to be made again. */
+  const failed = Atom.make(0);
+  const retry = consoleRuntime.atom((get) => {
+    const times = get(failed);
+    if (times === 0) {
+      return Effect.void;
+    }
+    return Effect.sleep(
+      Math.min(RETRY_FIRST_MS * 2 ** (times - 1), RETRY_MOST_MS)
+    ).pipe(
+      Effect.andThen(untilShown),
+      Effect.andThen(
+        Effect.sync(() => {
+          if (!get.once(current).waiting) {
+            get.refresh(current);
+          }
+        })
+      )
+    );
+  });
   const keeper = Atom.make((get) => {
     let again = false;
+    get.mount(retry);
     get.subscribe(changed, (signal) => {
       if (!AsyncResult.isSuccess(signal)) {
         return;
       }
-      if (get.once(current).waiting && !signal.value.back) {
+      if (signal.value.back) {
+        get.set(settling, true);
+      } else if (get.once(current).waiting) {
         again = true;
         return;
       }
       again = false;
+      // A change is a reason of its own to ask: the wait for the next try starts over.
+      get.set(failed, 0);
       get.refresh(current);
     });
-    get.subscribe(current, ({ waiting }) => {
-      if (again && !waiting) {
+    get.subscribe(current, (result) => {
+      if (result.waiting) {
+        return;
+      }
+      const lost = AsyncResult.isFailure(result) && unanswered(result.cause);
+      if (!lost) {
+        get.set(settling, false);
+      }
+      get.set(
+        failed,
+        lost && (paced || get.once(settling)) ? get.once(failed) + 1 : 0
+      );
+      if (again) {
         again = false;
         get.refresh(current);
       }
@@ -315,9 +390,30 @@ export const live = <A, E>(
   });
   return Atom.transform(current, (get) => {
     get.mount(keeper);
-    return get(current);
+    const result = get(current);
+    return get(settling) && AsyncResult.isFailure(result)
+      ? Option.match(result.previousSuccess, {
+          onNone: () => result,
+          onSome: (last) => AsyncResult.waiting(last),
+        })
+      : result;
   });
 };
+
+/**
+ * A read as an atom that keeps itself current: it reads again when one of `refreshOn` runs and when
+ * the tab's connection comes back, as `changes` paces it. What it observes outlives each read, so no
+ * change falls between two of them. A change during a read waits for it and is read after: a read
+ * that is slower than the changes still ends. A read that fails is made again, after five seconds
+ * and then less often, while the tab is shown. After a reconnect the last answer stays shown until
+ * there is another. Refreshing it reads again at once.
+ */
+export const live = <A, E>(
+  read: Read<A, E>,
+  refreshOn: readonly Source[],
+  { paced = true }: PaceOptions = {}
+): Atom.Atom<AsyncResult.AsyncResult<A, E>> =>
+  kept(read, refreshOn, paced, () => true);
 
 /** A query's input read from other atoms. */
 type Reader<I> = (get: Atom.AtomContext) => I;
@@ -331,20 +427,27 @@ const isReader = <I>(input: I | Reader<I>): input is Reader<I> =>
  * again as `live` does when one of `refreshOn` runs (without `refreshOn`, when the person comes back
  * to the tab); while it does, the last output stays shown (`waiting`). `input` may read other atoms
  * (`(get) => ({ name: get(name) })`): it reads again when they change, with the same watcher.
- * `options` are `call`'s, such as `timeout` (the console's default without it). Define queries
+ * `options` are `call`'s, such as `timeout` (the console's default without it), and `paced`. A
+ * failure the contract types is the function's answer, and is not read again by itself. Define queries
  * once, at module level or in an `Atom.family`, not while rendering.
  */
 export const query = <I, O, E>(
   contract: FunctionSpec<I, O, E>,
   input: I | Reader<I>,
   refreshOn: readonly Source[] = [],
-  options: CallOptions = {}
+  { paced = true, ...options }: CallOptions & PaceOptions = {}
 ): Atom.Atom<AsyncResult.AsyncResult<O, E | CallFailed>> => {
   // With nothing to observe, the person's return is all there is to read again on.
   const sources = refreshOn.length === 0 ? [tabReturn] : refreshOn;
-  return live(
+  return kept(
     (get) => call(contract, isReader(input) ? input(get) : input, options),
-    sources
+    sources,
+    paced,
+    (cause) =>
+      Option.match(Cause.findErrorOption(cause), {
+        onNone: () => true,
+        onSome: (failure) => failure instanceof CallFailed,
+      })
   );
 };
 

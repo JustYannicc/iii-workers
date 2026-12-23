@@ -18,11 +18,11 @@ import {
   live,
   query,
   requireConnected,
-  tabHidden,
   tabReturn,
 } from "iii-effect-ui";
-import { call } from "iii-effect/client";
+import { call, reconnects } from "iii-effect/client";
 import type { CallOptions, IIIWorker } from "iii-effect/client";
+import type { CallFailed } from "iii-effect/contract";
 
 import {
   accountChanged,
@@ -224,7 +224,7 @@ const READ: CallOptions = { timeout: READ_TIMEOUT };
  * The lists, read together whenever one of CHANGES runs: one set of observers for the page, and
  * never a fresh list beside a stale one.
  */
-const lists = live(
+export const snapshot = live(
   () =>
     inWords(
       Effect.all(
@@ -250,32 +250,6 @@ const lists = live(
     ),
   CHANGES
 );
-
-/** How long after a failed read of the lists they are read again, with nothing told meanwhile. */
-const RETRY_AFTER = "5 seconds";
-
-// A read that failed, as while connect starts again, may be the one that would have shown a sign-in.
-// A tab that is hidden reads when it is shown.
-const retryLists = consoleRuntime.atom((get) => {
-  const read = get(lists);
-  if (!AsyncResult.isFailure(read) || read.waiting) {
-    return Effect.void;
-  }
-  return Effect.sleep(RETRY_AFTER).pipe(
-    Effect.andThen(
-      Effect.sync(() => {
-        if (!tabHidden()) {
-          get.refresh(lists);
-        }
-      })
-    )
-  );
-});
-
-export const snapshot = Atom.transform(lists, (get, read) => {
-  get.mount(retryLists);
-  return get(read);
-});
 
 export const installed = live(
   () =>
@@ -421,7 +395,7 @@ export interface Shown {
   readonly error: string | null;
 }
 
-/** The snapshot as the page shows it; refreshing it reads both lists again. */
+/** The snapshot as the page shows it; refreshing it reads the lists and the rows' readiness again. */
 export const shown = Atom.readable(
   (get): Shown => {
     const result = get(snapshot);
@@ -435,6 +409,8 @@ export const shown = Atom.readable(
   },
   (refresh) => {
     refresh(snapshot);
+    refresh(webReadiness);
+    refresh(hereAnswers);
   }
 );
 
@@ -1153,7 +1129,9 @@ const attemptEndings = consoleRuntime.atom((get) =>
  * it was down is never answered, so each wait asks again now rather than when that one gives up.
  */
 const attemptsOnReturn = consoleRuntime.atom((get) =>
-  changes([]).pipe(Stream.runForEach(() => askAttempts(get)))
+  Stream.merge(changes([]), reconnects).pipe(
+    Stream.runForEach(() => askAttempts(get))
+  )
 );
 
 // Sources that settle a waiting row. Mounting keeps each event stream alive without
@@ -1621,12 +1599,15 @@ const rowsAsked = Atom.make((get): string | undefined => {
   });
 });
 
-/** A read of readiness for the rows the lists show now; none without lists that were just read. */
+/**
+ * A read of readiness for the rows the lists show now; none without lists that were just read. A
+ * call that fails stays a failure, so it is made again.
+ */
 const forRows = <A extends ReadonlyMap<string, unknown>>(
-  read: (rows: typeof Rows.Type) => Effect.Effect<A, never, IIIWorker>
+  read: (rows: typeof Rows.Type) => Effect.Effect<A, CallFailed, IIIWorker>
 ) =>
   live(
-    (get): Effect.Effect<A, SaidHere, IIIWorker> => {
+    (get): Effect.Effect<A, CallFailed | SaidHere, IIIWorker> => {
       const asked = get(rowsAsked);
       if (asked === undefined) {
         return Effect.never;
@@ -1652,7 +1633,7 @@ export const webReadiness = forRows(({ web: asked }) =>
             signInReadiness,
             { web: asked.flatMap(([service]) => service ?? []) },
             READ
-          ).pipe(Effect.orElseSucceed(() => ({ web: [] })));
+          );
     const answers = new Map(
       web.map((answer): readonly [string, WebOptions] => [
         answer.service,
@@ -1692,7 +1673,7 @@ const hereAnswers = forRows(({ here: asked }) =>
             signInReadiness,
             { here: asked.flatMap(([service]) => service ?? []) },
             READ
-          ).pipe(Effect.orElseSucceed(() => ({ here: [] })));
+          );
     const answers = new Map(here.map((answer) => [answer.service, answer]));
     return new Map(
       asked.map(

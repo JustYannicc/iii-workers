@@ -78,7 +78,9 @@ export const freshRead = <I, O, E>(
   legacyInput?: I
 ) => {
   const changed =
-    refreshOn === "manual" ? null : consoleRuntime.atom(changes(refreshOn));
+    refreshOn === "manual"
+      ? null
+      : consoleRuntime.atom(changes(refreshOn, { paced: false }));
   const read = (value: I) =>
     call(contract, value, { timeout: READ_TIMEOUT_MS });
   const request =

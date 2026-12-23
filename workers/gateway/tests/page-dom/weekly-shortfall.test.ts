@@ -48,8 +48,6 @@ test("a weekly estimate clears while the account list refreshes and after a fail
   assert.equal(ticks(), 0);
   await act(async () => {
     await host.fire(setEnabled.id);
-    // A second change within a second is read when that second is over.
-    await vi.advanceTimersByTimeAsync(1000);
   });
   assert.match(verdict(), /about 1 more account until/u);
   assert.equal(ticks(), 4);
