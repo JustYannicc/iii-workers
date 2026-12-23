@@ -269,16 +269,20 @@ const saidOnRow = (suite: SuiteRow, problem: string) =>
       (row.needsPerson && saysOldWorks(problem))
   );
 
-/** The rows while a sign-in is being checked: none of them starts another, which would end it. */
+/**
+ * The rows while a sign-in is being checked: none of them starts another, which would end it. The
+ * account it is open for goes on saying so.
+ */
 const settling = (suite: SuiteRow): SuiteRow => ({
   ...suite,
-  accounts: suite.accounts.map(
-    ({ openSignIn: _open, unconfirmed: _kept, ...row }) => ({
-      ...row,
-      again: undefined,
-      turnOn: [],
-    })
-  ),
+  accounts: suite.accounts.map(({ unconfirmed: _kept, openSignIn, ...row }) => {
+    const still = { ...row, again: undefined, turnOn: [] };
+    if (openSignIn === undefined) {
+      return still;
+    }
+    const { over: _over, ...open } = openSignIn;
+    return { ...still, openSignIn: { ...open, checking: true as const } };
+  }),
 });
 
 const connectionStatus = (suite: SuiteRow) => {
@@ -373,8 +377,7 @@ const SuiteAccounts = ({
     waiting && onContinue !== undefined ? undefined : reopenFor(suite, undo);
   const shown = checking ? settling(suite) : suite;
   // The account's own row says that its website sign-in is open, and what to do.
-  const onRow =
-    !checking && suite.accounts.some((row) => row.openSignIn !== undefined);
+  const onRow = suite.accounts.some((row) => row.openSignIn !== undefined);
   const progress = !onRow && (waiting || reopen !== undefined);
   if (suite.accounts.length === 0 && !progress && problem === null) {
     return null;

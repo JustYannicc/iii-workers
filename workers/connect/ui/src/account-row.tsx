@@ -75,6 +75,11 @@ const AccountActions = ({
           : undefined
       }
       row={row}
+      startOver={
+        row.openSignIn?.over === undefined
+          ? undefined
+          : { action: row.openSignIn.over, onStart }
+      }
       suite={suite}
     />
   );
@@ -249,8 +254,9 @@ export const AccountItem = ({
         )}
         {row.openSignIn !== undefined && (
           <p className={QUIET}>
-            Sign in to {suite.name} in the tab iii opened, then press I&apos;m
-            signed in.
+            {row.openSignIn.checking === true
+              ? "Still checking your sign-in. One moment. If the tab asks for something else, do that and press I'm signed in again."
+              : `Sign in to ${suite.name} in the tab iii opened, then press I'm signed in.`}
           </p>
         )}
         {row.pendingCheck !== undefined && (
