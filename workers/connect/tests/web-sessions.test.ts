@@ -18,7 +18,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
-import { chosenDefault, services } from "../src/accounts.ts";
+import { accountsOf, chosenDefault, services } from "../src/accounts.ts";
 import { accountAttemptLive } from "../src/attempts.ts";
 import {
   functionsList,
@@ -44,6 +44,8 @@ import {
   whyNot as whyNotSaid,
 } from "../src/services.ts";
 import { applyWebState, reasonOf } from "../src/web-accounts.ts";
+import { openBeforeRead } from "../src/web-open.ts";
+import type { OpenBeforeRead } from "../src/web-open.ts";
 import {
   reconcileWebAccounts,
   WEB_OBSERVER_ID,
@@ -2138,4 +2140,45 @@ test("a website account is renamed in what is shown alone, back again too, and t
     ["main", undefined, "Network"],
     ["work", undefined, "work"],
   ]);
+});
+
+/** The open sign-in of the first account, as connect's list answers it to a worker. */
+const openFor = (worker: string) =>
+  listAccountsLive.handler({}).pipe(
+    asWorker(worker),
+    Effect.map(({ accounts }) => accounts[0]?.signing_in)
+  );
+
+const saysOpen = (change: Partial<WebState>, known?: OpenBeforeRead) =>
+  applyWebState(state("me", "signing_in", change), undefined, known);
+
+test("an open sign-in stays on the account for the page alone, until the list says it ended or its time is up", async () => {
+  const { close, run } = open(makeWorld());
+  const shown = { tab: "tab-one", until: "1970-01-01T00:10:00.000Z" };
+  const opened = {
+    active_sign_in: "one",
+    active_tab: shown.tab,
+    active_until: shown.until,
+  };
+  const exit = await run(
+    Effect.gen(function* waits() {
+      yield* services.set(network.id, network);
+      yield* keepWaiting("me");
+      yield* saysOpen(opened);
+      assert.deepEqual(yield* openFor("browser:tab"), shown);
+      assert.equal(yield* openFor("todoist"), undefined);
+      // A list read before this sign-in opened does not close it.
+      yield* saysOpen({ active_sign_in: null }, new Map());
+      assert.deepEqual(yield* openFor("browser:tab"), shown);
+      // One read while it was open does.
+      const known = openBeforeRead(yield* accountsOf());
+      yield* saysOpen({ active_sign_in: null }, known);
+      assert.equal(yield* openFor("browser:tab"), undefined);
+      yield* saysOpen({ ...opened, active_sign_in: "two" });
+      yield* TestClock.adjust("11 minutes");
+      assert.equal(yield* openFor("browser:tab"), undefined);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });

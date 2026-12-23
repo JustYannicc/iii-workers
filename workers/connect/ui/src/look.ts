@@ -31,6 +31,14 @@ export interface Look {
 const NEEDS_ATTENTION: Look = { label: "Needs attention", status: "error" };
 const NOT_CONFIRMED: Look = { label: "Not confirmed", status: "error" };
 const NEEDS_SIGN_IN: Look = { label: "Needs sign-in", status: "error" };
+const WAITING: Look = {
+  label: "Waiting for you to sign in",
+  status: "importing",
+};
+
+/** An account that does not work yet and whose sign-in is open. */
+const waits = (row: AccountRow) =>
+  row.needsPerson && row.openSignIn !== undefined;
 
 /**
  * The tags under an account's title: Default only beside another account, then its labels. Its
@@ -147,6 +155,9 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look | null => {
   if (declared !== undefined) {
     return declared;
   }
+  if (waits(row)) {
+    return WAITING;
+  }
   if (row.unconfirmed !== undefined) {
     return NOT_CONFIRMED;
   }
@@ -225,6 +236,9 @@ export const suiteLook = (suite: SuiteRow): Look => {
     suite.accounts.every((row) => row.unconfirmed !== undefined)
   ) {
     return NOT_CONFIRMED;
+  }
+  if (suite.accounts.some(waits)) {
+    return WAITING;
   }
   if (suite.accounts.length > 0) {
     return suite.accounts.some(

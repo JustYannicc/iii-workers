@@ -44,6 +44,8 @@ import {
   linkFor,
   websiteName,
 } from "./web-links.ts";
+import { keepOpened } from "./web-open.ts";
+import type { WebOpen } from "./web-open.ts";
 import type { WebOpening } from "./web-openings.ts";
 import { readOnHint } from "./web-reconcile.ts";
 import {
@@ -71,12 +73,28 @@ export interface WebStarted {
   readonly expires_at?: string;
 }
 
+/** The sign-in web-sessions just opened, as the account keeps it. */
+const openOf = (
+  { expires_at: until, sign_in_id: id, tab }: typeof webSignIn.output.Type,
+  attempt: string
+): WebOpen => {
+  const open: Types.Mutable<WebOpen> = { id: id ?? attempt };
+  if (tab !== undefined) {
+    open.tab = tab;
+  }
+  if (until !== undefined) {
+    open.until = until;
+  }
+  return open;
+};
+
 // Another tab can finish while this one opens. Only this tab's result
 // ends its wait. Older keepers report only the account's check time.
 const waitForWebsite = Effect.fnUntraced(function* waitForWebsite(
   kept: AccountRecord,
   opening: WebOpening,
-  started: typeof webSignIn.output.Type
+  started: typeof webSignIn.output.Type,
+  attempt: string
 ) {
   const { sign_in_id: id } = started;
   if (
@@ -90,6 +108,7 @@ const waitForWebsite = Effect.fnUntraced(function* waitForWebsite(
     tab: id,
     web_checked_at: kept.web_checked_at,
   });
+  yield* keepOpened(kept, openOf(started, attempt)).pipe(opening.withResult);
   if (kept.status === "connected") {
     yield* modifyAccount(kept, (current) =>
       current.account_id === opening.accountId &&
@@ -210,7 +229,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
       );
     }
     const { expires_at: expiresAt, state, tab } = started.value;
-    yield* waitForWebsite(kept, opening, started.value);
+    yield* waitForWebsite(kept, opening, started.value, attempt);
     const log = yield* EvlogLogger;
     log.set({ connect: { web: { state } } });
     const progress = yield* attempts.web(
@@ -424,6 +443,10 @@ export const webContinueLive = implement(webContinueFn, (input) =>
         ? { checking: true as const, continued }
         : { continued };
     log.set({ connect: answer });
+    if (!continued && checking !== true) {
+      // Nothing waited any more: the account stops saying that something does.
+      yield* readOnHint(site);
+    }
     return answer;
   })
 );
