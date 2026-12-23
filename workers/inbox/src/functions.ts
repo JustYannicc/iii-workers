@@ -21,6 +21,7 @@ import {
   settled,
   take,
 } from "./contracts.ts";
+import type { Item } from "./contracts.ts";
 import { deliver } from "./delivery.ts";
 import {
   claimOutcome,
@@ -32,6 +33,7 @@ import {
 } from "./questions.ts";
 import { answerStock, stockItems } from "./stock.ts";
 import { questions, receipts } from "./store.ts";
+import { withdrawSettled } from "./withdraw.ts";
 
 const noStock = { items: [], stockAvailable: false, unreadable: 0 };
 const stock = stockItems().pipe(
@@ -94,13 +96,17 @@ export const reconcile = Effect.gen(function* reconcileItems() {
   const local = yield* questions;
   const now = yield* Clock.currentTimeMillis;
   const seen = yield* receipts;
+  const current: Item[] = [];
   for (const item of local) {
-    yield* deliver(yield* lapse(item, now), seen);
+    const latest = yield* lapse(item, now);
+    current.push(latest);
+    yield* deliver(latest, seen);
   }
   const native = yield* stock;
   for (const item of native.items) {
     yield* deliver(item, seen);
   }
+  yield* withdrawSettled(current, seen);
   (yield* EvlogLogger).set({
     inbox: {
       questions: local.length,

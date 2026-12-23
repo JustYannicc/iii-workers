@@ -1,15 +1,32 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { memoryState } from "iii-effect/state";
-import { Failure, notify, NowhereToTell } from "notify/contracts";
+import {
+  delivery,
+  DeliveryPending,
+  DeliveryUnknown,
+  Failure,
+  NotificationLinkRefused,
+  notify,
+  NowhereToTell,
+  OutboxUnavailable,
+  withdraw,
+} from "notify/contracts";
+import { onTestFinished } from "vitest";
 
 import { Access } from "../src/access.ts";
 import { raised, refresh, settled } from "../src/contracts.ts";
+import { OpenPage } from "../src/decide/place.ts";
 import { handlers } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
-import { needsYouList } from "../src/stock-contracts.ts";
+import { askList, getPending, needsYouList } from "../src/stock-contracts.ts";
+import type { AskEntry } from "../src/stock-contracts.ts";
 
 const scopeOf = Schema.decodeUnknownOption(
   Schema.Struct({ scope: Schema.String })
@@ -42,26 +59,126 @@ const tooFast = Schema.decodeUnknownSync(Failure)({
 
 export const world = (items: readonly unknown[] = []) => {
   const state = memoryState();
+  /** Where the page keeps which call each of its links names. */
+  const folder = mkdtempSync(path.join(tmpdir(), "inbox-links-"));
+  onTestFinished(() => {
+    rmSync(folder, { force: true, recursive: true });
+  });
   const events: unknown[] = [];
   const notices: string[] = [];
   /** Every wide event, as the engine would keep it. */
   const logged: unknown[] = [];
+  const deliveries: (typeof notify.input.Type)[] = [];
   const calls: string[] = [];
+  /** The ids notify was asked to take back, in order. */
+  const withdrawn: string[] = [];
+  /** The agents' questions as the harness keeps them. */
+  const asks: AskEntry[] = [];
   const mode = {
     lostEvent: false,
     beforeWrite: (): Effect.Effect<void> => Effect.void,
     nowhere: false,
     questionMessages: true,
+    reminderMinutes: 5,
     /** The stored settings have not been read yet, so the defaults hold. */
     settingsUnread: false,
+    /** The gate does not answer. */
+    gateDown: false,
+    /** Runs while someone waits for a gate that will not answer. */
+    beforeGateFails: (): Effect.Effect<void> => Effect.void,
+    /** What the gate says of the call instead. */
+    held: {},
+    /** The gate no longer holds the call. */
+    settled: false,
+    /** Of these calls alone. */
+    over: new Set<string>(),
+    unknown: false,
+    /** The ids of messages a restart after they were accepted may have lost. */
+    lostIds: new Set<string>(),
+    outboxDown: false,
+    whileWithdrawing: (): Effect.Effect<void> => Effect.void,
     tooFast: false,
+    /** When the gate says the held call was asked. */
+    askedAt: 1000,
+    pending: false,
+    linkRefused: false,
     lost: false,
     missed: false,
+    /** Runs after each time the gate was asked about the call. */
+    afterHeld: (): Effect.Effect<void> => Effect.void,
     after: (_id: string, _scope: string): Effect.Effect<void> => Effect.void,
   };
   const standins = serve(
     implement(needsYouList, () => Effect.succeed({ items, revision: 0 })),
-    implement(notify, ({ title }) => {
+    implement(askList, ({ state: wanted }) =>
+      Effect.sync(() => ({
+        entries: asks.filter((entry) => entry.state === wanted),
+      }))
+    ),
+    implement(getPending, ({ function_call_id, session_id }) =>
+      Effect.suspend(() => {
+        if (mode.gateDown) {
+          return mode
+            .beforeGateFails()
+            .pipe(Effect.andThen(Effect.die("The gate is down")));
+        }
+        return Effect.succeed(
+          mode.settled || mode.over.has(function_call_id)
+            ? null
+            : {
+                pending: {
+                  arguments_excerpt: {},
+                  depth: 0,
+                  function_call_id,
+                  function_id: "chat::send",
+                  kind: "function" as const,
+                  pending_at: mode.askedAt,
+                  session_id,
+                  turn_id: "t",
+                  ...mode.held,
+                },
+              }
+        ).pipe(Effect.tap(() => mode.afterHeld()));
+      })
+    ),
+    implement(delivery, ({ deliveryId }) =>
+      Effect.gen(function* receiptOf() {
+        if (mode.outboxDown) {
+          return yield* new OutboxUnavailable({});
+        }
+        if (mode.lostIds.has(deliveryId)) {
+          return { status: "possibly_lost" } as const;
+        }
+        const known = deliveries.some((each) => each.deliveryId === deliveryId);
+        return { status: known ? "accepted" : "unknown_id" } as const;
+      })
+    ),
+    implement(withdraw, ({ deliveryId }) =>
+      Effect.gen(function* takeBack() {
+        withdrawn.push(deliveryId);
+        yield* mode.whileWithdrawing();
+        if (mode.outboxDown) {
+          return yield* new OutboxUnavailable({});
+        }
+        const known = deliveries.some((each) => each.deliveryId === deliveryId);
+        return { status: known ? "withdrawn" : "unknown_id" } as const;
+      })
+    ),
+    implement(notify, (notice) => {
+      const { link, title } = notice;
+      deliveries.push(notice);
+      if (mode.linkRefused && link !== undefined) {
+        return Effect.fail(new NotificationLinkRefused({}));
+      }
+      if (mode.outboxDown) {
+        return Effect.fail(new OutboxUnavailable({}));
+      }
+      if (mode.pending) {
+        return Effect.fail(new DeliveryPending({}));
+      }
+      if (mode.unknown) {
+        return Effect.fail(new DeliveryUnknown({}));
+      }
       if (mode.nowhere) {
         return Effect.fail(new NowhereToTell({ reason: "No chat" }));
       }
@@ -91,9 +208,18 @@ export const world = (items: readonly unknown[] = []) => {
                 : Layer.empty
             ),
             Layer.provide(
+              Layer.succeed(
+                OpenPage,
+                Option.some({ folder, origin: "https://page.example.org" })
+              )
+            ),
+            Layer.provide(
               mode.settingsUnread
                 ? settings.layer
-                : settings.of({ questionMessages: mode.questionMessages })
+                : settings.of({
+                    questionMessages: mode.questionMessages,
+                    reminderMinutes: mode.reminderMinutes,
+                  })
             ),
             Layer.provideMerge(
               testLayer({
@@ -178,7 +304,18 @@ export const world = (items: readonly unknown[] = []) => {
         )
       )
     );
-  return { events, logged, mode, notices, run, calls };
+  return {
+    asks,
+    calls,
+    deliveries,
+    events,
+    folder,
+    logged,
+    mode,
+    notices,
+    run,
+    withdrawn,
+  };
 };
 
 // Make both writers use the same snapshot, even if one would normally finish first.

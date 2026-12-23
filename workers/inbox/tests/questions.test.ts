@@ -173,17 +173,47 @@ test("a message refused for its pace is sent later, once", async () => {
   assert.equal(notices.length, 1);
 });
 
+const waiting = {
+  id: "ny_a_1_s.c",
+  kind: "approval",
+  session_id: "s",
+  root_session_id: "s",
+  ref: { function_call_id: "c" },
+  since_ms: 1,
+  harness: "iii",
+  summary: "A call waits",
+} as const;
+
+test("each notice keeps one id across retries, and the next question under a link has its own", async () => {
+  const { run, deliveries, mode } = world([waiting]);
+  mode.pending = true;
+  await run(browser, reconcile);
+  await run(browser, reconcile);
+  mode.pending = false;
+  await run(browser, reconcile);
+  await run(browser, reconcile);
+  assert.equal(deliveries.length, 3);
+  assert.equal(new Set(deliveries.map((each) => each.deliveryId)).size, 1);
+  // The call was allowed and now asks for a folder: the same link, another question.
+  mode.askedAt = 2000;
+  await run(browser, reconcile);
+  assert.equal(deliveries.length, 4);
+  assert.equal(deliveries[3]?.link, deliveries[0]?.link);
+  assert.notEqual(deliveries[3]?.deliveryId, deliveries[0]?.deliveryId);
+});
+
+test("a link notify does not pass on is left out, and the person is told once", async () => {
+  const { run, deliveries, notices, mode } = world([waiting]);
+  mode.linkRefused = true;
+  await run(browser, reconcile);
+  await run(browser, reconcile);
+  assert.deepEqual(notices, ["Approval requested"]);
+  assert.equal(deliveries.length, 2);
+  assert.equal(deliveries[1]?.link, undefined);
+  assert.notEqual(deliveries[1]?.deliveryId, deliveries[0]?.deliveryId);
+});
+
 test("questions turned off send no message, a held call still does", async () => {
-  const waiting = {
-    id: "ny_a_1_s.c",
-    kind: "approval",
-    session_id: "s",
-    root_session_id: "s",
-    ref: { function_call_id: "c" },
-    since_ms: 1,
-    harness: "iii",
-    summary: "A call waits",
-  } as const;
   const { run, notices, mode, events } = world([waiting]);
   mode.questionMessages = false;
   await run("drafts", call(ask, request));

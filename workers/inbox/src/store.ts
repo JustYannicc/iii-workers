@@ -104,26 +104,38 @@ export const save = (value: Item, expected?: Item) =>
     expected,
   });
 
-const Receipt = Schema.Struct({
+const HeldSchema = Schema.Struct({
+  functionCallId: Schema.String,
+  raisedAt: Schema.Int,
+  sessionId: Schema.String,
+});
+/** What names one request of a held call to the gate. */
+export type Held = typeof HeldSchema.Type;
+const ReceiptSchema = Schema.Struct({
+  /** When a message was handed to notify. Gone once it was taken back; older records have none. */
+  at: Schema.optionalKey(Schema.Int),
+  /** The held call the message is about. */
+  held: Schema.optionalKey(HeldSchema),
   key: Schema.String,
   status: Schema.Literals(["sent", "unknown", "waiting", "taken"]),
 });
-type Status = (typeof Receipt.Type)["status"];
+export type Receipt = typeof ReceiptSchema.Type;
 export const receipt = (key: string) =>
   claimed(call(read, { scope: DELIVERY, key })).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.NullishOr(Receipt))),
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.NullishOr(ReceiptSchema))),
     Effect.mapError(unavailable)
   );
 export const receipts = claimed(call(scan, { scope: DELIVERY })).pipe(
-  Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Receipt))),
-  Effect.map((rows) => new Map(rows.map((row) => [row.key, row.status]))),
+  Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(ReceiptSchema))),
+  Effect.map((rows) => new Map(rows.map((row) => [row.key, row]))),
   Effect.mapError(unavailable)
 );
-export const mark = (key: string, status: Status, was?: Status) =>
+/** Writes one receipt, only if what is stored is still `was` (nothing, when left out). */
+export const mark = (next: Receipt, was?: Receipt) =>
   commit({
     scope: DELIVERY,
-    key,
+    key: next.key,
     durable: true,
-    value: { key, status },
-    expected: was === undefined ? undefined : { key, status: was },
+    value: next,
+    expected: was,
   });

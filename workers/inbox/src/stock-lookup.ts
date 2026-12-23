@@ -14,6 +14,7 @@ import type {
   NeedYouItem,
   PendingRecord,
 } from "./stock-contracts.ts";
+import type { Held } from "./store.ts";
 
 export const read = <A>(effect: Effect.Effect<A, CallFailed, IIIWorker>) =>
   effect.pipe(Effect.mapError(() => new InboxError({ reason: "unavailable" })));
@@ -74,6 +75,41 @@ export const pendingFor = (
     })
   ).pipe(Effect.map((result) => result?.pending));
 };
+
+/** What the gate holds under this request's call now; null for nothing. */
+const holdOf = ({ functionCallId, sessionId }: Held) =>
+  read(
+    call(
+      getPending,
+      { function_call_id: functionCallId, session_id: sessionId },
+      { timeout: "10 seconds" }
+    )
+  );
+
+/** Whether the gate still holds exactly this request, undecided. */
+export const stillHeld = (held: Held) =>
+  holdOf(held).pipe(
+    Effect.map(
+      (result) =>
+        result !== null &&
+        result.pending.approved !== true &&
+        result.pending.session_id === held.sessionId &&
+        result.pending.function_call_id === held.functionCallId &&
+        result.pending.pending_at === held.raisedAt
+    )
+  );
+
+/**
+ * Whether this request is over for certain: the gate holds nothing under its call, or a request asked
+ * at another time. "Approved" is not over: the gate takes that mark back when the call could not be
+ * released, and then the same request waits again.
+ */
+export const isGone = (held: Held) =>
+  holdOf(held).pipe(
+    Effect.map(
+      (result) => result === null || result.pending.pending_at !== held.raisedAt
+    )
+  );
 
 export interface AskLookup {
   readonly entries: readonly AskEntry[];

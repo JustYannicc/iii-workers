@@ -171,7 +171,7 @@ export const claimOutcome = (id: string) =>
     if (current.status === "open") {
       return yield* fail("invalid");
     }
-    if (!(yield* mark(`take/${id}`, "taken"))) {
+    if (!(yield* mark({ key: `take/${id}`, status: "taken" }))) {
       return yield* fail("closed");
     }
     return current;
