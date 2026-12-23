@@ -4,18 +4,20 @@
 //
 // It is a page of connect's own and not of iii's console, because a key can open everything the
 // door offers and only a person may make one: a person the operator named asks and answers here
-// (allowed-person.ts), through the http worker, and only this page can post.
+// (allowed-person.ts), through the http worker, and only this page can post. The same page, asked for
+// a key held to a list (`?client=<id>`), changes that list, for the same reason: a function that did
+// would let an agent widen its own key.
 import { randomBytes } from "node:crypto";
 
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { changeList, limitOf, listPageOf, RELOAD } from "./agent-key-list.ts";
 import * as keyPages from "./agent-key-view.ts";
 import { allowedLogin, loginUntrusted } from "./allowed-person.ts";
 import {
   agentKeyMadePage,
   agentKeyPage,
-  ClientFunctions,
   MOST_FIELD_LENGTH,
 } from "./contracts.ts";
 import { keeperOfNew, onePasswordAvailability } from "./keeper.ts";
@@ -53,8 +55,6 @@ const AGAIN: Readonly<Record<Keeper, string>> = {
 /** The longest form this page sends: 256 ids of 128 characters, encoded, and its short fields. */
 const MOST_FORM = 98_304;
 
-const RELOAD = "This page is too old to use. Reload it and try again.";
-
 /** Why a key was not saved, and so opens nothing. */
 const notSaved = (keeper: Keeper) =>
   Effect.gen(function* whyNotSaved() {
@@ -66,39 +66,6 @@ const notSaved = (keeper: Keeper) =>
       ? "1Password takes no more requests for now, so the key was not saved and opens nothing. Try again later."
       : `The key could not be saved in ${WHERE[keeper]}, so it opens nothing. Check it on the Connections page, then try again.`;
   });
-
-const decodeFunctions = Schema.decodeUnknownOption(ClientFunctions);
-
-/**
- * What the key may use, from the form: everything, or the functions named one per line. Which of
- * the two is always said, and a list that names nothing or cannot be read is no list: neither ever
- * stands for everything.
- */
-const limitOf = (form: Readonly<Record<string, string>>) => {
-  if (form.limit === "all") {
-    return (form.functions ?? "").trim() === ""
-      ? { functions: undefined }
-      : {
-          why: "You named functions but chose everything. Choose one of the two.",
-        };
-  }
-  if (form.limit !== "only") {
-    return { why: "Choose what the key may use." };
-  }
-  const named = (form.functions ?? "")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
-  if (named.length === 0) {
-    return { why: "Name at least one function, one per line." };
-  }
-  const functions = decodeFunctions(named);
-  return Option.isSome(functions)
-    ? { functions: functions.value }
-    : {
-        why: "Name each function once, by its full id such as swiss-open-data::holidays::list, one per line, at most 256.",
-      };
-};
 
 type NotAdded = Extract<
   Effect.Success<ReturnType<typeof addClient>>,
@@ -129,47 +96,59 @@ const refuse = (status: number, reason: string) => ({
   refused: { reason, status },
 });
 
-/** Whose request this is and where this page and the door are, or why it may not make a key. */
-const askerOf = Effect.fn("connect.agentKeyAsker")(function* askerOf(
+/** Whose request this is and where this page is, or why it may neither make nor change a key. */
+const personOf = Effect.fn("connect.agentKeyPerson")(function* personOf(
   headers: Readonly<Record<string, string>>
 ) {
   const { base, onTailnet } = yield* allowPlace;
-  const { mcpEndpoint } = yield* Operator;
   const login = yield* allowedLogin(headers);
   if (!onTailnet || Option.isNone(login)) {
     return refuse(
       403,
-      "Only whoever runs this server can make a key, from their own device on the tailnet."
+      "Only whoever runs this server can make or change a key, from their own device on the tailnet."
     );
   }
   // Checked only for someone allowed on the page, so a stranger's request starts no check.
   const untrusted = yield* loginUntrusted;
   if (Option.isSome(untrusted)) {
     const { code, reason } = untrusted.value;
-    return refuse(503, `Making keys is off (${code}). ${reason}`);
+    return refuse(503, `Making and changing keys is off (${code}). ${reason}`);
   }
-  if (mcpEndpoint === undefined || !("url" in mcpEndpoint)) {
-    return refuse(
-      404,
-      "This server has no address for coding agents yet, so a key would open nothing."
-    );
-  }
-  return { base, endpoint: mcpEndpoint.url, login: login.value };
+  return { base, login: login.value };
 });
 
-export const agentKeyPageLive = implement(agentKeyPage, ({ headers }) =>
+/** The address a new key is for: without one it would open nothing. */
+const doorAddress = Effect.gen(function* doorAddress() {
+  const { mcpEndpoint } = yield* Operator;
+  return mcpEndpoint !== undefined && "url" in mcpEndpoint
+    ? { endpoint: mcpEndpoint.url }
+    : refuse(
+        404,
+        "This server has no address for coding agents yet, so a key would open nothing."
+      );
+});
+
+export const agentKeyPageLive = implement(agentKeyPage, (request) =>
   Effect.gen(function* agentKey() {
+    const { headers, query_params: query } = request;
     const notABrowser = yield* notThroughHttp;
     if (Option.isSome(notABrowser)) {
       return notABrowser.value;
     }
-    const asker = yield* askerOf(headers);
-    if ("refused" in asker) {
-      return keyPages.noKeyPage(asker.refused.status, asker.refused.reason);
+    const person = yield* personOf(headers);
+    if ("refused" in person) {
+      return keyPages.refusedPage(person.refused.status, person.refused.reason);
+    }
+    if (query.client !== undefined) {
+      return yield* listPageOf(query.client, person.login);
+    }
+    const door = yield* doorAddress;
+    if ("refused" in door) {
+      return keyPages.refusedPage(door.refused.status, door.refused.reason);
     }
     return keyPages.makeKeyPage(
-      asker.endpoint,
-      yield* tokens.give(asker.login),
+      door.endpoint,
+      yield* tokens.give(person.login),
       randomBytes(16).toString("base64")
     );
   })
@@ -181,13 +160,13 @@ export const agentKeyMadePageLive = implement(agentKeyMadePage, (request) =>
     if (Option.isSome(notABrowser)) {
       return notABrowser.value;
     }
-    const asker = yield* askerOf(request.headers);
-    if ("refused" in asker) {
-      return keyPages.answer(asker.refused.status, asker.refused.reason);
+    const person = yield* personOf(request.headers);
+    if ("refused" in person) {
+      return keyPages.answer(person.refused.status, person.refused.reason);
     }
-    const { base, login } = asker;
+    const { base, login } = person;
     if (!postedHere({ headers: request.headers, method: "POST" }, base)) {
-      return keyPages.answer(403, "Use the Create key button on this page.");
+      return keyPages.answer(403, "Use the button on this page.");
     }
     if (Number(request.headers["content-length"]) > MOST_FORM) {
       return keyPages.answer(
@@ -200,6 +179,13 @@ export const agentKeyMadePageLive = implement(agentKeyMadePage, (request) =>
       { ...request, method: "POST", query_params: {} },
       MOST_FORM
     );
+    if (form.client !== undefined) {
+      return yield* changeList(form, login);
+    }
+    const door = yield* doorAddress;
+    if ("refused" in door) {
+      return keyPages.answer(door.refused.status, door.refused.reason);
+    }
     const token = form.token ?? "";
     if (!(yield* tokens.holds(token, login))) {
       return keyPages.answer(403, RELOAD);

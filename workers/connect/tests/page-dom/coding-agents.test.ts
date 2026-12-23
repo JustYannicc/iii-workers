@@ -200,3 +200,25 @@ test("a long list can be opened to every function it holds, and a short one is s
   assert.match(container.textContent, /Can use only a::b/u);
   assert.match(container.textContent, /unless the key is held to a list/u);
 });
+
+test("a key held to a list has a link to change it, on connect's own page, and one for everything has none", async () => {
+  const edit = `${NEW_KEY}?client=held`;
+  const { client, container } = await draw({
+    clients: [
+      { edit, functions: ["a::b"], id: "held", label: "Held" },
+      { id: "all", label: "All" },
+    ],
+    create: { state: "open", url: NEW_KEY },
+    endpoint: configured,
+  });
+  const links = [...container.querySelectorAll("li a")];
+  assert.deepEqual(
+    links.map((link) => [
+      link.getAttribute("href"),
+      link.getAttribute("aria-label"),
+      link.getAttribute("rel"),
+    ]),
+    [[edit, "Edit list of Held (opens in a new tab)", "noopener noreferrer"]]
+  );
+  assert.deepEqual(client.calls, [read]);
+});

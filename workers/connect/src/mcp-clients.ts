@@ -5,7 +5,7 @@
 // mcp-server, reads the digests to check a key; no function answers a key.
 import { createHash, randomBytes } from "node:crypto";
 
-import { Effect, Redacted } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { stateGet } from "iii-effect/state";
 
@@ -15,6 +15,7 @@ import type { ClientFunctions } from "./contracts.ts";
 import {
   KeptBoundedMcpClient,
   KeptMcpClient,
+  McpClient,
   mcpClientsList,
   mcpClientsRevoke,
   mcpClientsShown,
@@ -112,6 +113,13 @@ const whereToCreate = (
     : { state: "open", url: new URL(AGENT_KEY_PATH, base).href };
 };
 
+/** Where a person changes what a key held to a list may use: the page that makes keys, asked for this one. */
+const listUrl = (create: string, id: string) => {
+  const url = new URL(create);
+  url.searchParams.set("client", id);
+  return url.href;
+};
+
 /** A client as the page shows it: never its digest. */
 const rowOf = ({
   id,
@@ -119,6 +127,17 @@ const rowOf = ({
   made,
 }: Pick<typeof KeptMcpClient.Type, "id" | "label" | "made">) =>
   made === undefined ? { id, label } : { id, label, made };
+
+/** One held to a list, with where to change the list while that page can be opened. */
+const heldRow = (
+  client: typeof KeptBoundedMcpClient.Type,
+  create: Shown["create"]
+) => {
+  const row = { ...rowOf(client), functions: client.functions };
+  return create.state === "open"
+    ? { ...row, edit: listUrl(create.url, client.id) }
+    : row;
+};
 
 export const mcpClientsShownLive = implement(mcpClientsShown, () =>
   Effect.gen(function* shown() {
@@ -130,15 +149,13 @@ export const mcpClientsShownLive = implement(mcpClientsShown, () =>
     }
     const kept = yield* clients.list;
     const held = yield* bounded.list;
+    const create = whereToCreate(base, onTailnet, allowLogins);
     return {
       clients: [
         ...kept.map(rowOf),
-        ...held.map((client) => ({
-          ...rowOf(client),
-          functions: client.functions,
-        })),
+        ...held.map((client) => heldRow(client, create)),
       ],
-      create: whereToCreate(base, onTailnet, allowLogins),
+      create,
       endpoint:
         mcpEndpoint && "url" in mcpEndpoint
           ? { auth: "bearer", state: "configured", url: mcpEndpoint.url }
@@ -184,6 +201,58 @@ export const addClient = Effect.fn("connect.addMcpClient")(function* addClient(
     ? ({ id, name } as const)
     : ({ why: became } as const);
 });
+
+/** Which list a page showed: changed since when the stored one no longer gives the same. */
+const markOf = (functions: typeof ClientFunctions.Type) =>
+  createHash("sha256").update(functions.join("\n")).digest("hex");
+
+/** Whether an address or a form names a client at all: only such an id is looked up. */
+const isId = Schema.is(McpClient.fields.id);
+
+/** The client held to a list under `id`, for the page that changes the list, or why it has none. */
+export const heldClient = Effect.fn("connect.heldMcpClient")(
+  function* heldClient(id: string) {
+    if (!isId(id)) {
+      return { why: "gone" } as const;
+    }
+    const held = yield* bounded.get(id);
+    if (Option.isSome(held)) {
+      const { functions, label } = held.value;
+      return { functions, id, label, mark: markOf(functions) } as const;
+    }
+    const all = yield* clients.get(id);
+    return { why: Option.isSome(all) ? "all" : "gone" } as const;
+  }
+);
+
+/**
+ * Holds a client to `functions` instead of the list its person was shown (`mark`), if that is still
+ * its list. A client that may use everything, and one revoked meanwhile, is never written.
+ */
+export const changeFunctions = Effect.fn("connect.changeMcpClient")(
+  function* changeFunctions(
+    id: string,
+    mark: string,
+    functions: typeof ClientFunctions.Type
+  ) {
+    if (!isId(id)) {
+      return { why: "gone" } as const;
+    }
+    const changed = yield* bounded.modify(id, (client) =>
+      markOf(client.functions) === mark
+        ? Option.some({ ...client, functions })
+        : Option.none()
+    );
+    if (Option.isSome(changed)) {
+      return {
+        before: changed.value.before.functions.length,
+        label: changed.value.after.label,
+      } as const;
+    }
+    const left = yield* bounded.get(id);
+    return { why: Option.isSome(left) ? "other_list" : "gone" } as const;
+  }
+);
 
 export const mcpClientsRevokeLive = implement(mcpClientsRevoke, (input) =>
   Effect.gen(function* revokeClient() {

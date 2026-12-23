@@ -1,6 +1,8 @@
 // What the coding agent key page shows, and the script that makes the key in the person's browser.
-// It is the only script on connect's pages that does more than close its tab: it runs under a nonce of this answer alone,
-// may call only this address, and the page can be neither framed nor posted from elsewhere.
+// This script and the one that changes a key's list (agent-key-edit-view.ts) are the only ones on
+// connect's pages that do more than close their tab: each runs under a nonce of its answer alone, may
+// call only this address, and its page can be neither framed nor posted from elsewhere.
+import { LIST_SCRIPT, LIST_STYLE, listFields } from "./agent-key-list-view.ts";
 import { escape, page } from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
 
@@ -16,6 +18,7 @@ const form = byId("make"), said = byId("said"), made = byId("made");
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const say = (text) => { said.textContent = text; said.hidden = text === ""; };
 const clear = () => { for (const el of made.querySelectorAll("[data-with]")) el.textContent = ""; made.hidden = true; };
+${LIST_SCRIPT}
 form.hidden = false;
 addEventListener("pagehide", clear);
 addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
@@ -55,20 +58,21 @@ for (const button of document.querySelectorAll("[data-copy]")) button.addEventLi
 });
 `;
 
-const STYLE =
-  '<style>[hidden]{display:none!important}h2{font-size:.875rem;font-weight:500;margin:1.5rem 0 .375rem}pre{background:var(--muted);border-radius:calc(var(--radius) - 4px);padding:.625rem .75rem;margin:0 0 .5rem;white-space:pre-wrap;user-select:all}[tabindex]:focus{outline:none}fieldset{border:0;margin:0 0 .75rem;padding:0}legend{padding:0;font-weight:500}label.check{font-weight:400}textarea{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}</style>';
+const STYLE = `<style>[hidden]{display:none!important}h2{font-size:.875rem;font-weight:500;margin:1.5rem 0 .375rem}pre{background:var(--muted);border-radius:calc(var(--radius) - 4px);padding:.625rem .75rem;margin:0 0 .5rem;white-space:pre-wrap;user-select:all}[tabindex]:focus{outline:none}fieldset{border:0;margin:0 0 .75rem;padding:0}legend{padding:0;font-weight:500}label.check{font-weight:400}textarea{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}${LIST_STYLE}</style>`;
 
 /** A block the script fills in, `{key}` standing for the key, with a button that copies it. */
 const block = (id: string, text: string) =>
   `<pre><code id="${id}" data-with="${escape(text)}"></code></pre><p><button class="button" type="button" data-copy="${id}">Copy</button></p>`;
 
-const body = (endpoint: string, token: string) => `${STYLE}
-<h1>Create a key for a coding agent</h1>
+const body = (
+  endpoint: string,
+  token: string
+) => `<h1>Create a key for a coding agent</h1>
 <form id="make" hidden><input type="hidden" id="token" name="token" value="${escape(token)}"><label for="label">Label<input id="label" name="label" autocomplete="off" maxlength="200" placeholder="Claude Code on my laptop"></label>
 <fieldset><legend>What it may use</legend>
 <label class="check"><input type="radio" name="limit" value="all" checked>Everything the door can read</label>
-<label class="check"><input type="radio" name="limit" value="only">Only these functions</label>
-<div id="list" hidden><label for="functions">One full function id per line<textarea id="functions" name="functions" rows="6" spellcheck="false" autocapitalize="off" aria-describedby="unchecked" placeholder="swiss-open-data::holidays::list"></textarea></label><p class="muted" id="unchecked">The names aren’t checked. A mistyped one opens nothing.</p></div>
+<label class="check"><input type="radio" name="limit" value="only">Only what I tick</label>
+<div id="list" hidden>${listFields()}</div>
 </fieldset>
 <button class="button" type="submit">Create key</button></form>
 <p class="note" id="said" role="alert" tabindex="-1" hidden></p>
@@ -90,16 +94,17 @@ ${block("t3", "Bearer {key}")}
 </section>
 <p class="muted">Anyone with a key can read what it may use, and with everything that is all your connected accounts can read. It changes nothing. Use one key per agent, so you can revoke each on the Coding agents page.</p>`;
 
-export const makeKeyPage = (
-  endpoint: string,
-  /** What the page's answer must carry (page-tokens.ts). */
-  token: string,
+/** A page of connect's own that runs `script`, and nothing else, under this answer's nonce. */
+export const scriptedPage = (
+  title: string,
+  shown: string,
+  script: string,
   nonce: string
 ): PageResponse => {
   const made = page(
     200,
-    "Create a key for a coding agent",
-    `${body(endpoint, token)}<script nonce="${nonce}">${SCRIPT}</script>`
+    title,
+    `${STYLE}${shown}<script nonce="${nonce}">${script}</script>`
   );
   return {
     ...made,
@@ -110,11 +115,25 @@ export const makeKeyPage = (
   };
 };
 
-export const noKeyPage = (status: number, reason: string): PageResponse =>
+export const makeKeyPage = (
+  endpoint: string,
+  /** What the page's answer must carry (page-tokens.ts). */
+  token: string,
+  nonce: string
+): PageResponse =>
+  scriptedPage(
+    "Create a key for a coding agent",
+    body(endpoint, token),
+    SCRIPT,
+    nonce
+  );
+
+/** Why no key can be made, or a key's list not be changed. */
+export const refusedPage = (status: number, reason: string): PageResponse =>
   page(
     status,
-    "No key was made",
-    `<h1>No key was made</h1><p>${escape(reason)}</p><p class="muted">You can close this tab.</p>`
+    "Not possible here",
+    `<h1>Not possible here</h1><p>${escape(reason)}</p><p class="muted">You can close this tab.</p>`
   );
 
 const json = (
@@ -143,5 +162,5 @@ export const answer = (status: number, reason: string, token?: string) =>
 /** The same when the key may work all the same: pressing the button again would only hide that. */
 export const mayWork = (reason: string) => json(500, { over: true, reason });
 
-/** What it reads back once the key is saved and works: where it is saved, never the key. */
+/** What it reads back once what was asked is done: for a key where it is saved, never the key. */
 export const saved = (where: string) => json(200, { saved: where });

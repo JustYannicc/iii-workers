@@ -7,6 +7,8 @@ import { runInNewContext } from "node:vm";
 
 import { onTestFinished, test } from "vitest";
 
+import { changeListPage } from "../../src/agent-key-edit-view.ts";
+import { FUNCTION_GROUPS } from "../../src/agent-key-groups.ts";
 import { AGENT_KEY_PATH, makeKeyPage } from "../../src/agent-key-view.ts";
 
 const DOOR = "https://mcp.example.org/mcp";
@@ -44,8 +46,10 @@ const create = async (label: string) => {
 };
 
 /** The page in a document, its script run once, with `answer` standing for connect. */
-const openPage = (answer: () => Promise<Response>) => {
-  const { body } = makeKeyPage(DOOR, "first-token", "nonce");
+const openPage = (
+  answer: () => Promise<Response>,
+  { body } = makeKeyPage(DOOR, "first-token", "nonce")
+) => {
   const main = /<main>(?<main>[\s\S]*)<\/main>/u.exec(body)?.groups?.main ?? "";
   const script = /<script nonce="nonce">(?<script>[\s\S]*)<\/script>/u.exec(
     main
@@ -288,4 +292,150 @@ test("the list is asked for, and sent, only for a key held to one", async () => 
     page.sent.map(({ fields }) => [fields.limit, fields.functions]),
     [["only", "a::b"]]
   );
+});
+
+const group = (title: string) => {
+  const found = FUNCTION_GROUPS.find((each) => each.title === title);
+  assert.ok(found, title);
+  return found.functions;
+};
+const boxOf = (title: string) => {
+  const found = document.querySelector<HTMLInputElement>(
+    `[data-ids="${group(title).join(" ")}"]`
+  );
+  assert.ok(found, title);
+  return found;
+};
+const listed = () => list()?.value.split("\n") ?? [];
+const typeList = (ids: readonly string[]) => {
+  const typed = list();
+  assert.ok(typed);
+  typed.value = ids.join("\n");
+  typed.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
+test("no box starts ticked, and a box puts its group in the list a new key is sent with", async () => {
+  const page = openPage(kept);
+  choose("only");
+  const boxes = document.querySelectorAll<HTMLInputElement>("[data-ids]");
+  assert.equal(boxes.length, FUNCTION_GROUPS.length);
+  assert.ok([...boxes].every(({ checked }) => !checked));
+  assert.equal(at("count").textContent, "0 functions");
+  boxOf("Web").click();
+  boxOf("Tasks").click();
+  boxOf("Web").click();
+  await create("Laptop");
+  assert.deepEqual(
+    page.sent.map(({ fields }) => fields.functions?.split(/\r?\n/u)),
+    [group("Tasks")]
+  );
+});
+
+test("the boxes follow the list: whole, in part, or not at all, with what no group holds counted", () => {
+  openPage(kept);
+  choose("only");
+  const [first = ""] = group("Mail");
+  typeList([...group("Web"), first, "sbb::tickets::list"]);
+  assert.deepEqual(
+    ["Web", "Mail", "Files"].map((title) => {
+      const { checked, indeterminate } = boxOf(title);
+      return [checked, indeterminate];
+    }),
+    [
+      [true, false],
+      [false, true],
+      [false, false],
+    ]
+  );
+  assert.equal(
+    at("count").textContent,
+    `${group("Web").length + 2} functions, 1 in no group above`
+  );
+  // Pressing a box ticked in part fills the group, and unticking leaves everything else alone.
+  boxOf("Mail").click();
+  assert.deepEqual(
+    new Set(listed()),
+    new Set([...group("Web"), ...group("Mail"), "sbb::tickets::list"])
+  );
+  boxOf("Mail").click();
+  assert.deepEqual(listed(), [...group("Web"), "sbb::tickets::list"]);
+});
+
+const openList = (
+  answer: () => Promise<Response>,
+  functions: readonly string[] = group("Web")
+) =>
+  openPage(
+    answer,
+    changeListPage(
+      { functions, id: "laptop-1", label: "<b>Laptop</b>", mark: "shown" },
+      "list-token",
+      "nonce"
+    )
+  );
+const saveButton = () =>
+  document.querySelector<HTMLButtonElement>("#change button");
+const save = async () => {
+  at("change").dispatchEvent(
+    new Event("submit", { bubbles: true, cancelable: true })
+  );
+  await settle();
+};
+
+test("a key's list is shown ticked, and saving sends the new one with which list was shown", async () => {
+  const done = "Saved. It holds from the next request on.";
+  const page = openList(
+    async () => await Promise.resolve(Response.json({ saved: done }))
+  );
+  assert.equal(document.querySelector("h1 b"), null);
+  assert.equal(boxOf("Web").checked, true);
+  boxOf("Web").click();
+  boxOf("Calendar").click();
+  await save();
+  assert.deepEqual(
+    page.sent.map(({ fields, method, path }) => ({
+      ...fields,
+      functions: fields.functions?.split(/\r?\n/u),
+      method,
+      path,
+    })),
+    [
+      {
+        client: "laptop-1",
+        functions: group("Calendar"),
+        limit: "only",
+        method: "POST",
+        path: AGENT_KEY_PATH,
+        token: "list-token",
+        was: "shown",
+      },
+    ]
+  );
+  assert.equal(at("said").textContent, done);
+  assert.equal(document.activeElement, at("said"));
+  assert.equal(at("change").hidden, true);
+});
+
+test("nothing ticked sends nothing, a refusal can be corrected, and a lost answer is never called saved", async () => {
+  const empty = openList(kept);
+  boxOf("Web").click();
+  await save();
+  assert.deepEqual(empty.sent, []);
+  assert.match(at("said").textContent, /revoke the key/u);
+
+  openList(
+    async () =>
+      await Promise.resolve(
+        Response.json({ reason: "Name each once." }, { status: 400 })
+      )
+  );
+  await save();
+  assert.equal(at("said").textContent, "Name each once.");
+  assert.equal(at("change").hidden, false);
+  assert.equal(saveButton()?.disabled, false);
+
+  openList(async () => await Promise.resolve(Response.json({})));
+  await save();
+  assert.match(at("said").textContent, /may or may not have changed/u);
+  assert.equal(saveButton()?.disabled, true);
 });

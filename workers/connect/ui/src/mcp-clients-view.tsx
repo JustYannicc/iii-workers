@@ -155,16 +155,32 @@ export const McpClientsView = ({
                     <Limit functions={client.functions} />
                     {made !== null && <span className={QUIET}>{made}</span>}
                   </div>
-                  <Button
-                    aria-label={`Revoke ${client.label}`}
-                    onClick={() => {
-                      void revokeAfterAsking(client, confirm, revoke);
-                    }}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Revoke
-                  </Button>
+                  <div className="flex shrink-0 flex-col gap-2 @md:flex-row">
+                    {client.edit !== undefined && (
+                      <a
+                        aria-label={`Edit list of ${client.label} (opens in a new tab)`}
+                        className={buttonVariants({
+                          size: "sm",
+                          variant: "outline",
+                        })}
+                        href={client.edit}
+                        rel="noopener noreferrer"
+                        target="_blank"
+                      >
+                        Edit list
+                      </a>
+                    )}
+                    <Button
+                      aria-label={`Revoke ${client.label}`}
+                      onClick={() => {
+                        void revokeAfterAsking(client, confirm, revoke);
+                      }}
+                      size="sm"
+                      variant="outline"
+                    >
+                      Revoke
+                    </Button>
+                  </div>
                 </li>
               );
             })}

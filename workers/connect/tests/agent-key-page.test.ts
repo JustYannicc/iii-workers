@@ -16,7 +16,11 @@ import {
   agentKeyPageLive,
 } from "../src/agent-key-page.ts";
 import { agentKeyMadePage, agentKeyPage } from "../src/contracts.ts";
-import { mcpClientsListLive, mcpClientsShownLive } from "../src/mcp-clients.ts";
+import {
+  mcpClientsListLive,
+  mcpClientsRevokeLive,
+  mcpClientsShownLive,
+} from "../src/mcp-clients.ts";
 import { Operator } from "../src/operator.ts";
 import { saveThenKeep } from "../src/save-then-keep.ts";
 import { SelfFetch } from "../src/self-fetch.ts";
@@ -116,18 +120,18 @@ const kept = mcpClientsShownLive
 
 const NAMED = /MCP_SERVER_CLIENT_LAPTOP_[0-9A-F]{8}_TOKEN/u;
 const NAME = "MCP_SERVER_CLIENT_LAPTOP_0123ABCD_TOKEN";
-const listed = mcpClientsListLive.handler({}).pipe(
-  Effect.provideService(CurrentInvocation, {
-    caller: {
-      function: undefined,
-      invocation: undefined,
-      worker: "mcp-server",
-    },
-    functionId: "connect::mcp-clients::list",
-    invocationId: "test",
-    within: undefined,
-  })
-);
+/** Asked by the door, the one worker the list is answered to. */
+const asDoor = Effect.provideService(CurrentInvocation, {
+  caller: {
+    function: undefined,
+    invocation: undefined,
+    worker: "mcp-server",
+  },
+  functionId: "connect::mcp-clients::list",
+  invocationId: "test",
+  within: undefined,
+});
+const listed = mcpClientsListLive.handler({}).pipe(asDoor);
 
 test("a person on the page adds a key: it is saved for connect alone, then works, and no answer holds it", async () => {
   const { made, run } = world();
@@ -619,4 +623,244 @@ test.each([
   assert.equal(exit.value[0].status_code, 400);
   assert.deepEqual(exit.value[1], []);
   assert.equal(made.secrets.size, before);
+});
+
+const DESK = { ...LAPTOP, functions: HOLIDAYS, limit: "only" };
+const markIn = (body: string) =>
+  /name="was" value="(?<mark>[^"]+)"/u.exec(body)?.groups?.mark ?? "";
+
+/** The one key's row, as the console shows it. */
+const row = mcpClientsShownLive.handler({}).pipe(
+  Effect.map(({ clients }) => {
+    const [first] = clients;
+    assert.ok(first && clients.length === 1);
+    return first;
+  })
+);
+
+const openList = (client: string, headers: Record<string, string> = LOGIN) =>
+  agentKeyPageLive.handler({ headers, query_params: { client } });
+
+/** What the list page of `client` posts, over what its own page filled in. */
+const change = (
+  client: string,
+  fields: Record<string, string>,
+  headers: Record<string, string> = FROM_PAGE
+) =>
+  Effect.gen(function* changed() {
+    const { body } = yield* openList(client);
+    const { length, request_body } = formBody({
+      client,
+      limit: "only",
+      token: tokenOf(body),
+      was: markIn(body),
+      ...fields,
+    });
+    return yield* agentKeyMadePageLive.handler({
+      headers: { ...headers, "content-length": length },
+      method: "POST",
+      query_params: {},
+      request_body,
+    });
+  });
+
+test("a person changes a key's list: the door gets the new one for the same key, and nothing is saved anew", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    withDoor(
+      Effect.gen(function* edit() {
+        yield* post(DESK);
+        const before = yield* row;
+        const secrets = new Map(made.secrets);
+        const page = yield* openList(before.id);
+        const answer = yield* change(before.id, {
+          functions: "todoist::tasks::list\r\ngoogle-calendar::agenda",
+        });
+        const { clients } = yield* mcpClientsListLive
+          .handler({ supports_functions: true })
+          .pipe(asDoor);
+        return { after: yield* row, answer, before, clients, page, secrets };
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, answer, before, clients, page, secrets } = exit.value;
+  const edit = new URL(before.edit ?? "");
+  assert.equal(edit.origin, ADDRESS);
+  assert.equal(edit.pathname, "/connect/agents/new");
+  assert.equal(edit.searchParams.get("client"), before.id);
+  assert.equal(page.status_code, 200);
+  assert.ok(page.body.includes(HOLIDAYS) && page.body.includes("Laptop"));
+  assert.ok(!page.body.includes(DIGEST));
+  assert.equal(answer.status_code, 200);
+  assert.match(answer.body, /Laptop may use 2 functions/u);
+  const functions = ["todoist::tasks::list", "google-calendar::agenda"];
+  assert.deepEqual(after, { ...before, functions });
+  assert.deepEqual(clients, [
+    { digest: DIGEST, functions, id: before.id, label: "Laptop" },
+  ]);
+  assert.deepEqual(made.secrets, secrets);
+});
+
+test("of two pages open on one list the later save changes nothing, and neither does one after Revoke", async () => {
+  const { run } = world();
+  const exit = await run(
+    withDoor(
+      Effect.gen(function* twice() {
+        yield* post(DESK);
+        const { id } = yield* row;
+        const was = markIn((yield* openList(id)).body);
+        const first = yield* change(id, { functions: "a::b", was });
+        const second = yield* change(id, { functions: "a::c", was });
+        const { functions } = yield* row;
+        // Revoked while the page is open: the save must not bring the key back.
+        const { body } = yield* openList(id);
+        yield* mcpClientsRevokeLive.handler({ id });
+        const late = yield* change(id, {
+          functions: "a::d",
+          token: tokenOf(body),
+          was: markIn(body),
+        });
+        const gone = yield* openList(id);
+        const none = yield* openList("");
+        return {
+          functions,
+          left: yield* kept,
+          statuses: [first, second, late, gone, none].map(
+            ({ status_code }) => status_code
+          ),
+        };
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    functions: ["a::b"],
+    left: [],
+    statuses: [200, 409, 404, 404, 404],
+  });
+});
+
+test.each([
+  ["an empty list", { functions: " " }],
+  ["everything", { functions: "", limit: "all" }],
+  ["no choice", { limit: "" }],
+  ["a pattern", { functions: "gmail::*" }],
+  ["the same one twice", { functions: "a::b\na::b" }],
+])("%s changes no list", async (_what, fields) => {
+  const { run } = world();
+  const exit = await run(
+    withDoor(
+      Effect.gen(function* odd() {
+        yield* post(DESK);
+        const { id } = yield* row;
+        const answer = yield* change(id, fields);
+        return {
+          functions: (yield* row).functions,
+          status: answer.status_code,
+        };
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, { functions: [HOLIDAYS], status: 400 });
+});
+
+test("a list is changed only by its own page's answer, from the person it was shown to", async () => {
+  const { run } = world({ allow_logins: [PERSON, "two@example.com"] });
+  const exit = await run(
+    withDoor(
+      Effect.gen(function* blind() {
+        yield* post(DESK);
+        const { id } = yield* row;
+        const functions = "a::b";
+        const making = yield* agentKeyPageLive.handler({
+          headers: LOGIN,
+          query_params: {},
+        });
+        const listPage = yield* openList(id);
+        const answers = yield* Effect.all([
+          change(id, { functions, token: "" }),
+          // A token of the page that makes keys, and this page's own used to make one.
+          change(id, { functions, token: tokenOf(making.body) }),
+          post({ ...LAPTOP, token: tokenOf(listPage.body) }),
+          change(id, { functions }, LOGIN),
+          change(
+            id,
+            { functions },
+            { ...FROM_PAGE, origin: `${ADDRESS}:3113` }
+          ),
+          change(
+            id,
+            { functions },
+            { ...FROM_PAGE, "tailscale-user-login": "two@example.com" }
+          ),
+          change(
+            id,
+            { functions },
+            { ...FROM_PAGE, "tailscale-user-login": "guest@example.com" }
+          ),
+          openList(id, {}),
+          openList(id, { "tailscale-user-login": "guest@example.com" }),
+        ]);
+        return {
+          functions: (yield* row).functions,
+          shown: answers.some(({ body }) => body.includes(HOLIDAYS)),
+          statuses: answers.map(({ status_code }) => status_code),
+        };
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    functions: [HOLIDAYS],
+    shown: false,
+    statuses: Array.from({ length: 9 }, () => 403),
+  });
+});
+
+test("a key for everything has no list to change, and is never given one", async () => {
+  const { run } = world();
+  const exit = await run(
+    withDoor(
+      Effect.gen(function* everything() {
+        yield* post();
+        const { edit, id } = yield* row;
+        const page = yield* openList(id);
+        const answer = yield* change(id, {
+          functions: "a::b",
+          token: tokenOf((yield* openList(id)).body),
+        });
+        return { answer, edit, functions: (yield* row).functions, page };
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { answer, edit, functions, page } = exit.value;
+  assert.deepEqual([edit, functions], [undefined, undefined]);
+  assert.equal(page.status_code, 409);
+  assert.match(page.body, /can’t be narrowed/u);
+  assert.equal(answer.status_code, 403);
+});
+
+test("a list can be changed while the door has no address, and a key still cannot be made", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* closed() {
+      yield* withDoor(post(DESK));
+      const { id } = yield* row;
+      const answer = yield* change(id, { functions: "a::b" });
+      return {
+        answer: answer.status_code,
+        functions: (yield* row).functions,
+        making: (yield* post()).status_code,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    answer: 200,
+    functions: ["a::b"],
+    making: 404,
+  });
 });

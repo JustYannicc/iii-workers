@@ -360,8 +360,8 @@ export const mcpAccountRows = Atom.transform(mcpList, (get, list) => {
   return get(list);
 });
 
-// A key is made on connect's own page, in another tab, so the list is read again when the person
-// comes back to this one, as well as after a Revoke.
+// A key is made, and what it may use changed, on connect's own page in another tab, so the list is
+// read again when the person comes back to this one, as well as after a Revoke.
 const mcpClientsSeen = consoleRuntime.atom(changes([]));
 const mcpClientsRevoked = consoleRuntime.atom(changes([mcpClientsRevoke]));
 

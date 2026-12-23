@@ -2983,6 +2983,10 @@ export const mcpClientsShown = defineFunction({
           description:
             "The only functions it may use; absent when it may use all.",
         }),
+        edit: Schema.optionalKey(Schema.String).annotate({
+          description:
+            "The page of connect's own where a person changes that list; absent when it may use all, or when no such page can be opened.",
+        }),
         made: madeAt,
       })
     ),
@@ -4561,12 +4565,12 @@ export const deliverAllowPage = page(
 );
 export const agentKeyPage = page(
   "connect::pages::agent-key",
-  "Where a person makes a key for a coding agent, shown once in their browser (GET /connect/agents/new).",
+  "Where a person makes a key for a coding agent, shown once in their browser, or with `client` changes the list a key is held to (GET /connect/agents/new).",
   false
 );
 export const agentKeyMadePage = page(
   "connect::pages::agent-key-made",
-  "Saves a key that page made in the person's browser, then lets it work; the answer never holds it (POST /connect/agents/new).",
+  "Saves a key that page made in the person's browser, then lets it work, or changes the list a key is held to; the answer never holds a key (POST /connect/agents/new).",
   false
 );
 export const pickPage = page(

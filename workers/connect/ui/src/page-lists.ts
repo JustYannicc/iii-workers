@@ -153,7 +153,8 @@ export const servicesForPage = {
 const { id, label, made } = KeptMcpClient.fields;
 // The limit stays with the row: without it a key held to a list would look like one for everything.
 const functions = Schema.optional(Schema.Array(Schema.String));
-const rows = Schema.Array(Schema.Struct({ functions, id, label, made }));
+const edit = Schema.optional(Schema.String);
+const rows = Schema.Array(Schema.Struct({ edit, functions, id, label, made }));
 const agentList = Schema.Union([
   mcpClientsShown.json.output,
   Schema.Struct({ clients: rows, endpoint: McpDoorEndpoint }),
