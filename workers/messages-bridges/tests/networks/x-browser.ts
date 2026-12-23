@@ -95,12 +95,19 @@ export const enterCookies2612 = {
 };
 
 /** v0.2612.0's page for a check X wants done there first (login.go L786-L835): another step id. */
-const accountAccess2612 = {
+export const accountAccess2612 = {
   ...enterCookies,
   cookies: {
-    ...enterCookies.cookies,
-    js_required: true,
+    fields: [
+      ...enterCookies.cookies.fields,
+      {
+        id: "twid",
+        required: true,
+        sources: [{ cookie_domain: ".x.com", name: "twid", type: "cookie" }],
+      },
+    ],
     url: "https://x.com/account/access",
+    wait_for_url_pattern: String.raw`^https://x\.com/(home|messages)?([?#].*)?$`,
   },
   step_id: `${PREFIX}account_access`,
 };
@@ -191,6 +198,7 @@ interface CookiesStep {
     readonly extract_js?: string;
     readonly fields: readonly unknown[];
     readonly hidden?: boolean;
+    readonly js_required?: boolean;
     readonly user_agent?: string;
     readonly url: string;
     readonly wait_for_url_pattern?: string;
@@ -682,9 +690,9 @@ export const xBrowser = async ({
     deleted,
     events,
     /** The person's browser sends its sign-in, again or for the first time. */
-    send: (value: string) => {
+    send: (value: string, since = new Date()) => {
       held = value;
-      heldSince = new Date().toISOString();
+      heldSince = since.toISOString();
     },
     paths,
     pinsSent,

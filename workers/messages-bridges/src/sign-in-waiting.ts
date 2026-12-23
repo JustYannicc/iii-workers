@@ -8,7 +8,7 @@
 // The secret's name is fixed by the network, never a setting: a setting could point it at another
 // secret, and send that to a bridge.
 import { Effect, Option, Redacted, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call, defineFunction, saidOnce } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import manifest from "../package.json" with { type: "json" };
@@ -135,17 +135,20 @@ const dropWhile = (
   gone: (found: NonNullable<typeof secretGet.output.Type>) => boolean
 ) =>
   Effect.gen(function* dropping() {
-    const found = yield* about(network);
+    const found = yield* about(network).pipe(
+      saidOnce(`messages-bridges ${network} waiting sign-in`, { say: "kind" }),
+      Effect.map(Option.getOrNull)
+    );
     if (found !== null && gone(found)) {
-      yield* call(secretDelete, { name: waitingName(network) });
+      yield* call(secretDelete, { name: waitingName(network) }).pipe(
+        Effect.catch(() =>
+          Effect.logWarning(
+            "A sign-in from the person's own browser is no longer needed and could not be deleted from iii's secrets"
+          )
+        )
+      );
     }
-  }).pipe(
-    Effect.catch(() =>
-      Effect.logWarning(
-        "A sign-in from the person's own browser is no longer needed and could not be deleted from iii's secrets"
-      )
-    )
-  );
+  });
 
 /** Deletes the one a sign-in used, by its mark: one sent again meanwhile stays. */
 export const dropWaiting = (network: string, mark: string | undefined) =>
