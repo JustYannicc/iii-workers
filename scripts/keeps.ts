@@ -62,7 +62,7 @@ export const keepsProblems = (
       listed.includes(id)
         ? []
         : [
-            `${id} sounds as if it takes something away ("${deletingWord(id)}") and is marked onBehalf: "nobody_else". Fix: keeps: "<in one sentence, why nothing is lost for good>" in its contract ("the service gives it back for 30 days"); or onBehalf: "deletes_for_good" when no bin, archive or version history gives it back whole, or it cannot tell, and ask the person (person-approval)`,
+            `${id} sounds as if it takes something away ("${deletingWord(id)}") and is marked onBehalf: "nobody_else". Fix: keeps: "<in one sentence, why nothing is lost for good>" in its contract ("the service gives it back for 30 days"); or onBehalf: "deletes_for_good" when no bin, archive or version history gives it back whole, it swaps a whole collection or it cannot tell, and ask the person (person-approval)`,
           ]
     ),
     ...listed.flatMap((id) =>

@@ -9,6 +9,7 @@ import type { Approval, ApprovalSpec, PersonApproved } from "person-approval";
 
 import { NotAllowed } from "./contracts.ts";
 import type { Step } from "./contracts.ts";
+import { isReadable, tellsWhat } from "./deletion.ts";
 import { canonical } from "./preview.ts";
 import type { Approval as WireApproval } from "./step-shape.ts";
 
@@ -31,7 +32,7 @@ export interface ApprovedIntent {
   readonly write: string;
 }
 
-/** What a service worker's spend or send function knows when it builds a write's approval. */
+/** What a service worker's function that asks the person knows when it builds a write's approval. */
 export interface ApprovedWrite {
   readonly account: string;
   /** The origin the write runs on, as the run names it; the site's first when left out. */
@@ -97,16 +98,39 @@ const kindOf = (onBehalf: Mark): keyof typeof TERMS => {
   return onBehalf === "deletes_for_good" ? "deletion" : "send";
 };
 
+/** Why a deletion's facts tell the person nothing, or `named` is out of place; undefined if neither. */
+const untoldDeletion = (
+  kind: keyof typeof TERMS,
+  named: string | undefined,
+  facts: readonly string[],
+  approvedFacts: ReadonlySet<string>
+): string | undefined => {
+  if (
+    named !== undefined &&
+    (kind !== "deletion" || !approvedFacts.has(named))
+  ) {
+    return "named says what a deletion for good takes, as one of the arguments the person approved";
+  }
+  const told = named === undefined ? facts : [...facts, named];
+  return kind === "deletion" && !told.some(tellsWhat)
+    ? "removed holds only an id, which tells the person nothing: name what goes as they know it (its name, its date), or say it in approvedJson's named"
+    : undefined;
+};
+
 /**
  * Fails unless exactly one preview names what a spend pays in total (or what a deletion takes, to
  * whom a send goes, or what it publishes) and the approved facts carry it: what the preview does
  * not read is not compared, so these are. A send that publishes says who can see it: read on the
- * page when it shows that, else stated in `audience` from the arguments the person approved.
+ * page when it shows that, else stated in `audience` from the arguments the person approved. A
+ * deletion tells the person what goes, never only by an id; a json write that sends nothing but the
+ * id states it in `named`.
  */
 export const carriesTheTerms = (
   site: string,
   onBehalf: Mark,
-  input: Pick<ApprovedWrite, "shows" | "audience">,
+  input: Pick<ApprovedWrite, "shows" | "audience"> & {
+    readonly named?: string | undefined;
+  },
   previews: readonly Preview[],
   approvedFacts: ReadonlySet<string>
 ) => {
@@ -127,10 +151,15 @@ export const carriesTheTerms = (
       Object.fromEntries(keys.map((key) => [key, Schema.NonEmptyString]))
     )
   )(input.shows[p.as]);
-  if (Option.isNone(carried)) {
+  const facts = Object.values(Option.getOrElse(carried, () => ({})));
+  if (facts.length === 0 || !facts.every(isReadable)) {
     return refuse(
       `the approved facts for ${p.as} carry no ${keys.join(" and ")}: the person approves ${what}`
     );
+  }
+  const untold = untoldDeletion(kind, input.named, facts, approvedFacts);
+  if (untold !== undefined) {
+    return refuse(untold);
   }
   if (kind !== "send" || p.published === undefined) {
     return input.audience === undefined
