@@ -12,6 +12,8 @@ import {
   mcpAccountsRemoveLive,
 } from "../src/mcp-accounts.ts";
 import { listServicesLive } from "../src/services.ts";
+import { mcpUnder } from "../ui/src/mcp-accounts.ts";
+import type { McpRow } from "../ui/src/mcp-accounts.ts";
 import { catalogue } from "../ui/src/service-list.ts";
 import { mcpAccountRows, snapshot } from "../ui/src/state.ts";
 import { suitesOf, signInsOf } from "../ui/src/suites.ts";
@@ -115,6 +117,47 @@ test("a managed service that cannot start shows the declared reason only under A
     connected: 0,
     available: 0,
   });
+});
+
+/** The tabs a service with this row is under, beside All. */
+const under = (row: Partial<McpRow> | undefined) =>
+  (["attention", "available", "connected"] as const).filter(
+    (tab) =>
+      mcpUnder(
+        [
+          {
+            id: "cloudflare",
+            name: "Cloudflare",
+            row: row && {
+              accounts: [],
+              guard: "ready",
+              guard_glob: "mcp::cloudflare-*::*",
+              mcp_client: "ready",
+              service: "cloudflare",
+              ...row,
+            },
+          },
+        ],
+        tab
+      ).length > 0
+  );
+
+test("an MCP service without an account needs nobody, even where it can't be connected; one with an account does", () => {
+  const main = {
+    by: "connect",
+    label: "main",
+    server: "cloudflare-main",
+    state: "connected",
+  } as const;
+  assert.deepEqual(under({}), ["available"]);
+  assert.deepEqual(under(undefined), []);
+  assert.deepEqual(under({ mcp_client: "unsupported" }), []);
+  assert.deepEqual(under({ mcp_client: "not_managing" }), []);
+  assert.deepEqual(under({ guard: "missing" }), []);
+  assert.deepEqual(under({ accounts: [main], guard: "missing" }), [
+    "attention",
+    "connected",
+  ]);
 });
 
 test("a blocked web sign-in keeps its exit route beside an available MCP service", () => {
