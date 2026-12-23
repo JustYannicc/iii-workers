@@ -1,6 +1,6 @@
 // The changes that run without asking, since they can be taken back: what goes to Spotify, what
-// comes back, and what is refused because it lets others in, which another function asks about. No
-// engine, no gate, no Spotify.
+// comes back, and what is refused because it changes who can open a playlist, which another function
+// asks about. No engine, no gate, no Spotify.
 import assert from "node:assert/strict";
 
 import { refusedWith, wentTo, withConnect } from "connect/testing";
@@ -39,20 +39,16 @@ for (const [name, effect, path, body, answer] of [
     { id: ARTIST },
   ],
   [
-    "renaming a playlist and closing it",
+    "renaming a playlist",
     call(updatePlaylist, {
       ...playlist,
-      collaborative: false,
       description: "Updated playlist description",
       name: "Updated Playlist Name",
-      public: false,
     }),
     `PUT /v1/playlists/${PLAYLIST}`,
     {
-      collaborative: false,
       description: "Updated playlist description",
       name: "Updated Playlist Name",
-      public: false,
     },
     { id: PLAYLIST },
   ],
@@ -83,26 +79,30 @@ for (const [name, effect, path, body, answer] of [
   });
 }
 
-for (const [name, effect, reason] of [
+for (const [name, effect] of [
   [
     "making a public playlist",
     call(createPlaylist, { account, name: "Focus", public: true }),
-    "public",
   ],
   [
     "making a collaborative playlist",
     call(createPlaylist, { account, collaborative: true, name: "Focus" }),
-    "collaborative",
   ],
   [
     "making a playlist public while renaming it",
     call(updatePlaylist, { ...playlist, name: "Focus", public: true }),
-    "public",
   ],
   [
     "letting others change a playlist",
     call(updatePlaylist, { ...playlist, collaborative: true }),
-    "collaborative",
+  ],
+  [
+    "making a playlist private",
+    call(updatePlaylist, { ...playlist, public: false }),
+  ],
+  [
+    "no longer letting others change a playlist",
+    call(updatePlaylist, { ...playlist, collaborative: false }),
   ],
 ] as const) {
   test(`${name} is left to the function that asks, and nothing is sent`, async () => {
@@ -113,8 +113,7 @@ for (const [name, effect, reason] of [
     const result = await run(effect);
     assert.ok(result._tag === "Failure" && result.failure instanceof AsksFirst);
     const { function_id, message } = result.failure;
-    assert.equal(function_id, "spotify::playlists::open-up");
-    assert.equal(result.failure.reason, reason);
+    assert.equal(function_id, "spotify::playlists::set-access");
     assert.ok(message.includes(function_id) && !message.includes("Focus"));
     assert.deepEqual(sent, []);
   });

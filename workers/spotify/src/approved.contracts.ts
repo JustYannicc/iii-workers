@@ -1,5 +1,6 @@
-// What lets others in: a playlist made public, or one others may change. It runs only on the
-// person's approval of exactly that call (`onBehalf: "sends"`).
+// Who can open a playlist and who can change it: letting others in shows them something new, and
+// shutting them out takes something from them. Either runs only on the person's approval of exactly
+// that call (`onBehalf: "sends"`).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -8,47 +9,61 @@ import {
   NeedsPersonApproval,
 } from "person-approval/contract";
 
-import { OPEN_UP } from "./asks-first.ts";
+import { Access, SET_ACCESS } from "./access.ts";
+import { OtherAccess } from "./other-access.ts";
 import { service } from "./service.ts";
 import { Playlist, SpotifyId } from "./shapes.ts";
 
 const { account, Failure } = service;
 
 /**
- * A call the person approved names something other than what its id points to: the playlist is
- * called otherwise than the person was shown. Nothing was changed. It never says the name: that is
- * the person's, a failure ends up in traces, and the caller has it.
+ * A call the person approved says something of the playlist that Spotify does not: its name, or who
+ * can open it now. Nothing was changed. It never says the name: that is the person's, a failure ends
+ * up in traces, and the caller has it.
  */
 export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
   "NotWhatWasApproved",
   { id: Schema.String }
 ) {
   override get message() {
-    return `The playlist ${this.id} is called otherwise than this call says, which is what the person approved: nothing was changed. Read it again and ask with the name it has now.`;
+    return `The playlist ${this.id} is called otherwise, or open to others than this call says, which is what the person approved: nothing was changed. Read it again and ask with what it is now.`;
   }
 }
 
-export const openUpPlaylist = defineFunction({
-  approvalDescribe: describeId({ id: OPEN_UP }),
+export const setPlaylistAccess = defineFunction({
+  approvalDescribe: describeId({ id: SET_ACCESS }),
   description:
-    "Lets others into one of the person's own playlists: makes it public, or lets others change it, which Spotify takes only for a private one. It runs only after the person approves exactly this call; spotify::playlists::update undoes either without asking.",
-  error: Schema.Union([Failure, NeedsPersonApproval, NotWhatWasApproved]),
-  id: OPEN_UP,
+    "Sets who can open one of the person's own playlists and who can change it: private, public or collaborative. It runs only after the person approves exactly this call.",
+  error: Schema.Union([
+    Failure,
+    NeedsPersonApproval,
+    NotWhatWasApproved,
+    OtherAccess,
+  ]),
+  id: SET_ACCESS,
   input: Schema.Struct({
+    access: Access.annotate({
+      description:
+        "private: only the person and people they invite can open it. public: anyone with the link can open it, search finds it by its name, and it may show on the person's profile. collaborative: private, and everyone who can open it can add, remove and reorder its songs.",
+    }),
+    access_now: Access.annotate({
+      description:
+        "What it is now, from spotify::playlists::get: public when public is true, collaborative when collaborative is, else private. The person reads who loses access, and nothing changes when it is otherwise.",
+    }),
     account,
     id: SpotifyId.annotate({ description: "The playlist's id." }),
     name_now: Schema.String.annotate({
       description:
         "The playlist's name as it is now. The person reads it when approving, and nothing changes when the id names another.",
     }),
-    to: Schema.Literals(["anyone", "collaborators"]).annotate({
-      description:
-        "anyone makes it public: anyone with the link can open it. collaborators lets the people the person invites change it.",
-    }),
-  }),
+  }).check(
+    Schema.makeFilter(({ access, access_now }) =>
+      access === access_now ? "it is that already: give another access" : true
+    )
+  ),
   onBehalf: "sends",
-  output: Schema.Struct({ id: Playlist.fields.id }),
+  output: Schema.Struct({ access: Access, id: Playlist.fields.id }),
 });
 
 /** What the person approving it reads; approval-gate calls it. It changes nothing. */
-export const describeOpenUpPlaylist = describeContract(openUpPlaylist);
+export const describeSetPlaylistAccess = describeContract(setPlaylistAccess);

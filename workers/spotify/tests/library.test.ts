@@ -2,7 +2,7 @@
 // and what they make of Spotify's answers. No engine, no connect, no Spotify.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { wentTo, withConnect } from "connect/testing";
 import { Result } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -13,6 +13,7 @@ import {
   getPlaylist,
   listPlaylistItems,
   listPlaylists,
+  OtherAccess,
   removePlaylist,
   removePlaylistItems,
   reorderPlaylistItems,
@@ -161,6 +162,74 @@ test("a new playlist is private", async () => {
   assert.equal(sent[0]?.path, "/v1/me/playlists");
   assert.equal(made.id, "new1");
 });
+
+/** What Spotify may say of a playlist it was told to keep to the person, and what is then done. */
+const CLOSING = [
+  "POST /v1/me/playlists",
+  "PUT /v1/playlists/new1",
+  "GET /v1/playlists/new1",
+];
+const leftOpen = [
+  ["public", { public: true }, /Spotify says that it is public, so anyone/u],
+  [
+    "collaborative",
+    { collaborative: true },
+    /Spotify says that everyone who can open it can change it/u,
+  ],
+] as const;
+
+for (const [word, open, says] of leftOpen) {
+  test(`a new playlist Spotify makes ${word} is closed again, and looked at`, async () => {
+    const answers = {
+      GET: playlistAnswer("new1"),
+      POST: { ...playlistAnswer("new1"), ...open },
+    };
+    const { run, sent } = withConnect(functions, ({ method }) => ({
+      body: method === "GET" || method === "POST" ? answers[method] : null,
+      status: 200,
+    }));
+    const made = success(await run(call(createPlaylist, { name: "Test" })));
+    assert.equal(made.public, false);
+    assert.equal(made.collaborative, false);
+    assert.deepEqual(sent.map(wentTo), CLOSING);
+    assert.deepEqual(sent[1]?.body, { collaborative: false, public: false });
+  });
+
+  for (const [what, broken] of [
+    ["stays so", undefined],
+    ["cannot be closed", "PUT"],
+    ["cannot be read again", "GET"],
+  ] as const) {
+    test(`a new playlist Spotify makes ${word} that ${what} is said to exist and be ${word}`, async () => {
+      const { run, sent } = withConnect(functions, ({ method }) =>
+        method === broken
+          ? { body: { error: "words of the service" }, status: 500 }
+          : {
+              body:
+                method === "PUT"
+                  ? null
+                  : { ...playlistAnswer("new1"), ...open },
+              status: 200,
+            }
+      );
+      const result = await run(call(createPlaylist, { name: "Focus" }));
+      assert.ok(
+        Result.isFailure(result) && result.failure instanceof OtherAccess,
+        JSON.stringify(result)
+      );
+      const { access, id, made, message } = result.failure;
+      assert.deepEqual(
+        { access, id, made },
+        { access: word, id: "new1", made: true }
+      );
+      assert.match(message, /The playlist new1 was made and exists now/u);
+      assert.match(message, says);
+      // A failure ends up in traces: it names the playlist by its id, never by the person's words.
+      assert.ok(!message.includes("Focus"));
+      assert.equal(sent.filter(({ method }) => method === "POST").length, 1);
+    });
+  }
+}
 
 test("removing a playlist removes it from the library", async () => {
   const { run, sent } = withConnect(functions, { body: null, status: 200 });

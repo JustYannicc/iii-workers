@@ -1,39 +1,70 @@
 // The changes that ask the person first, one row each, for approved.test.ts and
 // request-paths.test.ts.
-import { describeOpenUpPlaylist, openUpPlaylist } from "../src/contracts.ts";
+import {
+  describeSetPlaylistAccess,
+  setPlaylistAccess,
+} from "../src/contracts.ts";
 import { change } from "./change.ts";
 import type { Change } from "./change.ts";
 
 const PLAYLIST = "37i9dQZF1DXcBWIGoYBM5M";
 const playlist = { account: "personal", id: PLAYLIST, name_now: "Pitbull" };
-const paths = [
-  `GET /v1/playlists/${PLAYLIST}?fields=name`,
-  `PUT /v1/playlists/${PLAYLIST}`,
-];
+const WHICH = `Spotify playlist "Pitbull" (${PLAYLIST}), account "personal"`;
+
+/** What Spotify says of a playlist's access. */
+const says = {
+  collaborative: { collaborative: true, public: false },
+  private: { collaborative: false, public: false },
+  public: { collaborative: false, public: true },
+} as const;
+type Access = keyof typeof says;
+
+const setting = (access_now: Access, access: Access, line: string): Change =>
+  change({
+    after: says[access],
+    before: says[access_now],
+    contract: setPlaylistAccess,
+    describe: describeSetPlaylistAccess,
+    expected: {
+      answer: { access, id: PLAYLIST },
+      body: says[access],
+      line: `${line}. ${WHICH}`,
+      paths: [
+        `GET /v1/playlists/${PLAYLIST}`,
+        `PUT /v1/playlists/${PLAYLIST}`,
+        `GET /v1/playlists/${PLAYLIST}`,
+      ],
+    },
+    input: { ...playlist, access, access_now },
+    name: `making a ${access_now} playlist ${access}`,
+  });
+
+const PUBLIC =
+  "Make PUBLIC: anyone with the link can open it, search finds it, it may show on your profile";
+const PRIVATE = "Make private: only you and people you invite can open it";
+const SHARED = "Let everyone who can open it add, remove and reorder its songs";
 
 export const changes: readonly Change[] = [
-  change({
-    contract: openUpPlaylist,
-    describe: describeOpenUpPlaylist,
-    expected: {
-      answer: { id: PLAYLIST },
-      body: { public: true },
-      line: `Open up the Spotify playlist "Pitbull" (${PLAYLIST}), as account personal. Make it public: anyone with the link can open it`,
-      paths,
-    },
-    input: { ...playlist, to: "anyone" },
-    name: "making a playlist public",
-  }),
-  change({
-    contract: openUpPlaylist,
-    describe: describeOpenUpPlaylist,
-    expected: {
-      answer: { id: PLAYLIST },
-      body: { collaborative: true },
-      line: `Open up the Spotify playlist "Pitbull" (${PLAYLIST}), as account personal. Let the people you invite change it`,
-      paths,
-    },
-    input: { ...playlist, to: "collaborators" },
-    name: "making a playlist collaborative",
-  }),
+  setting("private", "public", PUBLIC),
+  setting("private", "collaborative", SHARED),
+  setting(
+    "public",
+    "private",
+    `${PRIVATE}; others with only the link no longer can open it`
+  ),
+  setting(
+    "public",
+    "collaborative",
+    `${SHARED}; others with only the link no longer can open it`
+  ),
+  setting(
+    "collaborative",
+    "private",
+    `${PRIVATE}; others can no longer change it`
+  ),
+  setting(
+    "collaborative",
+    "public",
+    `${PUBLIC}; others can no longer change it`
+  ),
 ];

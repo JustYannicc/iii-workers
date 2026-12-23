@@ -29,8 +29,10 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 - Spotify lists only devices it can reach now, and never some models. It cannot group speakers: a group made in the speakers' own app shows as one device at most.
 - Removing a playlist removes it from the person's library, as Delete does in Spotify's apps; others who follow it keep it.
 - Search returns at most 10 per kind per page. Lists come in pages: pass `next_offset` back as `offset` until it is null.
-- `spotify::playlists::open-up` asks the person about exactly that call, and fails with `NeedsPersonApproval` otherwise. It takes the name the playlist has now as `name_now`, which the person reads; `NotWhatWasApproved` means the id names another, so read it again. The other changes run without asking; `AsksFirst` from one of them means it would let others in: call the function in `function_id`.
-- Only the person's own playlists can be changed.
+- `spotify::playlists::set-access` asks the person about exactly that call, and fails with `NeedsPersonApproval` otherwise. It takes the name the playlist has now as `name_now` and who can open it now as `access_now`, which the person reads; `NotWhatWasApproved` means one of them does not hold, so read it again. The other changes run without asking; `AsksFirst` from one of them means it would change who can open the playlist: call the function in `function_id`.
+- `OtherAccess` means the change went out and Spotify says the playlist is open to others than asked for, or did not say: with `made: true` it exists, so never make it again. Tell the person to set it in Spotify's app.
+- `spotify::playlist-items::replace` and `spotify::playlist-items::remove` cannot be undone here: for 30 days the person restores an earlier version from the playlist's History, in Spotify's app on a phone or tablet.
+- Only the person's own playlists can be renamed, described, opened or closed.
 - Reading the library, followed artists, recent and top music fails with `SignInRequired` for an account connected before those rights were asked for: its link gives them.
 - Saving something again after `spotify::library::remove` gives it a new date, so its place in Liked Songs is lost.
 - Spotify no longer offers apps like this one new releases, an artist's top tracks, other people's profiles, or a list of someone's playlists. The items of any playlist the person can open can be read, but not of one Spotify itself owns.
@@ -40,8 +42,8 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 - `spotify::catalog::search` — tracks, albums, artists or playlists matching a query.
 - `spotify::playlists::list` / `spotify::playlists::get` — the person's playlists; one playlist's details and how many items it holds.
 - `spotify::playlists::create` / `spotify::playlists::remove` — make an empty, private playlist; remove one from the library.
-- `spotify::playlists::update` — rename one of the person's own playlists, change its description, make it private, or no longer let others change it.
-- `spotify::playlists::open-up` — make a playlist public (anyone with the link), or let others change it; asks the person.
+- `spotify::playlists::update` — rename one of the person's own playlists or change its description.
+- `spotify::playlists::set-access` — make a playlist private, public (anyone with the link, and search) or collaborative (everyone who can open it can change it); asks the person.
 - `spotify::playlist-items::list` — a playlist's tracks and episodes, in order.
 - `spotify::playlist-items::add` / `spotify::playlist-items::remove` — add items at a position or the end; remove every place an item appears.
 - `spotify::playlist-items::reorder` / `spotify::playlist-items::replace` — move a run of items; set the whole list at once.

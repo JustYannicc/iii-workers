@@ -45,9 +45,9 @@ Every function takes `account`, the name of a connected Spotify account, and use
 | `spotify::catalog::search` | Tracks, albums, artists or playlists matching a query; at most 10 of each per page |  |
 | `spotify::playlists::list` | The playlists in the account's library |  |
 | `spotify::playlists::get` | One playlist's details, its version (`snapshot_id`) and how many items it holds |  |
-| `spotify::playlists::create` | An empty, private playlist | yes |
-| `spotify::playlists::update` | Renames one of the person's own playlists, changes its description, makes it private (only the person and people they invite can open it), or no longer lets others change it | yes |
-| `spotify::playlists::open-up` | Makes a playlist public (anyone with the link can open it), or lets others change it | **asks** |
+| `spotify::playlists::create` | An empty, private playlist; one Spotify makes public all the same is closed again | yes |
+| `spotify::playlists::update` | Renames one of the person's own playlists or changes its description | yes |
+| `spotify::playlists::set-access` | Makes a playlist private (only the person and people they invite can open it), public (anyone with the link can open it, search finds it, and it may show on the person's profile) or collaborative (private, and everyone who can open it can change it) | **asks** |
 | `spotify::playlists::remove` | Removes a playlist from the library (Spotify's Delete); Spotify [gives it back](https://support.spotify.com/us/article/save-recover-playlists/) for 90 days | yes |
 | `spotify::playlist-items::list` | A playlist's tracks and episodes, in order |  |
 | `spotify::playlist-items::add` | Adds up to 100 items at a position or at the end | yes |
@@ -74,9 +74,11 @@ Every function takes `account`, the name of a connected Spotify account, and use
 
 Functions that change nothing are marked `readOnly` in their contracts.
 
-Letting others into a playlist shows them what they could not see before, so `spotify::playlists::open-up`, marked **asks**, is a send (`onBehalf: "sends"`): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. It carries the playlist's name as it is now (`name_now`), which the person reads and the worker checks against Spotify before it changes anything. Put it in approval-gate's `always_ask`.
+Letting others into a playlist shows them what they could not see before, and shutting them out takes it from them, so `spotify::playlists::set-access`, marked **asks**, is a send (`onBehalf: "sends"`) in both directions: it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. It carries the playlist's name and who can open it as they are now (`name_now`, `access_now`), which the person reads and the worker checks against Spotify before it changes anything. Put it in approval-gate's `always_ask`.
 
-Every other change can be taken back and runs without asking. `spotify::playlists::create` and `spotify::playlists::update` fail with `AsksFirst`, naming `spotify::playlists::open-up`, before anything is sent when they are given `public: true` or `collaborative: true`.
+Every other change can be taken back and runs without asking. What was in a playlist before a change of its items is not kept here: Spotify keeps a [30-day history](https://support.spotify.com/us/article/save-recover-playlists/) of each playlist the person made or is a collaborator on, and restores an earlier version from **History** in its app on a phone or tablet. `spotify::playlists::create` and `spotify::playlists::update` fail with `AsksFirst`, naming `spotify::playlists::set-access`, before anything is sent: the first when it is given `public: true` or `collaborative: true`, the second when it is given either at all.
+
+Spotify has been seen to answer a playlist asked for as private with `public: true`. `spotify::playlists::create` then closes it and reads it again, `spotify::playlists::set-access` always reads the playlist again, and both fail with `OtherAccess` when it is not what was asked for or could not be checked.
 
 Reading the library, the artists followed, what was played last and what is played most, and `spotify::library::check`, need rights connect has asked Spotify for only since this worker had them: for an account connected before, they fail with `SignInRequired` and its link before Spotify is asked.
 
@@ -100,13 +102,14 @@ pnpm call spotify::devices::list
 | `ServiceUnavailable` | Spotify or connect could not be reached | Try again later |
 | `ServiceRefused` | Spotify answered with an error. 404 "No active device found": nothing plays and no `device_id` was given. 403: playback control needs Premium, or the Personal app's owner hasn't added the user in **User Management**. Spotify can allow sign-in and still refuse API calls | Read its `reason` |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
-| `AsksFirst` | The change would let others open or change the playlist, so another function does it; nothing was changed | Call the function in `function_id`, which asks the person |
-| `NotWhatWasApproved` | The id names another playlist than the person read when approving; nothing was changed | Read it again and ask with the name it has now |
+| `AsksFirst` | The call would change who can open or change the playlist, so another function does it; nothing was changed | Call the function in `function_id`, which asks the person |
+| `OtherAccess` | The change was sent, and Spotify says the playlist is open to others than asked for (`access`), or did not say. With `made: true` the playlist is new and exists | Never make it again; the person sets it in Spotify's app |
+| `NotWhatWasApproved` | The id names another playlist than the person read when approving, or it is open to others than they read; nothing was changed | Read it again and ask with what it is now |
 | `UnexpectedAnswer` | Spotify answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Permissions
 
-Reads may run without approval ([`iii-permissions.yaml`](iii-permissions.yaml)). `spotify::playlists::open-up` refuses without the person's approval of exactly that call. No other write asks by itself: whether an agent's call of one waits is the deployment's gate to say. A playlist change acts in the person's name where others may see it, and a playback command makes or stops sound in a room someone may be in.
+Reads may run without approval ([`iii-permissions.yaml`](iii-permissions.yaml)). `spotify::playlists::set-access` refuses without the person's approval of exactly that call. No other write asks by itself: whether an agent's call of one waits is the deployment's gate to say. A playlist change acts in the person's name where others may see it, and a playback command makes or stops sound in a room someone may be in.
 
 ## What proves it
 
@@ -122,9 +125,10 @@ Not proven: the real Spotify. Development-mode limits, Spotify's own error texts
 | `src/service.ts` | How Spotify signs people in, where its API is, whose a sign-in is |
 | `src/shapes.ts` | Tracks, episodes, playlists, devices as handed out, and the references a caller gives |
 | `src/contracts.ts`, `src/playback.contracts.ts` | The functions' contracts: catalog and playlists; devices, playback and queue |
-| `src/saved.contracts.ts`, `src/listening.contracts.ts`, `src/approved.contracts.ts` | The contracts of the library, of what the person listens to, and of what lets others into a playlist |
+| `src/saved.contracts.ts`, `src/listening.contracts.ts`, `src/approved.contracts.ts` | The contracts of the library, of what the person listens to, and of who can open and change a playlist |
 | `src/library.ts`, `src/playback.ts`, `src/saved.ts`, `src/listening.ts`, `src/approved.ts` | The handlers |
-| `src/asks-first.ts` | How a function that runs refuses what belongs to the one that asks |
+| `src/access.ts`, `src/other-access.ts` | Who can open and change a playlist, and the refusals about it |
+| `src/words.ts` | A person's words in the line they approve, shortened to fit |
 | `src/functions.ts` | Every function, served together |
 | `tests/` | The handlers against a stand-in for connect |
 | `live/` | A proof on a real engine with real connect against a local stand-in for Spotify |
