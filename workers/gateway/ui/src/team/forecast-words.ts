@@ -143,6 +143,18 @@ const forecastName = (
     : name;
 };
 
+/** A stage's monthly cost. Rows that cannot be sized already say why it is missing. */
+const month = (stage: ForecastView["stages"][number] | undefined) => {
+  if (!stage || stage.providers.some((row) => row.exactNotComputed === true)) {
+    return null;
+  }
+  return stage.monthEndUsd === null &&
+    stage.providers.length > 0 &&
+    stage.providers.every((row) => row.quality === "ready")
+    ? "monthly cost unknown"
+    : money(stage.monthEndUsd);
+};
+
 /** The panel's lines from one answer: stage one is now, stage two the asked addition. */
 export const forecastModel = (view: ForecastView): ForecastModel => {
   const [now, added] = view.stages;
@@ -160,14 +172,8 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
       view.enrolled === null
         ? null
         : plural(view.enrolled, "person enrolled", "people enrolled"),
-    monthAdded:
-      !added || added.providers.some((row) => row.exactNotComputed === true)
-        ? null
-        : money(added.monthEndUsd),
-    monthNow:
-      !now || now.providers.some((row) => row.exactNotComputed === true)
-        ? null
-        : money(now.monthEndUsd),
+    monthAdded: month(added),
+    monthNow: month(now),
     rows: providers.map((row) => {
       const later = added?.providers.find(
         (entry) => entry.provider === row.provider
