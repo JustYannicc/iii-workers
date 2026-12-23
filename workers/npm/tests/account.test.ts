@@ -55,7 +55,11 @@ test("the worker registers npm and its identity check with Connect", async () =>
     name: "username",
     path: "/-/whoami",
   });
-  assert.match(description.connecting?.key_from?.how ?? "", /read-only/u);
+  // The token asked for can publish, by itself, for as long as npm allows.
+  assert.match(
+    description.connecting?.key_from?.how ?? "",
+    /Bypass two-factor.*Read and write \(publish and stage\).*90 days/u
+  );
   assert.equal(accountStatus.readOnly, true);
 });
 

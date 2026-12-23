@@ -1,3 +1,19 @@
+# Agent permissions for the npm worker. First match wins.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
 version: 1
+
+# Publishing, staging, tags and deprecations are left out, so each needs a person's approval, and
+# the deployment puts them in approval-gate's always_ask so no mode or grant lifts that. Their
+# handlers also refuse unless the person approved exactly this call (package person-approval).
 rules:
   - npm::account::status
+  - npm::packages::list
+  - npm::packages::get
+  # What a person deciding reads; they change nothing.
+  - npm::packages::publish::describe
+  - npm::packages::stage::describe
+  - npm::packages::deprecate::describe
+  - npm::tags::set::describe
+  - npm::tags::remove::describe

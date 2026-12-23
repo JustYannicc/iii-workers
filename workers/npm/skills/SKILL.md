@@ -1,22 +1,38 @@
 ---
 name: npm
-description: Read the saved status of a named or default npm account when checking whether it needs attention in Connections.
+description: >-
+  Publishes packages to npm, moves their tags, deprecates versions and reads what is on the registry, for any connected npm account. Use it when a person asks to release a package, fix which version people install, or check what is published.
 ---
 
 # npm
 
-Connect holds the account and checks its identity. The npm worker reads the saved result without contacting the registry.
+This worker turns npm's registry into functions. Each acts as one npm account that a person connected on the Connections page; the worker holds no token. Whatever other people would see runs only after the person approves exactly that call.
+
+It needs `connect` and iii's `storage` worker on the same engine.
 
 ## When to Use
 
-- Check which account is the default or look up a specific account by its Connect label.
-- Find out whether a person needs to reopen Connections.
+- A person asks to publish a package: run `npm pack --json` in its folder, put the `.tgz` into storage with `storage::presignUrl`, then call `npm::packages::publish` with the `integrity` that `npm pack` printed. Pass `access: "public"` for a new scoped package everyone should get.
+- A publish ends in `ServiceUnavailable`: read `npm::packages::get` before trying again; the version may be out already.
+- People get the wrong version: `npm::tags::set` moves `latest` to another published version.
+- A version is broken: `npm::packages::deprecate` it with a message that names the one to use.
+- A person asks what they have on npm: `npm::packages::list`, then `npm::packages::get`.
 
 ## Boundaries
 
-- For `AccountNotFound`, use an available label or direct the person to the setup link. For `needs_sign_in`, `unchecked` or a check error, direct them to npm in Connections. Never request a token in chat.
-- A saved connection does not prove current access or permission to publish. This worker cannot publish or change packages.
+- Never publish unless the person asked for this release. A version number can never be used twice.
+- `ServiceRefused` with status 401 on a write: the token was made without Bypass two-factor authentication. The person makes a new one from npm's row on Connections. With code `E_STAGE_REQUIRED`: use `npm::packages::stage`.
+- `NeedsPersonApproval` says why in `reason`: `not_allowed`, `allow_used` and `arguments_changed` mean ask again with the arguments the person should approve.
+- It cannot delete a version, change who maintains a package or make tokens; npm asks the person's own two-factor code for the last two. Never ask for a token or a code in a chat.
+- For `AccountNotFound` or `SignInRequired`, give the person its `sign_in_url`.
 
 ## Functions
 
-- `npm::account::status` — read the saved state and last check information for `account`, or the default when omitted.
+- `npm::account::status` — whether the saved account needs attention, without asking npm.
+- `npm::packages::list` — the packages the account can reach, and whether it may publish each.
+- `npm::packages::get` — a package's tags and newest versions.
+- `npm::packages::publish` — publishes a `.tgz` from storage as one version under a tag.
+- `npm::packages::stage` — hands npm a version that a maintainer releases on npmjs.com.
+- `npm::packages::deprecate` — marks a version deprecated with a message; an empty one lifts it.
+- `npm::tags::set` — points a tag at a published version.
+- `npm::tags::remove` — removes a tag other than `latest`.
