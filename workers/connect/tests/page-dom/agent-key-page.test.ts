@@ -8,7 +8,7 @@ import { runInNewContext } from "node:vm";
 import { onTestFinished, test } from "vitest";
 
 import { changeListPage } from "../../src/agent-key-edit-view.ts";
-import { FUNCTION_GROUPS } from "../../src/agent-key-groups.ts";
+import { EVERY_GROUP, FUNCTION_GROUPS } from "../../src/agent-key-groups.ts";
 import { AGENT_KEY_PATH, makeKeyPage } from "../../src/agent-key-view.ts";
 
 const DOOR = "https://mcp.example.org/mcp";
@@ -314,20 +314,22 @@ const typeList = (ids: readonly string[]) => {
   typed.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
-test("no box starts ticked, and a box puts its group in the list a new key is sent with", async () => {
+test("a new key is for everything; one held to a list starts with every box ticked, to take out of", async () => {
   const page = openPage(kept);
+  assert.equal(
+    document.querySelector<HTMLInputElement>('[name="limit"]:checked')?.value,
+    "all"
+  );
   choose("only");
   const boxes = document.querySelectorAll<HTMLInputElement>("[data-ids]");
   assert.equal(boxes.length, FUNCTION_GROUPS.length);
-  assert.ok([...boxes].every(({ checked }) => !checked));
-  assert.equal(at("count").textContent, "0 functions");
-  boxOf("Web").click();
-  boxOf("Tasks").click();
-  boxOf("Web").click();
+  assert.ok([...boxes].every(({ checked }) => checked));
+  assert.equal(at("count").textContent, `${EVERY_GROUP.length} functions`);
+  boxOf("Mail").click();
   await create("Laptop");
   assert.deepEqual(
     page.sent.map(({ fields }) => fields.functions?.split(/\r?\n/u)),
-    [group("Tasks")]
+    [EVERY_GROUP.filter((id) => !group("Mail").includes(id))]
   );
 });
 

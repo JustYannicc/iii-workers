@@ -6,7 +6,7 @@ import type { FunctionGroup } from "./agent-key-groups.ts";
 import { escape } from "./pages.ts";
 
 export const LIST_STYLE =
-  "h3{font-size:.875rem;font-weight:500;margin:1rem 0 .25rem}label.group{align-items:flex-start;padding:.5rem 0}label.group input{margin-top:.125rem}label.group small{display:block;font-size:.8125rem;color:var(--muted-foreground)}summary{cursor:pointer;margin:.5rem 0}";
+  "label.group{align-items:flex-start;padding:.5rem 0}label.group input{margin-top:.125rem}label.group small{display:block;font-size:.8125rem;color:var(--muted-foreground)}summary{cursor:pointer;margin:.5rem 0}";
 
 /** For a page's script that has `byId`: `named()` reads the ids, `drawList()` draws the boxes anew. */
 export const LIST_SCRIPT = `
@@ -37,13 +37,8 @@ drawList();
 const box = ({ about, functions, title }: FunctionGroup) =>
   `<label class="check group"><input type="checkbox" data-ids="${escape(functions.join(" "))}"><span>${escape(title)}<small>${escape(about)}</small></span></label>`;
 
-const boxes = (personal: boolean) =>
-  FUNCTION_GROUPS.filter((group) => group.personal === personal)
-    .map(box)
-    .join("");
-
 /** The boxes and the ids behind them, with `functions` in the list to begin with. */
-export const listFields = (functions: readonly string[] = []) => `
-<h3>Public</h3>${boxes(false)}
-<h3>Yours</h3><p class="muted">A web page can try to trick an agent into passing on what it reads here. Tick only what this agent needs.</p>${boxes(true)}
+export const listFields = (functions: readonly string[]) => `
+${FUNCTION_GROUPS.map(box).join("")}
+<p class="muted">The boxes hold the most used reads. Add any other to the exact list.</p>
 <details><summary>Exact list: <span id="count"></span></summary><label for="functions">One full function id per line<textarea id="functions" name="functions" rows="8" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="unchecked" placeholder="swiss-open-data::holidays::list">${escape(functions.join("\n"))}</textarea></label><p class="muted" id="unchecked">The names aren’t checked. A mistyped one opens nothing.</p></details>`;

@@ -6,8 +6,6 @@
 export interface FunctionGroup {
   readonly title: string;
   readonly about: string;
-  /** Holds what is the person's or others' own: listed apart, with why. */
-  readonly personal: boolean;
   readonly functions: readonly string[];
 }
 
@@ -21,7 +19,6 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
       ...of("exa", "pages::read", "web::answer", "web::search"),
       ...of("firecrawl", "extract-json", "map", "search"),
     ],
-    personal: false,
     title: "Web",
   },
   {
@@ -36,7 +33,6 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
       "routes::compute",
       "weather::current"
     ),
-    personal: false,
     title: "Maps",
   },
   {
@@ -60,7 +56,6 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
       "weather::forecast",
       "weather::warnings"
     ),
-    personal: false,
     title: "Swiss public data",
   },
   {
@@ -76,7 +71,6 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
       "tasks::list",
       "tasks::list-completed"
     ),
-    personal: true,
     title: "Tasks",
   },
   {
@@ -92,7 +86,6 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
       "free-busy",
       "tasks::list"
     ),
-    personal: true,
     title: "Calendar",
   },
   {
@@ -107,7 +100,6 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
       "threads::list",
       "threads::read"
     ),
-    personal: true,
     title: "Mail",
   },
   {
@@ -122,7 +114,6 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
       "people::search",
       "search"
     ),
-    personal: true,
     title: "Messages",
   },
   {
@@ -139,7 +130,6 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
       ...of("google-sheets", "spreadsheets::read"),
       ...of("google-slides", "presentations::read"),
     ],
-    personal: true,
     title: "Files",
   },
   {
@@ -150,7 +140,11 @@ export const FUNCTION_GROUPS: readonly FunctionGroup[] = [
       "people::list",
       "people::search"
     ),
-    personal: true,
     title: "Contacts",
   },
 ];
+
+/** What a new list begins with: every group, for the person to take out what they don't want. */
+export const EVERY_GROUP = FUNCTION_GROUPS.flatMap(
+  ({ functions }) => functions
+);

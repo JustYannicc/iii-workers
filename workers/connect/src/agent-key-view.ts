@@ -2,6 +2,7 @@
 // This script and the one that changes a key's list (agent-key-edit-view.ts) are the only ones on
 // connect's pages that do more than close their tab: each runs under a nonce of its answer alone, may
 // call only this address, and its page can be neither framed nor posted from elsewhere.
+import { EVERY_GROUP } from "./agent-key-groups.ts";
 import { LIST_SCRIPT, LIST_STYLE, listFields } from "./agent-key-list-view.ts";
 import { escape, page } from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
@@ -71,8 +72,8 @@ const body = (
 <form id="make" hidden><input type="hidden" id="token" name="token" value="${escape(token)}"><label for="label">Label<input id="label" name="label" autocomplete="off" maxlength="200" placeholder="Claude Code on my laptop"></label>
 <fieldset><legend>What it may use</legend>
 <label class="check"><input type="radio" name="limit" value="all" checked>Everything the door can read</label>
-<label class="check"><input type="radio" name="limit" value="only">Only what I tick</label>
-<div id="list" hidden>${listFields()}</div>
+<label class="check"><input type="radio" name="limit" value="only">Only what is ticked here</label>
+<div id="list" hidden>${listFields(EVERY_GROUP)}</div>
 </fieldset>
 <button class="button" type="submit">Create key</button></form>
 <p class="note" id="said" role="alert" tabindex="-1" hidden></p>
@@ -92,7 +93,7 @@ ${block("codex", `codex mcp add iii --url ${endpoint} --bearer-token-env-var III
 <p>Add an HTTP MCP server with the address <code>${escape(endpoint)}</code> and a header named <code>Authorization</code> with this value, kept as a secret:</p>
 ${block("t3", "Bearer {key}")}
 </section>
-<p class="muted">Anyone with a key can read what it may use, and with everything that is all your connected accounts can read. It changes nothing. Use one key per agent, so you can revoke each on the Coding agents page.</p>`;
+<p class="muted">Use one key per agent, so you can revoke each on the Coding agents page.</p>`;
 
 /** A page of connect's own that runs `script`, and nothing else, under this answer's nonce. */
 export const scriptedPage = (

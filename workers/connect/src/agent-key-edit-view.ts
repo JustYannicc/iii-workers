@@ -52,7 +52,7 @@ ${listFields(client.functions)}
 <button class="button" type="submit">Save</button></form>
 <p class="note" id="said" role="alert" tabindex="-1" hidden></p>
 <noscript><p class="note">This page needs JavaScript.</p></noscript>
-<p class="muted">The key stays the same, so nothing changes in the agent’s settings. It only reads, whatever you tick.</p>`,
+<p class="muted">The key stays the same, so nothing changes in the agent’s settings.</p>`,
     SCRIPT,
     nonce
   );

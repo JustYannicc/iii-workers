@@ -11,7 +11,7 @@ export const ACCESS_SETUP =
   "Create key opens a page that saves the key with your other credentials and shows it once, with the line to run in Claude Code, Codex or T3 Code.";
 
 export const ACCESS_PERMISSIONS =
-  "Anyone with a key can use read-only tools to access anything your connected accounts can read, including sensitive data, unless the key is held to a list of functions. Calls that need approval are refused. No other tool can approve them.";
+  "A key reads everything your connected accounts can read, unless you give it a list. Calls that need approval are refused.";
 
 type Endpoint = (typeof mcpClientsShown.output.Type)["endpoint"];
 

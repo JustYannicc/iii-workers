@@ -122,7 +122,7 @@ test("the address and scope appear beside a link to connect's own page, and this
   assert.match(container.textContent, /not checked yet/u);
   assert.match(
     container.textContent,
-    /anything your connected accounts can read, including sensitive data/u
+    /everything your connected accounts can read, unless you give it a list/u
   );
   assert.match(container.textContent, /shows it once/u);
   const link = container.querySelector("a");
@@ -198,7 +198,7 @@ test("a long list can be opened to every function it holds, and a short one is s
     long
   );
   assert.match(container.textContent, /Can use only a::b/u);
-  assert.match(container.textContent, /unless the key is held to a list/u);
+  assert.match(container.textContent, /unless you give it a list/u);
 });
 
 test("a key held to a list has a link to change it, on connect's own page, and one for everything has none", async () => {
