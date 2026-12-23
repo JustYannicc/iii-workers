@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { McpFingerprint, McpGeneration } from "./contracts.ts";
+import { NowhereToTell } from "./nowhere-to-tell.ts";
 
 // A client too old to check a manual entry must reject it for lack of "server".
 const ManualServer = Schema.Struct({
@@ -19,6 +20,7 @@ const LoginServer = Schema.Union([
 /** iii-workers' notify: tells the person something, and reaches nobody but them. */
 export const notifyPerson = defineFunction({
   description: "Tells the person something.",
+  error: NowhereToTell,
   id: "notify::send",
   input: Schema.Struct({
     body: Schema.String,

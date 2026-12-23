@@ -11,8 +11,14 @@ import { findAccount, needsSignIn, services } from "../src/accounts.ts";
 import { notifyPerson } from "../src/callees.ts";
 import { checkAll } from "../src/check.ts";
 import type { OAuthService } from "../src/contracts.ts";
-import { accountEnds, stepEnds } from "../src/ends.ts";
+import { accountEnds, refreshEnd, stepEnds } from "../src/ends.ts";
+import {
+  removeAccountLive,
+  renameAccountLive,
+  requestLive,
+} from "../src/functions.ts";
 import { aboutNow, lineFor, tellPerson } from "../src/notices.ts";
+import { NowhereToTell } from "../src/nowhere-to-tell.ts";
 import { say } from "../src/said.ts";
 import { accountsIncludingSteps } from "../src/steps-accounts.ts";
 import { connect, makeWorld, open } from "./harness.ts";
@@ -86,8 +92,15 @@ test("each line says what stops, when, and what keeps it", () => {
     "WhatsApp stops around 15 December. Open WhatsApp on your phone to keep it."
   );
   assert.equal(
-    lineFor({ service: "x", status: "needs_sign_in" }, "ASVZ"),
-    "ASVZ is signed out. Sign in again."
+    lineFor(
+      {
+        because: { key: "k", text: "npm refused the key." },
+        service: "x",
+        status: "needs_sign_in",
+      },
+      "npm"
+    ),
+    "npm needs you. npm refused the key."
   );
 });
 
@@ -109,18 +122,27 @@ const named = (id: string, name: string): OAuthService => ({
 const music = { ...named("music", "Music"), lasts: { days: 180 } };
 const desk = named("desk", "Desk");
 
+/** Whether the message arrives, has nowhere to go, or arrives while its answer is lost. */
+interface Reach {
+  answer: "sent" | "nowhere" | "lost";
+}
+
 /** A world whose notify worker keeps what it was asked to say, or cannot be reached. */
 const told = () => {
   const said: { title: string; body: string }[] = [];
-  const reach = { up: true };
+  const reach: Reach = { answer: "sent" };
   const notify = serve(
     implement(notifyPerson, ({ body, title }) =>
-      reach.up
-        ? Effect.sync(() => {
-            said.push({ body, title });
-            return {};
-          })
-        : Effect.die(new Error("no way to reach the person"))
+      Effect.gen(function* telling() {
+        if (reach.answer === "nowhere") {
+          return yield* new NowhereToTell();
+        }
+        said.push({ body, title });
+        // It arrived, and the answer that says so did not.
+        return reach.answer === "lost"
+          ? yield* Effect.die(new Error("the answer was lost"))
+          : {};
+      })
     )
   );
   const world = makeWorld();
@@ -129,7 +151,7 @@ const told = () => {
   const look = tellPerson((id) => (id === "music" ? "Music" : "Desk")).pipe(
     Effect.provide(Layer.fresh(notify))
   );
-  return { look, reach, run, said };
+  return { look, reach, run, said, world };
 };
 
 test("the person is told once, in one message, and again only after it worked", async () => {
@@ -152,11 +174,14 @@ test("the person is told once, in one message, and again only after it worked", 
 
       yield* TestClock.adjust("10 minutes");
       // What could not be sent is not taken as told.
-      reach.up = false;
+      reach.answer = "nowhere";
       assert.equal(yield* look, 0);
-      reach.up = true;
+      reach.answer = "sent";
       assert.equal(yield* look, 1);
-      assert.match(said[1]?.body ?? "", /^Desk \([^)]+\) is signed out\./u);
+      assert.match(
+        said[1]?.body ?? "",
+        /^Desk \([^)]+\) needs you\. The saved sign-in stopped working\./u
+      );
       yield* TestClock.adjust("1 day");
       assert.equal(yield* look, 0);
 
@@ -225,4 +250,166 @@ test("a refresh token never rests longer than a week, whatever the access token'
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a refresh token whose every renewal starts its life anew has no end", () => {
+  const first = refreshEnd({}, START + 7 * DAY, false);
+  assert.deepEqual(first, { refresh_ends_at: day(7) });
+  const rolled = refreshEnd(first, START + 8 * DAY, false);
+  assert.deepEqual(rolled, { refresh_rolls: true });
+  assert.deepEqual(refreshEnd(rolled, START + 9 * DAY, false), rolled);
+  // One that counts down to the same day keeps it, give or take the seconds of an answer.
+  assert.deepEqual(refreshEnd(first, START + 7 * DAY + 2000, true), {
+    refresh_ends_at: new Date(START + 7 * DAY + 2000).toISOString(),
+  });
+  // Kept without a word of its life, or replaced by one nothing is said of.
+  assert.deepEqual(refreshEnd(first, undefined, true), first);
+  assert.deepEqual(refreshEnd(first, undefined, false), {});
+});
+
+test("a time that is none ends nothing", () => {
+  const odd = { connected_at: day(0), ends_at: "2026-99-99T00:00:00Z" };
+  assert.equal(stepEnds({ ...odd, status: "connected" }, START), undefined);
+});
+
+const needsYou = (key: string) =>
+  aboutNow(
+    { because: { key, text: "" }, service: "x", status: "needs_sign_in" },
+    undefined,
+    START
+  );
+
+test("nobody is told of what they were just doing on the page themselves", () => {
+  for (const key of [
+    "functions.not-removed",
+    "steps.sign-out-unanswered",
+    "web-accounts.reason.never-signed-in",
+    "web-accounts.reason.not-confirmed",
+    "web-accounts.reason.sign-in-incomplete",
+  ]) {
+    assert.equal(needsYou(key), undefined, key);
+  }
+  assert.equal(needsYou("web-accounts.reason.other"), "signed_out");
+  assert.equal(needsYou("steps.report.sign-in-again"), "signed_out");
+});
+
+/** Desk connected as work, and signed out long enough to be told of. */
+const signedOut = Effect.gen(function* signingOut() {
+  yield* TestClock.setTime(START);
+  yield* services.set(desk.id, desk);
+  yield* connect(provider, "work", desk);
+  const record = yield* findAccount(desk.id, "work");
+  yield* needsSignIn(record, "Desk", say("credentials.stopped-working"));
+});
+
+test("a message whose answer was lost is sent once more a day later, and never again", async () => {
+  const { look, reach, run, said } = told();
+  reach.answer = "lost";
+  const exit = await run(
+    Effect.gen(function* losing() {
+      yield* signedOut;
+      yield* look;
+      yield* Effect.repeat(
+        TestClock.adjust("10 minutes").pipe(Effect.andThen(look)),
+        { times: 12 }
+      );
+      assert.equal(said.length, 1);
+      yield* TestClock.adjust("1 day");
+      yield* look;
+      assert.equal(said.length, 2);
+      yield* TestClock.adjust("3 days");
+      yield* look;
+      assert.equal(said.length, 2);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("two looks at once send one message", async () => {
+  const { look, run, said } = told();
+  const exit = await run(
+    Effect.gen(function* together() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      yield* Effect.all([look, look], { concurrency: 2 });
+      assert.equal(said.length, 1);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("what was told follows an account to its new name, and goes with a removed one", async () => {
+  const { look, run, said, world } = told();
+  const exit = await run(
+    Effect.gen(function* renaming() {
+      yield* signedOut;
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      yield* renameAccountLive.handler({
+        account: "work",
+        service: desk.id,
+        to: "office",
+      });
+      yield* TestClock.adjust("1 hour");
+      assert.equal(yield* look, 0);
+      assert.equal(said.length, 1);
+      assert.equal(world.records("connect.told").length, 1);
+      yield* removeAccountLive.handler({ account: "office", service: desk.id });
+      assert.deepEqual(world.records("connect.told"), []);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+/** Desk with a thirty-day access token, checked on the eighth day while renewing breaks. */
+const checkedEarly = async (breaks: () => void) => {
+  const { run } = told();
+  provider.lifetime = 30 * 86_400;
+  onTestFinished(() => {
+    provider.lifetime = 3600;
+    provider.refusesRenewals = false;
+    provider.down = false;
+  });
+  const exit = await run(
+    Effect.gen(function* renewingEarly() {
+      yield* TestClock.setTime(START);
+      yield* services.set(desk.id, desk);
+      yield* connect(provider, "main", desk);
+      yield* TestClock.adjust("8 days");
+      breaks();
+      const { checked } = yield* checkAll(true);
+      const [row] = yield* accountsIncludingSteps(desk.id);
+      const answer = yield* requestLive.handler({
+        account: "main",
+        method: "GET",
+        path: "/api/items",
+        service: desk.id,
+      });
+      return { checked, row, status: answer.status };
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  return exit.value;
+};
+
+test("a refused early renewal leaves the account working, and says when it really stops", async () => {
+  const { checked, row, status } = await checkedEarly(() => {
+    provider.refusesRenewals = true;
+  });
+  assert.deepEqual(checked, ["desk:main"]);
+  assert.equal(row?.status, "connected");
+  assert.equal(status, 200);
+  assert.equal(row.ends?.at, day(30));
+});
+
+test("an early renewal that reaches nobody changes nothing", async () => {
+  const { checked, row, status } = await checkedEarly(() => {
+    provider.down = true;
+  });
+  assert.deepEqual(checked, ["desk:main"]);
+  assert.equal(row?.status, "connected");
+  assert.equal(status, 200);
+  assert.equal(row.ends, undefined);
 });

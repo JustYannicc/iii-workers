@@ -203,12 +203,7 @@ export const grantOf = (
   };
 };
 
-/** When the access token runs out and when the refresh token stops, as the account keeps them. */
-export const expiry = (grant: Grant) => ({
-  ...(grant.expires_at === undefined
-    ? undefined
-    : { expires_at: new Date(grant.expires_at).toISOString() }),
-  ...(grant.refresh_ends_at === undefined
-    ? undefined
-    : { refresh_ends_at: new Date(grant.refresh_ends_at).toISOString() }),
-});
+export const expiry = (grant: Grant) =>
+  grant.expires_at === undefined
+    ? {}
+    : { expires_at: new Date(grant.expires_at).toISOString() };

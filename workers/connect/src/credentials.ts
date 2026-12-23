@@ -54,6 +54,7 @@ import type {
   SignInRequired,
 } from "./contracts.ts";
 import { credentialParts } from "./credential-parts.ts";
+import { refreshEnd } from "./ends.ts";
 import {
   fromSaid,
   oauthRejected,
@@ -80,6 +81,8 @@ import {
   clientsOf,
   LEGACY_REF,
 } from "./oauth-clients.ts";
+import type { OAuthRejected } from "./oauth-rejected.ts";
+import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
@@ -104,13 +107,13 @@ import {
   TokenStore,
 } from "./token-store.ts";
 
+/** The longest a refresh token rests before a scheduled check uses it. */
+const REST_MS = 7 * 86_400_000;
+
 /**
  * Whether a service replaces its refresh token at every renewal. Identity Center's and an Amazon
  * device's keep it.
  */
-/** The longest a refresh token rests before a scheduled check uses it. */
-const REST_MS = 7 * 86_400_000;
-
 const rotates = (service: SignedInService) =>
   service.auth.type === "oauth2" &&
   service.auth.rotating_refresh_tokens === true;
@@ -204,7 +207,10 @@ export interface CredentialsShape {
     }
   ) => Effect.Effect<
     {
-      readonly expiry: ReturnType<typeof expiry>;
+      readonly expiry: Pick<
+        AccountRecord,
+        "expires_at" | "refresh_ends_at" | "refresh_rolls"
+      >;
       readonly written: Written | undefined;
     },
     ServiceUnavailable,
@@ -540,24 +546,20 @@ const credentialsOnly: Layer.Layer<
       return (
         (yield* CheckingAccount) &&
         grant.refresh_token !== undefined &&
-        record.renewed_at !== undefined &&
-        (yield* Clock.currentTimeMillis) - Date.parse(record.renewed_at) >=
+        (yield* Clock.currentTimeMillis) -
+          Date.parse(record.renewed_at ?? record.connected_at) >=
           REST_MS
       );
     });
 
     const usable = Effect.fnUntraced(function* usable(
       grant: Grant,
-      rejected: Redacted.Redacted | undefined,
-      record: AccountRecord
+      rejected: Redacted.Redacted | undefined
     ) {
       if (
         rejected !== undefined &&
         Redacted.value(rejected) === grant.access_token
       ) {
-        return false;
-      }
-      if (yield* rested(grant, record)) {
         return false;
       }
       if (grant.expires_at === undefined) {
@@ -879,7 +881,8 @@ const credentialsOnly: Layer.Layer<
       name: string,
       at: number,
       wait: number,
-      retryingStore: boolean
+      checking: boolean,
+      record: AccountRecord
     ) => {
       const cool = cooling.get(name);
       if (
@@ -889,7 +892,9 @@ const credentialsOnly: Layer.Layer<
       ) {
         return;
       }
-      return retryingStore && missedRead(sayingOf(cool.reason))
+      return checking &&
+        record.check_retry?.store === true &&
+        missedRead(sayingOf(cool.reason))
         ? undefined
         : cool.reason;
     };
@@ -1015,10 +1020,29 @@ const credentialsOnly: Layer.Layer<
         )
       );
       // Someone renewed it while this call waited for its turn, or the store was edited.
-      if (yield* usable(grant.value, rejected, current.value)) {
+      const works = yield* usable(grant.value, rejected);
+      if (works && !(yield* rested(grant.value, current.value))) {
         remembered.set(name, grant.value);
         return Redacted.make(grant.value.access_token);
       }
+      // A renewal made only because the refresh token rested may fail without harm: the access token
+      // still works, so the caller gets that one. A refusal says when the sign-in really stops:
+      // with that access token.
+      const stillWorks = Effect.fnUntraced(function* stillWorks(
+        failure: OAuthRejected | OAuthUnavailable
+      ) {
+        yield* Effect.logWarning(
+          `the ${record.service} sign-in${named(record, exact)} was not renewed early: ${failure.reason}`
+        );
+        remembered.set(name, grant.value);
+        if (failure._tag === "OAuthRejected") {
+          yield* updateAccount(record, (account) =>
+            mayWrite(account, record, exact) && account.status === "connected"
+              ? { ...account, renewal_refused: true as const }
+              : account
+          );
+        }
+      });
       const { refresh_token: refreshToken } = grant.value;
       if (refreshToken === undefined) {
         return yield* fail(
@@ -1032,16 +1056,20 @@ const credentialsOnly: Layer.Layer<
         name,
         yield* Clock.currentTimeMillis,
         wait,
-        checking && record.check_retry?.store === true
+        checking,
+        record
       );
       if (coolingFor !== undefined) {
+        if (works) {
+          return Redacted.make(grant.value.access_token);
+        }
         return yield* serviceUnavailable(service.id, coolingFor);
       }
 
       // From the request to the save nothing may cut in: once the service has replaced the
       // refresh token, a caller that gives up must not take the new one with it.
       const next = yield* Effect.gen(function* rotate() {
-        const tokens: Tokens = yield* refreshed(
+        const answer = yield* refreshed(
           service,
           { ...current.value, ...binding },
           grant.value,
@@ -1054,6 +1082,12 @@ const credentialsOnly: Layer.Layer<
             times: 1,
             while: (failure) => failure._tag === "OAuthUnavailable",
           }),
+          Effect.map(Option.some<Tokens>),
+          Effect.catchIf(
+            () => works,
+            (failure) =>
+              stillWorks(failure).pipe(Effect.as(Option.none<Tokens>()))
+          ),
           // A refusal that lasts asks the person, and is never asked again by itself: for an
           // Amazon device, the device was removed at Amazon or its sign-in ended there.
           // Both are connect's own failures (oauth.ts, amazon.ts, identity-center.ts or above),
@@ -1104,6 +1138,10 @@ const credentialsOnly: Layer.Layer<
             })
           )
         );
+        if (Option.isNone(answer)) {
+          return grant.value;
+        }
+        const tokens = answer.value;
         // ID tokens can be omitted on renewal. Withings must confirm the same user each time.
         if (
           (service.identity?.from === "withings" ||
@@ -1139,8 +1177,14 @@ const credentialsOnly: Layer.Layer<
           `renewed the ${record.service} sign-in${named(record, exact)}; refresh token ${replaced ? "replaced" : "kept"}`
         );
         const renewedRecord = (account: AccountRecord) => ({
-          ...Struct.omit(account, ["last_error"]),
+          ...Struct.omit(account, [
+            "last_error",
+            "refresh_ends_at",
+            "refresh_rolls",
+            "renewal_refused",
+          ]),
           ...expiry(renewed),
+          ...refreshEnd(account, renewed.refresh_ends_at, !replaced),
           identity:
             tokens.identity?.id === account.identity.id
               ? tokens.identity
@@ -1570,7 +1614,13 @@ const credentialsOnly: Layer.Layer<
           }
           cooling.delete(name);
           remembered.set(name, grant);
-          return { expiry: expiry(grant), written };
+          return {
+            expiry: {
+              ...expiry(grant),
+              ...refreshEnd({}, grant.refresh_ends_at, false),
+            },
+            written,
+          };
         }).pipe(Semaphore.withPermits(lockOf(name), 1));
       },
       accept: (written) =>
@@ -1655,16 +1705,24 @@ const credentialsOnly: Layer.Layer<
           return yield* key(service, record, rejected, false);
         }
         const known = unsaved.has(name) ? undefined : remembered.get(name);
-        if (
+        const works =
           known !== undefined &&
           (exact === true ? provenGrant : ownGrant)(known, record) &&
           (yield* turnedOn(service, record)) &&
-          (yield* usable(known, rejected, record))
-        ) {
+          (yield* usable(known, rejected));
+        if (works && !(yield* rested(known, record))) {
           return Redacted.make(known.access_token);
         }
         return yield* renew(service, record, rejected, undefined, exact).pipe(
-          Semaphore.withPermits(lockOf(name), 1)
+          Semaphore.withPermits(lockOf(name), 1),
+          // Renewing early could not even start (the store is away): what is held still works.
+          Effect.catchIf(
+            (failure) =>
+              works &&
+              failure._tag === "ServiceUnavailable" &&
+              remembered.get(name) === known,
+            () => Effect.succeed(Redacted.make(known?.access_token ?? ""))
+          )
         );
       }),
     });
