@@ -16,6 +16,7 @@ import {
 } from "./projects.ts";
 import { todoist } from "./service.ts";
 import { settings } from "./settings.ts";
+import { sharedHandlers } from "./shared.ts";
 import {
   closeTaskLive,
   createTaskLive,
@@ -49,7 +50,8 @@ const functions = serve(
   listSectionsLive,
   listLabelsLive,
   listCommentsLive,
-  createCommentLive
+  createCommentLive,
+  ...sharedHandlers
 );
 
 runMain(

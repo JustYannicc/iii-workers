@@ -14,12 +14,8 @@ import {
   Task,
   updateTask,
 } from "./contracts.ts";
+import { inboxOf, notShared, taskAt } from "./places.ts";
 import { todoist } from "./service.ts";
-
-const task = (id: string) => ({
-  params: { task: id },
-  path: `/api/v1/tasks/{task}`,
-});
 
 export const listTasksLive = implement(listTasks, (input) =>
   Effect.gen(function* listTasksHandler() {
@@ -54,7 +50,7 @@ export const listTasksLive = implement(listTasks, (input) =>
 );
 
 export const getTaskLive = implement(getTask, ({ account, id }) =>
-  todoist.send({ account, method: "GET", ...task(id) }).pipe(todoist.as(Task))
+  taskAt(account, id)
 );
 
 // Completed tasks come back under `items`, and the last page leaves `next_cursor` out.
@@ -82,8 +78,10 @@ export const listCompletedTasksLive = implement(
     })
 );
 
-export const createTaskLive = implement(createTask, ({ account, ...fields }) =>
-  Effect.gen(function* createTaskHandler() {
+// Each change as Todoist takes it, wherever the task is. What may call it is up to the caller: the
+// functions below look whose project it is, those in shared.ts have the person's approval.
+export const create = ({ account, ...fields }: typeof createTask.input.Type) =>
+  Effect.gen(function* createIt() {
     const log = yield* EvlogLogger;
     const created = yield* todoist
       .send({
@@ -95,40 +93,81 @@ export const createTaskLive = implement(createTask, ({ account, ...fields }) =>
       .pipe(todoist.as(Task));
     log.set({ todoist: { task: created.id } });
     return created;
-  })
-);
+  });
 
-export const updateTaskLive = implement(
-  updateTask,
-  ({ account, id, ...fields }) =>
-    todoist
-      .send({
-        account,
-        body: given(fields),
-        method: "POST",
-        ...task(id),
-      })
-      .pipe(todoist.as(Task))
-);
+export const update = ({
+  account,
+  id,
+  ...fields
+}: typeof updateTask.input.Type) =>
+  todoist
+    .send({
+      account,
+      body: given(fields),
+      method: "POST",
+      params: { task: id },
+      path: "/api/v1/tasks/{task}",
+    })
+    .pipe(todoist.as(Task));
 
 // Finishing, reopening and deleting a task answer with nothing; the task's id is handed back. The
 // action's own segment is part of the template, never a param: a param is one encoded segment, so
 // "/close" would go out as %2Fclose, and an empty one is refused.
 const act =
   (method: "POST" | "DELETE", path: string) =>
-  ({ account, id }: { readonly account?: string; readonly id: string }) =>
+  ({ account, id }: typeof closeTask.input.Type) =>
     todoist
       .send({ account, method, params: { task: id }, path })
       .pipe(Effect.as({ id }));
 
-export const closeTaskLive = implement(
-  closeTask,
-  act("POST", "/api/v1/tasks/{task}/close")
+export const close = act("POST", "/api/v1/tasks/{task}/close");
+export const reopen = act("POST", "/api/v1/tasks/{task}/reopen");
+
+// A task without a place goes to the Inbox: that is looked at like any project, and named, so the
+// task lands where it was looked.
+export const createTaskLive = implement(createTask, (input) =>
+  Effect.gen(function* createMine() {
+    const { account, parent_id, project_id, section_id } = input;
+    const placed =
+      (project_id ?? section_id ?? parent_id) === undefined
+        ? { ...input, project_id: yield* inboxOf(account) }
+        : input;
+    yield* notShared(
+      account,
+      { project_id: placed.project_id, section_id, task_id: parent_id },
+      "todoist::tasks::create-shared"
+    );
+    return yield* create(placed);
+  })
 );
-export const reopenTaskLive = implement(
-  reopenTask,
-  act("POST", "/api/v1/tasks/{task}/reopen")
+
+export const updateTaskLive = implement(updateTask, (input) =>
+  notShared(
+    input.account,
+    { task_id: input.id },
+    "todoist::tasks::update-shared"
+  ).pipe(Effect.andThen(update(input)))
 );
+
+export const closeTaskLive = implement(closeTask, (input) =>
+  notShared(
+    input.account,
+    { task_id: input.id },
+    "todoist::tasks::close-shared"
+  ).pipe(Effect.andThen(close(input)))
+);
+
+// Todoist gives a completed task by its id too, though its API description says only active ones,
+// so where it was is known before it is reopened.
+export const reopenTaskLive = implement(reopenTask, (input) =>
+  notShared(
+    input.account,
+    { task_id: input.id },
+    "todoist::tasks::reopen-shared"
+  ).pipe(Effect.andThen(reopen(input)))
+);
+
+// Gone for good wherever the task is, so it has no variant of its own: it is always to be asked.
 export const deleteTaskLive = implement(
   deleteTask,
   act("DELETE", "/api/v1/tasks/{task}")

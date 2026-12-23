@@ -29,7 +29,8 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - `todoist::tasks::delete` removes a task for good. To mark one done, use `todoist::tasks::close`.
 - It does not create or change projects, sections, labels or reminders.
 - `todoist::tasks::list-completed` takes full date-times (`2026-12-01T00:00:00Z`); `until` is exclusive, and Todoist refuses a range longer than three months. Ask for a long stretch in three-month pieces.
-- Every function that changes something (create, update, close, reopen, delete, comment) acts in the person's name and needs their approval; the reads do not.
+- Creating, changing, completing, reopening and commenting refuse a shared project (`ServiceRefused`, 403, nothing done). Use the `-shared` function the refusal names; it runs once the person approved exactly that call. Give it the project's name, and for a task its title, exactly as Todoist has them, since that is what the person reads; a wrong one is refused with 409.
+- Which changes need the person's approval outside shared projects is the deployment's choice; deleting is for good, so expect to be asked.
 - Lists come in pages: pass `next_cursor` back as `cursor` until it is null.
 
 ## Functions
@@ -40,11 +41,13 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - `todoist::tasks::create` — add a task, with an optional project, due date, priority and labels.
 - `todoist::tasks::update` — change fields of a task; the rest stay.
 - `todoist::tasks::close` and `todoist::tasks::reopen` — complete a task, or undo that.
+- `todoist::tasks::create-shared`, `todoist::tasks::update-shared`, `todoist::tasks::close-shared` and `todoist::tasks::reopen-shared` — the same in a shared project, once the person approves the call.
 - `todoist::tasks::delete` — remove a task for good.
 - `todoist::projects::list` and `todoist::projects::get` — the account's projects, or one of them.
 - `todoist::sections::list` — the sections of one project, or of all of them.
 - `todoist::labels::list` — the account's personal labels, the names `@label` filters use.
 - `todoist::comments::list` and `todoist::comments::create` — the comments on a task or a project, and adding one.
+- `todoist::comments::create-shared` — comment on a shared project or a task in one, once the person approves the call.
 - `todoist::on-task-changed` — the task event: observe it, never call it (only todoist does).
 
 ## Observing events

@@ -1,12 +1,13 @@
 {
-  "sendsOrSpends": {
-    "todoist::comments::create": "Unsure: a comment others in a shared project see",
-    "todoist::tasks::close": "Unsure: in a shared project, a status change collaborators see"
-  },
+  "sendsOrSpends": {},
   "backlog": [
-    "todoist::tasks::create",
-    "todoist::tasks::delete",
-    "todoist::tasks::reopen",
-    "todoist::tasks::update"
+    "todoist::tasks::delete"
+  ],
+  "exits": [
+    {"id":"todoist::comments::create","to":"nobody_else","why":"refuses a shared project and its tasks, so nobody else sees the comment; todoist::comments::create-shared asks"},
+    {"id":"todoist::tasks::close","to":"nobody_else","why":"refuses a task in a shared project, so nobody else sees it; todoist::tasks::close-shared asks"},
+    {"id":"todoist::tasks::create","to":"nobody_else","why":"refuses a shared project, so nobody else sees the task; todoist::tasks::create-shared asks"},
+    {"id":"todoist::tasks::reopen","to":"nobody_else","why":"refuses a task in a shared project, so nobody else sees it; todoist::tasks::reopen-shared asks"},
+    {"id":"todoist::tasks::update","to":"nobody_else","why":"refuses a task in a shared project, so nobody else sees it; todoist::tasks::update-shared asks"}
   ]
 }
