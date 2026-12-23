@@ -12,6 +12,7 @@ import {
 } from "./account-of.ts";
 import { renewalWindow } from "./app-check.ts";
 import type { RenewalWindow } from "./app-check.ts";
+import { storageKeys } from "./auth.ts";
 import type { Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
@@ -211,6 +212,7 @@ const persist = (
     });
     yield* sessions.write(site.id, account, next, {
       fresh: signIn && Option.isNone(stored),
+      keys: storageKeys(site),
       signedIn: signIn,
     });
     return next;

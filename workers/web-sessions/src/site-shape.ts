@@ -244,6 +244,12 @@ export const Site = Schema.Struct({
         "The site's sign-in form, for signing in from the vault where the person allowed it; also the page a person finishes signing in on",
     })
   ),
+  ends_by_hand: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The person has more to do in the tab once they are signed in, such as choosing a profile: only their button ends the sign-in, never web-sessions by itself",
+    })
+  ),
   // No contract bump: a web-sessions that ignores it opens the site's home, as before.
   sign_in_start: Schema.optionalKey(
     Schema.Struct({

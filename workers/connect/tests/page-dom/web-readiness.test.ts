@@ -112,7 +112,7 @@ const draw = async (again: boolean, readiness: Promise<object>) => {
         ? { account: "home", again: true, service: network.id }
         : { service: network.id },
     ]);
-    assert.equal(page.button("Continue the Network sign-in").disabled, false);
+    assert.equal(page.button("I'm signed in to Network").disabled, false);
   };
   const refresh = async (answer?: Promise<object>) => {
     unavailable = answer === undefined;

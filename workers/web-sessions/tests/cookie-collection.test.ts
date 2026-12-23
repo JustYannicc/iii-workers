@@ -127,7 +127,7 @@ const collect = async (
         const started = yield* Fiber.join(task);
         assert.match(
           started.how,
-          /on the banner or beside the account in Connections/u
+          /closes by itself once they are in.*beside the account in Connections/u
         );
         assert.match(started.how, /up to 1 minute/u);
         assert.equal(

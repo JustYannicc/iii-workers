@@ -112,6 +112,10 @@ const placesFor = (site: Site, here: string): readonly Place[] => {
   ];
 };
 
+/** Whether the app's own page holds all of a sign-in: no other page is read for its cookies. */
+export const isAllHere = (site: Site) =>
+  placesFor(site, site.origins[0] ?? "").length === 0;
+
 // A login can redirect again between reading the two stores. First wait for it to
 // settle, then reopen home once per retry if it did not come back by itself.
 const readApp = (

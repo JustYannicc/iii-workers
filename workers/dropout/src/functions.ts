@@ -23,9 +23,9 @@ import type { ProviderFailure } from "./contracts.ts";
 import { itemsLive, listsLive } from "./lists.ts";
 import type { Refusal } from "./refusals.ts";
 import { refusals, reasonFor, routeFor, WATCHED } from "./refusals.ts";
+import { registered } from "./registered.ts";
 import { web } from "./service.ts";
 import { settings } from "./settings.ts";
-import { dropout } from "./site.ts";
 
 /** The account a call names, when its contract takes one. */
 const accountOf = (input: unknown): string | undefined =>
@@ -193,5 +193,5 @@ export const application = Layer.mergeAll(
   serve(...watchingLive, ...dropoutLive, describeMembershipChangeLive),
   spending,
   web.registered,
-  dropout.registered
+  registered
 );

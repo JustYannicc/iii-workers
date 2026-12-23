@@ -208,5 +208,5 @@ test("Reopen keeps the explicit Reconnect choice when the account still needs si
   await page.press(label);
   const expected = { ...key, again: true };
   assert.deepEqual(starts, [expected, expected]);
-  assert.equal(page.button("Continue the Network sign-in").disabled, false);
+  assert.equal(page.button("I'm signed in to Network").disabled, false);
 });

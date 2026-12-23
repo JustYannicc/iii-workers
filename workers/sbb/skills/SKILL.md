@@ -10,7 +10,7 @@ The person can sign in with SwissPass from the SBB row in Connections. Account o
 
 ## When to Use
 
-- For sign-in, have the person sign in through SwissPass in the private SBB tab until SBB is back. The account then connects by itself; Continue is there in case it does not.
+- For sign-in, have the person sign in through SwissPass in the private SBB tab until SBB is back. The account then connects by itself; “I'm signed in” beside it in Connections is there in case it does not.
 - For tickets, travelcards and EasyRide, explain that the worker cannot yet read or change them. Use SBB’s site or app directly.
 
 ## Boundaries

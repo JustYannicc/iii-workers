@@ -17,11 +17,11 @@ const plain: Site = { ...shop, apis: [], endpoints: [] };
 const FORM = '<form><input id="email" autocomplete="username"></form>';
 
 /** A shop whose open page the test moves as the person would, who never presses anything. */
-const shopAt = (answers: (path: string) => string) => {
+const shopAt = (answers: (path: string, host: string) => string) => {
   const browser = fakeBrowser({
     send: async (url) => {
       await Promise.resolve();
-      return new Response(answers(url.pathname), {
+      return new Response(answers(url.pathname, url.host), {
         headers: { "set-cookie": "sid=first; Path=/" },
       });
     },
@@ -36,7 +36,7 @@ const shopAt = (answers: (path: string) => string) => {
     Effect.suspend(() => {
       const [tab] = [...browser.tabs.values()];
       assert.ok(tab !== undefined, "the tab is still open");
-      return tab.go(`${app}${path}`);
+      return tab.go(new URL(path, app).href);
     });
   return { browser, h, visit };
 };
@@ -44,8 +44,10 @@ const shopAt = (answers: (path: string) => string) => {
 /** Signs in to `site` by walking the open tab along `paths`, ten seconds on each. */
 const walk = async (
   site: Site,
-  answers: (path: string) => string,
-  paths: readonly string[]
+  answers: (path: string, host: string) => string,
+  paths: readonly string[],
+  /** What the person does at the end of the walk. */
+  last: "closes" | "nothing" = "nothing"
 ) => {
   const w = world();
   const { browser, h, visit } = shopAt(answers);
@@ -68,11 +70,15 @@ const walk = async (
         }
         yield* row;
       }
-      return yield* w.wait(
-        "the account to connect or the walk to end",
-        w.row,
-        (found) => found !== undefined
-      );
+      if (last === "closes") {
+        browser.close();
+        yield* w.wait(
+          "the sign-in to end",
+          w.row,
+          (found) => found?.active_sign_in === null
+        );
+        yield* row;
+      }
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -173,4 +179,92 @@ test("an app that keeps its token in the page is noticed once the token is there
     ["/login", "/loading", "/ready"]
   );
   assert.deepEqual(states, ["signing_in", "signing_in", "connected"]);
+});
+
+/** ASVZ's shape: the app signs in on another host, which the site does not list. */
+const away = "https://login.example.org";
+const secondHost: Site = {
+  ...shop,
+  contract: 4,
+  pages: ["/tn"],
+  signed_in: { endpoint: "/member", signed_out: ".visitor" },
+};
+const { sign_in: _none, ...withoutForm } = secondHost;
+
+test("a sign-in on another host connects once the app is back with its token", async () => {
+  const token = '<script>localStorage.setItem("token", "t")</script>';
+  let back = false;
+  const { browser, states } = await walk(
+    withoutForm,
+    (path, host) => {
+      if (host === new URL(away).host) {
+        return path === "/choose" ? "<button>Go on</button>" : FORM;
+      }
+      if (path === "/member") {
+        return "{}";
+      }
+      back ||= path === "/tn/memberships";
+      return back ? `Welcome${token}` : SHOWS.visitor;
+    },
+    ["/", `${away}/login`, `${away}/choose`, "/tn/memberships"]
+  );
+  assert.deepEqual(states, [
+    "signing_in",
+    "signing_in",
+    "signing_in",
+    "connected",
+  ]);
+  assert.equal(browser.opened.open, 0);
+});
+
+test("a tab closed right after signing in is put to the site's check before anything fails", async () => {
+  // The member's page shows itself only on /account, which they never opened.
+  const pages = new Map([
+    ["/account", SHOWS.member],
+    ["/login", FORM],
+  ]);
+  const { h, states } = await walk(
+    { ...plain, ends_by_hand: true },
+    (path) => pages.get(path) ?? "Welcome",
+    ["/login", "/"],
+    "closes"
+  );
+  assert.deepEqual(states, ["signing_in", "signing_in", "connected"]);
+  assert.equal(h.kept.get(key)?.cookies[0]?.value, "first");
+});
+
+test("a tab closed before they are in is only an unfinished sign-in", async () => {
+  const { browser, h, states } = await walk(
+    plain,
+    () => FORM,
+    ["/login"],
+    "closes"
+  );
+  assert.deepEqual(states, ["signing_in", "needs_person"]);
+  assert.equal(h.kept.size, 0);
+  // Nothing was held of it, so no other tab asked the site.
+  assert.equal(browser.opened.count, 1);
+});
+
+test("a page to reset the password on, or to wait for a mail, is never left by iii", async () => {
+  const visited: string[] = [];
+  const { states } = await walk(
+    plain,
+    (path) => {
+      visited.push(path);
+      return path === "/reset" ? '<input type="email">' : "Check your inbox";
+    },
+    ["/login", "/reset", "/magic-link"]
+  );
+  assert.deepEqual(states, ["signing_in", "signing_in", "signing_in"]);
+  assert.ok(!visited.includes("/account"));
+});
+
+test("a site whose person has more to do in the tab waits for their button", async () => {
+  const { states } = await walk(
+    { ...shop, ends_by_hand: true },
+    (path) => (path === "/login" ? FORM : SHOWS.member),
+    ["/login", "/welcome"]
+  );
+  assert.deepEqual(states, ["signing_in", "signing_in"]);
 });

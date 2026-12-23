@@ -1,30 +1,28 @@
-// The person signs in in a visible tab. Once they are in, noticed by itself or by their Continue,
-// the site's own check connects the account. Until then the tab stays open. When the check cannot tell, the sign-in is kept beside the account's session, since the
-// person may well be signed in; when there is nothing whole to keep yet, they are asked again.
-import { randomUUID } from "node:crypto";
-
-import { Clock, Deferred, Effect, Option, Schedule } from "effect";
+// The person signs in in a visible tab. Once they are in, noticed by itself or said by their
+// button, the site's own check connects the account. Until then the tab stays open. When the check
+// cannot tell, the sign-in is kept beside the account's session, since the person may well be
+// signed in; when there is nothing whole to keep yet, they are asked again.
+import { Clock, Deferred, Effect, Option } from "effect";
 import { EvlogLogger, saidOnce } from "iii-effect";
 
-import { now, turnOf } from "./account-of.ts";
+import { turnOf } from "./account-of.ts";
 import { finishSignIn } from "./accounts.ts";
 import type { RenewalWindow } from "./app-check.ts";
 import type { Tab } from "./browser.ts";
+import { savedOnceClosed } from "./closed-tab.ts";
 import type { RouteUnavailable, Site } from "./contracts.ts";
 import { noteExpiry } from "./expiry.ts";
 import { openTab } from "./gate.ts";
-import { attemptFailed, needs } from "./marking.ts";
+import { keepSignIn, onceMore } from "./keep-sign-in.ts";
+import { attemptFailed } from "./marking.ts";
 import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
-import { stillCurrent } from "./records.ts";
 import type { Account, SignInFinished } from "./records.ts";
 import { empty } from "./saved.ts";
-import { withSessionLock } from "./session-lock.ts";
 import { capture } from "./session.ts";
 import { settings } from "./settings.ts";
 import {
   AGAIN,
-  continuing,
   earlyPress,
   firstWords,
   tooEarly,
@@ -33,9 +31,8 @@ import {
 import { noticing } from "./sign-in-notice.ts";
 import { openSignIn } from "./sign-in-page.ts";
 import { afterLastTab, waitsForPerson } from "./sign-in-ready.ts";
-import { Sessions, StoreFailed } from "./store.ts";
-import type { Saved } from "./store.ts";
-import { checkedBy } from "./unconfirmed.ts";
+import { isOpen, pressable, waitForEnd } from "./sign-in-wait.ts";
+import { Sessions } from "./store.ts";
 import { verdictOf } from "./verdict.ts";
 import type { Verdict } from "./verdict.ts";
 import { readApp, wholeSession } from "./whole-session.ts";
@@ -86,47 +83,6 @@ const saveSignIn = (
     return true;
   });
 
-/** The person's sign-in is only in the tab: a store that did not answer is asked once more. */
-const onceMore = <A, E, R>(self: Effect.Effect<A, E, R>) =>
-  self.pipe(
-    Effect.retry({
-      schedule: Schedule.spaced("1 second"),
-      times: 1,
-      while: (failure) =>
-        failure instanceof StoreFailed && failure.code === undefined,
-    })
-  );
-
-/** Keeps the sign-in beside the account's session, unless a newer start owns the account now. */
-const keepSignIn = (
-  site: Site,
-  rec: Account,
-  session: Saved,
-  finished: SignInFinished
-) =>
-  Effect.gen(function* keep() {
-    if (!(yield* stillCurrent(rec))) {
-      return;
-    }
-    const sessions = yield* Sessions;
-    const stored = yield* sessions.read(site.id, rec.account);
-    const at = yield* now;
-    yield* sessions.writeUnconfirmed(
-      site.id,
-      rec.account,
-      {
-        checked_at: at,
-        checked_by: checkedBy(site),
-        id: randomUUID(),
-        kept_at: at,
-        origin: site.origins[0] ?? "",
-        session,
-      },
-      { fresh: Option.isNone(stored) }
-    );
-    yield* needs(rec, "not_confirmed", undefined, undefined, finished);
-  }).pipe(withSessionLock(site.id, rec.account));
-
 /** Puts on the event which step ended the sign-in: our own name for it, nothing it carried. */
 const failedAt = (step: string) =>
   Effect.gen(function* note() {
@@ -156,7 +112,9 @@ export const byPerson = (
       visible: true,
     });
     const log = yield* EvlogLogger;
-    const { confirm, handoff } = yield* continuing(tab);
+    const { confirm, handoff } = yield* pressable(tab);
+    // One time limit for the whole sign-in: pressing the button again never extends it.
+    const deadline = (yield* Clock.currentTimeMillis) + minutes;
     const replaced = yield* waitsForPerson(
       rec,
       confirm,
@@ -165,7 +123,8 @@ export const byPerson = (
         site: rec.site,
         state: "needs_person",
         why: "sign_in_incomplete",
-      })
+      }),
+      { tab: tab.id, until: new Date(deadline).toISOString() }
     );
     if (replaced === undefined) {
       log.set({ web: { replaced: true } });
@@ -179,61 +138,62 @@ export const byPerson = (
     let words = firstWords(site, rec.account);
     const notice = noticing(tab, site);
     const pressedEarly = earlyPress(tab, site);
-    // One time limit for the whole sign-in: pressing Continue again never extends it.
-    const deadline = (yield* Clock.currentTimeMillis) + minutes;
+    const waits = waitForEnd(
+      tab,
+      handoff,
+      Effect.raceFirst(replaced, notice.next),
+      deadline
+    );
+    // They may have closed it because they were done: the site decides before anything fails.
+    const closed = Effect.gen(function* afterClosing() {
+      const left = notice.held();
+      const settled =
+        left !== undefined &&
+        (yield* savedOnceClosed(site, rec, left, finished));
+      return yield* settled ? Effect.void : failed("sign_in_incomplete");
+    });
+    /** iii noticed them, and the check could not tell: kept when their time is up, never lost. */
+    let seemsIn = false;
     for (;;) {
-      const left = deadline - (yield* Clock.currentTimeMillis);
-      const end = yield* handoff(words, left).pipe(
-        Effect.raceFirst(replaced),
-        Effect.raceFirst(notice.next)
-      );
+      const end = yield* waits(words);
       if (end === "replaced") {
         log.set({ web: { replaced: true } });
         return;
       }
-      if (end === false && !(yield* tab.probe({}).pipe(Effect.isSuccess))) {
-        return yield* failed("sign_in_incomplete");
+      if (end === "closed") {
+        return yield* closed;
       }
-      const early = end === true ? yield* pressedEarly : "no";
+      const early = end === "pressed" ? yield* pressedEarly : "no";
       if (early === "first") {
         words = yield* tooEarly(site);
         continue;
       }
-      const before = end === false ? undefined : yield* readApp(tab, site);
+      const before = yield* readApp(tab, site);
       const verdict = yield* verdictOf(tab, site, rec.account, turn);
       if (verdict.answer === "yes") {
         log.set({ web: { ended_by: end === "noticed" ? "itself" : "person" } });
-        const saved = yield* saveSignIn(
-          tab,
-          site,
-          rec,
-          take,
-          verdict.renewal,
-          finished
-        );
-        if (saved) {
+        const { renewal } = verdict;
+        if (yield* saveSignIn(tab, site, rec, take, renewal, finished)) {
           return;
         }
         // Signed in, but the page moved before it was read: kept like one no check confirmed.
-      } else if (end === false) {
-        const { fix, status, why } = verdict.reason;
-        return yield* failed(
-          why === "signed_out" ? "sign_in_incomplete" : why,
-          fix,
-          status
-        );
-      } else {
-        const toDo = yield* whatIsLeft(tab, site, verdict, take, {
-          early: early === "again",
-          noticed: end === "noticed",
-        });
-        if (toDo === "closed") {
-          return yield* failed("sign_in_incomplete");
-        }
-        if (toDo !== undefined) {
-          words = toDo;
-          continue;
-        }
+      }
+      seemsIn ||= end === "noticed" && verdict.answer === "unknown";
+      const toDo = yield* whatIsLeft(tab, site, verdict, take, {
+        early: early === "again",
+        end,
+        seemsIn,
+      });
+      if (toDo.next === "ask") {
+        ({ words } = toDo);
+        continue;
+      }
+      if (toDo.next === "closed") {
+        return yield* closed;
+      }
+      if (toDo.next === "fail") {
+        const { fix, status, why } = toDo.reason;
+        return yield* failed(why, fix, status);
       }
       const session = yield* wholeSession(
         tab,
@@ -244,12 +204,13 @@ export const byPerson = (
       if (session !== undefined) {
         return yield* keepSignIn(site, rec, session, finished).pipe(onceMore);
       }
-      if (end === false) {
+      if (end === "over") {
         return yield* failed("sign_in_unavailable");
       }
-      if (!(yield* tab.probe({}).pipe(Effect.isSuccess))) {
-        return yield* failed("sign_in_incomplete");
+      if (!(yield* isOpen(tab))) {
+        return yield* closed;
       }
+      yield* notice.again;
       words = AGAIN;
     }
   }).pipe(

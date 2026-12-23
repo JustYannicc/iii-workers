@@ -28,7 +28,7 @@ pnpm call dropout::connections
 
 ## Quickstart
 
-In the console, open **Connections → Dropout → Connect**. Sign in on Dropout in iii's Browser. The account connects by itself once you're in; if it doesn't, press **Continue**. The lists have not been read with a real account yet. The sign-in counts when Dropout's Browse page says the viewer is logged in, whatever is on their lists. Connect keeps the saved session for that account. Repeat with another account name for a separate sign-in.
+In the console, open **Connections → Dropout → Connect**. Sign in on Dropout in iii's Browser. The account connects by itself once you're in; if it doesn't, press **I'm signed in**. The lists have not been read with a real account yet. The sign-in counts when Dropout's Browse page says the viewer is logged in, whatever is on their lists. Connect keeps the saved session for that account. Repeat with another account name for a separate sign-in.
 
 ```sh
 iii call watching::lists::list services='["dropout"]'
@@ -40,7 +40,7 @@ Omit `account` to read Connect's default. To list several accounts' collections 
 
 ## Configuration
 
-In `default-dropout` (`dropout` when started directly), `profiles` maps account names to the viewer name chosen in Browser. The default `{}` uses each session's current viewer. With `{"home":"Kids"}`, each page must identify Kids as the current viewer exactly once. The browser must find the current name visible. A missing, hidden, different or duplicate current name stops the read, even if one menu matches. Names offered in the profile picker do not count. Select that profile during sign-in. The worker never switches profiles or enters a PIN.
+In `default-dropout` (`dropout` when started directly), `profiles` maps account names to the viewer name chosen in Browser. The default `{}` uses each session's current viewer. With `{"home":"Kids"}`, each page must identify Kids as the current viewer exactly once. The browser must find the current name visible. A missing, hidden, different or duplicate current name stops the read, even if one menu matches. Names offered in the profile picker do not count. Select that profile during sign-in: with any profile set here, the tab stays open until you press **I'm signed in**. The worker never switches profiles or enters a PIN.
 
 ## What it reads
 

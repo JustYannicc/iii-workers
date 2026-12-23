@@ -18,7 +18,7 @@ export const webAccountsPhrases = {
   "web-accounts.reason.check-status":
     "The site refused the sign-in check (HTTP {{status}}). Try signing in again later.",
   "web-accounts.reason.sign-in-incomplete":
-    "Time ran out or the tab closed. Sign in again and press Continue when you finish.",
+    "Time ran out or the tab closed. Sign in again.",
   "web-accounts.reason.sign-in-unavailable":
     "Your sign-in couldn’t be checked or saved. Try again in a moment.",
   "web-accounts.why.consent": "consent",
@@ -44,6 +44,6 @@ export const webAccountsPhrases = {
   "web-accounts.reason.sign-in-failed":
     "The site did not confirm sign-in. Check the Browser for another step and try again.",
   "web-accounts.reason.signed-out":
-    "The site returned to sign-in. Finish signing in before pressing Continue.",
+    "The site returned to sign-in. Finish signing in there.",
   "web-accounts.reason.other": "The site needs you to sign in again.",
 } as const satisfies Phrases<"web-accounts">;
