@@ -3,6 +3,7 @@
 // which connect's page opens in iii's Browser panel. Once the tab reaches the network's signed-in
 // page, it sends only the cookies the bridge named straight to the bridge's own submit for that
 // step, with the bridge's shared secret as the bearer. The hand-over takes a reference.
+// (A sign-in the person already has elsewhere takes no tab: sign-in-waiting.ts.)
 // This worker resolves the secret briefly for direct requests. The cookies stay out of both
 // this worker and Connect.
 // Only an unfinished step is read again by transaction id. A completed login's id comes
@@ -17,7 +18,7 @@ import {
 } from "web-sessions/contracts";
 
 import type { CookieField, Step } from "./bridges.ts";
-import { stepPath } from "./bridges.ts";
+import { cookieOf, stepPath } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import type { Network } from "./networks/network.ts";
 import { note } from "./shared.ts";
@@ -44,7 +45,7 @@ export type Plan =
 
 /** One field the bridge asks for, as web-sessions takes it from the tab; none when it cannot. */
 const takenFrom = (field: typeof CookieField.Type): Taken | undefined => {
-  const source = field.sources?.find((each) => each.type === TAKEN);
+  const source = cookieOf(field);
   if (source === undefined) {
     return;
   }
@@ -58,6 +59,16 @@ const takenFrom = (field: typeof CookieField.Type): Taken | undefined => {
       };
 };
 
+/**
+ * Whether every field the step cannot do without is a cookie. The step's script then gives nothing
+ * the bridge needs: mautrix-twitter v0.2612.0's sign-in page has one that only hides X's Google and
+ * Apple buttons, and answers `{}` (pkg/connector/login.go L555-L585). It is never run.
+ */
+const cookiesSuffice = (fields: readonly (typeof CookieField.Type)[]) => {
+  const needed = fields.filter((field) => field.required === true);
+  return needed.length > 0 && needed.every((field) => takenFrom(field));
+};
+
 /** What of a cookies step a hand-over cannot do, as the words that end the sign-in; none when it can. */
 const cannot = (step: Step): keyof typeof ENDS | undefined => {
   const asks = step.cookies;
@@ -65,7 +76,10 @@ const cannot = (step: Step): keyof typeof ENDS | undefined => {
     return "noPage";
   }
   const notCarried: readonly [boolean, keyof typeof ENDS][] = [
-    [asks.extract_js !== undefined, "asksScript"],
+    [
+      asks.extract_js !== undefined && !cookiesSuffice(asks.fields ?? []),
+      "asksScript",
+    ],
     [asks.hidden === true, "asksHidden"],
     [asks.wait_for_url_pattern !== undefined, "asksPattern"],
     [asks.user_agent !== undefined, "asksAgent"],

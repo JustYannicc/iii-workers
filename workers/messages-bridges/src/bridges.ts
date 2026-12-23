@@ -65,6 +65,10 @@ export const CookieField = Schema.Struct({
   ),
 });
 
+/** The cookie a field may be taken from; none when it comes only from somewhere else in a page. */
+export const cookieOf = (field: typeof CookieField.Type) =>
+  field.sources?.find((each) => each.type === "cookie");
+
 /** What a cookies step asks of a browser: bridgev2's `LoginCookiesParams`. */
 export const CookiesParams = Schema.Struct({
   extract_js: Schema.optionalKey(Schema.String),

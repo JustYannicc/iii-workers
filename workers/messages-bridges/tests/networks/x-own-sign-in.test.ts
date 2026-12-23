@@ -1,0 +1,160 @@
+// X taken over from the person's own browser: the cookies wait in iii's secrets and go to the
+// bridge instead of a new sign-in on X's page. Stand-ins and their sources are in ./x-browser.ts.
+import assert from "node:assert/strict";
+
+import { eventText } from "iii-effect";
+import { test } from "vitest";
+
+import { plain } from "../../../connect/src/steps-words.ts";
+import { ENDS, refusedWith } from "../../src/sign-in-words.ts";
+import {
+  COOKIE_MARKER,
+  COOKIES,
+  enterCookies2612,
+  LOGIN,
+  OWN,
+  PIN,
+  PREFIX,
+  row,
+  xBrowser,
+} from "./x-browser.ts";
+import type { XBrowser } from "./x-browser.ts";
+
+const STEP = `/login/step/attempt/${PREFIX}enter_cookies/cookies`;
+const DELETED = [JSON.stringify({ name: OWN })];
+const own = JSON.stringify(COOKIES);
+
+test("a waiting sign-in goes to the bridge, no page of X's opens, and the PIN finishes it", async () => {
+  const x = await xBrowser({ own });
+  const asked = await x.advance(row);
+  assert.ok("ask" in asked);
+  assert.deepEqual(asked.ask, [
+    { kind: "password", label: "4-digit X Chat PIN", name: "pin" },
+  ]);
+  assert.deepEqual(x.web.started, []);
+  assert.deepEqual(x.cookiesSent, [COOKIES]);
+  // Used once: nothing of it stays in iii's secrets.
+  assert.deepEqual(x.deleted, DELETED);
+  assert.deepEqual(
+    await x.advance({
+      ...row,
+      input: { pin: PIN },
+      sign_in_id: asked.sign_in_id,
+    }),
+    { done: { id: LOGIN, name: "@example" } }
+  );
+  assert.ok(!eventText(x.events).includes(COOKIE_MARKER));
+  assert.ok(!JSON.stringify(x.stateCalls).includes(COOKIE_MARKER));
+});
+
+test("only the cookies the bridge names are sent on", async () => {
+  const x = await xBrowser({
+    own: JSON.stringify({ ...COOKIES, twid: "never sent" }),
+  });
+  assert.ok("ask" in (await x.advance(row)));
+  assert.deepEqual(x.cookiesSent, [COOKIES]);
+});
+
+/** Each way a waiting sign-in ends: what the person reads, and whether it is used up. */
+const ends: readonly (readonly [string, XBrowser, string, boolean])[] = [
+  [
+    "X no longer takes",
+    { afterCookies: "bad_cookies", own },
+    ENDS.ownRefused("X"),
+    true,
+  ],
+  [
+    "X answers with its sign-in page again",
+    { afterCookies: "cookies_again", own },
+    ENDS.ownRefused("X"),
+    true,
+  ],
+  [
+    "without one of the cookies",
+    { own: JSON.stringify({ ct0: COOKIES.ct0 }) },
+    ENDS.ownIncomplete("X"),
+    true,
+  ],
+  ["that is no JSON", { own: "auth_token" }, ENDS.ownIncomplete("X"), true],
+  [
+    // v0.2612.0 answers it with 400 (login.go, ErrLoginRateLimited).
+    "X holds back for now",
+    {
+      cookiesFailure: {
+        errcode: "FI.MAU.TWITTER.RATE_LIMITED",
+        status: 400,
+      },
+      own,
+    },
+    refusedWith("X", 429),
+    false,
+  ],
+  [
+    "of a locked account",
+    {
+      cookiesFailure: {
+        errcode: "FI.MAU.TWITTER.ACCOUNT_LOCKED",
+        status: 403,
+      },
+      own,
+    },
+    refusedWith("X", 403),
+    false,
+  ],
+  [
+    "the bridge refuses this worker's secret for",
+    { cookiesFailure: { errcode: "M_UNKNOWN_TOKEN", status: 401 }, own },
+    ENDS.setup("X"),
+    false,
+  ],
+  [
+    "the bridge does not answer for",
+    { cookiesFailure: { errcode: "M_UNKNOWN", status: 503 }, own },
+    ENDS.unreachable("X"),
+    false,
+  ],
+  [
+    "that cannot be read",
+    { own: { code: "SECRET_BACKEND_UNAVAILABLE" } },
+    ENDS.ownUnread("X"),
+    false,
+  ],
+];
+
+for (const [what, options, why, usedUp] of ends) {
+  test(`a waiting sign-in ${what} ends in plain words and never opens X's sign-in page`, async () => {
+    const x = await xBrowser(options);
+    assert.deepEqual(await x.advance(row), { refused: { why } });
+    assert.ok(
+      plain(why, {
+        id: row.service,
+        kept: "on_machine",
+        name: "X",
+        worker: "messages-bridges",
+      })
+    );
+    assert.deepEqual(x.web.started, []);
+    assert.deepEqual(x.deleted, usedUp ? DELETED : []);
+    assert.ok(!eventText(x.events).includes(COOKIE_MARKER));
+  });
+}
+
+test("with v0.2612.0's steps X signs in both ways: its page's script is not needed, and its PIN is asked", async () => {
+  const inTab = await xBrowser({
+    afterCookies: "pin_2612",
+    first: enterCookies2612,
+  });
+  const opened = await inTab.advance(row);
+  assert.ok("browser" in opened);
+  await inTab.web.submit();
+  assert.ok(
+    "ask" in (await inTab.advance({ ...row, sign_in_id: opened.sign_in_id }))
+  );
+  const taken = await xBrowser({
+    afterCookies: "pin_2612",
+    first: enterCookies2612,
+    own,
+  });
+  assert.ok("ask" in (await taken.advance(row)));
+  assert.ok(taken.paths.includes(STEP));
+});

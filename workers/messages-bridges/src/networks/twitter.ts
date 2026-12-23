@@ -57,9 +57,10 @@ export const twitter: NetworkModule = {
     if (field.id === "pin" && field.name === "Create your PIN code") {
       return ENDS.setPin();
     }
+    // A 2fa_code until v0.2609.0, a password from v0.2612.0 (login.go L951).
     const existingPin =
       field.id === "pin" &&
-      field.type === "2fa_code" &&
+      (field.type === "2fa_code" || field.type === "password") &&
       field.name === "Passcode";
     return existingPin ? undefined : ENDS.unexpectedPin();
   },
