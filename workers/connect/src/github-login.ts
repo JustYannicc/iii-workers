@@ -5,6 +5,7 @@ import { Effect, Option, Schema } from "effect";
 import type { Redacted } from "effect";
 
 import { accountsOf, defaultOf, suiteOf } from "./accounts.ts";
+import type { AccountRecord } from "./accounts.ts";
 import { isGitHubCli } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { accountsFor } from "./declared-copies.ts";
@@ -17,7 +18,8 @@ export class NotKnown extends Schema.TaggedError<NotKnown>()("NotKnown", {
   why: Schema.String,
 }) {}
 
-interface Login {
+export interface Login {
+  readonly record: AccountRecord;
   readonly service: Service;
   readonly token: Redacted.Redacted;
 }
@@ -86,5 +88,9 @@ export const login = Effect.fnUntraced(function* login() {
   ) {
     return Option.none<Login>();
   }
-  return Option.some({ service, token: yield* freshToken(service, record) });
+  return Option.some({
+    record,
+    service,
+    token: yield* freshToken(service, record),
+  });
 });

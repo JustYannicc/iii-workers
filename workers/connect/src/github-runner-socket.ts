@@ -4,15 +4,15 @@
 //
 //   POST /runner-registration {"repository": "owner/name"}
 //     -> 200 {"token", "expires_at"}
-//   refused -> {"error"}: bad-request 400, not-switched-on 403, not-private 403, sign-in-again 409,
-//   not-connected 503, github 502 (GitHub did not give it, and connect's log says why)
+//   refused -> {"error"}: bad-request 400, not-switched-on 403, not-private 403, repository-changed
+//   409 (renamed, moved, or another one under the name: the list has to be corrected), sign-in-again
+//   409, not-connected 503, github 502 (GitHub did not give it, and connect's log says why)
 //
 // Whoever holds such a token can register a machine of their own and get the repository's jobs,
 // secrets included, for as long as GitHub takes it (an hour). So only for the repositories whoever
 // runs the engine names (CONNECT_GITHUB_RUNNER_REPOSITORIES), each with GitHub's number, so that
 // another one under its name gets nothing, and only while GitHub says that it is private: anybody
 // can send a public one a pull request, whose code would then run here.
-import type { Redacted } from "effect";
 import { Effect, Option, Schema } from "effect";
 import {
   FetchHttpClient,
@@ -22,8 +22,9 @@ import {
 } from "effect/http";
 import { EvlogLogger, sayOnChange } from "iii-effect";
 
-import type { Service } from "./contracts.ts";
-import { login, NotKnown } from "./github-login.ts";
+import { checkAccount } from "./check.ts";
+import { login } from "./github-login.ts";
+import type { Login } from "./github-login.ts";
 import { openDoor } from "./guarded-socket.ts";
 import type { Answer } from "./guarded-socket.ts";
 
@@ -33,6 +34,7 @@ const STATUS = {
   "not-connected": 503,
   "not-private": 403,
   "not-switched-on": 403,
+  "repository-changed": 409,
   "sign-in-again": 409,
 } as const;
 
@@ -42,7 +44,7 @@ const refused = (error: keyof typeof STATUS): Answer => ({
 });
 
 const FullName = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/u)
+  Schema.isPattern(/^[A-Za-z0-9_-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/u)
 );
 
 const readAsked = Schema.decodeUnknownOption(
@@ -70,24 +72,42 @@ const Registration = Schema.Struct({
   token: Schema.NonEmptyString,
 });
 
-/** GitHub no longer takes the login. */
-class LoginEnded extends Schema.TaggedError<LoginEnded>()("LoginEnded", {}) {}
+/** Why there is no token, beside what whose login it is may say. */
+class Unregistered extends Schema.TaggedError<Unregistered>()("Unregistered", {
+  error: Schema.Literals([
+    "github",
+    "not-private",
+    "repository-changed",
+    "sign-in-again",
+  ]),
+  /** For connect's log. */
+  why: Schema.String,
+}) {}
 
-/** What connect's log says works or fails, once for each change. */
-const HANDING_OUT = "handing out what registers a GitHub runner";
+/** GitHub did not give it, for a reason that may pass. */
+const failed = (why: string) => new Unregistered({ error: "github", why });
+
+const changed = () =>
+  new Unregistered({
+    error: "repository-changed",
+    why: "it was renamed or moved, or another one has its name now; the list has to say so",
+  });
+
+/** What connect's log says works or fails, once for each change, of one repository. */
+const handingOut = (repository: string) =>
+  `handing out what registers a GitHub runner at ${repository}`;
 
 /**
  * One call to GitHub's API with the login. A failure says GitHub's status and no more: what GitHub
  * answered may hold a token, and what was asked holds the login.
  */
 const askGitHub = Effect.fnUntraced(function* askGitHub<A>(
-  {
-    service,
-    token,
-  }: { readonly service: Service; readonly token: Redacted.Redacted },
+  { record, service, token }: Login,
   request: (url: string) => HttpClientRequest.HttpClientRequest,
   path: string,
-  answer: Schema.Codec<A, unknown>
+  answer: Schema.Codec<A, unknown>,
+  /** What is asked, for connect's log. */
+  what: string
 ) {
   const client = yield* HttpClient.HttpClient;
   const response = yield* request(
@@ -100,18 +120,30 @@ const askGitHub = Effect.fnUntraced(function* askGitHub<A>(
     }),
     client.execute,
     Effect.timeout("20 seconds"),
-    Effect.mapError(() => new NotKnown({ why: "GitHub did not answer" }))
+    Effect.mapError(() => failed(`GitHub did not answer, asked for ${what}`))
   );
   if (response.status === 401) {
-    return yield* new LoginEnded();
+    // Connect's own check: it asks who the login is, and marks the account when GitHub ended it.
+    const status = yield* checkAccount(service, record);
+    return yield* status === "needs_sign_in"
+      ? new Unregistered({
+          error: "sign-in-again",
+          why: "GitHub no longer takes the login",
+        })
+      : failed(`GitHub answered 401, asked for ${what}`);
+  }
+  if (response.status >= 300 && response.status < 400) {
+    return yield* changed();
   }
   if (response.status < 200 || response.status > 299) {
-    return yield* new NotKnown({ why: `GitHub answered ${response.status}` });
+    return yield* failed(
+      `GitHub answered ${response.status}, asked for ${what}`
+    );
   }
   return yield* HttpClientResponse.schemaBodyJson(answer)(response).pipe(
     Effect.timeout("20 seconds"),
-    Effect.mapError(
-      () => new NotKnown({ why: "GitHub's answer does not read" })
+    Effect.mapError(() =>
+      failed(`GitHub's answer does not read, asked for ${what}`)
     )
   );
 });
@@ -130,24 +162,27 @@ const registration = Effect.fnUntraced(function* registration(
     found.value,
     HttpClientRequest.get,
     `/repos/${name}`,
-    Repository
+    Repository,
+    "the repository"
   );
   if (
     repository.id !== number ||
     repository.full_name.toLowerCase() !== name.toLowerCase()
   ) {
-    return yield* new NotKnown({
-      why: "another repository has that name now",
-    });
+    return yield* changed();
   }
   if (!repository.private) {
-    return refused("not-private");
+    return yield* new Unregistered({
+      error: "not-private",
+      why: "it is not private",
+    });
   }
   const body = yield* askGitHub(
     found.value,
     HttpClientRequest.post,
     `/repos/${name}/actions/runners/registration-token`,
-    Registration
+    Registration,
+    "the token"
   );
   return { body, status: 200 } satisfies Answer;
 });
@@ -174,23 +209,24 @@ const answerRunner = (switchedOn: ReadonlyMap<string, number>) =>
         return refused("not-switched-on");
       }
       log.set({ connect: { github: { repository } } });
-      const given = yield* registration(repository, number);
-      yield* sayOnChange(
-        HANDING_OUT,
-        given.status === STATUS["not-private"]
-          ? `${repository} is not private`
-          : undefined
+      const say = (why: string | undefined) =>
+        sayOnChange(handingOut(repository.toLowerCase()), why);
+      return yield* registration(repository, number).pipe(
+        Effect.tap(({ status }) =>
+          status === 200 ? say(undefined) : Effect.void
+        ),
+        Effect.catchTags({
+          NotKnown: ({ why }) => say(why).pipe(Effect.as(refused("github"))),
+          SignInRequired: () =>
+            say("the account needs a sign-in").pipe(
+              Effect.as(refused("sign-in-again"))
+            ),
+          Unregistered: ({ error, why }) =>
+            say(why).pipe(Effect.as(refused(error))),
+        })
       );
-      return given;
     });
     const answer = yield* answered.pipe(
-      // Swallowed on purpose: whoever asked is told, and the account's row says why.
-      Effect.catchTags({
-        LoginEnded: () => Effect.succeed(refused("sign-in-again")),
-        NotKnown: ({ why }) =>
-          sayOnChange(HANDING_OUT, why).pipe(Effect.as(refused("github"))),
-        SignInRequired: () => Effect.succeed(refused("sign-in-again")),
-      }),
       // Whatever else goes wrong is connect's own: logged, and said as no more than that.
       Effect.catchCause((cause) =>
         Effect.logError("a runner's registration could not be had", cause).pipe(
@@ -208,7 +244,9 @@ const answerRunner = (switchedOn: ReadonlyMap<string, number>) =>
 /** Serves the socket at `given` for the repositories in `list`. None named: no socket. */
 export const listenForRunners = Effect.fnUntraced(function* listenForRunners(
   given: string | undefined,
-  list: string | undefined
+  list: string | undefined,
+  /** Where the login is handed out (CONNECT_GITHUB_SOCKET): never in the same folder. */
+  loginAt?: string
 ) {
   if ((given ?? "").trim() === "") {
     return;
@@ -226,6 +264,13 @@ export const listenForRunners = Effect.fnUntraced(function* listenForRunners(
       number,
     ])
   );
+  // Two numbers for one name: whichever was meant, it is not known.
+  if (switchedOn.size < Object.keys(named.value).length) {
+    yield* Effect.logWarning(
+      "no GitHub runner can register: CONNECT_GITHUB_RUNNER_REPOSITORIES names a repository twice"
+    );
+    return;
+  }
   if (switchedOn.size === 0) {
     yield* Effect.logInfo(
       "no GitHub runner can register: no repository is switched on"
@@ -234,6 +279,7 @@ export const listenForRunners = Effect.fnUntraced(function* listenForRunners(
   }
   yield* openDoor({
     answer: answerRunner(switchedOn),
+    apartFrom: (loginAt ?? "").trim() || undefined,
     event: "connect.github-runner-socket",
     given,
     setting: "CONNECT_GITHUB_RUNNER_SOCKET",

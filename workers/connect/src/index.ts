@@ -537,7 +537,8 @@ runMain(
         ),
         listenForRunners(
           process.env.CONNECT_GITHUB_RUNNER_SOCKET,
-          process.env.CONNECT_GITHUB_RUNNER_REPOSITORIES
+          process.env.CONNECT_GITHUB_RUNNER_REPOSITORIES,
+          process.env.CONNECT_GITHUB_SOCKET
         ).pipe(Effect.forkScoped),
       ])
     ),

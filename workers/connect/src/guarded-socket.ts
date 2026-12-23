@@ -29,6 +29,8 @@ export interface Answer {
 
 /** What is handed out where, and how a question is answered. */
 interface Door<R> {
+  /** Another door's socket, as its setting has it: never in the same folder, whose group may ask there. */
+  readonly apartFrom?: string | undefined;
   /** Never fails, and logs no secret: its wide event is this door's. */
   readonly answer: (
     method: string,
@@ -87,7 +89,10 @@ const removed = (socket: string, inode: number) => {
 };
 
 /** Why no socket can go there now, or nothing. */
-const inTheWay = (socket: string): string | undefined => {
+const inTheWay = (
+  socket: string,
+  apartFrom: string | undefined
+): string | undefined => {
   if (Buffer.byteLength(socket) > MOST_PATH) {
     return "the socket's path is too long for anybody to connect to it";
   }
@@ -98,6 +103,11 @@ const inTheWay = (socket: string): string | undefined => {
   // eslint-disable-next-line no-bitwise -- a mode is bits
   if ((folder.mode & 0o007) !== 0) {
     return "anybody on this machine can enter the socket's folder";
+  }
+  const other =
+    apartFrom === undefined ? undefined : at(path.dirname(apartFrom));
+  if (other?.ino === folder.ino && other.dev === folder.dev) {
+    return "its folder is another socket's: whoever may ask there could ask here";
   }
   return (at(socket)?.isSocket() ?? true)
     ? undefined
@@ -124,9 +134,13 @@ type Answering = (
  * it was opened under) never removes the socket of a connect that came after. Answers its inode, or
  * why there is none.
  */
-const opened = async (server: Server, socket: string) => {
+const opened = async (
+  server: Server,
+  socket: string,
+  apartFrom: string | undefined
+) => {
   try {
-    const why = inTheWay(socket);
+    const why = inTheWay(socket, apartFrom);
     if (why !== undefined) {
       return { why };
     }
@@ -151,7 +165,7 @@ const opened = async (server: Server, socket: string) => {
 /** Opens the socket and serves it for as long as it is there. Answers why it is not, or no more. */
 const served = Effect.fnUntraced(function* served(
   socket: string,
-  what: string,
+  { apartFrom, what }: Pick<Door<never>, "apartFrom" | "what">,
   answering: Answering
 ) {
   const server = createServer(
@@ -178,7 +192,7 @@ const served = Effect.fnUntraced(function* served(
   server.headersTimeout = PATIENCE_MS;
   server.maxRequestsPerSocket = 1;
   const { inode, why } = yield* Effect.acquireRelease(
-    Effect.promise(async () => await opened(server, socket)),
+    Effect.promise(async () => await opened(server, socket, apartFrom)),
     (made) =>
       Effect.sync(() => {
         if (made.inode !== undefined) {
@@ -199,7 +213,14 @@ const served = Effect.fnUntraced(function* served(
 });
 
 /** Serves the door for as long as connect runs. What stops it is said, never fatal. */
-export const openDoor = <R>({ answer, event, given, setting, what }: Door<R>) =>
+export const openDoor = <R>({
+  answer,
+  apartFrom,
+  event,
+  given,
+  setting,
+  what,
+}: Door<R>) =>
   Effect.gen(function* listening() {
     const socket = (given ?? "").trim();
     if (socket === "") {
@@ -218,7 +239,9 @@ export const openDoor = <R>({ answer, event, given, setting, what }: Door<R>) =>
       await run(answer(method, url, body).pipe(withLogger(event)));
     let said: string | undefined;
     while (true) {
-      const why = yield* Effect.scoped(served(socket, what, answering));
+      const why = yield* Effect.scoped(
+        served(socket, { apartFrom, what }, answering)
+      );
       // Once for each reason, not every minute.
       if (why !== said) {
         yield* Effect.logWarning(`${what} is not handed out: ${why}`);
