@@ -2,8 +2,9 @@
 // the person allows for its reader: no door of connect's sends with its accounts' credentials or
 // hands them out (connect::request, connect::request-secret, auth::get_token, a delivery), for any
 // caller, its reader included. So is GitHub signed in to with gh: its token acts as the person
-// everywhere, and only its declared copy hands it on. Connect itself still checks and renews the accounts. The whole suite
-// is held so: its accounts are one sign-in, whichever of its services a caller names.
+// everywhere, and only its declared copy and the socket whoever runs the engine set up
+// (github-socket.ts) hand it on. Connect itself still checks and renews the accounts. The whole
+// suite is held so: its accounts are one sign-in, whichever of its services a caller names.
 import { Effect } from "effect";
 
 import { suiteOf } from "./accounts.ts";
