@@ -13,10 +13,12 @@ import {
   givenAt,
   keptAccess,
   keptElsewhere,
+  keptThere,
 } from "./declared-copies.ts";
 import { copies, isFor, nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover, Taken } from "./declared-entries.ts";
+import { fitsValue } from "./declared-gate.ts";
 import { permissionFor } from "./declared-permission.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { allowPlace } from "./place.ts";
@@ -67,9 +69,9 @@ type Shown = NonNullable<
 type DeclaredShown = { -readonly [K in keyof Shown]: Shown[K] };
 
 /**
- * Whether a key connect did not write is kept under a copy's name. A store that cannot say draws
- * the row as it would be with nothing kept elsewhere: a paste or a sign-in is judged again when it
- * is sent.
+ * Whether a key connect did not write is kept under an account's own copy's name. A store that
+ * cannot say draws the account as it would be with nothing kept elsewhere: a paste or a sign-in is
+ * judged again when it is sent.
  */
 const held = (key: string, name: string) =>
   keptElsewhere(key, name).pipe(
@@ -105,57 +107,45 @@ export const nameRunning = (
 };
 
 /**
- * What the row's one name holds before any account exists: a secret connect did not write
- * (blocked); one connect may not read (unreadable), said as that since no paste can replace it;
- * or nothing the store could say (unknown), said as that, and a paste is tried as usual.
+ * What the row says of its one name: a secret connect did not write (kept_elsewhere), with, for a
+ * key given once, that it cannot be that key (kept_unlike); one connect may not read
+ * (kept_unreadable), since no paste can replace it; or nothing the store could say (kept_unknown),
+ * its value not read included, and a paste is tried as usual.
  */
 const oneName = Effect.fn("connect.declared.oneName")(function* oneName(
   key: string,
-  secret: string
+  secret: string,
+  entry: Taken["entry"]
 ) {
-  const access = yield* keptAccess(secret);
-  if (access !== "open") {
-    return {
-      blocked: false,
-      unknown: access === "unknown",
-      unreadable: access === "forbidden",
-    };
-  }
-  return {
-    blocked: yield* held(key, secret),
-    unknown: false,
-    unreadable: false,
-  };
-});
-
-/** What the row says of its one name: only the marks that hold. */
-const oneNameShown = ({
-  blocked,
-  unknown,
-  unreadable,
-}: {
-  readonly blocked: boolean;
-  readonly unknown: boolean;
-  readonly unreadable: boolean;
-}): Pick<
-  DeclaredShown,
-  "kept_elsewhere" | "kept_unknown" | "kept_unreadable"
-> => {
   const shown: Pick<
     DeclaredShown,
-    "kept_elsewhere" | "kept_unknown" | "kept_unreadable"
+    "kept_elsewhere" | "kept_unknown" | "kept_unlike" | "kept_unreadable"
   > = {};
-  if (blocked) {
+  const access = yield* keptAccess(secret);
+  if (access === "forbidden") {
+    shown.kept_unreadable = true;
+    return shown;
+  }
+  const kept =
+    access === "unknown"
+      ? access
+      : yield* keptThere(key, secret, (value) =>
+          fitsValue(entry.value, value)
+        ).pipe(
+          Effect.catchTag("TokenStoreFailed", () =>
+            Effect.succeed("unknown" as const)
+          )
+        );
+  if (kept === "unknown") {
+    shown.kept_unknown = true;
+  } else if (kept !== "nothing") {
     shown.kept_elsewhere = true;
   }
-  if (unreadable) {
-    shown.kept_unreadable = true;
-  }
-  if (unknown) {
-    shown.kept_unknown = true;
+  if (kept === "unlike" && entry.kind === "one_time") {
+    shown.kept_unlike = true;
   }
   return shown;
-};
+});
 
 /**
  * Where each account waiting for the person's allow is reviewed: the Allow page for exactly that
@@ -255,12 +245,12 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const readers =
       handover.readers.length === 0 ? ("none" as const) : ("owner" as const);
     const perAccount = perAccountCopy(handover);
-    const { blocked, unknown, unreadable } = perAccount
-      ? { blocked: false, unknown: false, unreadable: false }
-      : yield* oneName(service.id, handover.secret);
+    const kept = perAccount
+      ? {}
+      : yield* oneName(service.id, handover.secret, entry);
     const { again, review, unchecked, waiting } =
       kind === "key"
-        ? yield* accountStates(service, handover, blocked)
+        ? yield* accountStates(service, handover, kept.kept_elsewhere === true)
         : { again: [], review: [], unchecked: [], waiting: [] };
     const given =
       kind === "one_time" ? yield* givenAt(service.id) : Option.none();
@@ -279,7 +269,7 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     if (handover.onAllow === true) {
       row.on_allow = true;
     }
-    Object.assign(row, oneNameShown({ blocked, unknown, unreadable }));
+    Object.assign(row, kept);
     if (waiting.length > 0) {
       row.kept_elsewhere_accounts = waiting;
     }

@@ -141,6 +141,8 @@ const DECLARED_ROWS: readonly SuiteRow[] = [
   row({ ...KEY, keptElsewhere: true }),
   row({ ...KEY, kind: "one_time" }),
   row({ ...KEY, keptElsewhere: true, kind: "one_time" }),
+  row({ ...KEY, keptUnknown: true, kind: "one_time" }),
+  row({ ...KEY, keptElsewhere: true, keptUnlike: true, kind: "one_time" }),
   row({ ...KEY, givenAt: "2026-12-19T12:00:00.000Z", kind: "one_time" }),
   row({ ...KEY, readers: "none" }, [ACCOUNT]),
   row({ ...KEY, readers: "none" }, [{ ...ACCOUNT, who: "" }]),
