@@ -502,6 +502,29 @@ test("a state worker that goes away between two pages ends the press with what i
   );
 });
 
+test("what a later page came to is noted on the account of the press, never on a new one of its name", async () => {
+  await world()(
+    Effect.gen(function* reused() {
+      const signIns = yield* SignIns;
+      const [mail] = ALL;
+      assert.ok(mail !== undefined);
+      provider.person = { email: "ada@example.com", id: "u-ada" };
+      const started = yield* signIns.start(mail, "main", ["mail", "projects"]);
+      const { next } = yield* signIns.finish(provider.consent(started.url));
+      assert.ok(next !== undefined);
+      yield* removeAccountLive.handler({ account: "main", service: "google" });
+      yield* pressAs("u-bob", "main");
+      const before = yield* findAccount("google", "main");
+      assert.equal(before.identity.id, "u-bob");
+      yield* signIns.finish({
+        error: "access_denied",
+        state: next.state,
+      });
+      assert.deepEqual(yield* findAccount("google", "main"), before);
+    })
+  );
+});
+
 test("a name a person chose, taken by someone else in another suite, gets a number", async () => {
   await world()(
     Effect.gen(function* chosen() {

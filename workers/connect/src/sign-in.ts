@@ -392,10 +392,13 @@ const noteApart = (
   granted: boolean
 ) =>
   updateAccount(record, (current) =>
-    rechosen(current, {
-      asked: granted ? [] : asked,
-      on: [...Object.keys(onOf(current)), ...(granted ? asked : [])],
-    })
+    // Removed meanwhile, and its name given to another account: that one was asked for nothing.
+    sameAccount(current, record)
+      ? rechosen(current, {
+          asked: granted ? [] : asked,
+          on: [...Object.keys(onOf(current)), ...(granted ? asked : [])],
+        })
+      : current
   );
 
 /**
