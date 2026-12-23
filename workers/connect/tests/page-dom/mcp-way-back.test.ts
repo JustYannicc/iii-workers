@@ -278,6 +278,21 @@ test("not confirmed yet goes once the list shows the account connected", async (
   });
 });
 
+test("not confirmed yet stays while only other accounts of the service are connected", async () => {
+  const page = await mounted("sign_in_again");
+  await page.start();
+  await page.end(failed("sign-in.unconfirmed", "work"), "connecting");
+  await vi.waitFor(() => {
+    assert.match(page.alert() ?? "", /isn't confirmed yet/u);
+  });
+  // work-two is connected all along, and work is read again without having connected.
+  await page.listed("sign_in_again");
+  await vi.waitFor(() => {
+    assert.match(page.text(), /workNeeds sign-in/u);
+  });
+  assert.match(page.alert() ?? "", /isn't confirmed yet/u);
+});
+
 /** The page over one account nobody named, whose sign-in ended while the list is still read. */
 const answering = async () => {
   const reply = answers([]);
