@@ -41,7 +41,7 @@ Entry `default-google-maps` in the default Compose namespace (`google-maps` when
 
 ### Link a key
 
-1. In Google Cloud, set up a project with billing. Enable **Places API (New)**, **Geocoding API**, **Routes API**, **Weather API** and **Air Quality API**, and create an API key restricted to them. Set quotas on the project to cap what calls can cost.
+1. In Google Cloud, set up a project with billing. Enable **Places API (New)**, **Geocoding API**, **Routes API**, **Weather API** and **Air Quality API**, and create an API key. Without API restrictions it also works for an API enabled later. Set quotas on the project to cap what calls can cost.
 2. In iii's console, open **Connections** and find **Google Maps**. Choose **Connect the saved key** if offered, or **Connect Google Maps** to enter the key once. Keep the key out of chat and commands.
 
 Connect saves the key in the secret store with Connect as its only reader. One account covers all five services in the `google-maps` suite. Each API has its own host and Google checks access to each separately.

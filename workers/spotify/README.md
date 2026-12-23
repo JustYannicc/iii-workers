@@ -34,7 +34,7 @@ Spotify lets no app register itself, so whoever runs the engine creates one Spot
 
 4. The person opens the Connections page in iii's console, names the account and presses **Connect Spotify**, or follows the link `connect::accounts::sign-in` returns.
 
-The sign-in asks for ten scopes: `user-read-private` (who signed in), `playlist-read-private`, `playlist-read-collaborative`, `playlist-modify-public`, `playlist-modify-private`, `user-library-modify` and `user-follow-modify` (Spotify's API description lists both for removing a playlist from the library), `user-read-playback-state`, `user-read-currently-playing` and `user-modify-playback-state`. A function that needs more would mean every account signs in again.
+The sign-in asks for everything Spotify gives a personal app over its Web API: `user-read-private` (who signed in), `playlist-read-private`, `playlist-read-collaborative`, `playlist-modify-public`, `playlist-modify-private`, `ugc-image-upload` (a playlist's cover), `user-library-read`, `user-library-modify`, `user-follow-read`, `user-follow-modify`, `user-top-read`, `user-read-recently-played`, `user-read-playback-position`, `user-read-playback-state`, `user-read-currently-playing` and `user-modify-playback-state`. An account connected before a scope was added keeps the rights it had until it signs in again. Spotify ends every sign-in [six months](https://developer.spotify.com/documentation/web-api/tutorials/refreshing-tokens) after the person allowed it, however often it was used.
 
 ## Functions
 

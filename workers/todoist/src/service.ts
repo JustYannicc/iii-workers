@@ -15,9 +15,14 @@ export const todoist = defineService({
     // Each renewal replaces the refresh token, and a spent one used again a minute later makes
     // Todoist revoke every token the person gave the app.
     rotating_refresh_tokens: true,
-    // Enough to read, write and delete tasks and comments. Adding a scope later means every
-    // connected account signs in again.
-    scopes: ["data:read_write", "data:delete"],
+    // Everything Todoist documents for an app that registers itself. Adding a scope later means
+    // every connected account signs in again.
+    scopes: [
+      "data:read_write",
+      "data:delete",
+      "project:delete",
+      "backups:read",
+    ],
     type: "oauth2",
   },
   id: "todoist",

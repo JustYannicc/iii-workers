@@ -26,7 +26,7 @@ iii call vercel::deployments::events deployment=dpl_…
 
 No settings: Vercel access tokens are linked through `connect`.
 
-Create an access token at Vercel (Account Settings, Tokens). Its scope decides what it reaches:
+Create an access token at Vercel (Account Settings, Tokens) with the scope **Full Account** and no expiration. Its scope decides what it reaches:
 
 | Scope | Reaches | Linkable here |
 | --- | --- | --- |

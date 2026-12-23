@@ -350,8 +350,7 @@ const McpClientServer = Schema.Struct({
   ),
   scopes: Schema.optionalKey(
     Schema.Array(Schema.String).annotate({
-      description:
-        "The exact OAuth scopes to request, in order. Use only the scopes needed by this service.",
+      description: "The exact OAuth scopes to request, in order.",
     })
   ),
   sign_in_origins: Schema.optionalKey(

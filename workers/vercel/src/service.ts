@@ -30,7 +30,7 @@ export const vercel = defineService({
   // be linked: Vercel refuses it the user lookup connect checks a token with.
   connecting: {
     key_from: {
-      how: "Switch the dashboard to your personal account, then Account Settings, Tokens, Create. Scope: Full Account, or one team with All Projects; not a single project.",
+      how: "Switch the dashboard to your personal account, then Account Settings, Tokens, Create. Choose the scope Full Account and the expiration No Expiration.",
       url: "https://vercel.com/account/tokens",
     },
   },
