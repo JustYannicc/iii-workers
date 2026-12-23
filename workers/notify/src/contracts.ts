@@ -25,6 +25,21 @@ export const DeliveryExpired = deliveryFailure("DeliveryExpired");
 export const DeliveryPending = deliveryFailure("DeliveryPending");
 export const DeliveryUnknown = deliveryFailure("DeliveryUnknown");
 export const OutboxUnavailable = deliveryFailure("OutboxUnavailable");
+const counts = Schema.Struct({
+  pending: Schema.Int,
+  retrying: Schema.Int,
+  unknown: Schema.Int,
+  expired: Schema.Int,
+  storageFailure: Schema.Boolean,
+});
+export const statusChanged = defineFunction({
+  id: "notify::on-status-change",
+  description:
+    "Private device delivery counts. Observe for changes and read notify::status on opening or reconnecting.",
+  private: true,
+  input: counts,
+  output: counts,
+});
 export const deliveryStatus = defineFunction({
   id: "notify::status",
   readOnly: true,
@@ -33,13 +48,9 @@ export const deliveryStatus = defineFunction({
   input: Schema.Struct({}),
   error: OutboxUnavailable,
   output: Schema.Struct({
-    pending: Schema.Int,
-    retrying: Schema.optionalKey(Schema.Int),
-    unknown: Schema.Int,
-    expired: Schema.Int,
+    ...counts.fields,
     oldest: Schema.NullOr(Schema.Int),
     retry: Schema.NullOr(Schema.Int),
-    storageFailure: Schema.Boolean,
   }),
 });
 

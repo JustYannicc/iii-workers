@@ -25,7 +25,11 @@ One function to tell the person something. It arrives as a message in a chat nam
 ## Functions
 
 - `notify::send` — `title`, `body`, `urgency` (low, normal, urgent), `link`, `actions` (label and link each)
-
-- `notify::status` — operator counts for pending, unknown and expired device notifications.
+- `notify::status` — only `retrying` of the `pending` notices have an automatic retry. An `expired` notice went unsent for a day and retries stopped. If `storageFailure` is true, counts may be incomplete. Check Inbox before sending anything again.
 - `notify::delivery` — look up your own receipt by deliveryId. Only the producer may decide if an open item merits one reminder.
 - `notify::withdraw` — Inbox alone can ask the device to dismiss its own settled notice. It cannot decide the request.
+- `notify::on-status-change` — private event for changes to delivery counts.
+
+## Observing events
+
+Observe the private `notify::on-status-change` event for aggregate changes. Read status on opening or reconnecting. Capture only `input`. It carries four counts and a storage failure flag.

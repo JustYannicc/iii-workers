@@ -14,6 +14,7 @@ import {
 import type { notify } from "./contracts.ts";
 import { prepare, publish } from "./ntfy.ts";
 import { generation, receiptKey, route } from "./receipts.ts";
+import { refreshStatus } from "./status-change.ts";
 import { lookup, replace, rows } from "./store.ts";
 import type { Payload, Row } from "./store.ts";
 
@@ -171,7 +172,10 @@ export const enqueue = (
       return yield* new DeliveryExpired({});
     }
     return yield* new DeliveryPending({});
-  }).pipe(Effect.tapErrorTag("OutboxUnavailable", failed));
+  }).pipe(
+    Effect.tapErrorTag("OutboxUnavailable", failed),
+    Effect.ensuring(refreshStatus)
+  );
 
 export const drain = (send = publish) =>
   Effect.gen(function* retryDue() {
@@ -189,7 +193,7 @@ export const drain = (send = publish) =>
     if (before === failures) {
       storageFailure = false;
     }
-  }).pipe(Effect.tapError(failed));
+  }).pipe(Effect.tapError(failed), Effect.ensuring(refreshStatus));
 
 // The default chat worker has no outbox and does not require cron.
 export const sweep = () =>
@@ -238,6 +242,7 @@ export const statusLive = implement(deliveryStatus, () =>
     ? report
     : Effect.succeed({
         pending: 0,
+        retrying: 0,
         unknown: 0,
         expired: 0,
         oldest: null,
