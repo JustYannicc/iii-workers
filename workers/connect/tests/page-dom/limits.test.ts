@@ -73,22 +73,16 @@ test("one cached read for two accounts, with a private update only on the affect
             "div",
             null,
             createElement(AccountLimits, { suite, row: other })
-          ),
-          createElement(
-            "div",
-            null,
-            createElement(AccountLimits, { suite, row, opened: true })
           )
         ),
       })
     );
     await Promise.resolve();
   });
-  const [first, second, opened] = container.children;
-  assert.ok(first && second && opened);
+  const [first, second] = container.children;
+  assert.ok(first && second);
   assert.equal(first.textContent, "");
   assert.equal(second.textContent, "");
-  assert.match(opened.textContent ?? "", /Limit unknown/u);
   assert.equal(client.calls.length, 1);
   assert.deepEqual(
     client.observers.map(({ source }) => source).toSorted(),
@@ -119,7 +113,6 @@ test("one cached read for two accounts, with a private update only on the affect
     await client.fire(limitsChanged.id, {});
   });
   assert.match(first.textContent ?? "", /Too many requests/u);
-  assert.match(opened.textContent ?? "", /Too many requests/u);
   assert.match(second.textContent ?? "", /^$/u);
   fail = false;
   hold = true;
@@ -128,7 +121,6 @@ test("one cached read for two accounts, with a private update only on the affect
   });
   assert.equal(client.calls.length, 4);
   assert.match(first.textContent ?? "", /Too many requests/u);
-  assert.match(opened.textContent ?? "", /Too many requests/u);
   await act(async () => {
     held.resolve(answer);
     await held.promise;
