@@ -19,6 +19,8 @@ export interface Frame {
 }
 export interface Load {
   readonly model: string;
+  /** Measured without a shorter limit. Only place it where none applies. */
+  readonly weeklyOnly?: boolean;
   readonly amount: Readonly<Record<string, number>>;
 }
 export interface Step extends Frame {

@@ -1,4 +1,5 @@
 import {
+  hasSession,
   limit,
   noReset,
   refusal,
@@ -39,7 +40,13 @@ interface Cycle {
   used: number;
 }
 
-const weekUsage = (range: EpochRange, enrolledAt: (at: number) => number) => {
+const keyFor = (slot: Slot) => JSON.stringify(slot.models);
+
+const weekUsage = (
+  range: EpochRange,
+  enrolledAt: (at: number) => number,
+  sessionless: ReadonlySet<string>
+) => {
   const cycles = new Map<string, Cycle>();
   let burn = 0;
   return {
@@ -47,7 +54,12 @@ const weekUsage = (range: EpochRange, enrolledAt: (at: number) => number) => {
       if (counter.name === "seven_day") {
         burn += debit;
       }
-      if (end === noReset) {
+      // A peer without a session can take this work, so no sum of sessions
+      // bounds it. The minute replay still enforces both accounts' limits.
+      if (
+        end === noReset ||
+        (counter.name === "five_hour" && sessionless.has(keyFor(slot)))
+      ) {
         return;
       }
       const key = JSON.stringify([slot.models, counter.name, end]);
@@ -221,7 +233,10 @@ export const measureUsage = (
   }
   const start = opening.from;
   const cutoff = closingRange.to;
-  const weeks = ranges.map((r) => weekUsage(r, enrolledAt));
+  const sessionless = new Set(
+    first.slots.filter((s) => !hasSession(s)).map(keyFor)
+  );
+  const weeks = ranges.map((r) => weekUsage(r, enrolledAt, sessionless));
   const steps: Step[] = [];
   const size = first.slots.reduce((n, s) => n + s.counters.length, 0);
   const totals = new Uint32Array(size);
