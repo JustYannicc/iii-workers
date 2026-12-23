@@ -18,6 +18,7 @@ import type {
   WebNotReady,
   WebRouteState,
 } from "../../src/contracts.ts";
+import { isOwnLabel } from "../../src/own-label.ts";
 import { amazonSignInPhrases } from "../../src/phrases/amazon-sign-in.ts";
 import { deviceSignInPhrases } from "../../src/phrases/device-sign-in.ts";
 import { pinSignInPhrases } from "../../src/phrases/pin-sign-in.ts";
@@ -980,6 +981,6 @@ export const attemptWords = (
   /** Which of the row's accounts it was for, where the row has several and connect says. */
   account?: string
 ) =>
-  account === undefined
+  account === undefined || isOwnLabel(account)
     ? sentenceOf(key, name)
     : `${account} · ${sentenceOf(key, name)}`;

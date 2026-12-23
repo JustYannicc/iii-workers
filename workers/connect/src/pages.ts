@@ -148,18 +148,6 @@ export const closingPage = (connections: string): PageResponse => {
 /** Beside a form's button: leaving without pressing it changes nothing. */
 const NOT_MEANT = '<p class="muted">To cancel, close this tab.</p>';
 
-/** A name nobody has taken yet: main first, then main-2, main-3. */
-export const freeName = (taken: readonly string[]): string => {
-  if (!taken.includes("main")) {
-    return "main";
-  }
-  let next = 2;
-  while (taken.includes(`main-${next}`)) {
-    next += 1;
-  }
-  return `main-${next}`;
-};
-
 /** What a person typed or an agent wrote as a name, made into one: "My Work" becomes my-work. */
 export const tidyName = (given: string): string =>
   given

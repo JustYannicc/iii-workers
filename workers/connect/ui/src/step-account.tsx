@@ -1,15 +1,11 @@
-// An account of a row whose own worker signs it in, as the person names it: the name they give it
-// before its first step, which becomes connect's name for it for good, and the name Rename gives
-// later, which only the page shows. Its line is titled as a suite's accounts are (accountTitle in
+// An account of a row whose own worker signs it in. Connect names it itself when its sign-in
+// starts; the name Rename gives it later is the page's alone. Its line is titled as a suite's accounts are (accountTitle in
 // look.ts): the name the person gave it, with who it is under it.
 
-import { FormSheet } from "console-blocks/blocks/forms";
 import { ConnectionStatusLabel } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
-import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
-import { Input } from "console-blocks/ui/input";
 import { Pencil } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { QUIET } from "./look.ts";
 import { OneLine } from "./one-line.tsx";
@@ -20,99 +16,9 @@ import {
   startable,
   stepAccountTitle,
   tidyTitle,
-  whyNotStepName,
   whyNotStepTitle,
 } from "./steps.ts";
 import type { StepAccountRow, StepActions, StepRow } from "./steps.ts";
-import { tidyName } from "./suites.ts";
-
-/**
- * Connect <network>, or Add another <network> account: the person names the account first, and its
- * sign-in starts under that name. The first account's name starts as main.
- */
-export const NameStepAccount = ({
-  row,
-  first,
-  onStart,
-}: {
-  row: StepRow;
-  first: boolean;
-  onStart: (account: string) => void;
-}) => {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const field = useId();
-  const title = first
-    ? `Connect ${row.name}`
-    : `Add another ${row.name} account`;
-  return (
-    <>
-      <Button
-        onClick={() => {
-          setName(first ? "main" : "");
-          setProblem(null);
-          setOpen(true);
-        }}
-        size="sm"
-        variant={first ? "default" : "outline"}
-      >
-        {title}
-      </Button>
-      <FormSheet
-        footer={
-          <>
-            <Button type="submit">Connect</Button>
-            <Button
-              onClick={() => {
-                setOpen(false);
-              }}
-              type="button"
-              variant="outline"
-            >
-              Cancel
-            </Button>
-          </>
-        }
-        onOpenChange={setOpen}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const account = tidyName(name);
-          const why = whyNotStepName(row, account);
-          setProblem(why);
-          if (why !== null) {
-            return;
-          }
-          setOpen(false);
-          onStart(account);
-        }}
-        open={open}
-        title={title}
-      >
-        <Field data-invalid={problem === null ? undefined : true}>
-          <FieldLabel htmlFor={field}>
-            Name for the {first ? "" : "new "}
-            {row.name} account
-          </FieldLabel>
-          <Input
-            aria-describedby={problem === null ? undefined : `${field}-problem`}
-            aria-invalid={problem === null ? undefined : true}
-            autoComplete="off"
-            id={field}
-            onChange={(event) => {
-              setName(event.currentTarget.value);
-            }}
-            placeholder="work"
-            value={name}
-          />
-        </Field>
-        {problem !== null && (
-          <FieldError id={`${field}-problem`}>{problem}</FieldError>
-        )}
-      </FormSheet>
-    </>
-  );
-};
 
 /** Rename, beside the account's title. */
 const RenameStepAccount = ({

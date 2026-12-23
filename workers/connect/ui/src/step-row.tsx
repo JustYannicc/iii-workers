@@ -13,7 +13,7 @@ import { ConnectionLogo } from "./connection-logo.tsx";
 import { QUIET } from "./look.ts";
 import { QrCode } from "./qr.tsx";
 import { SECRET_INPUT_CLASS } from "./secret-field.ts";
-import { AccountLine, NameStepAccount } from "./step-account.tsx";
+import { AccountLine } from "./step-account.tsx";
 import {
   doThis,
   inProgress,
@@ -277,13 +277,15 @@ const RowActions = ({
     return null;
   }
   return (
-    <NameStepAccount
-      first={first}
-      onStart={(account) => {
-        actions.start(account);
+    <Button
+      onClick={() => {
+        actions.start();
       }}
-      row={row}
-    />
+      size="sm"
+      variant={first ? "default" : "outline"}
+    >
+      {first ? `Connect ${row.name}` : `Add another ${row.name} account`}
+    </Button>
   );
 };
 

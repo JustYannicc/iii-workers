@@ -32,7 +32,6 @@ import {
   IDLE,
   stepAccountTitle,
   tidyTitle,
-  whyNotStepName,
   whyNotStepTitle,
 } from "../ui/src/steps.ts";
 import type { StepRow } from "../ui/src/steps.ts";
@@ -574,12 +573,6 @@ test("an account is titled by the name the person gave, who it is under it; unti
 test("a new account's name and a Rename are checked as connect takes them", () => {
   const [unnamed, named] = ROW.accounts;
   assert.ok(unnamed && named);
-  assert.equal(
-    whyNotStepName(ROW, ""),
-    "Give it a name, such as work or personal."
-  );
-  assert.equal(whyNotStepName(ROW, "work"), "work is here already.");
-  assert.equal(whyNotStepName(ROW, "personal"), null);
   assert.equal(tidyTitle("  Work\u0007phone \n"), "Work phone");
   assert.equal(
     whyNotStepTitle(ROW, unnamed, ""),

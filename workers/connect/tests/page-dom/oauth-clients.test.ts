@@ -50,7 +50,6 @@ const account: AccountRow = {
 
 const suite = (clients: readonly OAuthApp[]): SuiteRow => ({
   accounts: [account],
-  canName: true,
   clients,
   connect: { input: { service: "gmail" }, kind: "sign-in" },
   declared: {
