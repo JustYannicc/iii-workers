@@ -88,6 +88,7 @@ import { agentRevoked } from "./agents.ts";
 import { untilEnded } from "./attempt-state.ts";
 import { askedSeveral } from "./choices.ts";
 import { vouched, withNext } from "./declared.ts";
+import { NEEDS } from "./ends-words.ts";
 import {
   attemptWords,
   causeWords,
@@ -2467,7 +2468,7 @@ const checkedNow =
     const { proof = sound(answer) ? "proved" : "unreachable" } = answer;
     const person = personOf(suite, who);
     if (status !== "connected") {
-      return `${suite.name}: ${person} needs you to sign in again.`;
+      return `${suite.name}: ${person}${NEEDS[suite.takes === "key" ? "key" : "sign_in"]}`;
     }
     if (proof === "proved") {
       return `${suite.name}: ${person} works.`;

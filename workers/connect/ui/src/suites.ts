@@ -366,6 +366,8 @@ export interface OAuthApp {
 export interface SuiteRow {
   /** Kept apart from another suite, whose row is where an account is added (src/apart.ts). */
   readonly apart?: true;
+  /** The name of that other row, where the OAuth app both use is set up. */
+  readonly appSetupOn?: string;
   /**
    * The services one consent can cover, for the person to choose from: only where the suite signs
    * in at a provider that is asked per service and has several.
@@ -603,7 +605,10 @@ const proofOf = (
   if (provedAt === undefined) {
     return { proof };
   }
-  return proof !== "proved" && provedAt === connectedAt
+  // An app without its secret renews nothing: its account still works, but nothing was checked since.
+  const maybeNever =
+    proof !== "proved" || account.trouble === "app_secret_missing";
+  return maybeNever && provedAt === connectedAt
     ? { proof, provedAt }
     : { proof, provedAt, seenAt: provedAt };
 };
@@ -1157,9 +1162,12 @@ export const signInsOf = (
     own: readonly ServiceEntry[]
   ) => {
     const { with: other = id } = first.apart ?? {};
-    return other !== id && bySuite.has(other)
-      ? { apart: true as const, providerTab: true as const }
-      : appOf(apps.get(other), first, own);
+    const [there] = other === id ? [] : (bySuite.get(other) ?? []);
+    if (there === undefined) {
+      return appOf(apps.get(other), first, own);
+    }
+    const kept = { apart: true as const, providerTab: true as const };
+    return apps.has(other) ? { ...kept, appSetupOn: there.suite_name } : kept;
   };
   const shown = new Map(bySuite);
   for (const [id, members] of bySuite) {
