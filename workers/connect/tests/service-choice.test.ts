@@ -875,6 +875,30 @@ test("a service that was off, asked for and taken out before the tab is finished
   );
 });
 
+test("a service the provider withheld from one sign-in is turned on by the next one that gets it, though both were open", async () => {
+  await world()(
+    Effect.gen(function* twoTabs() {
+      yield* signIn({ service: "mail", services: ["mail", "files"] });
+      yield* needsSignIn(
+        yield* findAccount("office", "main"),
+        "Office",
+        say("sign-in.unavailable")
+      );
+      const signIns = yield* SignIns;
+      const one = yield* signIns.begin(mail, "main", ["files"]);
+      const two = yield* signIns.begin(mail, "main", ["files"]);
+      provider.withhold = ["files.read"];
+      yield* signIns.finish(provider.consent(one));
+      assert.deepEqual((yield* account()).services, ["mail"]);
+      provider.withhold = [];
+      yield* signIns.finish(provider.consent(two));
+      const kept = yield* account();
+      assert.deepEqual(kept.services.toSorted(), ["files", "mail"]);
+      assert.equal(kept.withheld, undefined);
+    })
+  );
+});
+
 test("a service left out before the sign-in began is turned on by it", async () => {
   await world()(
     Effect.gen(function* changedTheirMind() {
