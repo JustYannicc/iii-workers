@@ -118,6 +118,31 @@ test("each provider's verdict for current enrolment uses the Enough section's ch
   );
 });
 
+const months = (rows: readonly ForecastProviderView[]) => {
+  const { monthNow, monthAdded } = forecastModel({
+    ...view,
+    stages: view.stages.map((stage) => ({
+      ...stage,
+      monthEndUsd: null,
+      incrementalMonthlyUsd: null,
+      annualUsd: null,
+      providers: rows.map((row) => ({ ...row, monthlyUsd: null })),
+    })),
+  });
+  return [monthNow, monthAdded];
+};
+
+test("a missing monthly cost is named only when every account count is known", () => {
+  const sized = provider("codex", "ready", 3, 0);
+  assert.deepEqual(months([sized]), [
+    "monthly cost unknown",
+    "monthly cost unknown",
+  ]);
+  const learning = provider("xai", "learning", null, null);
+  assert.deepEqual(months([sized, learning]), [null, null]);
+  assert.deepEqual(months([]), [null, null]);
+});
+
 test("the panel's model draws no figure derived from measured usage, whatever the view carries", () => {
   const model = forecastModel(view);
   const text = JSON.stringify(model);

@@ -137,15 +137,16 @@ const scenario = (
   burns: readonly number[],
   blocked: boolean,
   enrolled: number,
-  reserve: number
+  reserve: number,
+  price: number | null = 5
 ) => {
   const source: ProjectionProvider = {
     provider,
     healthy: 1,
     paid: 1,
     weeklyCapacityPerAccount: 100,
-    monthlyUsdPerAccount: 5,
-    fixedMonthlyUsd: 0,
+    monthlyUsdPerAccount: price,
+    fixedMonthlyUsd: price === null ? null : 0,
     sharedCapacity: false,
     unknownLimit: false,
     stale: false,
@@ -259,6 +260,28 @@ test("only a proven shortfall can raise a reserve warning with refused work", ()
     );
     assert.doesNotMatch(JSON.stringify(signals), /refused|blocked|USD/u);
   }
+});
+
+const outcome = (price: number | null) => {
+  const { request, verify, dial, projection } = scenario(
+    [40, 40, 40, 40],
+    true,
+    12,
+    0.2,
+    price
+  );
+  return {
+    dial,
+    minimum: projection.stages[0]?.providers[0]?.minimumAccounts,
+    breach: growthBreach(request, provider, verify)?.breach,
+  };
+};
+
+test("an unknown price leaves the bound and its warning in place", () => {
+  const known = outcome(5);
+  assert.equal(known.minimum, 2);
+  assert.equal(known.breach, true);
+  assert.deepEqual(outcome(null), known);
 });
 
 test("a gap or a dip below three cannot release a refused-work bound", () => {
