@@ -247,7 +247,7 @@ test("a check that costs something runs once as the key is given, and then only 
       yield* paste(costly);
       assert.equal(asked.length, 1);
       for (const round of ["start", "timer", "store"] as const) {
-        yield* TestClock.adjust("400 days");
+        yield* TestClock.adjust("8 days");
         yield* checkAll(false);
         yield* checkAll(true);
         yield* retryChecks(round);
@@ -296,7 +296,7 @@ test.each<Reply>([{ status: 503 }, { status: 429 }, { thrown: "silent" }])(
           assert.equal(asked.length, 2 + again);
         }
         assert.equal((yield* row).check_ended, true);
-        yield* TestClock.adjust("400 days");
+        yield* TestClock.adjust("8 days");
         yield* checkAll(true);
         yield* retryChecks("start");
         assert.equal(asked.length, 6);
@@ -335,7 +335,7 @@ test("an account from before with a recorded use costs nothing; one without gets
       };
       from({ key_worked_at: new Date(0).toISOString() });
       yield* retryChecks("start");
-      yield* TestClock.adjust("400 days");
+      yield* TestClock.adjust("8 days");
       yield* checkAll(false);
       assert.equal(asked.length, 0);
       from(failed);
