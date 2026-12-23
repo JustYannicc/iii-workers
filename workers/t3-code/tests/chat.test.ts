@@ -536,3 +536,39 @@ test("a copy leaves the list when its thread is old, and comes back when it is u
     })
   );
 });
+
+test("a chat that could not be written for a moment is finished once iii is back", async () => {
+  await run(
+    Effect.gen(function* interrupted() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Fix it");
+      const stock = harness();
+      const session = sessionOf(one.id);
+      const t3 = yield* standIn({
+        answer: answering([one], () => "run-1"),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* living() {
+        yield* waitFor(
+          "the turn",
+          () => statusIn(stock, session) === "running"
+        );
+        stock.away(true);
+        // The last thing T3 says of it: nothing comes after that could wake the chat.
+        t3.sendTo(one.id, one.says("a-1", "run-1", "Done"));
+        t3.sendTo(one.id, one.run("run-1", "completed", "web:1"));
+        yield* waitFor("a try in vain", () => stock.refused() > 0);
+        stock.away(false);
+        yield* waitFor(
+          "its end",
+          () => statusIn(stock, session) === "completed"
+        );
+        assert.deepEqual(textsIn(stock, session), [
+          "user: Fix it",
+          "assistant: Done",
+        ]);
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});

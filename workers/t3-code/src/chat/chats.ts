@@ -7,10 +7,11 @@ import {
   FiberMap,
   Layer,
   Option,
+  Schedule,
   Semaphore,
   Stream,
 } from "effect";
-import { saidOnce } from "iii-effect";
+import { saidOnce, sayingChanges } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { settings } from "../settings.ts";
@@ -54,6 +55,14 @@ export class Chats extends Context.Service<Chats, ChatsService>()(
 
 /** How long T3's list has to be still before quiet threads are looked at. */
 const CALM = "1 second";
+
+/** How soon a chat is tried again that could not be written. */
+const AGAIN = Schedule.min([
+  Schedule.exponential("1 second"),
+  Schedule.spaced("15 seconds"),
+]);
+
+const isAway = ({ _tag }: { readonly _tag: string }) => _tag === "CallFailed";
 
 /** Threads read at once when many are new. */
 const AT_ONCE = 4;
@@ -112,9 +121,7 @@ export const chatsLayer = Layer.effect(
         );
       }).pipe(
         // iii was away for a moment: read what the chat shows again and go on from there.
-        Effect.tapErrorTag("CallFailed", ({ code }) =>
-          Effect.logWarning(`a chat of T3 Code could not be written: ${code}`)
-        ),
+        sayingChanges("writing a chat of T3 Code", { say: "kind" }),
         Effect.onError(() =>
           Effect.sync(() => {
             chat.shown = undefined;
@@ -139,7 +146,13 @@ export const chatsLayer = Layer.effect(
           (isBusy(chat) || current.get(chat.threadId) !== said)
         );
       });
-      run(chat.threadId, whole.pipe(Effect.ignore), { onlyIfMissing: true });
+      const lasting = whole.pipe(
+        // iii was away for a moment: nothing in T3 may change to bring the chat up to date later.
+        Effect.retry({ schedule: AGAIN, while: isAway }),
+        // Swallowed on purpose: T3 no longer has the thread, or the next connection reads it anew.
+        Effect.ignore
+      );
+      run(chat.threadId, lasting, { onlyIfMissing: true });
     };
 
     const follow = (chat: Chat, link: T3Link) =>

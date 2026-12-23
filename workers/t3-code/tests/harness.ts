@@ -34,6 +34,8 @@ export const harness = () => {
   const sessions = new Map<string, Session>();
   const sent = new Map<string, string>();
   let turns = 0;
+  let isAway = false;
+  let refusals = 0;
 
   const sessionOf = (id: string) => {
     const known = sessions.get(id);
@@ -116,6 +118,10 @@ export const harness = () => {
     ),
     implement(append, ({ entry_id, message, session_id }) =>
       Effect.sync(() => {
+        if (isAway) {
+          refusals += 1;
+          throw new Error("the session store is away");
+        }
         const { entries } = sessionOf(session_id);
         if (!entries.has(entry_id)) {
           entries.set(entry_id, message);
@@ -197,5 +203,14 @@ export const harness = () => {
     ),
   ] as const;
 
-  return { live, sessions, write };
+  return {
+    /** The session store stops taking entries, or takes them again. */
+    away: (now: boolean) => {
+      isAway = now;
+    },
+    live,
+    refused: () => refusals,
+    sessions,
+    write,
+  };
 };
