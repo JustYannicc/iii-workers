@@ -129,14 +129,21 @@ export const answersFrom = (
 
 const HOUR_MS = 3_600_000;
 
-/** Deletes what waits while `gone` says so of it. One that stays is said: it is a live session. */
+/**
+ * Deletes what waits while `gone` says so of it: a live session. A look or a delete that failed is
+ * said, and the sweep deletes it once it is old enough.
+ */
 const dropWhile = (
   network: string,
+  when: string,
   gone: (found: NonNullable<typeof secretGet.output.Type>) => boolean
 ) =>
   Effect.gen(function* dropping() {
     const found = yield* about(network).pipe(
-      saidOnce(`messages-bridges ${network} waiting sign-in`, { say: "kind" }),
+      saidOnce(
+        `messages-bridges looking ${when} for a waiting ${network} sign-in to delete`,
+        { say: "kind" }
+      ),
       Effect.map(Option.getOrNull)
     );
     if (found !== null && gone(found)) {
@@ -154,6 +161,7 @@ const dropWhile = (
 export const dropWaiting = (network: string, mark: string | undefined) =>
   dropWhile(
     network,
+    "after a sign-in",
     (found) => mark !== undefined && found.fingerprint === mark
   );
 
@@ -161,6 +169,7 @@ export const dropWaiting = (network: string, mark: string | undefined) =>
 export const dropStale = (network: string, hours: number, now: number) =>
   dropWhile(
     network,
+    "in the sweep",
     (found) =>
       found.consumers.includes(manifest.name) &&
       now - Date.parse(found.updated_at ?? "") > hours * HOUR_MS

@@ -1,13 +1,7 @@
-import { slug } from "connect/service-contract";
 // The backend's functions: every one messages calls, under messages-bridges::, internal; the steps
 // connect drives to sign a network account in through its bridge; and the look for new messages,
 // which the worker's own timer calls.
-import {
-  MOST_WHY,
-  NotConnect,
-  StepUnavailable,
-  workerSteps,
-} from "connect/worker-steps";
+import { workerSteps } from "connect/worker-steps";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -53,39 +47,15 @@ export const {
 } = backend;
 export const remove = backend.delete;
 
-/** Signing a network account in through its bridge, step by step, for connect alone. */
-export const { step, cancel, forget } = workerSteps("messages-bridges");
-
 /**
- * Whether a network's sign-in can start on this machine now, for connect alone: connect asks it
- * for each row as its page reads the list, and only an answer of false hides the row's start and
- * shows `why`. The same shape as connect's `workerSteps(worker).available`, defined here until
- * connect exports it: the same id, the row's service as connect's slug, `why` at most MOST_WHY.
+ * Signing a network account in through its bridge, step by step, for connect alone, and whether one
+ * can start on this machine now. A bridge that does not list its sign-in methods in time is
+ * unavailable. A browser sign-in also needs a hand-over function, a connected browser and a usable
+ * site, unless a sign-in from the person's own browser waits; those extra checks timing out leaves
+ * it available.
  */
-export const available = defineFunction({
-  description:
-    "Whether Connect can start a sign-in for this service. A bridge that does not list its sign-in methods in time is unavailable. Browser sign-ins also need a hand-over function, a connected browser and a usable site. Timeouts on those extra checks leave availability unchanged.",
-  error: Schema.Union([NotConnect, StepUnavailable]),
-  id: "messages-bridges::sign-in::available",
-  input: Schema.Struct({
-    service: slug(
-      "The service whose row it is, such as messages-bridges-whatsapp."
-    ),
-  }),
-  internal: true,
-  observable: false,
-  output: Schema.Union([
-    Schema.Struct({ available: Schema.Literal(true) }),
-    Schema.Struct({
-      available: Schema.Literal(false),
-      why: Schema.String.check(
-        Schema.isMinLength(1),
-        Schema.isMaxLength(MOST_WHY)
-      ).annotate({ description: "Why it cannot start now, for the person." }),
-    }),
-  ]),
-  readOnly: true,
-});
+export const { available, step, cancel, forget } =
+  workerSteps("messages-bridges");
 
 /** How a look ended when it did not take, raise and record everything. */
 export const LookCode = Schema.Literals([
