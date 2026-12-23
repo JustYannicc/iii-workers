@@ -2010,6 +2010,12 @@ export const listServices = defineFunction({
                   "A secret connect may not read is kept where the copy's one name goes, connect's own copy written over included: connect cannot tell what it holds, so it never writes or deletes it, and every paste is refused until whoever runs the server removes it.",
               })
             ),
+            kept_unlike: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "For a one_time key, with kept_elsewhere: what is kept there does not have the shape the declaration states for this key, so it is not given. Nothing else is said of it.",
+              })
+            ),
             kept_unknown: Schema.optionalKey(
               Schema.Literal(true).annotate({
                 description:
