@@ -13,12 +13,15 @@ const readPort = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }));
 
 export const TOKEN = "stand-in-plex-token-0123456789";
 export const CODE = "ABCD";
+/** The first code's id; each later one's is the next number. */
 export const PIN_ID = "4242";
 
 export interface PinStandIn {
   readonly url: string;
   /** The person confirmed the code at the service: the next poll carries the token. */
   confirmed: boolean;
+  /** The codes the person confirmed one by one, by their order from 0. */
+  readonly confirmedOne: Set<number>;
   /** The token the service accepts now; a sign-in elsewhere can revoke it. */
   accepted: string | undefined;
   /** Polls whose connection is dropped before any answer, as a network that fails would. */
@@ -224,6 +227,7 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
   const stand: Omit<PinStandIn, "close" | "url"> = {
     accepted: TOKEN,
     confirmed: false,
+    confirmedOne: new Set(),
     deepStart: false,
     startAfterMs: 0,
     dropPolls: 0,
@@ -236,6 +240,7 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
     person: { username: "someone", uuid: "plex-person-1" },
     seen: [],
   };
+  let given = 0;
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const client = header(request, "x-plex-client-identifier");
@@ -258,12 +263,10 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
         response.end(`${"[".repeat(levels)}{}${"]".repeat(levels)}`);
         return;
       }
+      const id = Number(PIN_ID) + given;
+      given += 1;
       setTimeout(() => {
-        json(response, 201, {
-          code: CODE,
-          expiresIn: 900,
-          id: Number(PIN_ID),
-        });
+        json(response, 201, { code: CODE, expiresIn: 900, id });
       }, stand.startAfterMs);
       return;
     }
@@ -274,15 +277,20 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
     ) {
       return;
     }
-    if (request.method === "GET" && url.pathname === `/api/v2/pins/${PIN_ID}`) {
+    const pin = Number(
+      /^\/api\/v2\/pins\/(?<id>\d+)$/u.exec(url.pathname)?.groups?.id
+    );
+    const order = pin - Number(PIN_ID);
+    if (request.method === "GET" && order >= 0 && order < given) {
       if (url.searchParams.get("code") !== CODE) {
         json(response, 404, { error: "no such pin" });
         return;
       }
       json(response, 200, {
-        authToken: stand.confirmed ? TOKEN : null,
+        authToken:
+          stand.confirmed || stand.confirmedOne.has(order) ? TOKEN : null,
         code: CODE,
-        id: Number(PIN_ID),
+        id: pin,
       });
       return;
     }

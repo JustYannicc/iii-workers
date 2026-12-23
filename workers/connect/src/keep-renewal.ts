@@ -93,6 +93,30 @@ export const changedSince = (
     ? existing !== undefined
     : existing?.account_id !== startedOn;
 
+/**
+ * The account another sign-in of the same person made while this one waited, if that is all that
+ * changed: this one began on no account, and the one there now is connected, theirs, at the same
+ * address and has on what this one asked for. The person is connected then, whichever finished
+ * first, and this one keeps nothing of its own.
+ */
+export const madeMeanwhile = (
+  started: {
+    /** The account id it began on (accountStartedOn). */
+    readonly on: string | undefined;
+    readonly services: readonly string[];
+    readonly site?: string | undefined;
+  },
+  existing: AccountRecord | undefined,
+  isPerson: (record: AccountRecord) => boolean
+): AccountRecord | undefined =>
+  started.on === undefined &&
+  existing?.status === "connected" &&
+  existing.site === started.site &&
+  isPerson(existing) &&
+  started.services.every((id) => Object.hasOwn(onOf(existing), id))
+    ? existing
+    : undefined;
+
 /** Asked again a little later when the store did not answer. */
 const again = { schedule: Schedule.exponential("200 millis"), times: 2 };
 

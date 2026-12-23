@@ -43,7 +43,7 @@ import { copyPasted } from "./declared-copies.ts";
 import { BegunOnPage } from "./declared-gate.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { askedOnly, askedScopes } from "./grant.ts";
-import { changedSince, keepSignIn } from "./keep-renewal.ts";
+import { changedSince, keepSignIn, madeMeanwhile } from "./keep-renewal.ts";
 import { clientBinding } from "./oauth-clients.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
@@ -201,6 +201,8 @@ export interface Finished {
   readonly record: AccountRecord;
   /** Services the person asked for but did not grant what they need. */
   readonly withheld: readonly string[];
+  /** Another sign-in of the same person made the account meanwhile: nothing of this one was kept. */
+  readonly overtaken?: true;
   /** The sign-in had already finished: this is its result again, and nothing was done now. */
   readonly again?: true;
   /** The same press is not over: what the provider is asked for next, and where. */
@@ -672,6 +674,23 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         // A renewal of an account removed while its consent page was open makes none again.
         const registered = (yield* membersOf(suite)).map(({ id }) => id);
         const listed = yield* listedWith(suite);
+        const theirs = madeMeanwhile(
+          {
+            on: attempt.startedOn,
+            services: attempt.services.map(({ id }) => id),
+            site: attempt.site,
+          },
+          existing,
+          (record) =>
+            record.identity.id === identity.id &&
+            // What the person chose for this one alone is not dropped unsaid: to replace a key
+            // kept elsewhere, or another OAuth app.
+            !attempt.replace &&
+            record.client_id === attempt.clientId
+        );
+        if (theirs !== undefined) {
+          return { at: undefined, record: theirs };
+        }
         const lost = lostSince(attempt, existing, registered);
         if (lost !== undefined) {
           return yield* signInFailed("expired", lost);
@@ -906,13 +925,18 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         }
 
         const suite = suiteOf(service);
-        const { at, record } = yield* keep(
+        const kept = yield* keep(
           attempt,
           tokens,
           granted,
           { cannot, first, left, on },
           identity
         ).pipe(oneInApp(suite));
+        const { at, record } = kept;
+        if (at === undefined) {
+          // Announced, and copied where it goes, by the sign-in that made it.
+          return { overtaken: true, record, service, withheld: [] } as const;
+        }
         // A declared service's copy, now: over a key kept elsewhere only with this attempt's
         // own consent. The sign-in stands whatever the copy comes to; the row says so.
         yield* copyPasted(

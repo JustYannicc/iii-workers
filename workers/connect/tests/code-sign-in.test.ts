@@ -2,6 +2,7 @@
 // services that show a code of their own, Plex's PIN and Amazon's device: what the row is given,
 // where the provider's tab goes back to, and that an approved sign-in is saved whole.
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -9,7 +10,7 @@ import { implement, serve, waitFor } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { services } from "../src/accounts.ts";
+import { accountsOf, services } from "../src/accounts.ts";
 import { accountAttemptLive, Attempts } from "../src/attempts.ts";
 import { codeSignInLive } from "../src/code-sign-in.ts";
 import { attemptEnded } from "../src/contracts.ts";
@@ -41,10 +42,13 @@ const pin = async <A, E>(
     readonly plex: ReturnType<typeof describePin>;
     readonly stand: Awaited<ReturnType<typeof startPinStandIn>>;
   }) => Effect.Effect<A, E, InWorld>,
-  intercept?: Intercept
+  intercept?: Intercept,
+  /** Every account event's status, in order. */
+  news: string[] = []
 ) => {
   const stand = await startPinStandIn();
-  const { close, run } = open(makeWorld({ consoles }, intercept));
+  const world = makeWorld({ consoles }, intercept);
+  const { close, run } = open(world);
   onTestFinished(async () => {
     await close();
     await stand.close();
@@ -54,6 +58,7 @@ const pin = async <A, E>(
     services.set(plex.id, plex).pipe(Effect.andThen(effect({ plex, stand })))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+  news.push(...world.events.map(({ status }) => status));
   return exit.value;
 };
 
@@ -118,12 +123,117 @@ test("Plex's row gets the code and a link that sends the person back to it, not 
         stand.seen.filter(({ what }) => what.startsWith("POST")).length,
         2
       );
-      stand.confirmed = true;
+      // Only the row's own code: the other one goes on waiting.
+      stand.confirmedOne.add(0);
       assert.deepEqual(yield* ended(started.attempt), {
         account: "home",
         service: plex.id,
         state: "done",
       });
+    })
+  );
+});
+
+/** A code on the row and one on connect's own page wait for one new account: each one's attempt. */
+const twoCodes = (service: string) =>
+  Effect.gen(function* waiting() {
+    const row = yield* codeSignInLive.handler({
+      account: "home",
+      console: MAIN,
+      service,
+    });
+    const own = yield* posted({ account: "home", service });
+    return { own: own.attempt, row: row.attempt };
+  });
+
+for (const first of ["the row's", "connect's own"] as const) {
+  test(`of two codes for one new account, both confirmed by one person, the later is connected too: ${first} first`, async () => {
+    const news: string[] = [];
+    await pin(
+      ({ plex, stand }) =>
+        Effect.gen(function* bothConfirmed() {
+          const { own, row } = yield* twoCodes(plex.id);
+          const [early, late] = first === "the row's" ? [0, 1] : [1, 0];
+          const attempts = [row, own];
+          stand.confirmedOne.add(early);
+          yield* ended(attempts[early] ?? "");
+          const before = yield* accountsOf(plex.id);
+          stand.confirmedOne.add(late);
+          assert.deepEqual(yield* ended(attempts[late] ?? ""), {
+            account: "home",
+            service: plex.id,
+            state: "done",
+          });
+          assert.deepEqual(yield* accountsOf(plex.id), before);
+        }),
+      undefined,
+      news
+    );
+    assert.deepEqual(news, ["connected"], "said once");
+  });
+}
+
+test("of two codes for one new account confirmed at the same moment, both are connected", async () => {
+  // The first to write the account waits there until the other knows whose code it has, and then
+  // for as long as the other gets on.
+  const both = Deferred.makeUnsafe<null>();
+  let held = false;
+  const intercept: Intercept = (asked, proceed) => {
+    if (
+      held ||
+      asked.functionId !== stateSwap.id ||
+      !JSON.stringify(asked.payload).includes('"scope":"connect.accounts"')
+    ) {
+      return proceed;
+    }
+    held = true;
+    return Deferred.await(both).pipe(
+      Effect.andThen(
+        Effect.promise(async () => {
+          await setImmediate();
+        }).pipe(Effect.repeat({ times: 50 }))
+      ),
+      Effect.andThen(proceed)
+    );
+  };
+  await pin(
+    ({ plex, stand }) =>
+      Effect.gen(function* atOnce() {
+        const { own, row } = yield* twoCodes(plex.id);
+        stand.confirmed = true;
+        yield* waitFor(
+          "both to know whose code it is",
+          Effect.sync(
+            () =>
+              stand.seen.filter(({ what }) => what === "GET /api/v2/user")
+                .length === 2
+          ),
+          { within: "10 seconds" }
+        );
+        yield* Deferred.succeed(both, null);
+        for (const attempt of [row, own]) {
+          const { state } = yield* ended(attempt);
+          assert.equal(state, "done");
+        }
+        assert.ok(held);
+      }),
+    intercept
+  );
+});
+
+test("of two codes for one new account, the later confirmed by someone else fails and changes nothing", async () => {
+  await pin(({ plex, stand }) =>
+    Effect.gen(function* someoneElse() {
+      const { own, row } = yield* twoCodes(plex.id);
+      stand.confirmedOne.add(1);
+      yield* ended(own);
+      const before = yield* accountsOf(plex.id);
+      stand.person = { username: "another", uuid: "plex-person-2" };
+      stand.confirmedOne.add(0);
+      const late = yield* ended(row);
+      assert.ok(late.state === "failed");
+      assert.equal(late.reason.key, "sign-in.account-changed");
+      assert.deepEqual(yield* accountsOf(plex.id), before);
     })
   );
 });

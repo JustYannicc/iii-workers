@@ -44,6 +44,7 @@ import {
   whoIs,
   withClientId,
 } from "./api.ts";
+import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
 import type { Progress } from "./attempts.ts";
 import { attemptUri } from "./callback.ts";
@@ -54,7 +55,12 @@ import { Credentials } from "./credentials.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { at, isNumber, textAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
-import { accountStartedOn, changedSince, keepSignIn } from "./keep-renewal.ts";
+import {
+  accountStartedOn,
+  changedSince,
+  keepSignIn,
+  madeMeanwhile,
+} from "./keep-renewal.ts";
 import { collection } from "./records.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import {
@@ -363,95 +369,112 @@ export const pinSignInsLive: Layer.Layer<
           say("pin-sign-in.would-not-say", { suite: name })
         );
       }
-      const others = yield* accountsOf(suite);
-      const existing = others.find((record) => record.account === account);
-      // A renewal keeps to what the account has on, and needs the account: it may have been
-      // removed while the code waited.
-      const lost = lostSince(renew, startedOn, existing, service.id, name);
-      if (lost !== undefined) {
-        return yield* refused("not_set_up", lost);
-      }
-      const conflict = personConflict(others, account, identity.id, undefined);
-      if (conflict?.kind === "wrong_person") {
-        return yield* refused(
-          "wrong_person",
-          // No identity and no label is said: either may be the service's own words.
-          say("pin-sign-in.wrong-person", { suite: name })
-        );
-      }
-      if (conflict?.kind === "already_connected") {
-        return yield* refused(
-          "already_connected",
-          say("pin-sign-in.already-connected", { suite: name })
-        );
-      }
-      const accountId = yield* accountIdOf(existing);
-      const { expiry: saved, written } = yield* credentials
-        .save(
-          suite,
-          account,
-          client,
-          {
-            accessToken: token,
-            expiresIn: Option.none(),
-            refreshToken: Option.none(),
-            scopes: Option.none(),
-          },
-          false,
-          { accountId, existed: existing !== undefined }
-        )
-        .pipe(
-          Effect.mapError(() => refused("store", say("pin-sign-in.not-saved")))
-        );
-      const connectedNow = yield* now;
-      const fresh: AccountRecord = {
-        account,
-        account_id: accountId,
-        checked_at: connectedNow,
-        client_id: client,
-        began_at: connectedNow,
-        connected_at: existing?.connected_at ?? connectedNow,
-        ...saved,
-        identity,
-        ...identityBinding(asked),
-        ...namedBy(existing, named),
-        // Each service's token goes only to the address it was turned on for.
-        on: turnedOn(members, existing, renew),
-        renewed_at: connectedNow,
-        scopes: [],
-        service: suite,
-        status: "connected",
-      };
-      // A name signed in again keeps the labels a person gave it.
-      const record =
-        existing?.labels === undefined
-          ? fresh
-          : { ...fresh, labels: existing.labels };
-      // A renewal goes in only while the account is still the one it was checked against.
-      yield* keepSignIn(
-        {
+      // One at a time: a second sign-in for the account sees what the first made of it.
+      const made = yield* Effect.gen(function* saving() {
+        const others = yield* accountsOf(suite);
+        const existing = others.find((record) => record.account === account);
+        const theirs = madeMeanwhile(
+          { on: startedOn, services: [service.id] },
           existing,
-          grants: credentials,
-          lostAs: "not_set_up",
-          renew,
-          service,
-          written,
-        },
-        record
-      );
-      yield* savedAfterwards(
-        Effect.gen(function* afterwards() {
-          if (others.length === 0) {
-            yield* setDefault(suite, account);
-          }
-          yield* announceConnected(
-            suiteName(service),
-            record,
-            connectedNow,
-            ""
+          (record) => record.identity.id === identity.id
+        );
+        if (theirs !== undefined) {
+          return { first: false, record: theirs, saved: undefined };
+        }
+        // A renewal keeps to what the account has on, and needs the account: it may have been
+        // removed while the code waited.
+        const lost = lostSince(renew, startedOn, existing, service.id, name);
+        if (lost !== undefined) {
+          return yield* refused("not_set_up", lost);
+        }
+        const conflict = personConflict(
+          others,
+          account,
+          identity.id,
+          undefined
+        );
+        if (conflict?.kind === "wrong_person") {
+          return yield* refused(
+            "wrong_person",
+            // No identity and no label is said: either may be the service's own words.
+            say("pin-sign-in.wrong-person", { suite: name })
           );
-        })
-      );
+        }
+        if (conflict?.kind === "already_connected") {
+          return yield* refused(
+            "already_connected",
+            say("pin-sign-in.already-connected", { suite: name })
+          );
+        }
+        const accountId = yield* accountIdOf(existing);
+        const { expiry: saved, written } = yield* credentials
+          .save(
+            suite,
+            account,
+            client,
+            {
+              accessToken: token,
+              expiresIn: Option.none(),
+              refreshToken: Option.none(),
+              scopes: Option.none(),
+            },
+            false,
+            { accountId, existed: existing !== undefined }
+          )
+          .pipe(
+            Effect.mapError(() =>
+              refused("store", say("pin-sign-in.not-saved"))
+            )
+          );
+        const connectedNow = yield* now;
+        const fresh: AccountRecord = {
+          account,
+          account_id: accountId,
+          checked_at: connectedNow,
+          client_id: client,
+          began_at: connectedNow,
+          connected_at: existing?.connected_at ?? connectedNow,
+          ...saved,
+          identity,
+          ...identityBinding(asked),
+          ...namedBy(existing, named),
+          // Each service's token goes only to the address it was turned on for.
+          on: turnedOn(members, existing, renew),
+          renewed_at: connectedNow,
+          scopes: [],
+          service: suite,
+          status: "connected",
+        };
+        // A name signed in again keeps the labels a person gave it.
+        const record =
+          existing?.labels === undefined
+            ? fresh
+            : { ...fresh, labels: existing.labels };
+        // A renewal goes in only while the account is still the one it was checked against.
+        yield* keepSignIn(
+          {
+            existing,
+            grants: credentials,
+            lostAs: "not_set_up",
+            renew,
+            service,
+            written,
+          },
+          record
+        );
+        return { first: others.length === 0, record, saved: connectedNow };
+      }).pipe(oneInApp(suite));
+      const { first, record, saved: savedAt } = made;
+      if (savedAt !== undefined) {
+        yield* savedAfterwards(
+          Effect.gen(function* afterwards() {
+            if (first) {
+              yield* setDefault(suite, account);
+            }
+            yield* announceConnected(suiteName(service), record, savedAt, "");
+          })
+        );
+      }
       return record;
     });
 
