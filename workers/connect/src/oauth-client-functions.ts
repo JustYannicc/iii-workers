@@ -6,13 +6,12 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import {
   accountsOfApp,
-  findSuite,
+  findAppSuite,
   now,
   publicUrl,
   signsInAt,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { appSuite } from "./apart.ts";
 import { callbackUri } from "./callback.ts";
 import {
   addClient,
@@ -51,7 +50,7 @@ const appAt = Effect.fnUntraced(function* appAt(input: {
   readonly service: string;
   readonly site?: string | undefined;
 }) {
-  const found = yield* findSuite(input.service);
+  const found = yield* findAppSuite(input.service);
   if (found.service.site !== undefined) {
     const site = input.site?.toLowerCase();
     if (site === undefined || !isSite(found.service, site, yield* ownPlace)) {
@@ -67,7 +66,7 @@ const appAt = Effect.fnUntraced(function* appAt(input: {
       say("services.takes-key", { suite: suiteNameOf(service) })
     );
   }
-  return { service, suite: appSuite(found.suite) };
+  return { service, suite: found.suite };
 });
 type App = Effect.Success<ReturnType<typeof appAt>>;
 
@@ -290,13 +289,13 @@ export const addClientLive = implement(addClient, (input) =>
 
 /** The suite a change of one of its clients is about, refused when it takes no client. */
 const suiteFor = Effect.fnUntraced(function* suiteFor(given: string) {
-  const { service, suite } = yield* findSuite(given);
+  const { service, suite } = yield* findAppSuite(given);
   if (!isOAuth(service)) {
     return yield* serviceRejected(
       say("services.takes-key", { suite: suiteNameOf(service) })
     );
   }
-  return { service, suite: appSuite(suite) };
+  return { service, suite };
 });
 
 export const updateClientLive = implement(updateClient, (input) =>

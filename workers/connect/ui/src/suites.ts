@@ -713,6 +713,7 @@ const withChoice = (
   const domain = own?.identity.name.split("@").at(-1)?.toLowerCase() ?? "";
   const cannot = choices.flatMap(({ id, notFor }) =>
     !on.includes(id) &&
+    own?.left_out?.includes(id) !== true &&
     (own?.not_for_account?.includes(id) === true ||
       notFor?.includes(domain) === true)
       ? [id]
@@ -726,7 +727,9 @@ const withChoice = (
       cannot,
       leftOut: own?.left_out ?? [],
       on,
-      withheld: (own?.withheld ?? []).filter((id) => !on.includes(id)),
+      withheld: (own?.withheld ?? []).filter(
+        (id) => !on.includes(id) && !cannot.includes(id)
+      ),
     },
     turnOn: [
       ...row.turnOn,

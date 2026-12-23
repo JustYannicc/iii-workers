@@ -79,6 +79,7 @@ import { vendorPage } from "./site-icons.ts";
 import { atSite, sampleRegion, whyNotSite } from "./sites.ts";
 import { registerSteps, whyStepsHold } from "./steps-register.ts";
 import {
+  sameCredential,
   madeWithOf,
   markReplaced,
   rememberMadeWith,
@@ -738,14 +739,15 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
   ) {
     return say("services.suite-of-others", { service: nameOf(service) });
   }
-  // A suite kept apart signs in through another's app, in one press with it: all of them alike.
+  // A suite kept apart signs in through another's app, in one press with it: at the same addresses
+  // with the same app. How the page asks may differ while their workers are updated in turn.
   const together = (yield* services.list).filter(
     (member) =>
-      member.id !== service.id &&
-      !replaced.has(member.id) &&
-      appSuite(suiteOf(member)) === appSuite(suite)
+      suiteOf(member) !== suite && appSuite(suiteOf(member)) === appSuite(suite)
   );
-  const differs = together.find((member) => !signsInAlike(member, service));
+  const differs =
+    others.find((member) => !signsInAlike(member, service)) ??
+    together.find((member) => !sameCredential(member, service));
   return differs === undefined
     ? undefined
     : say("services.suite-differs", {

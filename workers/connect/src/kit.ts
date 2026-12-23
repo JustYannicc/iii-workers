@@ -626,7 +626,7 @@ export const suites = {
     // Where whoever runs the engine registers the one Google app, for the Connections page.
     connecting: {
       app_from: {
-        how: "Google Cloud console, Credentials: open your OAuth client (Web application), add the address shown here under Authorized redirect URIs, Save. No client yet: Create credentials, OAuth client ID, Web application. Consent screen in Testing: add yourself as a test user.",
+        how: "Google Cloud console, Credentials: open your OAuth client (Web application), add the address shown here under Authorized redirect URIs, Save. No client yet: Create credentials, OAuth client ID, Web application. Then under Audience press Publish app: in Testing, every sign-in ends after 7 days.",
         url: "https://console.cloud.google.com/apis/credentials",
       },
     },

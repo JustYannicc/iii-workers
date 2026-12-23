@@ -1506,7 +1506,7 @@ test("Google's setup steps say where an existing Web client takes the redirect a
     "Web application",
     "Authorized redirect URIs",
     "Save",
-    "test user",
+    "Publish app",
   ]) {
     assert.ok(app?.how?.includes(step) === true, step);
   }

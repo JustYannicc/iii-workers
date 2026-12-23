@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
+import { CurrentInvocation } from "iii-effect";
 import { afterEach, onTestFinished, test } from "vitest";
 
 import {
@@ -14,7 +15,11 @@ import {
 } from "../src/accounts.ts";
 import { Attempts } from "../src/attempts.ts";
 import type { OAuthService } from "../src/contracts.ts";
-import { leaveOutServicesLive, listAccountsLive } from "../src/functions.ts";
+import {
+  leaveOutServicesLive,
+  listAccountsLive,
+  removeAccountLive,
+} from "../src/functions.ts";
 import {
   addClientLive,
   removeClientLive,
@@ -486,6 +491,59 @@ test("with only a suite kept apart here, the app is set and listed under the sui
       assert.equal(row?.id, "google-cloud");
       assert.equal(row.clients?.length, 2);
       assert.equal(row.apart, undefined);
+    })
+  );
+});
+
+test("while none of a suite's services is here, nothing done to its account reaches one kept apart", async () => {
+  await world()(
+    Effect.gen(function* gone() {
+      yield* press({ service: "mail", services: ["mail", "projects"] });
+      for (const { id, suite } of ALL) {
+        if (suite?.id === "google") {
+          yield* services.remove(id);
+        }
+      }
+      const refused = yield* removeAccountLive
+        .handler({ account: "main", service: "google" })
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "UnknownService");
+      assert.deepEqual(yield* onIn("google-cloud"), ["projects"]);
+    })
+  );
+});
+
+test("workers updated in turn may ask differently for a while, at the same address with the same app", async () => {
+  await world()(
+    Effect.gen(function* inTurn() {
+      const { auth } = provider.service;
+      // The other member of its own suite would have to ask alike.
+      yield* services.remove("apis");
+      yield* registerServiceLive
+        .handler(
+          member("google-cloud", "projects", {
+            auth: {
+              ...auth,
+              authorization_params: { prompt: "consent" },
+              client: { type: "operator" },
+              scopes: ["openid", "projects.read"],
+            },
+          })
+        )
+        .pipe(
+          Effect.provideService(CurrentInvocation, {
+            caller: {
+              function: undefined,
+              invocation: undefined,
+              worker: "projects",
+            },
+            functionId: "connect::services::register",
+            invocationId: "test",
+            within: undefined,
+          })
+        );
+      yield* press({ service: "mail", services: ["mail", "projects"] });
+      assert.deepEqual(yield* onIn("google-cloud"), ["projects"]);
     })
   );
 });
