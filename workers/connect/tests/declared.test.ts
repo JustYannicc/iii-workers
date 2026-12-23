@@ -1015,8 +1015,14 @@ test("a key given once keeps no account and is never checked: only its copy, and
     day: "numeric",
     month: "long",
   });
-  assert.deepEqual(declaredLines(row), [`Given to Network join on ${day}.`]);
-  assert.deepEqual(suiteLook(row), { label: "Given", status: "disconnected" });
+  assert.deepEqual(declaredLines(row), [
+    `Given to Network join on ${day}.`,
+    "iii can't check it. Whether it works shows when it's used.",
+  ]);
+  assert.deepEqual(suiteLook(row), {
+    label: "Not checked",
+    status: "disconnected",
+  });
 });
 
 test("a declared row says when its copy has one name, and wears the logo its declaration names only when the page has it", async () => {
@@ -1454,7 +1460,7 @@ test("a key given once that a script stored shows as given, and connect's own ro
     assert.ok(Exit.isSuccess(exit), String(exit));
     return suiteLook(rowOf(exit.value, [], "network-join")).label;
   };
-  assert.equal(await drawn(stored), "Given");
+  assert.equal(await drawn(stored), "Not checked");
   assert.equal(await drawn(empty), "Not given yet");
   assert.equal(stored.made.secrets.get("TS_AUTH_KEY"), "kept-by-hand");
   assert.deepEqual(stored.made.readersOf.get("TS_AUTH_KEY"), ["tailscale"]);
@@ -1481,7 +1487,7 @@ test("a stored key whose name is there but whose value cannot be read is said as
   assert.equal(suiteLook(away).label, "Can't check");
   assert.deepEqual(declaredLines(away), [KEPT_UNKNOWN]);
   const back = rowOf(exit.value.back, [], "network-join");
-  assert.equal(suiteLook(back).label, "Given");
+  assert.equal(suiteLook(back).label, "Not checked");
 });
 
 test("a stored value that cannot be the declared key is not given: the row says so, a paste still asks, and no answer holds it", async () => {
@@ -1526,7 +1532,7 @@ test("a stored value that cannot be the declared key is not given: the row says 
   );
   for (const right of fitting) {
     assert.equal(right.declared?.keptUnlike, undefined);
-    assert.equal(suiteLook(right).label, "Given");
+    assert.equal(suiteLook(right).label, "Not checked");
   }
 });
 
