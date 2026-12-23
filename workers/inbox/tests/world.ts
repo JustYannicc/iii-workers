@@ -51,6 +51,8 @@ export const world = (items: readonly NeedYouItem[] = []) => {
     beforeWrite: (): Effect.Effect<void> => Effect.void,
     nowhere: false,
     questionMessages: true,
+    /** The stored settings have not been read yet, so the defaults hold. */
+    settingsUnread: false,
     tooFast: false,
     lost: false,
     missed: false,
@@ -88,7 +90,9 @@ export const world = (items: readonly NeedYouItem[] = []) => {
                 : Layer.empty
             ),
             Layer.provide(
-              settings.of({ questionMessages: mode.questionMessages })
+              mode.settingsUnread
+                ? settings.layer
+                : settings.of({ questionMessages: mode.questionMessages })
             ),
             Layer.provideMerge(
               testLayer({

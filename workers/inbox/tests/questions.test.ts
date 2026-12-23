@@ -197,6 +197,16 @@ test("questions turned off send no message, a held call still does", async () =>
   assert.equal(notices.length, 2);
 });
 
+test("until the stored choice has been read, a question sends no message", async () => {
+  const { run, notices, mode } = world();
+  mode.settingsUnread = true;
+  await run("drafts", call(ask, request));
+  assert.equal(notices.length, 0);
+  mode.settingsUnread = false;
+  await run(browser, reconcile);
+  assert.equal(notices.length, 1);
+});
+
 test("a harness change prompts one notification without copying a session into automation history", async () => {
   const { run, events, notices } = world([
     {
