@@ -1,0 +1,168 @@
+// What the Connections page asks of other workers, asked of each of them once for every page that
+// wants it. Several open pages, and a page that reads again on each change, would otherwise each ask
+// every worker: callers at the same moment share one call, and a yes holds for a minute.
+// What a worker needs to be connected is fixed when it starts, so it is asked once per connection.
+import { Cache, Clock, Context, Effect, Exit, Layer, Option } from "effect";
+import { call, connectionsContract } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
+
+import type { webAccountsList } from "./callees.ts";
+import { webCanSignIn } from "./callees.ts";
+import { askListing } from "./web-homes.ts";
+import { workerSteps } from "./worker-steps.ts";
+
+/** How long the page's list waits for a worker to say whether a sign-in can start. */
+const AVAILABLE_TIMEOUT = "3 seconds";
+/** A yes: starting a sign-in asks the worker itself again, so an old yes starts nothing. */
+const YES_HOLDS = "1 minute";
+/** A no: what is missing may be back any moment. */
+const NO_HOLDS = "3 seconds";
+/** How long one worker has to say what it needs. */
+const DECLARED_WITHIN = "5 seconds";
+/** A worker that says nothing this long after it connected serves no declaration. */
+const SETTLED_MS = 60_000;
+/** More rows, sites or workers than one engine has. */
+const CAPACITY = 500;
+
+type Available = ReturnType<typeof workerSteps>["available"]["output"]["Type"];
+type Site = typeof webCanSignIn.output.Type;
+type Listing = typeof webAccountsList.output.Type;
+type Declaration = ReturnType<typeof connectionsContract>["output"]["Type"];
+
+/** A worker as the engine lists it. */
+export interface Connected {
+  readonly name: string;
+  /** The engine's id of this connection: another one after the worker starts again. */
+  readonly id?: string;
+  readonly connected_at_ms?: number | null;
+}
+
+interface Answers {
+  /** Whether a sign-in of a worker's service can start now; none when it did not say. */
+  readonly available: (
+    worker: string,
+    service: string
+  ) => Effect.Effect<Option.Option<Available>, never, IIIWorker>;
+  /** A worker came or went: whatever answered no is asked again. */
+  readonly forgetRefusals: Effect.Effect<void>;
+  /** Whether a website's sign-in can start now; none when web-sessions did not say. */
+  readonly site: (
+    site: string
+  ) => Effect.Effect<Option.Option<Site>, never, IIIWorker>;
+  /** What web-sessions lists of a website, its sign-in homes among it; none when it did not say. */
+  readonly listing: (
+    site: string
+  ) => Effect.Effect<Option.Option<Listing>, never, IIIWorker>;
+  /** What a running worker says it needs; none for one that says nothing. */
+  readonly declared: (
+    worker: Connected
+  ) => Effect.Effect<Option.Option<Declaration>, never, IIIWorker>;
+}
+
+export class SharedAnswers extends Context.Service<SharedAnswers, Answers>()(
+  "connect/SharedAnswers"
+) {}
+
+const rowKey = (worker: string, service: string) => `${worker} ${service}`;
+
+/** Answers to one question by what it is asked about, each a yes, a no or none at all. */
+const kept = <A>(
+  ask: (about: string) => Effect.Effect<Option.Option<A>, never, IIIWorker>,
+  isNo: (answer: Option.Option<A>) => boolean
+) =>
+  Effect.gen(function* keeping() {
+    const refused = new Set<string>();
+    const cache = yield* Cache.makeWith(
+      (about: string) =>
+        ask(about).pipe(
+          Effect.tap((answer) =>
+            Effect.sync(() => {
+              if (isNo(answer)) {
+                refused.add(about);
+              }
+            })
+          )
+        ),
+      {
+        capacity: CAPACITY,
+        requireServicesAt: "lookup",
+        timeToLive: (exit) =>
+          Exit.isSuccess(exit) && !isNo(exit.value) ? YES_HOLDS : NO_HOLDS,
+      }
+    );
+    return {
+      forgetRefusals: Effect.suspend(() => {
+        const asked = [...refused];
+        refused.clear();
+        return Effect.all(
+          asked.map((about) => Cache.invalidate(cache, about)),
+          { discard: true }
+        );
+      }),
+      of: (about: string) => Cache.get(cache, about),
+    };
+  });
+
+export const sharedAnswersLayer = Layer.effect(
+  SharedAnswers,
+  Effect.gen(function* sharedAnswers() {
+    const rows = yield* kept(
+      (key) => {
+        const [worker = "", service = ""] = key.split(" ");
+        return call(
+          workerSteps(worker).available,
+          { service },
+          { timeout: AVAILABLE_TIMEOUT }
+        ).pipe(Effect.option);
+      },
+      // The row takes no answer as a yes.
+      (answer) => Option.isSome(answer) && !answer.value.available
+    );
+    const sites = yield* kept(
+      (site) => call(webCanSignIn, { site }).pipe(Effect.option),
+      (answer) => Option.isNone(answer) || !answer.value.ready
+    );
+    const listings = yield* kept(askListing, Option.isNone);
+    const said = new Map<
+      string,
+      { readonly id: string; readonly declared: Option.Option<Declaration> }
+    >();
+    return SharedAnswers.of({
+      available: (worker, service) => rows.of(rowKey(worker, service)),
+      declared: ({ connected_at_ms: since, id, name }) =>
+        Effect.gen(function* declared() {
+          const before = said.get(name);
+          if (before !== undefined && before.id === id) {
+            return before.declared;
+          }
+          const answer = yield* call(
+            connectionsContract(name),
+            {},
+            { timeout: DECLARED_WITHIN }
+          ).pipe(
+            Effect.map((given) => ({ given: Option.some(given), ok: true })),
+            Effect.catch((error: CallFailed) =>
+              Effect.succeed({
+                given: Option.none<Declaration>(),
+                ok: error.code === "function_not_found",
+              })
+            )
+          );
+          // One that just connected may still be registering its functions.
+          const settled =
+            Option.isSome(answer.given) ||
+            (since !== undefined &&
+              since !== null &&
+              (yield* Clock.currentTimeMillis) - since > SETTLED_MS);
+          if (id !== undefined && answer.ok && settled) {
+            said.set(name, { declared: answer.given, id });
+          }
+          return answer.given;
+        }),
+      forgetRefusals: Effect.andThen(rows.forgetRefusals, sites.forgetRefusals),
+      listing: listings.of,
+      site: sites.of,
+    });
+  })
+);

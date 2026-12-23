@@ -20,6 +20,7 @@ import { configurationList, workersList } from "../src/callees.ts";
 import { listConnectionsLive } from "../src/connections-list.ts";
 import { listConnections } from "../src/contracts.ts";
 import { connectionsListPhrases } from "../src/phrases/connections-list.ts";
+import { sharedAnswersLayer } from "../src/shared-answers.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
 
 /** The engine lists these workers; `reader` and `exa` declare, `configuration` serves none. */
@@ -55,6 +56,7 @@ test("each installed worker's declaration is listed, and a worker that serves no
         Layer.mergeAll(
           engine,
           stockConnectionsLayer,
+          sharedAnswersLayer,
           Layer.sync(EvlogLogger, () => createLogger())
         )
       )
@@ -90,7 +92,9 @@ const listed = async (
   const asked: string[] = [];
   const inputs: unknown[] = [];
   const worker = Layer.mergeAll(
-    serve(listConnectionsLive).pipe(Layer.provide(stockConnectionsLayer)),
+    serve(listConnectionsLive).pipe(
+      Layer.provide([stockConnectionsLayer, sharedAnswersLayer])
+    ),
     serve(
       implement(workersList, () =>
         Effect.succeed({

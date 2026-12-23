@@ -44,6 +44,8 @@ rules:
   - "!connect::declared::status"
   - "!connect::limits"
   - "!connect::limits::on-changed"
+  - "!connect::clients::on-changed"
+  - "!connect::mcp-accounts::on-changed"
   # Only the Connections page reads the icons. Connect announces a change and cron refreshes them.
   - "!connect::site-icons::list"
   - "!connect::site-icons::on-changed"
@@ -91,6 +93,7 @@ rules:
   # A sign-in in iii's browser from the page: whether it can open there, and opening it. The
   # page's own; each refuses every caller but connect and its page.
   - "!connect::accounts::can-sign-in-here"
+  - "!connect::accounts::sign-in-readiness"
   - "!connect::accounts::sign-in-here"
   # A sign-in a service's own worker drives, from the page: its steps, stopping one, removing an
   # account and the list of them. What a step shows (a QR code, a code) works as a sign-in while it

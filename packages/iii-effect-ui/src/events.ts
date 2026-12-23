@@ -22,7 +22,7 @@ export const events = <I, O, E>(
 ): Stream.Stream<O, never, IIIWorker> =>
   Stream.callback<O, never, IIIWorker>((queue) => {
     const decode = Schema.decodeUnknownExit(contract.json.output);
-    return observeCalls([contract], (payload) => {
+    return observeCalls([{ function_id: contract.id }], (payload) => {
       const decoded = decode(payload);
       if (Exit.isSuccess(decoded)) {
         Queue.offerUnsafe(queue, decoded.value);

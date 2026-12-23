@@ -7,6 +7,7 @@ import { test } from "vitest";
 
 import { listConnectionsLive } from "../src/connections-list.ts";
 import { listConnections } from "../src/contracts.ts";
+import { sharedAnswersLayer } from "../src/shared-answers.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
 
 const provider = "judge-typesafe";
@@ -66,7 +67,7 @@ const world = (
     },
   });
   const layer = serve(listConnectionsLive).pipe(
-    Layer.provide(stockConnectionsLayer),
+    Layer.provide([stockConnectionsLayer, sharedAnswersLayer]),
     Layer.provideMerge(engine)
   );
   return { calls, inputs, layer };

@@ -5,7 +5,7 @@ import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { fakeConsole } from "iii-effect-ui/testing";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import {
   CHECK_NOW,
@@ -83,9 +83,17 @@ test("the page reads where keys are kept asking nothing new, and Check now asks 
   assert.equal(vaultStatus(answer), undefined);
   answer = SERVER;
   await console.fire("connect::keeper::on-settings-changed", {});
-  await settled(registry, keeperRead);
-  const changed = registry.get(keeperShown);
-  assert.deepEqual(changed._tag === "Success" ? changed.value : null, SERVER);
+  // The second change within a second is read when that second is over.
+  await vi.waitFor(
+    () => {
+      const changed = registry.get(keeperShown);
+      assert.deepEqual(
+        changed._tag === "Success" ? changed.value : null,
+        SERVER
+      );
+    },
+    { timeout: 5000 }
+  );
   assert.deepEqual(console.calls.at(-1)?.payload, {});
   unmount();
 });

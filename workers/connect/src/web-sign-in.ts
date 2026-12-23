@@ -18,6 +18,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { Attempts } from "./attempts.ts";
+import type { webAccountsList } from "./callees.ts";
 import {
   tailscaleConfigurationId,
   webCanSignIn,
@@ -36,7 +37,7 @@ import { signInFailed } from "./failures.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { mayStart, notYet, findForStart } from "./start-service.ts";
-import { homesOf } from "./web-homes.ts";
+import { askListing, homesOf, keeperLists } from "./web-homes.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 import {
   appChoices,
@@ -171,7 +172,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     const { origin, app_account: chosen } = choice;
     if (
       origin !== undefined &&
-      !(yield* homesOf(site)).homes.includes(origin)
+      !(yield* homesOf(site, keeperLists, askListing)).homes.includes(origin)
     ) {
       return yield* signInFailed(
         "service",
@@ -349,20 +350,46 @@ export const tailscaleConfigurationLayer = Layer.effect(
   )
 );
 
-export const webCanSignInLive = implement(webCanSignInFn, (input) =>
-  Effect.gen(function* webCanSignInHandler() {
-    const log = yield* EvlogLogger;
-    const service = yield* findService(input.service);
+/** Whether a worker that keeps web sessions answers connect now: the same for every website. */
+export const keeperServes = servedByKeeper(webCanSignIn.id);
+
+/** How the readiness of a website is asked: directly for one, shared by every row and page for all. */
+export interface WebAsks<E, R> {
+  /** Whether a keeper answers connect whether a sign-in can start (keeperServes). */
+  readonly serves: Effect.Effect<boolean, E, R>;
+  /** Whether it answers what it lists (keeperLists). */
+  readonly lists: Effect.Effect<boolean, E, R>;
+  readonly site: (
+    site: string
+  ) => Effect.Effect<Option.Option<typeof webCanSignIn.output.Type>, never, R>;
+  readonly listing: (
+    site: string
+  ) => Effect.Effect<
+    Option.Option<typeof webAccountsList.output.Type>,
+    never,
+    R
+  >;
+}
+
+const askedNow = {
+  listing: askListing,
+  lists: keeperLists,
+  serves: keeperServes,
+  site: (site: string) => call(webCanSignIn, { site }).pipe(Effect.option),
+};
+
+/** Whether a web account's sign-in can start now, as the page is told. */
+export const webAnswer = <E, R>(service: Service, asks: WebAsks<E, R>) =>
+  Effect.gen(function* answering() {
     const waiting = notYet(service);
     if (waiting !== undefined) {
       return { ready: false, reason: waiting.text };
     }
     const site = yield* siteOf(service);
-    log.set({ connect: { service: service.id, site } });
-    if (!(yield* servedByKeeper(webCanSignIn.id))) {
+    if (!(yield* asks.serves)) {
       return notReady("no_keeper");
     }
-    const answer = yield* call(webCanSignIn, { site }).pipe(Effect.option);
+    const answer = yield* asks.site(site);
     if (Option.isNone(answer)) {
       return notReady("not_answered");
     }
@@ -371,7 +398,7 @@ export const webCanSignInLive = implement(webCanSignInFn, (input) =>
       if (Option.isNone(choices)) {
         return notReady("other");
       }
-      const options = yield* homesOf(site);
+      const options = yield* homesOf(site, asks.lists, asks.listing);
       const ready = { ready: true, ...choices.value };
       return options.homes.length === 0 ? ready : { ...ready, ...options };
     }
@@ -389,6 +416,13 @@ export const webCanSignInLive = implement(webCanSignInFn, (input) =>
           },
         }
       : row;
+  });
+
+export const webCanSignInLive = implement(webCanSignInFn, (input) =>
+  Effect.gen(function* webCanSignInHandler() {
+    const service = yield* findService(input.service);
+    (yield* EvlogLogger).set({ connect: { service: service.id } });
+    return yield* webAnswer(service, askedNow);
   })
 );
 

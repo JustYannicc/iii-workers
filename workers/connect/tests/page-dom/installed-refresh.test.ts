@@ -178,7 +178,13 @@ test("the mounted list drops a stopped provider and shows it again on restart", 
   await act(async () => {
     await client.fire(stepsWorkersChanged.id, {});
   });
-  assert.match(row()?.textContent ?? "", /Connected/u);
+  // The second change within a second is read when that second is over.
+  await vi.waitFor(
+    () => {
+      assert.match(row()?.textContent ?? "", /Connected/u);
+    },
+    { timeout: 5000 }
+  );
 });
 
 test.each([true, false])(

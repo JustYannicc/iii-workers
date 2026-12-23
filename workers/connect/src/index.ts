@@ -8,6 +8,7 @@ import { withLogger } from "evlog/effect";
 import {
   call,
   defineFunction,
+  implement,
   layer,
   observe,
   runMain,
@@ -34,6 +35,7 @@ import {
   accountChanged,
   checkAccounts,
   keeperSettingsChanged,
+  mcpAccountsChanged,
   stepsWorkersChanged,
   webAccountChanged,
 } from "./contracts.ts";
@@ -119,6 +121,7 @@ import { mcpAccountsManageLive } from "./mcp-manual.ts";
 import { mcpAccountsRenameLive } from "./mcp-rename.ts";
 import {
   addClientLive,
+  clientsChangedLive,
   keepClientSecretLive,
   removeClientLive,
   setClientLive,
@@ -143,11 +146,13 @@ import { pinsChecked, removeServiceLive } from "./service-owners.ts";
 import { listServicesLive, registerServiceLive } from "./services.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
+import { sharedAnswersLayer } from "./shared-answers.ts";
 import {
   canSignInHereLive,
   signInHereLive,
   signInTabsLive,
 } from "./sign-in-here.ts";
+import { signInReadinessLive } from "./sign-in-readiness.ts";
 import { signInTabLive } from "./sign-in-tab.ts";
 import { signInsLive } from "./sign-in.ts";
 import { rolesLive } from "./signed.ts";
@@ -304,6 +309,7 @@ const functions = serve(
   keepClientSecretLive,
   setClientLive,
   addClientLive,
+  clientsChangedLive,
   updateClientLive,
   removeClientLive,
   accountChangedLive,
@@ -323,6 +329,7 @@ const functions = serve(
   webCanSignInLive,
   webSignInLive,
   canSignInHereLive,
+  signInReadinessLive,
   signInHereLive,
   webContinueLive,
   webCheckLive,
@@ -341,6 +348,7 @@ const functions = serve(
   stepsForgetLive,
   stepsRenameLive,
   stepsWorkersChangedLive,
+  implement(mcpAccountsChanged, () => Effect.succeed({})),
   declaredStatusLive,
   replaceConsentLive
 );
@@ -409,6 +417,16 @@ const observers = Layer.effectDiscard(
     ).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("the engine's worker changes are not observed", cause)
+      ),
+      Effect.forkScoped
+    );
+    // mcp-client keeps the accounts of MCP servers, and says when one of them changed.
+    yield* observe(
+      { function_id: "mcp-client::on-servers-changed" },
+      mcpAccountsChanged
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("mcp-client's changes are not observed", cause)
       ),
       Effect.forkScoped
     );
@@ -486,6 +504,7 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
       publicUrl,
       operatorLayer(),
       stepSignInsLayer,
+      sharedAnswersLayer,
       stockConnectionsLayer,
       tailscaleConfigurationLayer,
       declaredAttemptsLive,

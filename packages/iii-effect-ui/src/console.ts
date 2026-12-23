@@ -5,6 +5,7 @@ import type { ExtensionIii } from "@iii-dev/console-ui";
 import { errorCode, errorMessage } from "@iii-dev/console-ui/format";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { constVoid } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -94,14 +95,27 @@ export const consoleWorker = (iii: ExtensionIii): Layer.Layer<IIIWorker> =>
         }),
         (dispose) => Effect.sync(dispose)
       ).pipe(Effect.asVoid),
-    // The console's client says only that its connection changed, not whether it is back.
+    // The browser SDK hands a new listener its state at once, and then every change of it: back is
+    // connected after having been connected and lost. An older console has no listener.
     reconnects: Stream.callback<undefined>((queue) =>
       Effect.acquireRelease(
-        Effect.sync(() =>
-          iii.addConnectionStateListener(() => {
-            Queue.offerUnsafe(queue, undefined);
-          })
-        ),
+        Effect.sync(() => {
+          let lost: boolean | undefined;
+          try {
+            return iii.addConnectionStateListener((state) => {
+              if (state !== "connected") {
+                lost = lost === undefined ? undefined : true;
+                return;
+              }
+              if (lost === true) {
+                Queue.offerUnsafe(queue, undefined);
+              }
+              lost = false;
+            });
+          } catch {
+            return constVoid;
+          }
+        }),
         (remove) => Effect.sync(remove)
       )
     ),

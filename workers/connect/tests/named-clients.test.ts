@@ -9,7 +9,12 @@ import { stateSet, stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { findAccount, services, signsInAt } from "../src/accounts.ts";
-import { addClient, listClients, updateClient } from "../src/contracts.ts";
+import {
+  addClient,
+  clientsChanged,
+  listClients,
+  updateClient,
+} from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { importLive } from "../src/importer.ts";
@@ -917,4 +922,43 @@ test("only connect's page may add a client: another worker and an agent's sessio
   const page = await addAs("browser:console-1");
   assert.ok(Exit.isSuccess(page), String(page));
   assert.equal(page.value.name, "Work");
+});
+
+test("an app added or changed is told to every open page by its suite alone, a refused one to nobody", async () => {
+  const told: unknown[] = [];
+  const { close, run } = open(
+    makeWorld({}, (request, proceed) => {
+      if (request.functionId === clientsChanged.id) {
+        told.push(request.payload);
+      }
+      return proceed;
+    })
+  );
+  onTestFinished(close);
+  const exit = await run(
+    Effect.gen(function* saving() {
+      yield* services.set(desk.id, desk);
+      const added = yield* addClientLive.handler({
+        client_id: "example-app",
+        name: "Example",
+        secret: { pasted: "example-secret" },
+        suite: desk.id,
+      });
+      assert.deepEqual(told, [{ suite: desk.id }]);
+      yield* updateClientLive.handler({
+        client_ref: added.client_ref,
+        name: "Renamed",
+        suite: desk.id,
+      });
+      yield* Effect.flip(
+        addClientLive.handler({
+          client_id: "another-app",
+          name: "Renamed",
+          suite: desk.id,
+        })
+      );
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(told, [{ suite: desk.id }, { suite: desk.id }]);
 });

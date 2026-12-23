@@ -50,7 +50,7 @@ const CHANGES = [
   "connect::clients::set",
   "connect::clients::remove",
   "connect::accounts::link",
-  "connect::accounts::link-new-key",
+  "connect::clients::on-changed",
   "connect::inputs::on-changed",
   "connect::inputs::remove",
 ];
