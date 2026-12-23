@@ -89,15 +89,40 @@ interface ReportedLimits {
   readonly windows: readonly (Counter & { readonly bucket: string })[];
 }
 
+const plans = new Map([
+  ["claude", { short: "five_hour", week: "seven_day", names }],
+  [
+    "codex",
+    {
+      short: "primary",
+      week: "secondary",
+      names: new Set(["primary", "secondary"]),
+    },
+  ],
+]);
+
 // A dropped counter on its own does not establish a plan without a session.
 const completeDatedLimits = ({ provider, windows }: ReportedLimits) => {
+  const plan = plans.get(provider);
   const reported = new Set(
     windows.map((w) => w.bucket.slice(w.bucket.lastIndexOf("-") + 1))
   );
-  if (provider !== "claude" || ![...reported].some((name) => names.has(name))) {
+  if (!plan || ![...reported].some((name) => plan.names.has(name))) {
     return true;
   }
-  return reported.has("five_hour") && reported.has("seven_day");
+  return reported.has(plan.short) && reported.has(plan.week);
+};
+
+// Codex has no further weeks, and always dates the one it reports.
+const codexWeekAlone = ({ windows, observedAt }: ReportedLimits) => {
+  const [week] = windows;
+  return (
+    windows.length === 1 &&
+    week !== undefined &&
+    /^[a-z][a-z0-9-]{0,47}-secondary$/u.test(week.bucket) &&
+    week.resetAt !== null &&
+    !invalidTerms(week, "secondary", observedAt, week.observedAt)
+  );
 };
 
 // Only the proxy can attest to a plan without a session limit, and only its
@@ -112,6 +137,9 @@ export const validUndatedLimits = (route: ReportedLimits) => {
   }
   if (route.billing !== "quota" || route.quotaScope !== undefined) {
     return false;
+  }
+  if (route.provider === "codex") {
+    return codexWeekAlone(route);
   }
   if (route.provider !== "claude" || route.windows.length > names.size) {
     return false;
