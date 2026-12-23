@@ -1,6 +1,6 @@
 // What lets others see a board, or see it again: opening one up, bringing one back and moving one to
-// another Workspace. Each waits for the person's approval, then checks the
-// board is the one they read about.
+// another Workspace. Each waits for the person's approval, then checks the board is the one they read
+// about.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
@@ -44,7 +44,6 @@ const withoutGuests = Effect.fnUntraced(function* withoutGuests(
   board: string,
   workspace: string
 ) {
-  yield* requireScope(account, "read:organization:trello");
   const guests = yield* service
     .send({
       account,
@@ -89,6 +88,7 @@ export const reopenBoardLive = implement(
         name: board_name,
       });
       if (idOrganization !== null) {
+        yield* requireScope(account, "read:organization:trello");
         yield* withoutGuests(account, id, idOrganization);
       }
       return yield* sendChange(account, board_id, { closed: false });
