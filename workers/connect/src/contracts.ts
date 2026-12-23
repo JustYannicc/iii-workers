@@ -4075,7 +4075,7 @@ export const webCanSignInFn = defineFunction({
 export const webSignInFn = defineFunction({
   callers: "app",
   description:
-    "Starts signing a web account in from connect's page: connect keeps the account waiting and the worker that keeps web sessions opens a private tab in iii's Browser app, where the person signs in and presses Continue. Signing a connected account in again replaces its session. For connect's own page.",
+    "Starts signing a web account in from connect's page: connect keeps the account waiting and the worker that keeps web sessions opens a private tab in iii's Browser app, where the person signs in. Signing a connected account in again replaces its session. For connect's own page.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::web-sign-in",
   input: Schema.Struct({
@@ -4104,7 +4104,7 @@ export const webSignInFn = defineFunction({
     expires_at: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "When the tab stops waiting (ISO 8601): the account needs a sign-in again if Continue was not pressed by then.",
+          "When the tab stops waiting (ISO 8601): the account needs a sign-in again if it was not finished by then.",
       })
     ),
     state: Schema.Literals(["connected", "signing_in"]),
@@ -4125,7 +4125,7 @@ export const webSignInFn = defineFunction({
 export const webContinueFn = defineFunction({
   callers: "app",
   description:
-    "Presses Continue on a web account's waiting sign-in, once the person has signed in in iii's Browser app: the account then turns connected or needs a sign-in. For connect's own page.",
+    "Presses “I'm signed in” on a web account's waiting sign-in, once the person has signed in in iii's Browser app: the account then turns connected or needs a sign-in. For connect's own page.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::web-continue",
   input: Schema.Struct({ account: AccountLabel, service: ServiceId }),

@@ -560,6 +560,22 @@ test("a kept sign-in gives way before the account's own session does", () => {
   );
 });
 
+test("a large entry of the working session outlasts every entry of a kept sign-in", () => {
+  const at = "https://shop.example.com";
+  const { text } = fitted(
+    {
+      session: { ...session, storage: { [at]: { "persist:root": noise(20) } } },
+      unconfirmed: {
+        ...waiting,
+        session: { ...session, storage: { [at]: small(60) } },
+      },
+    },
+    JSON.stringify
+  );
+  assert.ok(text !== undefined);
+  assert.match(unpacked(text), /"persist:root"/u);
+});
+
 test("cookies too large for a secret fail the save and leave the account's place as it was", async () => {
   const { bytes, result } = await roundTrip({
     ...session,

@@ -302,8 +302,8 @@ test("Continue pressed without signing in connects nothing, and giving up then l
 });
 
 for (const [feedRedirect, why] of [
-  // The page it lands on shows no sign-in form, so the sign-in is kept to check again.
-  ["/uas/login", "not_confirmed"],
+  // LinkedIn's own sign-in page: nobody is in there, whatever it shows.
+  ["/uas/login", "sign_in_incomplete"],
   ["/checkpoint/challenge/abc", "confirm_identity"],
   ["/security/challenge", "confirm_identity"],
   ["/consent/", "consent"],

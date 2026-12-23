@@ -293,3 +293,31 @@ test("a tab closed before Continue leaves an incomplete sign-in", async () => {
   assert.equal(result.success.accounts[0]?.why, "sign_in_incomplete");
   assert.equal(h.kept.size, 0);
 });
+
+test("a manager reads the open tab and its time limit, and no tab once it is closed", async () => {
+  const h = harness();
+  const pressed = Promise.withResolvers<boolean>();
+  h.browser.person = async () => await pressed.promise;
+  const listed = call(listAccounts, { include_active: true }).pipe(
+    Effect.map(({ accounts }) => accounts[0])
+  );
+  const result = await h.run(
+    Effect.gen(function* open() {
+      yield* call(register, describeStandIn(site.origin));
+      const started = yield* call(signIn, as);
+      const during = yield* listed;
+      assert.equal(during?.active_sign_in, started.sign_in_id);
+      assert.equal(during?.active_tab, started.tab);
+      assert.ok(Date.parse(during?.active_until ?? "") > Date.now());
+      h.browser.close();
+      const after = yield* until(
+        "the sign-in to end",
+        listed,
+        (row) => row?.active_sign_in === null
+      );
+      assert.equal(after?.active_tab, undefined);
+      assert.equal(after?.active_until, undefined);
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+});

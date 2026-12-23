@@ -582,6 +582,9 @@ export const fakeBrowser = (
       go: (target) => run("go", async () => await load("GET", target)),
       handoff: (instructions, timeoutMs) =>
         Effect.gen(function* handingOff() {
+          if (!tabs.has(id)) {
+            return yield* new BrowserFailed({ reason: "no such tab" });
+          }
           // Continue pressed from outside the tab (confirm) ends the wait as the banner does.
           const pressed = yield* Deferred.make<boolean>();
           handOffs.push(pressed);

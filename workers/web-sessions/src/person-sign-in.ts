@@ -30,7 +30,7 @@ import {
 } from "./sign-in-banner.ts";
 import { noticing } from "./sign-in-notice.ts";
 import { openSignIn } from "./sign-in-page.ts";
-import { afterLastTab, waitsForPerson } from "./sign-in-ready.ts";
+import { afterLastTab, tabIsGone, waitsForPerson } from "./sign-in-ready.ts";
 import { isOpen, pressable, waitForEnd } from "./sign-in-wait.ts";
 import { Sessions } from "./store.ts";
 import { verdictOf } from "./verdict.ts";
@@ -144,16 +144,22 @@ export const byPerson = (
       Effect.raceFirst(replaced, notice.next),
       deadline
     );
+    /** iii noticed them, and the check did not say no: never lost when the tab or the time ends. */
+    let seemsIn = false;
     // They may have closed it because they were done: the site decides before anything fails.
     const closed = Effect.gen(function* afterClosing() {
+      yield* tabIsGone(rec);
       const left = notice.held();
       const settled =
         left !== undefined &&
-        (yield* savedOnceClosed(site, rec, left, finished));
+        (yield* savedOnceClosed(
+          site,
+          rec,
+          { ...left, seemsIn: seemsIn || left.seemsIn },
+          finished
+        ));
       return yield* settled ? Effect.void : failed("sign_in_incomplete");
     });
-    /** iii noticed them, and the check could not tell: kept when their time is up, never lost. */
-    let seemsIn = false;
     for (;;) {
       const end = yield* waits(words);
       if (end === "replaced") {
@@ -178,7 +184,7 @@ export const byPerson = (
         }
         // Signed in, but the page moved before it was read: kept like one no check confirmed.
       }
-      seemsIn ||= end === "noticed" && verdict.answer === "unknown";
+      seemsIn ||= end === "noticed" && verdict.answer !== "no";
       const toDo = yield* whatIsLeft(tab, site, verdict, take, {
         early: early === "again",
         end,
