@@ -18,6 +18,7 @@ const itemBase = (source: NeedYouItem) => ({
 /** A held call whose details could not be read: it waits, and nothing more is said of it. */
 const unreadCall = (source: NeedYouItem): Item => {
   const outside = isOutside(source);
+  const { function_call_id: functionCallId } = source.ref;
   return {
     ...itemBase(source),
     // The harness's own words for it could hold a name whoever asks chose.
@@ -28,6 +29,9 @@ const unreadCall = (source: NeedYouItem): Item => {
     status: "open",
     title: "A held call",
     ...(outside && { outsideChat: true }),
+    // Names the call, so that the next request under it is told as one of its own.
+    ...(source.kind === "approval" &&
+      functionCallId !== undefined && { functionCallId }),
   };
 };
 

@@ -294,6 +294,27 @@ test("an answer sent from anywhere but this page decides nothing and leaves the 
   assert.match(done.html, /This one call was released/u);
 });
 
+test("opening the link decides nothing, however often, and after the answer says it no longer waits", async () => {
+  const { answer, gate, open } = await world();
+  await open();
+  await open();
+  await open("/decide");
+  assert.deepEqual(gate.told, []);
+  assert.deepEqual(gate.released, []);
+  const shown = await open();
+  await answer(tokenOf(shown.html), "deny");
+  for (const _again of [1, 2]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, as a phone would.
+    const late = await open();
+    assert.equal(late.status, 404);
+    assert.match(late.html, /This is no longer waiting/u);
+    assert.match(late.html, /decided already, or the agent stopped/u);
+    assert.ok(!late.html.includes("<form"));
+    assert.ok(!late.html.includes("Hello"));
+  }
+  assert.deepEqual(gate.told, ["deny"]);
+});
+
 test("a call that changed after it was shown does not run", async () => {
   const { answer, gate, open } = await world();
   const shown = await open();
