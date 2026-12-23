@@ -1,11 +1,18 @@
 // Claude's limit resets: the grants its usage answer lists, and the claim that uses one.
 // Follows T3 Code (https://github.com/pingdotgg/t3code, apps/server/src/provider/claudeResetCredits.ts),
 // Copyright (c) 2026 T3 Tools Inc., MIT; see NOTICE.
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { toUtc } from "./limits.ts";
 import { ended, MaybeMoment, windowOf } from "./resets-ask.ts";
-import type { Ask, Grant, Reading, Unknown, Vendor } from "./resets-ask.ts";
+import type {
+  Ask,
+  Grant,
+  Limits,
+  Reading,
+  Unknown,
+  Vendor,
+} from "./resets-ask.ts";
 import type { Reset } from "./resets-contract.ts";
 
 const PROFILE = "https://api.anthropic.com/api/oauth/profile";
@@ -54,6 +61,8 @@ const ClaudeUsage = Schema.Struct({
     )
   ),
 });
+
+const decodeUsage = Schema.decodeUnknownOption(ClaudeUsage);
 
 const BY_TYPE = new Map<string, Reset["refills"]>([
   ["fable", "fable"],
@@ -123,48 +132,6 @@ const blockedOf = (
   };
 };
 
-const readClaude = (ask: Ask, now: number) =>
-  Effect.gen(function* readClaudeResets() {
-    // The proxy keeps the organization with the sign-in but does not list it, so the account's own
-    // profile says which one the reset belongs to.
-    const profile = yield* ask(PROFILE, Profile);
-    const organization = profile.organization?.uuid;
-    const holder = profile.account?.uuid;
-    if (!(isUuid(organization) && isUuid(holder))) {
-      return yield* Effect.fail<Unknown>("no_organization");
-    }
-    const { cedar_ember: offered } = yield* ask(USAGE, ClaudeUsage);
-    if (offered === undefined || offered === null) {
-      return yield* Effect.fail<Unknown>("not_in_answer");
-    }
-    const listed = offered.eligible ? (offered.grants ?? []) : [];
-    const grants: Grant[] = [];
-    let unreadable = 0;
-    for (const raw of listed) {
-      const grant = decodeClaudeGrant(raw);
-      if (grant._tag === "None") {
-        unreadable += 1;
-      } else if (
-        grant.value.resets_left > 0 &&
-        !ended(grant.value.ends_at, now)
-      ) {
-        grants.push({
-          ...blockedOf(grant.value, now),
-          id: grant.value.id,
-          left: grant.value.resets_left,
-          refills: refillsOf(grant.value),
-          until: toUtc(grant.value.ends_at),
-        });
-      }
-    }
-    return {
-      grants,
-      identity: `${organization}/${holder}`,
-      organization,
-      unreadable,
-    } satisfies Reading;
-  });
-
 const ClaudeWindow = Schema.optionalKey(
   Schema.NullOr(
     Schema.Struct({
@@ -197,6 +164,79 @@ const ClaudeLimits = Schema.Struct({
   ),
   seven_day: ClaudeWindow,
 });
+const decodeLimits = Schema.decodeUnknownOption(ClaudeLimits);
+
+const windowsOf = (usage: typeof ClaudeLimits.Type): Limits["windows"] => [
+  ...windowOf(
+    "5h",
+    usage.five_hour?.utilization,
+    toUtc(usage.five_hour?.resets_at)
+  ),
+  ...windowOf(
+    "7d",
+    usage.seven_day?.utilization,
+    toUtc(usage.seven_day?.resets_at)
+  ),
+  ...(usage.limits ?? []).flatMap((limit) =>
+    limit.kind === "weekly_scoped" && limit.scope?.model
+      ? windowOf(
+          `7d_${limit.scope.model.display_name}`,
+          limit.percent,
+          toUtc(limit.resets_at)
+        )
+      : []
+  ),
+];
+
+const readClaude = (ask: Ask, now: number) =>
+  Effect.gen(function* readClaudeResets() {
+    // The proxy keeps the organization with the sign-in but does not list it, so the account's own
+    // profile says which one the reset belongs to.
+    const profile = yield* ask(PROFILE, Profile);
+    const organization = profile.organization?.uuid;
+    const holder = profile.account?.uuid;
+    if (!(isUuid(organization) && isUuid(holder))) {
+      return yield* Effect.fail<Unknown>("no_organization");
+    }
+    const answer = yield* ask(USAGE, Schema.Unknown);
+    const usage = decodeUsage(answer);
+    if (Option.isNone(usage)) {
+      return yield* Effect.fail<Unknown>("unreadable");
+    }
+    const { cedar_ember: offered } = usage.value;
+    if (offered === undefined || offered === null) {
+      return yield* Effect.fail<Unknown>("not_in_answer");
+    }
+    const listed = offered.eligible ? (offered.grants ?? []) : [];
+    const grants: Grant[] = [];
+    let unreadable = 0;
+    for (const raw of listed) {
+      const grant = decodeClaudeGrant(raw);
+      if (grant._tag === "None") {
+        unreadable += 1;
+      } else if (
+        grant.value.resets_left > 0 &&
+        !ended(grant.value.ends_at, now)
+      ) {
+        grants.push({
+          ...blockedOf(grant.value, now),
+          id: grant.value.id,
+          left: grant.value.resets_left,
+          refills: refillsOf(grant.value),
+          until: toUtc(grant.value.ends_at),
+        });
+      }
+    }
+    return {
+      grants,
+      identity: `${organization}/${holder}`,
+      organization,
+      unreadable,
+      windows: Option.getOrUndefined(
+        Option.map(decodeLimits(answer), (limits) => windowsOf(limits))
+      ),
+    } satisfies Reading;
+  });
 
 const Claimed = Schema.fromJsonString(Schema.Struct({ result: Schema.String }));
 const decodeClaimed = Schema.decodeUnknownOption(Claimed);
@@ -209,29 +249,7 @@ export const claude: Vendor = {
     "anthropic-beta": "oauth-2025-04-20",
   }),
   limits: (ask) =>
-    ask(USAGE, ClaudeLimits).pipe(
-      Effect.map((usage) => [
-        ...windowOf(
-          "5h",
-          usage.five_hour?.utilization,
-          toUtc(usage.five_hour?.resets_at)
-        ),
-        ...windowOf(
-          "7d",
-          usage.seven_day?.utilization,
-          toUtc(usage.seven_day?.resets_at)
-        ),
-        ...(usage.limits ?? []).flatMap((limit) =>
-          limit.kind === "weekly_scoped" && limit.scope?.model
-            ? windowOf(
-                `7d_${limit.scope.model.display_name}`,
-                limit.percent,
-                toUtc(limit.resets_at)
-              )
-            : []
-        ),
-      ])
-    ),
+    ask(USAGE, ClaudeLimits).pipe(Effect.map((usage) => windowsOf(usage))),
   read: (ask, _file, now) => readClaude(ask, now),
   // The organization is a checked UUID, so the address stays the one written here.
   use: ({ organization = "" }, grant, request) => ({

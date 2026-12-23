@@ -18,6 +18,7 @@ export const ResetFiles = Schema.Struct({
       account_type: Schema.optionalKey(Schema.String),
       auth_index: Schema.String,
       disabled: Schema.optionalKey(Schema.Boolean),
+      email: Schema.optionalKey(Schema.NullOr(Schema.String)),
       id_token: Schema.optionalKey(
         Schema.Struct({ chatgpt_account_id: Schema.optionalKey(Schema.String) })
       ),
@@ -37,10 +38,12 @@ export interface Grant extends Pick<Reset, "blocked" | "from" | "says"> {
 
 export interface Reading {
   readonly grants: readonly Grant[];
-  /** The vendor's own ids for the account; only ever hashed or sent back to the vendor. */
+  /** What tells the account from every other, only ever hashed. */
   readonly identity: string;
   readonly organization?: string;
   readonly unreadable: number;
+  /** The limits, when the vendor states them in the same answer. */
+  readonly windows?: Limits["windows"] | undefined;
 }
 
 /** One use, ready to send: where to, and what the vendor asks for. */

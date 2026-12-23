@@ -8,7 +8,7 @@ import type { Account } from "../src/types.ts";
 import { stamp } from "./usage-rows.ts";
 
 const DAY = 86_400_000;
-const SCENES = ["available", "lost", "none", "unknown"] as const;
+const SCENES = ["available", "lost", "moved", "none", "unknown"] as const;
 export type ResetScene = (typeof SCENES)[number];
 
 export const sceneOf = (name: string | null): ResetScene =>
@@ -17,8 +17,8 @@ export const sceneOf = (name: string | null): ResetScene =>
 const claudeResets = (left: number) => [
   {
     batches: [
-      { left: 1, until: stamp(5 * DAY) },
-      ...(left > 1 ? [{ left: left - 1, until: stamp(20 * DAY) }] : []),
+      ...(left > 1 ? [{ left: 1, until: stamp(5 * DAY) }] : []),
+      { left: 1, until: stamp(20 * DAY) },
     ],
     left,
     offer: `week-${left}`,
@@ -32,6 +32,8 @@ const claudeResets = (left: number) => [
   },
 ];
 
+const UNKNOWN = { claude: "no_organization", codex: "signed_out" } as const;
+
 const codexResets = [
   {
     batches: [{ left: 1, until: stamp(9 * DAY) }],
@@ -41,6 +43,18 @@ const codexResets = [
     says: "Reset your current usage limits",
   },
 ];
+
+const before = (provider: "claude" | "codex") => ({
+  observedAt: stamp(0),
+  signals: {},
+  windows:
+    provider === "claude"
+      ? [
+          { name: "5h", resetsAt: stamp(2 * 3_600_000), usedPercent: 61 },
+          { name: "7d", resetsAt: stamp(4 * DAY), usedPercent: 88 },
+        ]
+      : [{ name: "primary", usedPercent: 97, windowMinutes: 10_080 }],
+});
 
 const fresh = (): ResetResult => ({
   limits: {
@@ -56,8 +70,8 @@ const fresh = (): ResetResult => ({
 });
 
 export const fixtureResets = (scene: ResetScene = "available") => {
-  let left = 2;
-  let sent = false;
+  /** The account a reset was sent for, if one was. */
+  let usedOn: string | undefined;
   const entryOf = (
     { enabled, index }: Account,
     provider: "claude" | "codex"
@@ -66,14 +80,17 @@ export const fixtureResets = (scene: ResetScene = "available") => {
       return {
         index,
         provider,
-        reason: enabled ? "no_organization" : "turned_off",
+        reason: enabled ? UNKNOWN[provider] : "turned_off",
         state: "unknown",
       };
     }
-    const all = provider === "claude" ? claudeResets(left) : codexResets;
+    const all =
+      provider === "claude"
+        ? claudeResets(index === usedOn && scene !== "lost" ? 1 : 2)
+        : codexResets;
     const resets = scene === "none" ? [] : all;
     const entry = { account: "a", index, provider, state: "read" } as const;
-    return sent && scene === "lost"
+    return index === usedOn && scene === "lost"
       ? {
           ...entry,
           resets: resets.map(({ offer: _held, ...reset }) => reset),
@@ -82,21 +99,33 @@ export const fixtureResets = (scene: ResetScene = "available") => {
       : { ...entry, resets };
   };
   return {
-    list: (accounts: readonly Account[]) => ({
-      accounts: accounts.flatMap((account) =>
-        account.kind === "claude" || account.kind === "codex"
-          ? [entryOf(account, account.kind)]
-          : []
-      ),
+    list: (accounts: readonly Account[], index?: string) => ({
+      accounts: accounts.flatMap((account) => {
+        const { kind } = account;
+        if (
+          (kind !== "claude" && kind !== "codex") ||
+          (index !== undefined && index !== account.index)
+        ) {
+          return [];
+        }
+        const entry = entryOf(account, kind);
+        if (index === undefined || entry.state === "unknown") {
+          return [entry];
+        }
+        return [
+          scene === "moved"
+            ? { ...entry, resets: [] }
+            : { ...entry, limits: before(kind) },
+        ];
+      }),
       instance: "fixture",
       readAt: stamp(0),
     }),
-    use: (_input: typeof resetUse.input.Type): ResetResult => {
-      sent = true;
+    use: ({ index }: typeof resetUse.input.Type): ResetResult => {
+      usedOn = index;
       if (scene === "lost") {
         return { outcome: "no_answer", provider: "claude" };
       }
-      left -= 1;
       return fresh();
     },
   };

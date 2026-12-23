@@ -1,5 +1,4 @@
 import { Button } from "@iii-dev/console-ui";
-import type { useConfirm } from "@iii-dev/console-ui";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
@@ -12,18 +11,15 @@ import { RefreshCw } from "lucide-react";
 // that uses one after a question. Only the latest reading is shown: while it is read again no
 // button works, and after a failed read nothing older is passed off as current.
 import { ResetRefused } from "../../src/resets-contract.ts";
-import type {
-  AccountResets,
-  Reset,
-  ResetResult,
-} from "../../src/resets-contract.ts";
+import type { AccountResets, ResetResult } from "../../src/resets-contract.ts";
 import { accountName } from "./account-name.ts";
 import { InlineError } from "./bits.tsx";
 import type { Announce } from "./focus.ts";
+import { useQuestion } from "./resets-question.tsx";
+import type { Confirm } from "./resets-question.tsx";
 import {
   dayText,
   outcomeText,
-  question,
   refusedText,
   resetText,
   unansweredText,
@@ -54,7 +50,7 @@ const Lines = ({
 }: {
   disabled: boolean;
   entry: ReadResets;
-  onUse: (reset: Reset, offer: string) => void;
+  onUse: (offer: string) => void;
 }) => (
   <>
     {entry.resets.length === 0 && <p>None</p>}
@@ -69,7 +65,7 @@ const Lines = ({
               aria-label={`Use one: ${text}`}
               disabled={disabled}
               onClick={() => {
-                onUse(reset, offer);
+                onUse(offer);
               }}
               size="sm"
               variant="secondary"
@@ -88,12 +84,26 @@ const Lines = ({
   </>
 );
 
-const Outcome = ({ result }: { result: ResetResult }) =>
-  result.outcome === "reset" ? (
+/** How the last use in this tab went. */
+const Used = ({
+  failure,
+  result,
+}: {
+  failure: Parameters<typeof failureText>[0] | undefined;
+  result: ResetResult | undefined;
+}) => {
+  if (failure !== undefined) {
+    return <InlineError message={failureText(failure)} />;
+  }
+  if (result === undefined) {
+    return null;
+  }
+  return result.outcome === "reset" ? (
     <p>{outcomeText(result)}</p>
   ) : (
     <InlineError message={outcomeText(result)} />
   );
+};
 
 /** The limits a use read back, while the proxy has nothing newer. */
 const newerLimits = (account: Account, used: ResetResult | undefined) => {
@@ -115,6 +125,44 @@ const entryOf = (
 
 const useResetList = () => useAtomValue(State.resets);
 
+const Status = ({
+  entry,
+  failed,
+}: {
+  entry: AccountResets | undefined;
+  failed: boolean;
+}) => {
+  if (entry !== undefined) {
+    return entry.state === "unknown" ? <p>{unknownText(entry)}</p> : null;
+  }
+  return failed ? (
+    <p>Unknown: the gateway could not read them.</p>
+  ) : (
+    <p className="gateway-ui-quiet">Reading…</p>
+  );
+};
+
+/** What is known of the last use: the vendor's list and the record first, then this tab's answer. */
+const LastUse = ({
+  entry,
+  failure,
+  used,
+}: {
+  entry: AccountResets | undefined;
+  failure: Parameters<typeof failureText>[0] | undefined;
+  used: ResetResult | undefined;
+}) => {
+  const open = entry?.state === "read" ? entry.unanswered : undefined;
+  // The line about the unanswered use says it already, with its time.
+  const told = open !== undefined && used?.outcome === "no_answer";
+  return (
+    <>
+      {!told && <Used failure={failure} result={used} />}
+      {open !== undefined && <p>{unansweredText(open)}</p>}
+    </>
+  );
+};
+
 /** One account's resets: the row's line, and the limits a use just read back. */
 export const useResets = ({
   account,
@@ -123,27 +171,23 @@ export const useResets = ({
 }: {
   account: Account;
   announce: Announce;
-  confirm: ReturnType<typeof useConfirm>["confirm"];
+  confirm: Confirm;
 }) => {
   const list = useResetList();
   const [result, send] = useAtom(State.useReset(account.index), {
     mode: "promise",
   });
+  const asking = useQuestion(account, confirm);
   const busy = result.waiting;
   const used = busy
     ? undefined
     : Option.getOrUndefined(AsyncResult.value(result));
-  const failure = busy ? undefined : failureOf(result);
   const entry = entryOf(list, account.index);
   const name = accountName(account);
 
-  const askAndUse = async (from: ReadResets, reset: Reset, offer: string) => {
-    const sure = await confirm({
-      ...question(name, reset, from.provider),
-      confirmLabel: "Use the reset",
-      tone: "danger",
-    });
-    if (!sure) {
+  const askAndUse = async (offer: string) => {
+    const from = await asking.ask(offer);
+    if (from === undefined) {
       return;
     }
     try {
@@ -162,44 +206,41 @@ export const useResets = ({
     }
   };
 
-  const status = () => {
-    if (entry !== undefined) {
-      return entry.state === "unknown" ? <p>{unknownText(entry)}</p> : null;
-    }
-    return AsyncResult.isFailure(list) && !list.waiting ? (
-      <p>Unknown: the gateway could not read them.</p>
-    ) : (
-      <p className="gateway-ui-quiet">Reading…</p>
-    );
-  };
-  const missing = entry === undefined && AsyncResult.isSuccess(list);
-  const nothing = used === undefined && failure === undefined;
-  const hidden =
-    !REFILLABLE.has(account.kind) || (missing && !list.waiting && nothing);
-
+  // An API key has no resets, and the gateway lists none for it.
+  const listed =
+    REFILLABLE.has(account.kind) &&
+    (entry !== undefined || !AsyncResult.isSuccess(list));
   return {
     limits: newerLimits(account, used),
-    line: hidden ? null : (
+    line: listed && (
       <div className="gateway-ui-resets">
         <span className="gateway-ui-window-name">Limit resets</span>
         <div className="gateway-ui-resets-lines">
-          {status()}
+          <Status
+            entry={entry}
+            failed={AsyncResult.isFailure(list) && !list.waiting}
+          />
           {entry?.state === "read" && (
             <Lines
-              disabled={busy || list.waiting}
+              disabled={busy || asking.reading || list.waiting}
               entry={entry}
-              onUse={(reset, offer) => {
-                void askAndUse(entry, reset, offer);
+              onUse={(offer) => {
+                void askAndUse(offer);
               }}
             />
           )}
-          {busy && <p>Using one…</p>}
-          {used !== undefined && <Outcome result={used} />}
-          {failure !== undefined && (
-            <InlineError message={failureText(failure)} />
+          {asking.reading && (
+            <p className="gateway-ui-quiet">Reading its limits…</p>
           )}
-          {entry?.state === "read" && entry.unanswered !== undefined && (
-            <p>{unansweredText(entry.unanswered)}</p>
+          {busy && <p>Using one…</p>}
+          {asking.problem === undefined ? (
+            <LastUse
+              entry={entry}
+              failure={busy ? undefined : failureOf(result)}
+              used={used}
+            />
+          ) : (
+            <InlineError message={asking.problem} />
           )}
         </div>
       </div>

@@ -12,6 +12,7 @@ import type { Connection } from "./management.ts";
 import { asking, ResetFiles, sendUse } from "./resets-ask.ts";
 import type {
   Grant,
+  Limits,
   Reading,
   ResetFile,
   Unknown,
@@ -137,10 +138,30 @@ const unansweredOf = (
     : {};
 };
 
+/** The limits as the vendor states them now; undefined when it does not say. */
+const limitsOf = (
+  connection: Connection,
+  file: ResetFile,
+  vendor: Vendor,
+  known?: Limits["windows"]
+) =>
+  Effect.gen(function* freshLimits() {
+    const windows =
+      known ??
+      (yield* vendor
+        .limits(asking(connection, file, vendor))
+        .pipe(Effect.orElseSucceed((): Limits["windows"] => [])));
+    const observedAt = iso(yield* Clock.currentTimeMillis);
+    return windows.length === 0
+      ? undefined
+      : { observedAt, signals: {}, windows };
+  });
+
 const resetsOf = (
   connection: Connection,
   file: ResetFile,
-  provider: ResetProvider
+  provider: ResetProvider,
+  withLimits: boolean
 ) =>
   Effect.gen(function* accountResets() {
     const now = yield* Clock.currentTimeMillis;
@@ -148,6 +169,9 @@ const resetsOf = (
     const account = accountOf(provider, reading);
     const last = yield* lastPress(account);
     const held = heldUntil(last, now);
+    const limits = withLimits
+      ? yield* limitsOf(connection, file, VENDORS[provider], reading.windows)
+      : undefined;
     return {
       account,
       index: file.auth_index,
@@ -157,7 +181,7 @@ const resetsOf = (
       ),
       state: "read",
       ...unansweredOf(last, held, reading.grants),
-      ...present({ unreadable: reading.unreadable || undefined }),
+      ...present({ limits, unreadable: reading.unreadable || undefined }),
     } satisfies AccountResets;
   }).pipe(
     Effect.matchEager({
@@ -171,35 +195,39 @@ const resetsOf = (
     })
   );
 
-export const resetsListLive = implement(resetsList, ({ instance: name }) =>
-  Effect.gen(function* listHandler() {
-    const { connection, log } = yield* open(name);
-    const { body } = yield* connection.read("auth-files", ResetFiles);
-    const accounts = yield* Effect.forEach(
-      body.files.flatMap((file) => {
-        const provider = providerOf(file);
-        return provider === undefined ? [] : [{ file, provider }];
-      }),
-      ({ file, provider }) => resetsOf(connection, file, provider),
-      { concurrency: ACCOUNTS_AT_ONCE }
-    );
-    // Counts only: no account, no offer.
-    log.set({
-      gateway: {
-        resets: {
-          read: accounts.filter(({ state }) => state === "read").length,
-          unknown: accounts.flatMap((entry) =>
-            entry.state === "unknown" ? [entry.reason] : []
-          ),
+export const resetsListLive = implement(
+  resetsList,
+  ({ index, instance: name }) =>
+    Effect.gen(function* listHandler() {
+      const { connection, log } = yield* open(name);
+      const { body } = yield* connection.read("auth-files", ResetFiles);
+      const accounts = yield* Effect.forEach(
+        body.files.flatMap((file) => {
+          const provider = providerOf(file);
+          const wanted = index === undefined || index === file.auth_index;
+          return provider === undefined || !wanted ? [] : [{ file, provider }];
+        }),
+        ({ file, provider }) =>
+          resetsOf(connection, file, provider, index !== undefined),
+        { concurrency: ACCOUNTS_AT_ONCE }
+      );
+      // Counts only: no account, no offer.
+      log.set({
+        gateway: {
+          resets: {
+            read: accounts.filter(({ state }) => state === "read").length,
+            unknown: accounts.flatMap((entry) =>
+              entry.state === "unknown" ? [entry.reason] : []
+            ),
+          },
         },
-      },
-    });
-    return {
-      accounts,
-      instance: connection.instance.name,
-      readAt: iso(yield* Clock.currentTimeMillis),
-    };
-  })
+      });
+      return {
+        accounts,
+        instance: connection.instance.name,
+        readAt: iso(yield* Clock.currentTimeMillis),
+      };
+    })
 );
 
 const refuse = (reason: ResetRefused["reason"]) =>
@@ -250,16 +278,10 @@ const afterwards = (connection: Connection, file: ResetFile, vendor: Vendor) =>
         body: { auth_index: file.auth_index },
       })
       .pipe(Effect.isSuccess);
-    const windows = yield* vendor
-      .limits(asking(connection, file, vendor))
-      .pipe(Effect.option);
-    const observedAt = iso(yield* Clock.currentTimeMillis);
+    const limits = yield* limitsOf(connection, file, vendor);
     yield* nudgeBalance(connection.instance.name, "account-change");
-    const read = windows._tag === "Some" && windows.value.length > 0;
     return present({
-      limits: read
-        ? { observedAt, signals: {}, windows: windows.value }
-        : undefined,
+      limits,
       warning: cleared ? undefined : ("cooldown_not_cleared" as const),
     });
   });

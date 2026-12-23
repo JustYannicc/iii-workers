@@ -7,6 +7,7 @@ import { assertNothingPrivate } from "./harness.ts";
 import {
   CLAUDE,
   CODEX,
+  CODEX_USAGE_URL,
   CREDITS_URL,
   credit,
   grant,
@@ -221,4 +222,53 @@ test("a turned-off account and one without an account id are unknown and nothing
     ]
   );
   assert.deepEqual(calls, []);
+});
+
+test("one account read for the question brings its limits, and no other account is asked", async () => {
+  const claude = world();
+  const [found, ...others] = await claude.check(CLAUDE);
+  assert.deepEqual(others, []);
+  assert.ok(found?.state === "read");
+  assert.deepEqual(
+    found.limits?.windows.map(({ name, usedPercent }) => [name, usedPercent]),
+    [
+      ["5h", 0],
+      ["7d", 12.5],
+      ["7d_Fable", 40],
+    ]
+  );
+  assert.equal(found.limits?.observedAt, new Date(FIXTURE_NOW).toISOString());
+  // Claude says both in one answer, so it is asked once.
+  assert.deepEqual(
+    claude.calls.map(({ url }) => url),
+    [PROFILE_URL, USAGE_URL]
+  );
+  const codex = world();
+  const [credits] = await codex.check(CODEX);
+  assert.ok(credits?.state === "read");
+  assert.equal(credits.limits?.windows.length, 2);
+  assert.deepEqual(
+    codex.calls.map(({ url }) => url),
+    [CREDITS_URL, CODEX_USAGE_URL]
+  );
+});
+
+test("limits that cannot be read leave the resets readable and the limits out", async () => {
+  const codex = world({ answers: { [CODEX_USAGE_URL]: said({}, 500) } });
+  const [found] = await codex.check(CODEX);
+  assert.ok(found?.state === "read");
+  assert.equal(found.resets.length, 1);
+  assert.equal(found.limits, undefined);
+  const claude = world({
+    answers: {
+      [USAGE_URL]: said({
+        cedar_ember: { eligible: true, grants: [grant()] },
+        five_hour: { utilization: "a lot" },
+      }),
+    },
+  });
+  const [odd] = await claude.check(CLAUDE);
+  assert.ok(odd?.state === "read");
+  assert.equal(odd.resets.length, 1);
+  assert.equal(odd.limits, undefined);
 });

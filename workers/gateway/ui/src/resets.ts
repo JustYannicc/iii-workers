@@ -7,7 +7,9 @@ import type {
   ResetRefused,
   ResetResult,
 } from "../../src/resets-contract.ts";
+import { windowLabel } from "./limits.ts";
 import { formatMoment, readerFormat } from "./pool/moments.ts";
+import type { LimitWindow } from "./types.ts";
 
 export type ReadResets = Extract<AccountResets, { state: "read" }>;
 
@@ -104,11 +106,62 @@ export const unknownText = (
   return `Unknown: ${reason}.`;
 };
 
-/** The question before a use: what it does, that it is final, and how many are left. */
+const nowText = (label: string, window: LimitWindow | undefined) => {
+  const used =
+    window?.usedPercent === undefined
+      ? "how much is used now is unknown"
+      : `${Math.round(window.usedPercent)}% used now`;
+  const refill =
+    window?.resetsAt === undefined
+      ? "when it refills by itself is unknown"
+      : `refills by itself ${dayText(window.resetsAt)}`;
+  return `${label} limit: ${used}, ${refill}.`;
+};
+
+/** The limits a reset touches as they are now, one line each. What is not known says so. */
+const affectedLines = (
+  refills: Reset["refills"],
+  windows: readonly LimitWindow[]
+) => {
+  const line = (label: string) =>
+    nowText(
+      label,
+      windows.find((window) => windowLabel(window) === label)
+    );
+  switch (refills) {
+    case "both": {
+      return [line("5-hour"), line("Weekly")];
+    }
+    case "fable": {
+      return [line("Weekly (Fable)"), line("Weekly"), line("5-hour")];
+    }
+    case "five_hour": {
+      return [line("5-hour")];
+    }
+    case "week": {
+      return [line("Weekly")];
+    }
+    case "not_stated": {
+      return windows.length === 0
+        ? [
+            "How much of its limits is used now and when they refill by themselves is unknown.",
+          ]
+        : windows.map((window) => nowText(windowLabel(window), window));
+    }
+    default: {
+      return refills satisfies never;
+    }
+  }
+};
+
+/**
+ * The question before a use: what it refills, how those limits stand by themselves, that it is
+ * final, and how many are left.
+ */
 export const question = (
   name: string,
   reset: Reset,
-  provider: ResetProvider
+  { limits, provider }: Pick<ReadResets, "limits" | "provider">
 ) => {
   const vendor = vendorName(provider);
   const quoted = reset.says === undefined ? "" : ` It says: “${reset.says}”.`;
@@ -122,7 +175,11 @@ export const question = (
   }[reset.refills];
   const after = reset.left - 1;
   return {
-    description: `${does} This cannot be undone. Left afterwards: ${after === 0 ? "none" : after}.`,
+    lines: [
+      does,
+      ...affectedLines(reset.refills, limits?.windows ?? []),
+      `This cannot be undone. Left of this kind afterwards: ${after === 0 ? "none" : after}.`,
+    ],
     title: `Use a limit reset on ${name}?`,
   };
 };
@@ -178,5 +235,5 @@ export const unansweredText = ({
   readonly heldUntil?: string;
 }) =>
   heldUntil === undefined
-    ? `One was sent ${dayText(at)} and got no answer. The number above was read since: compare it before you use another.`
-    : `One was sent ${dayText(at)} and no answer has come. It may have been used. Read again after ${timeText(heldUntil)}; until then none can be used.`;
+    ? `A reset was sent ${dayText(at)} and no answer came. The number above was read since: compare it before you use another.`
+    : `A reset was sent ${dayText(at)} and no answer came. It may have been used. It is not sent again by itself. Read again after ${timeText(heldUntil)}; until then none can be used.`;

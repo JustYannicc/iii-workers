@@ -260,6 +260,17 @@ test("another account under the same index is refused before anything is sent", 
   assert.deepEqual(after.spends(), []);
 });
 
+test("another seat of the same ChatGPT workspace is another account", async () => {
+  const before = world();
+  const input = await before.press(CODEX);
+  const after = world({
+    files: [{ ...codexIdle, email: "colleague@example.com" }],
+    state: before.state,
+  });
+  assert.equal(refusal(await after.use(input)), "account_changed");
+  assert.deepEqual(after.spends(), []);
+});
+
 test.each([
   ["ended", { now: Date.parse("2026-03-21T00:00:00Z") }, "changed"],
   ["paused", { grants: [grant({ paused: true })] }, "changed"],

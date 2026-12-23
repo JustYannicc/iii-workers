@@ -222,6 +222,16 @@ export const accountWrite = Atom.family((index: string) => {
   );
 });
 
+/** One account's resets and limits, asked of the vendor now: what the question before a use says. */
+export const checkResets = Atom.family((index: string) => {
+  const read = action(resetsList, readOptions);
+  return Atom.fn<undefined>()((_input, get) =>
+    get
+      .setResult(read, { index })
+      .pipe(Effect.map(({ accounts: [entry], readAt }) => ({ entry, readAt })))
+  );
+});
+
 /** Uses one reset. The row stays busy until what is left has been read again, however it went. */
 export const useReset = Atom.family((_index: string) => {
   const send = action(resetUse, writeOptions);

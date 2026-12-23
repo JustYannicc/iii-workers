@@ -177,6 +177,12 @@ export const world = (
     assert.ok(result._tag === "Success", JSON.stringify(result));
     return result.success;
   };
+  /** What the page reads before it asks the person. */
+  const check = async (index: string) => {
+    const result = await proxy.run(call(resetsList, { index }));
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    return result.success.accounts;
+  };
   const account = async (index: string) => {
     const { accounts } = await list();
     const found = accounts.find((entry) => entry.index === index);
@@ -196,5 +202,16 @@ export const world = (
   const use = async (input: typeof resetUse.input.Type) =>
     await proxy.run(call(resetUse, input));
   const spends = () => calls.filter(({ method }) => method === "POST");
-  return { ...proxy, account, calls, cleared, list, press, spends, state, use };
+  return {
+    ...proxy,
+    account,
+    calls,
+    check,
+    cleared,
+    list,
+    press,
+    spends,
+    state,
+    use,
+  };
 };

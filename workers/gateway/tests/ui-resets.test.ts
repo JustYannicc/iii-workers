@@ -51,24 +51,81 @@ test("a line says how many, which limit and until when", () => {
   );
 });
 
-test("the question names the account, what it refills, that it is final and what is left", () => {
-  assert.deepEqual(question("claude-work", reset(), "claude"), {
-    description:
-      "It refills the weekly limit now. This cannot be undone. Left afterwards: 1.",
+const READ = "2026-12-23T12:00:00Z";
+type Windows = NonNullable<ResetResult["limits"]>["windows"];
+const ask = (
+  given: Reset,
+  windows: Windows | undefined,
+  provider: "claude" | "codex" = "claude"
+) =>
+  question("claude-work", given, {
+    provider,
+    ...(windows && { limits: { observedAt: READ, signals: {}, windows } }),
+  });
+const five = { name: "5h", resetsAt: UNTIL, usedPercent: 40 };
+const week = { name: "7d", resetsAt: UNTIL, usedPercent: 88 };
+
+test("the question says the account, what it refills, how much is used, when it refills anyway, that it is final and what is left", () => {
+  assert.deepEqual(ask(reset(), [five, week]), {
+    lines: [
+      "It refills the weekly limit now.",
+      `Weekly limit: 88% used now, refills by itself ${dayText(UNTIL)}.`,
+      "This cannot be undone. Left of this kind afterwards: 1.",
+    ],
     title: "Use a limit reset on claude-work?",
   });
-  const last = question(
-    "codex-main",
-    reset({
-      left: 1,
-      refills: "not_stated",
-      says: "Reset your current usage limits",
-    }),
-    "codex"
+  assert.deepEqual(
+    ask(reset({ refills: "both" }), [five, week]).lines.slice(1, 3),
+    [
+      `5-hour limit: 40% used now, refills by itself ${dayText(UNTIL)}.`,
+      `Weekly limit: 88% used now, refills by itself ${dayText(UNTIL)}.`,
+    ]
+  );
+});
+
+const second = (windows: Windows | undefined) => ask(reset(), windows).lines[1];
+
+test("a figure that is not known is said to be unknown, each on its own", () => {
+  const none =
+    "Weekly limit: how much is used now is unknown, when it refills by itself is unknown.";
+  assert.equal(second(undefined), none);
+  assert.equal(second([five]), none);
+  assert.equal(
+    second([{ name: "7d", usedPercent: 88 }]),
+    "Weekly limit: 88% used now, when it refills by itself is unknown."
   );
   assert.equal(
-    last.description,
-    "OpenAI does not state which limits it refills. It says: “Reset your current usage limits”. This cannot be undone. Left afterwards: none."
+    second([{ name: "7d", resetsAt: UNTIL }]),
+    `Weekly limit: how much is used now is unknown, refills by itself ${dayText(UNTIL)}.`
+  );
+});
+
+test("a Fable reset shows Fable's own week too, and an unstated one every limit there is", () => {
+  const fable = { name: "7d_Fable", resetsAt: UNTIL, usedPercent: 70 };
+  assert.deepEqual(
+    ask(reset({ refills: "fable" }), [five, week, fable])
+      .lines.slice(1, 4)
+      .map((line) => line.split(" used")[0]),
+    ["Weekly (Fable) limit: 70%", "Weekly limit: 88%", "5-hour limit: 40%"]
+  );
+  assert.match(
+    ask(reset({ refills: "fable" }), [five, week]).lines[1] ?? "",
+    /^Weekly \(Fable\) limit: how much is used now is unknown/u
+  );
+  const unstated = reset({
+    left: 1,
+    refills: "not_stated",
+    says: "Reset your current usage limits",
+  });
+  const codex = { ...week, name: "primary", windowMinutes: 10_080 };
+  assert.deepEqual(ask(unstated, [codex], "codex").lines, [
+    "OpenAI does not state which limits it refills. It says: “Reset your current usage limits”.",
+    `Weekly limit: 88% used now, refills by itself ${dayText(UNTIL)}.`,
+    "This cannot be undone. Left of this kind afterwards: none.",
+  ]);
+  assert.equal(
+    ask(unstated, undefined, "codex").lines[1],
+    "How much of its limits is used now and when they refill by themselves is unknown."
   );
 });
 
