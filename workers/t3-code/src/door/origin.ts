@@ -22,14 +22,17 @@ const FROM_T3 = "t3-code";
 export const markFromT3 = (sessionId: string) =>
   call(stateSet, { key: sessionId, scope: SCOPE, value: FROM_T3 });
 
-/** Any mark counts, also one this version cannot read. */
-const isMarked = (sessionId: string) =>
+/** Why this chat itself counts as T3 Code's. Any mark counts, also one this version cannot read. */
+const markOf = (sessionId: string) =>
   Effect.gen(function* looking() {
-    if (isCopy(sessionId) || (yield* isOnRecord(sessionId))) {
-      return true;
+    if (isCopy(sessionId)) {
+      return "copy" as const;
     }
-    const kept = yield* call(stateGet, { key: sessionId, scope: SCOPE });
-    return (kept ?? null) !== null;
+    const kept =
+      (yield* isOnRecord(sessionId)) ||
+      ((yield* call(stateGet, { key: sessionId, scope: SCOPE })) ?? null) !==
+        null;
+    return kept ? ("written" as const) : undefined;
   });
 
 /** What iii notes in a chat's metadata when another chat's agent, or a person there, made it. */
@@ -60,26 +63,36 @@ const parentsOf = (sessionId: string) =>
 /** More chats than any one comes out of. */
 const MOST = 50;
 
-/** Whether this chat, or one it came out of, is marked. What cannot be told counts as marked. */
-const isFromT3 = (sessionId: string) =>
+/** Why this chat counts as T3 Code's; undefined when it does not. */
+const whyFromT3 = (sessionId: string) =>
   Effect.gen(function* climbing() {
+    const own = yield* markOf(sessionId);
+    if (own !== undefined) {
+      return own;
+    }
+    let isUnknown = false;
     const seen = new Set([sessionId]);
     // A set hands out what is added while it is gone through.
     for (const id of seen) {
-      if (seen.size > MOST || (yield* isMarked(id))) {
-        return true;
+      if (seen.size > MOST) {
+        return "not_known" as const;
+      }
+      if (id !== sessionId && (yield* markOf(id)) !== undefined) {
+        return "came_from_one" as const;
       }
       const parents = yield* parentsOf(id);
-      if (parents === undefined) {
-        return true;
-      }
-      for (const parent of parents) {
+      isUnknown ||= parents === undefined;
+      for (const parent of parents ?? []) {
         seen.add(parent);
       }
     }
-    return false;
+    return isUnknown ? ("not_known" as const) : undefined;
   });
 
 export const originLive = implement(chatOrigin, ({ session_id: sessionId }) =>
-  isFromT3(sessionId).pipe(Effect.map((from_t3) => ({ from_t3 })))
+  whyFromT3(sessionId).pipe(
+    Effect.map((because) =>
+      because === undefined ? { from_t3: false } : { because, from_t3: true }
+    )
+  )
 );

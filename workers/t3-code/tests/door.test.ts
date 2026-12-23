@@ -76,8 +76,14 @@ const rename = doorCall({
   run: ({ id }) => Effect.succeed({ renamed: id }),
 });
 
-const isFromT3 = (session_id: string) =>
-  call(chatOrigin, { session_id }).pipe(Effect.map(({ from_t3 }) => from_t3));
+/** Why the chat counts as T3 Code's; "no" when it does not. */
+const whyFromT3 = (session_id: string) =>
+  call(chatOrigin, { session_id }).pipe(
+    Effect.map(({ because, from_t3 }) => {
+      assert.equal(from_t3, because !== undefined);
+      return because ?? "no";
+    })
+  );
 
 /** What iii knows of a chat, as far as its origin goes. */
 interface About {
@@ -250,6 +256,7 @@ test("a chat T3 Code wrote in says so for good, and so does a thread's own copy"
     ["s_fork", { forked_from: sessionOf("mcp:thread") }],
     ["s_own", { metadata: { parent_session_id: "s_plain" } }],
     ["s_orphan", { metadata: { parent_session_id: "s_gone" } }],
+    ["s_two", { forked_from: "s_1", metadata: { side_chat_of: "s_gone" } }],
     ["s_odd", { metadata: { parent_session_id: 7 } }],
     ["s_round", { metadata: { parent_session_id: "s_trip" } }],
     ["s_trip", { metadata: { parent_session_id: "s_round" } }],
@@ -258,7 +265,7 @@ test("a chat T3 Code wrote in says so for good, and so does a thread's own copy"
     [],
     () =>
       Effect.gen(function* marking() {
-        assert.equal(yield* isFromT3("s_1"), false);
+        assert.equal(yield* whyFromT3("s_1"), "no");
         yield* markFromT3("s_1");
         // A chat of a thread's own is on record before T3 hears of it.
         yield* keepFate("s_2", "begun");
@@ -273,24 +280,26 @@ test("a chat T3 Code wrote in says so for good, and so does a thread's own copy"
           scope: "t3-code-chats",
           value: { other: "form" },
         });
-        for (const id of [
-          "s_1",
-          "s_2",
-          "s_3",
-          "s_4",
-          sessionOf("mcp:thread"),
-          "s_spawned",
-          "s_below",
-          "s_side",
-          "s_fork",
-          "s_orphan",
-          "s_odd",
-          "s_gone",
-        ]) {
-          assert.equal(yield* isFromT3(id), true, id);
-        }
-        for (const id of ["s_plain", "s_own", "s_round"]) {
-          assert.equal(yield* isFromT3(id), false, id);
+        const why = {
+          s_1: "written",
+          s_2: "written",
+          s_3: "written",
+          s_4: "written",
+          s_below: "came_from_one",
+          s_fork: "came_from_one",
+          s_gone: "not_known",
+          s_odd: "not_known",
+          s_orphan: "not_known",
+          s_own: "no",
+          s_plain: "no",
+          s_round: "no",
+          s_side: "came_from_one",
+          s_spawned: "came_from_one",
+          s_two: "came_from_one",
+          [sessionOf("mcp:thread")]: "copy",
+        };
+        for (const [id, because] of Object.entries(why)) {
+          assert.equal(yield* whyFromT3(id), because, id);
         }
       }),
     chats

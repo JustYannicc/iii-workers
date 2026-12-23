@@ -171,6 +171,19 @@ export const chatOrigin = defineFunction({
   error: CallFailed,
   id: "t3-code::chats::origin",
   input: Schema.Struct({ session_id: Schema.NonEmptyString }),
-  output: Schema.Struct({ from_t3: Schema.Boolean }),
+  output: Schema.Struct({
+    because: Schema.optionalKey(
+      Schema.Literals([
+        "written",
+        "copy",
+        "came_from_one",
+        "not_known",
+      ]).annotate({
+        description:
+          "Only with from_t3. written: T3 Code has written in this chat. copy: it shows a thread of T3 Code's. came_from_one: it came out of such a chat, as a sub-agent's does. not_known: where it came from cannot be told, which counts as yes.",
+      })
+    ),
+    from_t3: Schema.Boolean,
+  }),
   readOnly: true,
 });
