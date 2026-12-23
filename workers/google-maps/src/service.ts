@@ -10,11 +10,11 @@ import type { Service } from "connect/service";
 const auth = { in: "query", name: "key", type: "api_key" } as const;
 const suite = { id: "google-maps", name: "Google Maps" };
 
-// Where a person gets the key, for connect's Connections page: one key, restricted to the five
-// APIs, links every service of the suite.
+// Where a person gets the key, for connect's Connections page: one key links every
+// service of the suite.
 const connecting = {
   key_from: {
-    how: "In Google Cloud, a project with billing: enable Places API (New), Geocoding API, Routes API, Weather API and Air Quality API, then Credentials, Create credentials, API key, restricted to those five.",
+    how: "In Google Cloud, a project with billing: enable Places API (New), Geocoding API, Routes API, Weather API and Air Quality API, then Credentials, Create credentials, API key. Leave its API restrictions off, so it also works for APIs you enable later.",
     url: "https://console.cloud.google.com/google/maps-apis/credentials",
   },
 };

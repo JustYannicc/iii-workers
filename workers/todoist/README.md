@@ -116,7 +116,7 @@ What a subscriber may rely on:
 ## Writing the next service
 
 1. Start with `pnpm new-service <service> <Name>`, which names the package `<service>`.
-2. Describe the service in `src/service.ts`: where it signs people in, which scopes, whether its refresh tokens rotate, its API's origin, and the request that says who signed in. Ask for the scopes the functions need and no more: adding one later means every connected account signs in again. [connect's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#adding-a-service) explains each field, including what to do when the service does not let an app register itself.
+2. Describe the service in `src/service.ts`: where it signs people in, which scopes, whether its refresh tokens rotate, its API's origin, and the request that says who signed in. Ask for every scope the service gives a person, not only what today's functions use: adding one later means every connected account signs in again. [connect's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#adding-a-service) explains each field, including what to do when the service does not let an app register itself.
 3. Write one contract per operation in `src/contracts.ts`. Name functions `<service>::<things>::<verb>` with the verbs `list`, `get`, `create`, `update`, `delete`, plus the service's own where it has them (`close`). Give every input `account` and every output a schema of the fields you stand behind.
 4. Implement each with one `todoist.send(…)`, decoded with `todoist.as(schema)`.
 5. Test the handlers against a stand-in for `connect::request`, as `tests/tasks.test.ts` does.
