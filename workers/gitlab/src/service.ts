@@ -143,7 +143,7 @@ export const service = defineService({
   // year unless the instance says otherwise.
   connecting: {
     key_from: {
-      how: "Name and rights are filled in there. If no form shows, press the button for a new token. Pick the latest expiry date, finish it and paste the token here.",
+      how: "Name and rights are filled in there. If no form shows, press the button for a new token. Pick the latest expiry date, finish it and paste the token here. Use it nowhere else: iii renews it before it ends, and the old one stops then.",
       url: "https://{site}/-/user_settings/personal_access_tokens?name=iii&scopes=api",
     },
     site_from: {

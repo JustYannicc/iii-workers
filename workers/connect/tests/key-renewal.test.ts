@@ -5,22 +5,27 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { ServerResponse } from "node:http";
 
-import { Effect, Exit, Schema } from "effect";
+import { Clock, Duration, Effect, Exit, Schema } from "effect";
 import { CurrentInvocation } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import type { Service } from "../src/contracts.ts";
+import { Declared } from "../src/declared-entries.ts";
+import type { Declarations } from "../src/declared-entries.ts";
 import { checkAccountsLive, listAccountsLive } from "../src/functions.ts";
 import { settleRenewals } from "../src/key-renewal.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { registerServiceLive } from "../src/services.ts";
+import { readOf } from "./declared-review-world.ts";
 import { asAccount, makeWorld, open } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
 
 const DAY = 86_400_000;
+/** Three in the afternoon, UTC, of the day the tests run: one moment for all of them. */
+const NOW = Math.floor(Date.now() / DAY) * DAY + 15 * 3_600_000;
 const dayIn = (days: number) =>
-  new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+  new Date(NOW + days * DAY).toISOString().slice(0, 10);
 const portOf = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }));
 const Asked = Schema.fromJsonString(
   Schema.Struct({ expires_at: Schema.String })
@@ -30,7 +35,14 @@ const Asked = Schema.fromJsonString(
 type Key = Readonly<Record<"created_at" | "expires_at" | "name", string>>;
 
 /** How the forge answers a renewal, beside doing it. */
-type Way = "gives" | "drops" | "breaks" | "refuses" | "forgets" | "ignores";
+type Way =
+  | "waits"
+  | "gives"
+  | "drops"
+  | "breaks"
+  | "refuses"
+  | "forgets"
+  | "ignores";
 
 const SERVICE: Omit<Service, "api"> = {
   auth: {
@@ -61,6 +73,32 @@ const reply = (
   response.end(JSON.stringify(body));
 };
 
+interface State {
+  now: number;
+  /** Right after the old key ended, before the answer goes. */
+  onRenewed?: (() => void) | undefined;
+  /** It answers nobody. */
+  silent: boolean;
+  /** Nor from the moment on it is asked for a renewal. */
+  silentAfter: boolean;
+  way: Way;
+}
+
+/** The clock at the time `state` says, on which the pause between two tries of the store is short. */
+const atThree = (
+  clock: Clock.Clock,
+  state: { readonly now: number }
+): Clock.Clock => ({
+  currentTimeMillis: Effect.sync(() => state.now),
+  currentTimeMillisUnsafe: () => state.now,
+  currentTimeNanos: clock.currentTimeNanos,
+  currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+  monotonicTimeNanos: clock.monotonicTimeNanos,
+  monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+  sleep: (wait) =>
+    clock.sleep(Duration.toMillis(wait) === 2000 ? Duration.millis(1) : wait),
+});
+
 const world = async (
   first: Partial<Key> = {},
   way: Way = "gives",
@@ -78,7 +116,12 @@ const world = async (
     ],
   ]);
   const renewals: string[] = [];
-  const state = { silent: false, silentAfter: false, way };
+  const state: State = {
+    now: NOW,
+    silent: false,
+    silentAfter: false,
+    way,
+  };
   const server = createServer((request, response) => {
     const answering = async () => {
       let text = "";
@@ -104,20 +147,29 @@ const world = async (
           response.destroy();
           return;
         }
-        if (state.way === "refuses") {
-          reply(response, 400, { message: "no" });
+        if (state.way === "refuses" || state.way === "waits") {
+          reply(response, state.way === "waits" ? 429 : 400, {
+            message: "no",
+          });
+          return;
+        }
+        // As GitLab: no later than a year from its own day, which began up to half a day later.
+        const { expires_at } = Schema.decodeSync(Asked)(text);
+        const today = Math.floor((state.now - DAY / 2) / DAY) * DAY;
+        if (Date.parse(expires_at) > today + 365 * DAY) {
+          reply(response, 400, { message: "must be before" });
           return;
         }
         // The old one ends here, whatever becomes of the answer.
         keys.delete(token);
         const next = `k-${renewals.length + 1}`;
-        const { expires_at } = Schema.decodeSync(Asked)(text);
         const renewed = {
-          created_at: new Date().toISOString(),
+          created_at: new Date(state.now).toISOString(),
           expires_at,
           name: key.name,
         };
         keys.set(next, renewed);
+        state.onRenewed?.();
         if (state.way === "drops") {
           response.destroy();
         } else if (state.way === "breaks") {
@@ -165,31 +217,30 @@ const world = async (
       ? R
       : never;
   const run = async <A, E>(effect: Effect.Effect<A, E, Env>) => {
-    const exit = await opened.run(effect);
+    const exit = await opened.run(
+      Clock.clockWith((clock) =>
+        effect.pipe(Effect.provideService(Clock.Clock, atThree(clock, state)))
+      )
+    );
     assert.ok(Exit.isSuccess(exit), String(exit));
     return exit.value;
   };
+  const service: Service = {
+    ...SERVICE,
+    api: {
+      base_url: `http://127.0.0.1:${port}`,
+      withhold: [{ fields: ["token"], path: "/keys" }],
+    },
+  };
   await run(
-    registerServiceLive
-      .handler({
-        ...SERVICE,
-        api: {
-          base_url: `http://127.0.0.1:${port}`,
-          withhold: [{ fields: ["token"], path: "/keys" }],
-        },
+    registerServiceLive.handler(service).pipe(
+      Effect.provideService(CurrentInvocation, {
+        caller: { function: undefined, invocation: undefined, worker: "forge" },
+        functionId: "connect::services::register",
+        invocationId: "test",
+        within: undefined,
       })
-      .pipe(
-        Effect.provideService(CurrentInvocation, {
-          caller: {
-            function: undefined,
-            invocation: undefined,
-            worker: "forge",
-          },
-          functionId: "connect::services::register",
-          invocationId: "test",
-          within: undefined,
-        })
-      )
+    )
   );
   const linked = await run(
     linkNewKeyLive
@@ -200,8 +251,13 @@ const world = async (
   assert.ok(name !== undefined);
   return {
     account: linked.account,
-    check: async () => {
-      await run(checkAccountsLive.handler({ force: true }));
+    check: async (declared?: Declarations) => {
+      const checked = checkAccountsLive.handler({ force: true });
+      await run(
+        declared === undefined
+          ? checked
+          : checked.pipe(Effect.provideService(Declared, declared))
+      );
     },
     /** The key in the store. */
     held: () => made.secrets.get(name),
@@ -218,6 +274,7 @@ const world = async (
     restart: async () => {
       await run(settleRenewals);
     },
+    service,
     state,
   };
 };
@@ -327,6 +384,140 @@ test("a renewal cut short before the service heard of it leaves the key at work,
   assert.ok(!JSON.stringify(record).includes("key_renewing"));
 });
 
+test("it is asked only once it is the same day everywhere, so the day asked for is never one too many", async () => {
+  const forge = await world();
+  forge.state.now = NOW - 15 * 3_600_000 + 60_000;
+  await forge.check();
+  assert.deepEqual(forge.renewals, [], "just after midnight, UTC");
+  forge.state.now = NOW - 3 * 3_600_000;
+  await forge.check();
+  assert.equal(forge.held(), "k-2");
+});
+
+test("only the one that wrote the note asks: another's is never taken for its own", async () => {
+  let write: (() => void) | undefined;
+  const forge = await world({}, "gives", (asked, proceed) => {
+    if (
+      asked.functionId === stateSwap.id &&
+      JSON.stringify(asked).includes("key_renewal")
+    ) {
+      write?.();
+    }
+    return proceed;
+  });
+  write = () => {
+    write = undefined;
+    forge.made.changeAccount("forge", forge.account, (stored) => ({
+      ...stored,
+      key_renewal: { key: "another's", settled: true },
+    }));
+  };
+  await forge.check();
+  assert.deepEqual(forge.renewals, []);
+});
+
+test("a service that is asked too often is asked again later", async () => {
+  const forge = await world({}, "waits");
+  await forge.check();
+  assert.equal(forge.held(), "k-1");
+  forge.state.way = "gives";
+  await forge.check();
+  assert.equal(forge.keys.size, 1);
+  assert.equal(forge.held(), "k-3");
+  const shown = await forge.listed();
+  assert.equal(shown?.status, "connected");
+});
+
+test("a new key the store does not take is kept and written later, and nobody is asked for another", async () => {
+  const forge = await world();
+  forge.state.onRenewed = () => {
+    forge.made.refuseWrites.add(forge.name);
+  };
+  await forge.check();
+  assert.equal(forge.held(), "k-1");
+  const between = await forge.listed();
+  assert.equal(between?.status, "connected");
+  assert.match(JSON.stringify(between.last_error), /did not answer/u);
+  assert.ok(!forge.lines.some((line) => /k-[12]/u.test(line)));
+  forge.made.refuseWrites.clear();
+  await forge.check();
+  assert.equal(forge.held(), "k-2");
+  const after = await forge.listed();
+  assert.equal(after?.status, "connected");
+  assert.equal(after.last_error, undefined);
+  assert.deepEqual(forge.renewals, ["k-1"]);
+});
+
+test("a connect that stopped after the new key was saved takes it for the account's, and renews it next year", async () => {
+  let stops = false;
+  let stopped = 0;
+  // The account's first write once the store has the new key is the one that says so.
+  const forge = await world({}, "gives", (asked, proceed) => {
+    if (
+      stops &&
+      asked.functionId === stateSwap.id &&
+      JSON.stringify(asked).includes("connect.accounts")
+    ) {
+      stopped += 1;
+      return Effect.die(new Error("stopped"));
+    }
+    return proceed;
+  });
+  forge.state.onRenewed = () => {
+    stops = true;
+  };
+  await forge.check();
+  assert.ok(stopped > 0);
+  assert.equal(forge.held(), "k-2");
+  stops = false;
+  forge.state.onRenewed = undefined;
+  await forge.restart();
+  await forge.check();
+  const shown = await forge.listed();
+  assert.equal(shown?.status, "connected");
+  assert.equal(shown.ends?.at, `${dayIn(365)}T00:00:00.000Z`);
+  forge.state.now = NOW + 345 * DAY;
+  await forge.check();
+  assert.equal(forge.held(), "k-3");
+});
+
+test("an account that a request with the old key marked meanwhile works again", async () => {
+  const forge = await world();
+  forge.state.onRenewed = () => {
+    forge.made.changeAccount("forge", forge.account, (stored) => ({
+      ...stored,
+      reason: { args: {}, id: "credentials.stopped-working" },
+      status: "needs_sign_in",
+    }));
+  };
+  await forge.check();
+  const shown = await forge.listed();
+  assert.equal(shown?.status, "connected");
+  assert.equal(shown.reason, undefined);
+});
+
+test("a key whose copy waits for its person's Allow is left alone: a new one would take the copy back", async () => {
+  const forge = await world();
+  const allow = { reader: "forge", secret: "FORGE_KEY" };
+  await forge.check(
+    readOf({
+      deliver_on_allow: allow,
+      description: forge.service,
+      owner: "forge",
+    })
+  );
+  assert.deepEqual(forge.renewals, []);
+  await forge.check();
+  assert.equal(forge.held(), "k-2");
+});
+
+test("two checks at once ask once", async () => {
+  const forge = await world();
+  await Promise.all([forge.check(), forge.check(), forge.restart()]);
+  assert.deepEqual(forge.renewals, ["k-1"]);
+  assert.equal(forge.held(), "k-2");
+});
+
 test("a store that does not write now, or a note that cannot be made, asks for nothing", async () => {
   const store = await world();
   store.made.refuseWrites.add(store.name);
@@ -339,7 +530,7 @@ test("a store that does not write now, or a note that cannot be made, asks for n
   const state = await world({}, "gives", (asked, proceed) =>
     away &&
     asked.functionId === stateSwap.id &&
-    JSON.stringify(asked).includes("key_renewal_tried")
+    JSON.stringify(asked).includes("key_renewal")
       ? Effect.die(new Error("state away"))
       : proceed
   );

@@ -129,17 +129,22 @@ const RecordFields = {
     "proof",
     "proved_at",
   ]),
-  // When the person last signed in or gave the key, which no renewal moves: what a life counted in
+  // When the person last signed in or gave the key, which no renewal of a sign-in moves; a renewed
+  // key (key-renewal.ts) is a new one, and begins with its renewal. What a life counted in
   // days counts from. An older connect ignores both, and drops them when it writes the record back.
   began_at: Schema.optionalKey(Schema.String),
   // When the refresh token stops, where the service says so in its token answer.
   refresh_ends_at: Schema.optionalKey(Schema.String),
   // When its key ends, as the service said (auth.ends, key-end.ts).
   key_ends_at: Schema.optionalKey(Schema.String),
-  // The key (its key_revision) a renewal was asked for: never asked again for the same one.
-  key_renewal_tried: Schema.optionalKey(Schema.String),
-  // That renewal is under way: still so after a restart, its answer may be lost (key-renewal.ts).
-  key_renewing: Schema.optionalKey(Schema.Literal(true)),
+  // The key a renewal was asked for, by its fingerprint: never asked again for that one. Without
+  // `settled` what became of it is not known, and its answer may be lost (key-renewal.ts).
+  key_renewal: Schema.optionalKey(
+    Schema.Struct({
+      key: Schema.String,
+      settled: Schema.optionalKey(Schema.Literal(true)),
+    })
+  ),
   // Each renewal gives the refresh token a new life, so it has no end while connect renews it.
   refresh_rolls: Schema.optionalKey(Schema.Literal(true)),
   // When the service last refused to renew it while its access token still worked: it stops at
@@ -1998,8 +2003,7 @@ const shown = (
       "account_id",
       "began_at",
       "key_ends_at",
-      "key_renewal_tried",
-      "key_renewing",
+      "key_renewal",
       "refresh_ends_at",
       "refresh_rolls",
       "renewal_refused_at",

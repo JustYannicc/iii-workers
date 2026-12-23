@@ -312,7 +312,7 @@ const ApiKey = Schema.Struct({
       says: Schema.String,
     }).annotate({
       description:
-        "For a service that gives a new key for the old one and ends the old one then, as GitLab does for a personal access token. path is POSTed to with the key and {[ends]: the day asked for}; the answer's token is the new key, and ends its end. says is GET first and answers the key's name, when it began and when it ends (the fields name, began and ends). Connect renews only a key it saved itself, that nobody else reads and that the service calls by this name, in its last month, and never asks twice for one key.",
+        "For a service that gives a new key for the old one and ends the old one then, as GitLab does for a personal access token. path is POSTed to with the key and {[ends]: the day asked for}; the answer's token is the new key, and ends its end. says is GET first and answers the key's name, when it began and when it ends (the fields name, began and ends). Connect renews only a key it saved itself, that no other worker may read in the store and that the service calls by this name, in its last month, and asks once for a key.",
     })
   ),
   in: Schema.Literals(["header", "query", "basic"]).annotate({
