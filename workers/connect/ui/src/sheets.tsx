@@ -161,12 +161,15 @@ export const KeySheet = ({
   problem,
   onLink,
   pending,
+  site,
   target,
 }: {
   suite: SuiteRow;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   problem: string | null;
+  /** The address of the account whose key this replaces. */
+  site?: string | undefined;
   onLink: (key: KeyInput) => Promise<void>;
   /** Whether the page has a send of this key in flight already. */
   pending: boolean;
@@ -191,6 +194,7 @@ export const KeySheet = ({
         onLink={onLink}
         pending={pending}
         replacing={target !== undefined}
+        startSite={site}
         submitLabel={words.button}
         suite={suite}
       />

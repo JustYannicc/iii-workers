@@ -93,7 +93,7 @@ const fibersReach = (container: HTMLElement, needle: string) => {
   return { reached: false, walked };
 };
 
-const render = (idleMs?: number, suite = notes) => {
+const render = (idleMs?: number, suite = notes, startSite = "") => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -104,6 +104,7 @@ const render = (idleMs?: number, suite = notes) => {
       linked.push(given);
       await Promise.resolve();
     },
+    startSite,
     suite,
   };
   if (idleMs !== undefined) {
@@ -169,6 +170,7 @@ test("GitLab's form links to the token page of the address given, name and right
     name: "GitLab",
   });
   assert.equal(container.querySelector("a"), null);
+  assert.match(container.textContent, /Give the address first/u);
   const site = container.querySelector<HTMLInputElement>('input[id$="-site"]');
   assert.ok(site);
   act(() => {
@@ -177,6 +179,33 @@ test("GitLab's form links to the token page of the address given, name and right
   assert.equal(
     container.querySelector("a")?.href,
     "https://code.example.com/-/user_settings/personal_access_tokens?name=iii&scopes=api"
+  );
+  act(() => {
+    type(key, MARKER);
+  });
+  submit();
+  assert.deepEqual(linked, [{ key: MARKER, site: "code.example.com" }]);
+});
+
+test("another key for an account starts from the address it has", () => {
+  const { connecting } = gitlab.service;
+  assert.ok(connecting?.key_from);
+  const { container, key, linked, submit } = render(
+    undefined,
+    {
+      ...notes,
+      keyHere: {
+        keyFrom: connecting.key_from,
+        service: "gitlab",
+        site: "GitLab address",
+      },
+    },
+    "code.example.com"
+  );
+  assert.equal(
+    container.querySelector("a")?.hostname,
+    "code.example.com",
+    "the link is there at once"
   );
   act(() => {
     type(key, MARKER);
