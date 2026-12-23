@@ -129,7 +129,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [migros](workers/migros) | Migros's online shop as functions, from catalogue and the usual items through cart, slots and checkout behind approval to orders and Cumulus. |
 | [miro](workers/miro) | Miro boards and what is on them as functions, for any Miro account connected through the connect worker. |
 | [nebula](workers/nebula) | Read Watch Later, saved episodes and followed creators from a connected Nebula account through watching. |
-| [npm](workers/npm) | Read the saved connection status of an npm account through Connect. |
+| [npm](workers/npm) | Publish packages to npm, move their tags and deprecate versions, each on your approval, and read what is there, as any connected npm account. |
 | [patreon](workers/patreon) | A patron's Patreon memberships, tiers and the creators they support, as functions and behind the watching layer. |
 | [planetscale](workers/planetscale) | PlanetScale's organizations, databases, branches, metrics and Query Insights as functions, for any PlanetScale account connected through connect. |
 | [plex](workers/plex) | A person's own Plex Media Server and Plex account, with On Deck, the watchlist, history, progress and plays as they happen. |
