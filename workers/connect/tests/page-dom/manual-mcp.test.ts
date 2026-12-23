@@ -184,7 +184,7 @@ test("unapproved, conflicting and unsupported servers leave their configuration 
   assert.equal(page.list()?.querySelectorAll("button").length, 2);
   assert.match(
     page.list()?.textContent ?? "",
-    /Resolve the conflict.*Needs approval/u
+    /Two connections use this name.*Needs approval/u
   );
   page.find("1password");
   assert.equal(page.list()?.children.length, 2);
@@ -193,7 +193,10 @@ test("unapproved, conflicting and unsupported servers leave their configuration 
       .list()
       ?.querySelector('a[href="#/configuration/workers/sample-backend/vault"]')
   );
-  assert.match(page.list()?.textContent ?? "", /Update MCP client/u);
+  assert.match(
+    page.list()?.textContent ?? "",
+    /This can't be managed here yet\. Open its settings to change it\./u
+  );
   assert.deepEqual(page.writes(), []);
 });
 
@@ -207,11 +210,11 @@ test("a stale sign-in closes its tab, reports the refusal and reloads the server
   assert.deepEqual(page.tabs[0]?.sent, []);
   assert.match(
     page.container.textContent,
-    /Resolve the conflict.*This server changed/u
+    /Two connections use this name.*This connection changed/u
   );
   await page.press("Dismiss error for notes-work");
   assert.equal(page.container.querySelector('[role="alert"]'), null);
-  assert.match(page.container.textContent, /Resolve the conflict/u);
+  assert.match(page.container.textContent, /Two connections use this name/u);
   assert.equal(
     page.calls.filter(({ functionId }) => functionId === mcpAccountsList.id)
       .length,
@@ -243,7 +246,7 @@ test("pending consent and a missing guard keep only the sign-out offered by Conn
   page.find("notes-");
   assert.match(
     page.list()?.textContent ?? "",
-    /Agent access must be blocked.*Sign-in in progress/u
+    /You can't sign in here yet.*Sign-in in progress/u
   );
   assert.equal(page.list()?.querySelectorAll("button").length, 4);
   await page.press("Sign out notes-home");
@@ -281,7 +284,7 @@ test("a refused sign-out stays visible after the row leaves Connected", async ()
   assert.doesNotMatch(page.container.textContent, /Sign out|Needs sign-in/u);
   assert.match(
     page.container.querySelector('[role="alert"]')?.textContent ?? "",
-    /notes-work · This server changed/u
+    /notes-work · This connection changed/u
   );
   await page.press("Dismiss error for notes-work");
   assert.equal(page.container.querySelector('[role="alert"]'), null);
