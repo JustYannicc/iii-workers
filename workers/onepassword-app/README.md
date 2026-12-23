@@ -4,13 +4,20 @@ Lets a person sign in to websites in iii's browser with the logins in their own 
 
 ## Install
 
-On the person's computer, after `pnpm install` at the repository root, pack the worker and start the bundle against the engine. `III_URL` is the engine's worker address, reached over a private network.
+After `pnpm install` at the repository root, pack this worker. To try it, start the bundle on the scratch engine:
 
 ```sh
 bundle="$(pnpm pack-worker onepassword-app)"
-mkdir -p ~/.local/share/onepassword-app
-tar -xzf "$bundle" -C ~/.local/share/onepassword-app
-cd ~/.local/share/onepassword-app && III_URL=ws://<engine>:49134 node dist/index.js
+dir="$(mktemp -d)"
+mkdir "$dir/onepassword-app"
+tar -xzf "$bundle" -C "$dir/onepassword-app"
+pnpm engine --with "$dir/onepassword-app"
+```
+
+For real use it runs on the person's own computer, not beside the engine. `III_URL` is the engine's worker address, reached over a private network:
+
+```sh
+cd "$dir/onepassword-app" && III_URL=ws://<engine>:49134 node dist/index.js
 ```
 
 It needs the 1Password desktop app on the same computer, and a `browser` worker with a `login_provider` setting.

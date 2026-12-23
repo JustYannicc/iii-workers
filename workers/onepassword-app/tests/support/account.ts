@@ -33,7 +33,10 @@ const item = (
     fields: [
       username,
       field("password", ItemFieldType.Concealed, PASSWORD),
-      field("otp", ItemFieldType.Totp, SEED),
+      {
+        ...field("otp", ItemFieldType.Totp, SEED),
+        details: { content: { code: "424242" }, type: "Otp" },
+      },
     ],
     files: [],
     id,

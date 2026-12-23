@@ -54,8 +54,10 @@ test("only a login it listed is released, only on a site the item names, and onl
     await answer(release("sam", ["username"], "https://id.example.com")),
     { released: { username: "sam@example.com" } }
   );
-  const code = await answer(release("sam", ["code"]));
-  assert.match(JSON.stringify(code), /^\{"released":\{"code":"\d{6}"\}\}$/u);
+  // The code 1Password made, not one made here from its seed.
+  assert.deepEqual(await answer(release("sam", ["code"])), {
+    released: { code: "424242" },
+  });
   const refused = [
     [release("bank", ["password"], "https://bank.example.net"), "not_for_page"],
     [release("sam", ["password"], "https://example.net"), "not_for_page"],

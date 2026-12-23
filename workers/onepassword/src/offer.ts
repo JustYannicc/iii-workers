@@ -17,7 +17,9 @@ export const fits = (login: LoginOverview, page: URL) =>
 const partsOf = (login: Login): (typeof LoginPart.Type)[] => [
   ...(login.username === undefined ? [] : (["username"] as const)),
   ...(login.password === undefined ? [] : (["password"] as const)),
-  ...(login.code === undefined ? [] : (["code"] as const)),
+  ...(login.code === undefined && login.currentCode === undefined
+    ? []
+    : (["code"] as const)),
 ];
 
 type Mutable<A> = { -readonly [K in keyof A]: A[K] };
@@ -61,7 +63,7 @@ export const releasedOf = (
   parts: readonly (typeof LoginPart.Type)[],
   now: number
 ): Released | undefined => {
-  const { code, password, username } = login;
+  const { code, currentCode, password, username } = login;
   const released: Mutable<Released> = {};
   if (parts.includes("username") && username !== undefined) {
     released.username = username;
@@ -69,8 +71,11 @@ export const releasedOf = (
   if (parts.includes("password") && password !== undefined) {
     released.password = Redacted.value(password);
   }
-  if (parts.includes("code") && code !== undefined) {
-    const current = codeAt(code, now);
+  if (parts.includes("code")) {
+    const current =
+      currentCode === undefined
+        ? code && codeAt(code, now)
+        : Redacted.value(currentCode);
     if (current !== undefined) {
       released.code = current;
     }
