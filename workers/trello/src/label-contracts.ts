@@ -1,0 +1,102 @@
+// The labels of a board: read, made, changed and deleted, each change on the person's approval of
+// exactly that call (`onBehalf: "sends"`). A label may have no name, so its color goes with it.
+import { Id } from "connect/service";
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
+
+import {
+  account,
+  ASKS,
+  changesSomething,
+  Done,
+  Failure,
+  onBoard,
+  optional,
+  SendFailure,
+} from "./fields.ts";
+import { Label } from "./shapes.ts";
+
+const Color = Schema.NullOr(
+  Schema.Literals([
+    "yellow",
+    "purple",
+    "blue",
+    "red",
+    "green",
+    "orange",
+    "black",
+    "sky",
+    "pink",
+    "lime",
+  ])
+);
+
+const onLabel = {
+  account,
+  color_now: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The label's color as it is now, null for none. The person reads it when approving.",
+  }),
+  id: Id,
+  name_now: Schema.String.annotate({
+    description:
+      "The label's name as it is now, empty when it has none. The person reads it when approving, and nothing changes when the id names another.",
+  }),
+};
+
+export const listLabels = defineFunction({
+  description:
+    "Lists the labels of a Trello board, up to 1000: the ids trello::cards::create and trello::cards::update take in label_ids.",
+  error: Failure,
+  id: "trello::labels::list",
+  input: Schema.Struct({ account, board_id: onBoard.board_id }),
+  output: Schema.Struct({ labels: Schema.Array(Label) }),
+  readOnly: true,
+});
+
+export const createLabel = defineFunction({
+  approvalDescribe: describeId({ id: "trello::labels::create" }),
+  description: `Makes a label on a Trello board. ${ASKS}`,
+  error: SendFailure,
+  id: "trello::labels::create",
+  input: Schema.Struct({
+    ...onBoard,
+    color: Color.annotate({
+      description: "Its color; null keeps it off the front of cards.",
+    }),
+    name: Schema.String.annotate({ description: "Its name; may be empty." }),
+  }),
+  onBehalf: "sends",
+  output: Label,
+});
+
+export const updateLabel = defineFunction({
+  approvalDescribe: describeId({ id: "trello::labels::update" }),
+  description: `Renames a label of a Trello board or changes its color, on every card that has it. ${ASKS}`,
+  error: SendFailure,
+  id: "trello::labels::update",
+  input: Schema.Struct({
+    ...onLabel,
+    color: optional(Color, "Its new color; null keeps it off the front."),
+    name: optional(Schema.String, "Its new name; empty for none."),
+  }).check(changesSomething("color", "name")),
+  onBehalf: "sends",
+  output: Label,
+});
+
+export const deleteLabel = defineFunction({
+  approvalDescribe: describeId({ id: "trello::labels::delete" }),
+  description:
+    "Deletes a label of a Trello board for good and takes it off every card. It runs only after the person approves exactly this call.",
+  error: SendFailure,
+  id: "trello::labels::delete",
+  input: Schema.Struct(onLabel),
+  onBehalf: "sends",
+  output: Done,
+});
+
+/** What the person approving each reads; approval-gate calls them. They change nothing. */
+export const describeCreateLabel = describeContract(createLabel);
+export const describeUpdateLabel = describeContract(updateLabel);
+export const describeDeleteLabel = describeContract(deleteLabel);

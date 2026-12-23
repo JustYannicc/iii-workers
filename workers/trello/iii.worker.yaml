@@ -1,7 +1,7 @@
 iii: v1
 name: trello
 language: javascript
-description: Trello boards, lists and cards as functions, for any Trello account connected through Connect.
+description: Trello boards, lists, cards and what is on them as functions, for any Trello account connected through Connect.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

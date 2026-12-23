@@ -1,7 +1,7 @@
 ---
 name: trello
 description: >-
-  Reads and changes a person's Trello boards: their boards, a board's lists and cards, one card, and creating, moving, archiving or commenting on cards. Use it when a person asks what is on a Trello board, or wants a card added or changed.
+  Reads and changes a person's Trello: boards, who is on them, lists, cards, checklists, comments, labels, attachments, a search and their notifications. Use it when a person asks what is on a Trello board or a card, wants something there added, ticked, moved, archived or deleted, or wants someone invited.
 ---
 
 # trello
@@ -17,12 +17,17 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - A person wants a card added: find the list with `trello::lists::list`, then `trello::cards::create`.
 - A person wants a card moved, renamed, given a date or archived: `trello::cards::update`. Moving is a new `list_id`; archiving is `closed: true`.
 - A person wants to say something on a card: `trello::comments::create`.
+- A person asks for a card and names no board: `trello::search::find`.
+- A person wants a checklist made or ticked: `trello::checklists::list` gives the items' ids and words.
+- A person asks what is new for them: `trello::notifications::list`.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can sign in.
 
 ## Boundaries
 
-- It does not delete cards, boards or lists, and it does not create boards or lists.
-- It does not read comments, checklists, attachments or custom fields; a card's `desc` is its description only.
+- What deletes cannot be undone: a card, board, checklist, item, comment, label or attachment. Offer archiving a card or board first. Trello cannot delete a list; archive it.
+- Every write but `trello::cards::create`, `trello::cards::update` and `trello::comments::create` asks the person about exactly that call, and fails with `NeedsPersonApproval` otherwise. It takes what the thing is called now (`board_name`, `card_name`, `name_now`, or `starts_with` for a comment), which the person reads; `NotWhatWasApproved` means the id names something else, so read it again.
+- `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove` and `trello::workspaces::list` refused with 401 or 403: the account may have been connected before that right was asked for, and signing in again gives it.
+- It attaches links, not files, and knows nothing of custom fields, reactions or stickers.
 - Labels and members are given by id. On `trello::cards::update` they replace what the card had: read the card first and send the full list.
 - Writes act in the person's name where everyone on the board sees them, and need approval.
 - Jira and Confluence are not here: Trello signs in on its own, with its own account.
@@ -36,4 +41,20 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - `trello::cards::get` — one card by id or short link.
 - `trello::cards::create` — a new card in a list.
 - `trello::cards::update` — change, move or archive a card; fields left out stay.
-- `trello::comments::create` — a comment on a card.
+- `trello::cards::copy` — copy a card into a list; asks the person.
+- `trello::cards::delete` — remove a card for good; asks the person.
+- `trello::comments::list` and `trello::comments::create` — a card's comments, and adding one.
+- `trello::comments::update` and `trello::comments::delete` — reword one of the person's comments, or remove one for good; asks the person.
+- `trello::checklists::list` — a card's checklists, their items and which are ticked.
+- `trello::checklists::create` and `trello::checklists::delete` — add an empty checklist, or remove one for good; asks the person.
+- `trello::check-items::create`, `trello::check-items::update` and `trello::check-items::delete` — add an item, tick, reword or move it, or remove it for good; asks the person.
+- `trello::attachments::list`, `trello::attachments::create` and `trello::attachments::delete` — a card's files and links; attaching a link, or removing one for good, asks the person.
+- `trello::lists::create` and `trello::lists::update` — add a list, or rename, archive or move one; asks the person.
+- `trello::labels::list` — a board's labels: the ids `label_ids` takes.
+- `trello::labels::create`, `trello::labels::update` and `trello::labels::delete` — make a label, change it, or remove it for good; asks the person.
+- `trello::boards::create`, `trello::boards::update` and `trello::boards::delete` — make a board, change or archive it, or remove it for good; asks the person.
+- `trello::board-members::list` — who is on a board, and as what.
+- `trello::board-members::invite` and `trello::board-members::remove` — bring someone onto a board, or take them off; asks the person.
+- `trello::workspaces::list` — the account's Workspaces, where a board can go.
+- `trello::search::find` — cards and boards by words or Trello's search operators.
+- `trello::notifications::list` — what Trello told the account about; marks nothing as read.
