@@ -39,7 +39,7 @@ An app that is not shared on Miro's marketplace can only be installed in the tea
 
 ### Connect an account
 
-Open the Connections page in iii's console, give the account a name, and press **Connect Miro**. Miro asks which team to give access to: a token reaches the boards of that one team. To reach a second team, connect again under another name, signed in as another Miro user; connect keeps one Miro user to one account name.
+Open the Connections page in iii's console and press **Connect Miro**. Miro asks which team to give access to: a token reaches the boards of that one team. To reach a second team, add another account on Miro's row and sign in as another Miro user; connect keeps one Miro user to one account.
 
 An agent can hand over the same thing as a link: `connect::accounts::sign-in` with `{"service":"miro"}`.
 

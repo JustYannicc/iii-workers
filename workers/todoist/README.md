@@ -37,7 +37,7 @@ Todoist accounts are connected through `connect`.
 
 With both workers running, open the Connections page in iii's console, press **Connect Todoist** and agree at Todoist. Todoist lets an app register itself, so there is no OAuth app to create and nothing to configure.
 
-A second account is the same button with another name. It has to be a different Todoist login: sign out of Todoist in the browser first, or Todoist signs the first one in again and connect refuses it.
+Add a second account on the same row. It has to be a different Todoist login: sign out of Todoist in the browser first, or Todoist signs the first one in again and connect refuses it.
 
 ```sh
 iii call connect::accounts::sign-in service=todoist account=work   # the link to open

@@ -58,7 +58,7 @@ The following sources do not grant permission to redistribute the marks in this 
 
 ## Connections coverage
 
-Of the 97 IDs, 53 use svgl, 27 use a mark from Simple Icons or gilbarbara, 2 have an icon drawn here and 15 take the vendor's site icon while Connect runs.
+Of the 98 IDs, 53 use svgl, 27 use a mark from Simple Icons or gilbarbara, 2 have an icon drawn here, 15 take the vendor's site icon while Connect runs and `sample-service` has none.
 
 The table covers the services registered by workers, including the sample worker, all IDs in `src/services.ts` and installed workers with connection needs. The page uses the suite ID (or a declared logo ID) for the sign-in, the service ID for each enabled service and input, and the network service ID for each step row. The installed list uses the worker name. It omits a worker already shown in a step row, so `messages-bridges` appears there only when no network row is shown.
 

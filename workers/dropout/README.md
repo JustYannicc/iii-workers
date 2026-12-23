@@ -28,7 +28,7 @@ pnpm call dropout::connections
 
 ## Quickstart
 
-In the console, open **Connections → Dropout → Connect**. Sign in on Dropout in iii's Browser. The account connects by itself once you're in, unless you set a viewer profile below; if it doesn't, press **I'm signed in**. The lists have not been read with a real account yet. The sign-in counts when Dropout's Browse page says the viewer is logged in, whatever is on their lists. Connect keeps the saved session for that account. Repeat with another account name for a separate sign-in.
+In the console, open **Connections → Dropout → Connect**. Sign in on Dropout in iii's Browser. The account connects by itself once you're in, unless you set a viewer profile below; if it doesn't, press **I'm signed in**. The lists have not been read with a real account yet. The sign-in counts when Dropout's Browse page says the viewer is logged in, whatever is on their lists. Connect keeps the saved session for that account. Add another account on the same row for a separate sign-in.
 
 ```sh
 iii call watching::lists::list services='["dropout"]'
