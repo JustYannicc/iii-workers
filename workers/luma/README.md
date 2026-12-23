@@ -66,9 +66,9 @@ The private `<worker>.alerts` state scope holds up to 4,096 receipts, with hashe
 
 ### Sign in on luma.com
 
-Public calendar and Discover alerts work without a Luma sign-in. To join an event or cancel your own registration, choose **Connect Luma** in **Connections**. Finish the sign-in in the Browser panel before pressing **Continue**.
+Public calendar and Discover alerts work without a Luma sign-in. To join an event or cancel your own registration, choose **Connect Luma** in **Connections**. Sign in in the Browser panel. The row turns **Connected** by itself once you're in; if it doesn't, press **Continue**.
 
-If you pressed **Continue** too soon, choose **Reopen the sign-in** for the same account. If you already left the page, use **Reconnect** beside that account. Check that the account shows as connected. With several sign-ins, pass the same `account` to `luma::tickets::mine`, `luma::prepare` and the action it prepares.
+If you closed the tab too soon, use **Sign in again** beside that account. Check that the account shows as connected. With several sign-ins, pass the same `account` to `luma::tickets::mine`, `luma::prepare` and the action it prepares.
 
 The service is `luma`. Only web-sessions keeps the session. When it lapses, a call fails with `NeedsPerson` and its `fix` says how to sign in again.
 

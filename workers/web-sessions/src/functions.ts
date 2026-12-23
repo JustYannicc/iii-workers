@@ -255,6 +255,7 @@ export const registerLive = implement(register, (site) =>
       ...site.pages,
       ...site.endpoints.map((e) => e.path),
       ...(site.sign_in === undefined ? [] : [site.sign_in.path]),
+      ...(site.sign_in_start === undefined ? [] : [site.sign_in_start.path]),
       "css" in site.signed_in ? site.signed_in.path : site.signed_in.endpoint,
       ...(site.apis ?? []).flatMap((api) =>
         (api.auth ?? []).flatMap((auth) =>

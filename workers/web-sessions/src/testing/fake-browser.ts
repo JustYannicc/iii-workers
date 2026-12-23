@@ -50,6 +50,8 @@ export interface FakeBrowser {
   takesProxy: boolean;
   /** Everything typed into any field of any tab, in order. */
   readonly typedValues: () => readonly string[];
+  /** Whether a wait for Continue goes on after it was pressed from outside the tab. */
+  neverAnswers: boolean;
   /** What a person does during a handoff, given the tab; answers whether they pressed continue. */
   person: (tab: Tab, instructions: string) => Promise<boolean>;
 }
@@ -229,6 +231,7 @@ export const fakeBrowser = (
     opens,
     proxies: [],
     tabs,
+    neverAnswers: false,
     takesProxy: true,
     typedValues: () => [...typed],
     person: async () => await Promise.resolve(false),
@@ -568,7 +571,11 @@ export const fakeBrowser = (
           waitingContinue = pressed;
           return yield* Effect.raceAllFirst([
             Effect.promise(async () => await state.person(tab, instructions)),
-            Deferred.await(pressed),
+            Deferred.await(pressed).pipe(
+              Effect.andThen(
+                state.neverAnswers ? Effect.never : Effect.succeed(true)
+              )
+            ),
             Effect.sleep(timeoutMs).pipe(Effect.as(false)),
           ]);
         }).pipe(

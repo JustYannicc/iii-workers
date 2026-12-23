@@ -66,6 +66,9 @@ const ORDERS = "/order/public/v1/orders";
 
 export const VISITOR_TOKEN = "/authentication/public/v1/api/guest";
 
+/** The login button the shop's header has for a visitor. */
+const VISITOR_LOGIN = "mo-m-login-button-login";
+
 const described: Site = {
   apis: [
     {
@@ -137,7 +140,11 @@ const described: Site = {
   pages: ["/**"],
   // The header draws the account button once the page has a customer's profile, and a login link in
   // its place for a visitor. An account without a Cumulus card has it too.
-  signed_in: { css: "mo-my-account-flyout #nav-account", path: "/de" },
+  signed_in: {
+    css: "mo-my-account-flyout #nav-account",
+    path: "/de",
+    signed_out: VISITOR_LOGIN,
+  },
   // The site turns away clients that are not a browser: its JSON is called from inside a tab.
   transport: "page",
 };
@@ -145,7 +152,11 @@ const described: Site = {
 /** The real shop, or the stand-in website at MIGROS_WEB_URL with its sign-in form. */
 export const site = defineSite(
   standIn === undefined
-    ? described
+    ? {
+        ...described,
+        // The login page has no address of its own: the shop makes one for each sign-in.
+        sign_in_start: { click: `${VISITOR_LOGIN} a`, path: "/de" },
+      }
     : {
         ...described,
         // One address serves the whole stand-in, so it has no cookie page of its own.

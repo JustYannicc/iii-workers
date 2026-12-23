@@ -1,5 +1,5 @@
 // The Browser service on iii's stock browser worker: every tab operation is one `browser::*` call.
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schedule, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -32,6 +32,8 @@ const stringRecord = (v: unknown): Record<string, string> =>
     : {};
 
 const STEP_MS = 20_000;
+/** How the browser refuses a tab while Chromium shuts down, as it does with its last tab. */
+const CLOSING = "receiver is gone";
 const isCheckDigest = Schema.is(
   Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u))
 );
@@ -163,10 +165,15 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
             ),
             provide
           ),
-        handoff: (instructions, timeoutMs) =>
+        handoff: (instructions, timeoutMs, label) =>
           call(
             handoff,
-            { instructions, session_id, timeout_ms: timeoutMs },
+            {
+              ...(label === undefined ? {} : { confirm_label: label }),
+              instructions,
+              session_id,
+              timeout_ms: timeoutMs,
+            },
             {
               timeout: timeoutMs + 10_000,
             }
@@ -325,6 +332,12 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
                   ? Effect.succeed(tab(out.session_id))
                   : Effect.fail(new BrowserFailed({ reason: out.error }))
               ),
+              // No tab was opened. A start that comes once Chromium is gone launches a new one.
+              Effect.retry({
+                schedule: Schedule.spaced("1 second"),
+                times: 1,
+                while: ({ reason }) => reason.includes(CLOSING),
+              }),
               provide
             ),
             (opened) =>

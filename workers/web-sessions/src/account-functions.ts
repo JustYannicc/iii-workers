@@ -330,7 +330,7 @@ export const signInLive = implement(
       return {
         expires_at: new Date(until).toISOString(),
         sign_in_id: attempt,
-        how: `Open iii's Browser app and sign in to ${site.name} in the private tab. Press Continue on the banner or beside the account in Connections. The tab waits for up to ${s.sign_in_minutes} ${s.sign_in_minutes === 1 ? "minute" : "minutes"}.`,
+        how: `Open iii's Browser app and sign in to ${site.name} in the private tab. The tab closes by itself once they are in; if it does not, press Continue on the banner or beside the account in Connections. The tab waits for up to ${s.sign_in_minutes} ${s.sign_in_minutes === 1 ? "minute" : "minutes"}.`,
         state: "signing_in" as const,
         tab,
       };

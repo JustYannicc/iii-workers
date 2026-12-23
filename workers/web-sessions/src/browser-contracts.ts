@@ -108,6 +108,8 @@ export const handoff = defineFunction({
   description: "Pause for a person, with a banner in the page.",
   id: "browser::handoff",
   input: Schema.Struct({
+    // What the button says. A browser worker that does not know it ignores it.
+    confirm_label: Schema.optionalKey(Schema.String),
     instructions: Schema.String,
     session_id: Schema.String,
     timeout_ms: Ms,

@@ -170,7 +170,7 @@ test("an account that could not be confirmed says so in connect's words, in its 
   assert.equal(shown.not_confirmed, true);
   assert.equal(
     shown.reason,
-    "We couldn't confirm the sign-in. You don't have to sign in again."
+    "We couldn't confirm the sign-in. If you finished it, press Check again; you don't have to sign in again. If you didn't, press Sign in again."
   );
   const event = events.at(-1);
   assert.equal(event?.not_confirmed, true);

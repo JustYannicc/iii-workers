@@ -47,6 +47,16 @@ export const fakeSecrets =
       }
       case "secrets::compare-and-set": {
         const name = String(field(payload, "name"));
+        // The real one's limit and words (secrets, src/store.rs).
+        if (Buffer.byteLength(String(field(payload, "value"))) > 65_536) {
+          return Effect.fail(
+            new CallFailed({
+              code: "INVALID_REQUEST",
+              functionId,
+              message: "value must be at most 65536 bytes",
+            })
+          );
+        }
         const expected = field(payload, "expected") ?? null;
         const current = vault.get(name) ?? null;
         if (

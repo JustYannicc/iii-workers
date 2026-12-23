@@ -10,6 +10,7 @@ import { resolveSecret } from "iii-effect-adapters/secrets";
 import manifest from "../package.json" with { type: "json" };
 import { Cookie } from "./browser-contracts.ts";
 import { compareAndSet } from "./registry.ts";
+import { fitted, noteSize, unpacked } from "./session-text.ts";
 
 export class StoreFailed extends Schema.TaggedError<StoreFailed>()(
   "StoreFailed",
@@ -174,7 +175,7 @@ export const engineSessions: Layer.Layer<Sessions, never, IIIWorker> =
               Option.match({
                 onNone: () => Effect.succeed(Option.none<Saved>()),
                 onSome: (value) =>
-                  Schema.decodeEffect(SavedJson)(value).pipe(
+                  Schema.decodeEffect(SavedJson)(unpacked(value)).pipe(
                     Effect.map(Option.some),
                     // A value that no longer decodes is as good as none: sign in again.
                     Effect.orElseSucceed(() => Option.none<Saved>())
@@ -202,9 +203,18 @@ export const engineSessions: Layer.Layer<Sessions, never, IIIWorker> =
             const operation = "save a session";
             const name = sessionName(site, account);
             const held = yield* heldAt(name, operation);
-            const value = yield* Schema.encodeEffect(SavedJson)(saved).pipe(
-              Effect.orDie
+            const fits = fitted({ session: saved }, ({ session = saved }) =>
+              Schema.encodeSync(SavedJson)(session)
             );
+            yield* noteSize(fits);
+            const { text: value } = fits;
+            if (value === undefined) {
+              return yield* new StoreFailed({
+                operation,
+                reason:
+                  "the session is larger than a secret may be; nothing was saved",
+              });
+            }
             const { swapped } = yield* call(compareAndSet, {
               consumers: [manifest.name],
               expected: Option.getOrNull(held),

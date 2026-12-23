@@ -2,10 +2,13 @@
 // never another public host.
 import assert from "node:assert/strict";
 
+import { call } from "iii-effect";
 import { test } from "vitest";
+import { check } from "web-sessions/contracts";
+import { withWebSessions } from "web-sessions/testing";
 
 import { feed, service, web } from "../src/service.ts";
-import { originFrom } from "../src/site.ts";
+import { luma, originFrom } from "../src/site.ts";
 
 test("LUMA_SITE_ORIGIN moves the site only to a loopback stand-in", () => {
   assert.deepEqual(originFrom(undefined), {
@@ -39,5 +42,23 @@ test("Luma leads with the guest sign-in and gives the two keys their own instruc
   for (const way of [service, feed]) {
     assert.equal(way.service.connecting?.part_of, web.service.id);
     assert.notEqual(way.service.connecting?.key_from?.how, undefined);
+  }
+});
+
+// Seen on luma.com signed out: /home sends a visitor to /signin, whose header links there too.
+test("a visitor's page says nobody is signed in, and a sign-in starts on the form's own page", async () => {
+  assert.deepEqual(luma.site.sign_in_start, { path: "/signin" });
+  const h = await withWebSessions(luma, {
+    "/home": { redirect: "/signin?next=%2Fhome" },
+    "/signin": '<a href="/signin">Sign In</a><form><input type="email"></form>',
+  });
+  try {
+    const result = await h.run(
+      call(check, { account: "personal", site: "luma" })
+    );
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.state, "needs_person");
+  } finally {
+    await h.close();
   }
 });

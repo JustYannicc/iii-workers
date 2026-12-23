@@ -5,7 +5,7 @@ import { Effect, Layer } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect";
 import { test } from "vitest";
-import { check as checkAccount } from "web-sessions/contracts";
+import { check as checkAccount, signIn } from "web-sessions/contracts";
 import type { CallFailure, json } from "web-sessions/contracts";
 import {
   NeedsPerson as SessionNeedsPerson,
@@ -324,5 +324,38 @@ test("every call the worker makes is one the site's description lists", () => {
       listed,
       `${request.method} ${request.path} is not in the description`
     );
+  }
+});
+
+test("a sign-in goes through the shop's own login button to the form", async () => {
+  const login = "https://login.migros.ch";
+  const asked = Promise.withResolvers<true>();
+  const h = await withWebSessions(
+    site,
+    {
+      "/de": `<mo-header><mo-m-login-button-login><a href="/de/to-login">Login</a></mo-m-login-button-login></mo-header>`,
+      "/de/to-login": { redirect: `${login}/login/email` },
+      [`${login}/login/email`]:
+        '<input type="email" autocomplete="username webauthn">',
+    },
+    {
+      accounts: [],
+      person: async () => {
+        asked.resolve(true);
+        return await Promise.resolve(false);
+      },
+    }
+  );
+  try {
+    const started = await h.run(
+      call(signIn, { account: "personal", site: "migros" }),
+      { worker: "connect" }
+    );
+    assert.ok(started._tag === "Success", JSON.stringify(started));
+    await asked.promise;
+    // The form is open when the person is first asked, with nothing clicked by them.
+    assert.ok(h.seen.some(({ path }) => path === "/login/email"));
+  } finally {
+    await h.close();
   }
 });

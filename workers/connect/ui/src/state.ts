@@ -642,7 +642,7 @@ const signInInPanel = (
           const said =
             state === "connected"
               ? `Check the connection status for ${suite.name}.`
-              : `The ${suite.name} sign-in opened in the Browser panel. Sign in there, then press Continue here.`;
+              : `The ${suite.name} sign-in opened in the Browser panel. Sign in there. This page updates by itself once you're in.`;
           registry.set(
             waitState,
             state === "connected"

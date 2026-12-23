@@ -388,12 +388,14 @@ test("a later attempt that fails leaves the kept sign-in to check", async () => 
       Effect.gen(function* again() {
         yield* kept(w);
         w.site.shows = SHOWS.form;
-        return (yield* w.signedInOnce()).account;
+        yield* w.passing("the tab", call(signIn, who));
+        yield* w.press(w.presses.length, false);
+        return yield* w.settled;
       })
     )
   );
   assert.equal(account?.why, "not_confirmed");
-  assert.equal(account.sign_ins?.at(-1)?.why, "signed_out");
+  assert.equal(account.sign_ins?.at(-1)?.why, "sign_in_incomplete");
   assert.equal(w.h.unconfirmed.size, 1);
 });
 
