@@ -18,7 +18,7 @@ import {
   takeSecret,
   useSecretField,
 } from "./secret-field.ts";
-import { fieldName, hostGiven, keyPageAt } from "./site.ts";
+import { fieldName, keyPageAt, siteGiven } from "./site.ts";
 import type { Mutable, SuiteRow } from "./suites.ts";
 
 /** What the key form hands the page: the key as pasted, and the site and fields when it asks for them. */
@@ -62,6 +62,7 @@ export const KeyForm = ({
   footer,
   pending = false,
   replacing = false,
+  startSite,
   submitLabel,
 }: {
   suite: SuiteRow;
@@ -75,9 +76,11 @@ export const KeyForm = ({
   pending?: boolean;
   /** An existing account keeps its client ID when the field is left blank. */
   replacing?: boolean;
+  /** The address the account has, when this is another key for it. */
+  startSite?: string | undefined;
   submitLabel?: string;
 }) => {
-  const [site, setSite] = useState("");
+  const [site, setSite] = useState(() => startSite ?? "");
   const [user, setUser] = useState("");
   const labels = suite.keyHere?.labels;
   const secretLabel = labels?.key ?? `${suite.name} key`;
@@ -108,7 +111,7 @@ export const KeyForm = ({
       );
       return;
     }
-    const given = hostGiven(site);
+    const given = siteGiven(suite.keyHere?.keyFrom, site);
     const client = labels === undefined ? "" : user.trim();
     const missing = !replacing && client === "" ? labels?.user : undefined;
     const why = whyNotFields(suite, given, missing ?? empty?.label);

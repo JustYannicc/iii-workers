@@ -29,25 +29,37 @@ const validHost = (site: string): boolean => {
   );
 };
 
-/** The host in what a person typed or pasted from their browser's address bar. */
-export const hostGiven = (given: string): string =>
-  given
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//u, "")
-    .replace(/\/.*$/u, "");
+const onSite = (from: GetItRow | undefined): boolean =>
+  from?.url?.includes("{site}") === true;
 
-/** The key's page, on the address given for this account when it is there; none until one is given. */
+/**
+ * The address a person typed. Where the key's page is on it, one pasted from the browser is cut to
+ * its host: such a service answers there and nowhere below.
+ */
+export const siteGiven = (
+  from: GetItRow | undefined,
+  given: string
+): string => {
+  const site = given.trim().toLowerCase();
+  return onSite(from)
+    ? site.replace(/^https?:\/\//u, "").replace(/\/.*$/u, "")
+    : site;
+};
+
+/** Where the key is made: on the address given for this account, and until there is one, that it is. */
 export const keyPageAt = (
   from: GetItRow | undefined,
   given: string
 ): GetItRow | undefined => {
-  if (from?.url?.includes("{site}") !== true) {
+  if (from?.url === undefined || !onSite(from)) {
     return from;
   }
-  const site = hostGiven(given);
-  const { url, ...rest } = from;
-  return validHost(site) ? { ...rest, url: url.replace("{site}", site) } : rest;
+  const site = siteGiven(from, given);
+  return validHost(site)
+    ? { ...from, url: from.url.replace("{site}", site) }
+    : {
+        how: "Give the address first. The link to make the key then appears here.",
+      };
 };
 
 export const whyNotSite = (
