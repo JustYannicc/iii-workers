@@ -17,6 +17,7 @@ import { labsOf } from "./enough.ts";
 import { bringIntoView } from "./focus.ts";
 import type { Announce } from "./focus.ts";
 import { labName, plural } from "./format.ts";
+import { ResetsRead, useResets } from "./resets-view.tsx";
 import { accountWrite } from "./state.ts";
 import { isSignInProvider } from "./types.ts";
 import type { Account, SignInProvider } from "./types.ts";
@@ -92,7 +93,17 @@ const ManagedAccountRow = ({
         },
       }
     : actions;
-  return <AccountRow account={account} actions={row} now={now} when={when} />;
+  const { limits, line } = useResets({ account, announce, confirm });
+  return (
+    <AccountRow
+      account={account}
+      actions={row}
+      limits={limits}
+      now={now}
+      resets={line}
+      when={when}
+    />
+  );
 };
 
 /** After a removal: the lab's heading now, this section's heading once the lab has gone. */
@@ -147,6 +158,7 @@ export const AccountsSection = ({
         <span className="gateway-ui-quiet">
           Every account the proxy holds, by lab
         </span>
+        <ResetsRead />
       </div>
       {labs.map((lab) => {
         const members = accounts.filter((account) => account.kind === lab);

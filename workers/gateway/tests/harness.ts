@@ -62,6 +62,7 @@ import {
   usageReadLive,
 } from "../src/handlers.ts";
 import { ManagementKeys } from "../src/management.ts";
+import { resetsListLive, resetUseLive } from "../src/resets.ts";
 import { settings } from "../src/settings.ts";
 import type { Instance } from "../src/settings.ts";
 import {
@@ -231,6 +232,8 @@ export const harness = (
     signInFinishLive,
     signInStatusLive,
     signInCancelLive,
+    resetsListLive,
+    resetUseLive,
     balanceSharesLive,
     ...(options.balance?.rule === undefined || options.ruleVendors === undefined
       ? []

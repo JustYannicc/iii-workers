@@ -1,0 +1,103 @@
+// Made-up limit resets for the page's tests and for looking at the page outside the console.
+import type {
+  AccountResets,
+  ResetResult,
+  resetUse,
+} from "../../src/resets-contract.ts";
+import type { Account } from "../src/types.ts";
+import { stamp } from "./usage-rows.ts";
+
+const DAY = 86_400_000;
+const SCENES = ["available", "lost", "none", "unknown"] as const;
+export type ResetScene = (typeof SCENES)[number];
+
+export const sceneOf = (name: string | null): ResetScene =>
+  SCENES.find((scene) => scene === name) ?? "available";
+
+const claudeResets = (left: number) => [
+  {
+    batches: [
+      { left: 1, until: stamp(5 * DAY) },
+      ...(left > 1 ? [{ left: left - 1, until: stamp(20 * DAY) }] : []),
+    ],
+    left,
+    offer: `week-${left}`,
+    refills: "week" as const,
+  },
+  {
+    batches: [{ left: 1, until: stamp(12 * DAY) }],
+    left: 1,
+    offer: "fable",
+    refills: "fable" as const,
+  },
+];
+
+const codexResets = [
+  {
+    batches: [{ left: 1, until: stamp(9 * DAY) }],
+    left: 1,
+    offer: "codex",
+    refills: "not_stated" as const,
+    says: "Reset your current usage limits",
+  },
+];
+
+const fresh = (): ResetResult => ({
+  limits: {
+    observedAt: stamp(0),
+    signals: {},
+    windows: [
+      { leftPercent: 91, name: "5h", resetsAt: stamp(3 * 3_600_000) },
+      { leftPercent: 100, name: "7d", resetsAt: stamp(4 * DAY) },
+    ],
+  },
+  outcome: "reset",
+  provider: "claude",
+});
+
+export const fixtureResets = (scene: ResetScene = "available") => {
+  let left = 2;
+  let sent = false;
+  const entryOf = (
+    { enabled, index }: Account,
+    provider: "claude" | "codex"
+  ): AccountResets => {
+    if (!enabled || scene === "unknown") {
+      return {
+        index,
+        provider,
+        reason: enabled ? "no_organization" : "turned_off",
+        state: "unknown",
+      };
+    }
+    const all = provider === "claude" ? claudeResets(left) : codexResets;
+    const resets = scene === "none" ? [] : all;
+    const entry = { account: "a", index, provider, state: "read" } as const;
+    return sent && scene === "lost"
+      ? {
+          ...entry,
+          resets: resets.map(({ offer: _held, ...reset }) => reset),
+          unanswered: { at: stamp(0), heldUntil: stamp(180_000) },
+        }
+      : { ...entry, resets };
+  };
+  return {
+    list: (accounts: readonly Account[]) => ({
+      accounts: accounts.flatMap((account) =>
+        account.kind === "claude" || account.kind === "codex"
+          ? [entryOf(account, account.kind)]
+          : []
+      ),
+      instance: "fixture",
+      readAt: stamp(0),
+    }),
+    use: (_input: typeof resetUse.input.Type): ResetResult => {
+      sent = true;
+      if (scene === "lost") {
+        return { outcome: "no_answer", provider: "claude" };
+      }
+      left -= 1;
+      return fresh();
+    },
+  };
+};

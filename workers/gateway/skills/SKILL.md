@@ -36,7 +36,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - Use the Models page for account changes and sign-in. A `DestinationNotAllowed` failure names the instance and the field to check against the worker's `GATEWAY_INSTANCES`.
 - Limit figures are what the vendor said on the last answer an account gave. An account that has not served a request since the proxy started has none, and the worker does not send requests to find out.
 - The proxy's request counters reset on restart. Historical totals depend on the configured CPA Manager Plus source. Sync runs at startup and when its timer says the history is stale. Reads return the retained rows. Reconciliation checks completed days in the configured time zone.
-- Account writes and sign-in are app calls from the Models page.
+- Account writes, sign-in and limit resets are app calls from the Models page. Using a reset cannot be undone, so tell the person where the button is and never look for a way around it.
 - Usage history includes model, lab and account activity, so its read functions are denied to agents by default. The Models page can still read them.
 - A person can set each vendor to `watch` or `off` in `balance.mode`.
 - Account emails appear in the account list, usage drilldown and balance explanation when the gateway has them. Use indexes to identify accounts in calls.
@@ -60,6 +60,8 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - `gateway::sign-in::finish` — completes a redirect sign-in with the address the browser landed on (localhost or 127.0.0.1); answers wait, ok or error.
 - `gateway::sign-in::status` — whether a sign-in has finished: wait, ok or error.
 - `gateway::sign-in::cancel` — abandons a sign-in that has not finished.
+- `gateway::resets::list` — the limit resets Claude and Codex have given each account. For the Models page only; an agent's call is refused.
+- `gateway::resets::use` — uses one reset when a person presses the button on the Models page. An agent, a schedule or another worker is refused.
 - `gateway::balance::shares` — the balancing rule, pure: accounts, readings, a time and the rule's settings in; per vendor a share, a weight out of 100 and a reason per account out.
 - `gateway::balance::explain` — the latest balancing result per vendor: mode, each account's left, reset, share, weight, the proxy's weight and why, when it was worked out and what triggered the run.
 - `gateway::capacity::runway` — when each kind of account (claude, codex) runs dry at the pace of the last hours, with `dryAt`, `backAt` and each account's longest window; `status: "unknown"` until the gateway has two readings 20 minutes apart.

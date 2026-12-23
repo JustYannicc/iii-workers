@@ -1,0 +1,128 @@
+// Codex's reset credits: the ones OpenAI lists for an account, and the request that redeems one.
+// Follows T3 Code (https://github.com/pingdotgg/t3code, apps/server/src/usage/cliproxyApi.ts),
+// Copyright (c) 2026 T3 Tools Inc., MIT; see NOTICE.
+import { Effect, Schema } from "effect";
+
+import { present, withoutEmails } from "./fields.ts";
+import { fromUnix, toUtc } from "./limits.ts";
+import { ended, MaybeMoment, windowOf } from "./resets-ask.ts";
+import type {
+  Ask,
+  Grant,
+  Limits,
+  Reading,
+  ResetFile,
+  Unknown,
+  Vendor,
+} from "./resets-ask.ts";
+
+const CREDITS = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
+const USAGE = "https://chatgpt.com/backend-api/wham/usage";
+
+const Credit = Schema.Struct({
+  description: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  expires_at: MaybeMoment,
+  id: Schema.NonEmptyString,
+  reset_type: Schema.Literal("codex_rate_limits"),
+  status: Schema.String,
+});
+const decodeCredit = Schema.decodeUnknownOption(Credit);
+const Credits = Schema.Struct({ credits: Schema.Array(Schema.Unknown) });
+
+const wordsOf = (text: string | null | undefined) => {
+  const words = withoutEmails(text ?? "")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+  return words === "" ? undefined : words.slice(0, 160);
+};
+
+const readCodex = (ask: Ask, file: ResetFile, now: number) =>
+  Effect.gen(function* readCodexResets() {
+    const identity = file.id_token?.chatgpt_account_id?.trim() ?? "";
+    if (identity === "") {
+      return yield* Effect.fail<Unknown>("no_account_id");
+    }
+    const { credits } = yield* ask(CREDITS, Credits);
+    const grants: Grant[] = [];
+    let unreadable = 0;
+    for (const raw of credits) {
+      const credit = decodeCredit(raw);
+      if (credit._tag === "None") {
+        unreadable += 1;
+      } else if (
+        credit.value.status === "available" &&
+        !ended(credit.value.expires_at, now)
+      ) {
+        const says = wordsOf(credit.value.description);
+        grants.push({
+          id: credit.value.id,
+          left: 1,
+          // OpenAI names no window for a credit, only its own sentence about it.
+          refills: "not_stated",
+          until: toUtc(credit.value.expires_at),
+          ...present({ says }),
+        });
+      }
+    }
+    return { grants, identity, unreadable } satisfies Reading;
+  });
+
+const CodexWindow = Schema.optionalKey(
+  Schema.NullOr(
+    Schema.Struct({
+      limit_window_seconds: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+      reset_at: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+      used_percent: Schema.Finite,
+    })
+  )
+);
+const CodexLimits = Schema.Struct({
+  rate_limit: Schema.NullOr(
+    Schema.Struct({
+      primary_window: CodexWindow,
+      secondary_window: CodexWindow,
+    })
+  ),
+});
+
+const codexWindow = (
+  name: string,
+  window: typeof CodexWindow.Type | undefined
+): Limits["windows"] => {
+  const seconds = window?.limit_window_seconds ?? undefined;
+  return windowOf(
+    name,
+    window?.used_percent,
+    fromUnix(window?.reset_at ?? undefined),
+    seconds === undefined ? undefined : Math.round(seconds / 60)
+  );
+};
+
+const Consumed = Schema.fromJsonString(Schema.Struct({ code: Schema.String }));
+const decodeConsumed = Schema.decodeUnknownOption(Consumed);
+
+export const codex: Vendor = {
+  headers: (file) => ({
+    Authorization: "Bearer $TOKEN$",
+    "Chatgpt-Account-Id": file.id_token?.chatgpt_account_id ?? "",
+    "Content-Type": "application/json",
+    "OpenAI-Beta": "codex-1",
+    Originator: "Codex Desktop",
+  }),
+  limits: (ask) =>
+    ask(USAGE, CodexLimits).pipe(
+      Effect.map(({ rate_limit: limit }) => [
+        ...codexWindow("primary", limit?.primary_window),
+        ...codexWindow("secondary", limit?.secondary_window),
+      ])
+    ),
+  read: readCodex,
+  use: (_reading, grant, request) => ({
+    data: { credit_id: grant, redeem_request_id: request },
+    url: `${CREDITS}/consume`,
+  }),
+  word: (body) => {
+    const consumed = decodeConsumed(body);
+    return consumed._tag === "Some" ? consumed.value.code : undefined;
+  },
+};
