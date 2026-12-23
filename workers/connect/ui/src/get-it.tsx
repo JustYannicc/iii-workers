@@ -12,9 +12,12 @@ const isHttps = (url: string) =>
 
 export const GetIt = ({
   from,
+  has = false,
   what,
 }: {
   from: GetItRow | undefined;
+  /** The person has it already: the link leads to it, not to where one is made. */
+  has?: boolean;
   /** What it is, for the link's words: "the key", "the app". */
   what: string;
 }) => {
@@ -34,7 +37,7 @@ export const GetIt = ({
           rel="noopener noreferrer"
           target="_blank"
         >
-          Where to get {what} ({new URL(link).host})
+          {has ? "Find" : "Where to get"} {what} ({new URL(link).host})
           <ExternalLink aria-hidden className="size-4" />
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
