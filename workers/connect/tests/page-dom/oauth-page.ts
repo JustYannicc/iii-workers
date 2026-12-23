@@ -11,6 +11,7 @@ import {
   addClient,
   canSignInHereFn,
   removeClient,
+  signInReadiness,
   signInTab,
   updateClient,
 } from "../../src/contracts.ts";
@@ -25,7 +26,7 @@ import { listClientsLive } from "../../src/oauth-client-list.ts";
 import { listServicesLive } from "../../src/services.ts";
 import { signInTabLive } from "../../src/sign-in-tab.ts";
 import { makeWorld, open } from "../harness.ts";
-import { answers } from "../service-answers.ts";
+import { answers, readinessFrom } from "../service-answers.ts";
 import { mountConnections } from "./connections-page.ts";
 
 const address = "https://now.example.com:8443";
@@ -123,6 +124,14 @@ export const draw = async (
         service.auth.authorization_endpoint === undefined
       ) {
         throw new TypeError("The provider cannot be reached in this test.");
+      }
+      // The page asks for every row in one call: each is answered as canSignInHereFn is above.
+      if (id === signInReadiness.id) {
+        return await readinessFrom(async (each, asked) => {
+          const one = await run(call(each, asked));
+          assert.ok(Exit.isSuccess(one), String(one));
+          return one.value;
+        }, Schema.decodeUnknownSync(signInReadiness.input)(payload));
       }
       const result = await run(call(id, payload));
       assert.ok(Exit.isSuccess(result), String(result));

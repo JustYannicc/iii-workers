@@ -3,6 +3,7 @@
 // and what the page asks of the engine does not grow with the services or the changes there are.
 import assert from "node:assert/strict";
 
+import { constVoid } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
 import type { Atom, AtomRegistry } from "effect/reactivity";
 import { fakeConsole } from "iii-effect-ui/testing";
@@ -10,6 +11,7 @@ import { onTestFinished, test, vi } from "vitest";
 
 import {
   accountChanged,
+  addClient,
   attemptEnded,
   checksFinished,
   clientsChanged,
@@ -19,6 +21,7 @@ import {
   mcpAccountsChanged,
   mcpAccountsList,
   registerService,
+  signIn,
   signInReadiness,
   stepsList,
   stepsWorkersChanged,
@@ -27,14 +30,17 @@ import {
   canSignInHere,
   installed,
   mcpAccountRows,
+  saveApp,
   serviceLimits,
   shown,
   siteIcons,
   snapshot,
+  startSignIn,
   waitState,
   webReadiness,
 } from "../ui/src/state.ts";
 import { stepRows } from "../ui/src/steps-state.ts";
+import { suitesOf } from "../ui/src/suites.ts";
 import { answers, chat, keyAccount, service } from "./service-answers.ts";
 
 const SERVICES = 50;
@@ -64,6 +70,29 @@ const PAGE = [
   mounted(stepRows),
 ];
 
+/** Where connect's own page starts the sign-in of the app saved here. */
+const START_LINK =
+  "https://engine.example.com:3111/connect/start?service=service-2";
+
+/** While held, the lists do not answer. */
+interface Slow {
+  held?: Promise<boolean>;
+}
+
+/** A suite's app as connect lists it, and answers when it is saved. */
+const clientOf = (suite: string) => ({
+  accounts_bound: [],
+  client_id: "example-app",
+  client_ref: "example",
+  default: true,
+  name: "Example",
+  redirect_uri: "https://engine.example.com:3111/connect/callback",
+  secret_set: true,
+  services: [suite],
+  state: "set",
+  suite,
+});
+
 const open = async () => {
   vi.useFakeTimers();
   onTestFinished(() => {
@@ -71,13 +100,27 @@ const open = async () => {
   });
   const accounts = [keyAccount("service-1")];
   const down = { now: false, readiness: false };
+  const lists: Slow = {};
   const apps: string[] = [];
   const steps = [{ ...chat, accounts: [...chat.accounts] }];
   const servers: string[] = [];
   const other = answers([]);
-  const console = fakeConsole((id, payload) => {
+  const console = fakeConsole(async (id, payload) => {
     switch (id) {
+      case addClient.id: {
+        apps.push("service-2");
+        return clientOf("service-2");
+      }
+      case signIn.id: {
+        return {
+          account: "main",
+          attempt: "example-attempt",
+          service: "service-2",
+          url: START_LINK,
+        };
+      }
       case "connect::accounts::list": {
+        await lists.held;
         if (down.now) {
           throw new Error("connect is starting");
         }
@@ -87,25 +130,14 @@ const open = async () => {
         if (down.readiness) {
           throw new Error("no answer in time");
         }
-        return other(id, payload);
+        return await other(id, payload);
       }
       case listServices.id: {
         return { services, unserved: [] };
       }
       case listClients.id: {
         return {
-          clients: apps.map((suite) => ({
-            accounts_bound: [],
-            client_id: "example-app",
-            client_ref: "example",
-            default: true,
-            name: "Example",
-            redirect_uri: "https://engine.example.com:3111/connect/callback",
-            secret_set: true,
-            services: [suite],
-            state: "set",
-            suite,
-          })),
+          clients: apps.map(clientOf),
         };
       }
       case mcpAccountsList.id: {
@@ -130,7 +162,7 @@ const open = async () => {
         return { services: steps };
       }
       default: {
-        return other(id, payload);
+        return await other(id, payload);
       }
     }
   });
@@ -160,6 +192,7 @@ const open = async () => {
     calls,
     console,
     down,
+    lists,
     names,
     registry,
     servers,
@@ -386,3 +419,55 @@ for (const [kind, { finish, shows, tells }] of Object.entries<Kind>(KINDS)) {
     assert.equal(shows(page), true);
   });
 }
+
+test("a saved app is read at once and its sign-in starts, even while a change waits and a read is slow", async () => {
+  const { calls, console, lists, registry } = await open();
+  const sent: string[] = [];
+  const browser = {
+    host: "engine.example.com",
+    open: () => ({
+      close: constVoid,
+      closed: false,
+      location: {
+        replace: (url: string) => {
+          sent.push(url);
+        },
+      },
+      opener: null,
+    }),
+  };
+  registry.mount(saveApp);
+  registry.mount(startSignIn);
+  const read = registry.get(snapshot);
+  assert.ok(AsyncResult.isSuccess(read));
+  const suite = suitesOf(
+    read.value.services,
+    read.value.accounts,
+    read.value.clients
+  ).find(({ id }) => id === "service-2");
+  assert.ok(suite);
+  // One change was read this second, so the next one waits, and the lists are slow to answer.
+  const held = Promise.withResolvers<boolean>();
+  lists.held = held.promise;
+  await console.fire(accountChanged.id, {});
+  await vi.advanceTimersByTimeAsync(0);
+  await console.fire(accountChanged.id, {});
+  console.calls.length = 0;
+  registry.set(saveApp, {
+    clientId: "example-app",
+    makeDefault: true,
+    name: "Example",
+    signIn: { action: suite.connect, browser, suite },
+    suite,
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  // No time has passed: the app is saved, the lists are being read again, the tab is on its way.
+  assert.equal(calls()[addClient.id], 1);
+  assert.equal(calls()["connect::accounts::list"], 1);
+  assert.deepEqual(sent, [START_LINK]);
+  held.resolve(true);
+  await vi.advanceTimersByTimeAsync(0);
+  const shownNow = registry.get(snapshot);
+  assert.ok(AsyncResult.isSuccess(shownNow));
+  assert.ok(shownNow.value.clients.some((app) => app.suite === suite.id));
+});
