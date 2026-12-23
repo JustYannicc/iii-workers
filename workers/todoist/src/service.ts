@@ -17,12 +17,8 @@ export const todoist = defineService({
     rotating_refresh_tokens: true,
     // Everything Todoist documents for an app that registers itself. Adding a scope later means
     // every connected account signs in again.
-    scopes: [
-      "data:read_write",
-      "data:delete",
-      "project:delete",
-      "backups:read",
-    ],
+    more_scopes: ["project:delete", "backups:read"],
+    scopes: ["data:read_write", "data:delete"],
     type: "oauth2",
   },
   id: "todoist",

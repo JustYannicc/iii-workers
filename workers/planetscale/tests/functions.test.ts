@@ -428,7 +428,7 @@ test("a name that is not a name never becomes part of the address", async () => 
   assert.deepEqual(sent, []);
 });
 
-test("PlanetScale declares dynamic registration, issuer discovery and six read scopes", () => {
+test("PlanetScale declares dynamic registration, issuer discovery, six needed reads and every other right", () => {
   const decoded = Schema.decodeUnknownSync(Service)(planetscale.service);
   assert.equal(decoded.auth.type, "oauth2");
   assert.equal(decoded.auth.client.type, "dynamic");
@@ -443,9 +443,16 @@ test("PlanetScale declares dynamic registration, issuer discovery and six read s
     "organization:read_branches",
     "organization:read_backups",
   ]);
+  const more = decoded.auth.more_scopes ?? [];
+  assert.ok(more.includes("organization:write_branches"));
+  assert.ok(more.includes("organization:deploy_deploy_requests"));
+  assert.equal(
+    new Set([...decoded.auth.scopes, ...more]).size,
+    6 + more.length
+  );
 });
 
-test("Connect accepts the optional app instructions with every requested scope", () => {
+test("Connect accepts the optional app instructions that ask for every scope", () => {
   const service = Schema.decodeUnknownSync(Service)(planetscale.service);
   withConnect(functions, { body: {}, status: 200 }, { service });
   assert.equal(service.auth.type, "oauth2");
@@ -453,7 +460,5 @@ test("Connect accepts the optional app instructions with every requested scope",
   assert.equal(app?.url, "https://planetscale.com/docs/api/reference/oauth");
   assert.ok(app.how !== undefined);
   assert.ok(app.how.includes("OAuth applications"));
-  for (const scope of service.auth.scopes) {
-    assert.ok(app.how.includes(scope), scope);
-  }
+  assert.ok(app.how.includes("every user and organization scope"));
 });

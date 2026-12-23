@@ -165,6 +165,12 @@ const OAuth2 = Schema.Struct({
     })
   ),
   client: OAuthClient,
+  more_scopes: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "Asked for beside scopes, for a right the service may withhold from some accounts, plans or apps: the service turns on without it, and only the functions that need it are refused.",
+    })
+  ),
   issuer: Schema.String.annotate({
     description:
       "The authorization server. Its endpoints are discovered (RFC 8414) unless authorization_endpoint and token_endpoint are given here.",

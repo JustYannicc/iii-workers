@@ -105,6 +105,7 @@ export const SIGN_IN_FIELDS = {
       "authorization_params",
       "checks_pkce",
       "rotating_refresh_tokens",
+      "more_scopes",
       "scope_param",
       "scope_separator",
       "scopes",
