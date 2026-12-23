@@ -167,6 +167,17 @@ export const workerSteps = (worker: string) => ({
     ]),
     readOnly: true,
   }),
+  check: defineFunction({
+    description:
+      "Whether an account still works, for connect alone, asked when the person presses Check now: the network or its bridge is asked for the state of exactly that account's login, and works says whether it is signed in. An answer nobody gave is StepUnavailable, never works: false. Optional: a worker that serves none tells connect by itself, with connect::accounts::report.",
+    error: Schema.Union([NotConnect, StepUnavailable]),
+    id: `${worker}::sign-in::check`,
+    input: Schema.Struct({ account: AccountLabel, service: RowService }),
+    internal: true,
+    observable: false,
+    output: Schema.Struct({ works: Schema.Boolean }),
+    readOnly: true,
+  }),
   cancel: defineFunction({
     description:
       "Stops a sign-in in progress, for connect alone; nothing is kept of it.",
