@@ -74,6 +74,31 @@ test("a sign-in sent again while an older one finishes is not deleted with it", 
   assert.deepEqual(x.deleted, []);
 });
 
+test("one sent while a tab is open is not used up by X's check after that tab", async () => {
+  const x = await xBrowser({ afterCookies: "account_access" });
+  const opened = await x.advance(row);
+  assert.ok("browser" in opened);
+  x.send(own);
+  await x.web.submit();
+  const ended = await x.advance({ ...row, sign_in_id: opened.sign_in_id });
+  assert.ok("refused" in ended);
+  assert.deepEqual(x.cookiesSent, [COOKIES]);
+  assert.deepEqual(x.deleted, []);
+});
+
+test("a step that says it needs its script is refused, cookies or not", async () => {
+  const x = await xBrowser({
+    first: {
+      ...enterCookies2612,
+      cookies: { ...enterCookies2612.cookies, js_required: true },
+    },
+  });
+  assert.deepEqual(await x.advance(row), {
+    refused: { why: ENDS.asksScript("X") },
+  });
+  assert.deepEqual(x.web.started, []);
+});
+
 test("the sweep deletes one nobody used within its hours, and only then", async () => {
   const x = await xBrowser({ own });
   const now = Date.now();
@@ -132,6 +157,19 @@ const ends: readonly (readonly [string, XBrowser, string, boolean])[] = [
       cookiesFailure: {
         errcode: "FI.MAU.TWITTER.RATE_LIMITED",
         status: 429,
+      },
+      own,
+    },
+    refusedWith("X", 429),
+    false,
+  ],
+  [
+    // v0.2612.0 (login.go, ErrLoginBlocked): X's security check, not a locked account.
+    "X stops with a security check",
+    {
+      cookiesFailure: {
+        errcode: "FI.MAU.TWITTER.LOGIN_BLOCKED",
+        status: 403,
       },
       own,
     },
