@@ -2,8 +2,8 @@
 // lose it: the person is at the provider's page by then, and their answer still finishes it. One is
 // kept in iii's state worker under a digest of its `state`, the random value only the person's
 // browser and the provider hold, and sealed with a key made from it. So whoever reads the state
-// worker learns neither the PKCE verifier nor whose sign-in it is, and connect itself can open one
-// only when its answer arrives.
+// worker learns which service's sign-in is under way and until when, but neither the PKCE verifier
+// nor whose it is, and connect itself can open one only when its answer arrives.
 import {
   createCipheriv,
   createDecipheriv,
@@ -67,6 +67,10 @@ const Kept = Schema.Struct({
 export type KeptSignIn = typeof Kept.Type;
 
 const Sealed = Schema.Struct({
+  /** What an open page may ask about by its attempt's id, of which only a digest is kept. */
+  attempt: Schema.String,
+  expiresAt: Schema.Finite,
+  follows: Schema.String,
   /** Its own name in the store, to take it out by when it is listed. */
   name: Schema.String,
   sealed: Schema.String,
@@ -85,9 +89,12 @@ const TAG_BYTES = 16;
 const keyOf = (state: string) =>
   Buffer.from(hkdfSync("sha256", state, "", "connect sign-in", 32));
 
+const digestOf = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
 /** The name a sign-in is kept under, from which its `state` cannot be found. */
-const nameOf = (state: string) =>
-  createHash("sha256").update(`connect sign-in ${state}`).digest("hex");
+const nameOf = (state: string) => digestOf(`connect sign-in ${state}`);
+const attemptDigest = (id: string) => digestOf(`connect attempt ${id}`);
 
 const seal = (state: string, text: string) => {
   const iv = randomBytes(IV_BYTES);
@@ -126,6 +133,9 @@ const orSaid =
 export const keepSignIn = (state: string, signIn: KeptSignIn) =>
   Effect.suspend(() =>
     store.set(nameOf(state), {
+      attempt: attemptDigest(signIn.attempt),
+      expiresAt: signIn.expiresAt,
+      follows: signIn.follows,
       name: nameOf(state),
       sealed: seal(state, encode(signIn)),
       until: signIn.expiresAt + LATE_MS,
@@ -146,6 +156,15 @@ export const keptSignIn = (state: string) =>
         Option.flatMap(decode)
       )
     )
+  );
+
+/** The service an attempt is for and when it runs out, while its sign-in is kept. */
+export const keptAttempt = (id: string) =>
+  store.list.pipe(
+    Effect.map((all) => {
+      const attempt = attemptDigest(id);
+      return Option.fromNullishOr(all.find((kept) => kept.attempt === attempt));
+    })
   );
 
 /** Takes out those nobody came back for. */

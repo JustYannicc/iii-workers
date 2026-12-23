@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Exit, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { stateGet } from "iii-effect/state";
+import { stateGet, stateList } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { findAccount, saveAccount, services } from "../src/accounts.ts";
@@ -77,7 +77,12 @@ const exported = {
 const opened = async () => {
   const other: string[] = [];
   const world = makeWorld({}, ({ functionId, payload }, proceed) => {
-    if (functionId !== stateGet.id || !inScope("connect.services")(payload)) {
+    const description =
+      functionId === stateGet.id && inScope("connect.services")(payload);
+    // The page asking about an attempt connect does not hold, not a start.
+    const asked =
+      functionId === stateList.id && inScope("connect.sign-ins")(payload);
+    if (!description && !asked) {
       other.push(functionId);
     }
     return proceed;
