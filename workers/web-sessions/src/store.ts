@@ -250,7 +250,10 @@ export const memorySessions = (
 ): Layer.Layer<Sessions> & {
   readonly kept: Map<string, Saved>;
   readonly unconfirmed: Map<string, Unconfirmed>;
+  /** Whether each unconfirmed sign-in was kept beside a session said to work. */
+  readonly keptBeside: Map<string, boolean | undefined>;
 } => {
+  const keptBeside = new Map<string, boolean | undefined>();
   const kept = new Map(Object.entries(initial));
   const unconfirmed = new Map<string, Unconfirmed>();
   const layer = Layer.succeed(
@@ -279,11 +282,12 @@ export const memorySessions = (
             unconfirmed.delete(`${site}/${account}`);
           }
         }),
-      writeUnconfirmed: (site, account, value) =>
+      writeUnconfirmed: (site, account, value, options) =>
         Effect.sync(() => {
+          keptBeside.set(`${site}/${account}`, options?.ownWorks);
           unconfirmed.set(`${site}/${account}`, value);
         }),
     })
   );
-  return Object.assign(layer, { kept, unconfirmed });
+  return Object.assign(layer, { kept, keptBeside, unconfirmed });
 };

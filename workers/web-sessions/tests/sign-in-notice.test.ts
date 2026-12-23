@@ -377,3 +377,49 @@ for (const [where, bye] of [
     assert.equal(h.kept.size + h.unconfirmed.size, 0);
   });
 }
+
+test("a tab closed while iii reads its page still connects what the page held before", async () => {
+  const w = world();
+  let closing = false;
+  let closed = 0;
+  const browser = fakeBrowser({
+    beforeStorage: () => {
+      if (closing) {
+        closing = false;
+        closed += 1;
+        browser.close();
+      }
+    },
+    send: async (url) =>
+      await Promise.resolve(
+        new Response(url.pathname === "/login" ? FORM : SHOWS.member, {
+          headers: { "set-cookie": "sid=first; Path=/" },
+        })
+      ),
+  });
+  browser.person = async () => await Promise.withResolvers<boolean>().promise;
+  const h = harness({ browser, settings: { pace_ms: 0 }, testClock: true });
+  const result = await h.run(
+    Effect.gen(function* closes() {
+      yield* call(register, { ...plain, ends_by_hand: true });
+      yield* w.passing("the tab", call(signIn, who));
+      const [tab] = [...browser.tabs.values()];
+      assert.ok(tab !== undefined);
+      yield* tab.go(`${app}/`);
+      const pass = Effect.repeat(TestClock.adjust(250), { times: 23 });
+      yield* pass;
+      assert.equal(closed, 0);
+      closing = true;
+      yield* tab.go(`${app}/profiles`);
+      yield* pass;
+      assert.equal(closed, 1);
+      return yield* w.wait(
+        "the sign-in to end",
+        w.row,
+        (found) => found?.active_sign_in === null
+      );
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success?.state, "connected");
+});

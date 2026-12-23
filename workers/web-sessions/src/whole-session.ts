@@ -44,6 +44,22 @@ const readOwn = (tab: Tab, site: Site, held: Saved) =>
       : ({ here: seen.origin, held: page.next } satisfies OwnPage);
   }).pipe(Effect.catchTag("BrowserFailed", () => Effect.void));
 
+/**
+ * One look at the app's own page: what it holds, that it holds no keys for a person, or that it
+ * could not be read, as when it moves or its tab closes meanwhile, which says nothing.
+ */
+export const lookInApp = (tab: Tab, site: Site) =>
+  readOwn(tab, site, empty).pipe(
+    Effect.map((page) => {
+      if (page === undefined) {
+        return { found: "unread" as const };
+      }
+      return holdsKeys(site, page.held, (origin) => isOwn(site, origin))
+        ? { found: "page" as const, held: page.held }
+        : { found: "no_keys" as const };
+    })
+  );
+
 /** The app's own page once it holds its keys, looked at again while a script may still write them. */
 export const readApp = (tab: Tab, site: Site, looks = 3) =>
   readOwn(tab, site, empty).pipe(

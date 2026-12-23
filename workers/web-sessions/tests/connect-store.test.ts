@@ -635,6 +635,27 @@ test("an old session that no longer works makes room for a new sign-in nobody co
   );
 });
 
+test("a new cache goes before the old session's token does", () => {
+  const at = "https://shop.example.com";
+  const { text } = fitted(
+    {
+      session: {
+        ...session,
+        storage: { [at]: { access_token_app: noise(2), prefs: "p" } },
+      },
+      unconfirmed: {
+        ...waiting,
+        session: { ...session, storage: { [at]: { cache: noise(200) } } },
+      },
+    },
+    JSON.stringify,
+    { ownWorks: false }
+  );
+  assert.ok(text !== undefined);
+  assert.match(unpacked(text), /access_token_app/u);
+  assert.doesNotMatch(unpacked(text), /"cache"/u);
+});
+
 test("cookies too large for a secret fail the save and leave the account's place as it was", async () => {
   const { bytes, result } = await roundTrip({
     ...session,

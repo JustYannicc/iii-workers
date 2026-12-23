@@ -301,6 +301,7 @@ export const harness = (
     change: held.change,
     events,
     kept: sessions.kept,
+    keptBeside: sessions.keptBeside,
     unconfirmed: sessions.unconfirmed,
     vault,
     run,

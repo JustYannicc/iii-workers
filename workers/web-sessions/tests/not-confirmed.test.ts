@@ -974,3 +974,22 @@ test("the next step of a sign-in at the same address is a page of its own", asyn
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
 });
+
+test("only a connected account's session is spared for a sign-in nobody could confirm", async () => {
+  const w = world();
+  const result = await w.h.run(
+    Effect.gen(function* both() {
+      yield* w.registered;
+      yield* w.signedInOnce();
+      const first = w.h.keptBeside.get(key);
+      w.site.shows = SHOWS.member;
+      yield* w.signedInOnce(true);
+      assert.equal((yield* w.row)?.state, "connected");
+      w.site.shows = SHOWS.unsure;
+      yield* w.signedInOnce(true);
+      return { first, reconnect: w.h.keptBeside.get(key) };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { first: false, reconnect: true });
+});
