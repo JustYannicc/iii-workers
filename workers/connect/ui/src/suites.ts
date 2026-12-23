@@ -397,6 +397,8 @@ export interface SuiteRow {
    * says Sign in with Amazon, and an account that needs it says Sign in again.
    */
   readonly signInWith?: string;
+  /** Removing an account also ends its sign-in at the provider. */
+  readonly removalEnds?: true;
   /** The person approves its sign-in with a code, which the row shows: no tab of connect's opens. */
   readonly byCode?: true;
   /**
@@ -947,6 +949,9 @@ const deviceWayOf = (first: ServiceEntry): Partial<SuiteRow> => {
   }
   if (first.sign_in_by_code === true) {
     way.byCode = true;
+  }
+  if (first.removal_ends_sign_in === true) {
+    way.removalEnds = true;
   }
   return way;
 };

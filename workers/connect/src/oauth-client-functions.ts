@@ -15,7 +15,7 @@ import type { AccountRecord } from "./accounts.ts";
 import { callbackUri } from "./callback.ts";
 import {
   addClient,
-  isOAuth,
+  hasConsentPage,
   keepClientSecretFn,
   removeClient,
   setClient,
@@ -61,7 +61,7 @@ const appAt = Effect.fnUntraced(function* appAt(input: {
   }
   // The client belongs to the issuer it was registered with, at its site.
   const service = atSite(found.service, input.site?.toLowerCase());
-  if (!isOAuth(service)) {
+  if (!hasConsentPage(service)) {
     return yield* serviceRejected(
       say("services.takes-key", { suite: suiteNameOf(service) })
     );
@@ -290,7 +290,7 @@ export const addClientLive = implement(addClient, (input) =>
 /** The suite a change of one of its clients is about, refused when it takes no client. */
 const suiteFor = Effect.fnUntraced(function* suiteFor(given: string) {
   const { service, suite } = yield* findSuite(given);
-  if (!isOAuth(service)) {
+  if (!hasConsentPage(service)) {
     return yield* serviceRejected(
       say("services.takes-key", { suite: suiteNameOf(service) })
     );

@@ -27,7 +27,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
 import { canConnect } from "./connection-status.ts";
-import { importAccount, isOAuth } from "./contracts.ts";
+import { importAccount, isGitHubCli, isOAuth } from "./contracts.ts";
 import type { OAuthService, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { reconcileReviews } from "./declared-copies.ts";
@@ -201,7 +201,7 @@ const labelsOf = (
 
 /** A refresh token cannot establish the original sign-in identity. */
 export const importNeedsSignIn = (service: OAuthService) =>
-  service.identity?.from === undefined
+  service.identity?.from === undefined && !isGitHubCli(service)
     ? undefined
     : say("importer.id-token", { service: nameOf(service) });
 

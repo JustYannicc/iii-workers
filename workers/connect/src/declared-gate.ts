@@ -7,7 +7,7 @@ import { sayOnChange } from "iii-effect";
 import { accountFor, accountsOf, services, suiteOf } from "./accounts.ts";
 import type { DeclaredEntry, Service } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
-import { keptElsewhere } from "./declared-copies.ts";
+import { keptAccess, keptElsewhere } from "./declared-copies.ts";
 import { copies, nameFor } from "./declared-copy-records.ts";
 import {
   acceptedFor,
@@ -60,6 +60,26 @@ export const keptElsewhereFor = Effect.fn("connect.declared.keptElsewhereFor")(
       deliveryKey(service.id, account, perAccountCopy(handover)),
       nameFor(handover, account)
     ).pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));
+  }
+);
+
+/**
+ * Whether a secret connect did not write is kept where this account's copy would go, one the store
+ * lets only other workers read included: for a sign-in that has no way to ask about replacing it.
+ */
+export const keyInTheWay = Effect.fn("connect.declared.keyInTheWay")(
+  function* keyInTheWay(service: Service, account: string) {
+    const handover = (yield* acceptedFor(service.id))?.handover;
+    if (
+      handover === undefined ||
+      !(yield* goesToCopy(service, handover, account))
+    ) {
+      return false;
+    }
+    return (
+      (yield* keptAccess(nameFor(handover, account))) === "forbidden" ||
+      (yield* keptElsewhereFor(service, account))
+    );
   }
 );
 

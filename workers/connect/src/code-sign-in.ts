@@ -1,5 +1,5 @@
 // A sign-in the person approves with a code, started on the service's own row on Connections: AWS's,
-// Plex's and Amazon's. The row shows the code and opens the provider's page; no page of connect's.
+// Plex's, Amazon's and GitHub's. The row shows the code and opens the provider's page; no page of connect's.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -7,10 +7,22 @@ import { findService } from "./accounts.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { Attempts } from "./attempts.ts";
 import { listedConsole } from "./consoles.ts";
-import { codeSignIn, isAmazon, isCenter, isPin } from "./contracts.ts";
-import type { AmazonService, PinService, Service } from "./contracts.ts";
+import {
+  codeSignIn,
+  isAmazon,
+  isCenter,
+  isGitHubCli,
+  isPin,
+} from "./contracts.ts";
+import type {
+  AmazonService,
+  GitHubCliService,
+  PinService,
+  Service,
+} from "./contracts.ts";
 import { accountToSignIn, startCenter } from "./device-start.ts";
 import { signInFailed } from "./failures.ts";
+import { GitHubSignIns } from "./github-sign-in.ts";
 import { Operator } from "./operator.ts";
 import { PinSignIns } from "./pin-sign-in.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
@@ -53,7 +65,24 @@ const startAmazon = Effect.fnUntraced(function* startAmazon(
   return { account, attempt, code, link, use: "enter" as const };
 });
 
+const startGitHub = Effect.fnUntraced(function* startGitHub(
+  service: GitHubCliService,
+  input: Input
+) {
+  const { account, named, renew } = yield* accountToSignIn(service, input);
+  const begun = yield* (yield* GitHubSignIns).begin(
+    service,
+    account,
+    named,
+    renew
+  );
+  return { account, ...begun, use: "enter" as const };
+});
+
 const startByCode = (service: Service, input: Input) => {
+  if (isGitHubCli(service)) {
+    return startGitHub(service, input);
+  }
   if (isPin(service)) {
     return startPin(service, input);
   }

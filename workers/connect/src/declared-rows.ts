@@ -7,6 +7,7 @@ import { SERVICES } from "service-logos/services";
 
 import { accountsOf, suiteOf } from "./accounts.ts";
 import { workersList } from "./callees.ts";
+import { isGitHubCli } from "./contracts.ts";
 import type { listServices, Service } from "./contracts.ts";
 import {
   accountsFor,
@@ -148,6 +149,21 @@ const oneName = Effect.fn("connect.declared.oneName")(function* oneName(
 });
 
 /**
+ * oneName, as the row can act on it: one with a code on it has no way to say replace, so there a key
+ * connect did not write is one that whoever runs the server removes first.
+ */
+const nameShown = Effect.fnUntraced(function* nameShown(
+  service: Service,
+  secret: string,
+  entry: Taken["entry"]
+) {
+  const shown = yield* oneName(service.id, secret, entry);
+  return isGitHubCli(service) && shown.kept_elsewhere === true
+    ? { kept_unreadable: true as const }
+    : shown;
+});
+
+/**
  * Where each account waiting for the person's allow is reviewed: the Allow page for exactly that
  * account, on connect's tailnet address; none where connect has no address on a tailnet, the only
  * place a person's allow is taken from.
@@ -245,9 +261,9 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const readers =
       handover.readers.length === 0 ? ("none" as const) : ("owner" as const);
     const perAccount = perAccountCopy(handover);
-    const kept = perAccount
+    const kept: Partial<DeclaredShown> = perAccount
       ? {}
-      : yield* oneName(service.id, handover.secret, entry);
+      : yield* nameShown(service, handover.secret, entry);
     const { again, review, unchecked, waiting } =
       kind === "key"
         ? yield* accountStates(service, handover, kept.kept_elsewhere === true)

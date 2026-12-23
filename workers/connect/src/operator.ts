@@ -30,6 +30,9 @@
 // CONNECT_DECLARED_LOOPBACK 1 lets a declared service be reached over plain HTTP on this machine
 //                      (127.0.0.1, localhost), for tests and a scratch engine; no other near
 //                      address. Unset: every declared address is HTTPS to a host on the internet.
+// CONNECT_GITHUB_CLI   GitHub's command line tool, gh, relative to connect's working directory or
+//                      absolute: connect runs it to sign a person in to GitHub (client.type
+//                      github_cli). Unset: gh, as PATH finds it.
 import { Context, Layer, Schema } from "effect";
 
 import { publicAddress } from "./addresses.ts";

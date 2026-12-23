@@ -30,7 +30,7 @@ import {
 
 import { accountsOf, onOf, services, suiteOf } from "./accounts.ts";
 import { workersList } from "./callees.ts";
-import { removeService, UnknownService } from "./contracts.ts";
+import { isGitHubCli, removeService, UnknownService } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import {
   closedToWorkers,
@@ -235,7 +235,8 @@ const claimDeclared = Effect.fnUntraced(function* claimDeclared(
   // Remembered as the declaration's, so the owner goes with the entry (releaseUndeclared).
   yield* declaredOwners.set(
     id,
-    declared.handover?.onAllow === true
+    declared.handover?.onAllow === true ||
+      isGitHubCli(declared.entry.description)
       ? {
           copy_only: suiteOf(declared.entry.description),
           service: id,

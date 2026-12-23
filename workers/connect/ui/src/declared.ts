@@ -28,7 +28,7 @@ export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
 
 /** The person's words for a key kept there that connect may not read, with what has to happen. */
 export const KEPT_UNREADABLE =
-  "A key for this is already kept on this server, and this page can't replace it. Remove it on the server first, then paste the key here.";
+  "A key for this is already kept on this server, and this page can't replace it. Remove it on the server first, then connect it here.";
 
 /** A key given once, stored by someone else, that cannot be the key this row takes. */
 const UNLIKE: Look = { label: "Needs attention", status: "error" };

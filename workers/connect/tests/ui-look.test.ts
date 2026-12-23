@@ -147,6 +147,19 @@ test("Remove distinguishes keys, websites and sign-ins that may have granted acc
     assert.match(removalWords(row), /key.*here.*valid.*revoke/iu);
     assert.doesNotMatch(removalWords(row), /app|sign-in/iu);
   }
+  // One that ends with the account never says that it stays valid.
+  const [account] = suite("google").accounts;
+  assert.ok(account);
+  const github = { ...notes, name: "GitHub", removalEnds: true } as const;
+  const other = removalWords({ ...github, accounts: [account, account] });
+  assert.match(
+    other,
+    /ends this account's sign-in.*other GitHub accounts stay/u
+  );
+  assert.doesNotMatch(other, /everything|coding agents/iu);
+  const ends = removalWords({ ...github, accounts: [account] });
+  assert.match(ends, /ends the sign-in at GitHub.*coding agents/u);
+  assert.doesNotMatch(ends, /stays valid|may still list/u);
   for (const name of ["ASVZ", "Network"]) {
     const web = removalWords({ ...notes, name, takes: "web" });
     assert.equal(
