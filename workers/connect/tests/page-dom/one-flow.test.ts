@@ -202,6 +202,36 @@ test("a sign-in that replaces a key starts in the click, and asks for its consen
   assert.equal(consents.length, 1);
 });
 
+test("Cancel on the row gives up a consent asked for beside the page", async () => {
+  const google = suite("google");
+  const { consents, container, render, starts } = draw(
+    {
+      ...google,
+      accounts: [],
+      declared: {
+        keptElsewhere: true,
+        kind: "key",
+        owner: "running",
+        readers: "owner",
+      },
+    },
+    undefined,
+    async () => await Promise.withResolvers<string | undefined>().promise
+  );
+  press(container, "Add account for Google");
+  submit();
+  const [start] = starts;
+  assert.ok(start?.consent);
+  const asked = start.consent();
+  assert.equal(consents.length, 1);
+  render({
+    page: { ...PAGE, clickedHere: start },
+    wait: { name: "Google", suite: "google" },
+  });
+  press(container, "Cancel");
+  assert.equal(await asked, undefined);
+});
+
 test("a key typed for an account that is gone meanwhile goes to no other, and the dialog says so", async () => {
   const notes = suite("notes");
   const [ada] = suite("todoist").accounts;

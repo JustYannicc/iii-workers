@@ -160,15 +160,16 @@ interface Going {
   readonly sofar: Finished;
 }
 
-/**
- * What a person leaves out now, on any of their accounts of an app: what goes off on one kept apart is
- * written on the account it was left out for.
- */
+/** What an account leaves out, each by the suite whose account says so: two may name one service. */
+const leftOutOn = ({ left_out: ids = [], service }: AccountRecord) =>
+  ids.map((id) => `${service}/${id}`);
+
+/** What a person leaves out now, on each of their accounts of an app (leftOutOn). */
 const leftOutBy = (suite: string, person: string) =>
   accountsOfApp(suite).pipe(
     Effect.map((records) =>
       records.flatMap((record) =>
-        record.identity.id === person ? (record.left_out ?? []) : []
+        record.identity.id === person ? leftOutOn(record) : []
       )
     )
   );
@@ -186,12 +187,19 @@ const leftOutAtStart = (
     : leftOutBy(existing.service, existing.identity.id);
 };
 
-/** What the person took out since a press began: their later word, which no page of it undoes. */
+/**
+ * The services the person took out since a press began: their later word, which no page of it undoes.
+ * Both as leftOutOn says them, so one left out on one account hides nothing said since on another.
+ */
 const takenOut = (
   then: readonly string[] | undefined,
   current: readonly string[]
 ): readonly string[] =>
-  then === undefined ? [] : current.filter((id) => !then.includes(id));
+  then === undefined
+    ? []
+    : current.flatMap((each) =>
+        then.includes(each) ? [] : [each.slice(each.indexOf("/") + 1)]
+      );
 
 /**
  * Whether a renewal finds its account gone, or any service it would save off, as the account is
@@ -432,8 +440,12 @@ const listedWith = (suite: string) =>
 /** What a sign-in leaves out, with what was taken out since that a later page would ask for. */
 const withTakenOut = (
   leftOut: readonly string[] | undefined,
-  out: readonly string[]
-) => leftOut && [...leftOut, ...out];
+  then: readonly string[] | undefined,
+  existing: AccountRecord | undefined
+) =>
+  leftOut === undefined || existing === undefined
+    ? leftOut
+    : [...leftOut, ...takenOut(then, leftOutOn(existing))];
 
 /** What was taken out since a press began; nothing while the store cannot say. */
 const takenOutOf = (
@@ -461,7 +473,7 @@ const noteApart = (
 ) =>
   updateAccount(record, (current) => {
     // What the person took out meanwhile was not withheld from them.
-    const out = takenOut(then, current.left_out ?? []);
+    const out = takenOut(then, leftOutOn(current));
     // Removed meanwhile, and its name given to another account: that one was asked for nothing.
     return sameAccount(current, record)
       ? rechosen(current, {
@@ -1075,7 +1087,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             asked: attempt.services.map(({ id }) => id),
             leftOut: withTakenOut(
               keptOut(existing, attempt.leftOut, listed),
-              out
+              attempt.leftOutThen,
+              existing
             ),
             notFor: cannot.map(({ id }) => id),
             on: on.map(({ id }) => id),
@@ -1361,8 +1374,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       ) {
         const withheld = [...before.withheld];
         const { identity } = before.record;
-        // For an account the press made, what was left out as it was made.
-        const then = attempt.leftOutThen ?? before.record.left_out ?? [];
+        // Where nobody knew who it is when the press began: what they leave out as it is known.
+        const then =
+          attempt.leftOutThen ??
+          (yield* leftOutBy(before.record.service, identity.id).pipe(
+            Effect.catchDefect(() => Effect.succeed([]))
+          ));
         for (const [index, wanted] of attempt.later.entries()) {
           const out = yield* takenOutOf(before.record, then);
           const group = wanted.filter(({ id }) => !out.includes(id));
@@ -1511,7 +1528,10 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             {
               clientRef: reviewed?.ref ?? existing.client_ref,
               later,
-              leftOutThen: existing.left_out ?? [],
+              leftOutThen: yield* leftOutBy(
+                existing.service,
+                existing.identity.id
+              ),
               onPage: yield* BegunOnPage,
               origin: yield* StartedFrom,
               page,

@@ -899,13 +899,18 @@ const cameOn = (asked: SignInInput, { account, beside, suite }: Waiting) =>
     )
   );
 
-/** Whether an account is there that was not at the click: the sign-in for a new one brought it. */
-const broughtOne = ({ beside, suite }: Waiting) =>
+/**
+ * Whether a sign-in brought its account: one is there that was not at the click, or the one that
+ * needed it then works now.
+ */
+const broughtOne = ({ account: own, beside, needed, suite }: Waiting) =>
   call(accountsForPage, {}, READ).pipe(
     Effect.map(({ accounts }) =>
       accounts.some(
-        ({ account, service }) =>
-          service === suite && beside?.includes(account) === false
+        ({ account, service, status }) =>
+          service === suite &&
+          (beside?.includes(account) === false ||
+            (needed === true && account === own && status === "connected"))
       )
     )
   );
@@ -1530,6 +1535,33 @@ const withConsent = ({ consent, ...asked }: Action) =>
         )
       );
 
+/** The click with its consent, while its sign-in still waits; none where it ended meanwhile. */
+const stillClicked = Effect.fnUntraced(function* stillClicked(
+  registry: AtomRegistry,
+  entry: Waiting,
+  click: Action
+) {
+  const clicked = yield* withConsent(click);
+  // Another sign-in of the suite may wait by now, or none: that is not this one's to end.
+  if (!registry.get(waitState).waiting.includes(entry)) {
+    return;
+  }
+  if (clicked === undefined) {
+    // Why connect gave none is said already.
+    registry.set(waitState, { suite: entry.suite, type: "stop" });
+  }
+  return clicked;
+});
+
+/** Whether the account a click is for needs a sign-in, for what is said if connect forgets it. */
+const neededBy = (
+  { accounts }: SuiteRow,
+  own: string | undefined
+): Pick<Waiting, "needed"> =>
+  accounts.some(({ account, needsPerson }) => account === own && needsPerson)
+    ? { needed: true }
+    : {};
+
 /** What a click's sign-in asked for, kept beside the page's lists until the next click. */
 const askedNow = (
   before: ReadonlyMap<string, Asked>,
@@ -1581,6 +1613,7 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         name: suite.name,
         suite: suite.id,
         ...accountOf(click),
+        ...neededBy(suite, accountOf(click).account),
       };
       Object.assign(entry, triedBefore(registry.get(waitState).waiting, entry));
       const web = webSignInOf(suite, click);
@@ -1600,10 +1633,8 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
           registry.get(opening).filter((each) => each !== suite.id)
         );
       });
-      const clicked = yield* withConsent(click);
+      const clicked = yield* stillClicked(registry, entry, click);
       if (clicked === undefined) {
-        // Why connect gave none is said already; one the person cancelled has nothing to say.
-        registry.set(waitState, { suite: suite.id, type: "stop" });
         yield* done;
         return;
       }
@@ -2294,18 +2325,25 @@ export interface ConsentAsked {
   readonly service: string;
   /** The account whose copy it is for; the default when none. */
   readonly account?: string;
+  /**
+   * Takes the consent's id, or nothing where connect gave none. Handed over here, since two asked
+   * for at once would each be answered with the first one's.
+   */
+  readonly answer: (consent: string | undefined) => void;
+  /** Whether the person still waits for it. */
+  readonly isWanted: () => boolean;
 }
 
 /**
  * Asks connect for a consent to replace the key kept where one account's copy goes
- * (connect::accounts::replace-consent): its id, which the paste or sign-in then presents, or
- * none, with why kept for the suite, when connect gave none.
+ * (connect::accounts::replace-consent), which the paste or sign-in then presents. Where connect
+ * gives none, why is kept for the suite.
  */
 export const consentHere = consoleRuntime.fn<ConsentAsked>()(
-  ({ account, service, suite }) =>
+  ({ account, answer, isWanted, service, suite }) =>
     Effect.gen(function* consentAsked() {
       const registry = yield* AtomRegistry;
-      return yield* connectedFirst.pipe(
+      const asked = yield* connectedFirst.pipe(
         Effect.andThen(
           inWords(
             call(
@@ -2316,18 +2354,24 @@ export const consentHere = consoleRuntime.fn<ConsentAsked>()(
             suite.name
           )
         ),
-        Effect.map(({ consent }) => Option.some(consent)),
-        Effect.catch((error) =>
-          Effect.sync(() => {
-            registry.set(problems, {
-              ...registry.get(problems),
-              [suite.id]: error.message,
-            });
-            return Option.none<string>();
-          })
-        )
+        Effect.result
       );
-    }),
+      if (asked._tag === "Success") {
+        answer(asked.success.consent);
+      } else if (isWanted()) {
+        registry.set(problems, {
+          ...registry.get(problems),
+          [suite.id]: asked.failure.message,
+        });
+      }
+    }).pipe(
+      // Whatever came of it, nobody goes on waiting: a second answer changes nothing.
+      Effect.ensuring(
+        Effect.sync(() => {
+          answer(undefined);
+        })
+      )
+    ),
   { concurrent: true }
 );
 
