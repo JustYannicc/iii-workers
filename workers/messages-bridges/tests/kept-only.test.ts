@@ -129,6 +129,28 @@ test("connect is told once per change how a kept account's login is: needs a sig
   assert.ok(!JSON.stringify(w.reports).includes(LOGIN));
 });
 
+for (const state_event of [
+  "CONNECTING",
+  "BACKFILLING",
+  "TRANSIENT_DISCONNECT",
+  "UNKNOWN_ERROR",
+]) {
+  test(`connect hears nothing of a login the bridge calls ${state_event}, and ok once it is connected`, async () => {
+    const w = await withFoundLogin();
+    await w.keep("main");
+    const [login] = w.wa.logins;
+    assert.ok(login !== undefined);
+    login.state = { state_event };
+    await statusRead(w);
+    assert.deepEqual(w.reports, []);
+    login.state = { state_event: "CONNECTED" };
+    await statusRead(w);
+    assert.deepEqual(w.reports, [
+      { account: "main", ok: true, service: WHATSAPP },
+    ]);
+  });
+}
+
 test("connect is told again after reportMinutes, though nothing changed", async () => {
   const w = await withFoundLogin();
   await w.keep("main");

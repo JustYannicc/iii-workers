@@ -97,6 +97,11 @@ export interface NetworkModule {
   /** What removing an account does beyond this machine, said before the person agrees. */
   readonly removing?: string;
   /**
+   * The bridge's error codes for an account the network holds back, where a new sign-in does not
+   * help.
+   */
+  readonly heldBack?: ReadonlySet<string>;
+  /**
    * What Connect and Messages show for a login. The bridge may give only the id at first,
    * then a name in the profile once the network has connected.
    */
@@ -150,6 +155,7 @@ export interface Network {
   readonly refuseField: (field: AskedByBridge) => string | undefined;
   readonly browserSignIn: BrowserSignIn | undefined;
   readonly removing: string | undefined;
+  readonly heldBack: ReadonlySet<string>;
   readonly loginNoun: string;
   readonly relinked: string;
   readonly nameOf: NonNullable<NetworkModule["nameOf"]>;
@@ -179,6 +185,7 @@ export const resolved = (
   flow: module?.flow ?? ((flows, asked) => (asked.code ? undefined : flows[0])),
   ghost: module?.ghost ?? ((login) => `${network}_${login}`),
   has: module?.has ?? new Set(OPERATIONS),
+  heldBack: module?.heldBack ?? new Set(),
   label: module?.label ?? network,
   lasts: module?.lasts ?? { code: 180, first: 30, next: 30 },
   network,

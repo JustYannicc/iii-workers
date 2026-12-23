@@ -83,6 +83,8 @@ export const ENDS = {
     `this ${label} account was signed in another way while this sign-in went on; start again.`,
   live: (label: string) =>
     `this ${label} account is signed in and working; it needs no new sign-in.`,
+  heldBack: (label: string) =>
+    `${label} is holding this account back. Open ${label} and do what it asks there; a new sign-in does not help meanwhile. Once ${label} is fine again, this can take ten minutes to clear. If it still shows an hour after that, remove the account in Connections and connect it again.`,
   noWay: (label: string) => `${label} offers no way to sign in here.`,
   noCode: (label: string) => `${label} offers no code to sign in here.`,
   goneBefore: (label: string) =>

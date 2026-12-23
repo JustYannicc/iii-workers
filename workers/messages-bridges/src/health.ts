@@ -1,7 +1,9 @@
 // How each kept account's login is, told to connect (`connect::accounts::report`), whose row for it
-// otherwise stays as the sign-in left it. A login the bridge reports as needing the person (logged
+// otherwise stays as the sign-in left it. A login the bridge reports as needing a sign-in (logged
 // out, bad credentials) or no longer has is not ok, `sign_in_again`, and the row asks for a sign-in;
-// any other state is ok. Each account is told once per change of that, from what a status read of
+// one that is connected is ok. Of any other (on its way, a fault the bridge cannot name, held back by
+// its network) nothing is told: it neither works nor needs a sign-in, and connect's row keeps its
+// last state. Each account is told once per change of that, from what a status read of
 // the bridges' logins saw (the hub's accounts list, and each sweep), and told again every
 // `reportMinutes`; never per message. A bridge that does not answer has nothing told of its
 // accounts, so connect's row is left as it is. A report connect did not take is said once per
@@ -15,7 +17,7 @@ import { loginsOf } from "./bridges.ts";
 import type { BridgeLogin } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
-import { accountOf } from "./portals.ts";
+import { healthOf } from "./portals.ts";
 import { settings } from "./settings.ts";
 import { keptAccounts } from "./sign-in-state.ts";
 
@@ -80,15 +82,15 @@ export const reportHealthOf = (seen: Seen) =>
       for (const each of kept.value) {
         if (each.kept.network === bridge.network) {
           const login = logins.find((one) => one.id === each.kept.login);
-          const ok =
-            login !== undefined &&
-            accountOf(bridge.network, login).status !== "needs_person";
+          const health = healthOf(bridge.network, login);
+          const ok = health === "works";
           const key = keyOf(bridge, each.service, each.account);
           const last = told.get(key);
           const due =
-            last === undefined ||
-            last.ok !== ok ||
-            now - last.at >= reportMinutes * 60 * 1000;
+            health !== "unsaid" &&
+            (last === undefined ||
+              last.ok !== ok ||
+              now - last.at >= reportMinutes * 60 * 1000);
           if (due) {
             const sent = yield* call(
               reportAccount,

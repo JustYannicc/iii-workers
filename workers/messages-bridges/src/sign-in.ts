@@ -63,7 +63,7 @@ import { answersFor, refused, shownFor } from "./sign-in-show.ts";
 import type { Answer, Failed, SignIn } from "./sign-in-show.ts";
 import {
   forgetAccount,
-  liveLoginOf,
+  keptSignInOf,
   recordAtStart,
   sharesRooms,
 } from "./sign-in-state.ts";
@@ -88,12 +88,13 @@ const GONE = 410;
 const REFUSED = 403;
 /** Why a sign-in does not start, or a finished one is not kept, in the network's name. */
 const NOT_KEPT: Record<
-  "changed" | "live" | "not_split" | "history" | "ended",
+  "changed" | "live" | "held" | "not_split" | "history" | "ended",
   (network: Network) => string
 > = {
   history: ({ label }) => ENDS.history(label),
   ended: ({ label }) => ENDS.loginEnded(label),
   changed: ({ label }) => ENDS.changed(label),
+  held: ({ label }) => ENDS.heldBack(label),
   live: ({ label }) => ENDS.live(label),
   not_split: secondAccount,
 };
@@ -603,9 +604,11 @@ const started = (
     // is written.
     const network = networkOf(bridge.network);
     const atStart = yield* recordAtStart(row);
-    if (yield* liveLoginOf(bridge, row)) {
-      yield* note({ not_kept: "live" });
-      return refused(NOT_KEPT.live(network));
+    const signIn = yield* keptSignInOf(bridge, row);
+    if (signIn !== "needed") {
+      const why = signIn === "held" ? "held" : "live";
+      yield* note({ not_kept: why });
+      return refused(NOT_KEPT[why](network));
     }
     // A second login while some chats name none: the bridge could send from it into them.
     const mine = Option.match(atStart, {
