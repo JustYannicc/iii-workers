@@ -19,7 +19,8 @@ const endWith = async (
     asked: number,
     left: number
   ) => Effect.Effect<boolean, BrowserFailed>,
-  change: (tab: Tab) => Tab = (tab) => tab
+  change: (tab: Tab) => Tab = (tab) => tab,
+  others: Effect.Effect<"noticed" | "replaced"> = Effect.never
 ) => {
   const browser = fakeBrowser();
   let asked = 0;
@@ -35,7 +36,7 @@ const endWith = async (
           asked += 1;
           return handoff(asked, left);
         },
-        Effect.never,
+        others,
         15 * MINUTE
       );
       const fiber = yield* Effect.forkChild(waiting("Sign in"));
@@ -89,4 +90,13 @@ test("one look that a moving page cut off does not close the sign-in", async () 
     })
   );
   assert.equal(end, "pressed");
+});
+
+test("iii goes on looking while the browser refuses every hand-off", async () => {
+  const { end } = await endWith(
+    () => failing,
+    (tab) => tab,
+    Effect.sleep("5 seconds").pipe(Effect.as("noticed" as const))
+  );
+  assert.equal(end, "noticed");
 });

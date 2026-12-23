@@ -1,6 +1,6 @@
 // Signing a web account in, from connect's Connections page or its /connect/start page: connect
 // keeps the account waiting for its sign-in, and the worker that keeps web sessions opens a private
-// tab in iii's Browser app, where the person signs in and presses Continue. Only a keeper is asked,
+// tab in iii's Browser app, where the person signs in. Only a keeper is asked,
 // and only what it answers by code reaches the person: web-sessions' own sentences (its `how` and
 // `reason`) are never decoded (callees.ts), so connect says everything in its own words.
 import { isDeepStrictEqual } from "node:util";

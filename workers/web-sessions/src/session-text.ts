@@ -66,17 +66,12 @@ const placeOf = ({ area, key, of, origin }: Omit<Entry, "size">) =>
 const CACHE_BYTES = 8192;
 const CREDENTIAL = /auth|credential|csrf|jwt|oidc|session|token|user/iu;
 
-/**
- * What goes first when not everything fits: all of an unconfirmed sign-in before anything of the
- * account's own session, which works. Of each, large caches first and what is named like a
- * credential last.
- */
-const rank = ({ key, of, size }: Entry) => {
-  const own = of === "session" ? 3 : 0;
+/** What goes first when not everything fits: large caches, and last what is named like a credential. */
+const rank = ({ key, size }: Entry) => {
   if (CREDENTIAL.test(key)) {
-    return own + 2;
+    return 2;
   }
-  return size > CACHE_BYTES ? own : own + 1;
+  return size > CACHE_BYTES ? 0 : 1;
 };
 
 const savedOf = (held: Held, of: Entry["of"]) =>
@@ -135,6 +130,17 @@ const without = (
         },
 });
 
+/** How what an account holds came to fit in one secret. */
+interface Fitted {
+  readonly bytes: number;
+  /** How many of the pages' entries were left out. */
+  readonly leftOut: number;
+  /** Undefined when what must stay is too much. */
+  readonly text: string | undefined;
+  /** Whether the unconfirmed sign-in did not fit beside the account's own session. */
+  readonly unconfirmedLeftOut: boolean;
+}
+
 /**
  * The secret's text for `held`, as `encode` writes it, and how it came to fit: its own size, and
  * how many of the pages' entries were left out. `keys` are the entries the site's headers come
@@ -144,16 +150,18 @@ export const fitted = (
   held: Held,
   encode: (held: Held) => string,
   keys: readonly string[] = []
-) => {
+): Fitted => {
   const whole = encode(held);
   const bytes = sizeOf(whole);
   const text = packed(whole);
   if (sizeOf(text) <= MOST_BYTES) {
-    return { bytes, leftOut: 0, text };
+    return { bytes, leftOut: 0, text, unconfirmedLeftOut: false };
   }
   const named = new Set(keys);
+  // The account's own session works: it gives up nothing for a sign-in nobody could confirm.
+  const both = held.session !== undefined && held.unconfirmed !== undefined;
   const order = entriesOf(held)
-    .filter(({ key }) => !named.has(key))
+    .filter(({ key, of }) => !named.has(key) && !(both && of === "session"))
     .toSorted((a, b) => rank(a) - rank(b) || b.size - a.size)
     .map(placeOf);
   const leaving = (count: number) =>
@@ -172,7 +180,18 @@ export const fitted = (
       low = middle + 1;
     }
   }
-  return { bytes, leftOut: best === undefined ? 0 : low, text: best };
+  return best === undefined && both
+    ? {
+        ...fitted({ session: held.session }, encode, keys),
+        bytes,
+        unconfirmedLeftOut: true,
+      }
+    : {
+        bytes,
+        leftOut: best === undefined ? 0 : low,
+        text: best,
+        unconfirmedLeftOut: false,
+      };
 };
 
 /** How large a session was and what of it was left out go on the event: numbers only. */

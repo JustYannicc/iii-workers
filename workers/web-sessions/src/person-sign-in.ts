@@ -184,11 +184,11 @@ export const byPerson = (
         }
         // Signed in, but the page moved before it was read: kept like one no check confirmed.
       }
-      seemsIn ||= end === "noticed" && verdict.answer !== "no";
+      seemsIn = verdict.answer !== "no" && (seemsIn || end === "noticed");
       const toDo = yield* whatIsLeft(tab, site, verdict, take, {
         early: early === "again",
         end,
-        seemsIn,
+        seemsIn: seemsIn || notice.held()?.seemsIn === true,
       });
       if (toDo.next === "ask") {
         ({ words } = toDo);

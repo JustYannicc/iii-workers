@@ -72,10 +72,15 @@ export const stillSigningIn = (tab: Tab, site: Site) =>
     Effect.map((seen) =>
       signingInOn(site, seen)
         ? {
-            /** It asks for something typed: nobody is in there, whatever they press. */
-            asks: ["asks", "asks_name"].some((one) =>
-              seen.matched.includes(one)
-            ),
+            /**
+             * Nobody is in there, whatever they press: a page that is not the app's own, or one
+             * that asks for a password, a code or a security check. An address asked for on the
+             * app's own page can be a newsletter's.
+             */
+            asks:
+              !isOwn(site, seen.origin) ||
+              seen.matched.includes("asks") ||
+              !["fine", "signed_out"].includes(classify(seen.matched)),
             page: [seen.origin, seen.path, ...seen.matched.toSorted()].join(
               " "
             ),
