@@ -126,8 +126,8 @@ test("each line says what stops, when, and what keeps it", () => {
     "Spotify (ada) ends on 15 December. Sign in again before then."
   );
   assert.equal(
-    lineFor({ ...row, ends: { ...ends, latest: true } }, "npm"),
-    "npm ends by 15 December. Sign in again before then."
+    lineFor({ ...row, by_key: true, ends: { ...ends, latest: true } }, "npm"),
+    "npm ends by 15 December. Paste a new key before then."
   );
   assert.equal(
     lineFor({ ...row, ends: { ...ends, open_app: true } }, "WhatsApp"),

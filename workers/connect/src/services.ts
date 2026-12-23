@@ -615,12 +615,14 @@ const whyNotTokenRefused = ({ api }: Service): Said | undefined => {
 };
 
 /** Why `auth.ends` cannot be taken: a plain path under the API, and one plain field of its answer. */
-const whyNotKeyEnds = ({ auth }: Service): Said | undefined => {
+const whyNotKeyEnds = ({ auth, identity }: Service): Said | undefined => {
   if (auth.type !== "api_key" || auth.ends === undefined) {
     return undefined;
   }
   const { field, path } = auth.ends;
-  return /^[A-Za-z0-9_-]{1,64}$/u.test(field) &&
+  // Without one, a refusal there would stand for a refused key.
+  return identity !== undefined &&
+    /^[A-Za-z0-9_-]{1,64}$/u.test(field) &&
     /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._~-]+)+$/u.test(path)
     ? undefined
     : say("services.key-ends");

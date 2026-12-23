@@ -1267,6 +1267,15 @@ export type SignedInService =
   | AmazonService;
 export const signsIn = (service: Service): service is SignedInService =>
   isOAuth(service) || isCenter(service) || isPin(service) || isAmazon(service);
+/** A sign-in without where the service says when its key ends: that changes nothing of the key. */
+export const withoutEnds = (auth: Service["auth"]) => {
+  if (auth.type !== "api_key") {
+    return auth;
+  }
+  const { ends: _said, ...key } = auth;
+  return key;
+};
+
 /** A service whose client gets its own tokens. */
 export type MachineService = Service & {
   readonly auth: typeof ClientCredentials.Type;

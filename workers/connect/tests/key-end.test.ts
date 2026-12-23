@@ -22,6 +22,9 @@ const dayIn = (days: number) =>
 
 const portOf = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }));
 
+/** A body that never comes. */
+const HANGS = "hangs";
+
 /** What it answers when a key asks about itself. */
 interface Said {
   status: number;
@@ -32,6 +35,9 @@ interface Said {
 const forge = async (said: Said) => {
   const asked: string[] = [];
   const server = createServer((request, response) => {
+    if (said.body === HANGS && request.url !== "/api/me") {
+      return;
+    }
     asked.push(`${request.url ?? ""} ${request.headers.authorization ?? ""}`);
     const [status, body] =
       request.url === "/api/me"
@@ -80,14 +86,14 @@ const forge = async (said: Said) => {
     assert.ok(Exit.isSuccess(exit), String(exit));
     return exit.value;
   };
-  const register = async (described: Service) => {
+  const register = async (described: Service, worker = "forge") => {
     await run(
       registerServiceLive.handler(described).pipe(
         Effect.provideService(CurrentInvocation, {
           caller: {
             function: undefined,
             invocation: undefined,
-            worker: "forge",
+            worker,
           },
           functionId: "connect::services::register",
           invocationId: "test",
@@ -165,7 +171,8 @@ test("a service that cannot say now leaves what it said, and one that says none 
   const { check, ends, paste } = await forge(said);
   await paste("k-one");
   for (const [status, body] of [
-    [403, { message: "no" }],
+    [401, { expires_at: "2020-01-01" }],
+    [403, { expires_at: "2020-01-01" }],
     [500, "down"],
     [200, { name: "iii" }],
     [200, []],
@@ -205,6 +212,44 @@ test("a service that begins to say when keys end keeps its accounts connected", 
   assert.equal(shown?.at, `${day}T00:00:00.000Z`);
 });
 
+test("a service that hangs holds nobody up: the key is connected, and a new one drops the old end", async () => {
+  const said: Said = { body: { expires_at: dayIn(200) }, status: 200 };
+  const { ends, paste, status } = await forge(said);
+  const { account } = await paste("k-one");
+  assert.ok((await ends()) !== undefined);
+  said.body = HANGS;
+  const began = Date.now();
+  await paste("k-two", account);
+  assert.ok(Date.now() - began < 10_000);
+  assert.equal(await status(), "connected");
+  // What was said of the key before says nothing of this one.
+  assert.equal(await ends(), undefined);
+});
+
+test("a time without a zone is in UTC, wherever connect runs", async () => {
+  const { ends, paste } = await forge({
+    body: { expires_at: `${dayIn(100)}T06:30:00` },
+    status: 200,
+  });
+  await paste("k-one");
+  const shown = await ends();
+  assert.equal(shown?.at, `${dayIn(100)}T06:30:00.000Z`);
+});
+
+test("one worker of a suite learns where keys end before the other, and both stay", async () => {
+  const { register, service } = await forge({ body: {}, status: 200 });
+  assert.ok(service.auth.type === "api_key");
+  const { ends: _said, ...auth } = service.auth;
+  const suite = { id: "forges", name: "Forges" };
+  const first = { ...service, auth, id: "forge-code", suite };
+  const second = { ...service, auth, id: "forge-wiki", suite };
+  await register(first, "forge-code");
+  await register(second, "forge-wiki");
+  await register({ ...first, auth: service.auth }, "forge-code");
+  await register(second, "forge-wiki");
+  await register({ ...second, auth: service.auth }, "forge-wiki");
+});
+
 test("a path that leaves the API or a field that is none is refused at registration", async () => {
   const { service } = await forge({ body: {}, status: 200 });
   assert.ok(service.auth.type === "api_key");
@@ -222,4 +267,8 @@ test("a path that leaves the API or a field that is none is refused at registrat
       /key-ends/u
     );
   }
+  // Without an identity request a refusal there would stand for a refused key.
+  const { identity: _who, ...nobody } = service;
+  const refused = whyNot(nobody);
+  assert.match(refused === undefined ? "" : sayingOf(refused).id, /key-ends/u);
 });

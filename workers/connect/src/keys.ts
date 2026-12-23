@@ -641,15 +641,15 @@ const declaredLinkRefused = Effect.fnUntraced(function* declaredLinkRefused(
 });
 
 /** Asks when the key an account was just given ends, once nothing holds the account any more. */
-const endOf = Effect.fnUntraced(function* endOf(id: string, account: string) {
-  const service = yield* findForStart(id);
-  const record = yield* findAccount(suiteOf(service), account).pipe(
-    Effect.option
+const endOf = (id: string, account: string) =>
+  Effect.gen(function* asked() {
+    const service = yield* findForStart(id);
+    const record = yield* findAccount(suiteOf(service), account);
+    yield* noteKeyEnd(atSite(service, record.site), record);
+  }).pipe(
+    // Swallowed on purpose: the key is linked, whatever became of the account or service since.
+    Effect.ignore
   );
-  if (Option.isSome(record)) {
-    yield* noteKeyEnd(atSite(service, record.value.site), record.value);
-  }
-});
 
 export const linkKeyLive = implement(linkKey, (input) =>
   findForStart(input.service).pipe(

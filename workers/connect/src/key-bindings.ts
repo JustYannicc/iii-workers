@@ -6,6 +6,7 @@ import { Effect, Option } from "effect";
 
 import { accountsOf, onOf, originOf, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { withoutEnds } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import { bindings } from "./key-bindings-store.ts";
@@ -57,7 +58,8 @@ export const takenTogether = Effect.fnUntraced(function* takenTogether(
     suiteOf(one) !== suiteOf(other) ||
     one.site !== undefined ||
     other.site !== undefined ||
-    JSON.stringify(one.auth) !== JSON.stringify(other.auth)
+    JSON.stringify(withoutEnds(one.auth)) !==
+      JSON.stringify(withoutEnds(other.auth))
   ) {
     return false;
   }
