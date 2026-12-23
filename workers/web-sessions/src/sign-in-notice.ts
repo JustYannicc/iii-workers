@@ -94,7 +94,11 @@ export const noticing = (tab: Tab, site: Site) => {
         return;
       }
       const app = yield* readApp(tab, site, 1);
-      if (app !== undefined) {
+      if (app === undefined) {
+        // Without the keys the app holds for a person, nobody is in. Read again at the next look.
+        held = undefined;
+        heldAt = "";
+      } else {
         const at = new Date(yield* Clock.currentTimeMillis).toISOString();
         held = {
           seemsIn: says !== "neither",
