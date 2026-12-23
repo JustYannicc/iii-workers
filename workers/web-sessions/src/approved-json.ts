@@ -17,6 +17,7 @@ import {
 } from "./approval.ts";
 import { NotAllowed } from "./contracts.ts";
 import type { Method, Step } from "./contracts.ts";
+import { JsonList, JsonRecord, unapprovedPlaces } from "./deletion.ts";
 import { canonical, requestDigestOf } from "./preview.ts";
 
 /** Set only on a json write this module built: the kit's `json` takes no approval without it. */
@@ -43,7 +44,7 @@ export interface ApprovedJsonIntent {
 
 type Preview = Extract<Step, { readonly do: "preview" }>;
 
-/** What a service worker's spend or send function knows when it builds a json write. */
+/** What a service worker's function that asks the person knows when it builds a json write. */
 export interface ApprovedJson extends ApprovedRequest {
   /**
    * The values of the path's placeholders (`/lessons/{lesson}/enrollment`), filled in as
@@ -64,10 +65,18 @@ export interface ApprovedJson extends ApprovedRequest {
   >;
   /** Who can see what a send publishes, when no bound place says so: an approved argument. */
   readonly audience?: string | undefined;
+  /**
+   * What a deletion for good takes, as the person knows it (its name, its date), when the request
+   * holds only its id: an approved argument. Nothing sent can be compared with it, so the function
+   * reads the name from the service before it deletes.
+   */
+  readonly named?: string | undefined;
+  /**
+   * The places of a deletion for good, as `binds` names them, whose value is the worker's own and
+   * the same in every call (`/confirm`). Any other place that is not bound is refused.
+   */
+  readonly fixed?: readonly string[] | undefined;
 }
-
-const JsonList = Schema.Array(Schema.Json);
-const JsonRecord = Schema.Record(Schema.String, Schema.Json);
 
 /** One step down a JSON value, or undefined where there is none. */
 const child = (
@@ -117,7 +126,8 @@ const heldAt = (input: ApprovedJson, key: string): Schema.Json | undefined => {
 /**
  * The json write for `site.json`, or NotAllowed: when the proof was not issued here, the contract
  * is not a spend, send, physical act or deletion for good, a bound place holds something the person
- * did not approve or the body does not hold it, or the terms are not among the bound places.
+ * did not approve or the body does not hold it, the terms are not among the bound places, or a
+ * deletion for good sends something that is neither bound nor `fixed`.
  */
 export const approvedJsonOf = (
   site: string,
@@ -152,6 +162,13 @@ export const approvedJsonOf = (
         );
       }
     }
+    const unapproved =
+      onBehalf === "deletes_for_good" ? unapprovedPlaces(input) : [];
+    if (unapproved.length > 0) {
+      return yield* refuse(
+        `a deletion for good sends only what the person approved: bind ${unapproved.join(", ")}, or name it in fixed when it is the same in every call`
+      );
+    }
     // The terms named as a preview names them, over the bound places.
     const terms: Preview = {
       as: "request",
@@ -164,13 +181,19 @@ export const approvedJsonOf = (
     yield* carriesTheTerms(
       site,
       onBehalf,
-      { audience: input.audience, shows: { request: input.binds } },
+      {
+        audience: input.audience,
+        named: input.named,
+        shows: { request: input.binds },
+      },
       [terms],
       approvedFacts
     );
     const {
       audience: _audience,
       binds: _binds,
+      fixed: _fixed,
+      named: _named,
       params: _params,
       terms: _terms,
       ...rest
