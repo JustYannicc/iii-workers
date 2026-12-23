@@ -47,6 +47,7 @@ import { startDeviceSignIn } from "./device-route.ts";
 import { fromSaid } from "./failures.ts";
 import { link } from "./keys.ts";
 import { formOf, postedHere } from "./own-form.ts";
+import { freeName } from "./own-label.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
 import { startPinSignIn } from "./pin-route.ts";
@@ -261,7 +262,7 @@ const withName = Effect.fnUntraced(function* withName(
       ? (yield* accountsOf(suiteOf(service))).map((record) => record.account)
       : [];
   const named: Readonly<Record<string, string>> & { readonly account: string } =
-    { ...query, account: query.account ?? pages.freeName(taken) };
+    { ...query, account: query.account ?? freeName(taken) };
   return named;
 });
 

@@ -61,7 +61,6 @@ const row = (
   accounts: readonly AccountRow[] = []
 ): SuiteRow => ({
   accounts,
-  canName: false,
   connect: { input: { service: id }, kind: "sign-in" },
   declared,
   id,
