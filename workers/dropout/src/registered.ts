@@ -6,7 +6,7 @@ import { defineSite } from "web-sessions/site";
 import { settings } from "./settings.ts";
 import { dropout } from "./site.ts";
 
-const byHand = defineSite({ ...dropout.site, ends_by_hand: true });
+export const byHand = defineSite({ ...dropout.site, ends_by_hand: true });
 
 /** Registers it as the settings say, and again whenever a person changes them. */
 export const registered = settings.changes.pipe(
