@@ -53,6 +53,9 @@ const appRedirects = (
       ? appLink(setup)
       : newAppFrom(setup);
   const app: Mutable<AppRedirects> = { redirect: client.redirect_uri };
+  if (!registering) {
+    app.saved = true;
+  }
   if (
     client.suite === "google" &&
     from?.how?.includes("Authorized redirect URIs") !== true

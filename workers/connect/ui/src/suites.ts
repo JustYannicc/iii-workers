@@ -336,6 +336,8 @@ export interface AppInput {
 export interface AppRedirects {
   readonly siteFrom?: GetItRow;
   readonly redirect: string;
+  /** Of an app given already: `from` leads to the person's apps, not to the form for a new one. */
+  readonly saved?: true;
   readonly from?: GetItRow;
   readonly site?: string;
   /** The sites there are, when they are known: picked from a list. */
