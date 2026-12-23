@@ -150,7 +150,11 @@ export const worksWithoutSecret = (
 ): boolean =>
   awaitsAppSecret(record) && record.last_error?.id !== APP_SECRET_GONE;
 
+/** What connect says while it does not know what became of a key it was renewing (key-renewal.ts). */
+export const KEY_REPLACING = "credentials.key-renewal-unknown";
+
 const TROUBLES = new Map<string, AccountTrouble>([
+  [KEY_REPLACING, "key_replacing"],
   ["check.refused", "access_missing"],
   ["report.permission-missing", "access_missing"],
   ["credentials.client-refused", "key_refused"],

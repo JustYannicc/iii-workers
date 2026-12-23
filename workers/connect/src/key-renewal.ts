@@ -11,7 +11,8 @@
 //   the one that wrote the note asks: a second time with an ended key, and a service may take it
 //   for theft and end every key that came from it;
 // - the new key goes into the store under the same name before anything else happens. While the
-//   store does not take it, connect holds it in memory and tries again at every check.
+//   store does not take it, connect holds it in memory and tries again at every check;
+// - the account is renewed only once the service has answered to the new key.
 //
 // Until the outcome is known the account says so (`key_renewal` without `settled`): after a lost
 // answer, or when connect stopped before the new key was saved, the service is asked whether the
@@ -40,6 +41,7 @@ import {
   suiteName,
   suiteOf,
   updateAccount,
+  workedNow,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { send, sendAs, whoIs } from "./api.ts";
@@ -48,6 +50,9 @@ import { usedOnlyThroughCopy } from "./copy-only.ts";
 import { Credentials } from "./credentials.ts";
 import { fingerprintOf } from "./delivery-secrets.ts";
 import { bindings } from "./key-bindings-store.ts";
+import { noteKeyEnd } from "./key-end.ts";
+import { rereadPages } from "./pages-reread.ts";
+import { KEY_REPLACING } from "./proof.ts";
 import { nameOf, say, sayingOf } from "./said.ts";
 import { atSite } from "./sites.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
@@ -90,14 +95,10 @@ const readSaid = ({ began, ends }: Renews) => {
   );
 };
 
-/** The new key, and the end the service gave it when it says one. */
-const readNext = ({ ends }: Renews) =>
-  Schema.decodeUnknownOption(
-    Schema.Struct({
-      [ends]: Schema.optionalKey(Schema.NullOr(Schema.String)),
-      token: Schema.NonEmptyString,
-    })
-  );
+/** The new key in the service's answer. */
+const readNext = Schema.decodeUnknownOption(
+  Schema.Struct({ token: Schema.NonEmptyString })
+);
 
 const isDue = (at: number, days: number, now: number) =>
   at > now &&
@@ -212,39 +213,49 @@ const askedForItsKey = ({ reason, status }: AccountRecord) =>
   status === "needs_sign_in" && reason !== undefined && REFUSED.has(reason.id);
 
 /**
- * The account holds its new key: what was said of the old one is over. One that asks for its person
- * for another cause goes on doing so.
+ * The account holds its new key, which the service has just answered to: what was said of the old
+ * one is over, its proof too. One that asks for its person for another cause goes on doing so.
  */
 const noteRenewed = Effect.fnUntraced(function* noteRenewed(
   service: Service,
-  record: AccountRecord,
-  /** When the new key ends; the next check asks when it is not known. */
-  ends?: number
+  record: AccountRecord
 ) {
   const at = new Date(yield* Clock.currentTimeMillis).toISOString();
   const changed = yield* modifyAccount(record, (current) => {
     if (!sameKey(current, record)) {
       return Option.none();
     }
-    const kept = {
-      ...Struct.omit(current, ["key_ends_at", "key_renewal", "last_error"]),
-      began_at: at,
-      key_revision: crypto.randomUUID(),
-    };
-    const renewed =
-      ends === undefined
-        ? kept
-        : { ...kept, key_ends_at: new Date(ends).toISOString() };
+    const renewed = workedNow(
+      {
+        ...Struct.omit(current, [
+          "key_ends_at",
+          "key_renewal",
+          "key_worked_at",
+          "overruled_at",
+          "used_at",
+        ]),
+        began_at: at,
+        checked_at: at,
+        key_revision: crypto.randomUUID(),
+      },
+      service,
+      at
+    );
     return Option.some(
       askedForItsKey(current)
         ? { ...Struct.omit(renewed, ["reason"]), status: "connected" as const }
         : renewed
     );
   });
-  yield* Effect.logInfo("a key was renewed before it ended");
-  if (Option.isSome(changed) && askedForItsKey(changed.value.before)) {
-    yield* announceConnected(suiteName(service), changed.value.after, at);
+  if (Option.isNone(changed)) {
+    return;
   }
+  const { after, before } = changed.value;
+  yield* Effect.logInfo("a key was renewed before it ended");
+  yield* askedForItsKey(before)
+    ? announceConnected(suiteName(service), after, at)
+    : rereadPages;
+  yield* noteKeyEnd(service, after);
 });
 
 /**
@@ -324,7 +335,7 @@ const noteUnknown = Effect.fnUntraced(function* noteUnknown(
       ? {
           ...current,
           last_error: sayingOf(
-            say("credentials.key-renewal-unknown", { service: nameOf(service) })
+            say(KEY_REPLACING, { service: nameOf(service) })
           ),
         }
       : current
@@ -370,14 +381,14 @@ const settle = Effect.fnUntraced(function* settle(
 });
 
 /**
- * Asks for the new key, until the day given, and keeps it. `untouched`: the service said that it was
+ * Asks for the new key, until the day given, and keeps it: `kept`. `untouched`: the service said that it was
  * asked too often. `unclear`: anything else that is no new key in the store, a refusal too, since
  * what stands in front of a service refuses in its name.
  */
 const asked = Effect.fnUntraced(function* asked(
   service: Service,
   renews: Renews,
-  { name, record }: { readonly name: string; readonly record: AccountRecord },
+  name: string,
   held: Redacted.Redacted,
   replaces: string,
   until: string
@@ -399,16 +410,14 @@ const asked = Effect.fnUntraced(function* asked(
   if (status === 429) {
     return "untouched";
   }
-  const next = readNext(renews)(body);
+  const next = readNext(body);
   if (status < 200 || status > 299 || Option.isNone(next)) {
     return "unclear";
   }
   if (!(yield* keep(name, Redacted.make(next.value.token), replaces))) {
     return "unclear";
   }
-  const end = Date.parse(next.value[renews.ends] ?? until);
-  yield* noteRenewed(service, record, Number.isNaN(end) ? undefined : end);
-  return "renewed";
+  return "kept";
 });
 
 /** Renews one account's key if it is time. The suite's lock is held. */
@@ -452,15 +461,13 @@ const renewOne = Effect.fnUntraced(function* renewOne(
   }
   // Nothing stops it halfway but connect's own end.
   const ended = yield* Effect.uninterruptible(
-    asked(service, renews, own.value, held.value, replaces, until)
+    asked(service, renews, name, held.value, replaces, until)
   );
   const log = yield* EvlogLogger;
   log.set({ connect: { key_renewed: ended } });
-  if (ended === "untouched") {
-    yield* forgetAsked(record);
-  } else if (ended === "unclear") {
-    yield* settle(given, record, true);
-  }
+  yield* ended === "untouched"
+    ? forgetAsked(record)
+    : settle(given, record, true);
 });
 
 /** The services whose keys are renewed, each with how. */

@@ -293,6 +293,7 @@ For `client_credentials`, the service entry has `takes: "key"` and `key_labels: 
 | `access_missing` | The service knows the account and doesn't allow what is needed with it | Sign in again and allow that access, or a key that has it |
 | `app_secret_missing` | Connect no longer has the client secret of the OAuth app the account signed in with. The account works, and shows as connected, until its access token runs out | Give the app's client secret again; its accounts are checked at once |
 | `key_refused` | The service refused the key, or the client ID and secret, given for the account | Give another |
+| `key_replacing` | Connect asked for a new key in place of one that ends soon (`auth.renews`), and doesn't know yet what became of it | Nothing: connect finds out by itself |
 | `renewal_refused` | The service keeps refusing to renew the sign-in | It is asked again every hour; signing in again helps at once |
 | `saved_unreadable` | The secret store doesn't let connect read the saved sign-in or key. Never an error | Let connect read it there |
 | `sign_in_check_refused` | The website refused the visit that checks its sign-in | Sign in again later |

@@ -1426,12 +1426,13 @@ export const AccountTrouble = Schema.Literals([
   "access_missing",
   "app_secret_missing",
   "key_refused",
+  "key_replacing",
   "renewal_refused",
   "saved_unreadable",
   "sign_in_check_refused",
 ]).annotate({
   description:
-    "What is wrong with the account, where connect knows it by name. access_missing: the service knows the account and doesn't allow what is needed with it; signing in again and allowing that access helps, or a key that has it. app_secret_missing: connect no longer has the client secret of the OAuth app the account signed in with, so it can't renew the sign-in; giving that app's client secret again helps, and signing in again doesn't. While the access token lasts the account works, and proof says so; after that proof is refused. key_refused: the service refused the key, or the client ID and secret, given for the account; giving another helps. renewal_refused: the service keeps refusing to renew the sign-in, or to give the account's client a token, without an error that ends it; connect asks again every hour, and signing in again, or giving the client ID and secret again, helps at once. saved_unreadable: the secret store doesn't let connect read the saved sign-in or key, so nothing can be checked; that says nothing against the account, and only allowing connect to read it there helps. sign_in_check_refused: the website refused the visit that checks its sign-in; signing in again later helps.",
+    "What is wrong with the account, where connect knows it by name. access_missing: the service knows the account and doesn't allow what is needed with it; signing in again and allowing that access helps, or a key that has it. app_secret_missing: connect no longer has the client secret of the OAuth app the account signed in with, so it can't renew the sign-in; giving that app's client secret again helps, and signing in again doesn't. While the access token lasts the account works, and proof says so; after that proof is refused. key_refused: the service refused the key, or the client ID and secret, given for the account; giving another helps. key_replacing: connect asked the service for a new key in place of one that ends soon, and doesn't know yet what became of it; it finds out by itself, and asks for a new key only if both are gone. renewal_refused: the service keeps refusing to renew the sign-in, or to give the account's client a token, without an error that ends it; connect asks again every hour, and signing in again, or giving the client ID and secret again, helps at once. saved_unreadable: the secret store doesn't let connect read the saved sign-in or key, so nothing can be checked; that says nothing against the account, and only allowing connect to read it there helps. sign_in_check_refused: the website refused the visit that checks its sign-in; signing in again later helps.",
 });
 export type AccountTrouble = typeof AccountTrouble.Type;
 
@@ -1517,7 +1518,7 @@ export const Account = Schema.Struct({
   trouble: Schema.optionalKey(
     AccountTrouble.annotate({
       description:
-        "Which trouble last_error is, or reason while the account needs a person, where connect knows it by name. access_missing: signing in again and allowing the access helps, or a key that has it. app_secret_missing: giving the OAuth app's client secret again helps. key_refused: giving another key, or the client ID and secret again, helps. renewal_refused: connect asks again every hour; signing in again, or giving the client ID and secret again, helps at once. saved_unreadable: allowing connect to read the saved sign-in or key in the secret store helps. sign_in_check_refused: signing in again later helps. Absent for any other trouble, for none, and from an older connect.",
+        "Which trouble last_error is, or reason while the account needs a person, where connect knows it by name. access_missing: signing in again and allowing the access helps, or a key that has it. app_secret_missing: giving the OAuth app's client secret again helps. key_refused: giving another key, or the client ID and secret again, helps. key_replacing: connect finds out by itself. renewal_refused: connect asks again every hour; signing in again, or giving the client ID and secret again, helps at once. saved_unreadable: allowing connect to read the saved sign-in or key in the secret store helps. sign_in_check_refused: signing in again later helps. Absent for any other trouble, for none, and from an older connect.",
     })
   ),
   reason: Schema.optionalKey(

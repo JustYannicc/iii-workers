@@ -132,6 +132,8 @@ const TROUBLES: Record<
       `${name} doesn't accept this ${given.what}.`,
       offers.signInAgain && `${asStart(given.another)}.`
     ),
+  key_replacing: ({ given, name }) =>
+    `iii is replacing this ${given.what} at ${name} and doesn't know yet whether it worked. It checks by itself.`,
   renewal_refused: (told) => {
     if (told.given !== SIGN_IN) {
       return refusedWords(told);
