@@ -21,13 +21,13 @@ Every sign-in also asks for `openid` and `https://www.googleapis.com/auth/userin
 
 | Service (connect id) | Worker | Scopes | Additional requirements |
 | --- | --- | --- | --- |
-| `gmail` | `gmail` | `gmail.modify`, `gmail.settings.basic` | — |
+| `gmail` | `gmail` | `https://mail.google.com/` (as written, not under the prefix), `gmail.settings.basic` | — |
 | `google-drive` | `google-drive` | `drive`, `drive.apps.readonly` | — |
 | `google-docs` | `google-docs` | `documents` | File functions (copy, rename, move, trash, details, versions, publish, share, approvals, export) also need the `google-drive` worker running and Google Drive turned on |
 | `google-sheets` | `google-sheets` | `spreadsheets` | — |
 | `google-slides` | `google-slides` | `presentations` | Rename, copy, trash, share and export also need the `google-drive` worker running and Google Drive turned on |
 | `google-forms` | `google-forms` | `forms.body`, `forms.responses.readonly` | Rename, copy, trash and adding an editor also need the `google-drive` worker running and Google Drive turned on |
-| `google-calendar` | `google-calendar` | `calendar.events`, `calendar.events.freebusy`, `calendar.calendarlist`, `calendar.calendars`, `calendar.acls`, `calendar.settings.readonly` | — |
+| `google-calendar` | `google-calendar` | `calendar` | — |
 | `google-contacts` | `google-contacts` | `contacts`, `contacts.other.readonly` | — |
 | `google-contacts-directory` | `google-contacts` | `directory.readonly` | Workspace accounts only |
 | `google-meet` | `google-meet` | `meetings.space.readonly`, `meetings.space.created`, `meetings.space.settings` | — |

@@ -215,7 +215,7 @@ const asAccount = Effect.fnUntraced(function* asAccount(
   needed: readonly string[]
 ) {
   const { account } = row;
-  // Reading takes a scope of its own, which the account may not have given.
+  // Reading is a service of its own, which the account may have left out.
   const read = row.services.includes(services.id)
     ? yield* readOn(account, project)
     : undefined;

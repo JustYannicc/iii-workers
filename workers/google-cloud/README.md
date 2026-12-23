@@ -34,18 +34,18 @@ pnpm call google-cloud::projects::list '{"query":"state:ACTIVE","limit":10}'
 
 `pageSize` sets the default number of results per page for both lists. It defaults to 50 and accepts 1 through 200. `checkEveryMinutes` sets how often the [needed APIs](#needed-apis) are checked by themselves. It defaults to 60 and accepts 5 through 1440. Change them with `configuration::set` on `default-google-cloud` in the default Compose namespace, or `google-cloud` when running directly.
 
-Service Usage has to be on in the Google OAuth app's project before this worker can reach it. The worker switches on the other APIs. A Google Workspace can limit how long an app that holds a Google Cloud scope stays signed in ([Set session length for Google Cloud services](https://knowledge.workspace.google.com/admin/security/set-session-length-for-google-cloud-services)), to between 1 and 24 hours. The four services below share a Google Cloud sign-in in Connect, apart from Gmail, Calendar and the rest. Each has one API origin and one additional scope beyond Google's sign-in scopes.
+Service Usage has to be on in the Google OAuth app's project before this worker can reach it. The worker switches on the other APIs. A Google Workspace can limit how long an app that holds a Google Cloud scope stays signed in ([Set session length for Google Cloud services](https://knowledge.workspace.google.com/admin/security/set-session-length-for-google-cloud-services)), to between 1 and 24 hours. The four services below share a Google Cloud sign-in in Connect, apart from Gmail, Calendar and the rest. Each has one API origin.
 
-| Connect service | Use | Scope under `https://www.googleapis.com/auth/` |
-| --- | --- | --- |
-| `google-cloud` | Search and read projects, poll creation | `cloudplatformprojects.readonly` |
-| `google-cloud-create` | Create projects | `cloudplatformprojects` |
-| `google-cloud-services` | List enabled APIs, read one API's state | `cloud-platform.read-only` |
-| `google-cloud-enable` | Enable APIs and poll enablement | `service.management` |
+| Connect service         | Use                                     |
+| ----------------------- | --------------------------------------- |
+| `google-cloud`          | Search and read projects, poll creation |
+| `google-cloud-create`   | Create projects                         |
+| `google-cloud-services` | List enabled APIs, read one API's state |
+| `google-cloud-enable`   | Enable APIs and poll enablement         |
 
-The [Resource Manager v3 discovery document](https://cloudresourcemanager.googleapis.com/$discovery/rest?version=v3) advertises only the broader `cloud-platform` and `cloud-platform.read-only` scopes. Whether Google grants and accepts the two narrower project scopes above is unverified. There is no automatic fallback to broader access. Enable project reads to poll creation and to resolve a project ID to its number for Service Usage.
+All four ask for `https://www.googleapis.com/auth/cloud-platform`, Google's one scope for all of Google Cloud, so Google shows one line and nobody signs in again for a function added later. A service left out in Connections stays off in iii, but the sign-in itself allows whatever the account's own roles allow. Google checks those roles (IAM permissions) on the parent or target project at every call.
 
-[Service Usage v1](https://cloud.google.com/service-usage/docs/reference/rest/v1/services/enable) accepts `service.management` for enablement and polling. Listing requires a separate read scope. Supply `project_id` as the numeric part of `projects/<number>` from Resource Manager to skip the lookup. Google checks IAM permissions on the parent or target project.
+Enable project reads to poll creation and to resolve a project ID to its number for Service Usage, or supply `project_id` as the numeric part of `projects/<number>` from Resource Manager to skip the lookup.
 
 ## Needed APIs
 

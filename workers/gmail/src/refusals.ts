@@ -37,10 +37,9 @@ const BROWSER =
 const NO_API = "Google's Gmail API does not offer it.";
 const ADMIN_ONLY =
   "Google's API allows it only to a Workspace administrator's service account with domain-wide authority, never to a person's own sign-in.";
-const FULL_SCOPE =
-  "It needs Google's widest Gmail scope (https://mail.google.com/), which this worker does not ask for; Gmail deletes the trash and spam for good after 30 days by itself.";
-const FULL_ROUTE =
-  "a separate full-access Gmail service in connect that an account turns on only when it wants permanent deletes.";
+const NOT_BUILT =
+  "Gmail's API offers it and the sign-in allows it, but this worker does not do it yet; Gmail deletes the trash and spam for good after 30 days by itself.";
+const IN_GMAIL = "Gmail itself, where the person deletes it for good.";
 
 const refuse = <I, O>(
   contract: FunctionSpec<I, O, NotOffered | typeof service.Failure.Type>,
@@ -112,7 +111,7 @@ export const refusalFunctions = [
     BROWSER
   ),
   refuse(deleteDelegate, "Removing a delegate", ADMIN_ONLY, BROWSER),
-  refuse(deleteForever, "Deleting messages for good", FULL_SCOPE, FULL_ROUTE),
-  refuse(emptyTrash, "Emptying the trash", FULL_SCOPE, FULL_ROUTE),
-  refuse(emptySpam, "Emptying spam", FULL_SCOPE, FULL_ROUTE),
+  refuse(deleteForever, "Deleting messages for good", NOT_BUILT, IN_GMAIL),
+  refuse(emptyTrash, "Emptying the trash", NOT_BUILT, IN_GMAIL),
+  refuse(emptySpam, "Emptying spam", NOT_BUILT, IN_GMAIL),
 ] as const;

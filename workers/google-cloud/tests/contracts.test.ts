@@ -23,14 +23,14 @@ import { served } from "./harness.ts";
 
 const project_id = "tokyo-rain-123";
 
-test("Connect accepts all four opt-in Google descriptions, each limited to one API and scope", () => {
+test("Connect accepts all four opt-in Google descriptions, each limited to one API", () => {
   const crm = "https://cloudresourcemanager.googleapis.com";
   const usage = "https://serviceusage.googleapis.com";
-  for (const [source, base, scope] of [
-    [projects, crm, "cloudplatformprojects.readonly"],
-    [creation, crm, "cloudplatformprojects"],
-    [services, usage, "cloud-platform.read-only"],
-    [enabling, usage, "service.management"],
+  for (const [source, base] of [
+    [projects, crm],
+    [creation, crm],
+    [services, usage],
+    [enabling, usage],
   ] as const) {
     const { service } = source;
     withConnect(served, { body: {}, status: 200 }, { service });
@@ -41,7 +41,7 @@ test("Connect accepts all four opt-in Google descriptions, each limited to one A
     assert.deepEqual(service.auth.scopes, [
       "openid",
       "https://www.googleapis.com/auth/userinfo.email",
-      `https://www.googleapis.com/auth/${scope}`,
+      "https://www.googleapis.com/auth/cloud-platform",
     ]);
   }
 });
