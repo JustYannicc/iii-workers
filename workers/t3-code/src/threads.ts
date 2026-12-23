@@ -209,15 +209,19 @@ const LONGEST_NAME = 24;
 /** As the gate counts them: a pair is one, and half of one is replaced. */
 const characters = (words: string) => words.toWellFormed().match(/./gsu) ?? [];
 
-/** The beginning of the task in what is left of the line, and how much of it is not shown. */
+/**
+ * The beginning of the task in what is left of the line, and how much of it is not shown: what
+ * nobody could see counts too, since the agent reads it.
+ */
 const beginning = (message: string, room: number) => {
-  const words = characters(onOneLine(message));
-  if (words.length <= room) {
-    return words.join("");
+  const seen = characters(onOneLine(message));
+  const all = characters(message.replaceAll(/\s+/gu, " ").trim()).length;
+  if (seen.length === all && all <= room) {
+    return seen.join("");
   }
-  const rest = (shown: number) => `… (${words.length - shown} more characters)`;
-  const shown = room - rest(0).length;
-  return `${words.slice(0, shown).join("")}${rest(shown)}`;
+  const rest = (shown: number) => `… (${all - shown} more characters)`;
+  const shown = Math.min(seen.length, room - rest(0).length);
+  return `${seen.slice(0, shown).join("")}${rest(shown)}`;
 };
 
 /**

@@ -22,9 +22,12 @@ export const line = (words: string) =>
     : words
   ).toWellFormed();
 
-/** All of it on one line, so that it cannot pass for the line after it. */
+/** Characters nobody sees, or that turn the order of the others around; not the one emoji have. */
+const UNSEEN = /(?!\uFE0F)[\p{C}\p{Default_Ignorable_Code_Point}]/gu;
+
+/** The words as a person reads them: on one line, and without what nobody sees. */
 export const onOneLine = (words: string) =>
-  words.replaceAll(/\s+/gu, " ").trim();
+  words.replaceAll(/\s+/gu, " ").replaceAll(UNSEEN, "").trim();
 
 /** A name T3 uses for something. One that is longer names nothing T3 made. */
 export const name = Schema.String.check(

@@ -739,5 +739,15 @@ test("the question about a start fits the gate's line, whatever the caller write
   assert.ok(crowded.isWellFormed());
   assert.match(crowded, /: Delete the backups .*\d+ more characters\)$/u);
   assert.match(crowded, /thread in “site , full[^“”]*”, full access, agent /u);
+  // What nobody sees, or what turns the line around, is left out, and counted: the agent reads it.
+  assert.equal(
+    await question({
+      message: "Fix\u202E the\u200B foo\u2066ter\u0007\u3164",
+      model: "g\u200Dpt",
+      project: "web\u202Esite\u0007",
+      provider: "codex",
+    }),
+    "Start a T3 Code thread in “website”, full access, agent “codex”, model “gpt”: Fix the footer… (5 more characters)"
+  );
   assert.equal(start.approvalDescribe, describeStart.id);
 });

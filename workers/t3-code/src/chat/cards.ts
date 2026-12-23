@@ -21,12 +21,11 @@ const LONGEST_QUESTION = 240;
 const MOST_PARTS = 4;
 const LONGEST_DESCRIPTION = 300;
 
-/** Characters nobody sees, or that turn the order of the others around; not the one emoji have. */
-const UNSEEN = /(?!\uFE0F)[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
-
-/** Whether iii draws the text as it is: it makes one space of several, and of a line break. */
-const isDrawn = (words: string) =>
-  words.trim() === onOneLine(words) && !UNSEEN.test(words);
+/**
+ * Whether iii draws the text as it is: it makes one space of several, and of a line break, and
+ * some characters nobody sees.
+ */
+const isDrawn = (words: string) => words.trim() === onOneLine(words);
 
 /** The question with its header, which iii leaves out or cuts off in places. */
 const wholeQuestion = ({ header, question }: Question) =>
