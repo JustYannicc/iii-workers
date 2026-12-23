@@ -60,27 +60,30 @@ export const waitForEnd = <R>(
   ) => Effect.Effect<boolean, BrowserFailed, R>,
   others: Effect.Effect<"noticed" | "replaced">,
   deadline: number
-) =>
-  Effect.fnUntraced(function* waiting(words: string) {
-    for (;;) {
-      const from = yield* Clock.currentTimeMillis;
-      const end = yield* handoff(words, deadline - from).pipe(
-        // A browser that did not take the hand-off is asked again while the tab is there.
-        Effect.catchTag("BrowserFailed", () =>
-          Effect.sleep("2 seconds").pipe(Effect.as("refused" as const))
-        ),
-        Effect.raceFirst(others)
-      );
-      if (end !== false && end !== "refused") {
-        return end === true ? "pressed" : end;
+) => {
+  const handedOff = (words: string) =>
+    Effect.gen(function* waiting() {
+      for (;;) {
+        const from = yield* Clock.currentTimeMillis;
+        const end = yield* handoff(words, deadline - from).pipe(
+          // A browser that did not take the hand-off is asked again while the tab is there.
+          Effect.catchTag("BrowserFailed", () =>
+            Effect.sleep("2 seconds").pipe(Effect.as("refused" as const))
+          )
+        );
+        if (end === true) {
+          return "pressed" as const;
+        }
+        if (!(yield* isOpen(tab))) {
+          return "closed" as const;
+        }
+        // The browser ends every wait at a limit of its own, which can be shorter than ours.
+        const at = yield* Clock.currentTimeMillis;
+        if (at >= deadline || (end === false && at - from < SHORT_MS)) {
+          return "over" as const;
+        }
       }
-      if (!(yield* isOpen(tab))) {
-        return "closed";
-      }
-      // The browser ends every wait at a limit of its own, which can be shorter than ours.
-      const at = yield* Clock.currentTimeMillis;
-      if (at >= deadline || (end === false && at - from < SHORT_MS)) {
-        return "over";
-      }
-    }
-  });
+    });
+  // The others run beside all of it: iii goes on looking while the browser is asked again.
+  return (words: string) => handedOff(words).pipe(Effect.raceFirst(others));
+};

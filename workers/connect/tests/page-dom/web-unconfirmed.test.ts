@@ -188,7 +188,7 @@ test("while the sign-in is being checked the row says so and offers no other sig
   await vi.waitFor(() => {
     assert.match(
       text(),
-      /Still checking your sign-in\. One moment\. If the Browser panel still asks you for something, do that first\./u
+      /Still checking your sign-in\. One moment\. If the Browser panel still asks you for something, do that first\. If nothing happens, press “I'm signed in” again\./u
     );
   });
   assert.doesNotMatch(

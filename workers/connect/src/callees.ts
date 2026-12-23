@@ -425,9 +425,9 @@ export const tailscaleConfigurationId = defineFunction({
   readOnly: true,
 });
 
-/** web-sessions: press Continue on an account's waiting sign-in tab, as the tab's banner does. */
+/** web-sessions: press the button of an account's waiting sign-in tab, as the tab's own does. */
 export const webContinue = defineFunction({
-  description: "Presses Continue on a waiting sign-in in web-sessions.",
+  description: "Presses the button of a waiting sign-in in web-sessions.",
   id: "web-sessions::accounts::continue",
   input: Schema.Struct({ account: Schema.String, site: Schema.String }),
   output: Schema.Struct({

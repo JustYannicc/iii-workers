@@ -356,3 +356,24 @@ test("a site that keeps part of a sign-in on another host asks no closed tab, an
   );
   assert.doesNotMatch(firstWords(plain, "home"), /Leave this tab open/u);
 });
+
+for (const [where, bye] of [
+  ["another host", "https://www.example.org/bye"],
+  ["a sign-in page that asks for nothing", "/login/bye"],
+] as const) {
+  test(`signing out onto ${where} before closing the tab connects nothing`, async () => {
+    const { h, states } = await walk(
+      { ...plain, ends_by_hand: true },
+      (path) => {
+        if (path === "/login") {
+          return FORM;
+        }
+        return path.endsWith("/bye") ? "Bye" : SHOWS.member;
+      },
+      ["/login", "/", bye],
+      "closes"
+    );
+    assert.equal(states.at(-1), "needs_person");
+    assert.equal(h.kept.size + h.unconfirmed.size, 0);
+  });
+}

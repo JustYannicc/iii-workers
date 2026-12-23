@@ -138,7 +138,11 @@ export const whatIsLeft = <E, R>(
               // Nobody was seen to be in: what ended is their time, whatever the check met.
               reason.why === "signed_out" ||
               (reason.why === "sign_in_unavailable" && !by.seemsIn)
-                ? { ...reason, why: "sign_in_incomplete" as const }
+                ? {
+                    ...reason,
+                    fix: undefined,
+                    why: "sign_in_incomplete" as const,
+                  }
                 : reason,
           };
     }
