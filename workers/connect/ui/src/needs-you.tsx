@@ -239,8 +239,14 @@ const Part = ({
 };
 
 /**
- * The accounts whose sign-in is open, and those whose sign-in just ended while the lists are read
- * again: until then a line would come back for one that works by now.
+ * How long a change can wait for its read: the page reads again at most once a second
+ * (iii-effect-ui's changes), and the read then has to begin.
+ */
+const HELD_READ_MS = 1500;
+
+/**
+ * The accounts whose sign-in is open, and those whose sign-in just ended, until the lists were read
+ * since: before that a line would come back for one that works by now.
  */
 const useSigningIn = (
   all: readonly ListedEnd[],
@@ -252,13 +258,27 @@ const useSigningIn = (
   const now = JSON.stringify(open);
   const [last, setLast] = useState({ now, open });
   const [ended, setEnded] = useState<readonly string[]>([]);
+  // Whether the read for what ended has begun by now, if one was held back.
+  const [begun, setBegun] = useState(false);
   if (last.now !== now) {
     setLast({ now, open });
     setEnded([...ended, ...last.open].filter((key) => !open.includes(key)));
-  } else if (ended.length > 0 && !reading) {
+    setBegun(false);
+  } else if (ended.length > 0 && begun && !reading) {
     setEnded([]);
   }
-  return new Set([...open, ...(reading ? ended : [])]);
+  useEffect(() => {
+    if (ended.length === 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setBegun(true);
+    }, HELD_READ_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [ended]);
+  return new Set([...open, ...ended]);
 };
 
 export const NeedsYou = ({
