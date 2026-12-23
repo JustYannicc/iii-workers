@@ -29,7 +29,7 @@ export const service = defineService({
     at_most: true,
     days: 90,
     instead:
-      "From then on npm takes only a token that may stage a release. If yours is one, it stays.",
+      "From then on npm means to let a token only stage a release, which you publish on its site.",
     until: "2027-02-28",
   },
   identity: { id: "username", name: "username", path: "/-/whoami" },
