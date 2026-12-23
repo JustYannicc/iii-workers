@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 
 import { Effect, Exit, Schema } from "effect";
 import { CurrentInvocation } from "iii-effect";
+import { stateList } from "iii-effect/state";
 import { afterEach, onTestFinished, test } from "vitest";
 
 import {
   accountsOf,
+  Announce,
   findAccount,
   onOf,
   publicAccount,
@@ -444,6 +446,58 @@ test("a rename waits for a sign-in that is getting the same name in another suit
       const owners = all.filter(({ account }) => account === "work");
       assert.equal(owners.length, 1, "one of the two is called work");
       assert.equal(all.length, 2);
+    })
+  );
+});
+
+test("an account put back from the store is not made beside another one of the same person's", async () => {
+  const made = makeWorld();
+  await world(made)(
+    Effect.gen(function* putBack() {
+      yield* pressAs("u-ada", "old", ["projects"]);
+      made.lose("connect.accounts", "connect.defaults");
+      yield* pressAs("u-ada", "new", ["projects"]);
+      yield* recover(tokenName("google-cloud", "old"), Effect.void);
+      assert.deepEqual(yield* whose, [
+        "google new u-ada",
+        "google-cloud new u-ada",
+      ]);
+    })
+  );
+});
+
+test("a state worker that goes away between two pages ends the press with what is connected", async () => {
+  let pages = 0;
+  const made = makeWorld({}, ({ functionId, payload }, proceed) =>
+    pages === 1 &&
+    functionId === stateList.id &&
+    inScope("connect.accounts")(payload)
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  await world(made)(
+    Effect.gen(function* goesAway() {
+      const signIns = yield* SignIns;
+      const [mail] = ALL;
+      assert.ok(mail !== undefined);
+      const started = yield* signIns.start(mail, "main", ["mail", "projects"]);
+      const connecting = yield* signIns
+        .finish(provider.consent(started.url))
+        .pipe(
+          Effect.provideService(Announce, {
+            // Said once the account is saved.
+            send: () =>
+              Effect.sync(() => {
+                pages = 1;
+              }),
+          })
+        );
+      assert.equal(connecting.next, undefined);
+      assert.deepEqual(connecting.withheld, ["projects"]);
+      pages = 2;
+      const status = yield* (yield* Attempts).read(started.attempt);
+      assert.equal(status.state, "done");
+      assert.deepEqual(yield* onIn("google"), ["mail"]);
     })
   );
 });

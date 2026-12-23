@@ -7,7 +7,7 @@ import { setImmediate } from "node:timers/promises";
 import { Clock, Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, implement, serve } from "iii-effect";
-import { memoryState, stateSet, stateTake } from "iii-effect/state";
+import { memoryState, stateSet, stateSwap, stateTake } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { accountsOf, services } from "../src/accounts.ts";
@@ -15,6 +15,7 @@ import { accountAttemptLive } from "../src/attempts.ts";
 import { consolesFrom } from "../src/consoles.ts";
 import { attemptEnded } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
+import { KEY_NAME } from "../src/kept-sign-ins.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
@@ -103,26 +104,22 @@ const answer = (url: string) => {
   };
 };
 
-/** What the person's browser ends at, once no page asked how it ended. */
-const ends = (
-  send: typeof callbackPageLive.handler extends (...input: never) => infer A
-    ? A
-    : never
-) =>
-  Effect.gen(function* follows() {
-    const following = yield* send.pipe(
-      Effect.flatMap(landed),
-      Effect.forkChild
-    );
-    // The provider answers in real time, and only then does the wait for a page begin.
-    while (following.pollUnsafe() === undefined) {
+/** Runs `what` while the clock goes on by itself: the provider answers in real time. */
+const asTimePasses = <A, E, R>(what: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* passing() {
+    const running = yield* what.pipe(Effect.forkChild);
+    while (running.pollUnsafe() === undefined) {
       yield* TestClock.adjust("100 millis");
       yield* Effect.promise(async () => {
         await setImmediate();
       });
     }
-    return yield* Fiber.join(following);
+    return yield* Fiber.join(running);
   });
+
+/** What the person's browser ends at, once no page asked how it ended. */
+const ends = (send: ReturnType<typeof callbackPageLive.handler>) =>
+  asTimePasses(send.pipe(Effect.flatMap(landed)));
 
 const connected = Effect.map(accountsOf(), (all) =>
   all.map((record) => `${record.service}/${record.account} ${record.status}`)
@@ -300,10 +297,86 @@ test("while the store does not answer the page asks again, and the sign-in is no
   assert.deepEqual(await after(connected), ["google/main connected"]);
 });
 
+test("a key that cannot be read ends the wait once the sign-in's time is over", async () => {
+  const world = makeWorld();
+  const after = from(world);
+  const { url } = await after(Effect.andThen(setUp, press()));
+  world.forbidden.add(KEY_NAME);
+  const shown = answer(url).send.pipe(Effect.flatMap(landed));
+  const early = await after(shown);
+  assert.match(early.body, /Finishing the sign-in/u);
+  const late = await after(shown, 11 * 60_000);
+  assert.match(late.body, /took too long/u);
+  assert.equal(late.headers.refresh, undefined);
+});
+
+test("a token store that hangs delays no start for long, and only a restart loses that sign-in", async () => {
+  const world = makeWorld();
+  const after = from(world);
+  await after(setUp);
+  world.hangs.add(KEY_NAME);
+  const { url } = await after(asTimePasses(press()));
+  assert.ok(URL.canParse(url));
+  assert.deepEqual(world.records("connect.sign-ins"), []);
+});
+
+test("two starts at once make one key, and a key replaced since is read anew", async () => {
+  const world = makeWorld();
+  const after = from(world);
+  const urls = await after(
+    Effect.gen(function* starts() {
+      yield* setUp;
+      const signIns = yield* SignIns;
+      const both = yield* Effect.all(
+        [signIns.start(mail, "one"), signIns.start(mail, "two")],
+        { concurrency: "unbounded" }
+      );
+      // As an operator who deletes it: the next sign-in has a key that is stored.
+      world.secrets.delete(KEY_NAME);
+      world.tell(KEY_NAME);
+      while (!world.secrets.has(KEY_NAME)) {
+        yield* Effect.yieldNow;
+        yield* signIns.start(sleep, "three");
+      }
+      const last = yield* signIns.start(mail, "four");
+      return [...both.map(({ url }) => url), last.url];
+    })
+  );
+  const [one = "", , four = ""] = urls;
+  await after(answer(four).send);
+  assert.deepEqual(await after(connected), ["google/four connected"]);
+  // The one sealed with the key that is gone ran into nothing: it is started again.
+  const page = await after(answer(one).send.pipe(Effect.flatMap(landed)));
+  assert.match(page.body, /took too long/u);
+});
+
+test("a used sign-in that could not be removed is taken by nobody else, and goes with the next start", async () => {
+  let stuck = false;
+  const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+    stuck && functionId === stateTake.id && inScope("connect.sign-ins")(payload)
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  const after = from(world);
+  const { url } = await after(Effect.andThen(setUp, press()));
+  stuck = true;
+  const { send } = answer(url);
+  await after(ends(send));
+  assert.deepEqual(await after(connected), ["google/main connected"]);
+  const asked = provider.tokenRequests;
+  await after(ends(send));
+  assert.equal(provider.tokenRequests, asked);
+  stuck = false;
+  await after(press());
+  assert.equal(world.records("connect.sign-ins").length, 1);
+});
+
 test("a state worker that cannot say a sign-in is used up finishes none, and one forgotten stays so", async () => {
   let down = false;
   const world = makeWorld({}, ({ functionId, payload }, proceed) =>
-    down && functionId === stateTake.id && inScope("connect.sign-ins")(payload)
+    down &&
+    (functionId === stateTake.id || functionId === stateSwap.id) &&
+    inScope("connect.sign-ins")(payload)
       ? Effect.die(new Error("down"))
       : proceed
   );

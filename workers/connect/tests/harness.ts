@@ -112,6 +112,8 @@ export interface World {
   storeDown: boolean;
   /** The token store refuses reads while this is set, as one whose backend is away would. */
   readsDown: boolean;
+  /** Names the token store answers nothing for, not even a failure. */
+  readonly hangs: Set<string>;
   /** Names the token store refuses to read, as a store failing on one would. */
   readonly refuseReads: Set<string>;
   /** Names whose value the store cannot read while it still says who may, as a slow backend does. */
@@ -179,6 +181,7 @@ type StoreWorld = Pick<
   | "reads"
   | "storeDown"
   | "readsDown"
+  | "hangs"
   | "refuseReads"
   | "refuseValues"
   | "refuseWrites"
@@ -208,6 +211,9 @@ const makeLayer = (
     read: (name) =>
       Effect.suspend(() => {
         world.reads += 1;
+        if (world.hangs.has(name)) {
+          return Effect.never;
+        }
         if (world.forbidden.has(name)) {
           return Effect.fail(
             tokenStoreFailed("read a sign-in", say("token-store.read-denied"))
@@ -508,6 +514,7 @@ export const makeWorld = (
     openSecrets: new Set<string>(),
     storeDown: false,
     readsDown: false,
+    hangs: new Set<string>(),
     refuseReads: new Set<string>(),
     refuseValues: new Set<string>(),
     refuseWrites: new Set<string>(),
