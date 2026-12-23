@@ -50,7 +50,7 @@ export const relayHttp = (
   let streamed = false;
   let upstreamSent = false;
   let finished = false;
-  let release: (() => void) | undefined;
+  let release: ReturnType<ModelLists["hold"]>;
 
   const record = (outcome: TurnFacts["outcome"]) => {
     const reader = copy?.reader;
@@ -132,9 +132,17 @@ export const relayHttp = (
       return;
     }
     upstream.destroy();
-    release?.();
-    if (res.headersSent) {
+    const breakOff = () => {
       res.destroy();
+    };
+    if (release?.(breakOff) === true) {
+      // What had arrived goes out first, for as long as the caller takes it.
+      const late = setTimeout(breakOff, target.idleMs);
+      res.once("close", () => {
+        clearTimeout(late);
+      });
+    } else if (res.headersSent) {
+      breakOff();
     } else {
       res.writeHead(outcome === "timed-out" ? 504 : 502, {
         "content-type": "application/json",

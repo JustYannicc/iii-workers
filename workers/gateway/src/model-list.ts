@@ -47,7 +47,14 @@ const decodeList = Schema.decodeUnknownOption(
     })
   )
 );
-const hasId = Schema.is(Schema.Struct({ id: Schema.String }));
+/**
+ * A Claude model, by the owner the proxy gives it. The id cannot tell: another vendor's model may
+ * be given a `claude-` alias, and the proxy assumes levels for those of an OpenAI-compatible
+ * provider, whose owner is the provider's name.
+ */
+const isClaude = Schema.is(
+  Schema.Struct({ id: Schema.String, owned_by: Schema.Literal("anthropic") })
+);
 const decodeName = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.String)
 );
@@ -92,7 +99,7 @@ const rowEnds = (text: string) => {
   return ends;
 };
 
-/** A list in Anthropic's format, with the models that state no capabilities and where each ends. */
+/** A list in Anthropic's format, with the Claude models that state no capabilities, and their ends. */
 const listOf = (body: Buffer) => {
   if (!isUtf8(body)) {
     return;
@@ -110,7 +117,7 @@ const listOf = (body: Buffer) => {
   const open: { id: string; end: number }[] = [];
   for (const [index, row] of list.data.entries()) {
     const end = ends[index];
-    if (hasId(row) && !("capabilities" in row) && end !== undefined) {
+    if (isClaude(row) && !("capabilities" in row) && end !== undefined) {
       open.push({ end, id: row.id });
     }
   }
@@ -189,7 +196,8 @@ export const modelLists = (timing: EffortsTiming = EFFORTS_TIMING) => {
    * whole. Undefined for any other answer, which the caller relays. `untouched` writes the
    * proxy's own head; `waiting` is called when the proxy's last byte is in, and `sending` when
    * the caller's first goes out. The returned function lets go of what is held, as it came, for
-   * an answer that breaks off.
+   * an answer that breaks off: it calls `sent` once that has gone out, and says whether anything
+   * was still held.
    */
   const hold = (
     {
@@ -219,15 +227,22 @@ export const modelLists = (timing: EffortsTiming = EFFORTS_TIMING) => {
     const chunks: Buffer[] = [];
     let size = 0;
     let released = false;
-    const release = () => {
+    const release = (sent?: () => void) => {
       if (released) {
-        return;
+        return false;
       }
       released = true;
       untouched();
+      const last = chunks.pop();
       for (const chunk of chunks) {
         res.write(chunk);
       }
+      if (last === undefined) {
+        sent?.();
+      } else {
+        res.write(last, () => sent?.());
+      }
+      return true;
     };
     const keep = (chunk: Buffer) => {
       chunks.push(chunk);

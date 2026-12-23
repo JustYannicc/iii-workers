@@ -290,6 +290,22 @@ test("ambiguous credential spellings are rejected at HTTP and upgrade without na
   });
 });
 
+test("a capped key cannot list models, even with the path allowed, and nothing is relayed for it", async () => {
+  await withDoor(
+    memoryState(),
+    async (port, _events, reached) => {
+      const result = await raw(port, "/v1/models", [
+        ...headers,
+        "anthropic-version: 2023-06-01",
+      ]);
+      assert.equal(result.status, 403);
+      assert.equal(result.text, '{"error":{"code":"cap_not_allowed"}}');
+      assert.deepEqual(reached, []);
+    },
+    [{ ...cap, endpoints: ["/v1/models"] }]
+  );
+});
+
 test("no caps leaves key handling and WebSocket extension negotiation with the proxy", async () => {
   await withDoor(
     memoryState(),
