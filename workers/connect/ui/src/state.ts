@@ -1641,8 +1641,13 @@ const PASSING: ReadonlySet<string | undefined> = new Set([
   "no_keeper",
   "not_answered",
 ]);
+/** A route that only a change of settings brings up; any other can come back by itself. */
+const SETTLED_ROUTES: ReadonlySet<string> = new Set([
+  "elsewhere",
+  "not_set_up",
+]);
 const passes = ({ route_state: route, why }: WebOptions) =>
-  PASSING.has(why) || route === "starting";
+  PASSING.has(why) || (route !== undefined && !SETTLED_ROUTES.has(route));
 
 /** The same for iii's browser: it may be about to come. */
 const mayCome = ({ why }: { readonly why?: string | undefined }) =>
