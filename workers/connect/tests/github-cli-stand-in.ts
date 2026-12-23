@@ -66,10 +66,11 @@ if (existsSync(join(folder, "silent"))) {
   console.error("failed to authenticate via web browser: no network");
   process.exit(1);
 }
-console.error("\\n! First copy your one-time code: ${CODE}");
-console.error("Open this URL to continue in your web browser: https://github.com/login/device");
+// Counted before the code is shown: the next one starts only then, so no two have one number.
 const after = readdirSync(folder).filter((name) => name.startsWith("waits-")).length;
 writeFileSync(join(folder, "waits-" + after), "");
+console.error("\\n! First copy your one-time code: ${CODE}");
+console.error("Open this URL to continue in your web browser: https://github.com/login/device");
 const wait = setInterval(() => {
   const at = join(folder, "answer");
   if (!existsSync(at)) return;
