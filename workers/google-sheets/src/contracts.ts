@@ -3,6 +3,7 @@
 // account; without it the default account is used, except google-sheets::spreadsheets::read, which then
 // asks every account with Sheets turned on.
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { NeedsPersonApproval } from "person-approval/contract";
 
 export { CellInfo, getCells } from "./contracts/cells.ts";
 export {
@@ -89,6 +90,8 @@ export {
   batchUpdateValues,
   batchUpdateValuesByDataFilter,
   clearValues,
+  describeAnyFormula,
   getValues,
+  updateAnyFormula,
   updateValues,
 } from "./contracts/values.ts";

@@ -27,7 +27,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 ## Boundaries
 
 - A read returns at most the worker's `maxCells` cells. A cut range says `truncated` and names the rest in `rest_range`: read that next, or a narrower range. On a big tab, ask for a bounded range rather than the whole tab: the cap trims the answer, not what Google sends.
-- Writes store values as given unless `value_input_option` is `USER_ENTERED`; only use that when the person wants formulas to run or text read as dates and numbers.
+- Writes store values as given unless `value_input_option` is `USER_ENTERED`; only use that when the person wants formulas to run or text read as dates and numbers. A formula with `IMAGE`, an `IMPORT` function, `AI`, a script's function or a name that is not English is refused there; `google-sheets::values::update-any-formula` types it once the person approved the call.
 - In rows to write, `null` leaves a cell as it is and `""` empties it. `google-sheets::values::clear` empties values and keeps formatting.
 - `google-sheets::spreadsheets::batch-update` passes Google's requests through in Google's camelCase; the worker checks only that each is one kind with its body. All apply or none do. Prefer the named tab functions for tab changes.
 - Deleting a tab, or a `deleteSheet` request, takes its cells away; only Google Sheets' version history brings them back. Confirm with the person first.
@@ -44,6 +44,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - `google-sheets::tabs::add`, `google-sheets::tabs::rename`, `google-sheets::tabs::delete` and `google-sheets::tabs::copy` — add, rename, delete a tab, or copy it into another spreadsheet.
 - `google-sheets::values::get`, `google-sheets::values::batch-get` and `google-sheets::values::batch-get-by-data-filter` — the values of one range, several, or what data filters select.
 - `google-sheets::values::update`, `google-sheets::values::batch-update` and `google-sheets::values::batch-update-by-data-filter` — overwrite one range, several, or what data filters select.
+- `google-sheets::values::update-any-formula` — overwrite one range with formulas that may reach outside the spreadsheet, once the person approves the call.
 - `google-sheets::values::append` — add rows after the last row of the table in a range.
 - `google-sheets::values::clear`, `google-sheets::values::batch-clear` and `google-sheets::values::batch-clear-by-data-filter` — empty one range, several, or what data filters select.
 - `google-sheets::cells::get` — what a person sees in cells beyond values: formula, note, link, format, rule, smart chips.

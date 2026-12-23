@@ -4,6 +4,7 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 
+import { staysInside } from "../formulas.ts";
 import { service } from "../service.ts";
 
 /** What any Sheets function can fail with. The first two say what a person has to do. */
@@ -83,8 +84,31 @@ export const date_time_render_option = Schema.optionalKey(
 export const value_input_option = Schema.optionalKey(
   Schema.Literals(["RAW", "USER_ENTERED"]).annotate({
     description:
-      "RAW (unless given): stored as given, so =SUM(A1) stays text. USER_ENTERED: as if typed, so formulas run and 2026-12-08 becomes a date.",
+      "RAW (unless given): stored as given, so =SUM(A1) stays text. USER_ENTERED: as if typed, so formulas run and 2026-12-08 becomes a date. A formula may use Google's own functions by their English names, except those that reach outside the spreadsheet, such as IMAGE and IMPORTXML: google-sheets::values::update-any-formula is for those.",
   })
+);
+
+type TypedRows = typeof WrittenRows.Type;
+const isText = Schema.is(Schema.String);
+
+/** The formulas among rows typed into cells that may reach outside the spreadsheet. */
+export const reachingFormulas = (rows: TypedRows): readonly string[] =>
+  rows
+    .flatMap((row) => row.filter(isText))
+    .filter((cell) => !staysInside(cell));
+
+/** Refuses rows typed into cells when a formula among them may reach outside the spreadsheet. */
+export const staysInSheet = Schema.makeFilter(
+  (input: {
+    readonly data?: readonly { readonly rows: TypedRows }[];
+    readonly rows?: TypedRows;
+    readonly value_input_option?: "RAW" | "USER_ENTERED";
+  }) =>
+    input.value_input_option !== "USER_ENTERED" ||
+    [input.rows ?? [], ...(input.data ?? []).map(({ rows }) => rows)].every(
+      (rows) => reachingFormulas(rows).length === 0
+    ) ||
+    "a formula uses a function that may reach outside the spreadsheet, or one that is not Google's by its English name, and nothing was written: use google-sheets::values::update-any-formula, which needs the person's approval, or leave value_input_option out to store it as text"
 );
 
 /** One tab of a spreadsheet. */

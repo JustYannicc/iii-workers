@@ -33,7 +33,9 @@ import {
   batchGetValuesLive,
   batchUpdateValuesLive,
   clearValuesLive,
+  describeAnyFormulaLive,
   getValuesLive,
+  updateAnyFormulaLive,
   updateValuesLive,
 } from "./values.ts";
 
@@ -53,6 +55,8 @@ export const served = serve(
   batchGetValuesLive,
   batchGetValuesByDataFilterLive,
   updateValuesLive,
+  updateAnyFormulaLive,
+  describeAnyFormulaLive,
   batchUpdateValuesLive,
   batchUpdateValuesByDataFilterLive,
   appendValuesLive,
