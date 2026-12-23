@@ -7,7 +7,7 @@ import { Clock, Effect } from "effect";
 import { call, sayOnChange } from "iii-effect";
 
 import type { T3Link } from "../t3/link.ts";
-import { closeAllCards, closeCards, openCards } from "./asking.ts";
+import { closeCards, closeLeft, openCards, readOpen } from "./asking.ts";
 import {
   costOf,
   hasEntry,
@@ -19,6 +19,7 @@ import {
   runOfTurn,
   show,
   spend,
+  takeUp,
 } from "./chat.ts";
 import type { Chat, Turn, Work } from "./chat.ts";
 import { entriesFor, notice } from "./entries.ts";
@@ -120,6 +121,7 @@ const endTurn = (chat: Chat, turn: Turn, run: Run | undefined): Work<void> =>
         "Your message waits in T3 Code. Send it on there, or send another one here."
       );
     }
+    yield* closeLeft(chat);
     yield* call(report, {
       kind: "completed",
       session_id: chat.sessionId,
@@ -131,10 +133,8 @@ const endTurn = (chat: Chat, turn: Turn, run: Run | undefined): Work<void> =>
     });
     // The harness may have handed over the next one during the report.
     if (chat.turn === turn) {
-      chat.turn = undefined;
+      takeUp(chat, undefined);
     }
-    // The harness takes back what was still open of it.
-    chat.open.clear();
   });
 
 /** The chat is not this worker's, or not any more: nothing that was known of it counts. */
@@ -171,7 +171,7 @@ export const endGone = (chat: Chat): Work<void> =>
       entryOf(turn.id, "gone"),
       "This thread was deleted in T3 Code."
     );
-    yield* closeAllCards(chat);
+    yield* readOpen(chat);
     yield* endTurn(chat, turn, undefined);
   });
 

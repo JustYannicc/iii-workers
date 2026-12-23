@@ -18,7 +18,7 @@ import type { RpcClientError } from "effect/rpc/RpcClientError";
 import { Socket } from "effect/socket";
 import { sayOnChange } from "iii-effect";
 
-import { line, time, whole } from "../limits.ts";
+import { isShort, line, shortModel, time, whole } from "../limits.ts";
 import { T3Away, T3Refused } from "./failures.ts";
 import { listItem, project, T3Calls, thread } from "./wire.ts";
 import type {
@@ -61,8 +61,30 @@ type Row = Parameters<typeof decodeThread>[0];
 
 const projectOf = (one: Project): Project => ({
   ...one,
+  defaultModelSelection:
+    shortModel(one.defaultModelSelection ?? undefined) === undefined
+      ? null
+      : one.defaultModelSelection,
   title: line(one.title),
   workspaceRoot: whole(one.workspaceRoot),
+});
+
+const MOST_AGENTS = 50;
+const MOST_MODELS = 500;
+
+/** T3's agents and models, for the console's picker. */
+const configOf = ({ providers }: ServerConfig): ServerConfig => ({
+  providers: providers
+    .filter(({ instanceId }) => isShort(instanceId))
+    .slice(0, MOST_AGENTS)
+    .map((one) => ({
+      ...one,
+      displayName: line(one.displayName ?? one.instanceId),
+      models: one.models
+        .filter(({ slug }) => isShort(slug))
+        .slice(0, MOST_MODELS)
+        .map((model) => ({ ...model, name: line(model.name) })),
+    })),
 });
 const timeOrNone = (at: string | null | undefined) =>
   at === null || at === undefined ? null : time(at);
@@ -234,6 +256,7 @@ export const openLink = (address: string, token: Redacted.Redacted) =>
     );
     const link: T3Link = {
       config: calls["server.getConfig"]({}).pipe(
+        Effect.map(configOf),
         Effect.catchCause((cause) => Effect.fail(endOf("getConfig")(cause)))
       ),
       dispatch: (command) =>

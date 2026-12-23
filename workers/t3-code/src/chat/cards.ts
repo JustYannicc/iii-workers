@@ -1,6 +1,5 @@
 // T3's questions as iii's cards, and the card's answer as T3 wants it. A card holds one to four
 // questions with two to four short choices each; any other question is answered in T3.
-import { cut } from "../limits.ts";
 import type { cardQuestion } from "./stock.ts";
 import type { Item, Question } from "./thread.ts";
 
@@ -9,6 +8,8 @@ type Asking = Extract<
   Item,
   { readonly type: "approval_request" | "user_input_request" }
 >;
+
+type Permission = Extract<Item, { readonly type: "approval_request" }>;
 
 const MOST_QUESTIONS = 4;
 const MOST_CHOICES = 4;
@@ -44,17 +45,31 @@ export const isAsking = (item: Item): item is Asking =>
 export const isOpen = (item: Asking) =>
   item.status === "waiting" || item.status === "pending";
 
+/**
+ * What T3 asks permission for, when a card can say all of it. Nobody may allow what they were not
+ * shown: a longer command, hooks that would run, a warning T3 gives with it, or nothing at all.
+ */
+const wholePrompt = ({ options, prompt = "", pushHooks }: Permission) =>
+  prompt.trim() === "" ||
+  prompt.length > LONGEST_QUESTION ||
+  (pushHooks ?? null) !== null ||
+  (options ?? []).some(({ warning }) => warning !== undefined)
+    ? undefined
+    : prompt;
+
 /** The card for T3's question; undefined when iii's card cannot hold it. */
 export const cardFor = (item: Asking): readonly CardQuestion[] | undefined => {
   if (item.type === "approval_request") {
+    const question = wholePrompt(item);
+    if (question === undefined) {
+      return undefined;
+    }
     return [
       {
         header: "Permission",
         multi_select: false,
         options: [{ label: ALLOW }, { label: REFUSE }],
-        question: cut(LONGEST_QUESTION)(
-          item.prompt ?? item.reason ?? item.title ?? "May the agent go on?"
-        ),
+        question,
       },
     ];
   }

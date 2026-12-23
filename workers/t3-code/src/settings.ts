@@ -53,7 +53,7 @@ export const settings = defineSettings({
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
     shown_threads: Schema.Int.check(
-      Schema.isBetween({ minimum: 0, maximum: 150 })
+      Schema.isBetween({ minimum: 0, maximum: 100 })
     )
       .annotate({
         title: "Threads shown in the console",

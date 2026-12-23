@@ -293,10 +293,10 @@ test("starts a thread with the chosen agent, and the same request again is the s
             project: "/work/demo",
             request_id: "mine",
           };
-          assert.deepEqual(yield* call(start, request), {
-            already_started: false,
-            thread_id: "th-new",
-          });
+          const started = yield* call(start, request);
+          assert.equal(started.already_started, false);
+          // Not what T3 answers, which could be anything.
+          assert.match(started.thread_id, /^iii:[\w-]+$/u);
           yield* call(start, request);
           yield* call(start, {
             message: "Something else",
@@ -721,5 +721,13 @@ test("the question about a start says the project, the model and the task", asyn
   assert.ok(long.includes("the project's own agent and model"));
   assert.ok(long.includes("a worktree of its own from main"));
   assert.ok(long.length < 700);
+  // Nobody shall think that they read all of it.
+  assert.ok(long.includes("9600 more characters that are not shown here"));
+  const named = await question({
+    message: "Fix it",
+    project: "website",
+    title: "The footer",
+  });
+  assert.ok(named.startsWith("Start a thread called “The footer” in T3 Code"));
   assert.equal(start.approvalDescribe, describeStart.id);
 });

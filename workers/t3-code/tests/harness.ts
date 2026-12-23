@@ -66,6 +66,7 @@ export const harness = () => {
   let refusals = 0;
   const looks = new Map<string, number>();
   let renamed = 0;
+  let patches = 0;
 
   const sessionOf = (id: string) => {
     const known = sessions.get(id);
@@ -176,6 +177,7 @@ export const harness = () => {
     ),
     implement(patchMeta, ({ session_id, set, title }) =>
       Effect.sync(() => {
+        patches += 1;
         const session = sessionOf(session_id);
         Object.assign(session.metadata, set);
         if (title !== undefined) {
@@ -328,6 +330,7 @@ export const harness = () => {
     },
     lapse,
     live,
+    patched: () => patches,
     refused: () => refusals,
     renamed: () => renamed,
     sessions,

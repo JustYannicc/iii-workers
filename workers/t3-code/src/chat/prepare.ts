@@ -3,7 +3,9 @@
 import { Clock, Effect } from "effect";
 import { call } from "iii-effect";
 
-import { costOf, entriesIn, looks } from "./chat.ts";
+import { cardsGone } from "./allowance.ts";
+import { readOpen } from "./asking.ts";
+import { costOf, entriesIn, isFull, looks, spend, takeUp } from "./chat.ts";
 import type { Chat, Work } from "./chat.ts";
 import { AGENT, isCopy } from "./ids.ts";
 import { fateOf, isThere, keepFate, stopOf, writtenInto } from "./record.ts";
@@ -29,7 +31,7 @@ export const readTurn = (chat: Chat): Work<void> =>
     const running =
       last?.status === "running" ? (last.turn_id ?? undefined) : undefined;
     if (running !== before?.id) {
-      chat.turn = running === undefined ? undefined : { id: running };
+      takeUp(chat, running === undefined ? undefined : { id: running });
     }
   });
 
@@ -47,9 +49,10 @@ const keepAbout = (chat: Chat, view: ThreadView): Work<void> =>
     const { told } = chat;
     const isRetitled = told?.title !== view.title;
     const isMoved = model !== undefined && told?.model !== model;
-    if (!isRetitled && !isMoved) {
+    if ((!isRetitled && !isMoved) || (yield* isFull(chat))) {
       return;
     }
+    yield* spend(chat, costOf(view.title));
     const about = yield* call(chatAbout, { session_id: chat.sessionId });
     const now = yield* Clock.currentTimeMillis;
     // A change that came with a message from iii leaves the choices of those that wait there alone.
@@ -107,6 +110,7 @@ export const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
         // It was there before, so a person deleted it while this worker was away.
         chat.deleted = true;
         yield* keepFate(chat.sessionId, "deleted");
+        yield* cardsGone(chat.sessionId);
         yield* call(deleteChat, { session_id: chat.sessionId });
         return false;
       }
@@ -115,6 +119,9 @@ export const prepare = (chat: Chat, view: ThreadView): Work<boolean> =>
       }
       chat.told = toldIn(meta.metadata);
       yield* readTurn(chat);
+      if (chat.turn !== undefined) {
+        yield* readOpen(chat);
+      }
       const entries = created ? [] : yield* entriesIn(chat.sessionId);
       chat.drawn = new WeakSet();
       let standing = 0;

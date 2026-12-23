@@ -4,6 +4,7 @@ import { Clock, Effect } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
+import { cardsGone } from "./allowance.ts";
 import { entriesFor, notice } from "./entries.ts";
 import type { Entry } from "./entries.ts";
 import {
@@ -137,35 +138,19 @@ export const entriesIn = (sessionId: string) =>
     return found;
   });
 
-/** Writes a line about the chat itself, whether or not the chat was read. */
-export const remark = (chat: Chat, id: string, words: string): Work<void> =>
-  Effect.gen(function* remarking() {
-    yield* call(append, {
-      entry_id: id,
-      message: notice(words, yield* Clock.currentTimeMillis),
-      session_id: chat.sessionId,
-      ...(chat.turn === undefined
-        ? undefined
-        : { origin: { turn_id: chat.turn.id } }),
-    });
-    chat.shown?.set(id, "");
-  });
+/** The harness runs this turn for the chat now, or none: the cards of the one before are gone. */
+export const takeUp = (chat: Chat, turn: Turn | undefined) => {
+  if (chat.turn?.id !== turn?.id) {
+    chat.open.clear();
+  }
+  chat.turn = turn;
+};
 
 /** The most this worker writes into one chat, in characters, each new state of a message counted. */
 const MOST = 50_000_000;
 /** What an entry costs beside its words. */
 const ENTRY = 500;
 export const costOf = (now: string) => now.length + ENTRY;
-
-/** From this length on, a message that is still being written is shown in steps of a twentieth. */
-const LONG = 4000;
-const STEP = 1.05;
-
-const isSmallStep = (before: string | undefined, now: string) =>
-  before !== undefined &&
-  now.length > LONG &&
-  now.length > before.length &&
-  now.length < before.length * STEP;
 
 /** How often what was written is noted, in characters: a restart forgets at most this much. */
 const NOTED = 1_000_000;
@@ -180,6 +165,34 @@ export const spend = (chat: Chat, cost: number): Work<void> =>
     }
   });
 
+/**
+ * Writes a line about the chat itself, whether or not the chat was read or is full: for what a
+ * person did there. What T3 brings about goes through `remark`.
+ */
+export const say = (chat: Chat, id: string, words: string): Work<void> =>
+  Effect.gen(function* saying() {
+    yield* spend(chat, costOf(words));
+    yield* call(append, {
+      entry_id: id,
+      message: notice(words, yield* Clock.currentTimeMillis),
+      session_id: chat.sessionId,
+      ...(chat.turn === undefined
+        ? undefined
+        : { origin: { turn_id: chat.turn.id } }),
+    });
+    chat.shown?.set(id, "");
+  });
+
+/** From this length on, a message that is still being written is shown in steps of a twentieth. */
+const LONG = 4000;
+const STEP = 1.05;
+
+const isSmallStep = (before: string | undefined, now: string) =>
+  before !== undefined &&
+  now.length > LONG &&
+  now.length > before.length &&
+  now.length < before.length * STEP;
+
 /** Nothing more goes into the chat; it says so once. */
 export const isFull = (chat: Chat): Work<boolean> =>
   Effect.gen(function* asking() {
@@ -188,13 +201,21 @@ export const isFull = (chat: Chat): Work<boolean> =>
     }
     const full = entryOf(chat.threadId, "full");
     if (chat.shown?.has(full) === false) {
-      yield* remark(
+      yield* say(
         chat,
         full,
         "This thread is too long to be shown here any further. Go on with it in T3 Code."
       );
     }
     return true;
+  });
+
+/** Writes a line about the chat because of something T3 said: once, and not into a full chat. */
+export const remark = (chat: Chat, id: string, words: string): Work<void> =>
+  Effect.gen(function* remarking() {
+    if (chat.shown?.has(id) !== true && !(yield* isFull(chat))) {
+      yield* say(chat, id, words);
+    }
   });
 
 export const write = (chat: Chat, { id, inChat, message }: Entry): Work<void> =>
@@ -334,6 +355,7 @@ export const putAway = (sessionId: string): Work<void> =>
     Effect.andThen(call(deleteChat, { session_id: sessionId })),
     // What stood in it is gone, so the next copy starts from nothing.
     Effect.andThen(keepWritten(sessionId, 0)),
+    Effect.andThen(cardsGone(sessionId)),
     Effect.asVoid
   );
 

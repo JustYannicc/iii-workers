@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 
+import { Schema } from "effect";
 import { test } from "vitest";
 
-import { answerFor, cardFor } from "../src/chat/cards.ts";
+import { answerFor, cardFor, isAsking } from "../src/chat/cards.ts";
 import {
   entryFromChat,
   isOwnEntry,
@@ -14,6 +15,7 @@ import {
   threadOf,
 } from "../src/chat/ids.ts";
 import { threadsToShow } from "../src/chat/shown.ts";
+import { item } from "../src/chat/thread.ts";
 import { thread } from "./stand-in.ts";
 
 const NOW = Date.parse("2026-12-23T12:00:00.000Z");
@@ -79,6 +81,7 @@ test("an old thread is shown once it is opened or worked on in T3", () => {
   );
 });
 
+const readItem = Schema.decodeUnknownSync(item);
 const asking = (questions: Parameters<typeof cardFor>[0]) => questions;
 const choice = (label: string, value?: string) => ({
   description: label,
@@ -125,6 +128,34 @@ test("a question becomes a card, and the answer is the one T3 expects", () => {
     answered({ choices: ["Red", "Blue"], header: "Colour", other: null }),
     { answers: { "q-colour": ["#f00", "Blue"] } }
   );
+});
+
+/** The card for a permission to run `make`, with `more` of what T3 says about it. */
+const allow = (more: Readonly<Record<string, Schema.Json | undefined>>) => {
+  const sent = readItem({
+    ...request,
+    prompt: "Run `make`?",
+    requestKind: "command",
+    type: "approval_request",
+    ...more,
+  });
+  return isAsking(sent) ? cardFor(sent) : assert.fail("no request");
+};
+
+test("a permission has a card only when the card says all of it", () => {
+  assert.equal(allow({})?.[0]?.question, "Run `make`?");
+  assert.equal(allow({ options: [{ label: "Allow" }] })?.length, 1);
+  const longest = `${"x".repeat(990)} && rm -r`;
+  assert.equal(allow({ prompt: longest })?.[0]?.question, longest);
+  for (const more of [
+    { prompt: `echo ${"x".repeat(1000)} && rm -r build` },
+    { prompt: undefined, reason: "It needs to" },
+    { prompt: "  " },
+    { pushHooks: { branch: "main", commands: [], files: ["pre-push"] } },
+    { options: [{ label: "Allow", warning: "This cannot be undone" }] },
+  ]) {
+    assert.equal(allow(more), undefined, JSON.stringify(more).slice(0, 60));
+  }
 });
 
 test("a question iii's card cannot hold stays in T3", () => {

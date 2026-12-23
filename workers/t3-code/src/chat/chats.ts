@@ -22,6 +22,7 @@ import type { T3Link } from "../t3/link.ts";
 import type { T3List } from "../t3/list.ts";
 import { T3 } from "../t3/t3.ts";
 import type { Thread } from "../t3/wire.ts";
+import { cardsGone } from "./allowance.ts";
 import {
   chatsListed,
   endUnbegun,
@@ -94,6 +95,12 @@ const wanted = (list: T3List) =>
     const now = yield* Clock.currentTimeMillis;
     return threadsToShow(list, yield* settings.get, now);
   });
+
+const sayRoom = (isRoomy: boolean) =>
+  sayOnChange(
+    "showing every thread of T3 Code",
+    isRoomy ? undefined : `${MOST_CHATS} are shown, and no more at once`
+  );
 
 export const chatsLayer = Layer.effect(
   Chats,
@@ -224,22 +231,43 @@ export const chatsLayer = Layer.effect(
         })
       );
 
-    /** Chats held only because T3 named them: not those a person began in iii. */
+    /** Copies a person has made their own: they are not asked about again. */
+    const theirs = new Set<string>();
+
+    const isInUse = (threadId: string) => {
+      const chat = chats.get(threadId);
+      return (
+        FiberMap.hasUnsafe(followed, threadId) ||
+        (chat !== undefined && isBusy(chat))
+      );
+    };
+
+    /**
+     * Chats held only because T3 named them: not those a person began in iii, deleted, or made
+     * their own and left alone since.
+     */
     const fromT3 = () =>
       [...chats.values()].filter(
-        ({ sessionId, shown }) => isCopy(sessionId) || shown === undefined
+        ({ deleted, sessionId, shown, threadId }) =>
+          !deleted &&
+          (isCopy(sessionId) || shown === undefined) &&
+          (!theirs.has(sessionId) || isInUse(threadId))
       ).length;
 
+    /** Follows the threads that changed; false when there is no room for one of them. */
     const lookAt = (threads: readonly Thread[], link: T3Link) =>
       Effect.sync(() => {
+        let isRoomy = true;
         for (const thread of threads) {
           const said = stateOf(thread);
-          const hasRoom = chats.has(thread.id) || fromT3() < MOST_CHATS;
-          if (hasRoom && current.get(thread.id) !== said) {
+          if (!chats.has(thread.id) && fromT3() >= MOST_CHATS) {
+            isRoomy = false;
+          } else if (current.get(thread.id) !== said) {
             current.set(thread.id, said);
             start(chatFor(thread.id), link, thread.activeRunId === null);
           }
         }
+        return isRoomy;
       });
 
     /** A thread at work is shown at once. */
@@ -252,21 +280,14 @@ export const chatsLayer = Layer.effect(
                 threads.filter(({ activeRunId }) => activeRunId !== null),
                 link
               )
+            ),
+            Effect.flatMap((isRoomy) =>
+              // Whether there is room again is said once the list is calm.
+              isRoomy ? Effect.void : sayRoom(false)
             )
           )
         )
       );
-
-    /** Copies a person has made their own: they are not asked about again. */
-    const theirs = new Set<string>();
-
-    const isInUse = (threadId: string) => {
-      const chat = chats.get(threadId);
-      return (
-        FiberMap.hasUnsafe(followed, threadId) ||
-        (chat !== undefined && isBusy(chat))
-      );
-    };
 
     /**
      * Ends what iii still shows at work though T3's list no longer has its thread, as after a
@@ -328,6 +349,8 @@ export const chatsLayer = Layer.effect(
             // The last used one last, so it stands on top of iii's list.
             yield* lookAt(threads.toReversed(), link);
             yield* tidy(threads);
+            // What left the list may have made room.
+            yield* sayRoom(yield* lookAt(threads.toReversed(), link));
             yield* followLeft(list, link);
           })
         )
@@ -395,6 +418,7 @@ export const chatsLayer = Layer.effect(
           }
           chatFor(threadOf(sessionId)).deleted = true;
           yield* keepFate(sessionId, "deleted");
+          yield* cardsGone(sessionId);
         }).pipe(
           Effect.catchTag("CallFailed", ({ code }) =>
             Effect.logWarning(`a deleted chat was not written down: ${code}`)

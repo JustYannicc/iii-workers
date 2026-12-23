@@ -50,41 +50,59 @@ export const bounded = (value: Sent, depth = 0): Sent => {
       );
 };
 
+/** Whether T3 would call an agent or a model this. */
+export const isShort = (given: string) =>
+  given.length <= SHORT && given.isWellFormed();
+
 /** The agent and model, unless one of the names is none T3 would give. */
 export const shortModel = (
   model: { readonly instanceId: string; readonly model: string } | undefined
 ) =>
-  model === undefined ||
-  model.instanceId.length > SHORT ||
-  model.model.length > SHORT
+  model === undefined || !isShort(model.instanceId) || !isShort(model.model)
     ? undefined
     : { instanceId: model.instanceId, model: model.model };
 
 const NEVER = "1970-01-01T00:00:00.000Z";
 
-/** How much of T3's questions iii is given: its harness keeps every card and reads all at once. */
-export const MOST_CARDS = { aDay: 100, ofOneChat: 4, size: 8000 };
+/**
+ * How much of T3's questions iii is given (`chat/allowance.ts`): the largest card and all that are
+ * kept, in bytes. iii's harness stops at 64 MiB.
+ */
+export const MOST_CARDS = {
+  aDay: 100,
+  kept: 8_388_608,
+  ofOneChat: 4,
+  size: 8000,
+};
 
 /** How many of T3's threads are held at once, whatever T3 says is at work. */
 export const MOST_CHATS = 100;
 
-/** A time T3 names; the beginning of time for what is none. */
-export const time = (at: string) => (Number.isNaN(Date.parse(at)) ? NEVER : at);
+/** A time T3 names, written anew: a date can have any text behind it. The beginning of time for none. */
+export const time = (at: string) => {
+  const parsed = Date.parse(at);
+  return Number.isNaN(parsed) ? NEVER : new Date(parsed).toISOString();
+};
 
 // A fence and the word after it, which says how the block is drawn.
 const FENCE = /(?<fence>`{3,}|~{3,})(?<gap>[^\S\n]*)(?<word>[^\s`~]+)/gu;
 const PLAIN_WORD = /^[\w+#.-]+$/u;
 
+/** Every picture has one of these: its address right behind it, or below, behind its name. */
+const hasAddress = (words: string) =>
+  words.includes("](") || words.includes("]:");
+
 /**
  * T3's words so that iii's console fetches nothing by itself when it draws them as Markdown: a
  * picture becomes a link, and a diagram, which may name pictures, is shown as its text. A word
- * after a fence that is spelled in any other way is taken for a diagram.
+ * after a fence that is spelled in any other way is taken for a diagram. Without an address nothing is
+ * a picture, so `[![:alpha:]]` in a script stays as it is unless one stands in the same text.
  */
 export const still = (words: string) =>
-  words
-    .replaceAll("![", "! [")
-    .replaceAll(FENCE, (all, fence: string, _gap: string, word: string) =>
+  (hasAddress(words) ? words.replaceAll("![", "! [") : words).replaceAll(
+    FENCE,
+    (all, fence: string, _gap: string, word: string) =>
       PLAIN_WORD.test(word) && word.toLowerCase() !== "mermaid"
         ? all
         : `${fence}text ${word}`
-    );
+  );

@@ -349,7 +349,12 @@ test("a picture in what T3 says is a link, so the console fetches nothing by its
     shownFor("See ![a](one) and [b](two)"),
     "See ! [a](one) and [b](two)"
   );
-  for (const text of ["![a][b]", "!![a](b)", "\\![a](b)", "\\\\![a](b)"]) {
+  for (const text of [
+    "![a][b]\n\n[b]: c",
+    "!![a](b)",
+    "\\![a](b)",
+    "\\\\![a](b)",
+  ]) {
     assert.ok(!(shownFor(text) ?? "![").includes("!["), text);
   }
 });

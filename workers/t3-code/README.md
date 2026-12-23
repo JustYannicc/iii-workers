@@ -70,13 +70,13 @@ T3 Code is one of the agents a chat can run on, beside iii's own.
 - **After a Stop** your next message also sends on what T3 Code held back, as in T3 Code itself.
 - **Archived threads:** a message in the chat of one brings the thread back into T3 Code's list.
 - **The title** follows T3 Code's until you give the chat a name of your own.
-- **Questions** become a card with up to four questions of two to four choices. It can be answered on either side. Any other question is answered in T3 Code, and the chat says so.
+- **Questions** become a card with up to four questions of two to four choices. It can be answered on either side. Any other question is answered in T3 Code, and the chat says so. So is a permission a card cannot show whole: a command over 1,000 characters, a push whose hooks would run, or one T3 Code gives a warning with.
 - **Deleting a chat** removes it from iii for good. The thread stays in T3 Code. An agent at work in it is stopped first, as iii does for every chat it deletes.
 - **When this worker was away,** the chat catches up with what happened meanwhile. After 30 seconds iii calls the turn failed; the worker opens a new one while the agent still works, and does the same for any other turn iii ended by itself.
 
-What T3 Code says has limits, since every agent there can make it say anything: a message is shown up to 100,000 characters, a chat takes about 50 million in all and then says so, at most 100 threads are shown at once, and at most four questions of one chat and 100 a day become cards. What is too much is answered in T3 Code.
+What T3 Code says has limits, since every agent there can make it say anything: a message is shown up to 100,000 characters, a chat takes about 50 million in all and then says so, at most 100 threads are shown at once, and at most four questions of one chat and 100 a day become cards, 8 MB of them in all chats together until their chats are deleted. What is too much is answered in T3 Code.
 
-A picture an answer links to is shown as a link and a Mermaid diagram as its text, so that the console fetches nothing from an address T3 Code names.
+A picture an answer links to is shown as a link and a Mermaid diagram as its text, so that the console fetches nothing from an address T3 Code names. In a text that names an address this also puts a space into `[![` in code.
 
 What a chat does not show: a thread's pictures and files, the output of commands, in a long thread what lies before its latest part, and in a fork what came before it. iii's harness and session manager write a chat's title and the beginning of its messages into the engine's traces, so those of T3 Code's threads too.
 
@@ -89,7 +89,7 @@ What an agent, a schedule, a guest, T3 Code itself or a caller of `t3-code::thre
 - `t3-code::threads::list`: its threads that are not archived, the last changed first. What T3 Code shows inside another thread is left out: a sub-agent's thread, a side chat, a workflow's step.
 - `t3-code::threads::start`: a new thread with its first message. It answers as soon as T3 Code has taken the thread, not when the agent is done. With the same `request_id`, project and message again it answers the same thread and starts nothing.
 
-A new thread runs with full access, as T3 Code starts its own: the agent may do in the project what the person may, any command included. iii's own agents may start threads too, and **a person is asked before each one**: put `t3-code::threads::start` in the approval gate's `always_ask`, since the worker itself cannot hold a call. The question names the project, the agent and model, and the beginning of the task. Beyond the two numbers in the settings the call fails with `TooManyThreads` and says which number, yes or no. The first message ends with a line that names who started the thread: the agent's chat, or the worker. The numbers hold for iii only: an agent in T3 Code can start more threads with T3 Code's own tools, one that iii started too, and those are not counted.
+A new thread runs with full access, as T3 Code starts its own: the agent may do in the project what the person may, any command included. iii's own agents may start threads too, and **a person is asked before each one**: put `t3-code::threads::start` in the approval gate's `always_ask`, since the worker itself cannot hold a call. The question names the project, the agent and model, and the first 400 characters of the task with how many more there are. Beyond the two numbers in the settings the call fails with `TooManyThreads` and says which number, yes or no. The first message ends with a line that names who started the thread: the agent's chat, or the worker. The numbers hold for iii only: **a thread started by iii can start further ones without a limit**, with T3 Code's own tools, as every thread there can. Those are neither asked about nor counted.
 
 ## What T3 Code refuses
 

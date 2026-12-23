@@ -25,7 +25,7 @@ import type { ModelChoice } from "../t3/wire.ts";
 import { chooseModel, findProject, titleFrom } from "../threads.ts";
 import { questionOf } from "./asking.ts";
 import { answerFor } from "./cards.ts";
-import { hasEntry, remark, runOfTurn } from "./chat.ts";
+import { hasEntry, runOfTurn, say, takeUp } from "./chat.ts";
 import type { Chat } from "./chat.ts";
 import { Chats } from "./chats.ts";
 import {
@@ -307,7 +307,7 @@ const bringToThread = (chat: Chat, turn: Turn, entryId: string) =>
       yield* chats.follow(chat, link);
       yield* stopFirst(chat);
     }
-    chat.turn = { entryId, id: turn.turn_id };
+    takeUp(chat, { entryId, id: turn.turn_id });
     hasEntry(chat, entryId);
     const isListed = list.threads.has(chat.threadId);
     const fate = yield* fateOf(chat.sessionId);
@@ -357,10 +357,10 @@ export const turnLive = implement(takeTurn, (turn) =>
       // The turn this worker asked for, for a run T3 has already.
       const runId = chat.asked.get(entryId);
       chat.asked.delete(entryId);
-      chat.turn =
-        runId === undefined
-          ? { id: turn.turn_id }
-          : { id: turn.turn_id, runId };
+      takeUp(
+        chat,
+        runId === undefined ? { id: turn.turn_id } : { id: turn.turn_id, runId }
+      );
       // Handed over late, its run may be over already.
       yield* chats.lookAgain(chat);
       return { accepted: true };
@@ -372,7 +372,7 @@ export const turnLive = implement(takeTurn, (turn) =>
       return { accepted: true };
     }
     const giveUp = (failure: NotTaken) => {
-      chat.turn = undefined;
+      takeUp(chat, undefined);
       if (failure._tag !== "T3Unanswered" && chat.stop?.entryId === entryId) {
         // T3 never gets the message, so a Stop need not wait for it.
         chat.stop.entryId = undefined;
@@ -429,7 +429,7 @@ export const cancelLive = implement(cancelTurn, ({ session_id, turn_id }) =>
         yield* applyStop(chat, chat.view, now.link);
       }
     } else {
-      yield* remark(
+      yield* say(
         chat,
         entryOf(turn_id, "stop-waits"),
         `${DETAILS[now.away.reason]} The agent may still work. It is stopped as soon as T3 Code is back.`
@@ -496,7 +496,7 @@ export const turnEndedLive = implement(turnEnded, ({ input }) =>
     const chat = chats.known(input.session_id);
     if (chat !== undefined && chat.turn?.id === input.turn_id) {
       // Ended by the harness: while the run goes on it gets another turn.
-      chat.turn = undefined;
+      takeUp(chat, undefined);
       yield* chats.lookAgain(chat);
     }
     return {};

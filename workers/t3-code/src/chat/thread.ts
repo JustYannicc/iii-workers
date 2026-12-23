@@ -131,8 +131,12 @@ export const item = Schema.Union([
   }),
   Schema.Struct({
     ...base,
+    options: Schema.optional(
+      Schema.Array(Schema.Struct({ warning: Schema.optional(Schema.Unknown) }))
+    ),
     prompt: text,
-    reason: text,
+    /** The hooks of a push that would run, which T3 lists beside its question. */
+    pushHooks: Schema.optional(Schema.Unknown),
     requestId: name,
     requestKind: Schema.String,
     type: Schema.Literal("approval_request"),

@@ -15,7 +15,7 @@ import {
 } from "./contracts.ts";
 import { NoModelChosen, NoSuchProject } from "./failures.ts";
 import { idFor } from "./ids.ts";
-import { cut, line } from "./limits.ts";
+import { line } from "./limits.ts";
 import { settings } from "./settings.ts";
 import { asker, counted, signature } from "./started.ts";
 import { BROKE } from "./t3/link.ts";
@@ -189,7 +189,8 @@ export const startLive = implement(start, (input) =>
         ),
         Effect.map((taken) => ({
           already_started: taken.resumed,
-          thread_id: taken.threadId,
+          // T3 calls it what it was told to; what it answers could be anything.
+          thread_id: threadId,
         }))
       );
     const started = yield* by.isCounted
@@ -202,10 +203,17 @@ export const startLive = implement(start, (input) =>
 
 const FIRST_WORDS = 400;
 
+/** The beginning of the task, and how much of it is not shown. */
+const beginning = (message: string) =>
+  (message.length > FIRST_WORDS
+    ? `${message.slice(0, FIRST_WORDS)}… (and ${message.length - FIRST_WORDS} more characters that are not shown here)`
+    : message
+  ).toWellFormed();
+
 /** The question a person answers when their approval gate holds an agent's call. */
 export const describeStartLive = implementDescription(
   describeStart,
-  ({ message, model, project, provider, worktree }) => {
+  ({ message, model, project, provider, title, worktree }) => {
     const agent =
       model === undefined || provider === undefined
         ? "the project's own agent and model"
@@ -214,6 +222,7 @@ export const describeStartLive = implementDescription(
       worktree === undefined
         ? "in the project's folder"
         : `in a worktree of its own from ${line(worktree)}`;
-    return `Start a thread in T3 Code, project “${line(project)}”, with ${agent}, ${where} and full access: ${cut(FIRST_WORDS)(message)}`;
+    const named = title === undefined ? "" : ` called “${line(title)}”`;
+    return `Start a thread${named} in T3 Code, project “${line(project)}”, with ${agent}, ${where} and full access: ${beginning(message)}`;
   }
 );

@@ -1,16 +1,16 @@
 // T3's questions as cards in the chat: opened when T3 asks, taken back when T3 has its answer.
 // Which question has which card follows from the ids, so a restart loses none.
-import { Clock, Effect, Semaphore } from "effect";
+import { Clock, Effect } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import { MOST_CARDS } from "../limits.ts";
+import { mayOpen } from "./allowance.ts";
 import { cardFor, isAsking, isOpen } from "./cards.ts";
 import { isFull, remark, write } from "./chat.ts";
 import type { Chat, Turn, Work } from "./chat.ts";
 import { cardEntries } from "./entries.ts";
 import { cardOf, entryOf, entryOfCard } from "./ids.ts";
-import { keepOpened, openedCards } from "./record.ts";
 import { openCard, openCards as openCardsOf, withdrawCard } from "./stock.ts";
 import { isWorking } from "./thread.ts";
 import type { ThreadView } from "./thread.ts";
@@ -37,21 +37,8 @@ const isStale = ({ message }: CallFailed) => message.includes("stale_turn");
 const ONLY_THERE =
   "The agent asks something that can only be answered in T3 Code.";
 
-const DAY = 86_400_000;
-const oneAtATime = Semaphore.makeUnsafe(1);
-
-/** Whether one more card may be opened today, in whichever chat; it is counted then. */
-const mayOpen: Work<boolean> = oneAtATime.withPermits(1)(
-  Effect.gen(function* counting() {
-    const now = yield* Clock.currentTimeMillis;
-    const today = (yield* openedCards).filter((at) => now - at < DAY);
-    if (today.length >= MOST_CARDS.aDay) {
-      return false;
-    }
-    yield* keepOpened([...today, now]);
-    return true;
-  })
-);
+const sizeOf = (asked: ReturnType<typeof cardFor>) =>
+  Buffer.byteLength(JSON.stringify(asked));
 
 /** Shows T3's question as a card, or says that only T3 can show it. */
 const showCard = (
@@ -64,9 +51,8 @@ const showCard = (
     const asked = cardFor(item);
     if (
       asked === undefined ||
-      JSON.stringify(asked).length > MOST_CARDS.size ||
       chat.open.size >= MOST_CARDS.ofOneChat ||
-      !(yield* mayOpen)
+      !(yield* mayOpen(chat.sessionId, sizeOf(asked)))
     ) {
       chat.settled.add(id);
       yield* remark(chat, entryOf(item.id), ONLY_THERE);
@@ -140,15 +126,26 @@ const takeBack = (chat: Chat, id: string) =>
     Effect.catchIf(isRefused, () => Effect.void)
   );
 
-/** Takes back every card: nobody waits for an answer any more. */
-export const closeAllCards = (chat: Chat): Work<void> =>
+/** Reads which cards of the chat are open, which a restart forgets. */
+export const readOpen = (chat: Chat): Work<void> =>
   call(openCardsOf, { session_id: chat.sessionId, state: "open" }).pipe(
     Effect.flatMap(({ entries }) =>
-      Effect.forEach(entries, ({ question_id: id }) => takeBack(chat, id), {
-        discard: true,
+      Effect.sync(() => {
+        for (const { question_id: id } of entries) {
+          chat.open.add(id);
+        }
       })
     )
   );
+
+/**
+ * Takes back every card that is still open, as its turn ends: the harness does that only for a turn
+ * it ends itself.
+ */
+export const closeLeft = (chat: Chat): Work<void> =>
+  Effect.forEach([...chat.open], (id) => takeBack(chat, id), {
+    discard: true,
+  });
 
 /** Takes back the cards of this turn whose question was answered in T3, or is over. */
 export const closeCards = (chat: Chat, view: ThreadView): Work<void> =>

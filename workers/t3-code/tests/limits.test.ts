@@ -3,11 +3,15 @@
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
-import { waitFor } from "iii-effect";
+import { call, testLayer, waitFor } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { memoryState } from "iii-effect/state";
 import { test } from "vitest";
 
+import { cardsGone, mayOpen } from "../src/chat/allowance.ts";
+import { chatDeleted } from "../src/chat/contracts.ts";
 import { sessionOf } from "../src/chat/ids.ts";
+import { keepCards, keptCards } from "../src/chat/record.ts";
 import { bounded, line, still, time, whole } from "../src/limits.ts";
 import {
   answering,
@@ -207,11 +211,189 @@ test("threads that take turns at work hold only so many chats", async () => {
   );
 });
 
+test("chats a person deleted make room for new threads", async () => {
+  await run(
+    Effect.gen(function* deleting() {
+      const threads = Array.from({ length: 140 }, (_, at) => {
+        const one = thread3(`th-${at}`);
+        one.run("run-1", "completed", "web:1");
+        one.says("a-1", "run-1", "Done");
+        return one;
+      });
+      const stock = harness();
+      const usual = answering(threads, () => null);
+      const round = (at: number) => {
+        const now = threads.slice(at * 35, at * 35 + 35);
+        return {
+          names: now.map(({ id }) => sessionOf(id)),
+          sent: snapshot(
+            [project],
+            now.map((one) => listed(one, null))
+          ),
+        };
+      };
+      const t3 = yield* standIn({
+        answer: (asked) =>
+          asked.tag === "orchestration.subscribeShell"
+            ? { stream: [round(0).sent] }
+            : usual(asked),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* living() {
+        const context = yield* Effect.context<IIIWorker>();
+        for (const at of [0, 1, 2, 3]) {
+          const { names, sent } = round(at);
+          t3.send(sent);
+          yield* waitFor(`round ${at}`, () =>
+            names.every((name) =>
+              textsIn(stock, name).includes("assistant: Done")
+            )
+          );
+          for (const session_id of names) {
+            stock.sessions.delete(session_id);
+            yield* call(chatDeleted, { output: { session_id } }).pipe(
+              Effect.provide(context)
+            );
+          }
+        }
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+    })
+  );
+});
+
+test("notes and titles count as well, and a full chat takes neither", async () => {
+  await run(
+    Effect.gen(function* counting() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Ask me");
+      const stock = harness();
+      const state = memoryState();
+      const session = sessionOf(one.id);
+      // Room for a few more lines.
+      state("state::set", {
+        key: session,
+        scope: "t3-code-written",
+        value: 49_990_000,
+      });
+      const t3 = yield* standIn({
+        answer: answering([one], () => "run-1"),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* living() {
+        yield* waitFor("the chat", () => textsIn(stock, session).length > 0);
+        for (let at = 0; at < 200; at += 1) {
+          one.item(`odd-${at}`, "run-1", { ...ask(at), questions: [] });
+        }
+        t3.sendTo(one.id, one.item("odd-last", "run-1", ask(1)));
+        t3.sendTo(one.id, null, one.snapshot());
+        yield* waitFor("the word about it", () =>
+          textsIn(stock, session).some((text) =>
+            text.includes("too long to be shown here")
+          )
+        );
+        assert.ok(textsIn(stock, session).length < 30);
+        const before = stock.patched();
+        const looks = stock.asked(session);
+        t3.sendTo(one.id, one.about({ title: "Another name" }));
+        t3.sendTo(one.id, one.run("run-1", "completed", "web:1"));
+        yield* waitFor(
+          "the end",
+          () => statusIn(stock, session) === "completed"
+        );
+        assert.ok(stock.asked(session) >= looks);
+        assert.equal(stock.patched(), before);
+      }).pipe(Effect.provide(worker(t3.url, stock, state)));
+    })
+  );
+});
+
+test("a turn's cards go with it, and leave room for those of the next", async () => {
+  await run(
+    Effect.gen(function* turning() {
+      const one = thread3("th-1");
+      one.run("run-1", "waiting", "web:1");
+      one.writes("web:1", "run-1", "Paint it");
+      for (let at = 0; at < 4; at += 1) {
+        one.item(`ask-${at}`, "run-1", ask(at));
+      }
+      const stock = harness();
+      const session = sessionOf(one.id);
+      const t3 = yield* standIn({
+        answer: answering([one], () => "run-1"),
+        token: () => "good",
+      });
+      const states = () => [
+        ...(stock.sessions.get(session)?.cards.values() ?? []),
+      ];
+      yield* Effect.gen(function* living() {
+        const context = yield* Effect.context<IIIWorker>();
+        for (const nth of [1, 2, 3]) {
+          yield* waitFor(
+            `the cards of turn ${nth}`,
+            () => states().length === nth * 4
+          );
+          if (nth < 3) {
+            yield* stock.lapse(session).pipe(Effect.provide(context));
+          }
+        }
+        assert.ok(
+          !textsIn(stock, session).some((text) =>
+            text.includes("only be answered in T3 Code")
+          )
+        );
+      }).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+      // So much came after them that this worker no longer holds the questions.
+      for (let at = 0; at < 45; at += 1) {
+        one.says(`a-${at}`, "run-1", "x".repeat(100_000));
+      }
+      one.run("run-1", "completed", "web:1");
+      yield* waitFor(
+        "the end",
+        () => statusIn(stock, session) === "completed"
+      ).pipe(Effect.provide(worker(t3.url, stock, memoryState())));
+      // The first two turns were the harness's to end, with their cards.
+      assert.deepEqual(states().slice(8), [
+        "withdrawn",
+        "withdrawn",
+        "withdrawn",
+        "withdrawn",
+      ]);
+    })
+  );
+});
+
+test("cards have an end in bytes, which a deleted chat gives back", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* filling() {
+      assert.equal(yield* mayOpen("s_1", 8001), false);
+      yield* keepCards({ bytes: { s_old: 8_380_000 }, opened: [] });
+      assert.equal(yield* mayOpen("s_1", 7000), false);
+      assert.equal(yield* mayOpen("s_1", 500), true);
+      yield* cardsGone("s_old");
+      assert.equal(yield* mayOpen("s_1", 7000), true);
+      const { bytes, opened } = yield* keptCards;
+      assert.deepEqual(bytes, { s_1: 11_500 });
+      assert.equal(opened.length, 2);
+    }).pipe(
+      Effect.provide(testLayer({ name: "t3-code", state: memoryState() }))
+    )
+  );
+});
+
 test("words, names, times and depth have an end, and nothing drawn fetches by itself", () => {
   assert.ok(whole(`${"x".repeat(99_999)}😀`).isWellFormed());
   assert.ok(line(`${"x".repeat(198)}😀y`).isWellFormed());
   assert.ok(line(HALF).isWellFormed());
   assert.equal(time("tomorrow"), "1970-01-01T00:00:00.000Z");
+  assert.equal(
+    time(`23 Dec 2026 12:00:00 UTC (${"x".repeat(500)})`),
+    "2026-12-23T12:00:00.000Z"
+  );
+  for (const picture of ["![a](b)", "![a][b]\n\n[b]: c", "![b]\n\n[b]: c"]) {
+    assert.ok(!still(picture).includes("!["), picture);
+  }
+  assert.equal(still("tr -d [![:alpha:]]").includes("[![:alpha:]"), true);
   let deep: Parameters<typeof bounded>[0] = LONG;
   for (let at = 0; at < 2000; at += 1) {
     deep = { deep };

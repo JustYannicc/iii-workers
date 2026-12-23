@@ -7,7 +7,7 @@ import { idFor } from "../ids.ts";
 import type { T3Away, T3Refused } from "../t3/failures.ts";
 import { BROKE } from "../t3/link.ts";
 import type { T3Link } from "../t3/link.ts";
-import { isHeld, isOver, remark } from "./chat.ts";
+import { isHeld, isOver, say } from "./chat.ts";
 import type { Chat, Stop } from "./chat.ts";
 import { entryFromChat, entryOf, messageFromChat } from "./ids.ts";
 import { dropStop, keepStop } from "./record.ts";
@@ -157,7 +157,7 @@ const reach = (
       }
     }
     if (answer === "taken" && isWaiting && !chat.deleted) {
-      yield* remark(chat, entryOf(run.id, "not-sent"), NOT_SENT);
+      yield* say(chat, entryOf(run.id, "not-sent"), NOT_SENT);
     }
   });
 

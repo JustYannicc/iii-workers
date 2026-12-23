@@ -161,8 +161,8 @@ const isPersons = (item: Written) =>
   item.senderThreadId === undefined &&
   (item.context?.guest ?? undefined) === undefined;
 
-/** How iii names an entry; T3 can put anything there. */
-const ENTRY_ID = /^[\w:.-]{1,200}$/u;
+/** How iii may name an entry: whoever sends a message there can choose most of it. */
+const ENTRY_ID = /^\P{Cc}{1,500}$/u;
 
 /** The entry of a message the person wrote in iii. */
 const entryInChat = (item: Written) => {

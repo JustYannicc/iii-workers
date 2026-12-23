@@ -43,15 +43,24 @@ export const writtenInto = (sessionId: string) =>
     Effect.map((kept) => Option.getOrElse(readWritten(kept), () => 0))
   );
 
-/** When this worker opened the cards of the last day, whichever chat they are in. */
-const CARDS = { key: "opened", scope: "t3-code-cards" };
-const readOpened = Schema.decodeUnknownOption(Schema.Array(Schema.Finite));
+/** The cards this worker opened: when, for the last day, and the bytes of those iii keeps, by chat. */
+const Cards = Schema.Struct({
+  bytes: Schema.Record(Schema.String, Schema.Finite),
+  opened: Schema.Array(Schema.Finite),
+});
+const CARDS = { key: "cards", scope: "t3-code-cards" };
+const readCards = Schema.decodeUnknownOption(Cards);
 
-export const keepOpened = (times: readonly number[]) =>
-  call(stateSet, { ...CARDS, value: times });
+export const keepCards = (value: typeof Cards.Type) =>
+  call(stateSet, { ...CARDS, value });
 
-export const openedCards = call(stateGet, CARDS).pipe(
-  Effect.map((kept) => Option.getOrElse(readOpened(kept), () => []))
+export const keptCards = call(stateGet, CARDS).pipe(
+  Effect.map((kept) =>
+    Option.getOrElse(readCards(kept), (): typeof Cards.Type => ({
+      bytes: {},
+      opened: [],
+    }))
+  )
 );
 
 /** A Stop T3 does not have yet, so that a restart does not lose it. */
