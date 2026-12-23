@@ -29,6 +29,7 @@ import {
 import {
   enterCookies,
   LOGIN,
+  OWN,
   PIN,
   PREFIX,
   row,
@@ -362,6 +363,24 @@ const firstSweep = (worker: typeof running) =>
       });
     })
   ).pipe(Effect.provide(TestClock.layer()));
+
+test("the startup sweep deletes a sign-in from the person's browser that waited too long, and leaves a new one", async () => {
+  // The sweep reads the real clock's hours: written at the epoch is far past them.
+  const { deleted, run, send } = await xBrowser();
+  send("made up");
+  await run(firstSweep(running));
+  assert.deepEqual(deleted, []);
+  send("made up", new Date(0));
+  await run(firstSweep(running));
+  assert.deepEqual(deleted, [JSON.stringify({ name: OWN })]);
+});
+
+test("the startup sweep looks for no such sign-in on a network without a browser sign-in", async () => {
+  const { deleted, run, send } = await xBrowser({ network: "whatsapp" });
+  send("made up", new Date(0));
+  await run(firstSweep(running));
+  assert.deepEqual(deleted, []);
+});
 
 test("the startup sweep skips a live sign-in and cancels the same hand-over after restart", async () => {
   const { advance, paths, run, web } = await xBrowser();
