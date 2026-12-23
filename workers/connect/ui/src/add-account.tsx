@@ -9,6 +9,7 @@ import { Input } from "console-blocks/ui/input";
 import { useId, useState } from "react";
 
 import type { Give, Start } from "./actions.ts";
+import { AWS_REGIONS } from "./aws-regions.ts";
 import { ImportAccount } from "./import-account.tsx";
 import { AddButton, KeyAdderView } from "./key-sheet.tsx";
 import type { KeyAdderProps } from "./key-sheet.tsx";
@@ -21,6 +22,7 @@ import {
   PrivateTab,
   sentPrivately,
 } from "./sign-in-buttons.tsx";
+import { SiteChoice } from "./site-choice.tsx";
 import { whyNotSite } from "./site.ts";
 import { tidyName } from "./suites.ts";
 import type { Action, Mutable, SignInInput, SuiteRow } from "./suites.ts";
@@ -177,20 +179,15 @@ export const NameAnother = ({
           />
         </Field>
         {asks !== undefined && (
-          <Field data-invalid={problem?.field === "site" || undefined}>
-            <FieldLabel htmlFor={`${field}-site`}>{asks.name}</FieldLabel>
-            <Input
-              {...invalid("site")}
-              autoCapitalize="none"
-              autoComplete="off"
-              id={`${field}-site`}
-              onChange={(event) => {
-                setSite(event.currentTarget.value);
-              }}
-              spellCheck={false}
-              value={site}
-            />
-          </Field>
+          <SiteChoice
+            describedBy={`${field}-problem`}
+            id={`${field}-site`}
+            invalid={problem?.field === "site"}
+            label={asks.name}
+            onChange={setSite}
+            options={asks.options}
+            value={site}
+          />
         )}
         {asks !== undefined && (
           <OAuthClientPicker
@@ -201,21 +198,16 @@ export const NameAnother = ({
           />
         )}
         {asks?.region !== undefined && (
-          <Field data-invalid={problem?.field === "region" || undefined}>
-            <FieldLabel htmlFor={`${field}-region`}>{asks.region}</FieldLabel>
-            <Input
-              {...invalid("region")}
-              autoCapitalize="none"
-              autoComplete="off"
-              id={`${field}-region`}
-              onChange={(event) => {
-                setRegion(event.currentTarget.value);
-              }}
-              placeholder="us-east-1"
-              spellCheck={false}
-              value={region}
-            />
-          </Field>
+          <SiteChoice
+            describedBy={`${field}-problem`}
+            id={`${field}-region`}
+            invalid={problem?.field === "region"}
+            label={asks.region}
+            onChange={setRegion}
+            options={AWS_REGIONS}
+            placeholder="us-east-1"
+            value={region}
+          />
         )}
         {problem !== null && (
           <FieldError id={`${field}-problem`}>{problem.message}</FieldError>
