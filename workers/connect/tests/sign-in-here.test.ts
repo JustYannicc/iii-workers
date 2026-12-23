@@ -42,8 +42,9 @@ import {
   SESSION_HEADER,
   signInHereLive,
 } from "../src/sign-in-here.ts";
+import { StartedFrom } from "../src/sign-in-origin.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
-import { SignIns, StartedFrom } from "../src/sign-in.ts";
+import { SignIns } from "../src/sign-in.ts";
 import { expectEnded, expectWaiting, landed } from "./attempt-checks.ts";
 import { makeWorld, open } from "./harness.ts";
 import type { WorldOptions } from "./harness.ts";

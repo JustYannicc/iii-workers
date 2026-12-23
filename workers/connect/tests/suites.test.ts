@@ -28,6 +28,7 @@ import {
   signInLive,
 } from "../src/functions.ts";
 import { DISCARDED } from "../src/grant.ts";
+import { KEY_NAME } from "../src/kept-sign-ins.ts";
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
@@ -127,7 +128,7 @@ test("one sign-in turns on every service a person picked, and serves each", asyn
   assert.equal(fromMail.status, 200);
   assert.equal(fromFiles.status, 200);
   assert.deepEqual(
-    [...world.secrets.keys()],
+    [...world.secrets.keys()].filter((name) => name !== KEY_NAME),
     [tokenName("office", "main")],
     "one sign-in is stored for the suite"
   );

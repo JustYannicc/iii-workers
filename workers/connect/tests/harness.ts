@@ -45,6 +45,7 @@ import { gitHubCliLayer } from "../src/github-cli.ts";
 import { gitHubSignInsLive } from "../src/github-sign-in.ts";
 import { gitHubTokensLive } from "../src/github-tokens.ts";
 import { identityCenterLayer } from "../src/identity-center.ts";
+import { KEY_NAME } from "../src/kept-sign-ins.ts";
 import { oauthLive } from "../src/oauth.ts";
 import { Operator } from "../src/operator.ts";
 import { pinSignInsLive } from "../src/pin-sign-in.ts";
@@ -136,7 +137,7 @@ export interface World {
   readonly refuseReaders: Set<string>;
   /** Names the token store refuses to delete, as a store failing on one would. */
   readonly refuseRemoves: Set<string>;
-  /** How many values the token store has taken. */
+  /** How many values the token store has taken, connect's own key aside. */
   writes: number;
   /** How many times the token store has been read. */
   reads: number;
@@ -338,7 +339,8 @@ const makeLayer = (
         if (same) {
           secrets.set(name, Redacted.value(value));
           readersOf.set(name, readers);
-          world.writes += 1;
+          // Connect's own key is made with the first sign-in, whatever comes of that one.
+          world.writes += name === KEY_NAME ? 0 : 1;
           world.afterWrite?.(name);
         }
         return Effect.succeed(same);
