@@ -332,11 +332,15 @@ const restarted = async () => {
   return fresh;
 };
 
-test("the worker starts its sign-in sweep", () => {
+test("the worker starts its sign-in sweep and its looks at the connections", () => {
   const entry = readFileSync("src/index.ts", "utf-8");
   assert.match(
     entry,
     /runMain\(\s*Layer\.mergeAll\([^)]+\)[^)]*\bsweeping\s*,/u
+  );
+  assert.match(
+    entry,
+    /runMain\(\s*Layer\.mergeAll\([^)]+\)[^)]*\bwatchingHealth\s*,/u
   );
 });
 
