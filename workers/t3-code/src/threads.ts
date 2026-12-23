@@ -15,7 +15,7 @@ import {
 } from "./contracts.ts";
 import { NoModelChosen, NoSuchProject } from "./failures.ts";
 import { idFor } from "./ids.ts";
-import { line, onOneLine } from "./limits.ts";
+import { onOneLine } from "./limits.ts";
 import { settings } from "./settings.ts";
 import { asker, counted, signature } from "./started.ts";
 import { BROKE } from "./t3/link.ts";
@@ -201,32 +201,48 @@ export const startLive = implement(start, (input) =>
   })
 );
 
-const FIRST_WORDS = 400;
+/** iii's approval gate makes one line of the question and cuts it here, counted by character. */
+const LONGEST_LINE = 256;
+const LONGEST_PROJECT = 40;
+const LONGEST_NAME = 24;
 
-/** The beginning of the task, and how much of it is not shown. */
-const beginning = (message: string) =>
-  (message.length > FIRST_WORDS
-    ? `${message.slice(0, FIRST_WORDS)}… (and ${message.length - FIRST_WORDS} more characters that are not shown here)`
-    : message
-  ).toWellFormed();
+/** As the gate counts them: a pair is one, and half of one is replaced. */
+const characters = (words: string) => words.toWellFormed().match(/./gsu) ?? [];
 
-/** What the caller chose, on one line and without quotes of its own: it cannot pass for the rest. */
-const named = (given: string) =>
-  `“${line(onOneLine(given.replaceAll(/["“”„«»]/gu, " ")))}”`;
+/** The beginning of the task in what is left of the line, and how much of it is not shown. */
+const beginning = (message: string, room: number) => {
+  const words = characters(onOneLine(message));
+  if (words.length <= room) {
+    return words.join("");
+  }
+  const rest = (shown: number) => `… (${words.length - shown} more characters)`;
+  const shown = room - rest(0).length;
+  return `${words.slice(0, shown).join("")}${rest(shown)}`;
+};
+
+/**
+ * What the caller chose, without quotes of its own: it cannot pass for the rest, nor push it out. A
+ * long one loses its middle, since a folder is told apart by its end.
+ */
+const named = (given: string, longest = LONGEST_NAME) => {
+  const words = characters(onOneLine(given.replaceAll(/["“”„«»]/gu, " ")));
+  const half = Math.floor((longest - 1) / 2);
+  return words.length > longest
+    ? `“${words.slice(0, half).join("")}…${words.slice(-half).join("")}”`
+    : `“${words.join("")}”`;
+};
 
 /** The question a person answers when their approval gate holds an agent's call. */
 export const describeStartLive = implementDescription(
   describeStart,
-  ({ message, model, project, provider, title, worktree }) => {
+  ({ message, model, project, provider, worktree }) => {
     const agent =
       model === undefined || provider === undefined
-        ? "the project's own agent and model"
+        ? "the project's own agent"
         : `agent ${named(provider)}, model ${named(model)}`;
     const where =
-      worktree === undefined
-        ? "in the project's folder"
-        : `in a worktree of its own from ${named(worktree)}`;
-    const called = title === undefined ? "" : `, called ${named(title)}`;
-    return `Start a thread in T3 Code, project ${named(project)}, with ${agent}, ${where} and with full access${called}: ${beginning(message)}`;
+      worktree === undefined ? "" : `, new worktree from ${named(worktree)}`;
+    const about = `Start a T3 Code thread in ${named(project, LONGEST_PROJECT)}, full access, ${agent}${where}: `;
+    return `${about}${beginning(message, LONGEST_LINE - characters(about).length)}`;
   }
 );

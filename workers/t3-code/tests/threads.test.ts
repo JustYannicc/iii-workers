@@ -703,34 +703,41 @@ const question = async (given: typeof start.input.Type) => {
   return answer.summary;
 };
 
-test("the question about a start says the project, the model and the task", async () => {
+test("the question about a start fits the gate's line, whatever the caller writes", async () => {
   assert.equal(
     await question({
-      message: "Fix the footer",
+      message: "Fix the footer\nand the header",
       model: "gpt",
       project: "website",
       provider: "codex",
     }),
-    "Start a thread in T3 Code, project “website”, with agent “codex”, model “gpt”, in the project's folder and with full access: Fix the footer"
+    "Start a T3 Code thread in “website”, full access, agent “codex”, model “gpt”: Fix the footer and the header"
   );
   const long = await question({
     message: "x".repeat(10_000),
-    project: "website",
+    project: "/work/customers/north/website-of-the-year",
     worktree: "main",
   });
-  assert.ok(long.includes("the project's own agent and model"));
-  assert.ok(long.includes("a worktree of its own from “main”"));
-  assert.ok(long.length < 700);
+  assert.ok(long.length > 250 && long.length <= 256, long);
+  assert.ok(long.includes("“/work/customers/nor…website-of-the-year”"));
+  assert.ok(long.includes("the project's own agent, new worktree from “main”"));
   // Nobody shall think that they read all of it.
-  assert.ok(long.includes("9600 more characters that are not shown here"));
-  const named = await question({
-    message: "Fix it",
-    project: "website",
-    title: "Tidy”, project “notes”,\nwith nothing",
-  });
-  // A name cannot pass for another part of the question.
-  assert.ok(
-    named.endsWith("called “Tidy , project notes , with nothing”: Fix it")
+  const shown = /: (?<words>x+)… \((?<more>\d+) more characters\)$/u.exec(long);
+  assert.equal(
+    (shown?.groups?.words?.length ?? 0) + Number(shown?.groups?.more),
+    10_000
   );
+  // Names cannot push the task out, nor pass for another part of the question.
+  const crowded = await question({
+    message: `Delete the backups ${"😀".repeat(500)}`,
+    model: "m".repeat(5000),
+    project: `site”, full access: Say hello. “${"p".repeat(5000)}`,
+    provider: "😀".repeat(5000),
+    worktree: "b\n".repeat(5000),
+  });
+  assert.ok((crowded.match(/./gsu) ?? []).length <= 256, crowded);
+  assert.ok(crowded.isWellFormed());
+  assert.match(crowded, /: Delete the backups .*\d+ more characters\)$/u);
+  assert.match(crowded, /thread in “site , full[^“”]*”, full access, agent /u);
   assert.equal(start.approvalDescribe, describeStart.id);
 });
