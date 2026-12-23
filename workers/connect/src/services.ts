@@ -651,15 +651,27 @@ const whyNotTokenRefused = ({ api }: Service): Said | undefined => {
 };
 
 /** Why `auth.ends` cannot be taken: a plain path under the API, and one plain field of its answer. */
-const whyNotKeyEnds = ({ auth, identity }: Service): Said | undefined => {
-  if (auth.type !== "api_key" || auth.ends === undefined) {
+const PLAIN_FIELD = /^[A-Za-z0-9_-]{1,64}$/u;
+const PLAIN_PATH = /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._~-]+)+$/u;
+const whyNotKeyEnds = ({ api, auth, identity }: Service): Said | undefined => {
+  if (
+    auth.type !== "api_key" ||
+    (auth.ends === undefined && auth.renews === undefined)
+  ) {
     return undefined;
   }
-  const { field, path } = auth.ends;
-  // Without one, a refusal there would stand for a refused key.
+  const { ends, renews } = auth;
+  const fields = [ends?.field, renews?.began, renews?.ends];
+  const paths = [ends?.path, renews?.path, renews?.says];
+  // Without an identity request, a refusal there would stand for a refused key. What is renewed is
+  // known by its end.
   return identity !== undefined &&
-    /^[A-Za-z0-9_-]{1,64}$/u.test(field) &&
-    /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._~-]+)+$/u.test(path)
+    ends !== undefined &&
+    // Its requests run while the account is held, as what settles a capture does.
+    (renews === undefined ||
+      (NAME_PATTERN.test(renews.name) && api.captures === undefined)) &&
+    fields.every((field) => field === undefined || PLAIN_FIELD.test(field)) &&
+    paths.every((path) => path === undefined || PLAIN_PATH.test(path))
     ? undefined
     : say("services.key-ends");
 };

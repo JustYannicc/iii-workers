@@ -125,6 +125,14 @@ export const service = defineService({
   auth: {
     // GitLab says it of the token that asks: a day, at whose first moment (UTC) it stops.
     ends: { field: "expires_at", path: "/api/v4/personal_access_tokens/self" },
+    // A new token for the old, which stops then. Only one the link below made is called iii.
+    renews: {
+      began: "created_at",
+      ends: "expires_at",
+      name: "iii",
+      path: "/api/v4/personal_access_tokens/self/rotate",
+      says: "/api/v4/personal_access_tokens/self",
+    },
     in: "header",
     name: "Authorization",
     prefix: "Bearer ",

@@ -44,7 +44,7 @@ Open the Connections page in iii's console and choose GitLab:
 2. Open the link under the key. It leads to that GitLab's own page for access tokens, with the name and the scope `api` filled in. Set the expiry date as late as GitLab lets you, and create the token.
 3. Paste it and press **Connect**. Connect checks it with GitLab and names the account for you.
 
-`api` is everything you can do on that GitLab, reads, writes and Git over HTTPS. Connect an account on each GitLab you use; nobody has to register an OAuth app. A token ends on its expiry date, after a year at most unless the instance allows more. Connect asks GitLab for that date, and Connections says it two weeks ahead, or in the last quarter of a token that lasts less than eight weeks, so you can give a new one in time.
+`api` is everything you can do on that GitLab, reads, writes and Git over HTTPS. Connect an account on each GitLab you use; nobody has to register an OAuth app. A token ends on its expiry date, after a year at most unless the instance allows more. One you made with the link, called `iii`, connect renews by itself in its last month, for as long as it had. Don't use that token anywhere else, since GitLab ends it when it gives the new one. If you change its name, connect leaves it alone. Connect asks GitLab for that date, and Connections says it two weeks ahead, or in the last quarter of a token that lasts less than eight weeks, so you can give a new one in time.
 
 ## Functions
 

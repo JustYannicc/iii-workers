@@ -100,7 +100,7 @@ export const servicesPhrases = {
   "services.token-refused":
     "api.token_refused needs a field, a dotted path such as errors.0.message, and at least one value, each a code or a message as the service writes it, such as invalid_auth or Invalid access token.",
   "services.key-ends":
-    "auth.ends needs an identity request, a path under the API, such as /tokens/self, and one top-level field of its answer.",
+    "auth.ends needs an identity request, a path under the API, such as /tokens/self, and one top-level field of its answer. auth.renews needs auth.ends, and plain paths and fields too.",
   "services.errors-at":
     "errors.at is a JSON pointer, or a list of them: each empty, or starting with /",
   "services.secret-answers":
