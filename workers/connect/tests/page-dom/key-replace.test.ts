@@ -69,6 +69,9 @@ const give: Give = {
   saveApp: async () => {
     await Promise.resolve();
   },
+  saveAppAndSignIn: async () => {
+    await Promise.resolve();
+  },
 };
 
 const dialog = () => document.querySelector("[role=dialog]");

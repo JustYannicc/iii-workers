@@ -28,30 +28,30 @@ export const mountConnections = async (
   } = {}
 ) => {
   const tabs: { opener: string | null; closed: boolean; sent: string[] }[] = [];
-  const openTab = () => ({
-    console: "https://console.example.com/",
-    host: "console.example.com",
-    open: (url: string, target: string) => {
-      assert.equal(url, "");
-      assert.equal(target, "_blank");
-      const sent: string[] = [];
-      const tab = {
-        sent,
-        opener: "console",
-        closed: false,
-        close: () => {
-          tab.closed = true;
+  const console = "https://console.example.com/";
+  const newTab = () => {
+    const sent: string[] = [];
+    const tab = {
+      sent,
+      opener: "console",
+      closed: false,
+      close: () => {
+        tab.closed = true;
+      },
+      location: {
+        replace: (next: string) => {
+          sent.push(next);
         },
-        location: {
-          replace: (next: string) => {
-            sent.push(next);
-          },
-        },
-      };
-      tabs.push(tab);
-      return tab;
-    },
-  });
+      },
+    };
+    tabs.push(tab);
+    return tab;
+  };
+  // As ui/page.tsx's: asking for a tab opens it at once, whether or not anything uses it.
+  const openTab = () => {
+    const tab = newTab();
+    return { console, host: "console.example.com", open: () => tab };
+  };
   const opened: PanelOpenRequest[] = [];
   const prompts: string[] = [];
   /** What the page said out loud, by its number. */
@@ -74,6 +74,7 @@ export const mountConnections = async (
     };
   }
   registerPages(host, {
+    consoleAddress: () => console,
     openTab,
     PageShell: ({ children }) => createElement("div", null, children),
     PageHeader: ({ title }) => createElement("h1", null, title),

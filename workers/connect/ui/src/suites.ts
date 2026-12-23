@@ -673,6 +673,42 @@ export const clientsAt = (suite: SuiteRow, site?: string) => {
   );
 };
 
+/** The site a first sign-in goes to without asking: the one its only app was given for. */
+export const givenSite = (suite: SuiteRow): string | undefined => {
+  if (suite.asksSite === undefined || suite.asksSite.region !== undefined) {
+    return undefined;
+  }
+  const [only, another] = suite.clients?.filter(({ usable }) => usable) ?? [];
+  return another === undefined ? only?.site : undefined;
+};
+
+/** The sign-in of a suite's first account, at the site its app was given for. */
+export const firstSignIn = (suite: SuiteRow): Action => {
+  const site = givenSite(suite);
+  return site === undefined
+    ? suite.connect
+    : { ...suite.connect, input: { ...suite.connect.input, site } };
+};
+
+/**
+ * Whether the app a first sign-in uses was given while the page showed the address the sign-in
+ * sends now: the person was told to allow it then, and is not asked about it again.
+ */
+export const appKnowsAddress = (
+  suite: SuiteRow,
+  action: Action,
+  clientRef: string | undefined
+): boolean => {
+  const app = clientsAt(suite, action.input.site).find((client) =>
+    clientRef === undefined ? client.isDefault : client.ref === clientRef
+  );
+  return (
+    suite.accounts.length === 0 &&
+    app !== undefined &&
+    app.redirects.recorded === app.redirects.redirect
+  );
+};
+
 export const importClientId = (suite: SuiteRow, site: string) =>
   suite.importHere?.clientId ??
   clientsAt(suite, site).find((app) => app.isDefault)?.clientId;
