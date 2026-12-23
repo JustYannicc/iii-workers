@@ -15,6 +15,7 @@ import type { Ref } from "react";
 import { keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { pasteKey, startReplacing } from "./declared.ts";
+import { useSettledPress } from "./double-press.ts";
 import { askingOf, endKey } from "./ends-accounts.ts";
 import type { ListedEnd } from "./ends-accounts.ts";
 import { EndsList } from "./ends-list.tsx";
@@ -276,6 +277,7 @@ export const NeedsYou = ({
   const starts = useRef(new Map<string, () => void>());
   const [pressed, setPressed] = useState<EndsAccount>();
   const signingIn = useSigningIn(all, reading);
+  const settlePress = useSettledPress();
   const started =
     pressed !== undefined && signingIn.has(endKey(pressed))
       ? pressed
@@ -287,8 +289,9 @@ export const NeedsYou = ({
       return;
     }
     followed.current = started;
+    settlePress();
     reach.follow(started.service);
-  }, [reach, started]);
+  }, [reach, settlePress, started]);
   return (
     <>
       <EndsList
@@ -296,12 +299,17 @@ export const NeedsYou = ({
           ...shown,
           signingIn: signingIn.has(endKey(shown)),
         }))}
-        onMore={reach.handleMore}
+        onMore={() => {
+          settlePress();
+          reach.handleMore();
+        }}
         onRenew={(account) => {
+          settlePress();
           setPressed(account);
           starts.current.get(endKey(account))?.();
         }}
         onShow={({ service }) => {
+          settlePress();
           reach.show(service);
         }}
       />

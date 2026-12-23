@@ -1,11 +1,12 @@
 // A single disclosure for the other ways to connect. Each separate sign-in keeps its own
 // account controls. Say which ones work or need attention even while they are tucked away.
 import { Button } from "console-blocks/ui/button";
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { done, needsAttention, QUIET } from "./look.ts";
 import type { SuiteRow } from "./suites.ts";
+import { WantedContext } from "./wanted.ts";
 
 export const OtherWays = ({
   suite,
@@ -19,6 +20,10 @@ export const OtherWays = ({
   const [open, setOpen] = useState(false);
   const id = useId();
   const ways = suite.otherWays ?? [];
+  const wanted = useContext(WantedContext);
+  if (!open && ways.some((way) => way.id === wanted)) {
+    setOpen(true);
+  }
   return (
     <div className="flex flex-col gap-2 pb-4 @md:pl-13">
       <div className="flex flex-wrap items-center gap-2">
