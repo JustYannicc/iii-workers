@@ -151,6 +151,7 @@ export const service = defineService({
   site: {
     example: "gitlab.com",
     kind: "host",
+    options: [{ label: "gitlab.com", value: "gitlab.com" }],
     name: "GitLab address",
   },
   id: "gitlab",
