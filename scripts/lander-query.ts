@@ -27,6 +27,8 @@ const PullReadSchema = Schema.Struct({
   headRefOid: Schema.String,
   isDraft: Schema.Boolean,
   number: Schema.Int,
+  /** The number of the GitHub stack it is in; absent outside one. */
+  stack: Schema.optional(Schema.Int),
   state: Schema.String,
   statusCheckRollup: Schema.Array(ReadCheckSchema),
   statusChecksHaveNextPage: Schema.Boolean,
@@ -72,6 +74,7 @@ const GraphQLNodeSchema = Schema.Struct({
   headRefOid: Schema.optional(Schema.String),
   isDraft: Schema.optional(Schema.Boolean),
   number: Schema.optional(Schema.Int),
+  stack: Schema.optional(Schema.NullOr(Schema.Struct({ number: Schema.Int }))),
   state: Schema.optional(Schema.String),
   statusCheckRollup: Schema.optional(
     Schema.NullOr(GraphQLStatusCheckRollupSchema)
@@ -135,6 +138,7 @@ export const pullReadQuery = (repository: string): string => {
     "          baseRefName",
     "          headRefOid",
     "          isDraft",
+    "          stack { number }",
     "          comments(last: 100, orderBy: { field: UPDATED_AT, direction: ASC }) {",
     "            pageInfo { hasPreviousPage }",
     "            nodes {",
@@ -233,7 +237,7 @@ const pullRead = (node: typeof GraphQLNodeSchema.Type): PullRead => {
   const statusChecksHaveNextPage =
     fields.statusCheckRollup?.contexts.pageInfo.hasNextPage ?? false;
 
-  return decodePullRead({
+  const read = {
     baseRefName: fields.baseRefName,
     comments,
     commentsHavePrevious: fields.comments?.pageInfo.hasPreviousPage ?? false,
@@ -244,7 +248,9 @@ const pullRead = (node: typeof GraphQLNodeSchema.Type): PullRead => {
     statusCheckRollup,
     statusChecksHaveNextPage,
     updatedAt: fields.updatedAt,
-  });
+  };
+  const stack = node.stack?.number;
+  return decodePullRead(stack === undefined ? read : { ...read, stack });
 };
 
 /** Parse one raw GraphQL response page returned by gh api graphql. */

@@ -125,6 +125,26 @@ test("parses a raw repository pull-request page and its comments and checks", ()
   });
 });
 
+test("reads the number of the GitHub stack a pull request is in", () => {
+  const { pullRequests } = response.data.repository;
+  const inStack = (stack: { readonly number: number } | null) =>
+    parsePullReadPage(
+      JSON.stringify({
+        data: {
+          repository: {
+            pullRequests: {
+              ...pullRequests,
+              nodes: pullRequests.nodes.map((pull) => ({ ...pull, stack })),
+            },
+          },
+        },
+      })
+    ).pulls.map((pull) => pull.stack);
+  assert.deepEqual(inStack({ number: 5 }), [5]);
+  assert.deepEqual(inStack(null), [undefined]);
+  assert.match(pullReadQuery("owner/repo"), /stack \{ number \}/u);
+});
+
 test("keeps the cursor needed to read the next search page", () => {
   const nextPage = {
     ...response,

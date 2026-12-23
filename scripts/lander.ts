@@ -45,6 +45,7 @@ import {
   pushAnswer,
   QUEUE_BRANCHES,
   refusalPasses,
+  stackRefusal,
   SMALL_TRAIN,
   takeTrain,
   trainBranch,
@@ -717,6 +718,8 @@ interface Stacking {
   readonly base: string;
   readonly ahead: readonly TrainPull[];
   readonly runId: string;
+  /** The GitHub stack each listed pull request was in when the queue was read. */
+  readonly stacks: ReadonlyMap<number, number>;
 }
 
 const behind = (ahead: readonly TrainPull[]): string =>
@@ -908,6 +911,12 @@ const tryOne = (
   }
   if (ready.kind === "bounce") {
     verdict(number, candidate.head, ready.reason, true);
+    return undefined;
+  }
+  // Before CI: GitHub refuses the lander's merge of a pull request in a stack, whatever CI says.
+  const inStack = stacking.stacks.get(number);
+  if (inStack !== undefined) {
+    verdict(number, candidate.head, stackRefusal(repo(), inStack));
     return undefined;
   }
   if (!haveHead(number, candidate.head, current.staleRef)) {
@@ -1330,6 +1339,11 @@ const pick = async (): Promise<void> => {
       `This train takes one pull request: ${earlier.previous === "small" ? "the last train's prefixes could not all be read" : "whether the last train's could be read is not known"}`
     );
   }
+  const stacks = new Map(
+    pulls.flatMap((pull): [number, number][] =>
+      pull.stack === undefined ? [] : [[pull.number, pull.stack]]
+    )
+  );
   const train = takeTrain(
     queued,
     ({ number }, ahead: readonly TrainPull[]) => {
@@ -1340,7 +1354,7 @@ const pick = async (): Promise<void> => {
         const current = currentByNumber.get(number);
         if (current !== undefined) {
           joined = measurePhase("pick", "stack-pull", () =>
-            tryOne(number, current, { ahead, base, runId })
+            tryOne(number, current, { ahead, base, runId, stacks })
           );
         }
       } catch (error) {
