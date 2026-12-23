@@ -283,6 +283,8 @@ export const xBrowser = async ({
   let held = own;
   let heldSince = new Date().toISOString();
   const deleted: string[] = [];
+  /** Every call that leaves the worker, by id, in order, those that fail included. */
+  const secretCalls: string[] = [];
   const paths: string[] = [];
   /** What reached the bridge's cookies submit, in order. */
   const cookiesSent: Record<string, string>[] = [];
@@ -630,6 +632,7 @@ export const xBrowser = async ({
         // `authorized_record`); a worker deletes one it alone reads (functions.rs, `delete`).
         intercept: ({ functionId, payload }, proceed) => {
           const asked = JSON.stringify(payload);
+          secretCalls.push(functionId);
           if (functionId === secretsFail) {
             return Effect.fail(
               new CallFailed({
@@ -709,6 +712,7 @@ export const xBrowser = async ({
     paths,
     pinsSent,
     run,
+    secretCalls,
     stateCalls,
     stop,
     tryStep,

@@ -21,10 +21,11 @@ export const WHATSAPP_LOGIN = {
 export const SIGNAL_RELINKED =
   "It now uses the device you just linked. In Signal on your phone, open Linked devices and remove the older entry for this server to free a slot.";
 
-// The bridge's one way to drop a login signs its session out at X (mautrix-go v0.34.0
-// bridgev2/userlogin.go L315-L340, mautrix-twitter's LogoutRemote), shared with a browser or not.
+// The bridge's one way to drop a login asks X to sign its session out (mautrix-go v0.34.0
+// bridgev2/userlogin.go L315-L340, mautrix-twitter's LogoutRemote), shared with a browser or not,
+// and does not say whether X did.
 export const X_REMOVING =
-  "If iii uses the sign-in from your own browser, X signs you out there too.";
+  "If iii uses the sign-in from your own browser, X may sign you out there too.";
 
 /** Some chats do not identify which account sends into them. */
 export const secondAccount = ({ label, loginNoun }: Network) =>

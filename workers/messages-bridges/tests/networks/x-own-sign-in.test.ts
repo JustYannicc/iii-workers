@@ -99,7 +99,11 @@ test("a tab is not opened for a step that says it needs its script", async () =>
   assert.deepEqual(x.web.started, []);
 });
 
-for (const secretsFail of ["secrets::get", "secrets::delete"] as const) {
+// Looked at as the sign-in is read, once it is done, and in the sweep; deleted in the last two.
+for (const [secretsFail, tries] of [
+  ["secrets::get", 3],
+  ["secrets::delete", 2],
+] as const) {
   test(`X is connected all the same when ${secretsFail} fails, and the sweep goes on`, async () => {
     const x = await xBrowser({ own, secretsFail });
     const asked = await x.advance(row);
@@ -112,6 +116,8 @@ for (const secretsFail of ["secrets::get", "secrets::delete"] as const) {
     assert.ok("done" in done);
     await x.run(dropStale("twitter", 24, Date.now() + 25 * 3_600_000));
     assert.deepEqual(x.deleted, []);
+    const tried = x.secretCalls.filter((id) => id === secretsFail);
+    assert.equal(tried.length, tries);
     assert.ok(!eventText(x.events).includes(COOKIE_MARKER));
   });
 }
