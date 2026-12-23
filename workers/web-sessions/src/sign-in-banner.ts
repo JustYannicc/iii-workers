@@ -5,6 +5,7 @@ import { Clock, Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import type { Tab } from "./browser.ts";
+import { isAllHere } from "./capture.ts";
 import type { Site, Why } from "./contracts.ts";
 import { firstOrigin } from "./origin.ts";
 import { openSignIn } from "./sign-in-page.ts";
@@ -24,7 +25,11 @@ export const firstWords = (site: Site, account: string) => {
   if (site.ends_by_hand === true) {
     return `Sign in to ${site.name}${where} here, as the account "${account}", and choose what it should use, such as the profile. Then press the button.`;
   }
-  return `Sign in to ${site.name}${where} here, as the account "${account}". iii notices when you're in. If nothing happens, press the button.`;
+  const words = `Sign in to ${site.name}${where} here, as the account "${account}". iii notices when you're in. If nothing happens, press the button.`;
+  // Part of such a sign-in is on another host, which cannot be read any more once the tab is gone.
+  return isAllHere(site)
+    ? words
+    : `${words} Leave this tab open until Connections says Connected.`;
 };
 
 const nobodyYet = (site: Site) =>
@@ -48,20 +53,25 @@ const INSISTS_MS = 30_000;
 
 /**
  * Whether the button was pressed in the middle of signing in. Such a press is answered at once
- * ("first"), and the page stays as they left it. Pressed "again" right after on the same page, the
- * site is asked, since a page may only look like that.
+ * ("first"), and the page stays as they left it. Pressed right after on the same page, the site is
+ * asked, since a page may only look like that: "again" where it still asks for something typed.
  */
 export const earlyPress = (tab: Tab, site: Site) => {
   let last: { readonly at: number; readonly page: string } | undefined;
   return Effect.gen(function* pressed() {
-    const page = yield* stillSigningIn(tab, site);
+    const seen = yield* stillSigningIn(tab, site);
+    const page = seen?.page;
     const at = yield* Clock.currentTimeMillis;
     const insists = last?.page === page && at - (last?.at ?? 0) < INSISTS_MS;
     last = page === undefined || insists ? undefined : { at, page };
-    if (page === undefined) {
+    if (seen === undefined) {
       return "no";
     }
-    return insists ? "again" : "first";
+    if (!insists) {
+      return "first";
+    }
+    // A page that asks for nothing may be where they ended up: then they are believed.
+    return seen.asks ? "again" : "no";
   });
 };
 
@@ -70,7 +80,7 @@ export const tooEarly = (site: Site) =>
   Effect.gen(function* early() {
     const log = yield* EvlogLogger;
     log.set({ web: { continued_early: "still_signing_in" } });
-    return nobodyYet(site);
+    return `It looks like you're still signing in to ${site.name}. If you're already in, press the button again.`;
   });
 
 /** Says what is left to do, on the page to do it on. */
@@ -125,7 +135,9 @@ export const whatIsLeft = <E, R>(
         : {
             next: "fail" as const,
             reason:
-              reason.why === "signed_out"
+              // Nobody was seen to be in: what ended is their time, whatever the check met.
+              reason.why === "signed_out" ||
+              (reason.why === "sign_in_unavailable" && !by.seemsIn)
                 ? { ...reason, why: "sign_in_incomplete" as const }
                 : reason,
           };

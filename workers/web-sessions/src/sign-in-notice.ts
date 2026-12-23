@@ -1,13 +1,13 @@
 // Notices by itself that a person got in: it looks at the page they are on every two seconds and
 // never moves it. What it sees only starts the site's own check, which decides.
-import { Effect, Schedule } from "effect";
+import { Clock, Effect, Schedule } from "effect";
 
 import { storageKeys } from "./auth.ts";
 import type { Probe, Tab } from "./browser.ts";
 import { isAllHere } from "./capture.ts";
 import type { Site } from "./contracts.ts";
-import { speaksFor } from "./origin.ts";
-import { apiSignIn, ownPage, pathMatches } from "./rules.ts";
+import { isOwn, speaksFor } from "./origin.ts";
+import { apiSignIn, hostsOf, ownPage, pathMatches } from "./rules.ts";
 import { classify } from "./session.ts";
 import { onTheWay, signingInChecks } from "./signing-in.ts";
 import type { Saved } from "./store.ts";
@@ -18,6 +18,14 @@ const EVERY = "2 seconds";
 const LOOKS = { in: 2, left: 5 };
 /** How often one tab may start the check by itself, for a page that only looks signed in. */
 const MOST = 3;
+
+type Says = "in" | "left" | "neither";
+
+/** What the site's page last held, and whether it looked like somebody was in. */
+export interface HeldPage {
+  readonly seemsIn: boolean;
+  readonly session: Saved;
+}
 
 const bare = (path: string) => path.replace(/(?<=.)\/+$/u, "");
 
@@ -57,48 +65,70 @@ export const noticing = (tab: Tab, site: Site) => {
   let asked = false;
   let shown = false;
   let times = 0;
-  let held: Saved | undefined;
+  let held: HeldPage | undefined;
   let heldAt = "";
   let since = 0;
-  /** Remembers what a page of the site holds for when the tab is closed, on each page and every ten seconds. */
-  const remember = ({ origin, path }: Probe) =>
+  /**
+   * What a page of the site holds, for when the tab is closed: read on each new page and every ten
+   * seconds, and forgotten as soon as a page shows that nobody is in.
+   */
+  const remember = ({ matched, origin, path }: Probe, says: Says) =>
     Effect.gen(function* remembering() {
-      const page = `${origin}${path}`;
+      if (
+        !matched.includes("signed_in") &&
+        (matched.includes("asks") || matched.includes("signed_out"))
+      ) {
+        held = undefined;
+        heldAt = "";
+        return;
+      }
+      const page = [origin, path, ...matched.toSorted()].join(" ");
       since += 1;
-      if (!allHere || (page === heldAt && since < 5)) {
+      if (!allHere || !isOwn(site, origin) || onTheWay(site, path)) {
+        return;
+      }
+      if (page === heldAt && since < 5) {
         return;
       }
       const app = yield* readApp(tab, site, 1);
       if (app !== undefined) {
-        ({ held } = app);
+        const at = new Date(yield* Clock.currentTimeMillis).toISOString();
+        held = {
+          seemsIn: says !== "neither",
+          session: { ...app.held, hosts: [...hostsOf(site)], saved_at: at },
+        };
         heldAt = page;
         since = 0;
       }
     });
+  /** What the page says, once more is asked of one that only follows the form. */
+  const judged = (seen: Probe) =>
+    Effect.gen(function* judging() {
+      const says = readPage(site, seen);
+      if (says !== "left") {
+        return says;
+      }
+      // Off the form, on the site itself. An app says it by the keys it holds.
+      if (storageKeys(site).length > 0) {
+        const app = yield* readApp(tab, site, 1);
+        return app === undefined ? "neither" : "in";
+      }
+      // Any other site only by a page of its own a member uses: not one to reset a password on, nor
+      // one that waits for a link from a mail.
+      const known = site.pages.some((page) => pathMatches(page, seen.path));
+      return asked &&
+        site.sign_in !== undefined &&
+        known &&
+        !seen.matched.includes("asks_name")
+        ? "left"
+        : "neither";
+    });
   const look = Effect.gen(function* looking() {
     const seen = yield* tab.probe(checks);
     asked ||= seen.matched.includes("asks");
-    const says = readPage(site, seen);
-    if (says !== "neither") {
-      yield* remember(seen);
-    }
-    if (says !== "left") {
-      return says;
-    }
-    // Off the form, on the site itself. An app says it by the keys it holds.
-    if (storageKeys(site).length > 0) {
-      const app = yield* readApp(tab, site, 1);
-      return app === undefined ? "neither" : "in";
-    }
-    // Any other site only by a page of its own a member uses: not one to reset a password on, nor
-    // one that waits for a link from a mail.
-    const known = site.pages.some((page) => pathMatches(page, seen.path));
-    return asked &&
-      site.sign_in !== undefined &&
-      known &&
-      !seen.matched.includes("asks_name")
-      ? "left"
-      : "neither";
+    const says = yield* judged(seen);
+    yield* remember(seen, says);
+    return says;
   }).pipe(Effect.orElseSucceed(() => "neither" as const));
   const next = Effect.gen(function* next() {
     let inRow = 0;

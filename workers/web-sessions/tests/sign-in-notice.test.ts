@@ -8,6 +8,7 @@ import { test } from "vitest";
 
 import { register, signIn } from "../src/contracts.ts";
 import type { Site } from "../src/contracts.ts";
+import { firstWords } from "../src/sign-in-banner.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { harness } from "./harness.ts";
 import { app, key, shop, SHOWS, who, world } from "./unconfirmed-world.ts";
@@ -47,7 +48,9 @@ const walk = async (
   answers: (path: string, host: string) => string,
   paths: readonly string[],
   /** What the person does at the end of the walk. */
-  last: "closes" | "nothing" = "nothing"
+  last: "closes" | "nothing" = "nothing",
+  /** How often iii looks at a page before they go on. */
+  looks = 5
 ) => {
   const w = world();
   const { browser, h, visit } = shopAt(answers);
@@ -65,7 +68,7 @@ const walk = async (
       yield* w.passing("the tab", call(signIn, who));
       for (const path of paths) {
         yield* visit(path);
-        for (let second = 0; second < 40; second += 1) {
+        for (let quarter = 0; quarter < looks * 8; quarter += 1) {
           yield* TestClock.adjust(250);
         }
         yield* row;
@@ -267,4 +270,89 @@ test("a site whose person has more to do in the tab waits for their button", asy
     ["/login", "/welcome"]
   );
   assert.deepEqual(states, ["signing_in", "signing_in"]);
+});
+
+/** Whether the check ran after so many looks at a page that only follows the form. */
+const checkedAfter = async (looks: number) => {
+  const visited: string[] = [];
+  await walk(
+    plain,
+    (path) => {
+      visited.push(path);
+      return path === "/login" ? FORM : "Welcome";
+    },
+    ["/login", "/"],
+    "nothing",
+    looks
+  );
+  return visited.includes("/account");
+};
+
+test("five looks after the form are needed, not four, where only the address says it", async () => {
+  assert.equal(await checkedAfter(4), false);
+  assert.equal(await checkedAfter(6), true);
+});
+
+test("somebody who signed out again before closing the tab stays signed out", async () => {
+  let out = false;
+  const { browser, h, states } = await walk(
+    { ...plain, ends_by_hand: true },
+    (path) => {
+      out ||= path === "/bye";
+      return path === "/login" || out ? SHOWS.visitor : SHOWS.member;
+    },
+    ["/login", "/", "/bye"],
+    "closes"
+  );
+  assert.equal(states.at(-1), "needs_person");
+  assert.equal(h.kept.size + h.unconfirmed.size, 0);
+  assert.equal(browser.opened.count, 1);
+});
+
+test("a visitor who closes the tab on a page that says nothing keeps nothing", async () => {
+  const { h, states } = await walk(
+    plain,
+    (path) => (path === "/login" ? FORM : "Help"),
+    ["/login", "/help"],
+    "closes"
+  );
+  assert.deepEqual(states, ["signing_in", "signing_in", "needs_person"]);
+  assert.equal(h.kept.size + h.unconfirmed.size, 0);
+});
+
+test("what a closed tab held can be checked again when the site could not tell", async () => {
+  const { h, states } = await walk(
+    { ...plain, ends_by_hand: true },
+    (path) => {
+      if (path === "/login") {
+        return FORM;
+      }
+      return path === "/" ? SHOWS.member : SHOWS.unsure;
+    },
+    ["/login", "/"],
+    "closes"
+  );
+  assert.equal(states.at(-1), "needs_person");
+  const kept = h.unconfirmed.get(key);
+  assert.equal(kept?.session.cookies[0]?.value, "first");
+  assert.ok((kept.session.hosts ?? []).includes(app));
+});
+
+test("a site that keeps part of a sign-in on another host asks no closed tab, and says to leave it open", async () => {
+  const login = "https://login.example.com";
+  const spread: Site = { ...plain, ends_by_hand: true, origins: [app, login] };
+  const { browser, states } = await walk(
+    spread,
+    (path) => (path === "/login" ? FORM : SHOWS.member),
+    ["/login", "/"],
+    "closes"
+  );
+  assert.equal(states.at(-1), "needs_person");
+  assert.equal(browser.opened.count, 1);
+  const { ends_by_hand: _by, ...itself } = spread;
+  assert.match(
+    firstWords(itself, "home"),
+    /Leave this tab open until Connections says Connected\.$/u
+  );
+  assert.doesNotMatch(firstWords(plain, "home"), /Leave this tab open/u);
 });

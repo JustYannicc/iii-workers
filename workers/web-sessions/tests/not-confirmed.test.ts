@@ -19,6 +19,7 @@ import {
   run,
   signIn,
 } from "../src/contracts.ts";
+import type { Site } from "../src/contracts.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { harness, until } from "./harness.ts";
 import { app, key, shop, SHOWS, who, world } from "./unconfirmed-world.ts";
@@ -46,11 +47,27 @@ test("a check that finds neither sign keeps the whole sign-in and connects nothi
 });
 
 for (const [shows, why, asks] of [
-  ["form", "sign_in_incomplete", /^You're not signed in to Shop yet\./u],
-  ["visitor", "sign_in_incomplete", /^You're not signed in to Shop yet\./u],
-  ["captcha", "captcha", /^You're not signed in to Shop yet\./u],
-  ["code", "second_factor", /^You're not signed in to Shop yet\./u],
-  ["identity", "confirm_identity", /^You're not signed in to Shop yet\./u],
+  [
+    "form",
+    "sign_in_incomplete",
+    /^It looks like you're still signing in to Shop\./u,
+  ],
+  [
+    "visitor",
+    "sign_in_incomplete",
+    /^It looks like you're still signing in to Shop\./u,
+  ],
+  ["captcha", "captcha", /^It looks like you're still signing in to Shop\./u],
+  [
+    "code",
+    "second_factor",
+    /^It looks like you're still signing in to Shop\./u,
+  ],
+  [
+    "identity",
+    "confirm_identity",
+    /^It looks like you're still signing in to Shop\./u,
+  ],
 ] as const) {
   test(`Continue on a page showing ${shows} ends nothing, and the tab connects once they are signed in`, async () => {
     const w = world();
@@ -832,4 +849,79 @@ test("a sign-in noticed but not read whole asks again with only the new hand-off
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.match(w.asked[1] ?? "", /^The page wasn't ready yet\./u);
   assert.equal(result.success, 1);
+});
+
+/** Presses once on `html` at `at`, and says whether the page was left. */
+const pressedOn = async (site: Site, at: string, html: string) => {
+  const w = world();
+  w.site.shows = html;
+  const result = await w.h.run(
+    Effect.gen(function* pressing() {
+      yield* call(register, site);
+      yield* w.passing("the tab", call(signIn, who));
+      const [tab] = [...w.h.browser.tabs.values()];
+      assert.ok(tab !== undefined);
+      yield* tab.go(at);
+      const loaded = w.sent.length;
+      yield* w.press(1);
+      yield* w.askedTimes(2);
+      const left = w.sent.length !== loaded;
+      yield* w.press(2, false);
+      yield* w.settled;
+      return left;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  return result.success;
+};
+
+for (const [what, at, html, more] of [
+  [
+    "a provider's page that waits for a phone",
+    "https://login.example.com/approve",
+    "Approve the notification",
+    { origins: [app, "https://login.example.com"] },
+  ],
+  [
+    "a page of a host the site does not name",
+    "https://id.example.org/wait",
+    "One moment",
+    {},
+  ],
+  [
+    "the site's own sign-in page",
+    `${app}/signin/code`,
+    "Enter it",
+    {
+      sign_in_start: { path: "/signin" },
+    },
+  ],
+  ["a page asking for a mail address", `${app}/x`, '<input type="email">', {}],
+] satisfies [string, string, string, Partial<Site>][]) {
+  test(`one press on ${what} never leaves it`, async () => {
+    assert.equal(await pressedOn({ ...shop, ...more }, at, html), false);
+  });
+}
+
+test("the next step of a sign-in at the same address is a page of its own", async () => {
+  const w = world();
+  w.site.shows = '<input type="email">';
+  const result = await w.h.run(
+    Effect.gen(function* steps() {
+      yield* w.registered;
+      yield* w.passing("the tab", call(signIn, who));
+      const [tab] = [...w.h.browser.tabs.values()];
+      assert.ok(tab !== undefined);
+      yield* w.press(1);
+      yield* w.askedTimes(2);
+      w.site.shows = SHOWS.code;
+      yield* tab.go(`${app}/login`);
+      yield* w.press(2);
+      yield* w.askedTimes(3);
+      assert.ok(!w.sent.some(({ path }) => path === "/account"));
+      yield* w.press(3, false);
+      yield* w.settled;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
 });

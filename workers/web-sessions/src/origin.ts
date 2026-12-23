@@ -212,3 +212,14 @@ export const atSignedIn = (site: Site, saved: Saved): Site => {
   const first = signedInOn(site, saved).find((o) => site.origins.includes(o));
   return first === undefined ? site : reorder(site, first);
 };
+
+const hostOf = (origin: string) =>
+  URL.parse(origin)?.host.replace(/^www\./u, "");
+
+/**
+ * The app's own page is on the site's first origin, with or without www. Another origin of the
+ * site can be its sign-in provider, and reading that says nothing of the app.
+ */
+export const isOwn = (site: Site, origin: string) =>
+  site.origins.includes(origin) &&
+  hostOf(origin) === hostOf(site.origins[0] ?? "");

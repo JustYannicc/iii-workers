@@ -8,13 +8,13 @@ import type { Site } from "./contracts.ts";
 import { noteExpiry } from "./expiry.ts";
 import { keepSignIn, onceMore } from "./keep-sign-in.ts";
 import type { Account, SignInFinished } from "./records.ts";
-import type { Saved } from "./store.ts";
+import type { HeldPage } from "./sign-in-notice.ts";
 
 /** Whether the account is settled: connected, or kept to check again. Not when nobody is in. */
 export const savedOnceClosed = (
   site: Site,
   rec: Account,
-  held: Saved,
+  { seemsIn, session: held }: HeldPage,
   finished: SignInFinished
 ) =>
   Effect.gen(function* closed() {
@@ -24,7 +24,8 @@ export const savedOnceClosed = (
       session: held,
     });
     log.set({ web: { closed_tab: tested.answer } });
-    if (tested.answer === "no") {
+    // A page that never looked like theirs is no sign-in to keep: they may have closed it to cancel.
+    if (tested.answer === "no" || (tested.answer !== "yes" && !seemsIn)) {
       return false;
     }
     if (tested.answer === "yes") {
@@ -34,6 +35,7 @@ export const savedOnceClosed = (
       yield* noteExpiry(site, saved);
       return true;
     }
-    yield* keepSignIn(site, rec, held, finished).pipe(onceMore);
+    const left = "session" in tested ? tested.session : undefined;
+    yield* keepSignIn(site, rec, left ?? held, finished).pipe(onceMore);
     return true;
   });

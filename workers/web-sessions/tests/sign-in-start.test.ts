@@ -12,7 +12,7 @@ import { continueSignIn, register, signIn } from "../src/contracts.ts";
 import type { Site } from "../src/contracts.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { harness } from "./harness.ts";
-import { shop, SHOWS, who, world } from "./unconfirmed-world.ts";
+import { app, shop, SHOWS, who, world } from "./unconfirmed-world.ts";
 
 const { sign_in: _form, ...formless } = shop;
 
@@ -140,6 +140,11 @@ test("Continue counts when the browser never answers that it was pressed", async
       yield* w.registered;
       yield* w.passing("the tab", call(signIn, who));
       yield* w.askedTimes(1);
+      const [tab] = [...w.h.browser.tabs.values()];
+      assert.ok(tab !== undefined);
+      // Back on the shop, on a page that does not say who they are.
+      w.site.shows = SHOWS.unsure;
+      yield* tab.go(`${app}/`);
       w.site.shows = SHOWS.member;
       const pressed = yield* call(continueSignIn, who);
       assert.equal(pressed.continued, true);
