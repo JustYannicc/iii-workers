@@ -4,7 +4,7 @@ import { test } from "vitest";
 
 import { sample } from "../ui/fixtures/sample.ts";
 import { nextStep } from "../ui/src/next-step.ts";
-import { keyPageAt, whyNotSite } from "../ui/src/site.ts";
+import { keyPageAt, siteGiven, whyNotSite } from "../ui/src/site.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 
 const gitlab = {
@@ -123,6 +123,9 @@ test("the sign-in and key prompts read naturally for every site label", () => {
 
 test("the key's page is on the address that was typed or pasted, and nowhere until it is one", () => {
   const from = { how: "Make one.", url: "https://{site}/keys?name=iii" };
+  const first = {
+    how: "Give the address first. The link to make the key then appears here.",
+  };
   for (const site of [
     " GitLab.com ",
     "https://gitlab.com/dashboard/projects",
@@ -141,8 +144,45 @@ test("the key's page is on the address that was typed or pasted, and nowhere unt
     "ftp://gitlab.com",
     "gitlab.com?x=y.example.com",
   ]) {
-    assert.deepEqual(keyPageAt(from, site), { how: "Make one." }, site);
+    assert.deepEqual(keyPageAt(from, site), first, site);
   }
   const fixed = { url: "https://example.com/keys" };
   assert.equal(keyPageAt(fixed, "gitlab.com"), fixed);
+  // Cut to its host only where the key's page is on it: elsewhere connect judges what was given.
+  const pasted = "https://tools.example.com/grafana/";
+  assert.equal(siteGiven(from, pasted), "tools.example.com");
+  assert.equal(siteGiven(fixed, pasted), pasted);
+});
+
+test("two accounts of one name at two addresses are told apart, each with its own", () => {
+  const notes = sample.services.find(({ id }) => id === "notes");
+  const [account] = sample.accounts;
+  assert.ok(notes && account);
+  const forge = {
+    ...notes,
+    id: "forge",
+    name: "Forge",
+    site: "Forge address",
+    suite: "forge",
+    suite_name: "Forge",
+  };
+  const at = (name: string, site: string) => ({
+    ...account,
+    account: name,
+    identity: { id: "7", name: "ada" },
+    service: "forge",
+    services: ["forge"],
+    site,
+  });
+  const [row] = suitesOf(
+    [forge],
+    [at("ada", "forge.example.com"), at("ada-2", "code.example.org")]
+  );
+  assert.deepEqual(
+    row?.accounts.map(({ details, keySite }) => ({ details, keySite })),
+    ["forge.example.com", "code.example.org"].map((site) => ({
+      details: [{ label: "Forge address", value: site }],
+      keySite: site,
+    }))
+  );
 });

@@ -161,7 +161,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 
 | File | For |
 | --- | --- |
-| `src/service.ts` | How GitLab signs in, where its API lives, and what connect withholds where |
+| `src/service.ts` | How GitLab is reached, where its API lives, and what connect withholds where |
 | `src/graphql.ts` | Which fields a GraphQL query selects, read from the query |
 | `src/contracts.ts`, `src/contracts/` | The contracts, by area |
 | `src/repos.ts`, `src/mrs.ts`, `src/reviews.ts`, `src/issues.ts`, `src/ci.ts`, `src/search.ts` | The handlers; `reviews.ts` holds threads, approvals, comments and replies |

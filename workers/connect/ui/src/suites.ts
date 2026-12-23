@@ -120,7 +120,9 @@ export interface AccountRow {
   readonly named: boolean;
   /** Words the person put on it, such as personal or work. */
   readonly labels: readonly string[];
-  /** The plain fields given with its key, each with what the form called it. */
+  /** The address given with its key: Replace key and Reconnect start from it. */
+  readonly keySite?: string;
+  /** The address and plain fields given with its key, each with what the form called it. */
   readonly details: readonly {
     readonly label: string;
     readonly value: string;
@@ -537,6 +539,28 @@ const withOpenSignIn = (row: AccountRow, account: Account): AccountRow => {
   return { ...rest, again: undefined, openSignIn: open };
 };
 
+/**
+ * What was given beside an account's key: its address, by which two accounts of one name at two
+ * addresses are told apart, and its plain fields.
+ */
+const givenWithKey = (
+  account: Account,
+  members: readonly ServiceEntry[]
+): Pick<AccountRow, "details" | "keySite"> => {
+  const fields = members.flatMap((member) => member.fields ?? []);
+  const details = Object.entries(account.fields ?? {}).map(([name, value]) => ({
+    label: fields.find((field) => field.name === name)?.label ?? name,
+    value,
+  }));
+  const label = members.find((member) => member.takes === "key")?.site;
+  return label === undefined || account.site === undefined
+    ? { details }
+    : {
+        details: [{ label, value: account.site }, ...details],
+        keySite: account.site,
+      };
+};
+
 const accountRow = (
   account: Account,
   members: readonly ServiceEntry[],
@@ -574,13 +598,7 @@ const accountRow = (
         service: member.id,
       })),
     unchecked: account.key_unchecked === true,
-    details: Object.entries(account.fields ?? {}).map(([name, value]) => ({
-      label:
-        members
-          .flatMap((member) => member.fields ?? [])
-          .find((field) => field.name === name)?.label ?? name,
-      value,
-    })),
+    ...givenWithKey(account, members),
     inputs: on.flatMap((member) =>
       (member.inputs ?? []).map((input) => inputRow(account, member, input))
     ),
