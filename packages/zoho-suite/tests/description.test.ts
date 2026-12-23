@@ -19,11 +19,14 @@ const people = zoho({
 
 test("connect takes a Zoho product's description", () => {
   assert.equal(whyNot(people), undefined);
+  // The row's name and the field's: no suite, and no list of addresses in a label.
+  assert.equal(people.suite?.name, "Zoho People");
+  assert.equal(people.site?.name, "Your Zoho data centre");
   assert.equal(
     people.connecting?.app_from?.url,
     "https://api-console.zoho.com/"
   );
-  assert.match(people.connecting?.site_from?.how ?? "", /zohocloud\.ca/u);
+  assert.match(people.connecting?.site_from?.how ?? "", /zoho\.eu/u);
   assert.equal(people.auth.type, "oauth2");
   assert.equal(people.auth.client.type, "operator");
 });
@@ -52,8 +55,8 @@ test("the account site selects the Accounts server and People host together", ()
     assert.equal(auth.issuer, accounts);
     assert.equal(auth.authorization_endpoint, `${accounts}/oauth/v2/auth`);
     assert.equal(auth.token_endpoint, `${accounts}/oauth/v2/token`);
-    assert.equal(identity?.issuer, `accounts.${centre}`);
-    assert.equal(identity?.confirm_url, `${accounts}/oauth/user/info`);
+    assert.deepEqual(identity?.issuer, [`accounts.${centre}`, accounts]);
+    assert.equal(identity?.confirm_url, `${accounts}/oauth/v2/userinfo`);
     assert.equal(api.base_url, `https://people.${centre}`);
   }
   // check-public: allow-next-line names that must be refused, nobody's machine
@@ -72,7 +75,6 @@ test("the suite identifies the account by subject and displays its email without
   assert.deepEqual(people.auth.scopes, [
     "openid",
     "email",
-    "AaaServer.profile.READ",
     "ZOHOPEOPLE.attendance.ALL",
   ]);
 });

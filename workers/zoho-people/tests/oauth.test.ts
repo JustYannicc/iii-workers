@@ -5,14 +5,16 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { testLayer } from "iii-effect";
 import { test } from "vitest";
 
-import { signsInAt } from "../../connect/src/accounts.ts";
+import { services, signsInAt } from "../../connect/src/accounts.ts";
 import { grantOf } from "../../connect/src/grant.ts";
 import { tokenIdentity } from "../../connect/src/id-token.ts";
 import { bindClientSecret } from "../../connect/src/key-bindings-store.ts";
 import { operatorClients } from "../../connect/src/oauth-clients.ts";
 import { OAuth, oauthLive, TokenFetch } from "../../connect/src/oauth.ts";
+import { SignIns } from "../../connect/src/sign-in.ts";
 import { atSite } from "../../connect/src/sites.ts";
 import { engineTokenStore } from "../../connect/src/token-store.ts";
+import { makeWorld } from "../../connect/tests/harness.ts";
 import { accounts } from "../live/oauth.ts";
 import { service } from "../src/service.ts";
 
@@ -139,3 +141,64 @@ test("Zoho identifies the account by subject and renews without repeating the ID
   assert.equal(next.refresh_token, initial.refresh_token);
   assert.equal(next.expires_at, 7_200_000);
 });
+
+// The guide shows the bare host; https://accounts.zoho.eu/.well-known/openid-configuration
+// announces the address. No answer seen so far says whether openid and email are listed.
+for (const issuer of ["host", "address"] as const) {
+  test(`one sign-in turns Zoho People on when its token names the issuer by ${issuer} and the answer lists only product scopes`, async () => {
+    const world = makeWorld({ caller: { worker: "http" } });
+    const client = { id: "example-client", secret: "example" };
+    const provider = accounts({
+      client,
+      domain: "zoho.eu",
+      issuer,
+      location: "eu",
+      person: {
+        email: "person@example.com",
+        first: "Zoë",
+        last: "Person",
+        subject: "123456789.987654321",
+      },
+      quiet: true,
+    });
+    const people = service.service;
+    assert.ok(isOAuth(people));
+    const { record, withheld } = await Effect.runPromise(
+      Effect.gen(function* signIn() {
+        yield* services.set(people.id, people);
+        yield* operatorClients.set("zoho", {
+          client_id: client.id,
+          signs_in_at: signsInAt(atSite(people, "zoho.eu").auth),
+        });
+        const signIns = yield* SignIns;
+        const url = yield* signIns.begin(people, "main", undefined, "zoho.eu");
+        const back = provider.route("GET", new URL(url), "")?.headers?.location;
+        assert.ok(back !== undefined);
+        const { searchParams } = new URL(back);
+        return yield* signIns.finish(Object.fromEntries(searchParams));
+      }).pipe(
+        Effect.provide(world.layer),
+        Effect.provideService(TokenFetch, async (url, options) => {
+          const form = new URLSearchParams(
+            await new Request(url, options).text()
+          );
+          form.set("client_secret", client.secret);
+          const answer = provider.route(
+            options.method,
+            new URL(url),
+            form.toString()
+          );
+          assert.ok(answer);
+          return Response.json(answer.body, { status: answer.status });
+        })
+      )
+    );
+    assert.deepEqual(withheld, []);
+    assert.deepEqual(record.identity, {
+      id: "123456789.987654321",
+      name: "person@example.com",
+    });
+    assert.deepEqual(record.on, { "zoho-people": "https://people.zoho.eu" });
+    assert.equal(record.site, "zoho.eu");
+  });
+}

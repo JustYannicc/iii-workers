@@ -1,6 +1,6 @@
 // Services and the OAuth apps they sign in with: a service worker registers its description, and
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
-import { Effect, Option, Predicate, Schema, Struct } from "effect";
+import { Effect, Option, Schema, Struct } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -130,23 +130,16 @@ const validConfirmation = (address: string | undefined) => {
   return url.username === "" && url.password === "" && url.hash === "";
 };
 
-const validIssuers = (
-  issuer: NonNullable<Service["identity"]>["issuer"],
-  sited: boolean
-) => {
-  if (Predicate.isString(issuer)) {
-    return issuer.trim() !== "" && !issuer.includes("{site}");
-  }
+const validIssuers = (issuer: NonNullable<Service["identity"]>["issuer"]) => {
+  const values = [issuer ?? []].flat();
   return (
-    !sited &&
-    issuer !== undefined &&
-    issuer.length > 0 &&
-    issuer.every((value) => value.trim() !== "" && !value.includes("{site}"))
+    values.length > 0 &&
+    values.every((value) => value.trim() !== "" && !value.includes("{site}"))
   );
 };
 
 const whyNotIdToken = (
-  { auth, site }: Service,
+  { auth }: Service,
   identity: NonNullable<Service["identity"]>
 ): Said | undefined => {
   if (auth.type !== "oauth2" || !auth.scopes.includes("openid")) {
@@ -157,7 +150,7 @@ const whyNotIdToken = (
     identity.url !== undefined ||
     !identity.id.trim() ||
     (identity.name ?? "").trim() === "" ||
-    !validIssuers(identity.issuer, site !== undefined) ||
+    !validIssuers(identity.issuer) ||
     !validConfirmation(identity.confirm_url) ||
     auth.token_path !== undefined ||
     !auth.issuer.startsWith("https://") ||

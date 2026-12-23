@@ -9,6 +9,8 @@ export const sitesPhrases = {
   "sites.region-in-base":
     "an Identity Center sign-in writes {region} in api.base_url",
   "sites.issuer": "an issuer must hold {site} when its endpoints do",
+  "sites.token-issuers":
+    "every issuer in a list must hold {site} when accounts have one",
   "sites.example": "site.example is not a {{kind}}",
   "sites.kind.host": "host",
   "sites.kind.label": "label",

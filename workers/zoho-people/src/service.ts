@@ -10,13 +10,21 @@ export const service = defineService(
     host: "people",
     id: "zoho-people",
     name: "Zoho People",
-    // Reading and changing one's own attendance, time logs and leave, and finding an employee's
-    // record. Adding a scope later means every connected account signs in again.
+    // Every scope Zoho People's API reference uses; a person's role there still decides what they may do.
+    // All of it from the start, since a scope added later means signing in again. Forms and the
+    // time tracker are asked for by operation, the spelling Zoho's API reference gives them.
     scopes: [
       "ZOHOPEOPLE.attendance.ALL",
-      "ZOHOPEOPLE.timetracker.ALL",
-      "ZOHOPEOPLE.leave.ALL",
+      "ZOHOPEOPLE.employee.ALL",
+      "ZOHOPEOPLE.forms.CREATE",
       "ZOHOPEOPLE.forms.READ",
+      "ZOHOPEOPLE.forms.UPDATE",
+      "ZOHOPEOPLE.leave.ALL",
+      "ZOHOPEOPLE.payroll.ALL",
+      "ZOHOPEOPLE.timetracker.CREATE",
+      "ZOHOPEOPLE.timetracker.DELETE",
+      "ZOHOPEOPLE.timetracker.READ",
+      "ZOHOPEOPLE.timetracker.UPDATE",
     ],
   })
 );

@@ -13,12 +13,12 @@ import { service } from "../src/service.ts";
 test("Zoho People offers regional sign-in with an operator app", () => {
   const { auth, connecting, name, suite } = service.service;
   assert.equal(name, "Zoho People");
-  assert.deepEqual(suite, { id: "zoho", name: "Zoho" });
+  assert.deepEqual(suite, { id: "zoho", name: "Zoho People" });
   assert.equal(connecting?.not_yet, undefined);
   assert.equal(connecting?.app_from?.url, "https://api-console.zoho.com/");
   assert.match(
     connecting?.app_from?.how ?? "",
-    /Server-based Application.*redirect URI.*exactly/u
+    /Server-based Applications.*Authorized Redirect URIs.*Client Secret/u
   );
   assert.match(connecting?.site_from?.how ?? "", /zoho\.eu/u);
   // https://www.zoho.com/people/api/scopes.html
@@ -27,11 +27,17 @@ test("Zoho People offers regional sign-in with an operator app", () => {
   assert.deepEqual(auth.scopes, [
     "openid",
     "email",
-    "AaaServer.profile.READ",
     "ZOHOPEOPLE.attendance.ALL",
-    "ZOHOPEOPLE.timetracker.ALL",
-    "ZOHOPEOPLE.leave.ALL",
+    "ZOHOPEOPLE.employee.ALL",
+    "ZOHOPEOPLE.forms.CREATE",
     "ZOHOPEOPLE.forms.READ",
+    "ZOHOPEOPLE.forms.UPDATE",
+    "ZOHOPEOPLE.leave.ALL",
+    "ZOHOPEOPLE.payroll.ALL",
+    "ZOHOPEOPLE.timetracker.CREATE",
+    "ZOHOPEOPLE.timetracker.DELETE",
+    "ZOHOPEOPLE.timetracker.READ",
+    "ZOHOPEOPLE.timetracker.UPDATE",
   ]);
 });
 

@@ -310,6 +310,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "sites.example",
       "sites.go-together",
       "sites.issuer",
+      "sites.token-issuers",
       "sites.region",
       "sites.region-in-base",
     ],

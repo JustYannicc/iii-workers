@@ -22,7 +22,7 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - Leave: `zoho-people::leave::balance` for what is left and each type's id, then `zoho-people::leave::create`; `zoho-people::leave::cancel` to withdraw.
 - Other requests for the approver: working from home (`zoho-people::remote-work::create`), on duty away (`zoho-people::on-duty::create`), an hourly permission (`zoho-people::permissions::create`), compensatory off for a day worked (`zoho-people::comp-off::create`), a leave grant (`zoho-people::leave-grants::create`). On-duty and permission requests are cancelled with the `form_id` their list gives.
 - Something the API does not give (approvals inbox, audit history, reports, team views): `zoho-people::pages::read` with the page's address after `zp#`.
-- For `AccountNotFound`, direct the person to Connections → Zoho → Zoho People to sign in at their own data centre. For `SignInRequired`, direct the person to their existing account in Connections. For `WebSignInRequired`, ask them to sign in once through `zoho-people::pages::sign-in`.
+- For `AccountNotFound`, direct the person to Connections → Zoho People to sign in at their own data centre. For `SignInRequired`, direct the person to their existing account in Connections. For `WebSignInRequired`, ask them to sign in once through `zoho-people::pages::sign-in`.
 
 ## Boundaries
 
@@ -31,7 +31,7 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - Zoho applies its own rules: future days, weekends, holidays, more than the attendance hours, a role without the right to edit entries. Its refusal comes back as `ServiceRefused` with its status and code, not Zoho's words; do not retry it unchanged.
 - Time logs are read at most 31 days at a time.
 - Some things Zoho's API cannot do have functions that fail with `NeedsAnotherRoute`, naming the route that will do them: breaks, approving leave or regularization, withdrawing a timesheet, cancelling some days of a leave, organisation settings. On that failure, tell the person to do it in Zoho People's web app; `zoho-people::pages::read` shows what waits on the approvals page.
-- Other Zoho products (Mail, CRM, Projects) are separate services of the same Zoho sign-in, not this worker.
+- Only Zoho People: other Zoho products (Mail, CRM, Projects) are not reached by it.
 
 ## Functions
 
