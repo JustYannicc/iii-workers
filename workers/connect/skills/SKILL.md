@@ -22,7 +22,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 
 ## Boundaries
 
-- When `connect::services::list` reports `takes: "mcp_client"`, direct the person to **Connections → Add account** for that service. The person chooses a label and signs in at the service. Only mcp-client keeps the OAuth session. Leave entries set up by hand to the operator.
+- When `connect::services::list` reports `takes: "mcp_client"`, direct the person to **Connections** and that service's **Connect** button. The person signs in at the service and may rename the account after. Only mcp-client keeps the OAuth session. Leave entries set up by hand to the operator.
 
 - It does not know any service's operations. Tasks, mail and events are functions of each service's own worker, such as `todoist::tasks::list`.
 - It cannot finish a sign-in for a person. A link is all it can give; the account appears only after the person completes it in their browser.
@@ -41,6 +41,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::mcp-accounts::add` — Connections page only. Takes `service` and `label`. If the guard rule or managed functions are missing, the operator must enable them.
 - `connect::mcp-accounts::sign-in-again` — Connections page only. Starts OAuth for the selected `service` and `label`.
 - `connect::mcp-accounts::sign-out` — Connections page only. Ends that account’s session in mcp-client.
+- `connect::mcp-accounts::rename` — Connections page only. Changes the name the page shows for an account, not its label or sign-in.
 - `connect::mcp-accounts::remove` — Connections page only. Signs out and removes a managed account after the person confirms.
 
 - `auth::get_token` — not for agents (denied to them): iii's credential slot, which stock workers such as `email` ask for a sign-in; it answers only a worker a person allowed an account to on the delivery page, and `null` to anyone else.
