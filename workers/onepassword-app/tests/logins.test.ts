@@ -1,6 +1,8 @@
 // The two functions over a real reading process: who may ask, when the person is asked, what ends a
 // sign-in, and that no login reaches a wide event.
 import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 
 import { Effect, Layer } from "effect";
@@ -8,7 +10,7 @@ import type { WideEvent } from "evlog";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { callersLayer } from "onepassword/login-provider";
-import { test } from "vitest";
+import { beforeAll, test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { findLogins, releaseLogin } from "../src/contracts.ts";
@@ -22,6 +24,7 @@ const BROWSER = "conn-browser";
 
 interface Options {
   readonly account?: string;
+  readonly answerMs?: number;
   readonly signInMs?: number;
   readonly stops?: boolean;
   readonly unlockMs?: number;
@@ -118,6 +121,92 @@ test("the person is asked only once they want to see their logins, told which si
   for (const text of [PASSWORD, "example.com", "Shop"]) {
     assert.equal(line.includes(text), false, text);
   }
+});
+
+const PROCESS = "https://process.example.org";
+const pidOf = (listed: typeof findLogins.output.Type) =>
+  "logins" in listed ? Number(listed.logins[0]?.title) : Number.NaN;
+
+const runs = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** Until the process is gone. The test's own limit is what fails it otherwise. */
+const goneNow = (pid: number) =>
+  Effect.sync(() => runs(pid)).pipe(
+    Effect.repeat({ until: (alive) => !alive })
+  );
+
+test("a new sign-in ends the process of the one before", async () => {
+  const { answer } = await run(
+    Effect.gen(function* twoSignIns() {
+      const first = pidOf(yield* find(true, PROCESS));
+      assert.ok(runs(first));
+      const other = yield* find(true);
+      yield* goneNow(first);
+      return other;
+    })
+  );
+  assert.equal(codeOf(answer), "logins");
+});
+
+const parent = { pid: Number.NaN, reading: Number.NaN };
+beforeAll(async () => {
+  const started = fork(new URL("support/parent.ts", import.meta.url), {
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+  parent.pid = started.pid ?? Number.NaN;
+  started.on("message", (title) => {
+    parent.reading = Number(title);
+  });
+  await once(started, "message");
+});
+
+test("the reading process ends when the worker is killed", async () => {
+  assert.ok(runs(parent.reading));
+  process.kill(parent.pid, "SIGKILL");
+  await Effect.runPromise(goneNow(parent.reading));
+});
+
+const BANK = "https://bank.example.net";
+const releaseOf = (
+  id: string,
+  parts: readonly ("code" | "password" | "username")[]
+) =>
+  call(releaseLogin, { _caller_worker_id: BROWSER, id, origin: BANK, parts });
+
+test("an answer that comes too late is nobody's, and ends the sign-in", async () => {
+  const { answer } = await run(
+    Effect.gen(function* tooLate() {
+      yield* find(true, BANK);
+      const late = yield* releaseOf("bank", ["password"]);
+      return { late, next: yield* releaseOf("ann", ["password"]) };
+    }),
+    { account: "is slow", answerMs: 200 }
+  );
+  assert.equal(codeOf(answer.late), "SIGN_IN_ENDED");
+  assert.equal(codeOf(answer.next), "SIGN_IN_ENDED");
+});
+
+test("two questions at once each get their own answer", async () => {
+  const { answer } = await run(
+    Effect.gen(function* atOnce() {
+      yield* find(true, BANK);
+      return yield* Effect.all(
+        [releaseOf("bank", ["password"]), releaseOf("bank", ["username"])],
+        { concurrency: "unbounded" }
+      );
+    }),
+    { account: "is slow" }
+  );
+  assert.deepEqual(answer, [
+    { password: PASSWORD },
+    { username: "sam@example.com" },
+  ]);
 });
 
 test("another page's sign-in ends the one before", async () => {

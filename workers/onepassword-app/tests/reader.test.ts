@@ -1,9 +1,13 @@
 // What the reading process gives for a page, over a made-up account.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 
+import { DesktopSessionExpiredError } from "@1password/sdk";
 import { test } from "vitest";
 
-import { readerOver } from "../src/reader.ts";
+import { neverAskAgain, readerOver } from "../src/reader.ts";
 import { account, PASSWORD, SEED } from "./support/account.ts";
 
 const SHOP = "https://shop.example.com";
@@ -95,10 +99,40 @@ test("one process serves one page, and none that is not protected", async () => 
 
 test.each([
   ["1Password desktop application not found", "app_missing"],
+  // What SDK 0.5.0 makes of it.
+  ["Native library is not available.", "app_missing"],
   ["authorization prompt dismissed", "not_unlocked"],
 ])("%s: %s", async (message, problem) => {
   const answer = readerOver(
     async () => await Promise.reject(new Error(message))
   );
   assert.deepEqual(await answer(find()), { detail: message, problem });
+});
+
+test("a login that is gone since it was listed does not hide the others", async () => {
+  const answer = readerOver(
+    async () => await Promise.resolve(account([], "google"))
+  );
+  assert.match(
+    JSON.stringify(await answer(find())),
+    /^\{"logins":\[\{"id":"sam"[^[]*\[[^\]]*\][^{]*\}\]\}$/u
+  );
+});
+
+test("when 1Password was locked again, the SDK does not ask the person by itself", () => {
+  const sdk = path.dirname(
+    createRequire(import.meta.url).resolve("@1password/sdk")
+  );
+  const retry = readFileSync(path.join(sdk, "core.js"), "utf-8").match(
+    /.*DesktopSessionExpiredError.*/gu
+  );
+  // Its one way to ask again. Should a new version have another, `neverAskAgain` has to know it.
+  assert.deepEqual(
+    retry?.map((line) => line.trim()),
+    ["if (err instanceof errors_1.DesktopSessionExpiredError) {"]
+  );
+  const locked = new DesktopSessionExpiredError("locked");
+  assert.ok(locked instanceof DesktopSessionExpiredError);
+  neverAskAgain();
+  assert.equal(locked instanceof DesktopSessionExpiredError, false);
 });

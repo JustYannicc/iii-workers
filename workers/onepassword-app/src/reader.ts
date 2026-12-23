@@ -1,7 +1,11 @@
 // The process that reads 1Password, one for each sign-in: 1Password lets a process in once the
 // person unlocked it for that process, and then lets it read their whole account. So it lives as
 // short as a sign-in, gives only the logins it found for that page, and answers only its parent.
-import { createClient, DesktopAuth } from "@1password/sdk";
+import {
+  createClient,
+  DesktopAuth,
+  DesktopSessionExpiredError,
+} from "@1password/sdk";
 import type { Client } from "@1password/sdk";
 import { Option, Schema } from "effect";
 import {
@@ -14,8 +18,8 @@ import {
   releasedOf,
 } from "onepassword/login-provider";
 
-import { AskSchema } from "./messages.ts";
-import type { Ask, ReleaseAsk, Reply } from "./messages.ts";
+import { Asked } from "./messages.ts";
+import type { Answered, Ask, ReleaseAsk, Reply } from "./messages.ts";
 
 /** The part of 1Password's client a sign-in needs. It has nothing that writes. */
 export interface Reads {
@@ -25,13 +29,27 @@ export interface Reads {
 
 export type Unlock = (account: string, version: string) => Promise<Reads>;
 
+/**
+ * Makes the SDK give up when 1Password was locked again. By itself it would ask the person to
+ * unlock it once more, out of nowhere: nobody clicked, and no window says which site it is for. It
+ * tells that one error apart with `instanceof`, the only place to stop it.
+ */
+export const neverAskAgain = () => {
+  Object.defineProperty(DesktopSessionExpiredError, Symbol.hasInstance, {
+    configurable: true,
+    value: () => false,
+  });
+};
+
 /** Through the 1Password app on this computer, which asks the person first. */
-export const throughApp: Unlock = async (account, version) =>
-  await createClient({
+export const throughApp: Unlock = async (account, version) => {
+  neverAskAgain();
+  return await createClient({
     auth: new DesktopAuth(account),
     integrationName: "iii sign-in",
     integrationVersion: version,
   });
+};
 
 interface Held {
   readonly reads: Reads;
@@ -42,7 +60,7 @@ interface Held {
 /** Why 1Password did not open. Nothing of the account was read by then, so its words name none. */
 const notOpened = (words: string): Reply => ({
   detail: words.slice(0, 200),
-  problem: /application not found/iu.test(words)
+  problem: /application not found|library is not available/iu.test(words)
     ? "app_missing"
     : "not_unlocked",
 });
@@ -64,15 +82,20 @@ const find = async (page: URL, reads: Reads) => {
   if (read.length === 0 && vaults.length > 0) {
     throw new Error("no vault could be read");
   }
-  const offered = await Promise.all(
-    read
-      .flat()
-      .slice(0, MOST_OFFERED)
-      .map(async ({ id, title, vaultId }) => ({
-        offer: offerOf(id, title, loginOf(await items.openLogin(vaultId, id))),
-        vaultId,
-      }))
+  const fitting = read.flat().slice(0, MOST_OFFERED);
+  const opened = await Promise.allSettled(
+    fitting.map(async ({ id, title, vaultId }) => ({
+      offer: offerOf(id, title, loginOf(await items.openLogin(vaultId, id))),
+      vaultId,
+    }))
   );
+  // One that is gone since it was listed, or cannot be read, does not hide the others.
+  const offered = opened.flatMap((one) =>
+    one.status === "fulfilled" ? [one.value] : []
+  );
+  if (offered.length === 0 && fitting.length > 0) {
+    throw new Error("no login could be read");
+  }
   const held: Held = {
     reads,
     vaultOf: new Map(offered.map(({ offer, vaultId }) => [offer.id, vaultId])),
@@ -98,7 +121,7 @@ const release = async (
 };
 
 /** Answers one sign-in's questions: the logins for its page once, then the parts of one of them. */
-export const readerOver = (unlock: Unlock) => {
+export const readerOver = (unlock: Unlock, unlocked?: () => void) => {
   let held: Held | undefined;
   return async (ask: Ask): Promise<Reply> => {
     if (ask.op === "release") {
@@ -116,6 +139,7 @@ export const readerOver = (unlock: Unlock) => {
     } catch (error) {
       return notOpened(error instanceof Error ? error.message : "");
     }
+    unlocked?.();
     try {
       const found = await find(page, reads);
       ({ held } = found);
@@ -126,21 +150,32 @@ export const readerOver = (unlock: Unlock) => {
   };
 };
 
-const decodeAsk = Schema.decodeUnknownOption(AskSchema);
+const decodeAsked = Schema.decodeUnknownOption(Asked);
+
+const say = (message: typeof Answered.Type) => {
+  process.send?.(message);
+};
 
 /** Serves the parent process until it lets go. */
 export const serveParent = (unlock: Unlock) => {
-  const answer = readerOver(unlock);
+  // Only `find` is answered in two parts, and a process is asked it once.
+  let finding = 0;
+  const answer = readerOver(unlock, () => {
+    say({ number: finding });
+  });
+  const reply = async ({ ask, number }: typeof Asked.Type) => {
+    if (ask.op === "find") {
+      finding = number;
+    }
+    say({ number, reply: await answer(ask) });
+  };
   process.on("disconnect", () => {
     process.exit();
   });
-  const reply = async (ask: Ask) => {
-    process.send?.(await answer(ask));
-  };
   process.on("message", (message) => {
-    const ask = decodeAsk(message);
-    if (Option.isSome(ask)) {
-      void reply(ask.value);
+    const asked = decodeAsked(message);
+    if (Option.isSome(asked)) {
+      void reply(asked.value);
     }
   });
 };

@@ -5,7 +5,7 @@ import type { ChildProcess, Serializable } from "node:child_process";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import type { Offer } from "onepassword/login-provider";
 
-import { ReplySchema } from "./messages.ts";
+import { Answered } from "./messages.ts";
 import type { Ask, ReleaseAsk, Reply } from "./messages.ts";
 import type { ShowNotice } from "./notice.ts";
 
@@ -29,6 +29,7 @@ export interface DeskOptions {
   /** The file the reading process runs, with the argument `reader`. */
   readonly entry: string;
   readonly notice: ShowNotice;
+  readonly answerMs?: number;
   readonly signInMs?: number;
   readonly unlockMs?: number;
 }
@@ -36,31 +37,40 @@ export interface DeskOptions {
 /** The argument that makes the worker's own file the reading process. */
 export const READER = "reader";
 
-const decodeReply = Schema.decodeUnknownOption(ReplySchema);
+const decodeAnswered = Schema.decodeUnknownOption(Answered);
 
-/** One question to the reading process. It is not asked the next before it answered this. */
-const asked = (child: ChildProcess, ask: Ask, withinMs: number) =>
-  Effect.callback<Reply>((resume) => {
-    const none: Reply = {
-      problem: ask.op === "find" ? "not_unlocked" : "ended",
-    };
+let asked = 0;
+
+/** One question to the reading process, and the answer to that very one. */
+const askChild = (
+  child: ChildProcess,
+  ask: Ask,
+  withinMs: number,
+  unlocked?: () => void
+) => {
+  const none: Reply = { problem: ask.op === "find" ? "not_unlocked" : "ended" };
+  asked += 1;
+  const number = asked;
+  return Effect.callback<Reply>((resume) => {
     const gone = () => {
       resume(Effect.succeed(none));
     };
     const answered = (message: Serializable) => {
-      resume(
-        Effect.succeed(
-          Option.getOrElse(decodeReply(message), (): Reply => ({
-            problem: "unreadable",
-          }))
-        )
-      );
+      const answer = Option.getOrUndefined(decodeAnswered(message));
+      if (answer?.number !== number) {
+        return;
+      }
+      if (answer.reply === undefined) {
+        unlocked?.();
+      } else {
+        resume(Effect.succeed(answer.reply));
+      }
     };
     child.on("message", answered);
     child.on("exit", gone);
     // One that cannot be reached any more says so with `error` or `exit`.
     child.on("error", gone);
-    child.send(ask);
+    child.send({ ask, number });
     return Effect.sync(() => {
       child.off("message", answered);
       child.off("exit", gone);
@@ -69,14 +79,13 @@ const asked = (child: ChildProcess, ask: Ask, withinMs: number) =>
   }).pipe(
     Effect.timeoutOrElse({
       duration: withinMs,
-      orElse: () =>
-        Effect.succeed<Reply>({
-          problem: ask.op === "find" ? "not_unlocked" : "ended",
-        }),
+      orElse: () => Effect.succeed(none),
     })
   );
+};
 
 export const deskOver = ({
+  answerMs = ANSWER_MS,
   entry,
   notice,
   signInMs = SIGN_IN_MS,
@@ -134,16 +143,22 @@ export const deskOver = ({
         const window = notice(new URL(origin).host, () => {
           end(signIn);
         });
-        const reply = yield* asked(
+        const reply = yield* askChild(
           signIn.child,
           { account, op: "find", origin, version },
-          unlockMs
+          unlockMs,
+          () => {
+            signIn.ending = setTimeout(() => {
+              end(signIn);
+            }, signInMs);
+          }
         ).pipe(Effect.ensuring(Effect.sync(window.close)));
-        if ("logins" in reply && reply.logins.length > 0) {
+        // Without a part to hand over there is nothing to keep 1Password open for.
+        if (
+          "logins" in reply &&
+          reply.logins.some(({ parts }) => parts.length > 0)
+        ) {
           signIn.logins = reply.logins;
-          signIn.ending = setTimeout(() => {
-            end(signIn);
-          }, signInMs);
         } else {
           end(signIn);
         }
@@ -158,10 +173,10 @@ export const deskOver = ({
           const problem = signIn === undefined ? "ended" : "not_for_page";
           return { problem } satisfies Reply;
         }
-        const reply = yield* asked(
+        const reply = yield* askChild(
           signIn.child,
           { id, op: "release", origin, parts },
-          ANSWER_MS
+          answerMs
         );
         if ("released" in reply) {
           const given = signIn.given.get(id) ?? new Set();
@@ -173,6 +188,12 @@ export const deskOver = ({
           if (login.parts.every((part) => given.has(part))) {
             end(signIn);
           }
+        } else if (
+          "problem" in reply &&
+          (reply.problem === "ended" || reply.problem === "unreadable")
+        ) {
+          // Too slow, or 1Password was locked: a new sign-in asks the person again.
+          end(signIn);
         }
         return reply;
       }),

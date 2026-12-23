@@ -67,6 +67,12 @@ const items: readonly Item[] = [
     vaultId: "family",
   }),
   item("bank", "Bank", { site: "https://bank.example.net" }),
+  item("ann", "Bank of Ann", {
+    fields: [field("password", ItemFieldType.Concealed, "anns-password")],
+    site: "https://bank.example.net",
+  }),
+  // The process that lists it says which one it is.
+  item("pid", `${process.pid}`, { site: "https://process.example.org" }),
   item("card", "Card", {
     category: ItemCategory.CreditCard,
     site: "https://shop.example.com",
@@ -85,12 +91,12 @@ const vault = (id: string) => ({
   vaultType: VaultType.Personal,
 });
 
-/** The account once it is unlocked, and which items were opened. */
-export const account = (opened: string[] = []): Reads => ({
+/** The account once it is unlocked, and which items were opened. `gone`: listed, but not there. */
+export const account = (opened: string[] = [], gone = ""): Reads => ({
   items: {
     get: async (vaultId, id) => {
       const found = items.find(
-        (one) => one.id === id && one.vaultId === vaultId
+        (one) => one.id === id && one.vaultId === vaultId && id !== gone
       );
       if (found === undefined) {
         throw new Error("resource not found");
