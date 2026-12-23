@@ -19,8 +19,10 @@ const says = {
 } as const;
 type Access = keyof typeof says;
 
-const setting = (access_now: Access, access: Access, line: string): Change =>
-  change({
+/** Spotify takes public to collaborative, and back, only by way of private. */
+const setting = (access_now: Access, access: Access, line: string): Change => {
+  const through = access_now !== "private" && access !== "private";
+  return change({
     after: says[access],
     before: says[access_now],
     contract: setPlaylistAccess,
@@ -31,6 +33,7 @@ const setting = (access_now: Access, access: Access, line: string): Change =>
       line: `${line}. ${WHICH}`,
       paths: [
         `GET /v1/playlists/${PLAYLIST}`,
+        ...(through ? [`PUT /v1/playlists/${PLAYLIST}`] : []),
         `PUT /v1/playlists/${PLAYLIST}`,
         `GET /v1/playlists/${PLAYLIST}`,
       ],
@@ -38,6 +41,7 @@ const setting = (access_now: Access, access: Access, line: string): Change =>
     input: { ...playlist, access, access_now },
     name: `making a ${access_now} playlist ${access}`,
   });
+};
 
 const PUBLIC =
   "Make PUBLIC: anyone with the link can open it, search finds it, it may show on your profile";

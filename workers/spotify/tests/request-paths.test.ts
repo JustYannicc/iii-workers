@@ -38,7 +38,10 @@ const cases: readonly (readonly [
   [
     "renaming a playlist",
     call(updatePlaylist, { id: ID, name: "Focus" }),
-    ["PUT /v1/playlists/37i9dQZF1DXcBWIGoYBM5M"],
+    [
+      "GET /v1/playlists/37i9dQZF1DXcBWIGoYBM5M",
+      "PUT /v1/playlists/37i9dQZF1DXcBWIGoYBM5M",
+    ],
   ],
   [
     "listing a playlist's items",
@@ -78,10 +81,12 @@ const cases: readonly (readonly [
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = withConnect(functions, {
-      body: { ...playlistAnswer(ID), ...page([]), snapshot_id: "snap1" },
+    const { run, sent } = withConnect(functions, ({ path }) => ({
+      body: path.endsWith("/items")
+        ? { ...page([]), snapshot_id: "snap1" }
+        : playlistAnswer(ID),
       status: 200,
-    });
+    }));
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
   });

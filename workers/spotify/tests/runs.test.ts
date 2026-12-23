@@ -4,7 +4,9 @@
 import assert from "node:assert/strict";
 
 import { refusedWith, wentTo, withConnect } from "connect/testing";
+import type { Effect } from "effect";
 import { call } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -38,20 +40,6 @@ for (const [name, effect, path, body, answer] of [
     undefined,
     { id: ARTIST },
   ],
-  [
-    "renaming a playlist",
-    call(updatePlaylist, {
-      ...playlist,
-      description: "Updated playlist description",
-      name: "Updated Playlist Name",
-    }),
-    `PUT /v1/playlists/${PLAYLIST}`,
-    {
-      description: "Updated playlist description",
-      name: "Updated Playlist Name",
-    },
-    { id: PLAYLIST },
-  ],
 ] as const) {
   test(`${name} goes out alone, without asking`, async () => {
     // Spotify answers each with nothing.
@@ -79,7 +67,10 @@ for (const [name, effect, path, body, answer] of [
   });
 }
 
-for (const [name, effect] of [
+const asking: readonly (readonly [
+  name: string,
+  effect: Effect.Effect<unknown, { readonly _tag: string }, IIIWorker>,
+])[] = [
   [
     "making a public playlist",
     call(createPlaylist, { account, name: "Focus", public: true }),
@@ -104,7 +95,9 @@ for (const [name, effect] of [
     "no longer letting others change a playlist",
     call(updatePlaylist, { ...playlist, collaborative: false }),
   ],
-] as const) {
+];
+
+for (const [name, effect] of asking) {
   test(`${name} is left to the function that asks, and nothing is sent`, async () => {
     const { run, sent } = withConnect(functions, {
       body: playlistAnswer(PLAYLIST),
@@ -124,4 +117,43 @@ test("a playlist change that names nothing is refused before anything is sent", 
   const result = await run(call(updatePlaylist, playlist));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
+});
+
+for (const [what, words, before] of [
+  ["a name", { name: "New name" }, { name: "Old name" }],
+  ["a description", { description: "New" }, { description: "Old" }],
+  [
+    "both",
+    { description: "New", name: "New name" },
+    { description: "Old", name: "Old name" },
+  ],
+] as const) {
+  test(`replacing ${what} hands back the old words, and no others`, async () => {
+    const { run, sent } = withConnect(functions, ({ method }) => ({
+      body:
+        method === "GET"
+          ? {
+              ...playlistAnswer(PLAYLIST),
+              description: "Old",
+              name: "Old name",
+            }
+          : null,
+      status: 200,
+    }));
+    const result = await run(call(updatePlaylist, { ...playlist, ...words }));
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success, { before, id: PLAYLIST });
+    assert.deepEqual(sent.map(wentTo), [
+      `GET /v1/playlists/${PLAYLIST}`,
+      `PUT /v1/playlists/${PLAYLIST}`,
+    ]);
+    assert.deepEqual(sent[1]?.body, words);
+  });
+}
+
+test("nothing is replaced when the old words cannot be read", async () => {
+  const { run, sent } = withConnect(functions, { body: null, status: 500 });
+  const result = await run(call(updatePlaylist, { ...playlist, name: "New" }));
+  assert.ok(result._tag === "Failure");
+  assert.ok(sent.every(({ method }) => method === "GET"));
 });

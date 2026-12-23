@@ -33,7 +33,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
 export const setPlaylistAccess = defineFunction({
   approvalDescribe: describeId({ id: SET_ACCESS }),
   description:
-    "Sets who can open one of the person's own playlists and who can change it: private, public or collaborative. It runs only after the person approves exactly this call.",
+    "Sets who can open one of the person's own playlists and who can change it: private, public or collaborative. A public one becomes collaborative, and a collaborative one public, by way of private. It runs only after the person approves exactly this call. When it fails with ServiceUnavailable or UnexpectedAnswer it may have changed all the same: look with spotify::playlists::get before asking again.",
   error: Schema.Union([
     Failure,
     NeedsPersonApproval,
@@ -48,7 +48,7 @@ export const setPlaylistAccess = defineFunction({
     }),
     access_now: Access.annotate({
       description:
-        "What it is now, from spotify::playlists::get: public when public is true, collaborative when collaborative is, else private. The person reads who loses access, and nothing changes when it is otherwise.",
+        "What it is now, from spotify::playlists::get: public when public is true, collaborative when collaborative is true, private when public is false. When public is null Spotify does not say, and it cannot be set here: the person does it in Spotify's app. The person reads who loses access, and nothing changes when it is otherwise.",
     }),
     account,
     id: SpotifyId.annotate({ description: "The playlist's id." }),

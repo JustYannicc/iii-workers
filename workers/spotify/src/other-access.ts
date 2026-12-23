@@ -1,5 +1,6 @@
-// Spotify has been seen to leave a playlist public although it was told to make it private
-// (https://github.com/magpern/classbeat/issues/1155), so its answer is held to what was asked.
+// Others report playlists that are public when they are read later, though they were asked for as
+// private (https://github.com/magpern/classbeat/issues/1155), so a change is read again and held to
+// what was asked.
 import { Schema } from "effect";
 
 import { Access } from "./access.ts";
@@ -28,7 +29,7 @@ export class OtherAccess extends Schema.TaggedError<OtherAccess>()(
   override get message() {
     const said = `Spotify ${SAYS[this.access]}`;
     return this.made
-      ? `The playlist ${this.id} was made and exists now, but ${said}, although it was asked for as private and closing it was tried. Do not make it again: the person makes it private in Spotify's app.`
+      ? `The playlist ${this.id} was made and exists now, but ${said}, although it was asked for as private and closing it again was tried. Do not make it again: the person makes it private in Spotify's app.`
       : `The change of who can open the playlist ${this.id} was sent, but ${said}. Look at it before trying again; the person can set it in Spotify's app.`;
   }
 }

@@ -36,7 +36,7 @@ for (const one of changes) {
     assert.deepEqual(answer, one.expected.answer);
     assert.equal(failure, "allow_used");
     assert.deepEqual(
-      sent.find(({ method }) => method === "PUT")?.body,
+      sent.findLast(({ method }) => method === "PUT")?.body,
       one.expected.body
     );
     assert.ok(sent.every(({ account }) => account === "personal"));
@@ -94,6 +94,63 @@ for (const [what, after, access] of [
     assert.equal(sent.filter(({ method }) => method === "PUT").length, 1);
   });
 }
+
+/** Spotify with a public playlist that a first change makes private, and the second as `second` says. */
+const byWayOfPrivate = (second: number) => {
+  let sentSoFar = 0;
+  return standIn(({ method }) => {
+    if (method === "PUT") {
+      sentSoFar += 1;
+      return { body: null, status: sentSoFar === 1 ? 200 : second };
+    }
+    const now = [
+      { public: true },
+      { public: false },
+      { collaborative: true, public: false },
+    ][second === 200 ? sentSoFar : Math.min(sentSoFar, 1)];
+    return { body: { ...playlistAnswer("p1"), ...now }, status: 200 };
+  });
+};
+const across = { ...input, access: "collaborative" } as const;
+
+test("a public playlist becomes collaborative by way of private", async () => {
+  gate.clear();
+  gate.allow(setPlaylistAccess, across, SESSION);
+  const { run, sent } = byWayOfPrivate(200);
+  const result = await run(call(setPlaylistAccess, across, fromSession));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    sent.flatMap(({ body, method }) => (method === "PUT" ? [body] : [])),
+    [
+      { collaborative: false, public: false },
+      { collaborative: true, public: false },
+    ]
+  );
+});
+
+test("one that stays private on the way says that it is private now", async () => {
+  gate.clear();
+  gate.allow(setPlaylistAccess, across, SESSION);
+  const { run } = byWayOfPrivate(403);
+  const result = await run(call(setPlaylistAccess, across, fromSession));
+  assert.ok(result._tag === "Failure" && result.failure instanceof OtherAccess);
+  assert.equal(result.failure.access, "private");
+  assert.match(result.failure.message, /Spotify says that it is private/u);
+});
+
+test("a playlist Spotify says nothing of cannot be set", async () => {
+  gate.clear();
+  const unsaid = { ...input, access_now: "private", access: "public" } as const;
+  gate.allow(setPlaylistAccess, unsaid, SESSION);
+  const { run, sent } = standIn({
+    body: { ...playlistAnswer("p1"), public: null },
+    status: 200,
+  });
+  const result = await run(call(setPlaylistAccess, unsaid, fromSession));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "NotWhatWasApproved");
+  assert.ok(sent.every(({ method }) => method === "GET"));
+});
 
 /** Where the gate cuts the line. */
 const SHOWN = 256;
