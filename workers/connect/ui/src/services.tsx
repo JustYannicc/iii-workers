@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 
 import type { Start } from "./actions.ts";
 import { AppConnection } from "./app-connection.tsx";
+import { bring } from "./bring.ts";
 import { holdsService } from "./ends-accounts.ts";
 import type { Tab } from "./look.ts";
 import type { McpServiceShown } from "./mcp-accounts.ts";
@@ -113,7 +114,7 @@ const reveal = (element: HTMLLIElement, focused: () => void) => {
       return;
     }
     element.focus({ preventScroll: true });
-    element.scrollIntoView({ block: "center" });
+    bring(element, "center");
     focused();
   };
   show();
@@ -215,7 +216,10 @@ export const Services = ({
     handleMore: () => {
       openTab("attention");
       setSearch("");
-      document.querySelector(`#${card}`)?.scrollIntoView({ block: "start" });
+      const list = document.querySelector(`#${card}`);
+      if (list !== null) {
+        bring(list, "start");
+      }
     },
     show,
   };
