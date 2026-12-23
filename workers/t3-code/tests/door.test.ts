@@ -33,7 +33,10 @@ const readAnswer = Schema.decodeUnknownSync(
   Schema.Tuple([Schema.instanceOf(IncomingMessage)])
 );
 
-const ask = (socketPath: string, { body, headers, method, path: at }: Asked) =>
+const askWhole = (
+  socketPath: string,
+  { body, headers, method, path: at }: Asked
+) =>
   Effect.promise(async () => {
     const sent = request({
       headers: headers ?? OK,
@@ -43,8 +46,17 @@ const ask = (socketPath: string, { body, headers, method, path: at }: Asked) =>
     });
     sent.end(method === "GET" ? undefined : (body ?? "{}"));
     const [response] = readAnswer(await once(sent, "response"));
-    return { body: await text(response), status: response.statusCode };
+    return {
+      body: await text(response),
+      length: response.headers["content-length"],
+      status: response.statusCode,
+    };
   });
+
+const ask = (socketPath: string, asked: Asked) =>
+  askWhole(socketPath, asked).pipe(
+    Effect.map(({ body, status }) => ({ body, status }))
+  );
 
 const rename = doorCall({
   input: Schema.Struct({ id: Schema.String, title: Schema.String }),
@@ -218,6 +230,32 @@ test("without its folder the door waits, and opens once the folder is there", as
       yield* waitFor("the socket", () => existsSync(socket));
       const { status } = yield* ask(socket, { path: "/v1/hello" });
       assert.equal(status, 200);
+    })
+  );
+});
+
+test("a call without fields takes none, and answers in one piece", async () => {
+  await withDoor(DOOR_CALLS, (socket) =>
+    Effect.gen(function* nothing() {
+      for (const body of [
+        '{"function_id":"harness::send"}',
+        "[]",
+        "[1]",
+        '"text"',
+        "1",
+        "null",
+        "",
+      ]) {
+        const { status } = yield* ask(socket, { body, path: "/v1/hello" });
+        assert.equal(status, 400, body);
+      }
+      const { body, length, status } = yield* askWhole(socket, {
+        path: "/v1/hello",
+      });
+      assert.equal(status, 200);
+      // The server's own check reads it without knowing HTTP's chunks.
+      assert.equal(body, '{"version":1}');
+      assert.equal(length, String(body.length));
     })
   );
 });

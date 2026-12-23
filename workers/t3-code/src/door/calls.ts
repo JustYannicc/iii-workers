@@ -52,9 +52,17 @@ export const doorCall = <In, Out>(spec: {
   };
 };
 
+/**
+ * The input of a call without fields. `Schema.Struct({})` would not do: it takes any object, a list
+ * and a text as well, whatever `onExcessProperty` says.
+ */
+const NO_FIELDS = Schema.Record(Schema.String, Schema.Never).check(
+  Schema.makeFilter((given) => !Array.isArray(given))
+);
+
 /** Whether the door is open and which version of this list it speaks. */
 export const hello = doorCall({
-  input: Schema.Struct({}),
+  input: NO_FIELDS,
   name: "hello",
   output: Schema.Struct({ version: Schema.Int }),
   run: () => Effect.succeed({ version: 1 }),

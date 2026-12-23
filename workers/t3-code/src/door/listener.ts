@@ -92,6 +92,7 @@ const send = (response: ServerResponse, status: number, body: string) => {
         "cache-control": "no-store",
         // What was not read of a refused request ends with its connection.
         connection: "close",
+        "content-length": Buffer.byteLength(body),
         "content-type": "application/json",
       })
       .end(body);
