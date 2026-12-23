@@ -142,6 +142,12 @@ export interface AccountRow {
   readonly needsPerson: boolean;
   readonly siteBlocked?: boolean;
   /**
+   * Its website sign-in waits for the person in a tab of iii's browser: the service they say they
+   * are signed in for, and the tab, when connect knows it. While it is set no other sign-in of the
+   * account is offered, which would end this one.
+   */
+  readonly openSignIn?: { readonly service: string; readonly tab?: string };
+  /**
    * The person signed in and it could not be confirmed: the service its row checks that sign-in
    * for, or discards it for (connect::accounts::web-check and web-discard).
    */
@@ -490,6 +496,21 @@ const inputRow = (
     row.asked = asked.doing === undefined ? {} : { doing: asked.doing };
   }
   return row;
+};
+
+/** An account whose website sign-in is open: nothing beside it starts another or speaks of before. */
+const withOpenSignIn = (row: AccountRow, account: Account): AccountRow => {
+  const [service] = account.services;
+  if (account.signing_in === undefined || service === undefined) {
+    return row;
+  }
+  const { note: _before, unconfirmed: _kept, ...rest } = row;
+  const { tab } = account.signing_in;
+  return {
+    ...rest,
+    again: undefined,
+    openSignIn: tab === undefined ? { service } : { service, tab },
+  };
 };
 
 const accountRow = (
@@ -893,7 +914,9 @@ export const signInsOf = (
               Number(b.default) - Number(a.default) ||
               a.account.localeCompare(b.account)
           )
-          .map((account) => accountRow(account, sorted, peers)),
+          .map((account) =>
+            withOpenSignIn(accountRow(account, sorted, peers), account)
+          ),
         ...appOf(apps.get(id), first, own),
         connect: actionFor(first),
         id,

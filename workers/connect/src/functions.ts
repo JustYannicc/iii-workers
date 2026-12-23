@@ -91,6 +91,7 @@ import { accountForRead, accountsIncludingSteps } from "./steps-accounts.ts";
 import { WORKER } from "./token-store.ts";
 import { webSites } from "./web-accounts.ts";
 import { changingAccount, requireUnlinked } from "./web-links.ts";
+import { openSignIns } from "./web-open.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
 import {
   deleteWebSessions,
@@ -135,7 +136,22 @@ export const listAccountsLive = implement(listAccounts, (input) =>
         input.needs_person !== true || record.status === "needs_sign_in"
     );
     log.set({ connect: { accounts: wanted.length, service: input.service } });
-    return { accounts: yield* withDelivery(wanted) };
+    const rows = yield* withDelivery(wanted);
+    if (!(yield* callerIs(appCaller(WORKER)))) {
+      return { accounts: rows };
+    }
+    const open = yield* openSignIns();
+    return {
+      accounts: rows.map((row) => {
+        if (!isServiceAccount(row)) {
+          return row;
+        }
+        const signingIn = open.get(`${row.service}/${row.account}`);
+        return signingIn === undefined
+          ? row
+          : { ...row, signing_in: signingIn };
+      }),
+    };
   })
 );
 
