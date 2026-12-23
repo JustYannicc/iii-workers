@@ -1,6 +1,6 @@
 // Read one snapshot for both kinds of account. Only managed entries can carry grants.
-import { Effect, Option } from "effect";
-import { implement } from "iii-effect";
+import { Effect, Option, Struct } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
 
 import { mcpAccountsList, STOCK_READ_TIMEOUT_MS } from "./contracts.ts";
 import type {
@@ -30,6 +30,7 @@ import { templateProblem } from "./mcp-oauth.ts";
 interface Shown {
   readonly access?: typeof McpAccess.Type;
   readonly label: string;
+  readonly title?: string;
   readonly server: string;
   readonly by: "connect" | "hand" | "conflict";
   readonly state: McpAccountState;
@@ -51,7 +52,7 @@ const byOf = (
 };
 
 /** One service's accounts: those connect added, and those set up by hand in mcp-client. */
-const accountsOf = (
+export const accountsOf = (
   service: McpService,
   ids: readonly string[],
   records: readonly KeptMcpAccountRecord[],
@@ -93,10 +94,15 @@ const accountsOf = (
           },
         }),
       };
+      // An entry set up by hand is not the account the person named.
+      const named =
+        shown.by === "hand" || record?.title === undefined
+          ? shown
+          : { ...shown, title: record.title };
       const withRemoval =
         shown.by !== "connect" || record?.removing === undefined
-          ? shown
-          : { ...shown, removal_incomplete: record.removing };
+          ? named
+          : { ...named, removal_incomplete: record.removing };
       return record?.grant === undefined
         ? withRemoval
         : {
@@ -131,6 +137,7 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
       conflicts,
     } = yield* inventory;
     const rows = [];
+    const blocked = [];
     for (const service of declared) {
       const problem = templateProblem(
         service.id,
@@ -165,12 +172,27 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
           }),
         { concurrency: 4 }
       ).pipe(Effect.timeoutOption(STOCK_READ_TIMEOUT_MS));
-      rows.push({
+      const row = {
         accounts: Option.getOrElse(checked, () => shown),
         guard: guardOf(guard, service.id),
         guard_glob: guardGlob(service.id),
         mcp_client: reach === "ready" ? (issue ?? reach) : reach,
         service: service.id,
+      };
+      rows.push(row);
+      if (row.guard !== "ready" || row.mcp_client !== "ready") {
+        blocked.push(Struct.omit(row, ["accounts"]));
+      }
+    }
+    const held = [...manual.values()].flatMap(({ row }) =>
+      row.blocked === undefined
+        ? []
+        : [{ server: row.server, why: row.blocked }]
+    );
+    // The page says only that something can't be connected or checked here. Why is on this event.
+    if (blocked.length + held.length > 0) {
+      (yield* EvlogLogger).set({
+        connect: { mcp_blocked: blocked, mcp_manual_blocked: held },
       });
     }
     return {

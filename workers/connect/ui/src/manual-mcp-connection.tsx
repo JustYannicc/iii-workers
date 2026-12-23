@@ -6,7 +6,7 @@ import { ServiceLogo } from "service-logos/react";
 
 import { GENERIC, SaidHere } from "./failure-words.ts";
 import { QUIET } from "./look.ts";
-import type { OpenTab } from "./mcp-accounts-view.tsx";
+import type { OpenTab } from "./mcp-account-actions.ts";
 import { openInTab } from "./mcp-accounts.ts";
 import type { ManualAccount } from "./mcp-accounts.ts";
 import type { ServiceRow } from "./service-list.ts";
@@ -16,17 +16,17 @@ import { manageMcpAccount } from "./state.ts";
 type Action = ManualAccount["actions"][number];
 
 const METHODS: Record<ManualAccount["auth"], string> = {
-  bearer: "Bearer authentication",
-  client_credentials: "Client credentials",
-  header: "Request headers",
-  oauth: "OAuth",
+  bearer: "Uses a saved token",
+  client_credentials: "Uses a saved ID and secret",
+  header: "Uses a saved key",
+  oauth: "You sign in to it in your browser",
 };
 
 const BLOCKED: Record<NonNullable<ManualAccount["blocked"]>, string> = {
-  cant_check: "Can't check the server right now.",
-  conflict: "Another entry uses this name. Resolve the conflict in MCP client.",
-  guard_missing: "Agent access must be blocked before connecting.",
-  unsupported: "Update MCP client to manage this connection here.",
+  cant_check: "Can't check this right now. Try again in a moment.",
+  conflict: "Two connections use this name. Rename one of them.",
+  guard_missing: "You can't sign in here yet.",
+  unsupported: "This can't be managed here yet.",
 };
 
 const statusOf = (account: ManualAccount) => {
@@ -44,7 +44,7 @@ const statusOf = (account: ManualAccount) => {
     connected: "Connected",
     connecting: "Connecting",
     disabled: "Turned off",
-    not_listed: "Not listed",
+    not_listed: "Not set up",
     remove_and_add: "Settings changed",
     unapproved: "Needs approval",
     unavailable: "Unavailable",
@@ -65,13 +65,15 @@ const labelFor = (action: Action, account: ManualAccount) => {
 
 const guidance = (account: ManualAccount, panels: Panels | undefined) => {
   if (account.blocked === "unsupported" && panels !== undefined) {
-    return `${BLOCKED.unsupported} In Settings, select ${account.server}.`;
+    return `${BLOCKED.unsupported} Open its settings to change it.`;
   }
   if (account.blocked !== undefined) {
     return BLOCKED[account.blocked];
   }
   if (!account.approved) {
-    return "Review this entry in MCP client before connecting.";
+    return panels === undefined
+      ? "It has to be approved before it can connect."
+      : "Approve it in its settings before connecting.";
   }
   if (account.pending && account.actions.includes("sign_out")) {
     return "Sign out cancels the pending sign-in and ends any current session.";
@@ -133,7 +135,7 @@ export const useMcpProblems = () => {
   return { messages, report, renderError, renderMissing };
 };
 
-// The native page owns edits and approval. No click here may replace an entry.
+// mcp-client's own page owns edits and approval. No click here may replace an entry.
 export const ManualMcpConnection = ({
   account,
   name,
@@ -161,7 +163,8 @@ export const ManualMcpConnection = ({
           const reply = await manage({ action, revision });
           if (reply.authorize_url === undefined || reply.authorize_url === "") {
             throw new SaidHere({
-              message: "MCP client didn't return a sign-in link.",
+              message:
+                "The sign-in couldn't be started. Try again in a moment.",
             });
           }
           return reply.authorize_url;
@@ -234,7 +237,7 @@ export const ManualMcpConnection = ({
       {help !== null && <p className={QUIET}>{help}</p>}
       {panels === undefined && (
         <p className={QUIET}>
-          Open MCP client to change settings for {server}.
+          Change the settings for {server} on this console&apos;s MCP page.
         </p>
       )}
       {problems.renderError(server)}

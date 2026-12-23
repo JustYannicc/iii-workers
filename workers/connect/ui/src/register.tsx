@@ -5,7 +5,7 @@ import type { ComponentType, ReactNode } from "react";
 
 import { AgentsPage } from "./agents-page.tsx";
 import { CONNECTIONS_PAGE, openWhenBack } from "./come-back.ts";
-import type { OpenTab } from "./mcp-accounts-view.tsx";
+import type { OpenTab } from "./mcp-account-actions.ts";
 import { AccountsPage } from "./page.tsx";
 
 export type ConsoleUi = Pick<

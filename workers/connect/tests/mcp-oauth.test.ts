@@ -289,3 +289,18 @@ test("scope order is part of the fingerprint, object key order is not", () => {
     fingerprintOf({ ...entry, auth: { type: "oauth", scopes: reads.scopes } })
   );
 });
+
+test("the name the person gave outlives an entry replaced after a scope change", async () => {
+  const { declare, mcp, run } = managed(metadata);
+  assert.ok(Exit.isSuccess(await run(add)));
+  const rename = (title: string) =>
+    mcpAccounts.modify(server, (record) => Option.some({ ...record, title }));
+  assert.ok(Exit.isSuccess(await run(rename("Office"))));
+  declare([declaration(reads)]);
+  mcp.templates = [template(reads)];
+  assert.ok(Exit.isSuccess(await run(again)));
+  const saved = await run(mcpAccounts.get(server));
+  assert.ok(Exit.isSuccess(saved) && Option.isSome(saved.value));
+  assert.equal(saved.value.value.title, "Office");
+  assert.deepEqual(saved.value.value.auth, template(reads).entry.auth);
+});
