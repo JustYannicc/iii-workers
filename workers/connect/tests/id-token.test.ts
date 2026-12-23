@@ -166,6 +166,15 @@ for (const [reason, token] of [
   });
 }
 
+/** Why a service with a site per account cannot take these issuers, if it cannot. */
+const regional = (issuers: string[]) =>
+  whyNot({
+    ...service,
+    auth: { ...service.auth, issuer: "https://accounts.{site}" },
+    identity: { ...identity, issuer: issuers },
+    site: { example: "example.com", kind: "host", name: "Your region" },
+  });
+
 test("ID token identity needs openid, an exact issuer and HTTPS without a GET", () => {
   assert.equal(whyNot(service), undefined);
   assert.equal(
@@ -178,6 +187,14 @@ test("ID token identity needs openid, an exact issuer and HTTPS without a GET", 
     /openid/u
   );
   assert.ok(whyNot({ ...service, identity: { ...identity, issuer: [] } }));
+  assert.equal(
+    regional(["accounts.{site}", "https://accounts.{site}"]),
+    undefined
+  );
+  assert.match(
+    regional(["accounts.{site}", "accounts.example.org"])?.text ?? "",
+    /every issuer/u
+  );
   assert.ok(whyNot({ ...service, identity: { ...identity, path: "/user" } }));
   assert.ok(
     whyNot({

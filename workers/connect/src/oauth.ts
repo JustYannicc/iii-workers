@@ -389,6 +389,9 @@ const tokenAnswer =
     return new Response(text, answered);
   };
 
+/** The scopes an ID token connect accepted stands for (OIDC Core 5.4). */
+const ID_TOKEN_SCOPES = ["openid", "email"];
+
 /** A reader per request. Only the filtered identity leaves the token exchange. */
 const tokenTransport = (
   send: TokenRequest,
@@ -439,7 +442,17 @@ const tokenTransport = (
               tokens,
               previous
             );
-      return { ...tokens, identity: found ?? null };
+      return found === undefined
+        ? { ...tokens, identity: null }
+        : {
+            ...tokens,
+            identity: found,
+            // The ID token proves its own scopes, whether or not the answer lists them. What a
+            // sign-in did not ask for is cut away after (askedOnly).
+            scopes: tokens.scopes.pipe(
+              Option.map((said) => [...said, ...ID_TOKEN_SCOPES])
+            ),
+          };
     },
   };
 };

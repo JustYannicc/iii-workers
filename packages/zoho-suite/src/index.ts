@@ -22,18 +22,12 @@ export const DATA_CENTRES = [
 ] as const;
 
 // https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html
-const IDENTITY_SCOPES = [
-  "openid",
-  "email",
-  // Only to confirm an API 401 at /oauth/user/info with the same token.
-  // https://www.zoho.com/accounts/protocol/oauth/web-apps/authorization.html
-  "AaaServer.profile.READ",
-];
+const IDENTITY_SCOPES = ["openid", "email"];
 
 const SITE = {
   example: "zoho.eu",
   kind: "host",
-  name: `Your Zoho data centre: ${DATA_CENTRES.join(", ")}`,
+  name: "Your Zoho data centre",
 } as const;
 
 /**
@@ -75,24 +69,28 @@ export const zoho = (product: {
   // is found, for connect's Connections page.
   connecting: {
     app_from: {
-      how: "In your data centre’s Zoho API Console, add a Server-based Application. Copy the redirect URI shown here exactly. Use the client ID and secret for that data centre.",
+      how: "Press Add Client, then Server-based Applications. Give it any name and homepage, and paste the redirect address from here under Authorized Redirect URIs. Press Create. The Client Secret tab shows the client ID and the client secret.",
       url: "https://api-console.zoho.com/",
     },
     site_from: {
-      how: "Use your Zoho Accounts domain without the accounts prefix, for example zoho.eu in Europe or zohocloud.ca in Canada.",
+      how: "It is the end of the address you use Zoho at: zoho.eu in Europe, zoho.com in the United States.",
       url: "https://help.zoho.com/portal/en/kb/accounts/manage-your-zoho-account/articles/data-center-for-zoho-account",
     },
   },
   id: product.id,
   identity: {
-    confirm_url: "https://accounts.{site}/oauth/user/info",
+    // Answers 401 for a token Zoho no longer takes, and needs no scope beyond openid.
+    confirm_url: "https://accounts.{site}/oauth/v2/userinfo",
     from: "id_token",
     id: "sub",
-    issuer: "accounts.{site}",
+    // Zoho's guide shows the first in an ID token; each data centre's
+    // /.well-known/openid-configuration announces the second.
+    issuer: ["accounts.{site}", "https://accounts.{site}"],
     name: "email",
   },
   name: product.name,
   ...(product.opt_in === true ? { opt_in: true } : {}),
   site: SITE,
-  suite: { id: "zoho", name: "Zoho" },
+  // Named for the one product there is. The id stays: the app a person gave is kept under it.
+  suite: { id: "zoho", name: "Zoho People" },
 });

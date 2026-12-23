@@ -24,6 +24,9 @@ export interface Answer {
   readonly body: unknown;
 }
 
+/** How an ID token writes its issuer: as Zoho's guide shows it, or as its discovery document does. */
+export type Issuer = "host" | "address";
+
 // Zoho answers a refused token request with 200 and an error field.
 const refused = (error: string): Answer => ({ body: { error }, status: 200 });
 
@@ -31,7 +34,12 @@ const token = () => `1000.${randomBytes(16).toString("hex")}`;
 
 // https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html
 // The regional issuer and example claims, with a synthetic signature for the direct token response.
-const idToken = (client: Client, person: Person, domain: string) => {
+const idToken = (
+  client: Client,
+  person: Person,
+  domain: string,
+  issuer: Issuer
+) => {
   const issued = Math.floor(Date.now() / 1000);
   const claims = {
     name: person.first,
@@ -41,7 +49,8 @@ const idToken = (client: Client, person: Person, domain: string) => {
     email_verified: true,
     exp: issued + 3600,
     iat: issued,
-    iss: `accounts.${domain}`,
+    iss:
+      issuer === "host" ? `accounts.${domain}` : `https://accounts.${domain}`,
     sub: person.subject,
   };
   const header = Buffer.from(
@@ -59,8 +68,18 @@ export const accounts = (options: {
   readonly domain: string;
   /** What `location` the callback carries, as Zoho's multi-DC sign-in does. */
   readonly location: string;
+  readonly issuer?: Issuer;
+  /** Answer only the product's scopes, leaving out those the ID token itself shows. */
+  readonly quiet?: boolean;
 }) => {
-  const { client, domain, location, person } = options;
+  const {
+    client,
+    domain,
+    issuer = "host",
+    location,
+    person,
+    quiet = false,
+  } = options;
   const codes = new Map<string, { redirect: string; scopes: string[] }>();
   const refresh = new Map<string, string[]>();
   /** Access tokens, with the scopes they carry. */
@@ -73,11 +92,13 @@ export const accounts = (options: {
       access_token: accessToken,
       api_domain: `https://www.zohoapis.${domain.replace(/^zoho\./u, "")}`,
       expires_in: 3600,
-      scope: scopes.join(" "),
+      scope: scopes
+        .filter((scope) => !quiet || scope.startsWith("ZOHOPEOPLE."))
+        .join(" "),
       token_type: "Bearer",
     };
     if (withRefresh && scopes.includes("openid") && scopes.includes("email")) {
-      answer.id_token = idToken(client, person, domain);
+      answer.id_token = idToken(client, person, domain, issuer);
     }
     if (withRefresh) {
       const refreshToken = token();
@@ -150,14 +171,14 @@ export const accounts = (options: {
       body: string,
       authorization?: string
     ): Answer | undefined => {
-      if (method === "GET" && url.pathname === "/oauth/user/info") {
+      if (method === "GET" && url.pathname === "/oauth/v2/userinfo") {
         const scopes = scopesOf(authorization);
         if (scopes === undefined) {
           return { body: {}, status: 401 };
         }
         return {
           body: {},
-          status: scopes.includes("AaaServer.profile.READ") ? 200 : 403,
+          status: scopes.includes("openid") ? 200 : 403,
         };
       }
       if (method === "GET" && url.pathname === "/oauth/v2/auth") {

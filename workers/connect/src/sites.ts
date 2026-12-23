@@ -274,6 +274,14 @@ export const whyNotSite = (service: Service): Said | undefined => {
   ) {
     return say("sites.issuer");
   }
+  // One data centre's token must never name an account at another.
+  if (
+    service.identity?.issuer !== undefined &&
+    !Predicate.isString(service.identity.issuer) &&
+    !service.identity.issuer.every((value) => value.includes(PLACE))
+  ) {
+    return say("sites.token-issuers");
+  }
   return isSite(service, site.example)
     ? undefined
     : say("sites.example", {
@@ -293,6 +301,21 @@ const fillOptional = <K extends string>(
     ? {}
     : // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- one key, typed by K
       ({ [key]: fill(address, site) } as Record<K, string>);
+
+/** The iss values an account's ID token may carry, each at its own site. */
+const issuersAt = (
+  issuer: NonNullable<Service["identity"]>["issuer"],
+  site: string
+) => {
+  if (issuer === undefined) {
+    return {};
+  }
+  return {
+    issuer: Predicate.isString(issuer)
+      ? fill(issuer, site)
+      : issuer.map((value) => fill(value, site)),
+  };
+};
 
 /** A description's sign-in with the site in its addresses. */
 const authAt = (auth: Service["auth"], site: string): Service["auth"] => {
@@ -353,11 +376,7 @@ export const atSite = <S extends Service>(
             ...identity,
             ...fillOptional("url", identity.url, site),
             ...fillOptional("confirm_url", identity.confirm_url, site),
-            ...fillOptional(
-              "issuer",
-              Predicate.isString(identity.issuer) ? identity.issuer : undefined,
-              site
-            ),
+            ...issuersAt(identity.issuer, site),
           },
         }),
   };

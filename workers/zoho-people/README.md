@@ -38,23 +38,31 @@ Entry `default-zoho-people` in the default Compose namespace (`zoho-people` when
 
 ### Connecting Zoho People
 
-Open **Connections → Zoho → Zoho People** and sign in at the account’s data centre. Connect reads [Zoho’s OpenID Connect ID token](https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html) directly from the token endpoint. The stable `sub` claim identifies the account. The worker uses `email` to find the employee record. An older connection identified by `ZUID` may need a fresh connection if the subject differs.
+Zoho People takes OAuth only: its [API guide](https://www.zoho.com/people/api/oauth-steps.html) offers no API key. Whoever runs the engine makes one app at Zoho, once:
 
-**OAuth setup.** The [Zoho suite](https://github.com/JustYannicc/iii-workers/tree/main/packages/zoho-suite) uses a [Server-based Application](https://www.zoho.com/accounts/protocol/oauth-setup.html) in the [Zoho API Console](https://api-console.zoho.com/). The operator registers Connect’s exact redirect URI and supplies the client ID and secret in Connect for the account’s [data centre](https://help.zoho.com/portal/en/kb/accounts/manage-your-zoho-account/articles/data-center-for-zoho-account). Use the domain after `accounts.` as the site. For example, `zoho.eu` selects `accounts.zoho.eu` and `people.zoho.eu`.
+1. Open the [Zoho API Console](https://api-console.zoho.com/) and press **Add Client** (**Get Started** when there is none yet), then **Server-based Applications**.
+2. Give it any name and homepage. Under **Authorized Redirect URIs**, paste the redirect address the **Zoho People** row in **Connections** shows.
+3. Press **Create**. The **Client Secret** tab shows the client ID and the client secret.
+4. On the row, press **Set up the app** and give both, with the [data centre](https://help.zoho.com/portal/en/kb/accounts/manage-your-zoho-account/articles/data-center-for-zoho-account): the end of the address Zoho is used at, such as `zoho.eu`, which selects `accounts.zoho.eu` and `people.zoho.eu`. Then sign in at Zoho and press **Accept**.
 
-[Zoho People’s OAuth guide](https://www.zoho.com/people/api/oauth-steps.html) describes offline access and consent. Access tokens last one hour. [Refresh tokens](https://www.zoho.com/people/api/oauth-tokenvalidity.html) have no fixed expiry and can be revoked. Zoho [keeps up to 20 per user per client](https://www.zoho.com/accounts/protocol/oauth/token-limits.html) and invalidates the oldest when another is issued.
+A [Self Client](https://www.zoho.com/accounts/protocol/oauth/self-client/authorization-code-flow.html) needs no redirect address, but a code to generate and paste within minutes for each account, so this worker does not use one.
 
-The suite requests two identity scopes, one profile scope and four [Zoho People scopes](https://www.zoho.com/people/api/scopes.html).
+Connect reads [Zoho’s OpenID Connect ID token](https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html) directly from the token endpoint. The stable `sub` claim identifies the account. The worker uses `email` to find the employee record.
+
+Access tokens last one hour and are renewed by Connect. [Refresh tokens](https://www.zoho.com/people/api/oauth-tokenvalidity.html) have no fixed expiry and can be revoked. Zoho [keeps up to 20 per user per client](https://www.zoho.com/accounts/protocol/oauth/token-limits.html) and invalidates the oldest when another is issued.
+
+The sign-in asks for everything Zoho People’s API can do that this worker’s sources name, so no function added later needs another sign-in:
 
 | Scope | For |
 | --- | --- |
-| `openid` | An ID token with the account’s stable subject |
-| `email` | The email address used for employee lookups |
-| `AaaServer.profile.READ` | Confirm an API 401 at the regional Accounts server before renewing or asking for sign-in |
+| `openid`, `email` | Whose account it is, and the email address used for employee lookups |
 | `ZOHOPEOPLE.attendance.ALL` | Attendance, entries, check-in and out, regularization |
-| `ZOHOPEOPLE.timetracker.ALL` | Time logs, timers, jobs, projects, clients, timesheets |
+| `ZOHOPEOPLE.timetracker.CREATE`, `.READ`, `.UPDATE`, `.DELETE` | Time logs, timers, jobs, projects, clients, timesheets |
 | `ZOHOPEOPLE.leave.ALL` | Leave requests, balances, holidays |
-| `ZOHOPEOPLE.forms.READ` | The employee record, for a balance and `employees::get` |
+| `ZOHOPEOPLE.forms.CREATE`, `.READ`, `.UPDATE` | The employee record, for a balance and `employees::get`; other forms, for later functions |
+| `ZOHOPEOPLE.employee.ALL`, `ZOHOPEOPLE.payroll.ALL` | For later functions |
+
+Zoho’s [scope list](https://www.zoho.com/people/api/scopes.html) also names `dashboard` and `automation`. They are not asked for: no function of the API reference this worker follows uses them, and one scope Zoho does not take would refuse the whole sign-in.
 
 What a person may do still depends on their role in Zoho People: a scope never grants more than the web app would.
 

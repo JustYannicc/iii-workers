@@ -956,7 +956,7 @@ export const Service = Schema.Struct({
       issuer: Schema.optionalKey(
         Schema.Union([Schema.String, Schema.Array(Schema.String)]).annotate({
           description:
-            "For id_token, the exact iss value, with {site} for a regional issuer, or a list for a service without sites.",
+            "For id_token, the exact iss value, or a list when the service writes it in several ways. For a service with sites, {site} stands for the account's own; a list must hold it in every value.",
         })
       ),
       id: Schema.String.annotate({
