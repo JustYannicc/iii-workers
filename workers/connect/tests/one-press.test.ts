@@ -844,3 +844,72 @@ test("workers updated in turn may ask differently for a while, at the same addre
     })
   );
 });
+
+const remove = (service: string, account: string) =>
+  removeAccountLive.handler({ account, service });
+const rename = (service: string, account: string, to: string) =>
+  renameAccountLive.handler({ account, service, to });
+
+for (const [steps, happens, expected] of [
+  [
+    "renamed away in the first suite",
+    Effect.gen(function* one() {
+      yield* pressAs("u-ada", "main", ["projects"]);
+      yield* rename("google", "main", "work");
+      yield* pressAs("u-bob", "main");
+    }),
+    ["google main-2 u-bob", "google work u-ada", "google-cloud main u-ada"],
+  ],
+  [
+    "removed from the first suite",
+    Effect.gen(function* two() {
+      yield* pressAs("u-ada", "main", ["projects"]);
+      yield* remove("google", "main");
+      yield* pressAs("u-bob", "main");
+    }),
+    ["google main-2 u-bob", "google-cloud main u-ada"],
+  ],
+  [
+    "someone new in a suite kept apart, named by nobody",
+    Effect.gen(function* three() {
+      yield* pressAs("u-ada", "main");
+      provider.person = { email: "bob@example.com", id: "u-bob" };
+      yield* press({ service: "projects", services: ["projects"] });
+    }),
+    ["google main u-ada", "google-cloud main-2 u-bob"],
+  ],
+  [
+    "renamed to it in a suite kept apart",
+    Effect.gen(function* four() {
+      yield* pressAs("u-ada", "main");
+      yield* pressAs("u-bob", "bob", ["projects"]);
+      const refused = yield* rename("google-cloud", "bob", "main").pipe(
+        Effect.flip
+      );
+      assert.equal(refused._tag, "NameTaken");
+    }),
+    ["google bob u-bob", "google main u-ada", "google-cloud bob u-bob"],
+  ],
+  [
+    "left only in a third suite",
+    Effect.gen(function* five() {
+      yield* pressAs("u-ada", "main", ["sleep"]);
+      yield* remove("google", "main");
+      yield* pressAs("u-bob", "main", ["projects"]);
+    }),
+    [
+      "google main-2 u-bob",
+      "google-cloud main-2 u-bob",
+      "google-health main u-ada",
+    ],
+  ],
+] as const) {
+  test(`a name stays one person's: ${steps}`, async () => {
+    await world()(
+      Effect.gen(function* stays() {
+        yield* happens;
+        assert.deepEqual(yield* whose, expected);
+      })
+    );
+  });
+}
