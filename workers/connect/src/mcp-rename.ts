@@ -10,7 +10,7 @@ import { accountsOf } from "./mcp-account-rows.ts";
 import { refused } from "./mcp-client-calls.ts";
 import { inventory } from "./mcp-inventory.ts";
 import { serverName } from "./mcp-names.ts";
-import { mcpTitles } from "./mcp-titles.ts";
+import { whyNotTitle } from "./mcp-titles.ts";
 
 export const mcpAccountsRenameLive = implement(
   mcpAccountsRename,
@@ -25,15 +25,14 @@ export const mcpAccountsRenameLive = implement(
         yield* serviceIds,
         records.filter((record) => record.service === service.id),
         listed,
-        snapshot?.servers ?? []
+        snapshot?.servers
       );
       if (!rows.some((row) => row.label === label && row.by === "connect")) {
         return yield* refused("not_connects");
       }
-      const others = rows.filter((row) => row.label !== label);
-      const shown = mcpTitles(service.name, rows);
-      if (others.some((row) => shown.get(row.label) === title)) {
-        return yield* refused("title_taken");
+      const problem = whyNotTitle(service.name, rows, label, title);
+      if (problem !== undefined) {
+        return yield* refused(problem);
       }
       const renamed = yield* mcpAccounts.modify(
         serverName(service.id, label),

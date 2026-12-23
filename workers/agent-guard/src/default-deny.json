@@ -340,6 +340,10 @@
     "why": "The MCP door's clients: a bearer is made, and the digests that let one in are listed."
   },
   {
+    "glob": "connect::mcp-accounts::*",
+    "why": "An MCP server's accounts: adding one approves it in mcp-client, and signing out, naming and removing one are the person's."
+  },
+  {
     "glob": "connect::engine-clients::*",
     "why": "The signed-in listener's clients: a bearer is made, and the digests and functions that let one in are listed."
   },

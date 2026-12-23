@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 
 import { fingerprintOf, setUpByHand } from "connect/testing";
 import { Effect, Exit, Option } from "effect";
+import { call } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { mcpAccounts } from "../src/mcp-account-records.ts";
@@ -29,6 +31,9 @@ const PRINT = fingerprintOf(ENTRY);
 
 const add = (label: string) =>
   mcpAccountsAddLive.handler({ label, service: "cloudflare" });
+/** An add the page says goes on with an account its list shows. */
+const resume = (label: string) =>
+  mcpAccountsAddLive.handler({ label, resume: true, service: "cloudflare" });
 
 test("an account is put, approved by name and its checked fingerprint, and its sign-in's address answered", async () => {
   const { mcp, run } = mcpWorld();
@@ -199,13 +204,13 @@ test.each([
   "mcp-client::servers::approve",
   "mcp-client::login::start",
 ])(
-  "an add stopped at %s picks up on the next try, never putting twice or approving another entry",
+  "an add stopped at %s picks up when it is resumed, never putting twice or approving another entry",
   async (step) => {
     const { mcp, run } = mcpWorld();
     mcp.breaks.set(step, "down");
     assert.ok(Exit.isFailure(await run(add("work"))));
     mcp.breaks.clear();
-    const again = await run(add("work"));
+    const again = await run(resume("work"));
     assert.ok(Exit.isSuccess(again), String(again));
     assert.equal(mcp.servers.size, 1);
     assert.equal(mcp.servers.get("cloudflare-work")?.fingerprint, PRINT);
@@ -240,7 +245,7 @@ test("a retry after the server's address changed is refused: the record is for t
       },
     },
   ]);
-  assert.equal(refusalOf(await world.run(add("work"))).code, "changed");
+  assert.equal(refusalOf(await world.run(resume("work"))).code, "changed");
   assert.deepEqual(world.mcp.approvals, []);
 });
 
@@ -263,7 +268,7 @@ test("a sign-in address outside the server's declared origins is not handed to t
   assert.equal(refusalOf(await run(add("work"))).code, "sign_in_unavailable");
   // A declared sign-in origin is fine.
   mcp.authorizeOrigin = "https://dash.example.com";
-  const exit = await run(add("work"));
+  const exit = await run(resume("work"));
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.match(exit.value.authorize_url, /^https:\/\/dash\.example\.com\//u);
 });
@@ -291,4 +296,54 @@ test("the whole server name can be 24 characters, including the prefix", async (
   const { run } = mcpWorld();
   assert.ok(Exit.isSuccess(await run(add("a".repeat(13)))));
   assert.equal(refusalOf(await run(add("a".repeat(14)))).code, "label_invalid");
+});
+
+test("a new add never lands on an account that is there already, signed in or not", async () => {
+  const { mcp, run } = mcpWorld();
+  assert.ok(Exit.isSuccess(await run(add("main"))));
+  mcp.calls.length = 0;
+  // Another page, whose list is from before: its sign-in is under way.
+  assert.equal(refusalOf(await run(add("main"))).code, "label_taken");
+  // One whose entry went, while connect still keeps the account.
+  mcp.servers.delete("cloudflare-main");
+  assert.equal(refusalOf(await run(add("main"))).code, "label_taken");
+  assert.ok(!mcp.calls.includes("mcp-client::managed::put"));
+  assert.ok(!mcp.calls.includes("mcp-client::login::start"));
+  assert.ok(Exit.isSuccess(await run(resume("main"))));
+  assert.equal(mcp.servers.size, 1);
+});
+
+test("of two new adds of one label at the same time, one goes through", async () => {
+  const { mcp, run } = mcpWorld();
+  const exit = await run(
+    Effect.all([Effect.exit(add("main")), Effect.exit(add("main"))], {
+      concurrency: "unbounded",
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [first, second] = exit.value;
+  assert.equal([first, second].filter(Exit.isSuccess).length, 1);
+  assert.equal(
+    refusalOf(Exit.isSuccess(first) ? second : first).code,
+    "label_taken"
+  );
+  assert.equal(
+    mcp.calls.filter((id) => id === "mcp-client::login::start").length,
+    1
+  );
+});
+
+test("a label whose record cannot be read is taken, not free", async () => {
+  const { mcp, run } = mcpWorld();
+  const kept = await run(
+    call(stateSet, {
+      key: "cloudflare-main",
+      scope: "connect.mcp-accounts",
+      value: { from: "another version" },
+    })
+  );
+  assert.ok(Exit.isSuccess(kept), String(kept));
+  assert.equal(refusalOf(await run(add("main"))).code, "label_taken");
+  assert.equal(refusalOf(await run(resume("main"))).code, "cant_check");
+  assert.equal(mcp.servers.size, 0);
 });

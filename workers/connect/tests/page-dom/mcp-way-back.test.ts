@@ -375,6 +375,8 @@ test("right after a sign-in the row says Checking… until the list has answered
   await vi.waitFor(() => {
     assert.match(page.text(), /CloudflareChecking….*CloudflareChecking…/u);
   });
+  // The list may miss an account until it has answered.
+  assert.equal(page.button("Add another Cloudflare account").disabled, true);
   assert.doesNotMatch(page.text(), /Not connected|Needs sign-in/u);
   await page.listed("connected");
   await vi.waitFor(() => {
@@ -401,3 +403,96 @@ test("a sign-in that failed names the account as its row does, never by its labe
     assert.match(page.text(), /CloudflareNeeds sign-in/u);
   });
 });
+
+/** The page whose add leaves main behind, with the list's next answer held back. */
+const heldList = async (add: "fails" | "starts") => {
+  const reply = answers([]);
+  const reread = Promise.withResolvers<null>();
+  let added = false;
+  const client = fakeConsole(async (id, payload) => {
+    if (id === "connect::services::list") {
+      return { services: [service("cloudflare", "Cloudflare", "mcp_client")] };
+    }
+    if (id === "connect::accounts::attempt") {
+      return await Promise.withResolvers<never>().promise;
+    }
+    if (id === "connect::mcp-accounts::add") {
+      added = true;
+      if (add === "fails") {
+        throw typedFailure(id, {
+          _tag: "McpAccountRefused",
+          code: "sign_in_unavailable",
+        });
+      }
+      return { attempt: ATTEMPT, authorize_url: AUTHORIZE, label: "main" };
+    }
+    if (id === "connect::mcp-accounts::list") {
+      if (added) {
+        await reread.promise;
+      }
+      return {
+        services: [
+          {
+            accounts: added
+              ? [
+                  {
+                    by: "connect",
+                    label: "main",
+                    server: "cloudflare-main",
+                    state: "sign_in_again",
+                  },
+                ]
+              : [],
+            guard: "ready",
+            guard_glob: "mcp::cloudflare-*::*",
+            mcp_client: "ready",
+            service: "cloudflare",
+          },
+        ],
+      };
+    }
+    return reply(id, payload);
+  });
+  const page = await mountConnections(client, { panels: true });
+  await vi.waitFor(() => {
+    assert.equal(page.button("Connect Cloudflare").disabled, false);
+  });
+  return {
+    ...page,
+    adds: () =>
+      page.calls.filter(
+        ({ functionId }) => functionId === "connect::mcp-accounts::add"
+      ).length,
+    release: async () => {
+      await act(async () => {
+        reread.resolve(null);
+        await reread.promise;
+      });
+    },
+  };
+};
+
+test.each(["fails", "starts"] as const)(
+  "after an add that %s, Connect stays off until the list shows what it left, so no second account is made",
+  async (add) => {
+    const page = await heldList(add);
+    await page.press("Connect Cloudflare");
+    await vi.waitFor(() => {
+      assert.match(
+        page.container.textContent,
+        add === "fails" ? /couldn't be started/u : /Finish signing in to/u
+      );
+    });
+    assert.equal(page.button("Connect Cloudflare").disabled, true);
+    await page.press("Connect Cloudflare");
+    assert.equal(page.adds(), 1);
+    await page.release();
+    await vi.waitFor(() => {
+      page.button("Sign in again to Cloudflare");
+      assert.equal(
+        page.button("Add another Cloudflare account").disabled,
+        false
+      );
+    });
+  }
+);
