@@ -5,8 +5,8 @@ import { randomBytes } from "node:crypto";
 
 import type { Deferred } from "effect";
 
+import type { Page } from "./document.ts";
 import type { HeldCall } from "./gate.ts";
-import type { Page } from "./page.ts";
 
 const TOKEN_BYTES = 24;
 export const LASTS_MS = 10 * 60_000;
@@ -16,6 +16,8 @@ export interface Ticket {
   readonly held: HeldCall;
   /** Whether the page offered Allow for it. */
   readonly mayAllow: boolean;
+  /** Whether it also offered Allow for the rest of the chat. */
+  readonly mayAlways: boolean;
 }
 
 /** A showing, and what its one answer led to once that was given. */

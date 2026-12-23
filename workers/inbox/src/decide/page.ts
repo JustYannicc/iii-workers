@@ -1,61 +1,12 @@
-// The page itself: plain HTML without scripts, readable on a phone. Everything a call holds is
-// shown as text.
-import type { HeldCall, Outcome } from "./gate.ts";
+// What the pages say about held calls. Everything a call holds is shown as text.
+import { alwaysSection, ENDS } from "./always-page.ts";
+import type { Always } from "./always.ts";
+import { escape, page, paragraph } from "./document.ts";
+import type { Page } from "./document.ts";
+import type { Answer, HeldCall, Told } from "./gate.ts";
 import { DECIDE_PATH, heldId } from "./place.ts";
 import { said, visible } from "./shown.ts";
 import type { Blocked, Shown } from "./shown.ts";
-
-export interface Page {
-  readonly status: number;
-  readonly html: string;
-}
-
-export const HEADERS = {
-  "cache-control": "no-store",
-  "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-  "content-type": "text/html; charset=utf-8",
-  "cross-origin-opener-policy": "same-origin",
-  // The form still carries its Origin, which a browser sends as "null" under no-referrer.
-  "referrer-policy": "same-origin",
-  "x-content-type-options": "nosniff",
-} as const;
-
-const STYLE = `
-:root{color-scheme:light dark;--ink:#1b1b1d;--muted:#5f5d58;--ground:#fbfaf7;--line:#d9d6cf;--allow:#0b6b45;--deny:#a02c22}
-@media (prefers-color-scheme:dark){:root{--ink:#e8e6e1;--muted:#a3a098;--ground:#0c0c0d;--line:#33333a;--allow:#7fe3b5;--deny:#ff9a8d}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--ground);color:var(--ink);font:1rem/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:42rem;margin:0 auto;padding:1.5rem 1rem 3rem}
-h1{font-size:1.5rem;line-height:1.25;margin:0 0 1rem;overflow-wrap:anywhere}
-p{margin:0 0 1rem;overflow-wrap:anywhere}
-dt{color:var(--muted);font-size:.875rem;margin-top:1rem;white-space:break-spaces;overflow-wrap:anywhere}
-dd{margin:.125rem 0 0;white-space:break-spaces;overflow-wrap:anywhere}
-.note{border:1px solid var(--deny);padding:.75rem 1rem;margin:1.5rem 0}
-.note p:last-child{margin:0}
-form{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-top:2rem}
-button{min-height:3.25rem;font-family:inherit;font-size:1.0625rem;font-weight:600;line-height:1;color:var(--ink);background:transparent;border:2px solid var(--deny);border-radius:.375rem;cursor:pointer}
-button[value=allow]{border-color:var(--allow)}
-button:only-of-type{grid-column:1/-1}
-a,button:focus-visible{color:var(--ink)}
-:focus-visible{outline:3px solid var(--muted);outline-offset:2px}
-li{margin:0 0 .75rem}ul{padding-left:1.25rem}
-`;
-
-const escape = (text: string) =>
-  text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-
-const page = (status: number, title: string, body: string): Page => ({
-  html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${STYLE}</style></head><body><main><h1>${escape(title)}</h1>${body}</main></body></html>`,
-  status,
-});
-
-const paragraph = (text: string) => `<p>${escape(text)}</p>`;
 
 export const notYours = page(
   403,
@@ -163,19 +114,34 @@ const news = (held: HeldCall, reached: "changed" | "opened") => {
     : `<div class="note">${lines.map(paragraph).join("")}</div>`;
 };
 
-/** The answers, or after an answer that was not sent a link to them: a late second tap decides nothing. */
-const answers = (held: HeldCall, token: string | undefined, allow: string) =>
-  token === undefined
-    ? `<p><a href="${linkTo(held)}">Answer this</a></p>`
-    : `<form method="post" action="${DECIDE_PATH}"><input type="hidden" name="token" value="${escape(token)}"><button name="decision" value="deny">Deny</button>${allow}</form>`;
+/** One token for one answer, and which answers it takes. */
+export interface Offer {
+  readonly token: string;
+  readonly mayAlways: boolean;
+}
 
-/** One held call, with Allow only when all of it is on the page. Without a token it changed under an open page. */
-export const heldPage = (
+/** What the wider answer covers, said before it can be given. */
+const always = (held: HeldCall) =>
+  `<p>Or stop being asked: every later call of ${escape(visible(held.function_id))} in this chat then runs without asking, whatever it does, also when it sends, buys or deletes something. ${ENDS}</p><button name="decision" value="always">Allow in this chat from now on</button>`;
+
+/** The answers, or after an answer that was not sent a link to them: a late second tap decides nothing. */
+const answers = (
   held: HeldCall,
-  shown: Shown,
-  token?: string
-): Page => {
-  const reached = token === undefined ? "changed" : "opened";
+  offer: Offer | undefined,
+  mayAllow: boolean
+) => {
+  if (offer === undefined) {
+    return `<p><a href="${linkTo(held)}">Answer this</a></p>`;
+  }
+  const allow = mayAllow
+    ? `<button name="decision" value="allow">Allow once</button>${offer.mayAlways ? always(held) : ""}`
+    : "";
+  return `<form method="post" action="${DECIDE_PATH}"><input type="hidden" name="token" value="${escape(offer.token)}"><button name="decision" value="deny">Deny</button>${allow}</form>`;
+};
+
+/** One held call, with Allow only when all of it is on the page. Without an offer it changed under an open page. */
+export const heldPage = (held: HeldCall, shown: Shown, offer?: Offer): Page => {
+  const reached = offer === undefined ? "changed" : "opened";
   if (shown.blocked.includes("started")) {
     return page(
       200,
@@ -187,15 +153,11 @@ export const heldPage = (
   const blocked =
     reasons.length === 0
       ? ""
-      : `<div class="note">${reasons.map(paragraph).join("")}${paragraph("You can only deny it here.")}</div>`;
-  const allow =
-    reasons.length === 0
-      ? '<button name="decision" value="allow">Allow once</button>'
-      : "";
+      : `<div class="note">${reasons.map(paragraph).join("")}${paragraph("It can only be denied.")}</div>`;
   return page(
     200,
     titleOf(held),
-    `${news(held, reached)}${details(held, shown)}${blocked}${answers(held, token, allow)}`
+    `${news(held, reached)}${details(held, shown)}${blocked}${answers(held, offer, reasons.length === 0)}`
   );
 };
 
@@ -214,40 +176,58 @@ const links = (held: readonly HeldCall[]) =>
       ""
     )}</ul>${held.length > MOST_LINKS ? paragraph(`${held.length - MOST_LINKS} older ones are not listed here.`) : ""}`;
 
-export const listPage = (held: readonly HeldCall[]): Page => {
+/** What waits, and what goes through without asking; undefined when that can't be read. */
+export const listPage = (
+  held: readonly HeldCall[],
+  granted: readonly Always[] | undefined,
+  now: number
+): Page => {
   const waiting = held.filter((each) => each.approved !== true);
   const released = held.filter((each) => each.approved === true);
   const unknown =
     released.length === 0
       ? ""
       : `<h2>Allowed, not known whether it ran</h2>${paragraph("Nothing to decide here. Check the result where it would show.")}${links(released)}`;
+  const rest = `${unknown}${alwaysSection(granted, now)}`;
   return waiting.length === 0
-    ? page(200, "Nothing is waiting", unknown)
-    : page(200, "Waiting for you", `${links(waiting)}${unknown}`);
+    ? page(200, "Nothing is waiting", rest)
+    : page(200, "Waiting for you", `${links(waiting)}${rest}`);
 };
 
-const NOT_KNOWN = {
-  allow: page(
+const notKnownWhetherItRan = (more: string) =>
+  page(
     502,
     "Not known whether it ran",
     paragraph(
       "You allowed it and no clear answer came back. It may have run, may still be running, or never started. Nothing is repeated. Check the result where it would show."
-    )
-  ),
-  deny: page(
-    502,
-    "Not known whether your no arrived",
-    paragraph(
-      "Your answer did not run it. Open the link again to see whether it is still waiting."
-    )
-  ),
+    ) + more
+  );
+const denyNotKnown = page(
+  502,
+  "Not known whether your no arrived",
+  paragraph(
+    "Your answer did not run it. Open the link again to see whether it is still waiting."
+  )
+);
+
+/** What became of "from now on", when that was asked for. */
+const wider = (answer: Answer, { always: counts, outcome }: Told) => {
+  if (answer !== "always") {
+    return "";
+  }
+  if (counts) {
+    return `${paragraph("Later calls of this function in this chat run without asking.")}<p>${ENDS} <a href="${DECIDE_PATH}">See what runs without asking</a></p>`;
+  }
+  return outcome === "unknown"
+    ? `<p>Whether later calls run without asking isn't known either. <a href="${DECIDE_PATH}">See what does</a></p>`
+    : paragraph("Later calls of this function still ask.");
 };
 
 /** What the person is told after their answer. */
-export const outcomePage = (
-  decision: "allow" | "deny",
-  outcome: Outcome
-): Page => {
+export const outcomePage = (answer: Answer, told: Told): Page => {
+  const { outcome } = told;
+  const decision = answer === "deny" ? "deny" : "allow";
+  const more = wider(answer, told);
   if (outcome === "settled") {
     return decision === "allow"
       ? page(
@@ -255,7 +235,7 @@ export const outcomePage = (
           "Allowed",
           paragraph(
             "This one call was released. How it went is in the agent's conversation."
-          )
+          ) + more
         )
       : page(
           200,
@@ -273,7 +253,7 @@ export const outcomePage = (
       "Allowed, and it needs another answer",
       paragraph(
         "It asks for something more, such as access to a folder. You get another message, and the same link shows it."
-      )
+      ) + more
     );
   }
   if (outcome === "already_settled") {
@@ -294,5 +274,5 @@ export const outcomePage = (
       )
     );
   }
-  return NOT_KNOWN[decision];
+  return decision === "allow" ? notKnownWhetherItRan(more) : denyNotKnown;
 };

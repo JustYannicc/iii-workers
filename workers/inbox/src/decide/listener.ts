@@ -3,22 +3,26 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { Clock, Deferred, Effect, Option } from "effect";
+import { Clock, Deferred, Effect, Option, Schema } from "effect";
 import { withLogger } from "evlog/effect";
 import { EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
+import { alwaysEnded, alwaysNotEnded, alwaysWasOver } from "./always-page.ts";
+import { alwaysId, alwaysNow, grantedNow } from "./always.ts";
+import { HEADERS } from "./document.ts";
+import type { Page } from "./document.ts";
 import {
   decide,
   decisionOn,
+  endAlways,
   heldCalls,
   heldNamed,
   isSameRequest,
 } from "./gate.ts";
-import type { HeldCall } from "./gate.ts";
+import type { Answer, Found, HeldCall } from "./gate.ts";
 import * as pages from "./page.ts";
-import type { Page } from "./page.ts";
-import { DECIDE_PATH, heldId } from "./place.ts";
+import { ALWAYS_PATH, DECIDE_PATH, heldId } from "./place.ts";
 import type { Place } from "./place.ts";
 import { formOf, isPerson, ownAddresses, postedHere } from "./request.ts";
 import { shownOf } from "./shown.ts";
@@ -29,23 +33,24 @@ const HELD_PATH = new RegExp(`^${DECIDE_PATH}/(?<id>[\\da-f]{32})$`, "u");
 
 const send = (response: ServerResponse, { html, status }: Page) => {
   if (!response.headersSent && !response.destroyed) {
-    response.writeHead(status, pages.HEADERS).end(html);
+    response.writeHead(status, HEADERS).end(html);
   }
 };
 
 /** A page of one held call, with a token of its own for the one answer to exactly this. */
-const present = (held: HeldCall, tickets: Tickets) =>
+const present = ({ held, mayAlways: offered }: Found, tickets: Tickets) =>
   Effect.gen(function* presentHeld() {
     const shown = shownOf(held);
     const mayAllow = shown.blocked.length === 0;
+    const mayAlways = mayAllow && offered;
     const token = tickets.issue(
-      { held, mayAllow },
+      { held, mayAllow, mayAlways },
       yield* Clock.currentTimeMillis
     );
     (yield* EvlogLogger).set({
       decide: { blocked: shown.blocked, function: held.function_id },
     });
-    return pages.heldPage(held, shown, token);
+    return pages.heldPage(held, shown, { mayAlways, token });
   });
 
 const show = (id: string, place: Place, tickets: Tickets) =>
@@ -60,27 +65,31 @@ const show = (id: string, place: Place, tickets: Tickets) =>
  * Sends an answer only while the call asks exactly what the page showed. The gate itself holds an
  * Allow to that; a Deny it would take for whatever waits now.
  */
-const settle = (held: HeldCall, decision: "allow" | "deny", place: Place) =>
+const settle = (held: HeldCall, decision: Answer, place: Place) =>
   Effect.gen(function* settleShown() {
     const id = heldId(held.session_id, held.function_call_id);
     const now = yield* heldNamed(place.key, id);
-    if (Option.isSome(now) && !isSameRequest(held, now.value)) {
+    if (Option.isSome(now) && !isSameRequest(held, now.value.held)) {
       (yield* EvlogLogger).set({
         decide: { decision, function: held.function_id, outcome: "changed" },
       });
-      return pages.heldPage(now.value, shownOf(now.value));
+      return pages.heldPage(now.value.held, shownOf(now.value.held));
     }
-    const outcome = yield* decide(place.key, decisionOn(held, decision)).pipe(
-      Effect.catchCause(() => Effect.succeed("unknown" as const))
+    const told = yield* decide(place.key, decisionOn(held, decision)).pipe(
+      Effect.catchCause(() =>
+        Effect.succeed({ always: false, outcome: "unknown" as const })
+      )
     );
     (yield* EvlogLogger).set({
-      decide: { decision, function: held.function_id, outcome },
+      decide: { decision, function: held.function_id, ...told },
     });
-    return pages.outcomePage(decision, outcome);
+    return pages.outcomePage(decision, told);
   }).pipe(
     // Only the reading above can fail, so nothing was sent.
     Effect.catchCause(() => Effect.succeed(pages.notSent))
   );
+
+const isAnswer = Schema.is(Schema.Literals(["allow", "always", "deny"]));
 
 const answer = (request: IncomingMessage, place: Place, tickets: Tickets) =>
   Effect.gen(function* takeAnswer() {
@@ -89,7 +98,7 @@ const answer = (request: IncomingMessage, place: Place, tickets: Tickets) =>
     }
     const form = yield* Effect.promise(async () => await formOf(request));
     const decision = form?.get("decision");
-    if (form === undefined || (decision !== "allow" && decision !== "deny")) {
+    if (form === undefined || !isAnswer(decision)) {
       return pages.notFromHere;
     }
     const showing = tickets.shownAs(
@@ -102,7 +111,10 @@ const answer = (request: IncomingMessage, place: Place, tickets: Tickets) =>
     if (showing.answered !== undefined) {
       return yield* Deferred.await(showing.answered);
     }
-    if (decision === "allow" && !showing.mayAllow) {
+    if (
+      (decision === "allow" && !showing.mayAllow) ||
+      (decision === "always" && !showing.mayAlways)
+    ) {
       return pages.notFromHere;
     }
     // Nothing between the check above and this line gives way to another post.
@@ -113,13 +125,58 @@ const answer = (request: IncomingMessage, place: Place, tickets: Tickets) =>
     return told;
   });
 
+/**
+ * Ends one approval for the rest of a chat. Its form carries no token: posted by this page or not at
+ * all, and a second tap changes nothing.
+ */
+const takeBack = (request: IncomingMessage, place: Place) =>
+  Effect.gen(function* takeAlwaysBack() {
+    if (!postedHere(request, place.origin)) {
+      return pages.notFromHere;
+    }
+    const form = yield* Effect.promise(async () => await formOf(request));
+    const id = form?.get("always") ?? "";
+    if (id === "") {
+      return pages.notFromHere;
+    }
+    const found = (yield* grantedNow).find((each) => alwaysId(each) === id);
+    if (found === undefined) {
+      return alwaysWasOver;
+    }
+    const { function_id, namespace, session_id } = found;
+    const ended = yield* endAlways(place.key, {
+      function_id,
+      session_id,
+      ...(namespace !== undefined && { namespace }),
+    });
+    (yield* EvlogLogger).set({
+      decide: { ended, function: function_id, taken_back: true },
+    });
+    return ended ? alwaysEnded(function_id) : alwaysNotEnded;
+  });
+
+const list = Effect.gen(function* listAll() {
+  const [held, granted] = yield* Effect.all(
+    [heldCalls, Effect.option(alwaysNow)],
+    { concurrency: 2 }
+  );
+  return pages.listPage(
+    held,
+    Option.getOrUndefined(granted),
+    yield* Clock.currentTimeMillis
+  );
+});
+
 const route = (request: IncomingMessage, place: Place, tickets: Tickets) => {
   const path = request.url ?? "";
   if (request.method === "POST" && path === DECIDE_PATH) {
     return answer(request, place, tickets);
   }
   if (request.method === "GET" && path === DECIDE_PATH) {
-    return heldCalls.pipe(Effect.map(pages.listPage));
+    return list;
+  }
+  if (request.method === "POST" && path === ALWAYS_PATH) {
+    return takeBack(request, place);
   }
   const id = HELD_PATH.exec(path)?.groups?.id;
   return request.method === "GET" && id !== undefined

@@ -22,8 +22,8 @@ import { Effect, Exit, Predicate, Scope } from "effect";
 import { onTestFinished, test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
-import { publicLine } from "../src/decide/gate.ts";
 import { addressOf, pagePlace } from "../src/decide/place.ts";
+import { publicLine } from "../src/decide/signature.ts";
 import { listen } from "../src/decide/socket.ts";
 
 const keyFile = (type: "ed25519" | "x25519") => {
