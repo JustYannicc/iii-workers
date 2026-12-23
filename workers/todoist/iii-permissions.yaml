@@ -5,11 +5,11 @@
 # waits for the person is then up to the deployment's gate and its mode.
 #
 # The worker itself holds these to the person's approval of exactly that call (package
-# person-approval), and refuses without it, since they reach someone or take something others share
-# away for good: the `…-shared` functions, todoist::tasks::assign and ::delete,
-# todoist::comments::update and ::delete, todoist::projects::archive-whole and ::delete,
-# todoist::sections::delete and todoist::labels::delete. Keep them in approval-gate's always_ask,
-# where no mode or grant lifts it.
+# person-approval), and refuses without it, since they reach someone, let others see something, or
+# take something others share away for good: the `…-shared` functions, todoist::tasks::assign and ::delete,
+# todoist::comments::update and ::delete, todoist::projects::archive-whole, ::unarchive-shared and
+# ::delete, todoist::sections::archive-whole and ::delete, and todoist::labels::delete. Keep them in
+# approval-gate's always_ask, where no mode or grant lifts it.
 #
 # Keep todoist::reminders::delete and todoist::filters::delete there too: they reach nobody else, so
 # the worker does not refuse without an approval, but they delete for good.
@@ -50,7 +50,9 @@ rules:
   - todoist::tasks::assign::describe
   - todoist::tasks::delete::describe
   - todoist::projects::archive-whole::describe
+  - todoist::projects::unarchive-shared::describe
   - todoist::projects::delete::describe
+  - todoist::sections::archive-whole::describe
   - todoist::sections::delete::describe
   - todoist::labels::delete::describe
   - todoist::comments::update::describe

@@ -8,7 +8,7 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription } from "person-approval";
 
-import { asAccount, heldTo, quoted } from "./approved.ts";
+import { heldTo, wordsBefore } from "./approved.ts";
 import {
   createFilter,
   deleteFilter,
@@ -17,7 +17,9 @@ import {
   listFilters,
   updateFilter,
 } from "./contracts.ts";
+import { NotWhatWasApproved } from "./fields.ts";
 import { todoist } from "./service.ts";
+import { fitted, quoted } from "./words.ts";
 
 const FiltersAnswer = Schema.Struct({
   filters: Schema.optionalKey(
@@ -110,6 +112,18 @@ const readFilters = (account: string | undefined) =>
       )
     );
 
+/** One saved filter; without it there, nothing is changed. */
+const filterAt = Effect.fnUntraced(function* filterAt(
+  account: string | undefined,
+  id: string
+) {
+  const filters = yield* readFilters(account);
+  return (
+    filters.find((filter) => filter.id === id) ??
+    (yield* new NotWhatWasApproved({ id, reason: "not_there", what: "filter" }))
+  );
+});
+
 export const listFiltersLive = implement(listFilters, ({ account }) =>
   readFilters(account).pipe(Effect.map((filters) => ({ filters })))
 );
@@ -137,20 +151,26 @@ export const createFilterLive = implement(
 export const updateFilterLive = implement(
   updateFilter,
   ({ account, id, ...fields }) =>
-    command(account, {
-      args: { ...fields, id },
-      type: "filter_update",
-    }).pipe(Effect.as({ id }))
+    Effect.gen(function* updating() {
+      const before = yield* wordsBefore(
+        fields,
+        ["name", "description", "query"],
+        filterAt(account, id)
+      );
+      yield* command(account, {
+        args: { ...fields, id },
+        type: "filter_update",
+      });
+      return { id, ...before };
+    })
 );
 
 export const deleteFilterLive = implement(
   deleteFilter,
   ({ account, id, name_now }) =>
     Effect.gen(function* deleting() {
-      const filters = yield* readFilters(account);
-      const found = filters.find((filter) => filter.id === id);
-      yield* heldTo("filter", id, found !== undefined, "not_there");
-      yield* heldTo("filter", id, found?.name === name_now);
+      const { name } = yield* filterAt(account, id);
+      yield* heldTo("filter", id, name === name_now);
       yield* todoist.send({
         account,
         method: "DELETE",
@@ -165,7 +185,12 @@ export const deleteFilterLive = implement(
 export const describeDeleteFilterLive = implementDescription(
   describeDeleteFilter,
   ({ account, id, name_now }: typeof deleteFilter.input.Type) =>
-    `Delete your saved Todoist filter ${quoted(name_now)} (${id}) of ${asAccount(account)} for good; the tasks it showed stay`
+    fitted(
+      (most) =>
+        `Delete your saved Todoist filter ${quoted(name_now, most)} for good; the tasks it showed stay`,
+      account,
+      id
+    )
 );
 
 export const filtersLive = [

@@ -44,6 +44,16 @@ export const Task = Schema.Struct({
 });
 
 export const Project = Schema.Struct({
+  access: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        visibility: Schema.String.annotate({
+          description:
+            "Who sees it: restricted, the people in it; team, everyone in its workspace; public, anyone with its link.",
+        }),
+      })
+    )
+  ),
   color: Schema.optionalKey(Schema.String),
   description: Schema.String,
   id: Id,

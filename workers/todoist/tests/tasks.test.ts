@@ -12,8 +12,14 @@ import {
   getTask,
   listTasks,
   ServiceRefused,
+  updateTask,
 } from "../src/contracts.ts";
-import { createTaskLive, getTaskLive, listTasksLive } from "../src/tasks.ts";
+import {
+  createTaskLive,
+  getTaskLive,
+  listTasksLive,
+  updateTaskLive,
+} from "../src/tasks.ts";
 
 const TASK = {
   added_at: "2026-12-04T10:00:00Z",
@@ -33,7 +39,10 @@ const TASK = {
 };
 
 const withConnect = (answer: Answer | ((sent: Sent) => Answer)) =>
-  connectStandIn(serve(listTasksLive, createTaskLive, getTaskLive), answer);
+  connectStandIn(
+    serve(listTasksLive, createTaskLive, getTaskLive, updateTaskLive),
+    answer
+  );
 
 test("listing tasks asks connect for the account's tasks and keeps the contract's fields", async () => {
   const { run, sent } = withConnect({
@@ -104,6 +113,44 @@ test("creating a task sends only the fields that were given", async () => {
     path: "/api/v1/tasks",
     service: "todoist",
   });
+});
+
+test("changing a task's words hands the old ones back, empty ones too", async () => {
+  const { run, sent } = withConnect({ body: TASK, status: 200 });
+  const result = await run(
+    call(updateTask, { content: "Water them", description: "All", id: "t1" })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, {
+    content: "Water the plants",
+    description: "",
+  });
+  assert.deepEqual(
+    sent.map(({ method }) => method),
+    ["GET", "POST"]
+  );
+});
+
+test("changing a task's labels or its date hands the whole list and the old date back", async () => {
+  const { run } = withConnect({ body: TASK, status: 200 });
+  const labelled = await run(call(updateTask, { id: "t1", labels: [] }));
+  const moved = await run(
+    call(updateTask, { due_date: "2026-12-24", id: "t1" })
+  );
+  assert.ok(labelled._tag === "Success" && moved._tag === "Success");
+  assert.deepEqual(labelled.success.before, { labels: ["home"] });
+  assert.deepEqual(moved.success.before, { due: TASK.due });
+});
+
+test("changing nothing a task says reads nothing first", async () => {
+  const { run, sent } = withConnect({ body: TASK, status: 200 });
+  const result = await run(call(updateTask, { id: "t1", priority: 4 }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.before, undefined);
+  assert.deepEqual(
+    sent.map(({ body, method }) => [method, body]),
+    [["POST", { priority: 4 }]]
+  );
 });
 
 test("an answer Todoist refuses reaches the caller as a typed failure with its status", async () => {

@@ -1,7 +1,7 @@
 // What the tests of the changes share: every function on a test worker with stand-ins for connect
 // and approval-gate, and Todoist's answers as its reference gives them
 // (https://developer.todoist.com/openapi.json: PersonalProjectOrderKeyView, SectionOrderKeyView,
-// LabelOrderKeyRestView, NoteSyncView, NotificationSyncView, ItemSyncView), ids and examples included.
+// WorkspaceProjectOrderKeyView, LabelOrderKeyRestView, NoteSyncView, NotificationSyncView, ItemSyncView), ids and examples included.
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import type { Schema } from "effect";
@@ -17,8 +17,9 @@ import { sectionChangesLive } from "../src/section-changes.ts";
 import { todoist } from "../src/service.ts";
 import { taskChangesLive } from "../src/task-changes.ts";
 
+/** A personal project shared with others: a real account answers `restricted` for those too. */
 export const PROJECT = {
-  access: null,
+  access: { visibility: "restricted" },
   can_assign_tasks: true,
   can_comment: true,
   color: "charcoal",
@@ -43,8 +44,20 @@ export const PROJECT = {
   updated_at: "2025-01-16T10:30:00Z",
   view_style: "list",
 };
+/** A personal project only the person is in. */
+export const OWN_PROJECT = { ...PROJECT, is_shared: false };
+const { inbox_project: _personal, parent_id: _none, ...SHARED } = PROJECT;
+/** A workspace's project (WorkspaceProjectOrderKeyView), whose parent_id Todoist need not give. */
+export const TEAM_PROJECT = {
+  ...SHARED,
+  access: { visibility: "team" },
+  folder_id: null,
+  status: "IN_PROGRESS",
+  workspace_id: "123456",
+};
 /** The project as the worker hands it on: the contract's fields and no others. */
 export const PROJECT_KEPT = {
+  access: { visibility: "restricted" },
   color: "charcoal",
   description: "Tasks for the launch plan",
   id: "6XGgm6PHrGgMpCFX",

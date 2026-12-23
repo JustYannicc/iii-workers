@@ -45,6 +45,8 @@ export interface Change {
   /** The call approved, then made again: its answer, and why the second did not run. */
   readonly approved: () => Promise<Ran & { readonly answer: Json }>;
   readonly line: () => Promise<string>;
+  /** The line with this in place of every text, and the longest names and numbers there are. */
+  readonly longest: (text: string) => Promise<string>;
 }
 
 const reads = ({ method }: Sent) => method === "GET";
@@ -72,7 +74,37 @@ export const always =
   () =>
     one;
 
-export const change = <I, O, E extends { readonly _tag: string }>(spec: {
+/** What a person or somebody else writes as they like. */
+const TEXTS = new Set([
+  "content",
+  "file_name",
+  "name_now",
+  "starts_with",
+  "task_now",
+  "when_now",
+]);
+const LONGEST = new Map<string, Json>([
+  ["account", "a".repeat(24)],
+  ["more_characters", 15_000],
+  ["open_tasks", 12_345],
+  ["sub_tasks", 12_345],
+]);
+const longest = <I extends object>(input: I, text: string): I => {
+  const longer = Object.keys(input).flatMap((key) => {
+    if (key === "sub_projects") {
+      return [[key, Array.from({ length: 300 }, () => text)] as const];
+    }
+    const value = TEXTS.has(key) ? text : LONGEST.get(key);
+    return value === undefined ? [] : [[key, value] as const];
+  });
+  return { ...input, ...Object.fromEntries(longer) };
+};
+
+export const change = <
+  I extends object,
+  O,
+  E extends { readonly _tag: string },
+>(spec: {
   readonly answers: Answer;
   readonly contract: FunctionSpec<I, O, E>;
   readonly describe: FunctionSpec<
@@ -91,6 +123,13 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
   const allow = () => {
     gate.clear();
     gate.allow(contract, input, SESSION);
+  };
+  const lineOf = async (arguments_: I) => {
+    const result = await standIn(NOTHING).run(
+      call(describe, { arguments: arguments_ })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    return result.success.summary;
   };
   const failing = async (worker: ReturnType<typeof standIn>) => {
     const result = await worker.run(call(contract, input, fromSession));
@@ -131,13 +170,8 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
     },
     expected,
     id: contract.id,
-    line: async () => {
-      const result = await standIn(NOTHING).run(
-        call(describe, { arguments: input })
-      );
-      assert.ok(result._tag === "Success");
-      return result.success.summary;
-    },
+    line: async () => await lineOf(input),
+    longest: async (text) => await lineOf(longest(input, text)),
     refused: async () => {
       allow();
       const worker = standIn((sent) =>

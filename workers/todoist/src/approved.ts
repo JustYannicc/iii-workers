@@ -5,13 +5,17 @@ import { SignInRequired } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { NotWhatWasApproved } from "./fields.ts";
+import { refuse } from "./places.ts";
 import { todoist } from "./service.ts";
-import { page } from "./shapes.ts";
+import { page, Section, Task } from "./shapes.ts";
 
-const Named = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
+const Named = Schema.Struct({ id: Schema.String, name: Schema.String });
+
+/** A project, and what Todoist says of where it is. */
+const Placed = Schema.Struct({
+  ...Named.fields,
   parent_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  workspace_id: Schema.optionalKey(Schema.Unknown),
 });
 
 /** Which of an account's things a call names, and the name the person read. */
@@ -53,20 +57,7 @@ export const requireScope = Effect.fnUntraced(function* requireScope(
   }
 });
 
-export const isProject = ({ account, id, name }: Approved) =>
-  todoist
-    .send({
-      account,
-      method: "GET",
-      params: { project: id },
-      path: "/api/v1/projects/{project}",
-    })
-    .pipe(
-      todoist.as(Named),
-      Effect.flatMap((found) => heldTo("project", id, found.name === name))
-    );
-
-export const isSection = ({ account, id, name }: Approved) =>
+export const sectionAt = (account: string | undefined, id: string) =>
   todoist
     .send({
       account,
@@ -74,10 +65,36 @@ export const isSection = ({ account, id, name }: Approved) =>
       params: { section: id },
       path: "/api/v1/sections/{section}",
     })
-    .pipe(
-      todoist.as(Named),
-      Effect.flatMap((found) => heldTo("section", id, found.name === name))
-    );
+    .pipe(todoist.as(Section));
+
+/** The project the person read about, or nothing is changed. */
+export const isProject = Effect.fnUntraced(function* isProject({
+  account,
+  id,
+  name,
+}: Approved) {
+  const found = yield* todoist
+    .send({
+      account,
+      method: "GET",
+      params: { project: id },
+      path: "/api/v1/projects/{project}",
+    })
+    .pipe(todoist.as(Placed));
+  yield* heldTo("project", id, found.name === name);
+  return found;
+});
+
+/** The section the person read about, or nothing is changed. */
+export const isSection = Effect.fnUntraced(function* isSection({
+  account,
+  id,
+  name,
+}: Approved) {
+  const found = yield* sectionAt(account, id);
+  yield* heldTo("section", id, found.name === name);
+  return found;
+});
 
 export const isLabel = ({ account, id, name }: Approved) =>
   todoist
@@ -115,6 +132,20 @@ export const all = Effect.fnUntraced(function* all<T, E, R>(
   return found;
 });
 
+/**
+ * A workspace's project, which has none below it and is below none: Todoist's parent_id is "always
+ * null for workspace projects", and may be left out there.
+ * https://developer.todoist.com/openapi.json, WorkspaceProjectOrderKeyView
+ */
+const isWorkspaces = ({ workspace_id }: typeof Placed.Type) =>
+  (workspace_id ?? null) !== null;
+
+/** What is below a project cannot be told: guessing could take along what the person never read. */
+const unclear = refuse(
+  409,
+  "Todoist did not list the project, or did not say of every project which one it is below, so what goes along is unclear and nothing was changed: read todoist::projects::list, and todoist::projects::list-archived for one that is archived already"
+);
+
 /** The account's projects: those in use, or the archived ones. */
 const projectsAt = (
   account: string | undefined,
@@ -123,7 +154,20 @@ const projectsAt = (
   all((cursor) =>
     todoist
       .send({ account, method: "GET", path, query: { cursor, limit: PAGE } })
-      .pipe(todoist.as(page(Named)))
+      .pipe(todoist.as(page(Placed)))
+  );
+
+/** The open tasks of a project. */
+export const openIn = (account: string | undefined, project_id: string) =>
+  all((cursor) =>
+    todoist
+      .send({
+        account,
+        method: "GET",
+        path: "/api/v1/tasks",
+        query: { cursor, limit: PAGE, project_id },
+      })
+      .pipe(todoist.as(page(Task)))
   );
 
 /** Everything below `id`, however deep. */
@@ -137,11 +181,28 @@ export const below = <
     .filter(({ parent_id }) => parent_id === id)
     .flatMap((child) => [child, ...below(child.id, things)]);
 
-/** The projects in use below one. */
-export const projectsBelow = (account: string | undefined, id: string) =>
-  projectsAt(account, "/api/v1/projects").pipe(
-    Effect.map((projects) => below(id, projects))
-  );
+/** Every project below one, among those listed; fails when the list does not tell. */
+const belowIn = (id: string, projects: readonly (typeof Placed.Type)[]) =>
+  projects.some((project) => project.id === id) &&
+  projects.every(
+    (project) => project.parent_id !== undefined || isWorkspaces(project)
+  )
+    ? Effect.succeed(below(id, projects))
+    : Effect.fail(unclear);
+
+/** Why a project that is in use would not come back from the archive as it was; nothing when it would. */
+export const lostInArchive = Effect.fnUntraced(function* lostInArchive(
+  account: string | undefined,
+  id: string
+) {
+  const projects = yield* projectsAt(account, "/api/v1/projects");
+  const under = yield* belowIn(id, projects);
+  if (under.length > 0) {
+    return "projects_below";
+  }
+  const above = projects.find((project) => project.id === id)?.parent_id;
+  return (above ?? null) === null ? undefined : "below_another";
+});
 
 const sorted = (names: readonly string[]) => JSON.stringify(names.toSorted());
 
@@ -150,31 +211,48 @@ const sorted = (names: readonly string[]) => JSON.stringify(names.toSorted());
  * nothing is changed. A deletion takes archived ones too.
  */
 export const hasSubProjects = Effect.fnUntraced(
-  function* hasSubProjects(project: {
+  function* hasSubProjects(approved: {
     readonly account?: string | undefined;
     readonly archivedToo: boolean;
-    readonly id: string;
     readonly names: readonly string[];
+    readonly project: typeof Placed.Type;
   }) {
-    const { account, archivedToo, id, names } = project;
-    const projects = yield* projectsAt(account, "/api/v1/projects");
-    const archived = archivedToo
-      ? yield* projectsAt(account, "/api/v1/projects/archived")
-      : [];
-    const found = below(id, [...projects, ...archived]);
-    if (sorted(found.map(({ name }) => name)) !== sorted(names)) {
-      yield* new NotWhatWasApproved({
-        id,
-        reason: "sub_projects_differ",
-        what: "project",
-      });
-    }
+    const { account, archivedToo, names, project } = approved;
+    const projects = isWorkspaces(project)
+      ? [project]
+      : [
+          ...(yield* projectsAt(account, "/api/v1/projects")),
+          ...(archivedToo
+            ? yield* projectsAt(account, "/api/v1/projects/archived")
+            : []),
+        ];
+    const found = yield* belowIn(project.id, projects);
+    yield* heldTo(
+      "project",
+      project.id,
+      sorted(found.map(({ name }) => name)) === sorted(names),
+      "sub_projects_differ"
+    );
   }
 );
 
-/** Words as they are: quoted, so a quote or a line break in them cannot be misread. */
-export const quoted = (text: string) => JSON.stringify(text);
-
-/** Which account a call acts for, as the person approving it reads it. */
-export const asAccount = (account: string | undefined) =>
-  account === undefined ? "the default account" : `account ${account}`;
+/**
+ * The words a change replaces, as they are just before it, so that whoever asked can put them back;
+ * nothing when it replaces none. Todoist's null for no notes is the empty text a change takes.
+ */
+export const wordsBefore = <K extends string, E, R>(
+  changes: { readonly [Key in K]?: string | undefined },
+  keys: readonly K[],
+  read: Effect.Effect<{ readonly [Key in K]?: string | null | undefined }, E, R>
+): Effect.Effect<{ before?: Record<string, string> }, E, R> => {
+  const replaced = keys.filter((key) => changes[key] !== undefined);
+  return replaced.length === 0
+    ? Effect.succeed({})
+    : read.pipe(
+        Effect.map((now) => ({
+          before: Object.fromEntries(
+            replaced.map((key) => [key, now[key] ?? ""])
+          ),
+        }))
+      );
+};

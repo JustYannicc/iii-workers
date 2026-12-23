@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, heldTo, quoted } from "./approved.ts";
+import { heldTo } from "./approved.ts";
 import { ENOUGH } from "./comment-contracts.ts";
 import {
   Comment,
@@ -15,6 +15,7 @@ import {
   updateComment,
 } from "./contracts.ts";
 import { todoist } from "./service.ts";
+import { fitted, quoted, sized } from "./words.ts";
 
 const CommentAnswer = Schema.Struct({
   ...Comment.fields,
@@ -77,7 +78,7 @@ const isComment = (approved: {
   readonly starts_with: string;
 }) =>
   readComment(approved.account, approved.id).pipe(
-    Effect.flatMap((found) =>
+    Effect.tap((found) =>
       heldTo(
         "comment",
         approved.id,
@@ -98,8 +99,8 @@ export const updateCommentLive = implement(
   ({ content, ...comment }) =>
     Effect.gen(function* updating() {
       yield* requirePersonApproval(updateComment);
-      yield* isComment(comment);
-      return yield* todoist
+      const { content: old = "" } = yield* isComment(comment);
+      const changed = yield* todoist
         .send({
           account: comment.account,
           body: { content },
@@ -108,6 +109,7 @@ export const updateCommentLive = implement(
           path: "/api/v1/comments/{comment}",
         })
         .pipe(todoist.as(Comment));
+      return { ...changed, before: { content: old } };
     })
 );
 
@@ -125,34 +127,44 @@ export const deleteCommentLive = implement(deleteComment, (comment) =>
   })
 );
 
-/** A comment as the person reads it: all of it, or how it begins and how much follows; and its file. */
-const named = ({
-  file_name,
-  id,
-  more_characters = 0,
-  starts_with,
-}: Omit<typeof deleteComment.input.Type, "account">) => {
-  const file = file_name === undefined ? "" : `the file ${quoted(file_name)}`;
+/** A comment as the person reads it: how it begins, how long it is when that is not all, its file. */
+const named = (
+  {
+    file_name,
+    more_characters = 0,
+    starts_with,
+  }: Omit<typeof deleteComment.input.Type, "account" | "id">,
+  most: number
+) => {
+  const file =
+    file_name === undefined ? "" : `the file ${quoted(file_name, most)}`;
   if (starts_with === "") {
-    return `that is only ${file} (${id})`;
+    return `that is only ${file}`;
   }
-  const words =
-    more_characters === 0
-      ? quoted(starts_with)
-      : `that begins ${quoted(starts_with)} (${more_characters} more ${more_characters === 1 ? "character" : "characters"})`;
-  return `${words} (${id})${file === "" ? "" : ` with ${file}`}`;
+  const words = sized(starts_with, most, more_characters);
+  return file === "" ? words : `${words} with ${file}`;
 };
 
 export const describeUpdateCommentLive = implementDescription(
   describeUpdateComment,
-  ({ account, content, ...comment }: typeof updateComment.input.Type) =>
-    `Change the Todoist comment ${named(comment)} of ${asAccount(account)} to say ${quoted(content)}, for everyone who sees it`
+  ({ account, content, id, ...comment }: typeof updateComment.input.Type) =>
+    fitted(
+      (most) =>
+        `Change the Todoist comment ${named(comment, most)} to say ${sized(content, most)}, for everyone who sees it`,
+      account,
+      id
+    )
 );
 
 export const describeDeleteCommentLive = implementDescription(
   describeDeleteComment,
-  ({ account, ...comment }: typeof deleteComment.input.Type) =>
-    `Delete the Todoist comment ${named(comment)} of ${asAccount(account)} for good, for everyone who sees it`
+  ({ account, id, ...comment }: typeof deleteComment.input.Type) =>
+    fitted(
+      (most) =>
+        `Delete the Todoist comment ${named(comment, most)} for good, for everyone who sees it`,
+      account,
+      id
+    )
 );
 
 export const commentChangesLive = [

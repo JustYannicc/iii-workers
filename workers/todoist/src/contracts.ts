@@ -15,12 +15,16 @@ import {
   ById,
   cursor,
   Done,
+  EMPTY_UNSAID,
   Failure,
+  HANDS_BACK,
   limit,
   optional,
+  replaced,
 } from "./fields.ts";
 import {
   Comment,
+  Due,
   Label,
   NextCursor,
   Project,
@@ -35,15 +39,19 @@ export {
   archiveWholeProject,
   describeArchiveWholeProject,
   describeDeleteProject,
+  describeUnarchiveSharedProject,
   listArchivedProjects,
   listCollaborators,
   unarchiveProject,
+  unarchiveSharedProject,
   updateProject,
 } from "./project-contracts.ts";
 export {
   archiveSection,
+  archiveWholeSection,
   createSection,
   deleteSection,
+  describeArchiveWholeSection,
   describeDeleteSection,
   getSection,
   listArchivedSections,
@@ -226,13 +234,23 @@ const taskChanges = {
 };
 
 export const updateTask = defineFunction({
-  description:
-    "Changes fields of one task of a Todoist account. Fields left out stay as they are. In a shared project its members see the change; nobody is told.",
+  description: `Changes fields of one task of a Todoist account. Fields left out stay as they are; labels replaces the whole list. In a shared project its members see the change; nobody is told. ${HANDS_BACK} ${EMPTY_UNSAID}`,
   error: Failure,
   id: "todoist::tasks::update",
   input: Schema.Struct(taskChanges),
   onBehalf: "nobody_else",
-  output: Task,
+  output: Schema.Struct({
+    ...Task.fields,
+    before: replaced({
+      content: Schema.optionalKey(Schema.String),
+      description: Schema.optionalKey(Schema.String),
+      due: optional(
+        Schema.NullOr(Due),
+        "When it was due, null when it was not: due.string goes back as due_string."
+      ),
+      labels: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
+  }),
 });
 
 export const closeTask = defineFunction({
