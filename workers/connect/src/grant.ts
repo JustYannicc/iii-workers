@@ -188,7 +188,7 @@ export const grantOf = (
         : previous.refreshToken,
     onSome: Redacted.value,
   });
-  return {
+  const grant = {
     access_token: Redacted.value(tokens.accessToken),
     client_id: clientId,
     ...Option.match(tokens.expiresIn, {
@@ -196,11 +196,11 @@ export const grantOf = (
       onSome: (seconds) => ({ expires_at: at + seconds * 1000 }),
     }),
     ...(refresh === undefined ? {} : { refresh_token: refresh }),
-    ...(tokens.refreshExpiresIn === undefined
-      ? {}
-      : { refresh_ends_at: at + tokens.refreshExpiresIn * 1000 }),
     ...(scopes === undefined ? {} : { scopes }),
   };
+  return tokens.refreshExpiresIn === undefined
+    ? grant
+    : { ...grant, refresh_ends_at: at + tokens.refreshExpiresIn * 1000 };
 };
 
 export const expiry = (grant: Grant) =>

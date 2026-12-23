@@ -483,6 +483,25 @@ test("the row takes the focus after a press only if the person has not gone else
   assert.equal(field.value, "net");
 });
 
+test("a new key for an account with an address of its own starts at that address", async () => {
+  const page = await mounted({
+    accounts: [home("search", { site: "search.example.org" })],
+    services: [
+      {
+        ...service("search", "Search", "key"),
+        site: "Its address",
+      },
+    ],
+  });
+  await page.listed(1);
+  await page.press(page.inBlock("Sign in again"));
+  assert.ok(form() !== undefined);
+  const given = [...document.querySelectorAll("input")].map(
+    ({ value }) => value
+  );
+  assert.ok(given.includes("search.example.org"), given.join(", "));
+});
+
 test("closing a key's form leaves the person on the account's row", async () => {
   const page = await mounted({
     accounts: [home("search")],
