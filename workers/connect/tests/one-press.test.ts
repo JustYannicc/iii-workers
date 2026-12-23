@@ -2,7 +2,7 @@
 // each a grant of its own, asked for in turn. What came first is never undone by what comes after.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
 import { CurrentInvocation } from "iii-effect";
 import { stateList } from "iii-effect/state";
 import { afterEach, onTestFinished, test } from "vitest";
@@ -11,6 +11,7 @@ import {
   accountsOf,
   Announce,
   findAccount,
+  needsSignIn,
   onOf,
   publicAccount,
   services,
@@ -30,6 +31,7 @@ import {
   removeClientLive,
 } from "../src/oauth-client-functions.ts";
 import { listClientsLive } from "../src/oauth-client-list.ts";
+import { say } from "../src/said.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -503,7 +505,8 @@ test("a state worker that goes away between two pages ends the press with what i
 });
 
 test("what a later page came to is noted on the account of the press, never on a new one of its name", async () => {
-  await world()(
+  const made = makeWorld();
+  await world(made)(
     Effect.gen(function* reused() {
       const signIns = yield* SignIns;
       const [mail] = ALL;
@@ -516,11 +519,13 @@ test("what a later page came to is noted on the account of the press, never on a
       yield* pressAs("u-bob", "main");
       const before = yield* findAccount("google", "main");
       assert.equal(before.identity.id, "u-bob");
+      const announced = made.events.length;
       yield* signIns.finish({
         error: "access_denied",
         state: next.state,
       });
       assert.deepEqual(yield* findAccount("google", "main"), before);
+      assert.deepEqual(made.events.slice(announced), []);
     })
   );
 });
@@ -558,44 +563,104 @@ test("a later page that gave nothing is announced once more, so every open page 
   );
 });
 
-test("a rename that waited for a sign-in takes along what that one turned on", async () => {
-  const slow = makeWorld({}, ({ payload }, proceed) =>
-    inScope("connect.accounts")(payload)
-      ? Effect.yieldNow.pipe(
-          Effect.repeat({ times: 200 }),
-          Effect.andThen(proceed)
-        )
-      : proceed
-  );
-  await world(slow)(
-    Effect.gen(function* takesAlong() {
-      yield* pressAs("u-ada", "main");
-      const signIns = yield* SignIns;
-      const files = ALL.find(({ id }) => id === "files");
-      assert.ok(files !== undefined);
-      const { url } = yield* signIns.start(files, "main", ["files"]);
-      const answer = provider.consent(url);
-      const [finished] = yield* Effect.all(
-        [
-          signIns.finish(answer).pipe(Effect.exit),
-          renameAccountLive.handler({
-            account: "main",
-            service: "google",
-            to: "work",
-          }),
-        ],
-        { concurrency: "unbounded" }
-      );
-      // Whichever came first, a sign-in that says it is done is on the account.
-      const on = yield* onIn("google", "work");
-      assert.deepEqual(
-        on,
-        Exit.isSuccess(finished) ? ["files", "mail"] : ["mail"]
-      );
-      assert.ok(Exit.isSuccess(finished), "the sign-in had its turn first");
-    })
-  );
-});
+for (const shared of [true, false]) {
+  test(`a rename that waited for a sign-in takes along what that one turned on: a suite ${shared ? "sharing its app" : "with an app of its own"}`, async () => {
+    const suite = shared ? "google" : "office";
+    const [mail, files] = shared ? ["mail", "files"] : ["notes", "photos"];
+    const slow = makeWorld({}, ({ payload }, proceed) =>
+      inScope("connect.accounts")(payload)
+        ? Effect.yieldNow.pipe(
+            Effect.repeat({ times: 200 }),
+            Effect.andThen(proceed)
+          )
+        : proceed
+    );
+    await world(slow)(
+      Effect.gen(function* takesAlong() {
+        const signIns = yield* SignIns;
+        if (!shared) {
+          for (const id of [mail, files]) {
+            yield* services.set(id, member(suite, id));
+          }
+          yield* addClientLive.handler({
+            client_id: "another-app",
+            name: "Another app",
+            suite,
+          });
+        }
+        const first = yield* services.get(mail);
+        const second = yield* services.get(files);
+        assert.ok(Option.isSome(first) && Option.isSome(second));
+        const made = yield* signIns.start(first.value, "main", [mail]);
+        yield* signIns.finish(provider.consent(made.url));
+        const { url } = yield* signIns.start(second.value, "main", [files]);
+        const answer = provider.consent(url);
+        const [finished] = yield* Effect.all(
+          [
+            signIns.finish(answer).pipe(Effect.exit),
+            renameAccountLive.handler({
+              account: "main",
+              service: suite,
+              to: "work",
+            }),
+          ],
+          { concurrency: "unbounded" }
+        );
+        // Whichever came first, a sign-in that says it is done is on the account.
+        const on = yield* onIn(suite, "work");
+        assert.deepEqual(
+          on,
+          Exit.isSuccess(finished) ? [mail, files].toSorted() : [mail]
+        );
+        assert.ok(Exit.isSuccess(finished), "the sign-in had its turn first");
+      })
+    );
+  });
+}
+
+for (const [what, meanwhile] of [
+  [
+    "removed",
+    removeAccountLive.handler({ account: "main", service: "google" }),
+  ],
+  [
+    "renamed",
+    renameAccountLive.handler({
+      account: "main",
+      service: "google",
+      to: "work",
+    }),
+  ],
+  [
+    "in need of a sign-in",
+    findAccount("google", "main").pipe(
+      Effect.flatMap((record) =>
+        needsSignIn(record, "google", say("credentials.removed"))
+      )
+    ),
+  ],
+] as const) {
+  test(`an account ${what} before the last page is not announced as connected when that one gives nothing`, async () => {
+    const made = makeWorld();
+    await world(made)(
+      Effect.gen(function* silent() {
+        const signIns = yield* SignIns;
+        const [mail] = ALL;
+        assert.ok(mail !== undefined);
+        const started = yield* signIns.start(mail, "main", [
+          "mail",
+          "projects",
+        ]);
+        const { next } = yield* signIns.finish(provider.consent(started.url));
+        assert.ok(next !== undefined);
+        yield* meanwhile;
+        const before = made.events.length;
+        yield* signIns.finish({ error: "access_denied", state: next.state });
+        assert.deepEqual(made.events.slice(before), []);
+      })
+    );
+  });
+}
 
 test("a name a person chose, taken by someone else in another suite, gets a number", async () => {
   await world()(

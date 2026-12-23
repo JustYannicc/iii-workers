@@ -89,7 +89,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 
 `connect::accounts::on-changed` is called by this worker whenever an account is connected, starts needing a person, or is removed. Observe it to tell a person as soon as something needs them, instead of finding out when a call fails or by polling `connect::accounts::list`. Do not observe it to learn the result of a call you just made: `connect::accounts::check` and every failure already return the account's state.
 
-An account that needs a person produces one event, not one per failed call, and another only after it has been connected again. Only connect can raise the event, so what it says can be shown to a person as it is. It carries the service, the account's name, the new status, one sentence written for a person and the sign-in link, and never who signed in; `get function info` on `connect::accounts::on-changed` has the full shape. Filter on `input.status` to receive only what you act on, and on `input.service` for one service.
+An account that needs a person produces one event, not one per failed call, and another only after it has been connected again. One already connected may be announced as connected again: act on an account once. Only connect can raise the event, so what it says can be shown to a person as it is. It carries the service, the account's name, the new status, one sentence written for a person and the sign-in link, and never who signed in; `get function info` on `connect::accounts::on-changed` has the full shape. Filter on `input.status` to receive only what you act on, and on `input.service` for one service.
 
 ```ts
 worker.registerFunction("inbox::account-needs-you", async ({ input }) => {
