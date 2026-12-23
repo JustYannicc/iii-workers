@@ -12,13 +12,14 @@ import {
   Semaphore,
   Struct,
 } from "effect";
-import { call, neverLanded, sayOnChange } from "iii-effect";
+import { call, sayOnChange } from "iii-effect";
 
 import { accountsOf, keyOf } from "./accounts.ts";
 import { notifyPerson } from "./callees.ts";
 import { connectionsAt, consolesFrom } from "./consoles.ts";
 import type { Ends } from "./contracts.ts";
 import { dayNamed } from "./ends.ts";
+import { surelyNotTold } from "./nowhere-to-tell.ts";
 import { collection } from "./records.ts";
 import { settings } from "./settings.ts";
 import { accountsIncludingSteps } from "./steps-accounts.ts";
@@ -296,7 +297,7 @@ export const tellPerson = Effect.fnUntraced(
       TELLING,
       failure._tag === "CallFailed" ? failure.code : failure._tag
     );
-    if (failure._tag !== "CallFailed" || neverLanded(failure)) {
+    if (surelyNotTold(failure)) {
       yield* keep((note) => note);
     }
     return 0;

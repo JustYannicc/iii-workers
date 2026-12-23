@@ -83,6 +83,34 @@ const lineOf = (account: EndsAccount, who: string, now: Date): EndsLine => {
     : { account, button, text: ` ${inside}`, who };
 };
 
+/** Whether it is time to say its end: a page left open may still hold one that is over. */
+const endsSoon = (ends: AccountEnd | undefined, now: Date): boolean =>
+  ends?.soon === true && Date.parse(ends.at) > now.getTime();
+
+/** The account beside its service, where that tells more than the service alone. */
+const whoIs = (
+  { account, named, service, serviceName, title }: EndsAccount,
+  accounts: readonly EndsAccount[]
+): string => {
+  const others = accounts.filter(
+    (each) => each.service === service && each.account !== account
+  );
+  const alike = others.some((each) => each.title === title);
+  if (title === "" || (title === serviceName && !alike)) {
+    return serviceName;
+  }
+  if (alike) {
+    return `${serviceName} (${title}, ${account})`;
+  }
+  if (!named && others.length === 0) {
+    return serviceName;
+  }
+  // A numbered one is called after its service already, such as Spotify 2.
+  return title.startsWith(`${serviceName} `)
+    ? title
+    : `${serviceName} (${title})`;
+};
+
 /**
  * What the person has to do soon, of every account on the page: the ones that stopped working
  * first, then the ones that end, the earliest first. An account is named beside its service when
@@ -92,16 +120,12 @@ export const endsLines = (
   accounts: readonly EndsAccount[],
   now = new Date()
 ): readonly EndsLine[] => {
-  const perService = new Map<string, number>();
-  for (const { service } of accounts) {
-    perService.set(service, (perService.get(service) ?? 0) + 1);
-  }
   const due = ({ ends, needsPerson }: EndsAccount) =>
     needsPerson || ends === undefined ? 0 : Date.parse(ends.at);
   return accounts
     .filter(
       ({ ends, needsPerson, signingIn }) =>
-        signingIn !== true && (needsPerson || ends?.soon === true)
+        signingIn !== true && (needsPerson || endsSoon(ends, now))
     )
     .toSorted(
       (one, other) =>
@@ -109,13 +133,5 @@ export const endsLines = (
         one.serviceName.localeCompare(other.serviceName) ||
         one.title.localeCompare(other.title)
     )
-    .map((account) => {
-      const { named, service, serviceName, title } = account;
-      const several = (perService.get(service) ?? 0) > 1;
-      const who =
-        (named || several) && title !== serviceName
-          ? `${serviceName} (${title})`
-          : serviceName;
-      return lineOf(account, who, now);
-    });
+    .map((account) => lineOf(account, whoIs(account, accounts), now));
 };

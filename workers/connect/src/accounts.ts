@@ -120,8 +120,9 @@ const RecordFields = {
   refresh_ends_at: Schema.optionalKey(Schema.String),
   // Each renewal gives the refresh token a new life, so it has no end while connect renews it.
   refresh_rolls: Schema.optionalKey(Schema.Literal(true)),
-  // The service refused to renew it while its access token still worked: it stops at expires_at.
-  renewal_refused: Schema.optionalKey(Schema.Literal(true)),
+  // When the service last refused to renew it while its access token still worked: it stops at
+  // expires_at, unless a later renewal is taken.
+  renewal_refused_at: Schema.optionalKey(Schema.String),
   // The inputs a request was refused for want of, each as service:name with the declared path that
   // request went to, until the person gives it or lets it go. An older connect ignores it, and
   // drops it when it writes the record back: the next refused request asks again.
@@ -1155,7 +1156,7 @@ export const renewalInto = (
     reason: _reason,
     refresh_ends_at: _refreshEnds,
     refresh_rolls: _refreshRolls,
-    renewal_refused: _renewalRefused,
+    renewal_refused_at: _renewalRefusedAt,
     renewed_at: _renewed,
     signed_in_at: _signedIn,
     not_for_account: _notFor,
@@ -1803,7 +1804,7 @@ const shown = (
       "began_at",
       "refresh_ends_at",
       "refresh_rolls",
-      "renewal_refused",
+      "renewal_refused_at",
       "web_app",
       "web_open",
       "web_pending",
