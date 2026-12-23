@@ -32,6 +32,7 @@ button{min-height:3.25rem;font-family:inherit;font-size:1.0625rem;font-weight:60
 button[value=allow],button[value=always]{border-color:var(--allow)}
 button[value=always]{grid-column:1/-1;font-size:1rem}
 form p{grid-column:1/-1;margin:1rem 0 0}
+li dt{margin-top:.25rem}li dl{margin:.25rem 0 0}li form{margin-top:.75rem}
 button:only-of-type{grid-column:1/-1}
 a,button:focus-visible{color:var(--ink)}
 :focus-visible{outline:3px solid var(--muted);outline-offset:2px}

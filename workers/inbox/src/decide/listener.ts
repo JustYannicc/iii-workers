@@ -8,7 +8,12 @@ import { withLogger } from "evlog/effect";
 import { EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
-import { alwaysEnded, alwaysNotEnded, alwaysWasOver } from "./always-page.ts";
+import {
+  alwaysAnother,
+  alwaysEnded,
+  alwaysNotEnded,
+  alwaysWasOver,
+} from "./always-page.ts";
 import { alwaysId, alwaysNow, grantedNow } from "./always.ts";
 import { HEADERS } from "./document.ts";
 import type { Page } from "./document.ts";
@@ -152,16 +157,31 @@ const takeBack = (request: IncomingMessage, place: Place) =>
     (yield* EvlogLogger).set({
       decide: { ended, function: function_id, taken_back: true },
     });
-    return ended ? alwaysEnded(function_id) : alwaysNotEnded;
+    if (!ended) {
+      return alwaysNotEnded;
+    }
+    const left = yield* Effect.option(grantedNow);
+    if (Option.isNone(left)) {
+      return alwaysNotEnded;
+    }
+    return left.value.some(
+      (each) =>
+        each.session_id === session_id && each.function_id === function_id
+    )
+      ? alwaysAnother(function_id)
+      : alwaysEnded(function_id);
   });
 
 const list = Effect.gen(function* listAll() {
   const [held, granted] = yield* Effect.all(
-    [heldCalls, Effect.option(alwaysNow)],
+    [Effect.option(heldCalls), Effect.option(alwaysNow)],
     { concurrency: 2 }
   );
+  if (Option.isNone(held) && Option.isNone(granted)) {
+    return pages.unavailable;
+  }
   return pages.listPage(
-    held,
+    Option.getOrUndefined(held),
     Option.getOrUndefined(granted),
     yield* Clock.currentTimeMillis
   );

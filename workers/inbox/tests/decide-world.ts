@@ -94,6 +94,8 @@ interface GateState {
   always: readonly Omit<Always, "chat">[];
   /** Whether this page's Allow may cover the function's later calls. */
   mayAlways?: boolean;
+  /** The title of the first chat. */
+  title?: string;
   /** Functions that do not answer. */
   readonly silent: Set<string>;
   /** How many it lists at a time; all of them when undefined. */
@@ -274,7 +276,9 @@ export const decideWorld = async (first: HeldCall = held) => {
     ),
     implement(sessionTitle, ({ session_id: session }) =>
       Effect.succeed(
-        session === "s_1" ? { meta: { title: "Plan <the> week" } } : null
+        session === "s_1"
+          ? { meta: { title: gate.title ?? "Plan <the> week" } }
+          : null
       )
     )
   );

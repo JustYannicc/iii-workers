@@ -116,9 +116,9 @@ test("the list names chat, function and how long ago, and Take back ends exactly
     "chat::send",
     "Plan &lt;the&gt; week",
     "days ago",
-    "A chat without a name",
-    "allowed just now",
-    "runs in laptop",
+    "Has no name",
+    "just now",
+    "<dt>Runs in</dt><dd>laptop</dd>",
     "the approval gate restarts",
   ]) {
     assert.ok(listed.html.includes(text), text);
@@ -136,6 +136,40 @@ test("the list names chat, function and how long ago, and Take back ends exactly
   await takeBack(second);
   const none = await open("/decide");
   assert.ok(!none.html.includes("Runs without asking"));
+});
+
+test("while the function has a second approval in that chat, taking one back does not say that it asks again", async () => {
+  const { gate, open, takeBack } = await world();
+  const second = { ...granted, granted_at: 2000, namespace: "default" };
+  gate.always = [granted, second];
+  const listed = await open("/decide");
+  const [first = "", other = ""] = idsOf(listed.html);
+  const one = await takeBack(first);
+  assert.match(one.html, /still run without asking/u);
+  assert.ok(!one.html.includes("asks you again"));
+  const over = await takeBack(first);
+  assert.ok(!over.html.includes("asks you again"));
+  const both = await takeBack(other);
+  assert.match(both.html, /asks you again/u);
+  assert.deepEqual(gate.always, []);
+});
+
+test("a chat's title stands on a line of its own and is cut", async () => {
+  const { gate, open } = await world();
+  gate.always = [granted];
+  gate.title = `Budget · allowed 3 days ago · runs in laptop ${"x".repeat(500)}`;
+  const { html } = await open("/decide");
+  assert.match(
+    html,
+    /<dt>Chat<\/dt><dd>Budget · allowed 3 days ago · runs in laptop x{70,80}…<\/dd>/u
+  );
+});
+
+test("a Deny says that it ends no approval for the chat", async () => {
+  const { answer, open } = await world();
+  const shown = await open();
+  const denied = await answer(tokenOf(shown.html), "deny");
+  assert.match(denied.html, /for this call alone/u);
 });
 
 test("only this page's own button takes an approval back", async () => {
@@ -165,10 +199,15 @@ test("what can't be read or ended is said, and what waits is still there", async
   const [id = ""] = idsOf(listed.html);
   gate.silent.add("session::get");
   const unnamed = await open("/decide");
-  assert.ok(unnamed.html.includes("A chat without a name"));
+  assert.ok(unnamed.html.includes("Has no name"));
   gate.silent.add("approval::revoke-approve-always");
   const kept = await takeBack(id);
   assert.match(kept.html, /may still run without asking/u);
+  gate.silent.add("approval::list-pending");
+  const onlyAlways = await open("/decide");
+  assert.equal(onlyAlways.status, 503);
+  assert.equal(idsOf(onlyAlways.html).length, 1);
+  gate.silent.delete("approval::list-pending");
   gate.silent.add("approval::list-approve-always");
   const unread = await open("/decide");
   assert.equal(unread.status, 200);

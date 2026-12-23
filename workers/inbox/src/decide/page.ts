@@ -176,19 +176,27 @@ const links = (held: readonly HeldCall[]) =>
       ""
     )}</ul>${held.length > MOST_LINKS ? paragraph(`${held.length - MOST_LINKS} older ones are not listed here.`) : ""}`;
 
-/** What waits, and what goes through without asking; undefined when that can't be read. */
+/** What waits, and what goes through without asking; each undefined when it can't be read. */
 export const listPage = (
-  held: readonly HeldCall[],
+  held: readonly HeldCall[] | undefined,
   granted: readonly Always[] | undefined,
   now: number
 ): Page => {
+  const running = alwaysSection(granted, now);
+  if (held === undefined) {
+    return page(
+      503,
+      "Can't read what is waiting",
+      `${paragraph("Try again in a moment.")}${running}`
+    );
+  }
   const waiting = held.filter((each) => each.approved !== true);
   const released = held.filter((each) => each.approved === true);
   const unknown =
     released.length === 0
       ? ""
       : `<h2>Allowed, not known whether it ran</h2>${paragraph("Nothing to decide here. Check the result where it would show.")}${links(released)}`;
-  const rest = `${unknown}${alwaysSection(granted, now)}`;
+  const rest = `${unknown}${running}`;
   return waiting.length === 0
     ? page(200, "Nothing is waiting", rest)
     : page(200, "Waiting for you", `${links(waiting)}${rest}`);
@@ -242,9 +250,9 @@ export const outcomePage = (answer: Answer, told: Told): Page => {
           "Denied",
           // The call may have been allowed elsewhere before this answer, so "it did not run" is not
           // known here.
-          paragraph(
+          `${paragraph(
             "The agent was told no, and your answer ran nothing. If it was allowed before, or asked for a folder, part of it may already have run: the agent's conversation shows it."
-          )
+          )}<p>A Deny is for this call alone. <a href="${DECIDE_PATH}">See what runs without asking</a></p>`
         );
   }
   if (outcome === "waiting") {
