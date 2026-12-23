@@ -62,7 +62,6 @@ const isLabel = Effect.fnUntraced(function* isLabel(label: {
     .pipe(service.as(Label));
   if (color !== color_now || (name ?? "") !== name_now) {
     yield* new NotWhatWasApproved({
-      approved: labelled(color_now, name_now),
       id,
       what: "label",
     });

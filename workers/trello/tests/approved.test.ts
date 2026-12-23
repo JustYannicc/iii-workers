@@ -42,8 +42,13 @@ for (const one of changes) {
   });
 
   test(`${one.id} changes nothing when the id names something else than the person read`, async () => {
-    const { failure, sent } = await one.elsewhere();
+    const { failure, said, sent } = await one.elsewhere();
     assert.equal(failure, "NotWhatWasApproved");
+    // A failure ends up in traces: it never holds the words the person read.
+    assert.doesNotMatch(
+      said,
+      /Roadmap|Quarterly report|To do|Before Friday|Ask Bentley|Can never go|Overdue|Deprecation|Organization Name/u
+    );
     assert.deepEqual(
       sent.map(({ method }) => method),
       ["GET"]

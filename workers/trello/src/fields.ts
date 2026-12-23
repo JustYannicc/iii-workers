@@ -18,14 +18,12 @@ export const Done = Schema.Struct({ id: Id });
 
 /**
  * A call the person approved names something other than what its id points to: it is called
- * otherwise than the person was shown. Nothing was changed.
+ * otherwise than the person was shown. Nothing was changed. It never says the words themselves:
+ * they are the person's, a failure ends up in traces, and the caller has them.
  */
 export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
   "NotWhatWasApproved",
   {
-    approved: Schema.String.annotate({
-      description: "The words the person read when approving.",
-    }),
     id: Schema.String,
     what: Schema.Literals([
       "attachment",
@@ -41,7 +39,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   }
 ) {
   override get message() {
-    return `The ${this.what} ${this.id} does not read ${JSON.stringify(this.approved)}, which the person approved: nothing was changed. Read it again and ask with the words it has now.`;
+    return `The ${this.what} ${this.id} does not read as this call says, which is what the person approved: nothing was changed. Read it again and ask with the words it has now.`;
   }
 }
 

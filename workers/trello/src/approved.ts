@@ -23,7 +23,7 @@ const heldTo =
   (found: typeof Named.Type) =>
     found.name === name
       ? Effect.succeed(found.id)
-      : Effect.fail(new NotWhatWasApproved({ approved: name, id, what }));
+      : Effect.fail(new NotWhatWasApproved({ id, what }));
 
 export const isBoard = (approved: Approved) =>
   service
