@@ -494,7 +494,7 @@ export const needsAttention = (suite: SuiteRow): boolean => {
 };
 
 /**
- * Whether a suite is done: an account works; a declared row's key Kept, Given or Connected. A suite
+ * Whether a suite is done: an account works; a declared row's key Kept or Connected. A suite
  * whose accounts nothing has proved yet is not done, nor needs the person: it is under All alone,
  * and the Services line does not count it connected, until its service has answered.
  */
