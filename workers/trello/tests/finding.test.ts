@@ -55,7 +55,7 @@ test("a card's checklists come with their items and which are ticked", async () 
       account: "work",
       method: "GET",
       path: "/1/cards/AbCd1234/checklists",
-      query: { checkItem_fields: "due,name,state", fields: "name" },
+      query: { checkItem_fields: "due,idMember,name,state", fields: "name" },
       service: "trello",
     },
   ]);
@@ -304,8 +304,8 @@ test("exactly the functions that change nothing are read-only, and only those ar
     "trello::board-members::remove",
     "trello::boards::delete",
     "trello::boards::move",
-    "trello::boards::open-up",
     "trello::boards::reopen",
+    "trello::boards::set-visibility",
     "trello::cards::copy",
     "trello::cards::delete",
     "trello::cards::move",

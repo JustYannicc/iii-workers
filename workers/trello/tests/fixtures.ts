@@ -90,6 +90,7 @@ export const LIST = {
 export const CHECK_ITEM = {
   due: null,
   id: "5dc9b509f02f4314edc4303a",
+  idMember: null,
   name: "Ask Bentley",
   state: "incomplete",
 };
@@ -168,6 +169,7 @@ const things = new Map<string, Json>([
 const below: readonly (readonly [string, Json])[] = [
   ["/actions", [COMMENT]],
   ["/checklists", [CHECKLIST]],
+  ["/members", []],
   [
     "/memberships",
     [{ id: "m1", member: WHO, memberType: "admin", unconfirmed: false }],

@@ -23,6 +23,7 @@ import {
   onCard,
   optional,
   position,
+  replaced,
 } from "./fields.ts";
 import { Checklist, CheckItem } from "./shapes.ts";
 
@@ -111,7 +112,10 @@ export const updateCheckItem = defineFunction({
     username,
   }).check(changesSomething("checked", "due", "name", "pos", "username")),
   onBehalf: "nobody_else",
-  output: CheckItem,
+  output: Schema.Struct({
+    ...CheckItem.fields,
+    before: replaced({ name: Schema.optionalKey(Schema.String) }),
+  }),
 });
 
 export const updateCheckItemTelling = defineFunction({
@@ -125,11 +129,25 @@ export const updateCheckItemTelling = defineFunction({
     name: optional(text, "What the item says from now on."),
     username: optional(
       Schema.NullOr(Id),
-      "Who it is assigned to, by the username trello::board-members::list gives; null for nobody."
+      "Who it is assigned to, by the username trello::board-members::list gives; null for nobody. Give username_now with it."
     ),
-  }).check(changesSomething("due", "name", "username")),
+    username_now: optional(
+      Schema.NullOr(Id),
+      "Who has it now, by username, null for nobody: idMember of trello::checklists::list says who. The person reads who it is taken from when approving, and nothing changes when it is someone else's."
+    ),
+  }).check(
+    changesSomething("due", "name", "username"),
+    Schema.makeFilter((input) =>
+      (input.username === undefined) === (input.username_now === undefined)
+        ? true
+        : "give username and username_now together"
+    )
+  ),
   onBehalf: "sends",
-  output: CheckItem,
+  output: Schema.Struct({
+    ...CheckItem.fields,
+    before: replaced({ name: Schema.optionalKey(Schema.String) }),
+  }),
 });
 
 export const deleteCheckItem = defineFunction({

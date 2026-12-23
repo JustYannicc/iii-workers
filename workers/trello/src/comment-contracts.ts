@@ -6,7 +6,16 @@ import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
 import { ChangeFailure, SendFailure } from "./failures.ts";
-import { account, ASKS, Done, Failure, onCard, optional } from "./fields.ts";
+import {
+  account,
+  ASKS,
+  Done,
+  Failure,
+  onCard,
+  optional,
+  replaced,
+  seenBy,
+} from "./fields.ts";
 import { By, Comment } from "./shapes.ts";
 
 /** How much of a comment tells the person which one it is, in characters. */
@@ -77,6 +86,7 @@ export const createComment = defineFunction({
   id: "trello::comments::create",
   input: Schema.Struct({
     ...onCard,
+    ...seenBy,
     text: Schema.NonEmptyString.annotate({
       description: "The comment, Markdown.",
     }),
@@ -97,7 +107,10 @@ export const updateComment = defineFunction({
     }),
   }),
   onBehalf: "sends",
-  output: Comment,
+  output: Schema.Struct({
+    ...Comment.fields,
+    before: replaced({ text: Schema.String }),
+  }),
 });
 
 export const deleteComment = defineFunction({

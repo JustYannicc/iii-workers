@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, asAsked, cardOf, isChecklist, quoted } from "./approved.ts";
+import { asAsked, cardOf, isChecklist } from "./approved.ts";
 import {
   CheckItem,
   Checklist,
@@ -16,6 +16,7 @@ import {
   listChecklists,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
+import { fitted, quoted } from "./words.ts";
 
 export const listChecklistsLive = implement(
   listChecklists,
@@ -82,7 +83,12 @@ export const deleteChecklistLive = implement(
 export const describeDeleteChecklistLive = implementDescription(
   describeDeleteChecklist,
   ({ account, id, name_now, ...card }: typeof deleteChecklist.input.Type) =>
-    `Delete the checklist ${quoted(name_now)} (${id}) of ${cardOf(card)} for good, as ${asAccount(account)}, with its items, for everyone on the board`
+    fitted(
+      (most) =>
+        `Delete the checklist ${quoted(name_now, most)} of ${cardOf(card, most)} for good, with its items, for everyone on the board`,
+      account,
+      id
+    )
 );
 
 export const checklistsLive = [

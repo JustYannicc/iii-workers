@@ -1,22 +1,24 @@
-// What lets others see a board, or see it again: opening one up, bringing one back and moving one to
-// another Workspace. Each waits for the person's approval, then checks the board is the one they read
-// about.
+// What changes who sees a board: setting it, bringing one back and moving one to another Workspace.
+// Each waits for the person's approval, then checks the board is the one they read about.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, isBoard, isWorkspace, quoted } from "./approved.ts";
+import { heldTo, isBoard, isSeenBy, isWorkspace } from "./approved.ts";
 import { sendChange } from "./board-changes.ts";
 import {
   describeMoveBoard,
-  describeOpenUpBoard,
   describeReopenBoard,
+  describeSetBoardVisibility,
   moveBoard,
-  openUpBoard,
   reopenBoard,
+  setBoardVisibility,
 } from "./contracts.ts";
-import { GuestsAffected, NoWorkspace } from "./failures.ts";
+import { GuestsAffected } from "./failures.ts";
 import { note, requireScope, service } from "./service.ts";
+import { SEERS } from "./visibility.ts";
+import type { Seen } from "./visibility.ts";
+import { fitted, quoted } from "./words.ts";
 
 const isArray = Schema.is(Schema.Array(Schema.Json));
 const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
@@ -58,20 +60,40 @@ const withoutGuests = Effect.fnUntraced(function* withoutGuests(
   }
 });
 
-export const openUpBoardLive = implement(
-  openUpBoard,
-  ({ account, board_id, board_name, visibility }) =>
-    Effect.gen(function* opening() {
-      yield* requirePersonApproval(openUpBoard);
+export const setBoardVisibilityLive = implement(
+  setBoardVisibility,
+  ({
+    account,
+    board_id,
+    board_name,
+    visibility,
+    visibility_now,
+    workspace_name,
+  }) =>
+    Effect.gen(function* setting() {
+      yield* requirePersonApproval(setBoardVisibility);
       yield* note({ board_id });
+      if (workspace_name !== null) {
+        yield* requireScope(account, "read:organization:trello");
+      }
       const { idOrganization } = yield* isBoard({
         account,
         id: board_id,
         name: board_name,
       });
-      if (idOrganization === null && visibility === "org") {
-        yield* new NoWorkspace({ board_id });
+      yield* heldTo(
+        "workspace",
+        board_id,
+        (idOrganization === null) === (workspace_name === null)
+      );
+      if (idOrganization !== null && workspace_name !== null) {
+        yield* isWorkspace({
+          account,
+          id: idOrganization,
+          name: workspace_name,
+        });
       }
+      yield* isSeenBy(account, board_id, visibility_now);
       return yield* sendChange(account, board_id, { visibility });
     })
 );
@@ -97,7 +119,14 @@ export const reopenBoardLive = implement(
 
 export const moveBoardLive = implement(
   moveBoard,
-  ({ account, board_id, board_name, workspace_id, workspace_name }) =>
+  ({
+    account,
+    board_id,
+    board_name,
+    visibility_now,
+    workspace_id,
+    workspace_name,
+  }) =>
     Effect.gen(function* moving() {
       yield* requirePersonApproval(moveBoard);
       yield* note({ board_id });
@@ -112,50 +141,94 @@ export const moveBoardLive = implement(
         id: workspace_id,
         name: workspace_name,
       });
+      yield* isSeenBy(account, board_id, visibility_now);
       yield* withoutGuests(account, id, idOrganization);
       return yield* sendChange(account, board_id, { idOrganization });
     })
 );
 
-/** The board a call names, as the person reads it. */
-const named = ({
-  account,
-  board_id,
-  board_name,
-}: typeof reopenBoard.input.Type) =>
-  `the Trello board ${quoted(board_name)} (${board_id}), as ${asAccount(account)}`;
-
-const SEEN_BY = {
-  org: "its whole Workspace: everyone in the Workspace, not only the board's members",
-  public: "ANYONE on the internet",
+/** Who can see the board afterwards. */
+const nowSeen = {
+  org: (board: string, workspace: string) =>
+    `Let everyone in the Workspace ${workspace} see ${board}`,
+  private: (board: string, workspace: string) =>
+    `Show ${board} to its members alone${workspace === "" ? "" : ", and to the admins of a paid Workspace"}`,
+  public: (board: string) => `Show ${board} to ANYONE on the internet`,
 } as const;
 
-export const describeOpenUpBoardLive = implementDescription(
-  describeOpenUpBoard,
-  ({ visibility, ...board }: typeof openUpBoard.input.Type) =>
-    `Show ${named(board)}, with all its cards, to ${SEEN_BY[visibility]}`
+/** Who no longer can: whoever saw it and is not among those who do then. */
+const noLonger = (now: Seen, then: Seen, workspace: string | undefined) => {
+  if (now === "private" || then === "public") {
+    return "";
+  }
+  const rest =
+    workspace === undefined ? "" : `the rest of the Workspace ${workspace}`;
+  if (now === "org") {
+    return `; ${rest} no longer can`;
+  }
+  return then === "org" || rest === ""
+    ? "; others on the internet no longer can"
+    : `; others on the internet and ${rest} no longer can`;
+};
+
+export const describeSetBoardVisibilityLive = implementDescription(
+  describeSetBoardVisibility,
+  ({
+    account,
+    board_id,
+    board_name,
+    visibility,
+    visibility_now,
+    workspace_name,
+  }: typeof setBoardVisibility.input.Type) =>
+    fitted(
+      (most) => {
+        const workspace =
+          workspace_name === null ? undefined : quoted(workspace_name, most);
+        const board = `the Trello board ${quoted(board_name, most)} with all its cards`;
+        return `${nowSeen[visibility](board, workspace ?? "")}${noLonger(visibility_now, visibility, workspace)}`;
+      },
+      account,
+      board_id
+    )
 );
 
 const GUESTS =
-  "This can make guests of the board cost the Workspace money, or take them off the board: it is done only if Trello says it touches none";
+  "Not done if a guest would cost the Workspace money or lose the board";
 
 export const describeReopenBoardLive = implementDescription(
   describeReopenBoard,
-  (board: typeof reopenBoard.input.Type) =>
-    `Bring back ${named(board)}, for everyone who could see it. ${GUESTS}`
+  ({ account, board_id, board_name }: typeof reopenBoard.input.Type) =>
+    fitted(
+      (most) =>
+        `Bring back the Trello board ${quoted(board_name, most)}, for everyone who could see it. ${GUESTS}`,
+      account,
+      board_id
+    )
 );
 
 export const describeMoveBoardLive = implementDescription(
   describeMoveBoard,
-  ({ workspace_id, workspace_name, ...board }: typeof moveBoard.input.Type) =>
-    `Move ${named(board)}, to the Workspace ${quoted(workspace_name)} (${workspace_id}); if its whole Workspace sees it, everyone in that one then does. ${GUESTS}`
+  ({
+    account,
+    board_id,
+    board_name,
+    visibility_now,
+    workspace_name,
+  }: typeof moveBoard.input.Type) =>
+    fitted(
+      (most) =>
+        `Move the Trello board ${quoted(board_name, most)} to the Workspace ${quoted(workspace_name, most)}: ${visibility_now === "org" ? "everyone there can then see it, the rest of its Workspace now no longer" : `${SEERS[visibility_now]} can then see it`}. ${GUESTS}`,
+      account,
+      board_id
+    )
 );
 
 export const boardSharingLive = [
-  openUpBoardLive,
+  setBoardVisibilityLive,
   reopenBoardLive,
   moveBoardLive,
-  describeOpenUpBoardLive,
+  describeSetBoardVisibilityLive,
   describeReopenBoardLive,
   describeMoveBoardLive,
 ] as const;

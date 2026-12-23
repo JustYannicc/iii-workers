@@ -1,6 +1,6 @@
 // Boards made, changed and deleted, who is on one, and the Workspaces they live in. What can be
 // taken back and shows nobody anything new runs (`onBehalf: "nobody_else"`). Letting others
-// see one, bringing one back, moving and deleting one run only on the person's approval of exactly
+// see one or shutting them out, bringing one back, moving and deleting one run only on the person's approval of exactly
 // that call (`onBehalf: "sends"`).
 import { Id } from "connect/service";
 import { Schema } from "effect";
@@ -11,7 +11,6 @@ import {
   AlreadyOnBoard,
   ChangeFailure,
   GuestsAffected,
-  NoWorkspace,
   RunsOrAsks,
   SendFailure,
 } from "./failures.ts";
@@ -25,8 +24,10 @@ import {
   nameNow,
   onBoard,
   optional,
+  replaced,
 } from "./fields.ts";
 import { Board, By } from "./shapes.ts";
+import { Visibility } from "./visibility.ts";
 
 const MOST_TEXT = 16_384;
 
@@ -34,16 +35,14 @@ const MOST_TEXT = 16_384;
 const { dateLastActivity: _lastUsed, ...kept } = Board.fields;
 export const ChangedBoard = Schema.Struct(kept);
 
-const Visibility = Schema.Literals(["private", "org", "public"]);
-
 const boardName = Schema.NonEmptyString.check(Schema.isMaxLength(MOST_TEXT));
 
-const OPEN_UP = "trello::boards::open-up";
+const SET_VISIBILITY = "trello::boards::set-visibility";
 const REOPEN = "trello::boards::reopen";
 const MOVE = "trello::boards::move";
 
 export const createBoard = defineFunction({
-  description: `Makes a private Trello board with nobody on it but the person. Without a Workspace Trello picks one. Any other visibility fails with AsksFirst, making nothing: make it private, then ${OPEN_UP} opens it up once the person approved it.`,
+  description: `Makes a private Trello board with nobody on it but the person; the admins of a paid Workspace can see every board in it all the same. Without a Workspace Trello picks one. Any other visibility fails with AsksFirst, making nothing: make it private, then ${SET_VISIBILITY} opens it once the person approved it.`,
   error: RunsOrAsks,
   id: "trello::boards::create",
   input: Schema.Struct({
@@ -56,7 +55,7 @@ export const createBoard = defineFunction({
     name: boardName,
     visibility: optional(
       Visibility,
-      `private, its members alone, which it is unless given. org and public are not taken here: ${OPEN_UP} does that.`
+      `private, its members alone, which it is unless given. org and public are not taken here: ${SET_VISIBILITY} does that.`
     ),
     workspace_id: optional(
       Schema.String.check(Schema.isPattern(/^[0-9a-f]{24}$/u)),
@@ -68,7 +67,7 @@ export const createBoard = defineFunction({
 });
 
 export const updateBoard = defineFunction({
-  description: `Renames a Trello board, changes its description, archives it (closed: true), or lets fewer people see it; fields left out stay. Bringing it back, letting more people see it and moving it fail with AsksFirst, changing nothing: ${REOPEN}, ${OPEN_UP} and ${MOVE} do those, each asking the person.`,
+  description: `Renames a Trello board, changes its description, or archives it (closed: true); fields left out stay. Bringing it back, changing who sees it and moving it fail with AsksFirst, changing nothing: ${REOPEN}, ${SET_VISIBILITY} and ${MOVE} do those, each asking the person.`,
   error: RunsOrAsks,
   id: "trello::boards::update",
   input: Schema.Struct({
@@ -82,7 +81,7 @@ export const updateBoard = defineFunction({
     name: optional(boardName, "The board's new name."),
     visibility: optional(
       Visibility,
-      `Who sees it from now on, when that is nobody new: private (its members) or org (its whole Workspace, for a public board). ${OPEN_UP} opens it up.`
+      `Not taken here: ${SET_VISIBILITY} sets who sees it.`
     ),
     workspace_id: optional(
       Id,
@@ -92,21 +91,47 @@ export const updateBoard = defineFunction({
     changesSomething("name", "desc", "closed", "visibility", "workspace_id")
   ),
   onBehalf: "nobody_else",
-  output: ChangedBoard,
-});
-
-export const openUpBoard = defineFunction({
-  approvalDescribe: describeId({ id: OPEN_UP }),
-  description: `Lets more people see a Trello board: its whole Workspace, or anyone on the internet. ${ASKS} trello::boards::update makes it private again.`,
-  error: Schema.Union([ChangeFailure, NoWorkspace]),
-  id: OPEN_UP,
-  input: Schema.Struct({
-    ...onBoard,
-    visibility: Schema.Literals(["org", "public"]).annotate({
-      description:
-        "Who sees it from now on: org (its whole Workspace) or public (anyone on the internet).",
+  output: Schema.Struct({
+    ...ChangedBoard.fields,
+    before: replaced({
+      desc: Schema.optionalKey(Schema.String),
+      name: Schema.optionalKey(Schema.String),
     }),
   }),
+});
+
+/** What a call says of who sees the board now. */
+const visibility_now = Visibility.annotate({
+  description:
+    "Who sees it now, prefs.permissionLevel of trello::boards::list. The person reads it when approving, and nothing changes when it is otherwise.",
+});
+
+export const setBoardVisibility = defineFunction({
+  approvalDescribe: describeId({ id: SET_VISIBILITY }),
+  description: `Sets who sees a Trello board: its members, its whole Workspace, or anyone on the internet. ${ASKS} For a board in a Workspace: ${LATER_RIGHT}`,
+  error: ChangeFailure,
+  id: SET_VISIBILITY,
+  input: Schema.Struct({
+    ...onBoard,
+    visibility: Visibility.annotate({
+      description:
+        "Who sees it from now on: private (its members, and the admins of a paid Workspace), org (its whole Workspace) or public (anyone on the internet).",
+    }),
+    visibility_now,
+    workspace_name: Schema.NullOr(nameNow("board's Workspace")).annotate({
+      description:
+        "What the board's Workspace is called now, displayName of trello::workspaces::list; null when it is in none. The person reads it when approving, and nothing changes when it is another.",
+    }),
+  }).check(
+    Schema.makeFilter((input) => {
+      if (input.visibility === input.visibility_now) {
+        return "it is seen so already: give another visibility";
+      }
+      return input.visibility === "org" && input.workspace_name === null
+        ? `a board in no Workspace cannot be seen by one: ${MOVE} puts it in one`
+        : true;
+    })
+  ),
   onBehalf: "sends",
   output: ChangedBoard,
 });
@@ -127,7 +152,7 @@ export const reopenBoard = defineFunction({
 
 export const moveBoard = defineFunction({
   approvalDescribe: describeId({ id: MOVE }),
-  description: `Moves a Trello board to another Workspace, whose people see it when it is seen by its whole Workspace. ${GUESTS} ${ASKS} ${LATER_RIGHT}`,
+  description: `Moves a Trello board to another Workspace. ${GUESTS} ${ASKS} ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, GuestsAffected]),
   id: MOVE,
   input: Schema.Struct({
@@ -135,6 +160,7 @@ export const moveBoard = defineFunction({
     workspace_id: Id.annotate({
       description: "The Workspace it goes to, from trello::workspaces::list.",
     }),
+    visibility_now,
     workspace_name: nameNow("Workspace"),
   }),
   onBehalf: "sends",
@@ -264,7 +290,7 @@ export const listWorkspaces = defineFunction({
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeOpenUpBoard = describeContract(openUpBoard);
+export const describeSetBoardVisibility = describeContract(setBoardVisibility);
 export const describeReopenBoard = describeContract(reopenBoard);
 export const describeMoveBoard = describeContract(moveBoard);
 export const describeDeleteBoard = describeContract(deleteBoard);

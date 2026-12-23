@@ -1,4 +1,5 @@
-// A card copied, taken to another board, given members or deleted, on the person's approval of exactly that call (`onBehalf: "sends"`).
+// A card copied, taken to another board, given members or deleted, on the person's approval of
+// exactly that call (`onBehalf: "sends"`).
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -71,11 +72,15 @@ export const moveCard = defineFunction({
 
 export const setCardMembers = defineFunction({
   approvalDescribe: describeId({ id: "trello::cards::set-members" }),
-  description: `Puts exactly these members of the board on a Trello card; whoever else is on it is taken off. Trello tells them. ${ASKS}`,
+  description: `Puts exactly these members of the board on a Trello card and takes off whoever else is on it. Trello tells them. ${ASKS}`,
   error: ChangeFailure,
   id: "trello::cards::set-members",
   input: Schema.Struct({
     ...onCard,
+    taken_off: Schema.Array(Id).annotate({
+      description:
+        "Everyone who is on the card now and not among usernames, by username; empty for nobody. idMembers of trello::cards::get says who is on it, and trello::board-members::list what they are called. The person reads them when approving, and nothing changes when they are others.",
+    }),
     usernames: Schema.Array(Id).annotate({
       description:
         "Everyone who is on the card from then on, by the username trello::board-members::list gives, never an id; empty for nobody.",

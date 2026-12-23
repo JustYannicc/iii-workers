@@ -26,11 +26,13 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 
 - What deletes cannot be undone: a card, board, checklist, item, comment, label or attachment. Offer archiving a card or board first. Trello cannot delete a list; archive it.
 - The functions marked "asks the person" fail with `NeedsPersonApproval` until the person approves exactly that call. They take what the thing is called now and where it is, which the person reads: `board_name` and `card_name`, `name_now`, a label's `color_now`, and `author`, `starts_with` and `more_characters` of a comment as `trello::comments::list` gives them. `NotWhatWasApproved` says why they did not hold; read the thing again. The rest run without asking.
-- `AsksFirst` means nothing was changed because it tells someone or shows others something new: call the one in `function_id`, which asks the person.
+- `AsksFirst` means nothing was changed because it tells someone, or changes who sees something: call the one in `function_id`, which asks the person.
 - `trello::boards::reopen` and `trello::boards::move` fail with `GuestsAffected` when guests of the board could cost the Workspace money or lose the board: the person does that in Trello.
 - `NotAsAsked` means the change was sent and Trello's answer does not show it: look before sending it again, and with `made: true` never make it again, since it exists with that `id`. `trello::board-members::invite` answers `sent: true` once the invitation is out, also when `listed` is null: never send it twice.
-- `trello::cards::copy`, `trello::cards::move` and `trello::lists::move` take who sees that board: `to_public_board` when `prefs.permissionLevel` of `trello::boards::list` is `public`, `to_workspace_board` when it is `org`, both false when only its members do. A copy also takes `to_another_board`.
-- `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::boards::move`, `trello::boards::reopen` in a Workspace and `trello::workspaces::list` fail with `SignInRequired` for an account connected before those rights were asked for: its link gives them.
+- `trello::cards::copy`, `trello::cards::move`, `trello::lists::move`, `trello::comments::create` and `trello::attachments::create` take who sees the board it goes to: `to_public_board` when `prefs.permissionLevel` of `trello::boards::list` is `public`, `to_workspace_board` when it is `org`, both false when only its members do. `trello::boards::set-visibility` and `trello::boards::move` take that level itself as `visibility_now`. A copy also takes `to_another_board`.
+- Taking people off is said by name: `taken_off` of `trello::cards::set-members` is everyone on the card and not among `usernames`, and `username_now` of `trello::check-items::update-telling` is who has the item.
+- An update that replaces a text hands the old one back as `before`: give it back to undo it.
+- `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::boards::move`, `trello::boards::reopen` and `trello::boards::set-visibility` in a Workspace and `trello::workspaces::list` fail with `SignInRequired` for an account connected before those rights were asked for: its link gives them.
 - It attaches links, not files, and knows nothing of custom fields, reactions or stickers.
 - `label_ids` and the `usernames` of `trello::cards::set-members` replace what the card had: read the card first and give all of them.
 - An item of a checklist that says `@name` tells that person, so `trello::check-items::update-telling` writes it.
@@ -60,15 +62,15 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - `trello::check-items::update-telling` — assign an item, or mention someone in it; asks the person.
 - `trello::check-items::delete` — remove an item for good; asks the person.
 - `trello::attachments::list` — a card's files and links.
-- `trello::attachments::create-on-own-board` — attach a link on a private board only the person is on.
+- `trello::attachments::create-on-own-board` — attach a link on a private board nobody but the person can see.
 - `trello::attachments::create` and `trello::attachments::delete` — attach a link on any other, or remove one for good; asks the person.
 - `trello::lists::create` and `trello::lists::update` — add a list, or rename, archive or place one.
 - `trello::lists::move` — take a list to another board; asks the person.
 - `trello::labels::list` — a board's labels: the ids `label_ids` takes.
 - `trello::labels::create` and `trello::labels::update` — make a label, or change it.
 - `trello::labels::delete` — remove a label for good; asks the person.
-- `trello::boards::create` and `trello::boards::update` — make a private board, or rename, describe or archive one, or make it more private.
-- `trello::boards::reopen`, `trello::boards::open-up` and `trello::boards::move` — bring a board back, let more people see it, or take it to another Workspace; asks the person.
+- `trello::boards::create` and `trello::boards::update` — make a private board, or rename, describe or archive one.
+- `trello::boards::reopen`, `trello::boards::set-visibility` and `trello::boards::move` — bring a board back, set who sees it, or take it to another Workspace; asks the person.
 - `trello::boards::delete` — remove a board for good; asks the person.
 - `trello::board-members::list` — who is on a board, and as what.
 - `trello::board-members::invite` and `trello::board-members::remove` — bring someone onto a board, or take them off, by username; an invitation also by email; asks the person.

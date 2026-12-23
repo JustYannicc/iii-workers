@@ -98,6 +98,9 @@ export const By = Schema.Struct({
 export const CheckItem = Schema.Struct({
   due: Schema.optionalKey(Schema.NullOr(Schema.String)),
   id: Id,
+  idMember: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
+    description: "The member it is assigned to, null for nobody.",
+  }),
   name: Schema.String,
   state: Schema.Literals(["complete", "incomplete"]).annotate({
     description: "complete when it is ticked.",

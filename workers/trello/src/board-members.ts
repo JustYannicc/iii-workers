@@ -4,7 +4,7 @@ import { Effect, Option } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, isBoard, quoted } from "./approved.ts";
+import { isBoard } from "./approved.ts";
 import {
   describeInvite,
   describeRemoveBoardMember,
@@ -15,6 +15,7 @@ import {
 import { AlreadyOnBoard, NotAsAsked } from "./failures.ts";
 import { note, requireScope, service } from "./service.ts";
 import { memberCalled, membersOf } from "./who.ts";
+import { fitted, quoted } from "./words.ts";
 
 export const inviteLive = implement(
   invite,
@@ -108,7 +109,7 @@ export const listBoardMembersLive = implement(
 );
 
 const AS = {
-  admin: "an admin, who can change everything and everyone on it",
+  admin: "an ADMIN, who can change everything",
   normal: "a normal member",
   observer: "an observer",
 } as const;
@@ -123,7 +124,21 @@ export const describeInviteLive = implementDescription(
     role = "normal",
     username = "",
   }: typeof invite.input.Type) =>
-    `Invite ${email ?? `the Trello member ${username}`} to the Trello board ${quoted(board_name)} (${board_id}), as ${asAccount(account)}, as ${AS[role]}; they are told and see the whole board${email === undefined ? "" : ". If they are on it already, this changes what they may do there; if they are a guest on another board of its Workspace, Trello may charge the Workspace for them"}`
+    fitted(
+      (most) => {
+        const who =
+          email === undefined
+            ? `the Trello member ${quoted(username, most)}`
+            : quoted(email, most);
+        const unsure =
+          email === undefined
+            ? ""
+            : ". If they are on it, their role changes; a guest may cost its Workspace money";
+        return `Invite ${who} to the Trello board ${quoted(board_name, most)} as ${AS[role]}; they are told and see all of it${unsure}`;
+      },
+      account,
+      board_id
+    )
 );
 
 export const describeRemoveBoardMemberLive = implementDescription(
@@ -134,7 +149,12 @@ export const describeRemoveBoardMemberLive = implementDescription(
     board_name,
     username,
   }: typeof removeBoardMember.input.Type) =>
-    `Take the Trello member ${username} off the Trello board ${quoted(board_name)} (${board_id}), as ${asAccount(account)}`
+    fitted(
+      (most) =>
+        `Take the Trello member ${quoted(username, most)} off the Trello board ${quoted(board_name, most)}: a private board closes to them, with all its cards`,
+      account,
+      board_id
+    )
 );
 
 export const boardMembersLive = [

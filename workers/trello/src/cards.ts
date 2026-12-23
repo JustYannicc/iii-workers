@@ -5,6 +5,7 @@ import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
+import { wordsBefore } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
 import {
   Card,
@@ -86,6 +87,20 @@ export const getCardLive = implement(getCard, ({ account, id }) =>
   )
 );
 
+/** The words on a card. */
+const getWords = (account: string | undefined, id: string) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      params: { id },
+      path: "/1/cards/{id}",
+      query: { fields: "desc,name" },
+    })
+    .pipe(
+      service.as(Schema.Struct({ desc: Schema.String, name: Schema.String }))
+    );
+
 /** Refuses to put anyone on a card from a function that does not ask. */
 const membersAsk = (card: { readonly id?: string } = {}) =>
   new AsksFirst({
@@ -136,7 +151,12 @@ export const updateCardLive = implement(
           reason: "other_board",
         });
       }
-      return yield* service
+      const before = yield* wordsBefore(
+        fields,
+        ["desc", "name"],
+        getWords(account, id)
+      );
+      const changed = yield* service
         .send({
           account,
           body,
@@ -145,5 +165,6 @@ export const updateCardLive = implement(
           path: `/1/cards/{id}`,
         })
         .pipe(service.as(Card));
+      return { ...changed, ...before };
     })
 );

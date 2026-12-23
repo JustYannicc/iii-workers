@@ -7,12 +7,12 @@ import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
-  asAccount,
   asAsked,
   cardOf,
+  heldTo,
   isCheckItem,
   listing,
-  quoted,
+  wordsBefore,
 } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
 import {
@@ -25,14 +25,15 @@ import {
   updateCheckItemTelling,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
-import { membersOn } from "./who.ts";
+import { memberCalled, membersOn } from "./who.ts";
+import { fitted, quoted } from "./words.ts";
 
 /** Trello's word for a ticked item, or an unticked one. */
 const stateOf = (checked: boolean) =>
   checked ? ("complete" as const) : ("incomplete" as const);
 
 /** Whether a text mentions someone as Trello reads it: an @ before a name, not inside an address. */
-const MENTIONS = /(?:^|[^\p{L}\p{N}_])@[\p{L}\p{N}_]/u;
+const MENTIONS = /(?:^|[^\p{L}\p{N}])@[\p{L}\p{N}_]/u;
 
 /** A moment in one form, so that Trello's milliseconds are no difference. */
 const momentOf = (due: string | null | undefined) => {
@@ -114,22 +115,14 @@ const sendChange = Effect.fnUntraced(function* sendChange(
       params: { card, item: id },
       path: "/1/cards/{card}/checkItem/{item}",
     })
-    .pipe(
-      service.as(
-        Schema.Struct({
-          ...CheckItem.fields,
-          idMember: Schema.optionalKey(Schema.NullOr(Schema.String)),
-        })
-      )
-    );
-  const { idMember, ...item } = changed;
+    .pipe(service.as(CheckItem));
   yield* asAsked("checklist item", id, {
-    due: [momentOf(changes.due), momentOf(item.due)],
-    member: [changes.idMember, idMember],
-    name: [changes.name, item.name],
-    state: [changes.state, item.state],
+    due: [momentOf(changes.due), momentOf(changed.due)],
+    member: [changes.idMember, changed.idMember],
+    name: [changes.name, changed.name],
+    state: [changes.state, changed.state],
   });
-  return item;
+  return changed;
 });
 
 export const updateCheckItemLive = implement(
@@ -139,24 +132,65 @@ export const updateCheckItemLive = implement(
       yield* note({ card_id });
       yield* tellsNobody({ name: changes.name, username }, { id });
       const state = checked === undefined ? undefined : stateOf(checked);
-      return yield* sendChange(account, card_id, id, { ...changes, state });
+      const before = yield* wordsBefore(
+        changes,
+        ["name"],
+        service
+          .send({
+            account,
+            method: "GET",
+            params: { card: card_id, item: id },
+            path: "/1/cards/{card}/checkItem/{item}",
+            query: { fields: "name" },
+          })
+          .pipe(service.as(Schema.Struct({ name: Schema.String })))
+      );
+      const changed = yield* sendChange(account, card_id, id, {
+        ...changes,
+        state,
+      });
+      return { ...changed, ...before };
     })
 );
 
+/** Fails unless the item is whose the call says; Trello leaving it out is no answer. */
+const isTheirs = Effect.fnUntraced(function* isTheirs(
+  account: string | undefined,
+  item: string,
+  idMember: string | null | undefined,
+  username: string | null
+) {
+  const holds =
+    username === null || idMember === null || idMember === undefined
+      ? idMember === null && username === null
+      : (yield* memberCalled(account, username)) === idMember;
+  yield* heldTo("checklist item", item, holds, "other_members");
+});
+
 export const updateCheckItemTellingLive = implement(
   updateCheckItemTelling,
-  ({ due, id, name, name_now, username, ...card }) =>
+  ({ due, id, name, name_now, username, username_now, ...card }) =>
     Effect.gen(function* updating() {
       yield* requirePersonApproval(updateCheckItemTelling);
       yield* note({ card_id: card.card_id });
       const { account, card_id } = card;
-      const { idBoard } = yield* isCheckItem({ ...card, id, name: name_now });
+      const there = yield* isCheckItem({ ...card, id, name: name_now });
+      if (username_now !== undefined) {
+        yield* isTheirs(account, id, there.idMember, username_now);
+      }
       const usernames =
         username === undefined || username === null ? [] : [username];
-      const [found] = yield* membersOn(account, idBoard, usernames);
+      const [found] = yield* membersOn(account, there.idBoard, usernames);
       // An empty idMember is nobody; none leaves it as it is.
       const idMember = username === null ? "" : found;
-      return yield* sendChange(account, card_id, id, { due, idMember, name });
+      const changed = yield* sendChange(account, card_id, id, {
+        due,
+        idMember,
+        name,
+      });
+      return name === undefined
+        ? changed
+        : { ...changed, before: { name: name_now } };
     })
 );
 
@@ -177,11 +211,7 @@ export const deleteCheckItemLive = implement(
     })
 );
 
-/** Who an item goes to, as the person reads it. */
-const assigning = (username: string | null) =>
-  username === null
-    ? "take it from whoever it is assigned to"
-    : `assign it to ${username}`;
+const isName = Schema.is(Schema.String);
 
 export const describeUpdateCheckItemTellingLive = implementDescription(
   describeUpdateCheckItemTelling,
@@ -192,20 +222,32 @@ export const describeUpdateCheckItemTellingLive = implementDescription(
     name,
     name_now,
     username,
+    username_now,
     ...card
   }: typeof updateCheckItemTelling.input.Type) =>
-    `Change the checklist item ${quoted(name_now)} (${id}) of ${cardOf(card)}, as ${asAccount(account)}: ${listing(
-      username !== undefined && assigning(username),
-      name !== undefined && `reword it to ${quoted(name)}`,
-      due !== undefined &&
-        (due === null ? "take its date away" : `make it due ${due}`)
-    )}. Whoever it is assigned to or mentions is told`
+    fitted(
+      (most) =>
+        `Checklist item ${quoted(name_now, most)} of ${cardOf(card, most)}: ${listing(
+          isName(username_now) && `take it from ${quoted(username_now, most)}`,
+          isName(username) && `give it to ${quoted(username, most)}`,
+          name !== undefined && `reword it to ${quoted(name, most)}`,
+          due !== undefined &&
+            (due === null ? "no date" : `due ${quoted(due, 26)}`)
+        )}. Those named are told`,
+      account,
+      id
+    )
 );
 
 export const describeDeleteCheckItemLive = implementDescription(
   describeDeleteCheckItem,
   ({ account, id, name_now, ...card }: typeof deleteCheckItem.input.Type) =>
-    `Delete the checklist item ${quoted(name_now)} (${id}) of ${cardOf(card)} for good, as ${asAccount(account)}, for everyone on the board`
+    fitted(
+      (most) =>
+        `Delete the checklist item ${quoted(name_now, most)} of ${cardOf(card, most)} for good, for everyone on the board`,
+      account,
+      id
+    )
 );
 
 export const checkItemsLive = [

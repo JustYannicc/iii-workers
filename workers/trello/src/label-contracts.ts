@@ -14,6 +14,7 @@ import {
   Failure,
   onBoard,
   optional,
+  replaced,
 } from "./fields.ts";
 import { Label } from "./shapes.ts";
 
@@ -84,7 +85,13 @@ export const updateLabel = defineFunction({
     name: optional(Schema.String, "Its new name; empty for none."),
   }).check(changesSomething("color", "name")),
   onBehalf: "nobody_else",
-  output: Label,
+  output: Schema.Struct({
+    ...Label.fields,
+    before: replaced({
+      color: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  }),
 });
 
 export const deleteLabel = defineFunction({
