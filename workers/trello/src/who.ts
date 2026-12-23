@@ -1,9 +1,9 @@
 // Who is on a board and who sees it: what decides whether a change reaches anyone but the person.
 import { Effect, Schema } from "effect";
 
-import { heldTo } from "./approved.ts";
+import { heldTo, readBoard } from "./approved.ts";
 import { NotWhatWasApproved } from "./failures.ts";
-import { service } from "./service.ts";
+import { note, requireScope, service } from "./service.ts";
 import { By } from "./shapes.ts";
 
 const Membership = Schema.Struct({
@@ -56,16 +56,49 @@ export const boardOfList = (account: string | undefined, list: string) =>
       Effect.map(({ idBoard }) => idBoard)
     );
 
-/** Whether the person is on the board and nobody else is, invited or not. */
-export const isAloneOn = Effect.fnUntraced(function* isAloneOn(
+/** Whether these are the person and nobody else, invited or not. */
+const areAlone = Effect.fnUntraced(function* areAlone(
   account: string | undefined,
-  board: string
+  members: readonly (typeof Membership.Type)[]
 ) {
-  const members = yield* membersOf(account, board);
   const { identity } = yield* service.find(account);
   return (
     members.length > 0 &&
     members.every(({ member }) => member.id === identity.id)
+  );
+});
+
+/**
+ * Whether nobody but the person sees a private board: nobody else is on it, and none in its Workspace
+ * either. The admins of a paid Workspace see its private boards without being on them
+ * (https://support.atlassian.com/trello/docs/workspace-admin-capabilities/). A Workspace that cannot
+ * be read counts as one with others in it.
+ */
+export const isAloneOn = Effect.fnUntraced(function* isAloneOn(
+  account: string | undefined,
+  board: string
+) {
+  if (!(yield* areAlone(account, yield* membersOf(account, board)))) {
+    return false;
+  }
+  const { idOrganization } = yield* readBoard(account, board);
+  if (idOrganization === null) {
+    return true;
+  }
+  return yield* requireScope(account, "read:organization:trello").pipe(
+    Effect.andThen(
+      service.send({
+        account,
+        method: "GET",
+        params: { workspace: idOrganization },
+        path: "/1/organizations/{workspace}/memberships",
+        query: { member: true },
+      })
+    ),
+    service.as(Schema.Array(Membership)),
+    Effect.flatMap((members) => areAlone(account, members)),
+    Effect.tapError(({ _tag }) => note({ workspace_unread: _tag })),
+    Effect.orElseSucceed(() => false)
   );
 });
 

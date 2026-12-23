@@ -47,6 +47,8 @@ export interface Change {
   /** The call approved, then made again: its answer, and why the second did not run. */
   readonly approved: () => Promise<Ran & { readonly answer: Json }>;
   readonly line: () => Promise<string>;
+  /** The line with this in place of every text, and the longest names and ids there are. */
+  readonly longest: (text: string) => Promise<string>;
 }
 
 const reads = ({ method }: Sent) => method === "GET";
@@ -60,7 +62,43 @@ const nameOf = (failure: { readonly _tag: string }) =>
     ? failure.reason
     : failure._tag;
 
-export const change = <I, O, E extends { readonly _tag: string }>(spec: {
+/** What a person or somebody else writes as they like. */
+const TEXTS = new Set([
+  "author",
+  "board_name",
+  "card_name",
+  "name",
+  "name_now",
+  "starts_with",
+  "text",
+  "to_board_name",
+  "to_list_name",
+  "workspace_name",
+]);
+const LONGEST = new Map<string, unknown>([
+  ["account", "a".repeat(24)],
+  ["board_id", "5abbe4b7ddc1b351ef961414"],
+  ["card_id", "5abbe4b7ddc1b351ef961420"],
+  ["email", `${"a".repeat(60)}@example.com`],
+  ["taken_off", ["b".repeat(30), "c".repeat(30), "d".repeat(30)]],
+  ["url", `https://example.com/${"a".repeat(600)}`],
+  ["username", "e".repeat(100)],
+  ["username_now", "f".repeat(100)],
+  ["usernames", ["g".repeat(30), "h".repeat(30), "i".repeat(30)]],
+]);
+const longest = <I extends object>(input: I, text: string): I => {
+  const longer = Object.keys(input).flatMap((key) => {
+    const value = TEXTS.has(key) ? text : LONGEST.get(key);
+    return value === undefined ? [] : [[key, value] as const];
+  });
+  return { ...input, ...Object.fromEntries(longer) };
+};
+
+export const change = <
+  I extends object,
+  O,
+  E extends { readonly _tag: string },
+>(spec: {
   readonly answers: Answer;
   readonly contract: FunctionSpec<I, O, E>;
   readonly describe: FunctionSpec<
@@ -113,6 +151,13 @@ export const change = <I, O, E extends { readonly _tag: string }>(spec: {
     },
     expected,
     id: contract.id,
+    longest: async (text) => {
+      const result = await standIn(NOTHING).run(
+        call(describe, { arguments: longest(input, text) })
+      );
+      assert.ok(result._tag === "Success", JSON.stringify(result));
+      return result.success.summary;
+    },
     line: async () => {
       const result = await standIn(NOTHING).run(
         call(describe, { arguments: input })

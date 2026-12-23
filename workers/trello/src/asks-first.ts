@@ -10,12 +10,13 @@ const WHY = {
   mentions:
     "the text has an @ before a name, and Trello tells whoever an item mentions",
   moves_workspace: "another Workspace's people can then see the board",
-  opens_up: "others can then see the board who cannot see it now",
+  other_audience:
+    "others could then see the board who cannot now, or no longer see it",
   other_board: "it is another board, whose members then see what goes there",
   reopens:
     "bringing a board back gives it back to everyone on it, and can cost the Workspace money",
   shared_board:
-    "others are on the board or can see it, or Trello does not say, and they are told or shown",
+    "others are on the board or can see it, as admins of its Workspace may, or Trello does not say, and they are told or shown",
 } as const;
 
 export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
@@ -31,7 +32,7 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
     "members",
     "mentions",
     "moves_workspace",
-    "opens_up",
+    "other_audience",
     "other_board",
     "reopens",
     "shared_board",

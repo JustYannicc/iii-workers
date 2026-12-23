@@ -1,12 +1,11 @@
 // A card copied, taken to another board, given members or deleted, once the person approved it and
 // the card is the one they read about.
 import { given } from "connect/service";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
-  asAccount,
   asAsked,
   cardOf,
   heldTo,
@@ -14,8 +13,6 @@ import {
   isList,
   isSeenBy,
   placed,
-  quoted,
-  seenThere,
 } from "./approved.ts";
 import {
   Card,
@@ -29,7 +26,9 @@ import {
   setCardMembers,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
+import { SEERS, seenBy } from "./visibility.ts";
 import { membersOn } from "./who.ts";
+import { fitted, quoted } from "./words.ts";
 
 export const copyCardLive = implement(
   copyCard,
@@ -63,10 +62,11 @@ export const copyCardLive = implement(
         (target.id !== idBoard) === to_another_board,
         "other_board"
       );
-      yield* isSeenBy(account, target.id, {
-        to_public_board,
-        to_workspace_board,
-      });
+      yield* isSeenBy(
+        account,
+        target.id,
+        seenBy({ to_public_board, to_workspace_board })
+      );
       const made = yield* service
         .send({
           account,
@@ -118,10 +118,11 @@ export const moveCardLive = implement(
         name: to_list_name,
       });
       yield* heldTo("list", to_list_id, idBoard !== from, "other_board");
-      yield* isSeenBy(account, idBoard, {
-        to_public_board,
-        to_workspace_board,
-      });
+      yield* isSeenBy(
+        account,
+        idBoard,
+        seenBy({ to_public_board, to_workspace_board })
+      );
       const moved = yield* service
         .send({
           account,
@@ -141,14 +142,40 @@ export const moveCardLive = implement(
 
 const sorted = (ids: readonly string[]) => ids.toSorted().join(",");
 
+/** Usernames in one form: Trello takes them in any case. */
+const namesOf = (usernames: readonly string[]) =>
+  usernames.map((username) => username.toLowerCase());
+
 export const setCardMembersLive = implement(
   setCardMembers,
-  ({ usernames, ...card }) =>
+  ({ taken_off, usernames, ...card }) =>
     Effect.gen(function* assigning() {
       yield* requirePersonApproval(setCardMembers);
       yield* note({ card_id: card.card_id, members: usernames.length });
       const { account } = card;
       const { idBoard } = yield* isCard(card);
+      const there = yield* service
+        .send({
+          account,
+          method: "GET",
+          params: { card: card.card_id },
+          path: "/1/cards/{card}/members",
+          query: { fields: "username" },
+        })
+        .pipe(
+          service.as(Schema.Array(Schema.Struct({ username: Schema.String })))
+        );
+      const wanted = namesOf(usernames);
+      const off = there.filter(
+        ({ username }) => !wanted.includes(username.toLowerCase())
+      );
+      yield* heldTo(
+        "card",
+        card.card_id,
+        sorted(namesOf(off.map(({ username }) => username))) ===
+          sorted(namesOf(taken_off)),
+        "other_members"
+      );
       const ids = yield* membersOn(account, idBoard, usernames);
       const changed = yield* service
         .send({
@@ -181,73 +208,102 @@ export const deleteCardLive = implement(deleteCard, (card) =>
   })
 );
 
-/** What a copy takes along: comments and attachments too, unless the call says otherwise. */
-const taking = (keep: readonly string[] | undefined) =>
-  keep === undefined
-    ? "with everything on it, its comments and attachments too"
-    : `with its ${keep.join(", ")}`;
+/** What others may read or are told of, among what a copy can take along. */
+const TELLING = ["comments", "attachments", "members"] as const;
 
-/** Where a card or its copy goes, and who then sees it. */
-const target = (
-  to: Pick<
-    typeof copyCard.input.Type,
-    | "to_another_board"
-    | "to_board_name"
-    | "to_public_board"
-    | "to_workspace_board"
-  >,
-  what: string
-) => {
-  const where = to.to_another_board
-    ? `of ANOTHER board, ${quoted(to.to_board_name)}`
-    : "of the same board";
-  return `${where}, ${seenThere(to, what)}`;
+/** Which of those a copy takes: all unless the call says otherwise. Labels and dates are in the call. */
+const taking = (keep: readonly string[] = TELLING) => {
+  const taken = TELLING.filter((one) => keep.includes(one));
+  return taken.length === 0
+    ? "without comments, attachments or members"
+    : `with its ${taken.join(", ")}`;
 };
+
+const called = (name: string | undefined, most: number) =>
+  name === undefined ? "" : `, called ${quoted(name, most)}`;
 
 export const describeCopyCardLive = implementDescription(
   describeCopyCard,
   ({
     account,
+    card_id,
     keep,
     name,
     pos,
     to_another_board,
     to_board_name,
     to_list_name,
-    to_public_board,
-    to_workspace_board,
-    ...card
+    ...to
   }: typeof copyCard.input.Type) =>
-    `Copy ${cardOf(card)} into the list ${quoted(to_list_name)} ${target({ to_another_board, to_board_name, to_public_board, to_workspace_board }, "the copy")}${name === undefined ? "" : `, as ${quoted(name)}`}${placed(pos)}, ${taking(keep)}, as ${asAccount(account)}`
+    fitted(
+      (most) =>
+        `Copy ${cardOf(to, most)} to ${to_another_board ? "ANOTHER" : "the same"} board, ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}${placed(pos)}${called(name, most)}, ${taking(keep)}: ${SEERS[seenBy(to)]} can then see it`,
+      account,
+      card_id
+    )
 );
 
 export const describeMoveCardLive = implementDescription(
   describeMoveCard,
   ({
     account,
+    card_id,
     pos,
     to_board_name,
-    to_list_id,
     to_list_name,
-    to_public_board,
-    to_workspace_board,
-    ...card
+    ...to
   }: typeof moveCard.input.Type) =>
-    `Move ${cardOf(card)}, with everything on it, into the list ${quoted(to_list_name)} (${to_list_id}) ${target({ to_another_board: true, to_board_name, to_public_board, to_workspace_board }, "it")}${placed(pos)}, as ${asAccount(account)}`
+    fitted(
+      (most) =>
+        `Move ${cardOf(to, most)}, with all on it, to ANOTHER board, ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}${placed(pos)}: ${SEERS[seenBy(to)]} can then see it`,
+      account,
+      card_id
+    )
 );
+
+/** People as the person reads them: as many as fit, at least one, and how many more. */
+const people = (usernames: readonly string[], most: number) => {
+  const shown: string[] = [];
+  for (const username of usernames) {
+    const next = quoted(username, most);
+    if (shown.length > 0 && [...shown, next].join(", ").length > 2 * most) {
+      break;
+    }
+    shown.push(next);
+  }
+  const more = usernames.length - shown.length;
+  return `${shown.join(", ")}${more === 0 ? "" : ` and ${more} more`}`;
+};
 
 export const describeSetCardMembersLive = implementDescription(
   describeSetCardMembers,
-  ({ account, usernames, ...card }: typeof setCardMembers.input.Type) =>
-    usernames.length === 0
-      ? `Take everyone off ${cardOf(card)}, as ${asAccount(account)}`
-      : `Put ${usernames.join(", ")} on ${cardOf(card)}, as ${asAccount(account)}, and take off whoever else is on it; they are told`
+  ({
+    account,
+    taken_off,
+    usernames,
+    ...card
+  }: typeof setCardMembers.input.Type) =>
+    fitted(
+      (most) => {
+        const off =
+          taken_off.length === 0 ? "" : `Take off ${people(taken_off, most)}. `;
+        const on = usernames.length === 0 ? "nobody" : people(usernames, most);
+        return `${off}Then on ${cardOf(card, most)}: ${on}. Those put on or taken off are told`;
+      },
+      account,
+      card.card_id
+    )
 );
 
 export const describeDeleteCardLive = implementDescription(
   describeDeleteCard,
   ({ account, ...card }: typeof deleteCard.input.Type) =>
-    `Delete ${cardOf(card)} for good, as ${asAccount(account)}, with its comments, checklists and attachments, for everyone on the board`
+    fitted(
+      (most) =>
+        `Delete ${cardOf(card, most)} for good, with its comments, checklists and attachments, for everyone on the board`,
+      account,
+      card.card_id
+    )
 );
 
 export const cardChangesLive = [

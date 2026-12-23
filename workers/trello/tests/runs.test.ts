@@ -37,6 +37,7 @@ import {
   CHECK_ITEM,
   CHECK_ITEM_ANSWER,
   CHECKLIST,
+  FIRST_SCOPES,
   gate,
   LABEL,
   LIST,
@@ -93,9 +94,16 @@ const runs: readonly Runs[] = [
     answered: { ...BOARD, name: "Old roadmap" },
     body: { name: "Old roadmap" },
     effect: call(updateBoard, { ...board, name: "Old roadmap" }),
-    kept: { ...CHANGED_BOARD, name: "Old roadmap" },
+    kept: {
+      ...CHANGED_BOARD,
+      before: { name: "Roadmap" },
+      name: "Old roadmap",
+    },
     name: "a board's new name",
-    paths: ["PUT /1/boards/dQHqCohZ"],
+    paths: [
+      "GET /1/boards/dQHqCohZ?fields=desc%2Cname",
+      "PUT /1/boards/dQHqCohZ",
+    ],
   },
   {
     answered: { ...BOARD, closed: true },
@@ -104,14 +112,6 @@ const runs: readonly Runs[] = [
     kept: { ...CHANGED_BOARD, closed: true },
     name: "archiving a board",
     paths: ["PUT /1/boards/dQHqCohZ"],
-  },
-  {
-    answered: BOARD,
-    body: {},
-    effect: call(updateBoard, { ...board, visibility: "private" }),
-    kept: CHANGED_BOARD,
-    name: "making a board private",
-    paths: ["PUT /1/boards/dQHqCohZ?prefs%2FpermissionLevel=private"],
   },
   {
     answered: { ...LIST, limits: {} },
@@ -134,9 +134,12 @@ const runs: readonly Runs[] = [
       name: "Next",
       pos: "top",
     }),
-    kept: { ...LIST, closed: true, name: "Next" },
+    kept: { ...LIST, before: { name: "To do" }, closed: true, name: "Next" },
     name: "a list renamed, placed and archived",
-    paths: ["PUT /1/lists/5abbe4b7ddc1b351ef961415"],
+    paths: [
+      "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=name",
+      "PUT /1/lists/5abbe4b7ddc1b351ef961415",
+    ],
   },
   {
     answered: {
@@ -174,9 +177,13 @@ const runs: readonly Runs[] = [
       name: "Mail bo@example.com",
       pos: "top",
     }),
-    kept: { ...CHECK_ITEM, name: "Mail bo@example.com" },
+    kept: {
+      ...CHECK_ITEM,
+      before: { name: "Ask Bentley" },
+      name: "Mail bo@example.com",
+    },
     name: "an item reworded with an address, which mentions nobody",
-    paths: [`PUT ${ITEM}`],
+    paths: [`GET ${ITEM}?fields=name`, `PUT ${ITEM}`],
   },
   {
     answered: { ...CHECK_ITEM_ANSWER, state: "complete" },
@@ -214,9 +221,17 @@ const runs: readonly Runs[] = [
       id: LABEL.id,
       name: "Late",
     }),
-    kept: { ...LABEL, color: null, name: "Late" },
+    kept: {
+      ...LABEL,
+      before: { color: "yellow", name: "Overdue" },
+      color: null,
+      name: "Late",
+    },
     name: "a label changed",
-    paths: ["PUT /1/labels/5abbe4b7ddc1b351ef961431"],
+    paths: [
+      "GET /1/labels/5abbe4b7ddc1b351ef961431?fields=color%2Cname%2CidBoard",
+      "PUT /1/labels/5abbe4b7ddc1b351ef961431",
+    ],
   },
   {
     answered: [ATTACHMENT_ANSWER],
@@ -227,11 +242,13 @@ const runs: readonly Runs[] = [
       url: ATTACHMENT.url,
     }),
     kept: ATTACHMENT,
-    name: "a link on a private board only the person is on",
+    name: "a link on a private board only the person can see",
     paths: [
       "GET /1/cards/AbCd1234?fields=idBoard",
       "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",
       "GET /1/boards/5abbe4b7ddc1b351ef961414/memberships?member=true&member_fields=fullName%2Cusername",
+      "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
+      "GET /1/organizations/5abbe4b7ddc1b351ef961419/memberships?member=true",
       "POST /1/cards/AbCd1234/attachments",
     ],
   },
@@ -333,36 +350,36 @@ const refusals: readonly (readonly [
     "making a public board",
     call(createBoard, { account, name: "Roadmap", visibility: "public" }),
     there,
-    "trello::boards::open-up",
-    "opens_up",
+    "trello::boards::set-visibility",
+    "other_audience",
   ],
   [
     "making a board its Workspace sees",
     call(createBoard, { account, name: "Roadmap", visibility: "org" }),
     there,
-    "trello::boards::open-up",
-    "opens_up",
+    "trello::boards::set-visibility",
+    "other_audience",
   ],
   [
     "showing a private board to its Workspace",
     call(updateBoard, { ...board, visibility: "org" }),
     seen("private"),
-    "trello::boards::open-up",
-    "opens_up",
+    "trello::boards::set-visibility",
+    "other_audience",
   ],
   [
-    "showing a board seen by nobody Trello names to its Workspace",
-    call(updateBoard, { ...board, visibility: "org" }),
-    seen("enterprise"),
-    "trello::boards::open-up",
-    "opens_up",
+    "making a public board private",
+    call(updateBoard, { ...board, visibility: "private" }),
+    seen("public"),
+    "trello::boards::set-visibility",
+    "other_audience",
   ],
   [
     "making a Workspace's board public",
     call(updateBoard, { ...board, visibility: "public" }),
     seen("org"),
-    "trello::boards::open-up",
-    "opens_up",
+    "trello::boards::set-visibility",
+    "other_audience",
   ],
   [
     "bringing a board back",
@@ -449,6 +466,13 @@ const refusals: readonly (readonly [
     "mentions",
   ],
   [
+    "rewording an item to mention someone after an underline",
+    call(updateCheckItem, { ...item, name: "Ask _@ada_" }),
+    there,
+    "trello::check-items::update-telling",
+    "mentions",
+  ],
+  [
     "taking an item from someone",
     call(updateCheckItem, { ...item, username: null }),
     there,
@@ -459,6 +483,23 @@ const refusals: readonly (readonly [
     "a link on a board others are on",
     call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
     shared,
+    "trello::attachments::create",
+    "shared_board",
+  ],
+  [
+    "a link on a private board of a Workspace others are in",
+    call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
+    having(`/organizations/${WORKSPACE.id}/memberships`, [
+      on(WHO, "admin"),
+      on(ADA, "admin"),
+    ]),
+    "trello::attachments::create",
+    "shared_board",
+  ],
+  [
+    "a link on a private board of a Workspace Trello lists nobody in",
+    call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
+    having(`/organizations/${WORKSPACE.id}/memberships`, []),
     "trello::attachments::create",
     "shared_board",
   ],
@@ -494,14 +535,94 @@ for (const [name, effect, has, function_id, reason] of refusals) {
   });
 }
 
-test("a public board is shown to its Workspace alone without asking", async () => {
-  const { run } = standIn((asked) =>
+const link = call(createOwnAttachment, { ...card, url: ATTACHMENT.url });
+
+test("a link goes on a private board in no Workspace without asking for one", async () => {
+  const { run, sent } = standIn((asked) => {
+    if (asked.method !== "GET") {
+      return ok(ATTACHMENT_ANSWER);
+    }
+    return ok(
+      asked.query?.fields === "idOrganization,name"
+        ? { ...BOARD, idOrganization: null }
+        : there(asked)
+    );
+  });
+  const result = await run(link);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.ok(sent.every(({ path }) => !path.startsWith("/1/organizations/")));
+});
+
+for (const [why, scopes, status] of [
+  ["Trello refuses to list its members", undefined, 401],
+  ["the sign-in has no right to read it", FIRST_SCOPES, 200],
+] as const) {
+  test(`a link is left to the function that asks when ${why}`, async () => {
+    const { run, sent } = standIn(
+      (asked) =>
+        asked.path.startsWith("/1/organizations/")
+          ? { body: "unauthorized", status }
+          : ok(there(asked)),
+      scopes
+    );
+    const result = await run(link);
+    assert.ok(result._tag === "Failure" && result.failure instanceof AsksFirst);
+    assert.equal(result.failure.function_id, "trello::attachments::create");
+    assert.ok(sent.every(({ method }) => method === "GET"));
+  });
+}
+
+test("a card's old title and description come back when both are replaced", async () => {
+  const { run, sent } = standIn((asked) =>
     ok(
       asked.method === "GET"
-        ? { prefs: { permissionLevel: "public" } }
-        : { ...CHANGED_BOARD, prefs: { permissionLevel: "org" } }
+        ? there(asked)
+        : { ...CARD, desc: "New", name: "Next report" }
     )
   );
-  const result = await run(call(updateBoard, { ...board, visibility: "org" }));
+  const result = await run(
+    call(updateCard, { desc: "New", id: "AbCd1234", name: "Next report" })
+  );
   assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, { desc: CARD.desc, name: CARD.name });
+  assert.deepEqual(sent.map(wentTo), [
+    "GET /1/cards/AbCd1234?fields=desc%2Cname",
+    "PUT /1/cards/AbCd1234",
+  ]);
+});
+
+test("a text that was empty can be given back empty", async () => {
+  const { run, sent } = standIn((asked) =>
+    ok(
+      asked.method === "GET"
+        ? { ...BOARD, ...LABEL, idBoard: BOARD_ID }
+        : { ...CARD, ...CHANGED_BOARD, ...LABEL, desc: "", name: "" }
+    )
+  );
+  const results = [
+    await run(call(updateBoard, { ...board, desc: "" })),
+    await run(call(updateCard, { desc: "", id: "AbCd1234" })),
+    await run(call(updateLabel, { id: LABEL.id, name: "" })),
+  ];
+  assert.deepEqual(
+    results.map(({ _tag }) => _tag),
+    ["Success", "Success", "Success"]
+  );
+  assert.deepEqual(
+    sent.flatMap(({ body, method }) => (method === "PUT" ? [body] : [])),
+    [{ desc: "" }, { desc: "" }, { name: "" }]
+  );
+});
+
+test("nothing is replaced when the old words cannot be read", async () => {
+  const { run, sent } = standIn({ body: "unavailable", status: 503 });
+  const results = [
+    await run(call(updateBoard, { ...board, name: "Next" })),
+    await run(call(updateList, { id: LIST_ID, name: "Next" })),
+    await run(call(updateCard, { id: "AbCd1234", name: "Next" })),
+    await run(call(updateLabel, { id: LABEL.id, name: "Next" })),
+    await run(call(updateCheckItem, { ...item, name: "Next" })),
+  ];
+  assert.ok(results.every(({ _tag }) => _tag === "Failure"));
+  assert.ok(sent.every(({ method }) => method === "GET"));
 });

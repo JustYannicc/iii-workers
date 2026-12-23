@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { AsksFirst } from "./asks-first.ts";
-import { account, due, Failure, optional } from "./fields.ts";
+import { account, due, Failure, optional, replaced } from "./fields.ts";
 import { Board, Card, List, Member } from "./shapes.ts";
 
 export {
@@ -16,16 +16,16 @@ export {
   describeDeleteBoard,
   describeInvite,
   describeMoveBoard,
-  describeOpenUpBoard,
   describeRemoveBoardMember,
   describeReopenBoard,
+  describeSetBoardVisibility,
   invite,
   listBoardMembers,
   listWorkspaces,
   moveBoard,
-  openUpBoard,
   removeBoardMember,
   reopenBoard,
+  setBoardVisibility,
   updateBoard,
 } from "./board-contracts.ts";
 export {
@@ -87,7 +87,6 @@ export {
   GuestsAffected,
   NotAsAsked,
   NotWhatWasApproved,
-  NoWorkspace,
 } from "./failures.ts";
 export { Failure } from "./fields.ts";
 export {
@@ -260,5 +259,11 @@ export const updateCard = defineFunction({
     )
   ),
   onBehalf: "nobody_else",
-  output: Card,
+  output: Schema.Struct({
+    ...Card.fields,
+    before: replaced({
+      desc: Schema.optionalKey(Schema.String),
+      name: Schema.optionalKey(Schema.String),
+    }),
+  }),
 });

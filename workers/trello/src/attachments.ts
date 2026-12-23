@@ -1,18 +1,17 @@
 // What is attached to a card. Adding a link and removing one wait for the person's approval, then
-// check the card or attachment is the one they read about; on a board that is the person's alone a
-// link goes on without asking.
+// check the card or attachment is the one they read about; on a board only the person can see
+// a link goes on without asking.
 import { given, UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
-  asAccount,
   asAsked,
   cardOf,
   isAttachment,
   isCard,
-  quoted,
+  isSeenBy,
   seenByNow,
 } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
@@ -27,7 +26,9 @@ import {
   listAttachments,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
+import { SEERS, seenBy } from "./visibility.ts";
 import { boardOfCard, isAloneOn } from "./who.ts";
+import { fitted, quoted } from "./words.ts";
 
 export const listAttachmentsLive = implement(
   listAttachments,
@@ -92,11 +93,16 @@ const attach = Effect.fnUntraced(function* attach({
 
 export const createAttachmentLive = implement(
   createAttachment,
-  ({ board_name, card_name, ...link }) =>
+  ({ board_name, card_name, to_public_board, to_workspace_board, ...link }) =>
     Effect.gen(function* attaching() {
       yield* requirePersonApproval(createAttachment);
       yield* note({ card_id: link.card_id });
-      yield* isCard({ ...link, board_name, card_name });
+      const { idBoard } = yield* isCard({ ...link, board_name, card_name });
+      yield* isSeenBy(
+        link.account,
+        idBoard,
+        seenBy({ to_public_board, to_workspace_board })
+      );
       return yield* attach(link);
     })
 );
@@ -140,13 +146,23 @@ export const deleteAttachmentLive = implement(
 export const describeCreateAttachmentLive = implementDescription(
   describeCreateAttachment,
   ({ account, name, url, ...card }: typeof createAttachment.input.Type) =>
-    `Attach the link ${url}${name === undefined ? "" : `, called ${quoted(name)},`} to ${cardOf(card)}, as ${asAccount(account)}`
+    fitted(
+      (most) =>
+        `Attach the link ${quoted(url, most)}${name === undefined ? "" : `, called ${quoted(name, most)},`} to ${cardOf(card, most)}: ${SEERS[seenBy(card)]} can then see it`,
+      account,
+      card.card_id
+    )
 );
 
 export const describeDeleteAttachmentLive = implementDescription(
   describeDeleteAttachment,
   ({ account, id, name_now, ...card }: typeof deleteAttachment.input.Type) =>
-    `Remove the attachment ${quoted(name_now)} (${id}) from ${cardOf(card)} for good, as ${asAccount(account)}, for everyone on the board`
+    fitted(
+      (most) =>
+        `Remove the attachment ${quoted(name_now, most)} from ${cardOf(card, most)} for good, for everyone on the board`,
+      account,
+      id
+    )
 );
 
 export const attachmentsLive = [

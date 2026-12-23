@@ -1,12 +1,12 @@
 // Boards made, changed and deleted, and the Workspaces they live in. A change looks first whether
-// it shows anyone something new; a deletion waits for the approval, then checks the board is the
+// it changes who sees the board; a deletion waits for the approval, then checks the board is the
 // one they read about.
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { asAccount, asAsked, isBoard, quoted, seenByNow } from "./approved.ts";
+import { asAsked, isBoard, wordsBefore } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
 import {
   ChangedBoard,
@@ -15,11 +15,12 @@ import {
   describeDeleteBoard,
   listWorkspaces,
   moveBoard,
-  openUpBoard,
   reopenBoard,
+  setBoardVisibility,
   updateBoard,
 } from "./contracts.ts";
 import { note, requireScope, service } from "./service.ts";
+import { fitted, quoted } from "./words.ts";
 
 export const createBoardLive = implement(
   createBoard,
@@ -27,8 +28,8 @@ export const createBoardLive = implement(
     Effect.gen(function* creating() {
       if (visibility !== undefined && visibility !== "private") {
         yield* new AsksFirst({
-          function_id: openUpBoard.id,
-          reason: "opens_up",
+          function_id: setBoardVisibility.id,
+          reason: "other_audience",
         });
       }
       const made = yield* service
@@ -96,40 +97,43 @@ export const sendChange = Effect.fnUntraced(function* sendChange(
   return changed;
 });
 
-/** Whether the board shows nobody anything new once it is seen so; private never does. */
-const showsNobodyNew = Effect.fnUntraced(function* showsNobodyNew(
-  account: string | undefined,
-  board: string,
-  visibility: "private" | "org" | "public"
-) {
-  if (visibility === "private") {
-    return true;
-  }
-  const level = yield* seenByNow(account, board);
-  return level === "public" || level === visibility;
-});
+/** The words on a board. */
+const wordsOf = (account: string | undefined, board: string) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      params: { board },
+      path: "/1/boards/{board}",
+      query: { fields: "desc,name" },
+    })
+    .pipe(
+      service.as(Schema.Struct({ desc: Schema.String, name: Schema.String }))
+    );
 
 export const updateBoardLive = implement(
   updateBoard,
-  ({ account, board_id, workspace_id, ...changes }) =>
+  ({ account, board_id, visibility, workspace_id, ...changes }) =>
     Effect.gen(function* updating() {
       yield* note({ board_id });
-      const { closed, visibility } = changes;
       const asksFirst = (function_id: string, reason: AsksFirst["reason"]) =>
         new AsksFirst({ function_id, id: board_id, reason });
       if (workspace_id !== undefined) {
         yield* asksFirst(moveBoard.id, "moves_workspace");
       }
-      if (closed === false) {
+      if (changes.closed === false) {
         yield* asksFirst(reopenBoard.id, "reopens");
       }
-      if (
-        visibility !== undefined &&
-        !(yield* showsNobodyNew(account, board_id, visibility))
-      ) {
-        yield* asksFirst(openUpBoard.id, "opens_up");
+      if (visibility !== undefined) {
+        yield* asksFirst(setBoardVisibility.id, "other_audience");
       }
-      return yield* sendChange(account, board_id, changes);
+      const before = yield* wordsBefore(
+        changes,
+        ["desc", "name"],
+        wordsOf(account, board_id)
+      );
+      const changed = yield* sendChange(account, board_id, changes);
+      return { ...changed, ...before };
     })
 );
 
@@ -175,7 +179,12 @@ export const listWorkspacesLive = implement(listWorkspaces, ({ account }) =>
 export const describeDeleteBoardLive = implementDescription(
   describeDeleteBoard,
   ({ account, board_id, board_name }: typeof deleteBoard.input.Type) =>
-    `Delete the Trello board ${quoted(board_name)} (${board_id}) for good, as ${asAccount(account)}, with all its lists and cards, for everyone on it`
+    fitted(
+      (most) =>
+        `Delete the Trello board ${quoted(board_name, most)} for good, with all its lists and cards, for everyone on it`,
+      account,
+      board_id
+    )
 );
 
 export const boardChangesLive = [

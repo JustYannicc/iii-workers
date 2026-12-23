@@ -106,7 +106,7 @@ const reads: readonly Case[] = [
     "a card's checklists",
     call(listChecklists, { card_id: CARD }),
     [
-      "GET /1/cards/Card_1-a/checklists?checkItem_fields=due%2Cname%2Cstate&fields=name",
+      "GET /1/cards/Card_1-a/checklists?checkItem_fields=due%2CidMember%2Cname%2Cstate&fields=name",
     ],
   ],
   [

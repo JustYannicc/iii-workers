@@ -1,7 +1,6 @@
 /* oxlint-disable max-classes-per-file -- the worker's own failures live together, one tagged class each. */
 // The worker's own failures beside connect's. None says a person's words: a failure ends up in
 // traces, and the caller has them.
-import { Id } from "connect/service";
 import { Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
 
@@ -28,6 +27,8 @@ const WHY = {
     "was not found where this call says it is. For a comment, only the newest 1000 on the card are read",
   other_audience:
     "is seen by others than this call says: anyone, its whole Workspace, or its members alone",
+  other_members:
+    "has other members than this call says are taken off, or is assigned to someone else",
   other_board:
     "is not on the board this call says, or is on the same one when it says another",
   reads_otherwise: "reads otherwise than this call says",
@@ -46,10 +47,11 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       "not_on_board",
       "other_audience",
       "other_board",
+      "other_members",
       "reads_otherwise",
     ]).annotate({
       description:
-        "reads_otherwise: its words are not the ones given. other_board: it is on another board than the call says. other_audience: the board is seen by others than to_public_board and to_workspace_board say. not_found: it is not on the card given, or not among the comments read. not_on_board: the member is not one of the board's.",
+        "reads_otherwise: its words are not the ones given. other_board: it is on another board than the call says. other_audience: the board is seen by others than to_public_board and to_workspace_board, or visibility_now, say. other_members: other people are on the card than taken_off says, or the item is someone else's than username_now says. not_found: it is not on the card given, or not among the comments read. not_on_board: the member is not one of the board's.",
     }),
     what: What,
   }
@@ -104,16 +106,6 @@ export class AlreadyOnBoard extends Schema.TaggedError<AlreadyOnBoard>()(
 ) {
   override get message() {
     return `Nothing was sent: they are on the board ${this.board_id} already, as ${this.role}, and an invitation would only change that. The person changes a role in Trello.`;
-  }
-}
-
-/** A board seen by its whole Workspace has to be in one. */
-export class NoWorkspace extends Schema.TaggedError<NoWorkspace>()(
-  "NoWorkspace",
-  { board_id: Id }
-) {
-  override get message() {
-    return `Nothing was changed: the board ${this.board_id} is in no Workspace, so it cannot be seen by its whole Workspace. trello::boards::move puts it in one.`;
   }
 }
 

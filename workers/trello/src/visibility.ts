@@ -1,0 +1,29 @@
+// Who sees a board. Changing that waits for the person's approval in either direction: opening one
+// shows others something new, closing one takes it from them.
+import { Schema } from "effect";
+
+export const Visibility = Schema.Literals(["private", "org", "public"]);
+export type Seen = typeof Visibility.Type;
+
+/** Who sees the board something goes to, as a call says it: neither means its members alone. */
+export interface Audience {
+  readonly to_public_board: boolean;
+  readonly to_workspace_board: boolean;
+}
+
+export const seenBy = ({
+  to_public_board,
+  to_workspace_board,
+}: Audience): Seen => {
+  if (to_public_board) {
+    return "public";
+  }
+  return to_workspace_board ? "org" : "private";
+};
+
+/** Those who see it, as the person reads it. */
+export const SEERS = {
+  org: "everyone in its Workspace",
+  private: "its members",
+  public: "ANYONE on the internet",
+} as const;

@@ -16,6 +16,7 @@ import {
   nameNow,
   onCard,
   optional,
+  seenBy,
 } from "./fields.ts";
 import { Attachment } from "./shapes.ts";
 
@@ -40,17 +41,17 @@ const link = {
 
 export const createAttachment = defineFunction({
   approvalDescribe: describeId({ id: "trello::attachments::create" }),
-  description: `Attaches a link to a Trello card, for everyone who sees the board. ${ASKS} On a private board only the person is on, trello::attachments::create-on-own-board does it without asking.`,
+  description: `Attaches a link to a Trello card, for everyone who sees the board. ${ASKS} On a private board only the person can see, trello::attachments::create-on-own-board does it without asking.`,
   error: ChangeFailure,
   id: "trello::attachments::create",
-  input: Schema.Struct({ ...onCard, ...link }),
+  input: Schema.Struct({ ...onCard, ...link, ...seenBy }),
   onBehalf: "sends",
   output: Attachment,
 });
 
 export const createOwnAttachment = defineFunction({
   description:
-    "Attaches a link to a card of a private Trello board nobody but the person is on. On any other board it fails with AsksFirst, attaching nothing: trello::attachments::create does that.",
+    "Attaches a link to a card of a private Trello board nobody but the person can see: they are alone on it, and it is in no Workspace or in one only they are in, since the admins of a paid Workspace see its private boards. On any other board, or when that cannot be told, it fails with AsksFirst, attaching nothing: trello::attachments::create does that.",
   error: RunsOrAsks,
   id: "trello::attachments::create-on-own-board",
   input: Schema.Struct({ ...link, account, card_id: onCard.card_id }),

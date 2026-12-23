@@ -6,12 +6,11 @@ import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
-  asAccount,
   asAsked,
   heldTo,
   isBoard,
-  quoted,
   readBoard,
+  wordsBefore,
 } from "./approved.ts";
 import {
   createLabel,
@@ -23,6 +22,7 @@ import {
   updateLabel,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
+import { fitted, quoted } from "./words.ts";
 
 /** Most labels Trello lists at once; a board has fewer. */
 const MOST = 1000;
@@ -44,11 +44,22 @@ export const listLabelsLive = implement(listLabels, ({ account, board_id }) =>
   )
 );
 
-/** A label as a person reads it: `the green label "Overdue"`. */
-const labelled = (color: string | null, name: string) =>
-  `the ${color ?? "colorless"} label ${quoted(name)}`;
-
 const LabelThere = Schema.Struct({ ...Label.fields, idBoard: Schema.String });
+
+const readLabel = (account: string | undefined, label: string) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      params: { label },
+      path: "/1/labels/{label}",
+      query: { fields: fieldsOf(LabelThere) },
+    })
+    .pipe(
+      service.as(LabelThere),
+      // One without a name is given back as it is taken: empty.
+      Effect.map((found) => ({ ...found, name: found.name ?? "" }))
+    );
 
 const isLabel = Effect.fnUntraced(function* isLabel(label: {
   readonly account?: string;
@@ -58,16 +69,8 @@ const isLabel = Effect.fnUntraced(function* isLabel(label: {
   readonly name_now: string;
 }) {
   const { account, board_name, color_now, id, name_now } = label;
-  const { color, idBoard, name } = yield* service
-    .send({
-      account,
-      method: "GET",
-      params: { label: id },
-      path: "/1/labels/{label}",
-      query: { fields: fieldsOf(LabelThere) },
-    })
-    .pipe(service.as(LabelThere));
-  yield* heldTo("label", id, color === color_now && (name ?? "") === name_now);
+  const { color, idBoard, name } = yield* readLabel(account, id);
+  yield* heldTo("label", id, color === color_now && name === name_now);
   yield* isBoard({ account, id: idBoard, name: board_name });
 });
 
@@ -103,6 +106,11 @@ export const updateLabelLive = implement(
   ({ account, color, id, name }) =>
     Effect.gen(function* updating() {
       yield* note({ label_id: id });
+      const before = yield* wordsBefore(
+        { color, name },
+        ["color", "name"],
+        readLabel(account, id)
+      );
       const changed = yield* service
         .send({
           account,
@@ -116,7 +124,7 @@ export const updateLabelLive = implement(
         color: [color, changed.color],
         name: [name, changed.name],
       });
-      return changed;
+      return { ...changed, ...before };
     })
 );
 
@@ -144,7 +152,12 @@ export const describeDeleteLabelLive = implementDescription(
     id,
     name_now,
   }: typeof deleteLabel.input.Type) =>
-    `Delete ${labelled(color_now, name_now)} (${id}) of the Trello board ${quoted(board_name)} for good, as ${asAccount(account)}, and take it off every card`
+    fitted(
+      (most) =>
+        `Delete the label ${quoted(name_now, most)} (${color_now ?? "no color"}) of the Trello board ${quoted(board_name, most)} for good and take it off every card`,
+      account,
+      id
+    )
 );
 
 export const labelsLive = [

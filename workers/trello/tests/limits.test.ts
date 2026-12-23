@@ -13,13 +13,16 @@ import {
   copyCard,
   createAttachment,
   createBoard,
+  createComment,
   deleteBoard,
   deleteCard,
   deleteComment,
   deleteLabel,
   describeCopyCard,
   describeDeleteComment,
+  describeMoveBoard,
   describeMoveList,
+  describeSetBoardVisibility,
   describeSetCardMembers,
   describeUpdateCheckItemTelling,
   invite,
@@ -27,7 +30,7 @@ import {
   moveCard,
   moveList,
   NotWhatWasApproved,
-  openUpBoard,
+  setBoardVisibility,
   removeBoardMember,
   reopenBoard,
   setCardMembers,
@@ -226,7 +229,7 @@ test("a copy to another board is one the person read as such, comments and attac
   assert.ok(line._tag === "Success");
   assert.equal(
     line.success.summary,
-    'Copy the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" into the list "To do" of ANOTHER board, "Roadmap", whose members then see the copy, with everything on it, its comments and attachments too, as the default account'
+    'Copy the Trello card "Quarterly report" of the board "Roadmap" to ANOTHER board, "Roadmap", list "To do", with its comments, attachments, members: its members can then see it. As default account (AbCd1234)'
   );
 });
 
@@ -235,15 +238,15 @@ for (const [level, right, wrong, words] of [
     "public",
     EVERYONE,
     [MEMBERS, WORKSPACE_WIDE],
-    "which is PUBLIC: anyone on the internet can then see",
+    "ANYONE on the internet can then see",
   ],
   [
     "org",
     WORKSPACE_WIDE,
     [MEMBERS, EVERYONE],
-    "which its whole Workspace sees: everyone in the Workspace, not only the board's members, can then see",
+    "everyone in its Workspace can then see",
   ],
-  ["private", MEMBERS, [EVERYONE, WORKSPACE_WIDE], "whose members then see"],
+  ["private", MEMBERS, [EVERYONE, WORKSPACE_WIDE], "its members can then see"],
 ] as const) {
   test(`a card is copied and a list moved to a board seen as ${level} only when the person read so`, async () => {
     const has = boardsSeenBy(level);
@@ -281,11 +284,11 @@ for (const [level, right, wrong, words] of [
     );
     assert.ok(copyLine._tag === "Success" && moveLine._tag === "Success");
     assert.ok(
-      copyLine.success.summary.includes(`of the same board, ${words} the copy`)
+      copyLine.success.summary.includes(`attachments, members: ${words} it.`)
     );
     assert.ok(
-      moveLine.success.summary.endsWith(
-        `with its cards to the board "Roadmap" (dQHqCohZ), ${words} its cards`
+      moveLine.success.summary.includes(
+        `with its cards from the board "Roadmap" to the board "Roadmap": ${words} them.`
       )
     );
   });
@@ -323,6 +326,7 @@ test("a list moves only to the board, and a board only to the Workspace, the per
   assert.equal(reasonOf(list.failure), "reads_otherwise");
   const moved = await allowed(moveBoard, {
     ...board,
+    visibility_now: "private",
     workspace_id: WORKSPACE.id,
     workspace_name: "Family",
   });
@@ -395,6 +399,7 @@ test("a comment is looked for page after page, and one not found says so", async
 
 const move = {
   ...board,
+  visibility_now: "private" as const,
   workspace_id: WORKSPACE.id,
   workspace_name: WORKSPACE.displayName,
 };
@@ -458,10 +463,15 @@ test("an object of nothing but empty lists says there are no such guests", async
 
 test("a board Trello answers as seen by others than asked is not reported as done", async () => {
   const { prefs: _left, ...unsaid } = CHANGED_BOARD;
-  const input = { ...board, visibility: "org" as const };
+  const input = {
+    ...board,
+    visibility: "org" as const,
+    visibility_now: "private" as const,
+    workspace_name: WORKSPACE.displayName,
+  };
   const results = [
-    await allowed(openUpBoard, input, seenBy("public")),
-    await allowed(openUpBoard, input, ({ method }, usual) =>
+    await allowed(setBoardVisibility, input, seenBy("public")),
+    await allowed(setBoardVisibility, input, ({ method }, usual) =>
       method === "GET" ? usual : unsaid
     ),
     await allowed(createBoard, { name: "Roadmap" }, seenBy("org")),
@@ -471,7 +481,7 @@ test("a board Trello answers as seen by others than asked is not reported as don
     assert.deepEqual(failure.fields, ["visibility"]);
     assert.equal(changes.length, 1);
   }
-  const done = await allowed(openUpBoard, input, seenBy("org"));
+  const done = await allowed(setBoardVisibility, input, seenBy("org"));
   assert.ok(done.result._tag === "Success");
 });
 
@@ -483,16 +493,118 @@ test("a board in no Workspace comes back without asking about guests", async () 
   assert.ok(sent.every(({ path }) => !path.includes(GUESTS)));
 });
 
-test("a board its whole Workspace sees has to be in one", async () => {
-  const { changes, failure } = await allowed(
-    openUpBoard,
-    { ...board, visibility: "org" },
-    ({ path }, usual) =>
-      path.startsWith("/1/boards/") ? { ...BOARD, idOrganization: null } : usual
+/** Every board in no Workspace. */
+const inNone: Has = ({ path }, usual) =>
+  path.startsWith("/1/boards/") ? { ...BOARD, idOrganization: null } : usual;
+
+test("who sees a board is set only where the person read about, and from what they read", async () => {
+  const input = {
+    ...board,
+    visibility: "public",
+    visibility_now: "private",
+    workspace_name: WORKSPACE.displayName,
+  } as const;
+  const results = [
+    await allowed(setBoardVisibility, input, boardsSeenBy("org")),
+    await allowed(setBoardVisibility, { ...input, workspace_name: "Family" }),
+    await allowed(setBoardVisibility, { ...input, workspace_name: null }),
+    await allowed(setBoardVisibility, input, inNone),
+  ];
+  assert.deepEqual(
+    results.map(({ failure }) => reasonOf(failure)),
+    ["other_audience", "reads_otherwise", "reads_otherwise", "reads_otherwise"]
   );
-  assert.equal(failure?._tag, "NoWorkspace");
+  assert.ok(results.every(({ changes }) => changes.length === 0));
+});
+
+test("the line says who sees a board that moves, and who no longer does", async () => {
+  const says = {
+    org: "everyone there can then see it, the rest of its Workspace now no longer",
+    private: "its members can then see it",
+    public: "ANYONE on the internet can then see it",
+  } as const;
+  const { run } = standIn(ok(null));
+  const lines = [
+    await run(
+      call(describeMoveBoard, { arguments: { ...move, visibility_now: "org" } })
+    ),
+    await run(call(describeMoveBoard, { arguments: move })),
+    await run(
+      call(describeMoveBoard, {
+        arguments: { ...move, visibility_now: "public" },
+      })
+    ),
+  ];
+  assert.deepEqual(
+    lines.map((line) => line._tag === "Success" && line.success.summary),
+    [says.org, says.private, says.public].map(
+      (said) =>
+        `Move the Trello board "Roadmap" to the Workspace "Organization Name": ${said}. Not done if a guest would cost the Workspace money or lose the board. As default account (dQHqCohZ)`
+    )
+  );
+});
+
+test("a board moves only when it is seen by whom the person read", async () => {
+  const { changes, failure } = await allowed(
+    moveBoard,
+    move,
+    boardsSeenBy("org")
+  );
+  assert.equal(reasonOf(failure), "other_audience");
   assert.deepEqual(changes, []);
 });
+
+const SEEN_LINES = [
+  [
+    "private",
+    "public",
+    'Show the Trello board "Roadmap" with all its cards to ANYONE on the internet',
+  ],
+  [
+    "private",
+    "org",
+    'Let everyone in the Workspace "Home" see the Trello board "Roadmap" with all its cards',
+  ],
+  [
+    "org",
+    "public",
+    'Show the Trello board "Roadmap" with all its cards to ANYONE on the internet',
+  ],
+  [
+    "org",
+    "private",
+    'Show the Trello board "Roadmap" with all its cards to its members alone, and to the admins of a paid Workspace; the rest of the Workspace "Home" no longer can',
+  ],
+  [
+    "public",
+    "org",
+    'Let everyone in the Workspace "Home" see the Trello board "Roadmap" with all its cards; others on the internet no longer can',
+  ],
+  [
+    "public",
+    "private",
+    'Show the Trello board "Roadmap" with all its cards to its members alone, and to the admins of a paid Workspace; others on the internet and the rest of the Workspace "Home" no longer can',
+  ],
+] as const;
+for (const [visibility_now, visibility, said] of SEEN_LINES) {
+  test(`the line says who sees a board and who no longer does: ${visibility_now} to ${visibility}`, async () => {
+    const line = await standIn(ok(null)).run(
+      call(describeSetBoardVisibility, {
+        arguments: {
+          ...board,
+          visibility,
+          visibility_now,
+          workspace_name: "Home",
+        },
+      })
+    );
+    assert.ok(line._tag === "Success");
+    assert.equal(
+      line.success.summary,
+      `${said}. As default account (dQHqCohZ)`
+    );
+  });
+}
 
 const NEW = { fullName: "Ada", id: OTHER, username: "ada" };
 const member = (who: typeof NEW, memberType: string) => ({
@@ -639,14 +751,14 @@ test("a comment longer than what is shown says how much follows, and is held to 
     call(describeDeleteComment, { arguments: input })
   );
   assert.ok(line._tag === "Success");
-  assert.equal(
+  assert.match(
     line.success.summary,
-    `Delete the comment by "Bentley Cook" that begins "${starts_with}" (2 more characters), on the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap" for good, as the default account, for everyone on the board`
+    /^Delete the comment by "Bentley Cook", "🙂+…" \(202 characters long\), for good, for everyone who sees the Trello card "Quarterly report" of the board "Roadmap"\. As default account \(\w+\)$/u
   );
 });
 
 test("an attachment Trello answers with another address is not reported as done", async () => {
-  const input = { ...card, url: "https://example.com" };
+  const input = { ...card, ...MEMBERS, url: "https://example.com" };
   const same = await allowed(
     createAttachment,
     input,
@@ -683,7 +795,7 @@ test("an account from before the newer rights is sent to sign in before Trello i
 test("a new attachment that comes back by itself is read as one in a list is", async () => {
   const { result } = await allowed(
     createAttachment,
-    { ...card, url: ATTACHMENT.url },
+    { ...card, ...MEMBERS, url: ATTACHMENT.url },
     ({ method }, usual) => (method === "POST" ? ATTACHMENT_ANSWER : usual)
   );
   assert.ok(result._tag === "Success");
@@ -701,6 +813,7 @@ test("a card moves only to another board, and gets only members of its own", asy
   assert.equal(reasonOf(same.failure), "other_board");
   const stranger = await allowed(setCardMembers, {
     ...card,
+    taken_off: [],
     usernames: [WHO.username, "ada"],
   });
   assert.equal(reasonOf(stranger.failure), "not_on_board");
@@ -709,15 +822,20 @@ test("a card moves only to another board, and gets only members of its own", asy
     id: CHECK_ITEM.id,
     name_now: CHECK_ITEM.name,
     username: "ada",
+    username_now: null,
   });
   assert.equal(reasonOf(item.failure), "not_on_board");
   assert.deepEqual([...same.changes, ...stranger.changes, ...item.changes], []);
 });
 
+/** Bentley on the card. */
+const bentleyOn: Has = ({ path }, usual) =>
+  path.endsWith("/members") ? [WHO] : usual;
+
 test("everyone is taken off a card, and an item from whoever has it, without looking for anyone", async () => {
-  const off = { ...card, usernames: [] };
-  const cleared = await allowed(setCardMembers, off, ({ method }, usual) =>
-    method === "PUT" ? CARD : usual
+  const off = { ...card, taken_off: [WHO.username], usernames: [] };
+  const cleared = await allowed(setCardMembers, off, (sent, usual) =>
+    sent.method === "PUT" ? CARD : bentleyOn(sent, usual)
   );
   assert.ok(cleared.result._tag === "Success", JSON.stringify(cleared.result));
   assert.deepEqual(cleared.changes[0]?.body, { idMembers: "" });
@@ -726,12 +844,15 @@ test("everyone is taken off a card, and an item from whoever has it, without loo
     id: CHECK_ITEM.id,
     name_now: CHECK_ITEM.name,
     username: null,
+    username_now: WHO.username,
   };
-  const taken = await allowed(
-    updateCheckItemTelling,
-    nobody,
-    ({ method }, usual) =>
-      method === "PUT" ? { ...CHECK_ITEM_ANSWER, idMember: null } : usual
+  const taken = await allowed(updateCheckItemTelling, nobody, (sent, usual) =>
+    sent.path.includes("/checkItem/")
+      ? {
+          ...CHECK_ITEM_ANSWER,
+          idMember: sent.method === "PUT" ? null : WHO.id,
+        }
+      : usual
   );
   assert.ok(taken.result._tag === "Success", JSON.stringify(taken.result));
   assert.deepEqual(taken.changes[0]?.body, { idMember: "" });
@@ -743,12 +864,74 @@ test("everyone is taken off a card, and an item from whoever has it, without loo
   assert.ok(cardLine._tag === "Success" && itemLine._tag === "Success");
   assert.equal(
     cardLine.success.summary,
-    'Take everyone off the Trello card "Quarterly report" (AbCd1234) on the board "Roadmap", as the default account'
+    'Take off "bentleycook". Then on the Trello card "Quarterly report" of the board "Roadmap": nobody. Those put on or taken off are told. As default account (AbCd1234)'
   );
   assert.match(
     itemLine.success.summary,
-    /: take it from whoever it is assigned to\. Whoever/u
+    /: take it from "bentleycook"\. Those named are told\./u
   );
+});
+
+test("nobody else than the person read is taken off a card, or loses an item", async () => {
+  const unsaid = await allowed(
+    setCardMembers,
+    { ...card, taken_off: [], usernames: [] },
+    bentleyOn
+  );
+  const wrong = await allowed(
+    setCardMembers,
+    { ...card, taken_off: ["ada"], usernames: [] },
+    bentleyOn
+  );
+  const whose = {
+    ...card,
+    id: CHECK_ITEM.id,
+    name_now: CHECK_ITEM.name,
+    username: null,
+  };
+  const { idMember: _left, ...silent } = CHECK_ITEM_ANSWER;
+  const items = [
+    await allowed(
+      updateCheckItemTelling,
+      { ...whose, username_now: null },
+      ({ path }, usual) =>
+        path.includes("/checkItem/")
+          ? { ...CHECK_ITEM_ANSWER, idMember: WHO.id }
+          : usual
+    ),
+    await allowed(updateCheckItemTelling, {
+      ...whose,
+      username_now: WHO.username,
+    }),
+    await allowed(
+      updateCheckItemTelling,
+      { ...whose, username_now: null },
+      ({ path }, usual) => (path.includes("/checkItem/") ? silent : usual)
+    ),
+  ];
+  const results = [unsaid, wrong, ...items];
+  assert.deepEqual(
+    results.map(({ failure }) => reasonOf(failure)),
+    results.map(() => "other_members")
+  );
+  assert.ok(results.every(({ changes }) => changes.length === 0));
+});
+
+test("a comment and a link go only where the person read who sees them", async () => {
+  const has = boardsSeenBy("public");
+  const results = [
+    await allowed(createComment, { ...card, ...MEMBERS, text: "Hi" }, has),
+    await allowed(
+      createAttachment,
+      { ...card, ...MEMBERS, url: ATTACHMENT.url },
+      has
+    ),
+  ];
+  assert.deepEqual(
+    results.map(({ failure }) => reasonOf(failure)),
+    ["other_audience", "other_audience"]
+  );
+  assert.ok(results.every(({ changes }) => changes.length === 0));
 });
 
 test("a change that names nothing to change is refused before anything is sent", async () => {
@@ -772,7 +955,9 @@ test("a change that names nothing to change is refused before anything is sent",
     await run(
       call(invite, { ...board, email: "a@example.com", username: "bo" })
     ),
-    await run(call(createAttachment, { ...card, url: "file:///etc/hosts" })),
+    await run(
+      call(createAttachment, { ...card, ...MEMBERS, url: "file:///etc/hosts" })
+    ),
   ];
   assert.ok(results.every(({ _tag }) => _tag === "Failure"));
   assert.deepEqual(sent, []);

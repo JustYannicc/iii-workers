@@ -49,9 +49,9 @@ Trello also has older ways in, which this worker does not use: an API key with a
 
 Every function takes `account`, the name of a connected Trello account, and uses the default account without it. Ids are Trello's own; a board or card also takes its short link, the code in its address.
 
-A change that tells someone, lets others see what they could not see before, or takes something away for good is a send (`onBehalf: "sends"`, marked **asks** below): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. An id says nothing to a person, and many things on Trello are called the same ("To do", "Checklist"), so each of those calls also carries what the thing is called now and where it is: `board_name`, `card_name`, `name_now`, a label's `color_now`, who sees the board a card or list goes to (`to_public_board`, `to_workspace_board`), and for a comment its `author`, `starts_with` and `more_characters`, as `trello::comments::list` gives them. The person reads them, and the worker checks every one against Trello before it changes anything. Put these functions in approval-gate's `always_ask`.
+A change that tells someone, changes who can see something, or takes something away for good is a send (`onBehalf: "sends"`, marked **asks** below): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. An id says nothing to a person, and many things on Trello are called the same ("To do", "Checklist"), so each of those calls also carries what the thing is called now and where it is: `board_name`, `card_name`, `name_now`, a label's `color_now`, who sees the board something goes to (`to_public_board`, `to_workspace_board`, or `visibility_now` for the board itself), who is taken off a card or loses an item (`taken_off`, `username_now`), and for a comment its `author`, `starts_with` and `more_characters`, as `trello::comments::list` gives them. The person reads them, and the worker checks every one against Trello before it changes anything. Put these functions in approval-gate's `always_ask`.
 
-Every other write can be taken back and runs without asking, though others on the board may notice it. Where the same change is sometimes one and sometimes the other there are two functions: the one that runs looks first, and fails with `AsksFirst`, naming the one that asks, before anything is changed. What Trello [tells people of on its own](https://support.atlassian.com/trello/docs/receiving-trello-notifications/) because they follow a thing, such as a board they are on being archived or a date on their item changing, does not make a change one that asks; putting someone on a card, assigning them an item and mentioning them does.
+Every other write can be taken back and runs without asking, though others on the board may notice it. An update that replaces a text (of a board, list, card, item, label or comment) hands the old one back as `before`. Where the same change is sometimes one and sometimes the other there are two functions: the one that runs looks first, and fails with `AsksFirst`, naming the one that asks, before anything is changed. What Trello [tells people of on its own](https://support.atlassian.com/trello/docs/receiving-trello-notifications/) because they follow a thing, such as a board they are on being archived or a date on their item changing, does not make a change one that asks; putting someone on a card, assigning them an item and mentioning them does.
 
 | Function | Does |
 | --- | --- |
@@ -79,7 +79,7 @@ Every other write can be taken back and runs without asking, though others on th
 | `trello::check-items::delete` | Remove an item for good (**asks**) |
 | `trello::attachments::list` | A card's files and links |
 | `trello::attachments::create` | Attach a link to a card (**asks**) |
-| `trello::attachments::create-on-own-board` | The same on a private board nobody but the person is on |
+| `trello::attachments::create-on-own-board` | The same on a private board nobody but the person can see: they are alone on it, and it is in no Workspace, or in one only they are in, since the [admins of a paid Workspace](https://support.atlassian.com/trello/docs/workspace-admin-capabilities/) see its private boards too |
 | `trello::attachments::delete` | Remove a file or link for good (**asks**) |
 | `trello::lists::create` | Add a list to a board |
 | `trello::lists::update` | Rename a list, archive it, bring it back, or put it first or last |
@@ -88,8 +88,8 @@ Every other write can be taken back and runs without asking, though others on th
 | `trello::labels::create`, `trello::labels::update` | Make a label, or change its name or color |
 | `trello::labels::delete` | Remove a label for good, from every card too (**asks**) |
 | `trello::boards::create` | Make a private board |
-| `trello::boards::update` | Rename a board, describe it, make it more private, or archive it |
-| `trello::boards::open-up` | Let a board's Workspace see it, or anyone (**asks**) |
+| `trello::boards::update` | Rename a board, describe it, or archive it |
+| `trello::boards::set-visibility` | Set who sees a board: its members, its Workspace, or anyone (**asks**) |
 | `trello::boards::reopen` | Bring an archived board back (**asks**) |
 | `trello::boards::move` | Take a board to another Workspace (**asks**) |
 | `trello::boards::delete` | Remove a board for good, with its lists and cards (**asks**) |
@@ -100,7 +100,7 @@ Every other write can be taken back and runs without asking, though others on th
 | `trello::search::find` | Search cards and boards |
 | `trello::notifications::list` | What Trello told the account about |
 
-These need a right connect has asked Trello for only since this worker had them: `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::workspaces::list`, `trello::boards::move`, and `trello::boards::reopen` for a board that is in a Workspace. For an account connected before, they fail with `SignInRequired` and its link before Trello is asked.
+These need a right connect has asked Trello for only since this worker had them: `trello::boards::delete`, `trello::board-members::invite`, `trello::board-members::remove`, `trello::workspaces::list`, `trello::boards::move`, and `trello::boards::reopen` and `trello::boards::set-visibility` for a board that is in a Workspace. For an account connected before, they fail with `SignInRequired` and its link before Trello is asked.
 
 ### Guests a Workspace pays for
 
@@ -126,12 +126,11 @@ pnpm call trello::cards::list '{"board_id":"…"}'
 | `ServiceUnavailable` | Trello or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Trello answered with an error, such as a card that does not exist | Read its `reason` |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
-| `NotWhatWasApproved` | The id names something else than the call says; nothing was changed. `reason`: `reads_otherwise`, `other_board` for a copy that would go to another board than said or a move that would stay on the same one, `not_on_board` for a member who is not on the board, `other_audience` for a copy, or a moved card or list, whose board others see than said (anyone, its whole Workspace, or its members alone), or `not_found` for a comment not among the newest 1000 or a checklist not on the card | Read it again and ask with what it says now |
-| `AsksFirst` | The change tells someone or shows others something new, so another function does it; nothing was changed. `reason` says which it was | Call the function in `function_id`, which asks the person |
+| `NotWhatWasApproved` | The id names something else than the call says; nothing was changed. `reason`: `reads_otherwise`, `other_board` for a copy that would go to another board than said or a move that would stay on the same one, `not_on_board` for a member who is not on the board, `other_members` when others are on the card than `taken_off` says or the item is someone else's than `username_now` says, `other_audience` for a copy, a moved card or list, a comment, a link or a board itself, whose board others see than said (anyone, its whole Workspace, or its members alone), or `not_found` for a comment not among the newest 1000 or a checklist not on the card | Read it again and ask with what it says now |
+| `AsksFirst` | The change tells someone, or changes who sees something, so another function does it; nothing was changed. `reason` says which it was | Call the function in `function_id`, which asks the person |
 | `NotAsAsked` | Trello took the change, and its answer does not show what was asked; `fields` names what, and `made` says that the thing with this `id` is new and exists | Look at it before trying again |
 | `GuestsAffected` | Bringing the board back or moving it could make guests billable or take them off; nothing was changed | The person does it in Trello |
 | `AlreadyOnBoard` | Who was invited is on the board already, in the `role` given; nothing was sent | The person changes a role in Trello |
-| `NoWorkspace` | A board in no Workspace cannot be seen by one; nothing was changed | Move it to one first |
 | `UnexpectedAnswer` | Trello answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Permissions
@@ -149,5 +148,6 @@ The reads change nothing, so agents may call them without approval, and they say
 | `src/board-changes.ts`, `src/board-sharing.ts`, `src/board-members.ts`, `src/list-changes.ts`, `src/card-changes.ts`, `src/checklists.ts`, `src/check-items.ts`, `src/comments.ts`, `src/labels.ts`, `src/attachments.ts`, `src/find.ts` | The other handlers |
 | `src/who.ts`, `src/asks-first.ts` | Who is on a board; how a function that runs refuses what belongs to one that asks |
 | `src/failures.ts` | How a change is refused, or answered otherwise than asked |
-| `src/approved.ts` | Checking that an approved call's id names what the person read, and the words they read |
+| `src/approved.ts` | Checking that an approved call's id names what the person read |
+| `src/words.ts`, `src/visibility.ts` | The line a person approves, shortened to what the gate shows of it; who sees a board |
 | `tests/` | The handlers against a stand-in for connect |

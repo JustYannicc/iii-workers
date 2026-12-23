@@ -75,3 +75,10 @@ export const ASKS = "It runs only after the person approves exactly this call.";
 /** What one that needs a right connect did not ask for from the start says of it. */
 export const LATER_RIGHT =
   "An account connected before this right was asked for has to sign in again: SignInRequired carries the link.";
+
+/** The words an update replaced; `fields` are those it may. */
+export const replaced = <F extends Schema.Struct.Fields>(fields: F) =>
+  optional(
+    Schema.Struct(fields),
+    "The words this call replaced, as they were just before: give them back to undo it."
+  );

@@ -16,6 +16,7 @@ import {
   onBoard,
   optional,
   position,
+  replaced,
   seenBy,
 } from "./fields.ts";
 import { List } from "./shapes.ts";
@@ -53,7 +54,10 @@ export const updateList = defineFunction({
     to_board_id: optional(Id, `Not taken here: ${MOVE} moves it.`),
   }).check(changesSomething("name", "closed", "pos", "to_board_id")),
   onBehalf: "nobody_else",
-  output: List,
+  output: Schema.Struct({
+    ...List.fields,
+    before: replaced({ name: Schema.optionalKey(Schema.String) }),
+  }),
 });
 
 export const moveList = defineFunction({

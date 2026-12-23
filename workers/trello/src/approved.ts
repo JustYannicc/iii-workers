@@ -6,6 +6,8 @@ import { Effect, Schema } from "effect";
 
 import { NotAsAsked, NotWhatWasApproved } from "./failures.ts";
 import { service } from "./service.ts";
+import type { Seen } from "./visibility.ts";
+import { quoted } from "./words.ts";
 
 type What = NotWhatWasApproved["what"];
 
@@ -126,46 +128,23 @@ export const seenByNow = (account: string | undefined, board: string) =>
       Effect.map(({ prefs }) => prefs.permissionLevel)
     );
 
-/** Who sees the board something goes to, as the call says it and the person reads it. */
-interface Audience {
-  readonly to_public_board: boolean;
-  readonly to_workspace_board: boolean;
-}
-
 /**
- * Fails with NotWhatWasApproved unless the board is seen by whom the call says: anyone, its whole
- * Workspace, or, with neither, its members alone. A level Trello's reference does not name refuses,
- * whatever the call says.
+ * Fails with NotWhatWasApproved unless the board is seen by whom the call says. A level Trello's
+ * reference does not name refuses, whatever the call says.
  */
 export const isSeenBy = Effect.fnUntraced(function* isSeenBy(
   account: string | undefined,
   board: string,
-  { to_public_board, to_workspace_board }: Audience
+  seen: Seen
 ) {
   const level = yield* seenByNow(account, board);
-  const known = ["public", "org", "private", "board"].includes(level);
   yield* heldTo(
     "board",
     board,
-    known &&
-      (level === "public") === to_public_board &&
-      (level === "org") === to_workspace_board,
+    (level === "board" ? "private" : level) === seen,
     "other_audience"
   );
 });
-
-/** Who then sees `what`, as the person reads it after the board's name. */
-export const seenThere = (
-  { to_public_board, to_workspace_board }: Audience,
-  what: string
-) => {
-  if (to_public_board) {
-    return `which is PUBLIC: anyone on the internet can then see ${what}`;
-  }
-  return to_workspace_board
-    ? `which its whole Workspace sees: everyone in the Workspace, not only the board's members, can then see ${what}`
-    : `whose members then see ${what}`;
-};
 
 /** The checklist is one of the card's, and called so. */
 export const isChecklist = Effect.fnUntraced(function* isChecklist(
@@ -187,7 +166,7 @@ export const isChecklist = Effect.fnUntraced(function* isChecklist(
   yield* heldTo("checklist", id, found?.name === name);
 });
 
-/** Hands on its card. */
+/** Hands on its board, and whose it is when Trello says so. */
 export const isCheckItem = Effect.fnUntraced(function* isCheckItem(
   item: OnCard & { readonly id: string; readonly name: string }
 ) {
@@ -199,11 +178,18 @@ export const isCheckItem = Effect.fnUntraced(function* isCheckItem(
       method: "GET",
       params: { card: card_id, item: id },
       path: "/1/cards/{card}/checkItem/{item}",
-      query: { fields: "name" },
+      query: { fields: "idMember,name" },
     })
-    .pipe(service.as(Named));
+    .pipe(
+      service.as(
+        Schema.Struct({
+          ...Named.fields,
+          idMember: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        })
+      )
+    );
   yield* heldTo("checklist item", id, found.name === name);
-  return card;
+  return { idBoard: card.idBoard, idMember: found.idMember };
 });
 
 export const isAttachment = Effect.fnUntraced(function* isAttachment(
@@ -278,16 +264,12 @@ export const asAsked = (
     : Effect.fail(new NotAsAsked({ fields, id, made: did === "made", what }));
 };
 
-/** Words as they are: quoted, so a quote or a line break in them cannot be misread. */
-export const quoted = (text: string) => JSON.stringify(text);
-
-/** Which account a call acts for, as the person approving it reads it. */
-export const asAccount = (account: string | undefined) =>
-  account === undefined ? "the default account" : `account ${account}`;
-
-/** Which card a call acts on, as the person reads it: its title, its id and its board. */
-export const cardOf = ({ board_name, card_id, card_name }: OnCard) =>
-  `the Trello card ${quoted(card_name)} (${card_id}) on the board ${quoted(board_name)}`;
+/** Which card a call acts on, as the person reads it: its title and its board. */
+export const cardOf = (
+  { board_name, card_name }: Pick<OnCard, "board_name" | "card_name">,
+  most: number
+) =>
+  `the Trello card ${quoted(card_name, most)} of the board ${quoted(board_name, most)}`;
 
 /** What a call changes, as the person reads it, only what was given: `rename it to "Home"`. */
 export const listing = (...parts: readonly (string | false | undefined)[]) =>
@@ -299,4 +281,23 @@ export const placed = (pos: "top" | "bottom" | undefined) => {
     return "";
   }
   return pos === "top" ? ", first" : ", last";
+};
+
+/**
+ * The words a change replaces, as they are just before it, so that whoever asked can put them back;
+ * nothing when it replaces none.
+ */
+export const wordsBefore = <K extends string, V, E, R>(
+  changes: { readonly [Key in K]?: string | null | undefined },
+  keys: readonly K[],
+  read: Effect.Effect<{ readonly [Key in K]: V }, E, R>
+): Effect.Effect<{ before?: Record<string, V> }, E, R> => {
+  const replaced = keys.filter((key) => changes[key] !== undefined);
+  return replaced.length === 0
+    ? Effect.succeed({})
+    : read.pipe(
+        Effect.map((now) => ({
+          before: Object.fromEntries(replaced.map((key) => [key, now[key]])),
+        }))
+      );
 };

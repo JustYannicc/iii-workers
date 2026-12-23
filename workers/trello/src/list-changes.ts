@@ -1,20 +1,18 @@
 // Lists added, renamed, archived and moved. A move to another board waits for the person's
 // approval, then checks the list and the board are the ones they read about.
 import { given } from "connect/service";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
-  asAccount,
   asAsked,
   isBoard,
   isList,
   isSeenBy,
   placed,
-  quoted,
   readBoard,
-  seenThere,
+  wordsBefore,
 } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
 import {
@@ -25,6 +23,8 @@ import {
   updateList,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
+import { SEERS, seenBy } from "./visibility.ts";
+import { fitted, quoted } from "./words.ts";
 
 export const createListLive = implement(
   createList,
@@ -94,7 +94,21 @@ export const updateListLive = implement(
           reason: "other_board",
         });
       }
-      return yield* sendChange(account, id, changes);
+      const before = yield* wordsBefore(
+        changes,
+        ["name"],
+        service
+          .send({
+            account,
+            method: "GET",
+            params: { list: id },
+            path: "/1/lists/{list}",
+            query: { fields: "name" },
+          })
+          .pipe(service.as(Schema.Struct({ name: Schema.String })))
+      );
+      const changed = yield* sendChange(account, id, changes);
+      return { ...changed, ...before };
     })
 );
 
@@ -120,10 +134,11 @@ export const moveListLive = implement(
         id: to_board_id,
         name: to_board_name,
       });
-      yield* isSeenBy(account, target.id, {
-        to_public_board,
-        to_workspace_board,
-      });
+      yield* isSeenBy(
+        account,
+        target.id,
+        seenBy({ to_public_board, to_workspace_board })
+      );
       return yield* sendChange(account, id, { idBoard: target.id, pos });
     })
 );
@@ -136,12 +151,15 @@ export const describeMoveListLive = implementDescription(
     id,
     name_now,
     pos,
-    to_board_id,
     to_board_name,
-    to_public_board,
-    to_workspace_board,
+    ...to
   }: typeof moveList.input.Type) =>
-    `Move the Trello list ${quoted(name_now)} (${id}) of the board ${quoted(board_name)}, as ${asAccount(account)}, with its cards to the board ${quoted(to_board_name)} (${to_board_id})${placed(pos)}, ${seenThere({ to_public_board, to_workspace_board }, "its cards")}`
+    fitted(
+      (most) =>
+        `Move the Trello list ${quoted(name_now, most)} with its cards from the board ${quoted(board_name, most)} to the board ${quoted(to_board_name, most)}${placed(pos)}: ${SEERS[seenBy(to)]} can then see them`,
+      account,
+      id
+    )
 );
 
 export const listChangesLive = [
