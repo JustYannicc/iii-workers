@@ -277,7 +277,7 @@ export const NeedsYou = ({
   const starts = useRef(new Map<string, () => void>());
   const [pressed, setPressed] = useState<EndsAccount>();
   const signingIn = useSigningIn(all, reading);
-  const settlePress = useSettledPress();
+  const { lineGone, pressed: settlePress } = useSettledPress();
   const started =
     pressed !== undefined && signingIn.has(endKey(pressed))
       ? pressed
@@ -289,9 +289,9 @@ export const NeedsYou = ({
       return;
     }
     followed.current = started;
-    settlePress();
+    lineGone();
     reach.follow(started.service);
-  }, [reach, settlePress, started]);
+  }, [lineGone, reach, started]);
   return (
     <>
       <EndsList
