@@ -8,6 +8,9 @@ import { refusingMarkImports, refusingMarkProblems } from "./refusing-rule.ts";
 
 const refusing: ActsFor = {
   approvedBy: undefined,
+  calledBy: undefined,
+  callers: undefined,
+  keeps: undefined,
   describes: true,
   errors: '{"_tag":{"const":"NeedsPersonApproval"}}',
   event: false,

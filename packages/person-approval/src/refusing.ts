@@ -1,8 +1,9 @@
-// "Not yet": a function that spends, sends or acts in the world but whose route is not built says
-// so in its contract (`refuses: "…"`) and answers its refusal before anything else, asking nobody
-// and reaching nothing. `refusing` is the one handler `pnpm check:worker` accepts for it, so the
-// refusal cannot grow a call, a request or an approval that would never run. It marks the handler
-// it builds, and iii-effect's `implement` and `serve` refuse any other for such a contract.
+// "Not yet": a function that spends, sends, acts in the world or deletes for good, but whose route
+// is not built, says so in its contract (`refuses: "…"`) and answers its refusal before anything
+// else, asking nobody and reaching nothing. `refusing` is the one handler `pnpm check:worker`
+// accepts for it, so the refusal cannot grow a call, a request or an approval that would never run.
+// It marks the handler it builds, and iii-effect's `implement` and `serve` refuse any other for
+// such a contract.
 import { Effect } from "effect";
 import type { FieldContext } from "evlog";
 import { EvlogLogger } from "iii-effect";

@@ -14,6 +14,9 @@ import { calleeMarks } from "./worker-contracts.ts";
 
 const notify: ActsFor = {
   approvedBy: undefined,
+  calledBy: undefined,
+  callers: undefined,
+  keeps: undefined,
   describes: false,
   errors: "{}",
   event: false,
@@ -32,6 +35,7 @@ const problems = (
   callees: ReadonlyMap<string, OnBehalf | undefined> = new Map()
 ) =>
   onBehalfProblems([notify], handler(body), {
+    barred: () => false,
     callees,
     exposed: () => false,
     hub: () => {},

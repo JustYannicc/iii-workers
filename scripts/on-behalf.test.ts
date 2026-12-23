@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
-import type { ActsFor } from "./on-behalf.ts";
+import type { ActsFor, Context } from "./on-behalf.ts";
 
 const fn = (fields: Partial<ActsFor> = {}): ActsFor => ({
   approvedBy: undefined,
+  calledBy: undefined,
+  callers: undefined,
+  keeps: undefined,
   errors: '{"_tag":{"const":"NeedsPersonApproval"}}',
   id: "shop::orders::place",
   name: "placeOrder",
@@ -322,6 +325,73 @@ test("a physical act asks the person the way a spend does", () => {
   );
 });
 
+const forget = (fields: Partial<ActsFor> = {}) =>
+  fn({ id: "cards::forget", onBehalf: "deletes_for_good", ...fields });
+const FORGETS = handler("    return yield* call(forgetCards, input);");
+const barred = (held: boolean): Context => ({
+  barred: () => held,
+  callees: new Map(),
+  exposed: () => false,
+  hub: () => {},
+});
+
+test("a deletion for good asks the person the way a spend does", () => {
+  assert.deepEqual(
+    onBehalfProblems(
+      [forget()],
+      handler("    yield* requirePersonApproval(placeOrder);")
+    ),
+    []
+  );
+  assert.match(onBehalfProblems([forget()], FORGETS)[0] ?? "", notFirst);
+  const bare = onBehalfProblems(
+    [forget({ describes: false, errors: "{}" })],
+    handler("    yield* requirePersonApproval(placeOrder);")
+  );
+  assert.match(bare[0] ?? "", /NeedsPersonApproval is not among/u);
+  assert.match(bare[1] ?? "", /names no describe function/u);
+});
+
+test("a deletion no agent can call asks nobody, when something keeps agents from it", () => {
+  const page = forget({
+    calledBy: "The person, on its page",
+    describes: false,
+    errors: "{}",
+  });
+  // Its own worker and page only, which serve holds.
+  assert.deepEqual(
+    onBehalfProblems([{ ...page, callers: "app" }], FORGETS, barred(false)),
+    []
+  );
+  // Or agent-guard's default deny list and a deny of its worker's own.
+  assert.deepEqual(onBehalfProblems([page], FORGETS, barred(true)), []);
+  for (const callers of [undefined, "any"] as const) {
+    const problems = onBehalfProblems(
+      [{ ...page, callers }],
+      FORGETS,
+      barred(false)
+    );
+    assert.equal(problems.length, 1);
+    assert.match(
+      problems[0] ?? "",
+      /cards::forget says calledBy, that no agent calls it, but nothing keeps agents from it\. Fix: .*DEFAULT_DENY.*iii-permissions\.yaml/u
+    );
+  }
+});
+
+test("calledBy and an approval in one function are named: the approval would refuse every call", () => {
+  const problems = onBehalfProblems(
+    [forget({ calledBy: "The person, on its page", callers: "app" })],
+    handler("    yield* requirePersonApproval(placeOrder);"),
+    barred(false)
+  );
+  assert.equal(problems.length, 1);
+  assert.match(
+    problems[0] ?? "",
+    /says calledBy, that no agent calls it, and asks for a person's approval/u
+  );
+});
+
 test("a spend that never asks, or cannot fail for it, is named", () => {
   assert.match(
     onBehalfProblems([fn()], handler("    yield* send(order);"))[0] ?? "",
@@ -457,7 +527,7 @@ test("a function that asks for approval without the mark is named", () => {
   );
   assert.match(
     unmarked ?? "",
-    /is not marked "spends", "sends" or "acts_physically"/u
+    /is not marked "spends", "sends", "acts_physically" or "deletes_for_good"/u
   );
   // Nobody's name and a person's approval do not go together.
   assert.equal(

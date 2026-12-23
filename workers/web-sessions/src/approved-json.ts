@@ -1,8 +1,8 @@
 // A json write a person approved: one of the site's own endpoints called with a body that holds,
 // where the service worker says, exactly the facts the person approved. There is no page to read,
 // so what is compared is what is sent: each bound place in the body must hold an approved
-// argument, the terms (the total paid, to whom it goes, or what it publishes) must be among them,
-// and web-sessions sends only the request the approval was built for.
+// argument, the terms (the total paid, to whom it goes, what it publishes or what it deletes) must
+// be among them, and web-sessions sends only the request the approval was built for.
 import { fillPath } from "connect/path-template";
 import { Effect, Option, Schema } from "effect";
 import type { ApprovalSpec, PersonApproved } from "person-approval";
@@ -58,7 +58,10 @@ export interface ApprovedJson extends ApprovedRequest {
    */
   readonly binds: Readonly<Record<string, Schema.Json>>;
   /** Which bound places are the write's terms: their pointers, as a preview names its fields. */
-  readonly terms: Pick<Preview, "total" | "recipient" | "published">;
+  readonly terms: Pick<
+    Preview,
+    "total" | "recipient" | "published" | "removed"
+  >;
   /** Who can see what a send publishes, when no bound place says so: an approved argument. */
   readonly audience?: string | undefined;
 }
@@ -113,8 +116,8 @@ const heldAt = (input: ApprovedJson, key: string): Schema.Json | undefined => {
 
 /**
  * The json write for `site.json`, or NotAllowed: when the proof was not issued here, the contract
- * is not a spend, send or physical act, a bound place holds something the person did not approve
- * or the body does not hold it, or the terms are not among the bound places.
+ * is not a spend, send, physical act or deletion for good, a bound place holds something the person
+ * did not approve or the body does not hold it, or the terms are not among the bound places.
  */
 export const approvedJsonOf = (
   site: string,

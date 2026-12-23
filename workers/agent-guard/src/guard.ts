@@ -45,6 +45,8 @@ export const GATE_AWAY =
 const REFUSED: Readonly<
   Record<Basis, (id: string, by: string, matched: string) => string>
 > = {
+  called_by: (id, by) =>
+    `${id}${by} is not for agents: its worker says who calls it, and asks no one's approval (agent-guard). ${FOR_THE_PERSON}`,
   definition: (id, by) =>
     `${id}${by} is never for agents on this engine (agent-guard). ${FOR_THE_PERSON}`,
   list: (id, _by, matched) =>

@@ -73,6 +73,7 @@ export const RECEIPT_MARKS: ReadonlySet<string> = new Set([
   "spends",
   "sends",
   "acts_physically",
+  "deletes_for_good",
   "administers",
 ]);
 

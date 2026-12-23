@@ -11,6 +11,9 @@ import {
 
 const fn = (fields: Partial<ActsFor> = {}): ActsFor => ({
   approvedBy: undefined,
+  calledBy: undefined,
+  callers: undefined,
+  keeps: undefined,
   describes: true,
   errors: '{"_tag":{"const":"NeedsPersonApproval"}}',
   event: false,
@@ -42,6 +45,24 @@ test("the list only shrinks: it never names a worker that was not on it", () => 
   assert.deepEqual(
     JSON_UNBOUND.filter((w) => !JSON_UNBOUND_EVER.includes(w)),
     []
+  );
+});
+
+test("a deletion for good is held too, but not one no agent can call, which asks nobody", () => {
+  const files = {
+    "src/f.ts": `${SITE}implement(placeOrder, () => shop.json({ method: "DELETE", path: "/order" }));`,
+  };
+  const onBehalf = "deletes_for_good";
+  assert.match(
+    named(files, fn({ onBehalf })),
+    /writes to a site with a DELETE json call/u
+  );
+  assert.equal(
+    named(
+      files,
+      fn({ calledBy: "The person, on its page", callers: "app", onBehalf })
+    ),
+    ""
   );
 });
 
