@@ -494,18 +494,30 @@ interface KeyShown {
 }
 
 /** What the page asks for a service whose address is each account's own: the site, and its region. */
-const siteOf = ({ site }: Service) => {
+interface SiteShown {
+  site?: string;
+  site_example?: string;
+  site_kind?: NonNullable<Service["site"]>["kind"];
+  site_options?: NonNullable<NonNullable<Service["site"]>["options"]>;
+  site_region?: string;
+}
+
+const siteOf = ({ site }: Service): SiteShown => {
   if (site === undefined) {
     return {};
   }
-  const fields = {
+  const fields: SiteShown = {
     site: site.name,
     site_example: site.example,
     site_kind: site.kind,
   };
-  return site.region === undefined
-    ? fields
-    : { ...fields, site_region: site.region };
+  if (site.options !== undefined) {
+    fields.site_options = site.options;
+  }
+  if (site.region !== undefined) {
+    fields.site_region = site.region;
+  }
+  return fields;
 };
 
 /** For an Amazon device sign-in: whose account the page's button signs in with. */

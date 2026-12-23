@@ -116,7 +116,7 @@ const choose = async (
     scope = form;
   }
   const trigger = scope.querySelector<HTMLElement>(
-    '[role="combobox"]:not([aria-label="Sort services by"])'
+    'button[role="combobox"]:not([aria-label="Sort services by"])'
   );
   assert.ok(trigger, scope.textContent);
   await act(async () => {

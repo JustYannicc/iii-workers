@@ -557,6 +557,14 @@ export const ServiceCapture = Schema.Struct({
 });
 export type ServiceCapture = typeof ServiceCapture.Type;
 
+/** The values a service's site can have: what the person reads, and what is kept and sent. */
+const SiteOptions = Schema.Array(
+  Schema.Struct({
+    label: Schema.NonEmptyString.check(Schema.isMaxLength(80)),
+    value: Schema.NonEmptyString.check(Schema.isMaxLength(253)),
+  })
+).check(Schema.isMaxLength(100));
+
 /** An origin connect signs requests to (SigV4) as the role a call names, never with the token. */
 export const SignedOrigin = Schema.Struct({
   base_url: Schema.String.annotate({
@@ -1036,6 +1044,12 @@ export const Service = Schema.Struct({
         description:
           "label: one part of a host name, such as acme for https://{site}.zendesk.com. host: a whole host name, such as gitlab.example.com for https://{site}. Never an address, a port or an IP number.",
       }),
+      options: Schema.optionalKey(
+        SiteOptions.annotate({
+          description:
+            "The values there are, when they are known, such as a vendor's data centres. The page offers them as a list to pick from. One that is not on it may still be typed.",
+        })
+      ),
       region: Schema.optionalKey(
         Schema.String.annotate({
           description:
@@ -1925,6 +1939,12 @@ export const listServices = defineFunction({
         site_example: Schema.optionalKey(
           Schema.String.annotate({
             description: "An example of what to enter for this site's address.",
+          })
+        ),
+        site_options: Schema.optionalKey(
+          SiteOptions.annotate({
+            description:
+              "The known values of this site, for the page to offer as a list.",
           })
         ),
         site_region: Schema.optionalKey(
