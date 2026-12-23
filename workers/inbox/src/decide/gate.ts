@@ -154,8 +154,9 @@ export const decisionOn = (
 };
 
 /**
- * Whether what waits now is exactly what a page showed: the same request with the same values. A call
- * can come back under its link with another one, such as access to a folder.
+ * Whether what waits now is exactly what a page showed: the same request with the same values, and
+ * not allowed meanwhile. A call can come back under its link with another request, such as access to
+ * a folder, and a Deny sent while an allowed call runs could end that one.
  */
 export const isSameRequest = (shown: HeldCall, now: HeldCall) => {
   const asked = (held: HeldCall) => {
@@ -168,6 +169,7 @@ export const isSameRequest = (shown: HeldCall, now: HeldCall) => {
       held.function_id,
       namespace ?? null,
       folder ?? null,
+      held.approved === true,
     ]);
   };
   return asked(shown) === asked(now);

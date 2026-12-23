@@ -144,11 +144,31 @@ test("an older page decides nothing about a call that ran and now asks for a fol
   assert.deepEqual(gate.told, ["allow"]);
   assert.deepEqual(gate.released, ["c_1"]);
   assert.deepEqual(gate.calls, [now]);
-  // The page it led to is good for the new question.
+  // That page takes no answer itself, so a late tap can't reach the new question; its link does.
   const late = await answer(tokenOf(older.html), "deny");
-  await answer(tokenOf(late.html), "deny");
+  assert.ok(!late.html.includes("<form"));
+  const leads = /<a href="(?<path>[^"]+)">Answer this/u.exec(late.html);
+  const fresh = await open(leads?.groups?.path);
+  await answer(tokenOf(fresh.html), "deny");
   assert.deepEqual(gate.told, ["allow", "deny"]);
   assert.deepEqual(gate.calls, []);
+});
+
+test("while an allowed call runs, an older page sends no answer and says so", async () => {
+  const { answer, gate, open } = await world();
+  const allow = await open();
+  const deny = await open();
+  gate.calls = [{ ...held, approved: true }];
+  for (const [page, decision] of [
+    [allow, "allow"],
+    [deny, "deny"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate, answered in order.
+    const late = await answer(tokenOf(page.html), decision);
+    assert.match(late.html, /that answer decided nothing/u);
+    assert.match(late.html, /It will not be repeated/u);
+  }
+  assert.deepEqual(gate.told, []);
 });
 
 test("a link opened later says that the call now asks for a folder, and only then", async () => {

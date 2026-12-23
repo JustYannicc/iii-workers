@@ -119,6 +119,9 @@ const place = ({ implicit_namespace: usual, namespace }: HeldCall) =>
 const entry = (name: string, text: string | undefined) =>
   text === undefined ? "" : `<dt>${escape(name)}</dt><dd>${escape(text)}</dd>`;
 
+const linkTo = ({ function_call_id: call, session_id: session }: HeldCall) =>
+  `${DECIDE_PATH}/${heldId(session, call)}`;
+
 const titleOf = (held: HeldCall) =>
   held.summary === undefined ? visible(held.function_id) : said(held.summary);
 
@@ -160,18 +163,24 @@ const news = (held: HeldCall, reached: "changed" | "opened") => {
     : `<div class="note">${lines.map(paragraph).join("")}</div>`;
 };
 
-/** One held call, with Allow only when all of it is on the page. */
+/** The answers, or after an answer that was not sent a link to them: a late second tap decides nothing. */
+const answers = (held: HeldCall, token: string | undefined, allow: string) =>
+  token === undefined
+    ? `<p><a href="${linkTo(held)}">Answer this</a></p>`
+    : `<form method="post" action="${DECIDE_PATH}"><input type="hidden" name="token" value="${escape(token)}"><button name="decision" value="deny">Deny</button>${allow}</form>`;
+
+/** One held call, with Allow only when all of it is on the page. Without a token it changed under an open page. */
 export const heldPage = (
   held: HeldCall,
   shown: Shown,
-  token: string,
-  reached: "changed" | "opened" = "opened"
+  token?: string
 ): Page => {
+  const reached = token === undefined ? "changed" : "opened";
   if (shown.blocked.includes("started")) {
     return page(
       200,
       titleOf(held),
-      `<div class="note">${paragraph("This is marked as allowed, and no answer came back. It may have run, may still be running, or never started. It will not be repeated. Check the result where it would show.")}</div>${details(held, shown)}`
+      `${news(held, reached)}<div class="note">${paragraph("This is marked as allowed, and no answer came back. It may have run, may still be running, or never started. It will not be repeated. Check the result where it would show.")}</div>${details(held, shown)}`
     );
   }
   const reasons = shown.blocked.map((why) => WHY[why]);
@@ -186,7 +195,7 @@ export const heldPage = (
   return page(
     200,
     titleOf(held),
-    `${news(held, reached)}${details(held, shown)}${blocked}<form method="post" action="${DECIDE_PATH}"><input type="hidden" name="token" value="${escape(token)}"><button name="decision" value="deny">Deny</button>${allow}</form>`
+    `${news(held, reached)}${details(held, shown)}${blocked}${answers(held, token, allow)}`
   );
 };
 
@@ -199,7 +208,7 @@ const links = (held: readonly HeldCall[]) =>
     .slice(0, MOST_LINKS)
     .map(
       (each) =>
-        `<li><a href="${DECIDE_PATH}/${heldId(each.session_id, each.function_call_id)}">${escape(titleOf(each))}</a></li>`
+        `<li><a href="${linkTo(each)}">${escape(titleOf(each))}</a></li>`
     )
     .join(
       ""

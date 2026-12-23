@@ -34,11 +34,7 @@ const send = (response: ServerResponse, { html, status }: Page) => {
 };
 
 /** A page of one held call, with a token of its own for the one answer to exactly this. */
-const present = (
-  held: HeldCall,
-  tickets: Tickets,
-  why: "changed" | "opened" = "opened"
-) =>
+const present = (held: HeldCall, tickets: Tickets) =>
   Effect.gen(function* presentHeld() {
     const shown = shownOf(held);
     const mayAllow = shown.blocked.length === 0;
@@ -47,9 +43,9 @@ const present = (
       yield* Clock.currentTimeMillis
     );
     (yield* EvlogLogger).set({
-      decide: { blocked: shown.blocked, function: held.function_id, why },
+      decide: { blocked: shown.blocked, function: held.function_id },
     });
-    return pages.heldPage(held, shown, token, why);
+    return pages.heldPage(held, shown, token);
   });
 
 const show = (id: string, place: Place, tickets: Tickets) =>
@@ -64,17 +60,15 @@ const show = (id: string, place: Place, tickets: Tickets) =>
  * Sends an answer only while the call asks exactly what the page showed. The gate itself holds an
  * Allow to that; a Deny it would take for whatever waits now.
  */
-const settle = (
-  held: HeldCall,
-  decision: "allow" | "deny",
-  place: Place,
-  tickets: Tickets
-) =>
+const settle = (held: HeldCall, decision: "allow" | "deny", place: Place) =>
   Effect.gen(function* settleShown() {
     const id = heldId(held.session_id, held.function_call_id);
     const now = yield* heldNamed(place.key, id);
     if (Option.isSome(now) && !isSameRequest(held, now.value)) {
-      return yield* present(now.value, tickets, "changed");
+      (yield* EvlogLogger).set({
+        decide: { decision, function: held.function_id, outcome: "changed" },
+      });
+      return pages.heldPage(now.value, shownOf(now.value));
     }
     const outcome = yield* decide(place.key, decisionOn(held, decision)).pipe(
       Effect.catchCause(() => Effect.succeed("unknown" as const))
@@ -114,7 +108,7 @@ const answer = (request: IncomingMessage, place: Place, tickets: Tickets) =>
     // Nothing between the check above and this line gives way to another post.
     const answered = Deferred.makeUnsafe<Page>();
     showing.answered = answered;
-    const told = yield* settle(showing.held, decision, place, tickets);
+    const told = yield* settle(showing.held, decision, place);
     yield* Deferred.succeed(answered, told);
     return told;
   });
