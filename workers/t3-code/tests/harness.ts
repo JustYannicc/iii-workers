@@ -53,6 +53,7 @@ export const harness = () => {
   /** The next one is handed over only after this, as when iii is busy. */
   let handOver: Effect.Effect<unknown> | undefined;
   let refusals = 0;
+  const looks = new Map<string, number>();
   let renamed = 0;
 
   const sessionOf = (id: string) => {
@@ -140,6 +141,7 @@ export const harness = () => {
     ),
     implement(chatAbout, ({ session_id }) =>
       Effect.sync(() => {
+        looks.set(session_id, (looks.get(session_id) ?? 0) + 1);
         const session = sessions.get(session_id);
         return session === undefined
           ? null
@@ -295,6 +297,8 @@ export const harness = () => {
     });
 
   return {
+    /** How often this chat was asked about. */
+    asked: (sessionId: string) => looks.get(sessionId) ?? 0,
     /** The session store stops taking entries, or takes them again. */
     away: (now: boolean) => {
       isAway = now;

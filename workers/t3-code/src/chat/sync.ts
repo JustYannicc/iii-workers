@@ -121,11 +121,19 @@ const endTurn = (chat: Chat, turn: Turn, run: Run | undefined): Work<void> =>
     }
   });
 
+/** The chat is not this worker's, or not any more: nothing that was known of it counts. */
+const letGo = (chat: Chat) => {
+  chat.shown = undefined;
+  chat.stop = undefined;
+  chat.turn = undefined;
+  chat.view = undefined;
+};
+
 /** T3 no longer has the thread: whatever the chat waited for does not come. */
 export const endGone = (chat: Chat): Work<void> =>
   Effect.gen(function* endsGone() {
     if (!chat.deleted && !(yield* isOurs(chat))) {
-      chat.view = undefined;
+      letGo(chat);
       return;
     }
     if (chat.turn === undefined && !chat.deleted) {
@@ -154,7 +162,7 @@ export const endGone = (chat: Chat): Work<void> =>
 export const sync = (chat: Chat, view: ThreadView, link: T3Link): Work<void> =>
   Effect.gen(function* syncing() {
     if (!chat.deleted && !(yield* isOurs(chat))) {
-      chat.view = undefined;
+      letGo(chat);
       // Said once: whoever names threads so could fill the log as well.
       yield* sayOnChange(
         "showing a thread of T3 Code",

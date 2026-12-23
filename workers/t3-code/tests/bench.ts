@@ -1,6 +1,6 @@
 // What the tests of the chats share: a T3 thread a test changes, a T3 that answers with it, and the
 // worker between that T3 and the stand-in of iii's harness.
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer, Redacted, Stream } from "effect";
 import type { Schema, Scope } from "effect";
 import { call, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -149,7 +149,9 @@ export const worker = (
   url: string,
   stock: ReturnType<typeof harness>,
   state: ReturnType<typeof memoryState>,
-  name = "harness"
+  name = "harness",
+  /** Each is one time iii comes back after it was away. */
+  reconnects: Stream.Stream<void> = Stream.never
 ) =>
   serve(
     describeLive,
@@ -182,7 +184,9 @@ export const worker = (
       })
     ),
     // Calls made inside an invocation name this worker: the harness, as on an engine.
-    Layer.provideMerge(testLayer({ caller: { worker: name }, name, state }))
+    Layer.provideMerge(
+      testLayer({ caller: { worker: name }, name, reconnects, state })
+    )
   );
 
 /** Until T3's list has come: before that a message is answered with why it was not sent. */

@@ -2,7 +2,7 @@
 // or was given are ever written into.
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Queue, Stream } from "effect";
 import { call, serve, testLayer, waitFor } from "iii-effect";
 import { memoryState } from "iii-effect/state";
 import { test } from "vitest";
@@ -266,6 +266,66 @@ test("what T3 says has a longest length, and a flood of threads a number", () =>
     Date.now()
   );
   assert.equal(shown.length, 100);
+});
+
+test("a chat moved to another agent while iii was away is left alone, though its turn was at work", async () => {
+  await run(
+    Effect.gen(function* movedAway() {
+      const one = thread3("th-1");
+      one.run("run-1", "running", "web:1");
+      one.writes("web:1", "run-1", "Fix it");
+      const other = thread3("th-2");
+      other.run("run-1", "running", "web:1");
+      other.writes("web:1", "run-1", "Beside it");
+      const stock = harness();
+      const session = sessionOf(one.id);
+      const back = yield* Queue.unbounded<undefined>();
+      const t3 = yield* standIn({
+        answer: answering([one, other], () => "run-1"),
+        token: () => "good",
+      });
+      yield* Effect.gen(function* living() {
+        yield* waitFor(
+          "both turns",
+          () =>
+            statusIn(stock, session) === "running" &&
+            statusIn(stock, sessionOf(other.id)) === "running"
+        );
+        const chat = stock.sessions.get(session);
+        assert.ok(chat !== undefined);
+        // While iii was away: the turn ended, and another agent's is at work in the chat now.
+        chat.agent = "iii";
+        chat.turn = { id: "t_other", status: "running" };
+        chat.cards.set("q_other", "open");
+        const before = lookOf(stock, session);
+        const asked = stock.asked(session);
+        yield* Queue.offer(back, undefined);
+        yield* waitFor(
+          "a look at it",
+          () =>
+            stock.asked(session) > asked || lookOf(stock, session) !== before
+        );
+        t3.sendTo(one.id, one.says("a-1", "run-1", "More"));
+        t3.sendTo(one.id, one.run("run-1", "completed", "web:1"));
+        t3.sendTo(one.id, one.about({ title: "Taken over" }));
+        t3.sendTo(other.id, other.says("a-9", "run-1", "Seen"));
+        yield* waitFor("the other thread", () =>
+          textsIn(stock, sessionOf(other.id)).includes("assistant: Seen")
+        );
+        assert.equal(lookOf(stock, session), before);
+      }).pipe(
+        Effect.provide(
+          worker(
+            t3.url,
+            stock,
+            memoryState(),
+            "harness",
+            Stream.fromQueue(back)
+          )
+        )
+      );
+    })
+  );
 });
 
 /** What the chat shows for an answer of T3's with these words. */

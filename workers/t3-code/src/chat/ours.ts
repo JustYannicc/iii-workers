@@ -15,8 +15,9 @@ import { chatAbout } from "./stock.ts";
  */
 export const isOurs = (chat: Chat): Work<boolean> =>
   Effect.gen(function* asking() {
-    const { sessionId, shown, threadId, turn } = chat;
-    if (turn !== undefined && shown !== undefined) {
+    const { isOld, sessionId, shown, threadId, turn } = chat;
+    // Not after iii was away: the turn may have ended, and the chat be another agent's now.
+    if (turn !== undefined && shown !== undefined && !isOld) {
       return true;
     }
     if (threadOf(sessionId) !== threadId) {
