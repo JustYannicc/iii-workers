@@ -3,6 +3,11 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import {
   account,
@@ -15,6 +20,7 @@ import {
   Range,
   Ranges,
   spreadsheet_id,
+  staysInSheet,
   Updated,
   UpdatedAll,
   value_input_option,
@@ -86,9 +92,32 @@ export const updateValues = defineFunction({
     rows: WrittenRows,
     spreadsheet_id,
     value_input_option,
-  }),
+  }).check(staysInSheet),
   output: Updated,
 });
+
+const ANY_FORMULA = { id: "google-sheets::values::update-any-formula" };
+/**
+ * What a formula sends and to whom cannot be told for every function a spreadsheet may have, so
+ * this is a send, and the person reads the formulas before one runs.
+ */
+export const updateAnyFormula = defineFunction({
+  ...ANY_FORMULA,
+  approvalDescribe: describeId(ANY_FORMULA),
+  description:
+    "Overwrites the cells of one range as if typed, with formulas that may reach outside the spreadsheet: IMAGE, IMPORTRANGE, IMPORTXML and the like, a script's function, or a name in another language. It runs only after the person approves exactly this call.",
+  error: Schema.Union([Failure, NeedsPersonApproval]),
+  input: Schema.Struct({
+    account,
+    major_dimension,
+    range: Range,
+    rows: WrittenRows,
+    spreadsheet_id,
+  }),
+  onBehalf: "sends",
+  output: Updated,
+});
+export const describeAnyFormula = describeContract(updateAnyFormula);
 
 export const batchUpdateValues = defineFunction({
   ...writes,
@@ -103,7 +132,7 @@ export const batchUpdateValues = defineFunction({
     ).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
     spreadsheet_id,
     value_input_option,
-  }),
+  }).check(staysInSheet),
   output: UpdatedAll,
 });
 
@@ -124,7 +153,7 @@ export const batchUpdateValuesByDataFilter = defineFunction({
     ).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
     spreadsheet_id,
     value_input_option,
-  }),
+  }).check(staysInSheet),
   output: UpdatedAll,
 });
 
@@ -146,7 +175,7 @@ export const appendValues = defineFunction({
     rows: WrittenRows,
     spreadsheet_id,
     value_input_option,
-  }),
+  }).check(staysInSheet),
   output: Schema.Struct({
     ...Updated.fields,
     table_range: Schema.NullOr(Schema.String).annotate({
