@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 // One account: its name, plan and state, each limit window as a thin meter, its pauses and the
 // vendor's last refusal, and what can be done with it.
-import { accountName } from "./account-name.ts";
+import { accountName, accountTag } from "./account-name.ts";
 import { accountState, modelCooldowns } from "./account-state.ts";
 import type { AccountState, Tone } from "./account-state.ts";
 import { InlineError, Meter, ToneChip } from "./bits.tsx";
@@ -156,6 +156,7 @@ const Actions = ({
 
 export const AccountRow = ({
   account,
+  alike = false,
   now,
   when,
   actions,
@@ -163,6 +164,8 @@ export const AccountRow = ({
   resets,
 }: {
   account: Account;
+  /** Another account of the lab has the same name: its tag tells them apart. */
+  alike?: boolean;
   now: number;
   when: When;
   actions: RowActions;
@@ -175,7 +178,11 @@ export const AccountRow = ({
   const { windows } = limits ?? account.limits;
   return (
     <li
-      aria-label={accountName(account)}
+      aria-label={
+        alike
+          ? `${accountName(account)} ${accountTag(account)}`
+          : accountName(account)
+      }
       className="gateway-ui-account"
       data-state={state.kind}
     >
@@ -184,6 +191,9 @@ export const AccountRow = ({
           <span className="gateway-ui-account-name">
             {accountName(account)}
           </span>
+          {alike && (
+            <span className="gateway-ui-quiet">{accountTag(account)}</span>
+          )}
           {account.plan !== undefined && (
             <span className="gateway-ui-quiet">{planName(account.plan)}</span>
           )}

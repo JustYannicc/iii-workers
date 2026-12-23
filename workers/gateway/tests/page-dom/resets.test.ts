@@ -29,21 +29,28 @@ const click = async (button: HTMLButtonElement | undefined) => {
 
 const show = async (
   scene: ResetScene,
-  given: { readonly use?: () => Promise<ResetResult> } = {}
+  given: {
+    /** The account list as it is after the rows were drawn. */
+    readonly now?: typeof sampleList;
+    readonly rows?: typeof sampleList;
+    readonly use?: () => Promise<ResetResult>;
+  } = {}
 ) => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(SAMPLE_NOW);
   const resets = fixtureResets(scene);
+  const rows = given.rows ?? sampleList;
   const host = fakeConsole(async (id, payload) => {
     switch (id) {
       case poolMode.id: {
         return { mode: "personal" };
       }
       case accountsList.id: {
-        return sampleList;
+        return rows;
       }
       case resetsList.id: {
-        return resets.list(sampleList.accounts, decodeList(payload).index);
+        const { index } = decodeList(payload);
+        return resets.list((given.now ?? rows).accounts, index);
       }
       case resetUse.id: {
         const input = decodeUse(payload);
@@ -249,5 +256,51 @@ test("an offer that changed since the row was read is not asked about", async ()
   assert.match(
     row("claude-work").textContent,
     /Nothing was used: what is offered has changed/u
+  );
+});
+
+const named = (names: Readonly<Record<string, string>>): typeof sampleList => ({
+  ...sampleList,
+  accounts: sampleList.accounts.map((account) => {
+    const email = names[account.label];
+    return email === undefined ? account : { ...account, email };
+  }),
+});
+
+test("two accounts with one address show their tags, and the question names the one that was pressed", async () => {
+  const same = "me@example.com";
+  const { answer, ask, container, dialog, host } = await show("available", {
+    rows: named({ "claude-spare": same, "claude-work": same }),
+  });
+  const labels = [...container.querySelectorAll("li[aria-label]")].map((item) =>
+    item.getAttribute("aria-label")
+  );
+  assert.equal(new Set(labels).size, labels.length);
+  const pressed = `${same} claude-work (aaaaaa)`;
+  assert.ok(labels.includes(pressed), labels.join(", "));
+  await ask(pressed);
+  assert.match(
+    dialog()?.textContent ?? "",
+    /Claude account me@example\.com · .*claude-work \(aaaaaa\)\./u
+  );
+  await answer("Use the reset");
+  assert.partialDeepStrictEqual(
+    host.calls.find(({ functionId }) => functionId === resetUse.id)?.payload,
+    { index: "aaaaaa1111111111" }
+  );
+});
+
+test("a row drawn before its account was replaced asks nothing and reads the accounts again", async () => {
+  const { ask, count, dialog, row } = await show("available", {
+    now: named({ "claude-work": "someone-else@example.com" }),
+  });
+  const reads = count(accountsList.id);
+  await ask("claude-work");
+  assert.equal(dialog(), null);
+  assert.equal(count(resetUse.id), 0);
+  assert.ok(count(accountsList.id) > reads);
+  assert.match(
+    row("claude-work").textContent,
+    /Nothing was used: another account is behind this row now/u
   );
 });

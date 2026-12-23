@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { Clock, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
+import { canSeeAccountEmails } from "./account-email-access.ts";
 import { nudgeBalance } from "./balance-triggers.ts";
 import { present } from "./fields.ts";
 import { open } from "./handlers.ts";
@@ -27,6 +28,7 @@ import type {
   ResetProvider,
   ResetResult,
 } from "./resets-contract.ts";
+import { holderOf } from "./resets-holder.ts";
 import { hashOf, heldUntil, lastPress, replacePress } from "./resets-record.ts";
 import type { Press } from "./resets-record.ts";
 
@@ -161,7 +163,8 @@ const resetsOf = (
   connection: Connection,
   file: ResetFile,
   provider: ResetProvider,
-  withLimits: boolean
+  /** What only the question before a use needs: the limits, and whose account it is. */
+  forQuestion: boolean
 ) =>
   Effect.gen(function* accountResets() {
     const now = yield* Clock.currentTimeMillis;
@@ -169,9 +172,22 @@ const resetsOf = (
     const account = accountOf(provider, reading);
     const last = yield* lastPress(account);
     const held = heldUntil(last, now);
-    const limits = withLimits
-      ? yield* limitsOf(connection, file, VENDORS[provider], reading.windows)
-      : undefined;
+    const asked = forQuestion
+      ? {
+          holder: holderOf(
+            connection.instance,
+            file,
+            reading,
+            yield* canSeeAccountEmails
+          ),
+          limits: yield* limitsOf(
+            connection,
+            file,
+            VENDORS[provider],
+            reading.windows
+          ),
+        }
+      : {};
     return {
       account,
       index: file.auth_index,
@@ -181,7 +197,7 @@ const resetsOf = (
       ),
       state: "read",
       ...unansweredOf(last, held, reading.grants),
-      ...present({ limits, unreadable: reading.unreadable || undefined }),
+      ...present({ ...asked, unreadable: reading.unreadable || undefined }),
     } satisfies AccountResets;
   }).pipe(
     Effect.matchEager({

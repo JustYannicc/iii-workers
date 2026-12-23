@@ -138,14 +138,17 @@ export const countByKind = (entries: readonly RawEntry[]) => {
 };
 
 /** The account's name: the instance's label for it, else its kind and the start of its index. */
-export const labelOf = (instance: Instance, entry: RawEntry) => {
+export const labelOf = (
+  instance: Instance,
+  entry: Pick<RawEntry, "auth_index" | "provider">
+) => {
   const label =
     instance.labels[entry.auth_index] ??
     `${entry.provider}-${entry.auth_index.slice(0, 6)}`;
   return withoutEmails(label);
 };
 
-export const emailOf = (entry: RawEntry) => {
+export const emailOf = (entry: Pick<RawEntry, "email">) => {
   const email = entry.email?.trim();
   return email === "" ? undefined : email;
 };

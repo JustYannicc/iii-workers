@@ -25,9 +25,24 @@ const Profile = Schema.Struct({
     Schema.Struct({ uuid: Schema.optionalKey(Schema.String) })
   ),
   organization: Schema.optionalKey(
-    Schema.Struct({ uuid: Schema.optionalKey(Schema.String) })
+    Schema.Struct({
+      // Only words for the question: an odd one never makes the resets unknown.
+      name: Schema.optionalKey(Schema.Unknown),
+      uuid: Schema.optionalKey(Schema.String),
+    })
   ),
 });
+const OrganizationName = Schema.Struct({
+  organization: Schema.Struct({ name: Schema.String }),
+});
+const decodeName = Schema.decodeUnknownOption(OrganizationName);
+const nameOf = (profile: typeof Profile.Type) => {
+  const named = decodeName(profile);
+  const words = Option.isSome(named)
+    ? named.value.organization.name.replaceAll(/\s+/gu, " ").trim()
+    : "";
+  return words === "" ? undefined : words.slice(0, 80);
+};
 const isUuid = Schema.is(
   Schema.String.check(
     Schema.isPattern(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu)
@@ -231,6 +246,7 @@ const readClaude = (ask: Ask, now: number) =>
       grants,
       identity: `${organization}/${holder}`,
       organization,
+      organizationName: nameOf(profile),
       unreadable,
       windows: Option.getOrUndefined(
         Option.map(decodeLimits(answer), (limits) => windowsOf(limits))

@@ -165,7 +165,7 @@ Each group tracks the first eight directories with qualifying settlements in its
 | `gateway::usage::read` | `{ "instance"?: string }` | per account: requests succeeded and failed since the proxy started, and per 10 minutes for the last 200 minutes | any read failure |
 | `gateway::accounts::set-enabled` | `{ "index": string, "enabled": boolean, "instance"?: string }` | `{ index, enabled }` | a read failure, `AccountNotFound` |
 | `gateway::accounts::remove` | `{ "index": string, "instance"?: string }` | `{ index, removed }` | a read failure, `AccountNotFound` |
-| `gateway::resets::list` | `{ "index"?: string, "instance"?: string }` | per Claude and Codex account: `state: "read"` with `resets` (`left`, `batches` with `until`, `refills`, `blocked?`, `offer?`), `unanswered?` and, for one `index`, `limits?`; or `state: "unknown"` with `reason` | any read failure |
+| `gateway::resets::list` | `{ "index"?: string, "instance"?: string }` | per Claude and Codex account: `state: "read"` with `resets` (`left`, `batches` with `until`, `refills`, `blocked?`, `offer?`), `unanswered?` and, for one `index`, `limits?` and `holder?`; or `state: "unknown"` with `reason` | any read failure |
 | `gateway::resets::use` | `{ "account", "index", "offer", "instance"? }` | `{ provider, outcome, limits?, warning? }` | a read failure, `ResetRefused` |
 | `gateway::sign-in::start` | `{ "provider": "claude" \| "codex" \| "xai" \| "antigravity" \| "kimi" \| "devin" \| "meta", "instance"?: string }` | `{ provider, state, url, flow, userCode? }`: `flow` is `redirect` or `device` | a read failure, `SignInRefused` |
 | `gateway::sign-in::finish` | `{ "provider", "state", "redirectUrl", "instance"? }` | `{ status: wait \| ok \| error, error? }` | a read failure, `SignInRefused` |
@@ -229,11 +229,11 @@ Claude and Codex give accounts limit resets: each refills a limit at once, may e
 
 **When it reads.** The vendors are asked when the page opens, on **Read resets again**, and after an account is signed in, turned on or off, or a reset is used. No timer asks them. It costs two requests per Claude account and one per Codex account, through the proxy's `api-call` with the account's own sign-in. The addresses are fixed in the code. The proxy does not list which organization a Claude account belongs to, so the account's own profile says it; without it the resets are unknown.
 
-**The question.** **Use one** first reads that account again and then asks. The question names the account, what is refilled, how much of each affected limit is used now, when it refills by itself, that it cannot be undone, and how many of that kind are left afterwards. A figure the vendor does not give is called unknown. A question left open for more than two minutes is read and asked again.
+**The question.** **Use one** first reads that account again and then asks. The question names the account as that read found it (address, plan, Claude's organization, and its label with the start of its index, so two accounts with one address or one label stay apart), what is refilled, how much of each affected limit is used now, when it refills by itself, that it cannot be undone, and how many of that kind are left afterwards. A figure the vendor does not give is called unknown. A question left open for more than two minutes is read and asked again. When the read finds another account than the row shows, nothing is asked and the accounts are read again.
 
 **At the press** the Gateway reads the account once more and sends nothing when:
 
-- another account is behind the index, or the account is gone or turned off (a ChatGPT workspace seat counts as an account of its own);
+- another account is behind the index, or the account is gone or turned off (a ChatGPT workspace seat counts as an account of its own, and a sign-in without an address is unknown);
 - anything in the offer changed: the count, the date, what it refills, or any press since the question;
 - another use of the account is still open.
 
@@ -256,7 +256,7 @@ It then records the press in iii's state (scope `gateway.resets`) by compare-and
 
 ### Account privacy
 
-`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails only to the gateway worker and console callers, never through `mcp-apps`, where every call is an agent's. Both `callers: "app"` and `appCaller` accept any caller whose name starts with `browser:`, so pages from other workers in the same console can read these emails too. Account emails stay out of events, logs, traces and stored history. The worker also keeps the proxy's file paths, raw account IDs and API keys out of function results and wide events. Each account has a label from the instance's `labels` setting or defaults to `<kind>-<first 6 of index>`. The `index` is the proxy's hash for the account. A vendor error keeps its type and message, with email addresses replaced by `[email]`.
+`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails only to the gateway worker and console callers, never through `mcp-apps`, where every call is an agent's. `gateway::resets::list` does the same for one account's email and Claude organization name, for the question before a reset is used. Both `callers: "app"` and `appCaller` accept any caller whose name starts with `browser:`, so pages from other workers in the same console can read these emails too. Account emails stay out of events, logs, traces and stored history. The worker also keeps the proxy's file paths, raw account IDs and API keys out of function results and wide events. Each account has a label from the instance's `labels` setting or defaults to `<kind>-<first 6 of index>`. The `index` is the proxy's hash for the account. A vendor error keeps its type and message, with email addresses replaced by `[email]`.
 
 ## Balancing
 

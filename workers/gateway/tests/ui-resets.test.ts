@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import type { Reset, ResetResult } from "../src/resets-contract.ts";
+import type {
+  Reset,
+  ResetHolder,
+  ResetResult,
+} from "../src/resets-contract.ts";
 import {
   dayText,
   outcomeText,
@@ -58,7 +62,8 @@ const ask = (
   windows: Windows | undefined,
   provider: "claude" | "codex" = "claude"
 ) =>
-  question("claude-work", given, {
+  question({ label: `${provider}-work` }, given, {
+    index: "aaaaaa1111111111",
     provider,
     ...(windows && { limits: { observedAt: READ, signals: {}, windows } }),
   });
@@ -68,6 +73,7 @@ const week = { name: "7d", resetsAt: UNTIL, usedPercent: 88 };
 test("the question says the account, what it refills, how much is used, when it refills anyway, that it is final and what is left", () => {
   assert.deepEqual(ask(reset(), [five, week]), {
     lines: [
+      "Claude account claude-work (aaaaaa).",
       "It refills the weekly limit now.",
       `Weekly limit: 88% used now, refills by itself ${dayText(UNTIL)}.`,
       "This cannot be undone. Left of this kind afterwards: 1.",
@@ -75,7 +81,7 @@ test("the question says the account, what it refills, how much is used, when it 
     title: "Use a limit reset on claude-work?",
   });
   assert.deepEqual(
-    ask(reset({ refills: "both" }), [five, week]).lines.slice(1, 3),
+    ask(reset({ refills: "both" }), [five, week]).lines.slice(2, 4),
     [
       `5-hour limit: 40% used now, refills by itself ${dayText(UNTIL)}.`,
       `Weekly limit: 88% used now, refills by itself ${dayText(UNTIL)}.`,
@@ -83,7 +89,7 @@ test("the question says the account, what it refills, how much is used, when it 
   );
 });
 
-const second = (windows: Windows | undefined) => ask(reset(), windows).lines[1];
+const second = (windows: Windows | undefined) => ask(reset(), windows).lines[2];
 
 test("a figure that is not known is said to be unknown, each on its own", () => {
   const none =
@@ -104,12 +110,12 @@ test("a Fable reset shows Fable's own week too, and an unstated one every limit 
   const fable = { name: "7d_Fable", resetsAt: UNTIL, usedPercent: 70 };
   assert.deepEqual(
     ask(reset({ refills: "fable" }), [five, week, fable])
-      .lines.slice(1, 4)
+      .lines.slice(2, 5)
       .map((line) => line.split(" used")[0]),
     ["Weekly (Fable) limit: 70%", "Weekly limit: 88%", "5-hour limit: 40%"]
   );
   assert.match(
-    ask(reset({ refills: "fable" }), [five, week]).lines[1] ?? "",
+    ask(reset({ refills: "fable" }), [five, week]).lines[2] ?? "",
     /^Weekly \(Fable\) limit: how much is used now is unknown/u
   );
   const unstated = reset({
@@ -119,13 +125,42 @@ test("a Fable reset shows Fable's own week too, and an unstated one every limit 
   });
   const codex = { ...week, name: "primary", windowMinutes: 10_080 };
   assert.deepEqual(ask(unstated, [codex], "codex").lines, [
+    "Codex account codex-work (aaaaaa).",
     "OpenAI does not state which limits it refills. It says: “Reset your current usage limits”.",
     `Weekly limit: 88% used now, refills by itself ${dayText(UNTIL)}.`,
     "This cannot be undone. Left of this kind afterwards: none.",
   ]);
   assert.equal(
-    ask(unstated, undefined, "codex").lines[1],
+    ask(unstated, undefined, "codex").lines[2],
     "How much of its limits is used now and when they refill by themselves is unknown."
+  );
+});
+
+const whose = (holder: ResetHolder, index: string) =>
+  question(holder, reset(), { index, provider: "claude" }).lines[0];
+
+test("the question tells two accounts with one address apart, by plan, organization and tag", () => {
+  const email = "me@example.com";
+  assert.equal(
+    whose(
+      {
+        email,
+        label: "claude-bbbbbb",
+        organization: "Example",
+        plan: "default_claude_max_20x",
+      },
+      "bbbbbb2222222222"
+    ),
+    "Claude account me@example.com · Max 20x · organization “Example” · claude-bbbbbb."
+  );
+  assert.equal(
+    whose({ email, label: "work" }, "cccccc3333333333"),
+    "Claude account me@example.com · work (cccccc)."
+  );
+  // One label given twice, no address: the index still tells them apart.
+  assert.notEqual(
+    whose({ label: "work" }, "bbbbbb2222222222"),
+    whose({ label: "work" }, "cccccc3333333333")
   );
 });
 
