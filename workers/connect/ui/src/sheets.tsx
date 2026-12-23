@@ -27,6 +27,7 @@ import {
 } from "./pane-visible.ts";
 import type { Pane } from "./pane-visible.ts";
 import { IDLE_BLANK_MS } from "./secret-field.ts";
+import { startsWithApp } from "./suites.ts";
 import type { SuiteRow } from "./suites.ts";
 
 /** The kit's controls the forms are drawn with. */
@@ -102,6 +103,17 @@ export const idleFor = (pane: Pane): number =>
 const Said = ({ problem }: { problem: string | null }) =>
   problem === null ? null : <FieldError>{problem}</FieldError>;
 
+/** What saving a suite's app does besides, said on its button; nothing where it only saves. */
+const saveWords = (suite: SuiteRow) => {
+  if (!startsWithApp(suite)) {
+    return {};
+  }
+  return {
+    saveLabel:
+      suite.choices === undefined ? "Save and sign in" : "Save and continue",
+  };
+};
+
 /** The OAuth app's form in a sheet; it closes itself once the instance has the app. */
 export const AppSheet = ({
   suite,
@@ -132,10 +144,8 @@ export const AppSheet = ({
         footer={<Said problem={problem} />}
         onSave={onSave}
         pending={pending}
-        saveLabel={
-          suite.choices === undefined ? "Save and sign in" : "Save and continue"
-        }
         suite={suite}
+        {...saveWords(suite)}
       />
     </FormFrame>
   );
