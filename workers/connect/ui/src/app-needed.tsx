@@ -240,6 +240,7 @@ export const AppForm = ({
   pending = false,
   client,
   firstClient = false,
+  onlyClient = false,
   saveLabel,
 }: {
   name: string;
@@ -254,12 +255,14 @@ export const AppForm = ({
   client?: OAuthApp | undefined;
   /** The first client at a site becomes the default automatically. */
   firstClient?: boolean;
+  /** Whether there is no other client, not even one of an earlier address, to tell it from. */
+  onlyClient?: boolean;
   /** What the button says, when saving is not all it does. */
   saveLabel?: string;
 }) => {
-  const asksName = client !== undefined || !firstClient;
+  const asksName = client !== undefined || !onlyClient;
   const [clientName, setClientName] = useState(
-    client?.name ?? (firstClient ? firstAppName(name) : "")
+    client?.name ?? (onlyClient ? firstAppName(name) : "")
   );
   const [clientId, setClientId] = useState(client?.clientId ?? "");
   const [site, setSite] = useState("");
@@ -399,6 +402,7 @@ export const AppNeeded = ({
       name={suite.name}
       needs={suite.needsApp}
       firstClient
+      onlyClient={suite.clients === undefined}
       onSave={onSave}
     />
   );
