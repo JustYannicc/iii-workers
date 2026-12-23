@@ -282,11 +282,9 @@ test("an incomplete stock list never says the Inbox is clear", () => {
   assert.equal(emptyStateFor(true, false).title, "All clear");
 });
 
-test("an access-denied read explains that the console identity was not accepted", () => {
+test("a console connection without a grant is told where to answer instead", () => {
   const state = errorStateFor(new InboxError({ reason: "forbidden" }));
-  assert.equal(state.title, "Inbox access denied");
-  assert.equal(
-    state.description,
-    "This console connection does not have permission to read the queue."
-  );
+  assert.equal(state.title, "Not shown in the console");
+  assert.match(state.description, /approvals page on your phone/u);
+  assert.match(state.description, /from your terminal/u);
 });
