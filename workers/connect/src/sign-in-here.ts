@@ -27,7 +27,7 @@ import {
   browserStart,
   browserStop,
 } from "./callees.ts";
-import { canSignInHereFn, isOAuth, signInHereFn } from "./contracts.ts";
+import { canSignInHereFn, hasConsentPage, signInHereFn } from "./contracts.ts";
 import type { NotHere, Service } from "./contracts.ts";
 import { BegunOnPage, consented } from "./declared-gate.ts";
 import { Operator } from "./operator.ts";
@@ -95,7 +95,7 @@ const whyNotHere = Effect.fnUntraced(function* whyNotHere(
   service: Service,
   base: Option.Option<string>
 ) {
-  if (!isOAuth(service)) {
+  if (!hasConsentPage(service)) {
     return Option.some<Why>("not_oauth");
   }
   if (service.auth.checks_pkce === false) {

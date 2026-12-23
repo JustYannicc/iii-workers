@@ -108,6 +108,12 @@ export const accountAt = (suite: SuiteRow, row: AccountRow): string =>
   `${accountTitle(row).title} at ${suite.name}`;
 
 export const removalWords = (suite: SuiteRow): string => {
+  if (suite.removalEnds === true && suite.accounts.length > 1) {
+    return `This ends this account's sign-in at ${suite.name} and deletes it here. Your other ${suite.name} accounts stay. If this one is active, another takes over, and ${suite.name} stops here until that one works.`;
+  }
+  if (suite.removalEnds === true) {
+    return `This ends the sign-in at ${suite.name} and deletes the account here. Everything that uses ${suite.name} through this server stops, coding agents included.`;
+  }
   if (suite.takes === "key" || suite.declared !== undefined) {
     return `This deletes the account and its saved key here. The key stays valid at ${suite.name} until you revoke it there.`;
   }

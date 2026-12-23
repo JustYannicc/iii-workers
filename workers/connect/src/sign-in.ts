@@ -1,6 +1,7 @@
 // A sign-in from the click to the saved account: the link to the service's consent page, and what
 // happens when the service sends the browser back. A sign-in is to a suite: it asks for what
 // every service a person turns on needs, and turns on those the person granted.
+import type { Redacted } from "effect";
 import { Clock, Context, Effect, Layer, Option, Semaphore } from "effect";
 import type { HttpClient } from "effect/http";
 import * as oauth4webapi from "oauth4webapi";
@@ -29,13 +30,13 @@ import { identityBinding, whoIs } from "./api.ts";
 import { Attempts } from "./attempts.ts";
 import type { Progress } from "./attempts.ts";
 import { callbackParams, callbackUri } from "./callback.ts";
-import { isOAuth } from "./contracts.ts";
+import { isGitHubCli, isOAuth } from "./contracts.ts";
 import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { copyPasted } from "./declared-copies.ts";
 import { BegunOnPage } from "./declared-gate.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
-import { askedOnly } from "./grant.ts";
+import { askedOnly, askedScopes } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
 import { clientBinding } from "./oauth-clients.ts";
 import { OAuth } from "./oauth.ts";
@@ -43,6 +44,11 @@ import type { Tokens } from "./oauth.ts";
 import { reviewExtras } from "./review-scopes.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import {
+  crashedAsNotSaved,
+  savedAfterwards,
+  whileSaving,
+} from "./saving-sign-in.ts";
 import { choiceAfter, keptOut } from "./service-choice.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
@@ -191,6 +197,9 @@ interface Turned {
   readonly on: readonly OAuthService[];
 }
 
+/** How long a sign-in with a code waits: GitHub's codes last fifteen minutes. */
+const BY_TOKEN_MINUTES = 15;
+
 /** Sign-ins in progress at once. Past this, starting another is refused until some run out. */
 const MOST_ATTEMPTS = 200;
 
@@ -258,6 +267,27 @@ export interface SignInsShape {
     /** The services the person left out for this account, kept once it finishes. */
     leftOut?: readonly string[]
   ) => Effect.Effect<Started, SignInFailed, AccountsEnv | CurrentSettings>;
+  /**
+   * Starts a sign-in whose token comes from elsewhere than a consent page (github-sign-in.ts):
+   * `finish` waits for that token and saves the account as any sign-in's, or says why not.
+   */
+  readonly startByToken: (
+    service: OAuthService,
+    account: string,
+    named: boolean,
+    renew: boolean
+  ) => Effect.Effect<
+    {
+      readonly attempt: string;
+      /** What the token is to be asked for: all that the account's services need. */
+      readonly scopes: readonly string[];
+      readonly finish: (
+        token: Effect.Effect<Redacted.Redacted, SignInFailed>
+      ) => Effect.Effect<Finished, SignInFailed, FinishEnv>;
+    },
+    SignInFailed,
+    AccountsEnv | CurrentSettings
+  >;
   /**
    * Forget a sign-in that was started and will not be finished: its consent page never opened, or
    * `why` it ended, told to whoever follows it.
@@ -362,6 +392,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           return yield* signInFailed(
             "not_set_up",
             say("sign-in.takes-key", { service: nameOf(given) })
+          );
+        }
+        // Signed in to with a code on its row, never by a consent page of connect's own client.
+        if (isGitHubCli(given)) {
+          return yield* signInFailed(
+            "not_set_up",
+            say("declared.start-in-console", { service: nameOf(given) })
           );
         }
         const at = yield* Clock.currentTimeMillis;
@@ -633,18 +670,18 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         );
         // The first account of a suite is its default until someone chooses another.
         if (others.length === 0) {
-          yield* setDefault(suite, account);
+          yield* savedAfterwards(setDefault(suite, account));
         }
         return { at: connectedNow, record };
       });
 
-      const complete = Effect.fnUntraced(function* complete(
+      const exchanged = Effect.fnUntraced(function* exchanged(
         attempt: Attempt,
         state: string,
         params: Readonly<Record<string, string>>
       ) {
         const { service } = attempt;
-        const tokens = yield* oauth
+        return yield* oauth
           .exchange({
             clientId: attempt.clientId,
             clientRef: attempt.clientRef,
@@ -682,6 +719,14 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               );
             })
           );
+      });
+
+      /** Saves what a finished sign-in's token opens, its declared copy with it. */
+      const settle = Effect.fnUntraced(function* settle(
+        attempt: Attempt,
+        tokens: Tokens
+      ) {
+        const { service } = attempt;
         // A person may grant less than was asked; a service turns on only with all it needs.
         // What the answer says was granted is kept only where it was asked for.
         const granted = Option.match(tokens.scopes, {
@@ -722,15 +767,28 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             Effect.logWarning("its declared copy was not written", cause)
           )
         );
-        yield* announceConnected(
-          suiteName(service),
-          record,
-          at,
-          suite === service.id
-            ? ""
-            : ` for ${on.map((member) => member.name).join(", ")}`
+        yield* savedAfterwards(
+          announceConnected(
+            suiteName(service),
+            record,
+            at,
+            suite === service.id
+              ? ""
+              : ` for ${on.map((member) => member.name).join(", ")}`
+          )
         );
-        const result = { record, service, withheld };
+        return { record, service, withheld } satisfies Finished;
+      });
+
+      const complete = Effect.fnUntraced(function* complete(
+        attempt: Attempt,
+        state: string,
+        params: Readonly<Record<string, string>>
+      ) {
+        const result = yield* settle(
+          attempt,
+          yield* exchanged(attempt, state, params)
+        );
         finished.set(state, {
           attempt: attempt.progress.id,
           result,
@@ -738,6 +796,75 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         });
         return result;
       });
+
+      const startByToken = Effect.fn("signIn.startByToken")(
+        function* startByToken(
+          given: OAuthService,
+          account: string,
+          named: boolean,
+          renew: boolean
+        ) {
+          yield* mayStart(given);
+          const { asked, chosen, existing, service } = yield* signInPlan(
+            given,
+            account,
+            undefined,
+            undefined,
+            renew
+          );
+          const expiresAt =
+            (yield* Clock.currentTimeMillis) + BY_TOKEN_MINUTES * 60_000;
+          const suite = suiteNameOf(service);
+          const progress = yield* states.start(given.id, expiresAt, undefined, {
+            timeout: say("pin-sign-in.expired", { suite }),
+          });
+          const attempt: Attempt & { expiresAt: number } = {
+            account,
+            clientId: service.auth.client.type,
+            clientRef: undefined,
+            expiresAt,
+            leftOut: undefined,
+            named,
+            onPage: yield* BegunOnPage,
+            progress,
+            redirectUri: "",
+            renew,
+            replace: false,
+            scopes: union(asked.map(({ auth }) => askedScopes(auth))),
+            service,
+            services: asked,
+            site: chosen,
+            startedOn:
+              existing === undefined ? undefined : yield* accountIdOf(existing),
+            verifier: "",
+          };
+          return {
+            attempt: progress.id,
+            scopes: attempt.scopes,
+            finish: (token: Effect.Effect<Redacted.Redacted, SignInFailed>) =>
+              token.pipe(
+                Effect.flatMap((accessToken) =>
+                  whileSaving(
+                    attempt,
+                    settle(attempt, {
+                      accessToken,
+                      expiresIn: Option.none(),
+                      refreshToken: Option.none(),
+                      scopes: Option.none(),
+                    })
+                  )
+                ),
+                crashedAsNotSaved(
+                  signInFailed("store", say("sign-in.not-saved"))
+                ),
+                Effect.tapError((failure) =>
+                  progress.failed(fromSaid(failure))
+                ),
+                Effect.tap(({ record }) => progress.done(record.account))
+              ),
+          };
+        }
+      );
 
       return SignIns.of({
         begin: (
@@ -772,6 +899,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         attemptOf: (state = "") =>
           attempts.get(state)?.progress.id ?? finished.get(state)?.attempt,
         start,
+        startByToken,
         finish: Effect.fn("signIn.finish")(function* finish(params) {
           const at = yield* Clock.currentTimeMillis;
           tidy(at);

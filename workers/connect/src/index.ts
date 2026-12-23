@@ -73,6 +73,9 @@ import {
   setDefaultAccountLive,
   signInLive,
 } from "./functions.ts";
+import { gitHubCliLayer } from "./github-cli.ts";
+import { gitHubSignInsLive } from "./github-sign-in.ts";
+import { gitHubTokensLive } from "./github-tokens.ts";
 import { identityCenterLayer } from "./identity-center.ts";
 import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
@@ -460,7 +463,8 @@ const recovery = Layer.effectDiscard(
 const standIn = amazonStandIn();
 const amazonApiOf = standIn === undefined ? undefined : () => standIn;
 
-const services = amazonSignInsLive.pipe(
+const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
+  Layer.provideMerge(gitHubTokensLive),
   Layer.provideMerge(deviceSignInsLive),
   Layer.provideMerge(pinSignInsLive),
   Layer.provideMerge(rolesLive),
@@ -472,6 +476,7 @@ const services = amazonSignInsLive.pipe(
   Layer.provideMerge(identityCenterLayer()),
   Layer.provideMerge(amazonLayer(amazonApiOf)),
   Layer.provideMerge(oauthLive),
+  Layer.provideMerge(gitHubCliLayer(process.env.CONNECT_GITHUB_CLI)),
   Layer.provideMerge(
     Layer.mergeAll(
       engineTokenStore,

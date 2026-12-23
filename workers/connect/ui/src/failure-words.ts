@@ -132,7 +132,7 @@ const PLAIN = new Map<string, string>([
   ["declared.kept-elsewhere", "A key for this is already kept on this server."],
   [
     "declared.kept-unreadable",
-    "A key for this is already kept on this server, and this page can't replace it. Remove it on the server first, then paste the key here.",
+    "A key for this is already kept on this server, and this page can't replace it. Remove it on the server first, then connect it here.",
   ],
   ["declared.not-kept", "The key could not be kept. Try again in a moment."],
   [

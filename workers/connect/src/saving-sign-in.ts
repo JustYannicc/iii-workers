@@ -35,7 +35,7 @@ export const savedAfterwards = <A, E, R>(news: Effect.Effect<A, E, R>) =>
   news.pipe(
     Effect.catchDefect((defect) =>
       Effect.logWarning(
-        `a sign-in by code was saved, but not set as the default or announced: ${failureKind(Cause.fail(defect))}`
+        `a sign-in was saved, but not set as the default or announced: ${failureKind(Cause.fail(defect))}`
       )
     )
   );

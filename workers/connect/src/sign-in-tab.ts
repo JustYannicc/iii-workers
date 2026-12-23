@@ -6,7 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { accountFor, publicUrl, suiteOf } from "./accounts.ts";
 import { Attempts } from "./attempts.ts";
 import { listedConsole } from "./consoles.ts";
-import { isOAuth, signInTab } from "./contracts.ts";
+import { hasConsentPage, signInTab } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { BegunOnPage, consented } from "./declared-gate.ts";
 import { signInFailed } from "./failures.ts";
@@ -20,7 +20,7 @@ import { findForStart } from "./start-service.ts";
 export const signInTabLive = implement(signInTab, (input) =>
   Effect.gen(function* signInTabHandler() {
     const service = yield* findForStart(input.service);
-    if (!isOAuth(service)) {
+    if (!hasConsentPage(service)) {
       return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
     }
     const account = yield* accountFor(suiteOf(service), input.account);
