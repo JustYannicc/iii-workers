@@ -17,8 +17,8 @@ export const nextStep = (suite: SuiteRow): string | null => {
   }
   if (suite.needsApp !== undefined) {
     return suite.accounts.length === 0
-      ? `Nobody can connect ${suite.name} until its app is set up here. Set it up to start.`
-      : "New sign-ins need its app set up here. Set it up to sign in again.";
+      ? `${suite.name} wants an app of yours first. Set it up once, then connect.`
+      : `Set up the ${suite.name} app here to sign in again.`;
   }
   // A key given once has no account to link: its declared lines say where it stands.
   if (suite.accounts.length > 0 || suite.declared?.kind === "one_time") {

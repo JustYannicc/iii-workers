@@ -312,8 +312,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   ["check.offline", codeOffline],
   [
     "service-owners.kept",
-    (name) =>
-      `Kept ${name}: accounts still use this sign-in and nothing on this server has claimed it yet. Start the part of the server it came with, then remove it here.`,
+    (name) => `${name} stays on the list: accounts still use it.`,
   ],
   ["credentials.site-not-sent-to", blockedSiteWords],
   // A declared one_time key sent without a key (declared-copies.ts).
