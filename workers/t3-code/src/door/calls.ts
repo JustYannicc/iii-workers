@@ -25,6 +25,8 @@ export class DoorRefused extends Schema.TaggedError<DoorRefused>()(
 ) {}
 
 export interface DoorCall {
+  /** The longest input it takes, in bytes: every connection can hold one. */
+  readonly longest: number;
   readonly name: string;
   /** Reads the input, does the work and writes the answer, all by the call's own schemas. */
   readonly run: (body: string) => Effect.Effect<string, DoorRefused, IIIWorker>;
@@ -33,6 +35,7 @@ export interface DoorCall {
 /** One call of the list. Its input is read strictly: an unknown field refuses the whole call. */
 export const doorCall = <In, Out>(spec: {
   readonly input: Schema.Codec<In, Schema.Json>;
+  readonly longest: number;
   readonly name: string;
   readonly output: Schema.Codec<Out, Schema.Json>;
   readonly run: (input: In) => Effect.Effect<Out, DoorRefused, IIIWorker>;
@@ -42,6 +45,7 @@ export const doorCall = <In, Out>(spec: {
   });
   const write = Schema.encodeEffect(Schema.fromJsonString(spec.output));
   return {
+    longest: spec.longest,
     name: spec.name,
     run: (body) =>
       read(body).pipe(
@@ -63,6 +67,7 @@ const NO_FIELDS = Schema.Record(Schema.String, Schema.Never).check(
 /** Whether the door is open and which version of this list it speaks. */
 export const hello = doorCall({
   input: NO_FIELDS,
+  longest: 100,
   name: "hello",
   output: Schema.Struct({ version: Schema.Int }),
   run: () => Effect.succeed({ version: 1 }),

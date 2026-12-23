@@ -94,9 +94,9 @@ With `T3_CODE_DOOR` set, the worker listens on that Unix socket for calls from T
 - A call that is not on the list is refused, and so is a field a call does not know. No field names a function, a worker or a tool: the worker decides what runs.
 - A request with an `Origin` header, or for another host than `127.0.0.1` or `localhost`, is refused: a web page in T3 Code's browser gets nothing.
 - Nothing here answers an approval or a question of iii's.
-- Before a call writes in one of iii's chats, it marks the chat with `markFromT3` (`src/door/origin.ts`). The mark stays. `t3-code::chats::origin` tells whoever decides about a held call; a failure of that function has to be read as "from T3 Code".
+- Before a call writes in a chat of another agent's, it marks the chat with `markFromT3` (`src/door/origin.ts`). The mark stays. `t3-code::chats::origin` answers for those and for every chat of a thread's own, and tells whoever decides about a held call; a failure of that function has to be read as "from T3 Code".
 
-A new call is a `doorCall` with strict schemas in that list, a row in this table, and a test of what it refuses.
+A new call is a `doorCall` with strict schemas and a longest input in that list, a row in this table, and a test of what it refuses.
 
 ## Functions
 

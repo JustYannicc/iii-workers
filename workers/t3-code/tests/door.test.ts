@@ -14,6 +14,7 @@ import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import { sessionOf } from "../src/chat/ids.ts";
+import { keepFate } from "../src/chat/record.ts";
 import { chatOrigin } from "../src/contracts.ts";
 import { DOOR_CALLS, doorCall } from "../src/door/calls.ts";
 import type { DoorCall } from "../src/door/calls.ts";
@@ -60,6 +61,7 @@ const ask = (socketPath: string, asked: Asked) =>
 
 const rename = doorCall({
   input: Schema.Struct({ id: Schema.String, title: Schema.String }),
+  longest: 1000,
   name: "rename",
   output: Schema.Struct({ renamed: Schema.String }),
   run: ({ id }) => Effect.succeed({ renamed: id }),
@@ -211,6 +213,9 @@ test("a chat T3 Code wrote in says so for good, and so does a thread's own copy"
       assert.deepEqual(yield* origin("s_1"), { from_t3: false });
       yield* markFromT3("s_1");
       assert.deepEqual(yield* origin("s_1"), { from_t3: true });
+      // A chat of a thread's own is on record before T3 hears of it.
+      yield* keepFate("s_2", "begun");
+      assert.deepEqual(yield* origin("s_2"), { from_t3: true });
       assert.deepEqual(yield* origin(sessionOf("mcp:thread")), {
         from_t3: true,
       });
@@ -256,6 +261,21 @@ test("a call without fields takes none, and answers in one piece", async () => {
       // The server's own check reads it without knowing HTTP's chunks.
       assert.equal(body, '{"version":1}');
       assert.equal(length, String(body.length));
+    })
+  );
+});
+
+test("each call has a longest input of its own", async () => {
+  await withDoor([...DOOR_CALLS, rename], (socket) =>
+    Effect.gen(function* measuring() {
+      const { status } = yield* ask(socket, {
+        body: `{"id":"${"x".repeat(200)}"}`,
+        path: "/v1/hello",
+      });
+      assert.equal(status, 413);
+      const long = JSON.stringify({ id: "a", title: "x".repeat(900) });
+      const taken = yield* ask(socket, { body: long, path: "/v1/rename" });
+      assert.equal(taken.status, 200);
     })
   );
 });

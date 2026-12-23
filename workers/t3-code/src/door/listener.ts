@@ -15,8 +15,8 @@ import { DOOR_CALLS, DoorRefused } from "./calls.ts";
 import type { DoorCall } from "./calls.ts";
 
 const PREFIX = "/v1/";
-const LARGEST = 1_048_576;
-const CUT_OFF = 16 * LARGEST;
+/** How much too long an input may be before its connection is cut off. None of it is kept. */
+const CUT_OFF = 16_777_216;
 /** This worker's user and the relay's group, nobody else. */
 const SOCKET_MODE = 0o660;
 
@@ -40,20 +40,20 @@ const readChunk = Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array));
  * The body; undefined when it is over the limit. The rest is read and dropped, so the sender gets
  * its answer; one that goes on far beyond is cut off.
  */
-const bodyOf = async (request: IncomingMessage) => {
+const bodyOf = async (request: IncomingMessage, longest: number) => {
   const parts: Uint8Array[] = [];
   let size = 0;
   for await (const part of request) {
     const chunk = readChunk(part);
     size += chunk.length;
-    if (size > CUT_OFF) {
+    if (size > longest + CUT_OFF) {
       break;
     }
-    if (size <= LARGEST) {
+    if (size <= longest) {
       parts.push(chunk);
     }
   }
-  return size > LARGEST ? undefined : Buffer.concat(parts).toString("utf-8");
+  return size > longest ? undefined : Buffer.concat(parts).toString("utf-8");
 };
 
 /** Answers one request, by the list and nothing else. */
@@ -75,7 +75,7 @@ const answer = (request: IncomingMessage, calls: readonly DoorCall[]) =>
     }
     const body = yield* Effect.tryPromise({
       catch: () => new DoorRefused({ why: "bad_input" }),
-      try: async () => await bodyOf(request),
+      try: async () => await bodyOf(request, call.longest),
     });
     return yield* body === undefined ? refuse("too_large") : call.run(body);
   });
