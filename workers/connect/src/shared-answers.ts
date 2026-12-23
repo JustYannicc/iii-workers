@@ -16,7 +16,7 @@ import { workerSteps } from "./worker-steps.ts";
 const AVAILABLE_TIMEOUT = "3 seconds";
 /** A yes: starting a sign-in asks the worker itself again, so an old yes starts nothing. */
 const YES_HOLDS = "1 minute";
-/** A no: what is missing may be back any moment. */
+/** A no, or no answer: what is missing may be back any moment. */
 const NO_HOLDS = "3 seconds";
 /** How long one worker has to say what it needs. */
 const DECLARED_WITHIN = "5 seconds";
@@ -121,8 +121,8 @@ export const sharedAnswersLayer = Layer.effect(
           { timeout: AVAILABLE_TIMEOUT }
         ).pipe(Effect.option);
       },
-      // The row takes no answer as a yes.
-      (answer) => Option.isSome(answer) && !answer.value.available
+      // The row takes no answer as a yes, but it is none: what else the worker says is missing too.
+      (answer) => Option.isNone(answer) || !answer.value.available
     );
     const sites = yield* kept(
       (site) =>

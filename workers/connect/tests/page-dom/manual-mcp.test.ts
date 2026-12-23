@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { mcpAccountsList, mcpAccountsManage } from "../../src/contracts.ts";
 import type { ManualAccount } from "../../ui/src/mcp-accounts.ts";
@@ -53,12 +53,19 @@ const draw = async (
     return answer(id, payload);
   });
   const page = await mountConnections(client, { panels: true });
+  const reads = () =>
+    page.calls.filter(({ functionId }) => functionId === mcpAccountsList.id)
+      .length;
   const refresh = async (next: readonly ManualAccount[], ready = true) => {
     current = next;
     available = ready;
+    const before = reads();
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
-      await Promise.resolve();
+      // The return is read a moment after the browser tells of it.
+      await vi.waitFor(() => {
+        assert.equal(reads(), before + 1);
+      });
     });
   };
   const writes = () =>

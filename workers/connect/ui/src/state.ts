@@ -1599,29 +1599,46 @@ const rowsAsked = Atom.make((get): string | undefined => {
   });
 });
 
+/** The readiness of the rows, and whether every row's was answered. */
+interface Answered<A> {
+  readonly all: boolean;
+  readonly rows: A;
+}
+
 /**
  * A read of readiness for the rows the lists show now; none without lists that were just read. A
- * call that fails stays a failure, so it is made again.
+ * call that fails stays a failure, and one that a row's answer is missing from is shown: both are
+ * made again. What stops a sign-in can end with no word of it, so any check asks again too.
  */
 const forRows = <A extends ReadonlyMap<string, unknown>>(
-  read: (rows: typeof Rows.Type) => Effect.Effect<A, CallFailed, IIIWorker>
+  read: (
+    rows: typeof Rows.Type
+  ) => Effect.Effect<Answered<A>, CallFailed, IIIWorker>
 ) =>
-  live(
-    (get): Effect.Effect<A, CallFailed | SaidHere, IIIWorker> => {
-      const asked = get(rowsAsked);
-      if (asked === undefined) {
-        return Effect.never;
-      }
-      return asked === FAILED
-        ? Effect.fail(new SaidHere({ message: GENERIC }))
-        : read(decodeRows(asked));
-    },
-    [stepsWorkersChanged]
+  Atom.transform(
+    live(
+      (get): Effect.Effect<Answered<A>, CallFailed | SaidHere, IIIWorker> => {
+        const asked = get(rowsAsked);
+        if (asked === undefined) {
+          return Effect.never;
+        }
+        return asked === FAILED
+          ? Effect.fail(new SaidHere({ message: GENERIC }))
+          : read(decodeRows(asked));
+      },
+      [stepsWorkersChanged, accountChanged, checkAccounts, checksFinished],
+      { complete: ({ all }) => all }
+    ),
+    (get, answered) => AsyncResult.map(get(answered), ({ rows }) => rows)
   );
+
+/** Why a website cannot start now when nobody tells the page that it can again. */
+const passes = ({ route_state: route, why }: WebOptions) =>
+  why === "not_answered" || route === "starting";
 
 /**
  * Whether each website's sign-in can start, asked in one call for all of them when the rows change,
- * a worker comes or goes, and on return from Tailscale. Only an explicit ready answer lets a site
+ * a worker comes or goes, an account was checked, and on return from Tailscale. Only an explicit ready answer lets a site
  * start, even if the check after a route change fails.
  */
 export const webReadiness = forRows(({ web: asked }) =>
@@ -1650,7 +1667,7 @@ export const webReadiness = forRows(({ web: asked }) =>
         return [suite, webBlock(answer, name) ?? { options: answer }];
       })
     );
-    return sites;
+    return { all: !web.some(passes), rows: sites };
   })
 );
 
@@ -1675,7 +1692,7 @@ const hereAnswers = forRows(({ here: asked }) =>
             READ
           );
     const answers = new Map(here.map((answer) => [answer.service, answer]));
-    return new Map(
+    const rows = new Map(
       asked.map(
         ([service = "", suite = ""]): readonly [string, HereReadiness] => {
           // Not known is not here: the sign-in opens in a new tab, as it always did, and nothing is
@@ -1690,6 +1707,7 @@ const hereAnswers = forRows(({ here: asked }) =>
         }
       )
     );
+    return { all: true, rows };
   })
 );
 

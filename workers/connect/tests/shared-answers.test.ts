@@ -21,7 +21,7 @@ import { listConnectionsLive } from "../src/connections-list.ts";
 import type { Service } from "../src/contracts.ts";
 import { SharedAnswers } from "../src/shared-answers.ts";
 import { signInReadinessLive } from "../src/sign-in-readiness.ts";
-import { workerSteps } from "../src/worker-steps.ts";
+import { StepUnavailable, workerSteps } from "../src/worker-steps.ts";
 import { makeWorld, open } from "./harness.ts";
 
 const HUB = "https://hub.example.com:3111";
@@ -54,6 +54,8 @@ const keyed: Service = {
 interface EngineState {
   /** Held until the test lets the workers answer. */
   answer?: Deferred.Deferred<undefined> | undefined;
+  /** Whether the worker answers whether a sign-in can start. */
+  answers?: boolean;
   available: boolean;
   connection: string;
   ready: boolean;
@@ -125,6 +127,11 @@ const makeEngine = () => {
         state.available
           ? { available: true as const }
           : { available: false as const, why: "Not now." }
+      ).pipe(
+        Effect.filterOrFail(
+          () => state.answers !== false,
+          () => new StepUnavailable({ reason: "Not up yet." })
+        )
       )
     ),
     implement(connectionsContract("reader"), () =>
@@ -304,6 +311,27 @@ test("a site that never answers costs its own row alone, well within what the pa
         [["site-1", "not_answered"]]
       );
       assert.equal(web.length, SITES.length);
+    })
+  );
+});
+
+test("no answer from a worker is no yes: it is asked again after a few seconds, and once a worker comes", async () => {
+  await exercise(({ state, times }) =>
+    Effect.gen(function* silentWorker() {
+      const { available, forgetRefusals } = yield* SharedAnswers;
+      const row = `${workerSteps("chats").available.id} network`;
+      const ask = available("chats", "network");
+      state.answers = false;
+      assert.ok(Option.isNone(yield* ask));
+      yield* ask;
+      assert.deepEqual(times(row), [1]);
+      yield* TestClock.adjust("3 seconds");
+      assert.ok(Option.isNone(yield* ask));
+      assert.deepEqual(times(row), [1]);
+      yield* forgetRefusals;
+      state.answers = true;
+      assert.ok(Option.isSome(yield* ask));
+      assert.deepEqual(times(row), [1]);
     })
   );
 });

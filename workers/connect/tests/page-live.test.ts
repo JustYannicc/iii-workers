@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { constVoid } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
 import type { Atom, AtomRegistry } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { onTestFinished, test, vi } from "vitest";
 
@@ -13,6 +14,7 @@ import {
   accountChanged,
   addClient,
   attemptEnded,
+  checkAccounts,
   checksFinished,
   clientsChanged,
   listClients,
@@ -100,6 +102,8 @@ const open = async () => {
   });
   const accounts = [keyAccount("service-1")];
   const down = { now: false, readiness: false };
+  /** Why each website's sign-in cannot start, by service; a site that is left out can. */
+  const blocked = new Map<string, object>();
   const lists: Slow = {};
   const apps: string[] = [];
   const steps = [{ ...chat, accounts: [...chat.accounts] }];
@@ -130,7 +134,20 @@ const open = async () => {
         if (down.readiness) {
           throw new Error("no answer in time");
         }
-        return await other(id, payload);
+        const { web = [] } = Schema.decodeUnknownSync(signInReadiness.input)(
+          payload
+        );
+        if (web.length === 0) {
+          return await other(id, payload);
+        }
+        return {
+          here: [],
+          web: web.map((name) => ({
+            ready: !blocked.has(name),
+            ...blocked.get(name),
+            service: name,
+          })),
+        };
       }
       case listServices.id: {
         return { services, unserved: [] };
@@ -189,6 +206,7 @@ const open = async () => {
   return {
     accounts,
     apps,
+    blocked,
     calls,
     console,
     down,
@@ -297,6 +315,41 @@ test("a readiness call that fails says so of no site, and is made again by itsel
   await vi.advanceTimersByTimeAsync(5000);
   assert.deepEqual(readiness(page), { here: 45, web: 5 });
 });
+
+const SLOW_SITE = "service-10";
+
+test("a website that did not answer in time is asked again until it does", async () => {
+  const page = await open();
+  page.blocked.set(SLOW_SITE, { ready: false, why: "not_answered" });
+  await page.console.fire(stepsWorkersChanged.id, {});
+  await vi.advanceTimersByTimeAsync(0);
+  assert.equal(readiness(page).web, 4);
+  page.blocked.clear();
+  await vi.advanceTimersByTimeAsync(5000);
+  assert.equal(readiness(page).web, 5);
+  page.console.calls.length = 0;
+  await vi.advanceTimersByTimeAsync(600_000);
+  assert.deepEqual(page.calls(), {});
+});
+
+for (const { id } of [accountChanged, checkAccounts, checksFinished]) {
+  test(`a website's sign-in that is off for another reason is asked about again after ${id}`, async () => {
+    const page = await open();
+    page.blocked.set(SLOW_SITE, {
+      ready: false,
+      route: "home",
+      route_state: "exit_offline",
+      why: "route_unavailable",
+    });
+    await page.console.fire(stepsWorkersChanged.id, {});
+    await vi.advanceTimersByTimeAsync(60_000);
+    assert.equal(readiness(page).web, 4);
+    page.blocked.clear();
+    await page.console.fire(id, {});
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(readiness(page).web, 5);
+  });
+}
 
 test("reading the list again by hand asks readiness again too", async () => {
   const page = await open();
