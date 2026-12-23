@@ -1,6 +1,7 @@
 import type { useConfirm } from "@iii-dev/console-ui";
 
 import type { signIn, signInTab } from "../../src/contracts.ts";
+import { isOwnLabel } from "../../src/own-label.ts";
 import { signInAddress } from "../../src/sign-in-address.ts";
 import { GENERIC, SaidHere } from "./failure-words.ts";
 import {
@@ -102,10 +103,13 @@ export const reviewProvider = async (
     const changes = review.moves.map(
       ({ name, from, to }) => `${name} moved from ${from} to ${to}.`
     );
+    const services = review.services.join(", ");
     return await confirm({
       title: `Sign in at ${review.address}?`,
       description: [
-        `Connect ${review.services.join(", ")} as ${review.account} using ${review.client}.`,
+        isOwnLabel(review.account)
+          ? `Connect ${services} using ${review.client}.`
+          : `Connect ${services} as ${review.account} using ${review.client}.`,
         ...changes,
         check
           ? `Confirm that client ${review.registration?.id} allows this exact redirect URI for sign-in now: ${review.callback}`

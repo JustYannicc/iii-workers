@@ -123,21 +123,16 @@ const sheet = () => {
   return { field, form, submit, text: () => form.textContent ?? "" };
 };
 
-test("not connected: says so, offers Connect, which asks the account's name first, and names nothing internal", () => {
+test("not connected: says so, offers Connect, which starts at once, and names nothing internal", () => {
   const { press, seen, text } = draw(ROW, IDLE);
   assert.match(text, /Not connected/u);
   assert.doesNotMatch(text, INTERNAL);
   press("Connect Chat");
-  const named = sheet();
-  assert.match(named.text(), /Name for the Chat account/u);
-  assert.doesNotMatch(named.text(), INTERNAL);
-  // The first account's name starts as main.
-  assert.equal(named.field.value, "main");
-  named.submit("Connect");
-  assert.deepEqual(seen, [["start", "main"]]);
+  assert.equal(document.querySelector("form"), null);
+  assert.deepEqual(seen, [["start"]]);
 });
 
-test("Add another asks for a name and starts under it, tidied as connect takes names; an empty or taken one is refused", () => {
+test("Add another starts a new account at once, naming none", () => {
   const row: StepRow = {
     ...ROW,
     accounts: [
@@ -146,18 +141,8 @@ test("Add another asks for a name and starts under it, tidied as connect takes n
   };
   const { press, seen } = draw(row, IDLE);
   press("Add another Chat account");
-  const named = sheet();
-  assert.match(named.text(), /Name for the new Chat account/u);
-  assert.equal(named.field.value, "");
-  named.submit("Connect");
-  assert.match(named.text(), /Give it a name, such as work or personal\./u);
-  type(named.field, " Main ");
-  named.submit("Connect");
-  assert.match(named.text(), /main is here already\./u);
-  assert.deepEqual(seen, []);
-  type(named.field, "Work Phone!");
-  named.submit("Connect");
-  assert.deepEqual(seen, [["start", "work-phone"]]);
+  assert.equal(document.querySelector("form"), null);
+  assert.deepEqual(seen, [["start"]]);
 });
 
 test("a named account is titled by its name with who it is under it; Rename sends the name the person typed", () => {
@@ -478,10 +463,7 @@ test("a network that keeps one account offers no other while one is there; one t
   const several = draw(row, IDLE);
   assert.ok(!several.text.includes(limit));
   several.press("Add another Chat account");
-  const named = sheet();
-  type(named.field, "work");
-  named.submit("Connect");
-  assert.deepEqual(several.seen, [["start", "work"]]);
+  assert.deepEqual(several.seen, [["start"]]);
   // With none there yet, one is offered either way.
   const empty = draw({ ...ROW, accounts_kept: "one" }, IDLE);
   assert.ok(!empty.text.includes(limit));

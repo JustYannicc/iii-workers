@@ -9,6 +9,7 @@ import { Pencil } from "lucide-react";
 import { useState } from "react";
 
 import type { checkImport } from "../../src/contracts.ts";
+import { isOwnLabel } from "../../src/own-label.ts";
 import { ExtraInputs } from "./account-inputs.tsx";
 import { AccountOptions } from "./account-options.tsx";
 import type { Give, Start } from "./actions.ts";
@@ -53,6 +54,9 @@ const whyNotRename = (suite: SuiteRow, from: string, to: string) => {
   }
   if (to === from) {
     return "It has that name already.";
+  }
+  if (isOwnLabel(to)) {
+    return "Pick a name that tells it apart, such as work or personal.";
   }
   return suite.accounts.some((row) => row.account === to)
     ? `${suite.name} has an account called ${to} already.`

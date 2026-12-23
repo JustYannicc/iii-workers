@@ -1,4 +1,6 @@
 // A display name is worked out from the suite's current accounts. It is never a handle or stored.
+import { isOwnLabel } from "./own-label.ts";
+
 interface Row {
   readonly account: string;
   readonly connected_at: string;
@@ -9,9 +11,13 @@ interface Row {
 
 const PROVISIONAL = /^new-[0-9a-f]{8}$/u;
 
+/** Whether the person chose the account's name: never connect's own, even typed into its form. */
+export const isNamed = (record: Pick<Row, "account" | "named">): boolean =>
+  record.named === true && !isOwnLabel(record.account);
+
 /** A step account keeps its chosen title separately. Other accounts use the chosen label. */
 export const titleOf = (record: Row): string | undefined =>
-  record.title ?? (record.named === true ? record.account : undefined);
+  record.title ?? (isNamed(record) ? record.account : undefined);
 
 const preferred = <A extends Row>(
   record: A,
