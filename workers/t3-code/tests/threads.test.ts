@@ -719,7 +719,7 @@ test("the question about a start fits the gate's line, whatever the caller write
     worktree: "main",
   });
   assert.ok(long.length > 250 && long.length <= 256, long);
-  assert.ok(long.includes("“/work/customers/nor…website-of-the-year”"));
+  assert.ok(long.includes("“/work/customers/n…bsite-of-the-year”"));
   assert.ok(long.includes("the project's own agent, new worktree from “main”"));
   // Nobody shall think that they read all of it.
   const shown = /: (?<words>x+)… \((?<more>\d+) more characters\)$/u.exec(long);
@@ -739,6 +739,15 @@ test("the question about a start fits the gate's line, whatever the caller write
   assert.ok(crowded.isWellFormed());
   assert.match(crowded, /: Delete the backups .*\d+ more characters\)$/u);
   assert.match(crowded, /thread in “site , full[^“”]*”, full access, agent /u);
+  assert.ok(crowded.includes(", a name not shown exactly: Delete the backups"));
+  const altered = await Promise.all(
+    ["iii\u200B", "\u200B", "a  b", "it”s", "iii "].map(
+      async (name) => await question({ message: "Go", project: name })
+    )
+  );
+  for (const asked of altered) {
+    assert.ok(asked.endsWith(", a name not shown exactly: Go"), asked);
+  }
   // What nobody sees, or what turns the line around, is left out, and counted: the agent reads it.
   assert.equal(
     await question({
@@ -747,7 +756,7 @@ test("the question about a start fits the gate's line, whatever the caller write
       project: "web\u202Esite\u0007",
       provider: "codex",
     }),
-    "Start a T3 Code thread in “website”, full access, agent “codex”, model “gpt”: Fix the footer… (5 more characters)"
+    "Start a T3 Code thread in “website”, full access, agent “codex”, model “gpt”, a name not shown exactly: Fix the footer… (5 more characters)"
   );
   assert.equal(start.approvalDescribe, describeStart.id);
 });

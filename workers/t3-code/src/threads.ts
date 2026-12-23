@@ -203,8 +203,8 @@ export const startLive = implement(start, (input) =>
 
 /** iii's approval gate makes one line of the question and cuts it here, counted by character. */
 const LONGEST_LINE = 256;
-const LONGEST_PROJECT = 40;
-const LONGEST_NAME = 24;
+const LONGEST_PROJECT = 36;
+const LONGEST_NAME = 20;
 
 /** As the gate counts them: a pair is one, and half of one is replaced. */
 const characters = (words: string) => words.toWellFormed().match(/./gsu) ?? [];
@@ -224,12 +224,16 @@ const beginning = (message: string, room: number) => {
   return `${seen.slice(0, shown).join("")}${rest(shown)}`;
 };
 
+/** What the caller chose, on one line, without quotes of its own and without what nobody sees. */
+const plain = (given: string) =>
+  onOneLine(given.toWellFormed().replaceAll(/["“”„«»]/gu, " "));
+
 /**
- * What the caller chose, without quotes of its own: it cannot pass for the rest, nor push it out. A
- * long one loses its middle, since a folder is told apart by its end.
+ * It cannot pass for the rest of the question, nor push it out. A long one loses its middle, since a
+ * folder is told apart by its end.
  */
 const named = (given: string, longest = LONGEST_NAME) => {
-  const words = characters(onOneLine(given.replaceAll(/["“”„«»]/gu, " ")));
+  const words = characters(plain(given));
   const half = Math.floor((longest - 1) / 2);
   return words.length > longest
     ? `“${words.slice(0, half).join("")}…${words.slice(-half).join("")}”`
@@ -246,7 +250,11 @@ export const describeStartLive = implementDescription(
         : `agent ${named(provider)}, model ${named(model)}`;
     const where =
       worktree === undefined ? "" : `, new worktree from ${named(worktree)}`;
-    const about = `Start a T3 Code thread in ${named(project, LONGEST_PROJECT)}, full access, ${agent}${where}: `;
+    // Another project may be called just what is shown here.
+    const isAltered = [project, provider, model, worktree].some(
+      (given) => given !== undefined && plain(given) !== given
+    );
+    const about = `Start a T3 Code thread in ${named(project, LONGEST_PROJECT)}, full access, ${agent}${where}${isAltered ? ", a name not shown exactly" : ""}: `;
     return `${about}${beginning(message, LONGEST_LINE - characters(about).length)}`;
   }
 );
