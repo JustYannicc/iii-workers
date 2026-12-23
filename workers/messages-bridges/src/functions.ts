@@ -35,6 +35,7 @@ import {
   updateLive,
 } from "./refusals.ts";
 import { availableLive } from "./sign-in-available.ts";
+import { checkLive } from "./sign-in-check.ts";
 import { cancelLive, forgetLive, stepLive } from "./sign-in.ts";
 import {
   deleteLive,
@@ -80,6 +81,7 @@ export const functions = [
   cancelLive,
   forgetLive,
   availableLive,
+  checkLive,
   lookLive,
   accountCheckLive,
 ] as const;

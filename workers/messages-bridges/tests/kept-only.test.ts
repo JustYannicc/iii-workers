@@ -217,6 +217,59 @@ test("connect is told again after reportMinutes, though nothing changed", async 
   ]);
 });
 
+test("connect may ask how one kept account is now: works, signed out, or no answer, and nobody else may ask", async () => {
+  const w = await withFoundLogin();
+  await w.keep("main");
+  const ask = async (account: string, caller = "connect") =>
+    await w.run(call(c.check, { account, service: WHATSAPP }), caller);
+  const works = await ask("main");
+  assert.ok(works._tag === "Success", JSON.stringify(works));
+  assert.deepEqual(works.success, { works: true });
+  const [login] = w.wa.logins;
+  assert.ok(login !== undefined);
+  login.state = { state_event: "LOGGED_OUT" };
+  const out = await ask("main");
+  assert.ok(out._tag === "Success", JSON.stringify(out));
+  assert.deepEqual(out.success, { works: false });
+  // One this worker does not keep has no login that could work.
+  const unknown = await ask("nobody");
+  assert.ok(unknown._tag === "Success", JSON.stringify(unknown));
+  assert.deepEqual(unknown.success, { works: false });
+  const stranger = await ask("main", "messages");
+  assert.ok(stranger._tag === "Failure");
+  assert.equal(stranger.failure._tag, "NotConnect");
+});
+
+test.each([
+  "CONNECTING",
+  "BACKFILLING",
+  "TRANSIENT_DISCONNECT",
+  "UNKNOWN_ERROR",
+])("an account at %s is no answer, and never a sign-out", async (state) => {
+  const w = await withFoundLogin();
+  await w.keep("main");
+  const [login] = w.wa.logins;
+  assert.ok(login !== undefined);
+  login.state = { state_event: state };
+  const asked = await w.run(
+    call(c.check, { account: "main", service: WHATSAPP }),
+    "connect"
+  );
+  assert.ok(asked._tag === "Failure", JSON.stringify(asked));
+  assert.equal(asked.failure._tag, "StepUnavailable");
+});
+
+test("a bridge that does not answer is no answer about the account either", async () => {
+  const w = await world({ secondBridge: "stalled" });
+  await w.keep("other", "+4100000000", "signal");
+  const asked = await w.run(
+    call(c.check, { account: "other", service: "messages-bridges-signal" }),
+    "connect"
+  );
+  assert.ok(asked._tag === "Failure", JSON.stringify(asked));
+  assert.equal(asked.failure._tag, "StepUnavailable");
+});
+
 test("nothing is told connect of an account whose bridge does not answer", async () => {
   const w = await world({ secondBridge: "stalled" });
   w.wa.logins.push({

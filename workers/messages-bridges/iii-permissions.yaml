@@ -47,6 +47,7 @@ rules:
   - "!messages-bridges::sign-in::cancel"
   - "!messages-bridges::sign-in::forget"
   - "!messages-bridges::sign-in::available"
+  - "!messages-bridges::sign-in::check"
   # The machine's verify asks through this whether the homeserver still takes the worker's own
   # token, from the command line; it is no agent's to call.
   - "!messages-bridges::account::check"

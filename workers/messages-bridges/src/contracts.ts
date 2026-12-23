@@ -54,7 +54,7 @@ export const remove = backend.delete;
  * site, unless a sign-in from the person's own browser waits; those extra checks timing out leaves
  * it available.
  */
-export const { available, step, cancel, forget } =
+export const { available, step, cancel, check, forget } =
   workerSteps("messages-bridges");
 
 /** How a look ended when it did not take, raise and record everything. */
