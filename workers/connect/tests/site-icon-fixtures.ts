@@ -34,6 +34,17 @@ export const ico = (image: Buffer) => {
   return Buffer.concat([header, image]);
 };
 
+/** A two-by-two favicon as Windows writes one: a 32-bit bitmap, bottom row first, then its mask. */
+export const bitmap = Buffer.alloc(40 + 16 + 8);
+bitmap.writeUInt32LE(40, 0);
+bitmap.writeInt32LE(2, 4);
+bitmap.writeInt32LE(4, 8);
+bitmap.writeUInt16LE(1, 12);
+bitmap.writeUInt16LE(32, 14);
+// Blue, green, red, alpha: the bottom row is red and clear, the top row green and blue.
+bitmap.set([0, 0, 255, 255, 0, 0, 0, 0], 40);
+bitmap.set([0, 255, 0, 255, 255, 0, 0, 128], 48);
+
 // web/v1.4.1 crates/config-client update_filters, normalized by the 0.28 engine.
 export const webObserver = {
   filters: {

@@ -1,40 +1,16 @@
+// A service's bundled mark or, for an id without one, only its title.
 import type { Icon } from "./drawing.ts";
-// A service's bundled mark or, for ids without a mark, its monogram.
 import { ICONS } from "./icons.ts";
 import { SERVICES } from "./services.ts";
 import type { Service } from "./services.ts";
 
-/** A service's logo: its brand mark, or its initials when there is none to draw. */
+/** A service's logo: its bundled mark, or "none" where a page draws the vendor's site icon. */
 export type Logo =
   | (Icon & { readonly kind: "icon" })
-  | {
-      readonly kind: "monogram";
-      readonly title: string;
-      readonly letters: string;
-    };
+  | { readonly kind: "none"; readonly title: string };
 
 const known: Readonly<Record<string, Service>> = SERVICES;
 const icons: Readonly<Record<string, Icon>> = ICONS;
-
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-/** A text as what a reader sees as single characters, an emoji with its parts included. */
-export const charactersOf = (text: string): string[] =>
-  [...graphemes.segment(text)].map(({ segment }) => segment);
-
-/** Up to two letters for a name: the first of its first two words, or its first two letters. */
-export const lettersOf = (title: string): string => {
-  const words = title
-    .split(/[\s-]+/u)
-    .filter((word) => word !== "")
-    .map((word) => [...graphemes.segment(word)].map(({ segment }) => segment));
-  const [first = ["?"], second] = words;
-  const letters =
-    second === undefined
-      ? first.slice(0, 2).join("")
-      : `${first[0] ?? ""}${second[0] ?? ""}`;
-  return letters.toUpperCase();
-};
 
 /** What to call an id this package does not know: its words, capitalised. */
 const titleOf = (service: string) =>
@@ -46,14 +22,16 @@ const titleOf = (service: string) =>
 
 /**
  * The entry for `service`: its own, else the one of the longest id here it starts with, a
- * hyphen at a time (`google-maps-routes` takes `google-maps`'s, `plex-tv` takes `plex`'s).
+ * hyphen at a time (`google-maps-routes` takes `google-maps`'s, `plex-tv` takes `plex`'s). An
+ * `exact` entry is for its own id alone.
  */
 export const serviceOf = (service: string): Service | undefined => {
   const parts = service.split("-");
   for (let end = parts.length; end > 0; end -= 1) {
     const id = parts.slice(0, end).join("-");
-    if (Object.hasOwn(known, id)) {
-      return known[id];
+    const entry = Object.hasOwn(known, id) ? known[id] : undefined;
+    if (entry !== undefined && (entry.exact !== true || id === service)) {
+      return entry;
     }
   }
   return undefined;
@@ -69,7 +47,7 @@ export const logoOf = (service: string, name?: string): Logo => {
   const title = entry?.title ?? (given === "" ? titleOf(service) : given);
   const icon = entry?.icon === undefined ? undefined : icons[entry.icon];
   return icon === undefined
-    ? { kind: "monogram", letters: entry?.letters ?? lettersOf(title), title }
+    ? { kind: "none", title }
     : { ...icon, kind: "icon", title };
 };
 
@@ -104,5 +82,19 @@ export const vanishes = (hex: string, theme?: "dark"): boolean => {
   );
 };
 
+/**
+ * Whether a mark in these colours is drawn in the page's text colour instead: each would vanish on
+ * one of the themes, and no two stand apart from each other. Notion's black on white does, and
+ * shows on both.
+ */
+export const takesTextColour = (hexes: readonly string[]): boolean => {
+  const own = hexes.map(luminanceOf);
+  return (
+    hexes.every((hex) => vanishes(hex)) &&
+    contrast(Math.max(...own), Math.min(...own)) < 1.5
+  );
+};
+
+export { ICONS } from "./icons.ts";
 export { SERVICES } from "./services.ts";
 export type { Service } from "./services.ts";

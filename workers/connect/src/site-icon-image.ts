@@ -5,6 +5,8 @@ import { call, defineFunction, EvlogLogger } from "iii-effect";
 import { IIIStream } from "iii-effect-adapters/stream";
 import { InputStream, OutputStream } from "iii-sdk";
 
+import { bitmapPng } from "./site-icon-bitmap.ts";
+
 const SIDE = 64;
 const MAX_BYTES = 32 * 1024;
 const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
@@ -24,6 +26,7 @@ const embedded = (bytes: Buffer) => {
   if (start > bytes.length) {
     return null;
   }
+  let largest: Buffer | null = null;
   for (let at = 6; at < start; at += 16) {
     const size = bytes.readUInt32LE(at + 8);
     const offset = bytes.readUInt32LE(at + 12);
@@ -32,9 +35,13 @@ const embedded = (bytes: Buffer) => {
       if (png(image)) {
         return image;
       }
+      if (image.length > (largest?.length ?? 0)) {
+        largest = image;
+      }
     }
   }
-  return null;
+  // Most favicons hold only bitmaps, which image-resize does not read.
+  return largest && bitmapPng(largest);
 };
 
 /** Check signatures and framing here. The decoder must still accept the image. */

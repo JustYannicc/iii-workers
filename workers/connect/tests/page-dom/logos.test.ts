@@ -7,7 +7,7 @@ import { Connections } from "iii-effect/contract";
 import { createElement } from "react";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { logoOf } from "service-logos";
+import { ICONS, logoOf } from "service-logos";
 import { test } from "vitest";
 
 import { AccountServices, InputLabel } from "../../ui/src/account-services.tsx";
@@ -29,18 +29,15 @@ const checkLogo = (svg: Element | null | undefined, id: string) => {
   const paths = [...svg.querySelectorAll("path")].flatMap((path) =>
     path.closest("defs") ? [] : [path.getAttribute("d")]
   );
-  const letters = svg.querySelector("text")?.textContent;
-  if (logo.kind === "monogram") {
-    assert.equal(letters, logo.letters, id);
-    assert.deepEqual(paths, [], id);
-  } else {
-    assert.equal(letters, undefined, `expected a mark for ${id}`);
-    assert.deepEqual(
-      paths,
-      [logo, ...(logo.layers ?? [])].map((ink) => ink.path),
-      id
-    );
-  }
+  assert.equal(svg.querySelector("text"), null, `initials for ${id}`);
+  // Until its site icon is there, a service without a mark shows the plug.
+  assert.deepEqual(
+    paths,
+    logo.kind === "none"
+      ? [ICONS["own-service"].path]
+      : [logo, ...(logo.layers ?? [])].map((ink) => ink.path),
+    id
+  );
 };
 
 const unexpected = (): never => assert.fail("Drawing a row started an action");
@@ -118,6 +115,7 @@ test("a more specific ID keeps the longest matching brand, including Luma when a
 // connect::steps::list, from messages-bridges/src/registration.ts and src/networks/.
 test("step rows use the network service ID even when the worker is shared", () => {
   for (const [id, name] of [
+    ["messages-bridges-signal", "Signal"],
     ["messages-bridges-twitter", "X"],
     ["messages-bridges-whatsapp", "WhatsApp"],
   ] as const) {

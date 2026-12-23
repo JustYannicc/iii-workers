@@ -8,8 +8,8 @@ import { Button } from "console-blocks/ui/button";
 import { useAtomValue } from "iii-effect-ui/react";
 import { ExternalLink, Plus } from "lucide-react";
 import { useState } from "react";
-import { ServiceLogo } from "service-logos/react";
 
+import { ConnectionLogo } from "./connection-logo.tsx";
 import { QUIET } from "./look.ts";
 import { useMcpActions } from "./mcp-account-actions.ts";
 import type { Confirm, OpenTab, Said } from "./mcp-account-actions.ts";
@@ -198,9 +198,11 @@ export const McpAccountsCard = ({
         className="pt-4 pb-3"
         logo={
           <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
-            <ServiceLogo
+            <ConnectionLogo
+              declared={service.logo}
               decorative
-              service={service.logo ?? service.id}
+              name={service.name}
+              service={service.id}
               size={24}
             />
           </span>

@@ -152,6 +152,11 @@ const project = (
         ),
       };
     }
+    case "posthog": {
+      // The hedgehog's black body comes first, since the first colour decides whether the mark
+      // needs its dark drawing. No path overlaps another.
+      return { inks: [at(2), at(0), at(1), at(3), at(4)] };
+    }
     case "todoist": {
       return {
         box: "25.8 249.8 152 152",
@@ -183,21 +188,21 @@ const drawing = (slug: string, file: FilePin): Drawing => {
 };
 
 export const svglIcon = (slug: string, mark: Mark) => {
-  if (
-    slug === "aws" ||
-    slug === "linkedin" ||
-    mark.license !== "MIT" ||
-    mark.redistribution !== "repository-license"
-  ) {
+  if (mark.license !== "MIT" || mark.redistribution !== "repository-license") {
     throw new Error(`Refused svgl terms for ${slug}`);
   }
+  const drawn = drawing(slug, mark.light);
   const light = {
-    ...drawing(slug, mark.light),
+    ...drawn,
     slug,
     title: mark.title,
     collection: "svgl" as const,
     license: { type: mark.license },
   };
+  if (slug === "posthog") {
+    // svgl has a dark file only of the wordmark, where the hedgehog is white, as PostHog draws it.
+    return { ...light, dark: { ...drawn, hex: "FFFFFF" } };
+  }
   return mark.dark ? { ...light, dark: drawing(slug, mark.dark) } : light;
 };
 

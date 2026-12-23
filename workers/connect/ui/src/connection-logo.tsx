@@ -15,8 +15,7 @@ export const ConnectionLogo = ({
   member?: string | undefined;
 }) => {
   const sources = useAtomValue(iconSources);
-  const src =
-    declared === undefined ? sources.get(member ?? service) : undefined;
+  const src = sources.get(member ?? service);
   return (
     <ServiceLogo
       {...props}
