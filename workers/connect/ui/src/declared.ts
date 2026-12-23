@@ -30,6 +30,13 @@ export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
 export const KEPT_UNREADABLE =
   "A key for this is already kept on this server, and this page can't replace it. Remove it on the server first, then paste the key here.";
 
+/** A key given once, stored by someone else, that cannot be the key this row takes. */
+const UNLIKE: Look = { label: "Needs attention", status: "error" };
+
+/** The person's words for it, with what to do. */
+const unlikeLine = (name: string): string =>
+  `The key kept here doesn't look like a key for ${name}. Paste it again.`;
+
 /** What a row says when the store could not say what is kept where its copy goes. */
 export const KEPT_UNKNOWN =
   "This page couldn't check whether a key for this is already kept on this server. A paste is tried as usual; look again in a moment.";
@@ -77,7 +84,8 @@ export const waitsOnPage = (row: AccountRow): boolean =>
  * by anyone else, which has none. Connect read that one, but never takes it for its own.
  */
 const isGiven = (declared: DeclaredRow): boolean =>
-  declared.givenAt !== undefined || declared.keptElsewhere;
+  declared.givenAt !== undefined ||
+  (declared.keptElsewhere && declared.keptUnlike !== true);
 
 /** A declared row's status, or none for a row that is not declared or reads as any other. */
 export const declaredLook = (
@@ -112,6 +120,12 @@ export const declaredLook = (
     return NOT_IN_USE;
   }
   if (declared.kind === "one_time") {
+    if (declared.keptUnlike === true) {
+      return UNLIKE;
+    }
+    if (declared.keptUnknown === true) {
+      return CANT_CHECK;
+    }
     return {
       label: isGiven(declared) ? "Given" : "Not given yet",
       status: "disconnected",
@@ -146,6 +160,7 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
   if (
     declared.held === true ||
     declared.keptUnreadable === true ||
+    declared.keptUnlike === true ||
     suite.needsApp !== undefined ||
     suite.accounts.some(
       (row) =>
@@ -335,13 +350,15 @@ export const declaredLines = (suite: SuiteRow): readonly string[] => {
   }
   if (declared.keptUnknown === true) {
     lines.push(KEPT_UNKNOWN);
+  } else if (declared.keptUnlike === true) {
+    lines.push(unlikeLine(name));
   } else if (declared.keptElsewhere) {
     lines.push(KEPT_ELSEWHERE);
   }
   if (declared.kind === "one_time") {
     if (declared.givenAt !== undefined) {
       lines.push(`Given to ${name} on ${dayOf(declared.givenAt)}.`);
-    } else if (!isGiven(declared)) {
+    } else if (!declared.keptElsewhere && declared.keptUnknown !== true) {
       lines.push(`Paste the key to give it to ${name}.`);
     }
   } else if (declared.readers === "none" && suite.accounts.length > 0) {

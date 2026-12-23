@@ -104,6 +104,11 @@ const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
     row({ ...ONCE, keptElsewhere: true, owner: "not_running" }),
     "done",
   ],
+  [
+    "one_time, a key kept by hand that cannot be this one",
+    row({ ...ONCE, keptElsewhere: true, keptUnlike: true }),
+    "attention",
+  ],
   ["key, no account yet", row(KEY), "available"],
   [
     "key, no account yet, a key kept by hand where its copy goes",
@@ -448,7 +453,6 @@ test("a key kept where the copy goes that this page may not read wins over a sto
   const unknown = row({ ...ONCE, keptUnknown: true }, [], "Home exit node");
   assert.deepEqual(declaredLines(unknown), [
     "This page couldn't check whether a key for this is already kept on this server. A paste is tried as usual; look again in a moment.",
-    "Paste the key to give it to Home exit node.",
   ]);
   assert.equal(rowOffers(unknown), "first");
 });

@@ -254,6 +254,8 @@ export interface DeclaredRow {
   readonly readers: "owner" | "none" | "no_copy";
   /** A key connect did not write is kept where the copy goes: a paste asks before replacing it. */
   readonly keptElsewhere: boolean;
+  /** For a one_time key: what is kept there cannot be this key. */
+  readonly keptUnlike?: true;
   /** For a one_time key: when it was given. */
   readonly givenAt?: string;
   /** Connect cannot keep it current now (its declaration was refused, or did not read). */
@@ -712,6 +714,9 @@ const declaredRowOf = (
   }
   if (given.kept_unreadable === true) {
     row.keptUnreadable = true;
+  }
+  if (given.kept_unlike === true) {
+    row.keptUnlike = true;
   }
   if (given.kept_unknown === true) {
     row.keptUnknown = true;

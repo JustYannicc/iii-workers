@@ -16,6 +16,7 @@ import {
   declaredAccountLine,
   heldDeclared,
   declaredLines,
+  KEPT_UNKNOWN,
   pasteKey,
   pasteWords,
   REPLACE_IT,
@@ -276,8 +277,42 @@ test("a key given once that this page may not read, or could not look for, is no
   });
   assert.equal(needsAttention(unreadable), true);
   const unknown = row({ ...KEY, keptUnknown: true, kind: "one_time" });
-  assert.equal(suiteLook(unknown).label, "Not given yet");
+  assert.deepEqual(suiteLook(unknown), {
+    label: "Can't check",
+    status: "disconnected",
+  });
+  assert.deepEqual(declaredLines(unknown), [KEPT_UNKNOWN]);
   assert.equal(pasteWords(unknown).button, "Give the key");
+});
+
+test("a stored key that cannot be this one needs a new paste, which still asks before it replaces it", async () => {
+  const unlike = row({
+    ...KEY,
+    keptElsewhere: true,
+    keptUnlike: true,
+    kind: "one_time",
+  });
+  assert.deepEqual(suiteLook(unlike), {
+    label: "Needs attention",
+    status: "error",
+  });
+  assert.equal(needsAttention(unlike), true);
+  assert.deepEqual(suitesUnder([unlike], "connected"), []);
+  assert.deepEqual(declaredLines(unlike), [
+    "The key kept here doesn't look like a key for Notes. Paste it again.",
+  ]);
+  assert.equal(pasteWords(unlike).button, "Give the key");
+  const asked: string[] = [];
+  await pasteKey(
+    unlike,
+    { key: "declined" },
+    answers(false, asked),
+    consents([]),
+    async () => {
+      await Promise.reject(new Error("a no sends nothing"));
+    }
+  );
+  assert.deepEqual(asked, [REPLACE_IT]);
 });
 
 test("a key kept elsewhere is said, and a paste over it is sent only once the person says replace", async () => {
