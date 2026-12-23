@@ -44,6 +44,7 @@ export const Task = Schema.Struct({
 });
 
 export const Project = Schema.Struct({
+  color: Schema.optionalKey(Schema.String),
   description: Schema.String,
   id: Id,
   inbox_project: Schema.optionalKey(Schema.Boolean),
@@ -60,10 +61,19 @@ export const Section = Schema.Struct({
   is_archived: Schema.Boolean,
   is_collapsed: Schema.Boolean,
   name: Schema.String,
+  order_key: Schema.optionalKey(
+    Schema.NullOr(Schema.String).annotate({
+      description:
+        "Its place in the project: sections sort by this text, the first lowest.",
+    })
+  ),
   project_id: Id,
-  section_order: Schema.Int.annotate({
-    description: "Its place in the project, first is lowest.",
-  }),
+  // Todoist's current reference leaves this out for order_key; an older answer still has it.
+  section_order: Schema.optionalKey(
+    Schema.Int.annotate({
+      description: "Its place in the project, first is lowest.",
+    })
+  ),
 });
 
 export const Label = Schema.Struct({
@@ -81,4 +91,33 @@ export const Comment = Schema.Struct({
   id: Id,
   posted_at: Schema.NullOr(Schema.String),
   posted_uid: Schema.NullOr(Schema.String),
+});
+
+/** Someone a project is shared with, the person among them. */
+export const Collaborator = Schema.Struct({
+  email: Schema.String,
+  id: Id,
+  name: Schema.String,
+});
+
+export const Reminder = Schema.Struct({
+  due: Schema.NullOr(Due).annotate({
+    description: "When it goes off, for one at a set time.",
+  }),
+  id: Id,
+  is_urgent: Schema.Boolean.annotate({
+    description: "Whether it goes off as an alarm.",
+  }),
+  minute_offset: Schema.NullOr(Schema.Int).annotate({
+    description: "Minutes before the task is due, for a relative one.",
+  }),
+  task_id: Id,
+  type: Schema.Literals(["absolute", "relative"]).annotate({
+    description:
+      "absolute goes off at a set time, relative some minutes before the task is due.",
+  }),
+  when: Schema.String.annotate({
+    description:
+      "When it goes off, as a person reads it, and what todoist::reminders::delete takes as when_now.",
+  }),
 });

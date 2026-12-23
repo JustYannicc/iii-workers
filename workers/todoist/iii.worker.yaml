@@ -1,7 +1,7 @@
 iii: v1
 name: todoist
 language: javascript
-description: Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through the connect worker.
+description: Todoist's tasks, projects, sections, labels, comments, reminders and filters as functions, for any Todoist account connected through the connect worker.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

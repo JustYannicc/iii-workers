@@ -1,7 +1,7 @@
 ---
 name: todoist
 description: >-
-  Reads and changes a person's Todoist: tasks, projects, sections, labels and comments, for any of their connected Todoist accounts, and tells automations when a task is created, changed, completed or deleted. Use it when a person asks what is on their list, wants something added, changed or finished, or when an automation needs their tasks or should start from a change to one.
+  Reads and changes a person's Todoist: tasks, projects, sections, labels, comments, reminders and saved filters, for any of their connected Todoist accounts, and tells automations when a task is created, changed, completed or deleted. Use it when a person asks what is on their list, wants something added, changed or finished, or when an automation needs their tasks or should start from a change to one.
 ---
 
 # todoist
@@ -16,6 +16,7 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - A person asks what they got done, for a review or a report: `todoist::tasks::list-completed` with `since` and `until`.
 - You need a project's structure, or the names to filter by: `todoist::sections::list` and `todoist::labels::list`.
 - A person asks to add, reword, reschedule, finish or delete a task.
+- A person wants a project, section, label or saved filter made, renamed, put away or deleted, or a reminder about a task.
 - You need the tasks or comments of one project, for a summary or a report.
 - A person has more than one Todoist account and names which one: pass it as `account`.
 - A function fails with `AccountNotFound` or `SignInRequired`: both carry a `sign_in_url`. Give that link to the person; nothing else fixes it.
@@ -27,10 +28,14 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - It cannot connect an account. That is a person signing in through the link `connect::accounts::sign-in` returns.
 - A filter is Todoist's own query language (`today`, `#Work & p1`, `@label`), not free text search.
 - `todoist::tasks::delete` removes a task for good. To mark one done, use `todoist::tasks::close`.
-- It does not create or change projects, sections, labels or reminders.
+- `todoist::projects::delete`, `todoist::sections::delete`, `todoist::labels::delete`, `todoist::comments::delete`, `todoist::reminders::delete` and `todoist::filters::delete` cannot be undone either. A project takes every project below it along, a section or project its tasks: offer archiving first.
+- The functions marked "asks the person" below, and the `-shared` ones, refuse with `NeedsPersonApproval` until the person approves exactly that call. The rest run without asking; `todoist::reminders::delete` and `todoist::filters::delete` still cannot be undone, so ask the person first.
+- Those that ask, and the deletions of a reminder or filter, take the thing's words as they are now, which the person reads: `name_now`, `sub_projects` (every project below it, by name), `sub_tasks` (how many open tasks are below it), `starts_with`, `more_characters` and `file_name` as `todoist::comments::get` gives them, `task_now` and `when_now`. `NotWhatWasApproved` says why they did not hold; read the thing again.
+- `todoist::projects::archive` fails with `AsksFirst`, changing nothing, when projects are below it: `todoist::projects::archive-whole` takes them along. `todoist::projects::unarchive` brings back one alone, below no other.
+- Reminders go to the person alone, never to someone else, and not at a place. It does not invite people to a project or change the order of things.
 - `todoist::tasks::list-completed` takes full date-times (`2026-12-01T00:00:00Z`); `until` is exclusive, and Todoist refuses a range longer than three months. Ask for a long stretch in three-month pieces.
 - Adding and changing tasks works in shared projects too; the members see it. Commenting there, and completing or reopening a task somebody else made, assigned or has, is refused (`ServiceRefused`, 403, nothing done), since it may tell them; so is completing one with sub-tasks, reopening one under another task, and one Todoist says too little about. Use the `-shared` function the refusal names; it runs once the person approved exactly that call. Give it the project's name, and for a task its title, exactly as Todoist has them, since that is what the person reads; a wrong one is refused with 409.
-- Which changes need the person's approval outside shared projects is the deployment's choice; deleting is for good, so expect to be asked.
+- Every write acts in the person's name, and others see it in a shared project.
 - Lists come in pages: pass `next_cursor` back as `cursor` until it is null.
 
 ## Functions
@@ -42,12 +47,29 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - `todoist::tasks::update` — change fields of a task; the rest stay.
 - `todoist::tasks::close` and `todoist::tasks::reopen` — complete a task, or undo that.
 - `todoist::tasks::close-shared` and `todoist::tasks::reopen-shared` — the same for a task in a shared project that somebody else has to do with, once the person approves the call.
-- `todoist::tasks::delete` — remove a task for good.
-- `todoist::projects::list` and `todoist::projects::get` — the account's projects, or one of them.
-- `todoist::sections::list` — the sections of one project, or of all of them.
-- `todoist::labels::list` — the account's personal labels, the names `@label` filters use.
-- `todoist::comments::list` and `todoist::comments::create` — the comments on a task or a project, and adding one.
+- `todoist::tasks::assign` — give a task in a shared project to someone, or to nobody; asks the person.
+- `todoist::tasks::delete` — remove a task for good, with those below it; asks the person.
+- `todoist::projects::list`, `todoist::projects::get` and `todoist::projects::list-archived` — the account's projects, one of them, or the archived ones.
+- `todoist::projects::create` — make a project of the person's own.
+- `todoist::projects::update` — rename a project or change its notes, color, view or favorite.
+- `todoist::projects::archive` and `todoist::projects::unarchive` — put away a project with none below it, or bring one back, alone.
+- `todoist::projects::archive-whole` — put away a project with every project below it; asks the person.
+- `todoist::projects::delete` — remove a project for good, with every project below it and all their tasks; asks the person.
+- `todoist::collaborators::list` — who a project is shared with.
+- `todoist::sections::list`, `todoist::sections::get` and `todoist::sections::list-archived` — sections of one project or of all, one of them, or a project's archived ones.
+- `todoist::sections::create` and `todoist::sections::update` — add a section, or change its name or notes.
+- `todoist::sections::archive` and `todoist::sections::unarchive` — put a section away, or bring it back.
+- `todoist::sections::delete` — remove a section for good with all its tasks; asks the person.
+- `todoist::labels::list` and `todoist::labels::get` — the account's personal labels, the names `@label` filters use.
+- `todoist::labels::create` and `todoist::labels::update` — make a personal label, rename or recolor one.
+- `todoist::labels::delete` — remove a label for good, from every task too; asks the person.
+- `todoist::comments::list`, `todoist::comments::get` and `todoist::comments::create` — the comments on a task or a project, one of them, and adding one.
 - `todoist::comments::create-shared` — comment on a shared project or a task in one, once the person approves the call.
+- `todoist::comments::update` and `todoist::comments::delete` — replace a comment's text, or remove it for good; asks the person.
+- `todoist::reminders::list` and `todoist::reminders::get` — reminders of one task or of all, or one of them.
+- `todoist::reminders::create`, `todoist::reminders::update` and `todoist::reminders::delete` — remind the person of a task, change when, or remove the reminder for good.
+- `todoist::filters::list` — saved filters; each `query` is a `filter` for `todoist::tasks::list`.
+- `todoist::filters::create`, `todoist::filters::update` and `todoist::filters::delete` — save a filter, change it, or remove it for good.
 - `todoist::on-task-changed` — the task event: observe it, never call it (only todoist does).
 
 ## Observing events

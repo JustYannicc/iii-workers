@@ -90,6 +90,7 @@ test("listing sections of one project asks for that project and keeps the contra
         is_archived: false,
         is_collapsed: false,
         name: "Ideas",
+        order_key: null,
         project_id: "p1",
         section_order: 2,
       },
@@ -187,13 +188,34 @@ test("exactly the functions that change nothing are read-only, and only those ar
       typeof value.id === "string" &&
       value.id.startsWith("todoist::") &&
       // An event is called only by this worker; agents observe it, never call it.
-      !("private" in value && value.private === true) &&
-      // What the person approving a call reads, for the gate alone.
-      !value.id.endsWith("::describe")
+      !("private" in value && value.private === true)
   );
   const writes = new Set([
     "todoist::comments::create",
     "todoist::comments::create-shared",
+    "todoist::comments::delete",
+    "todoist::comments::update",
+    "todoist::filters::create",
+    "todoist::filters::delete",
+    "todoist::filters::update",
+    "todoist::labels::create",
+    "todoist::labels::delete",
+    "todoist::labels::update",
+    "todoist::projects::archive",
+    "todoist::projects::archive-whole",
+    "todoist::projects::create",
+    "todoist::projects::delete",
+    "todoist::projects::unarchive",
+    "todoist::projects::update",
+    "todoist::reminders::create",
+    "todoist::reminders::delete",
+    "todoist::reminders::update",
+    "todoist::sections::archive",
+    "todoist::sections::create",
+    "todoist::sections::delete",
+    "todoist::sections::unarchive",
+    "todoist::sections::update",
+    "todoist::tasks::assign",
     "todoist::tasks::close",
     "todoist::tasks::close-shared",
     "todoist::tasks::create",
@@ -212,7 +234,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
       (line) => /^ {2}- (?<id>todoist::\S+)$/u.exec(line)?.groups?.id ?? []
     );
   const reads = contracts.filter((contract) => !writes.has(contract.id));
-  assert.equal(contracts.length, 17);
+  assert.equal(contracts.length, 62);
   for (const contract of contracts) {
     assert.equal(
       contract.readOnly === true,
