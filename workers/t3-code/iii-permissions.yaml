@@ -2,8 +2,9 @@
 #
 # The three reads change nothing. start sets a coding agent with full access to work in the person's
 # project, in T3 Code's own machine and with the rights its agents have there: it can run any command,
-# and with the accounts T3 Code is signed in to it can push and write on other services. So an agent's call
-# asks a person first: a deployment puts it in its approval gate's `always_ask`, and
+# and with the accounts T3 Code is signed in to it can push and write on other services. So it is left
+# out below, and an agent's call asks a person first: a deployment puts it in its approval gate's
+# `always_ask`, so that no mode lifts that, and
 # `t3-code::threads::start::describe` tells the person what the thread is to do. The worker holds iii's
 # agents to a number of threads as well.
 #
@@ -24,5 +25,3 @@ rules:
   - t3-code::status
   - t3-code::projects::list
   - t3-code::threads::list
-  # Asks first (`always_ask`): offered to agents, and run only after a person's yes.
-  - t3-code::threads::start
