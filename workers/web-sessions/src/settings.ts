@@ -120,7 +120,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Sign-in time limit (minutes)",
         description:
-          "Allow this much time to sign in and press Continue in the browser.",
+          "How long the browser tab waits for the person to finish signing in.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
   }),

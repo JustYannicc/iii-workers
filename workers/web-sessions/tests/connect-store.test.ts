@@ -17,7 +17,8 @@ import {
 import { connectSessions, EMPTY, movedInto } from "../src/connect-store.ts";
 import { movedToConnect } from "../src/move-sessions.ts";
 import { saveAccount } from "../src/records.ts";
-import { Sessions } from "../src/store.ts";
+import { fitted, unpacked } from "../src/session-text.ts";
+import { Saved as SavedSchema, Sessions } from "../src/store.ts";
 import type { Saved, Unconfirmed } from "../src/store.ts";
 import { fakeSecrets } from "../src/testing/secrets.ts";
 
@@ -502,6 +503,61 @@ test("what still does not fit loses its largest page entries, never a cookie or 
     storage: { "https://shop.example.com": { small: "s", token: "t" } },
   });
   assert.ok(bytes <= 65_536);
+});
+
+test("a thousand small entries are fitted at once, and a named key is never left out", () => {
+  const many = Object.fromEntries(
+    Array.from({ length: 1000 }, (_, n) => [`item-${n}`, noise(1)])
+  );
+  let tries = 0;
+  const { leftOut, text } = fitted(
+    {
+      session: {
+        ...session,
+        storage: { "https://shop.example.com": { ...many, basket: noise(8) } },
+      },
+    },
+    (held) => {
+      tries += 1;
+      return JSON.stringify(held);
+    },
+    ["basket"]
+  );
+  assert.ok(text !== undefined && Buffer.byteLength(text) <= 65_536);
+  assert.ok(leftOut > 900 && leftOut < 1000);
+  assert.match(unpacked(text), /"basket"/u);
+  // A dozen tries, not one for each entry.
+  assert.ok(tries < 15);
+});
+
+const small = (kilobytes: number) =>
+  Object.fromEntries(
+    Array.from({ length: kilobytes / 2 }, (_, n) => [`item-${n}`, noise(2)])
+  );
+
+const stored = (kilobytes: number) => ({
+  ...session,
+  storage: {
+    "https://shop.example.com": { ...small(kilobytes), t0ken: "t" },
+  },
+});
+
+test("a kept sign-in gives way before the account's own session does", () => {
+  const { text } = fitted(
+    {
+      session: stored(30),
+      unconfirmed: { ...waiting, session: stored(40) },
+    },
+    JSON.stringify
+  );
+  assert.ok(text !== undefined);
+  const kept = Schema.decodeUnknownSync(
+    Schema.fromJsonString(Schema.Struct({ session: SavedSchema }))
+  )(unpacked(text));
+  assert.equal(
+    Object.keys(kept.session.storage["https://shop.example.com"] ?? {}).length,
+    16
+  );
 });
 
 test("cookies too large for a secret fail the save and leave the account's place as it was", async () => {

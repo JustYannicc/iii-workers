@@ -139,8 +139,9 @@ test("signing in hands the tab to the person, with a wait as long as the sign-in
   });
   const asked = fake.calls.find((each) => each.id === "browser::handoff");
   assert.deepEqual(asked?.input, {
+    confirm_label: "I'm signed in",
     instructions:
-      "Sign in to Zoho People as ada@example.com, then press Continue.",
+      "Sign in to Zoho People as ada@example.com, then press the button.",
     session_id: "tab1",
     timeout_ms: 60_000,
   });

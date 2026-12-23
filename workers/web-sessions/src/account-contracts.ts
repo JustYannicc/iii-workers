@@ -54,6 +54,17 @@ export const listAccounts = defineFunction({
       Schema.Struct({
         ...AccountState.fields,
         active_sign_in: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        active_tab: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "The browser tab the active sign-in waits in, once it is open.",
+          })
+        ),
+        active_until: Schema.optionalKey(
+          Schema.String.annotate({
+            description: "When that tab stops waiting, as ISO 8601.",
+          })
+        ),
         sign_ins: Schema.optionalKey(
           Schema.Array(
             Schema.Struct({

@@ -1,17 +1,19 @@
-// What the tab of a person's sign-in says beside its Continue button, and how a press gets here.
-// While nobody is signed in, Continue ends nothing: the tab says what is missing and waits on.
-import { Deferred, Effect } from "effect";
+// What the tab of a person's sign-in says beside its button. While nobody is signed in the button
+// ends nothing: the tab says what is missing and waits on. The words never name the button, since
+// a browser that does not know our label for it shows its own.
+import { Clock, Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import type { Tab } from "./browser.ts";
 import type { Site, Why } from "./contracts.ts";
 import { firstOrigin } from "./origin.ts";
 import { openSignIn } from "./sign-in-page.ts";
-import { stillSigningIn } from "./turned-away.ts";
+import { isOpen } from "./sign-in-wait.ts";
+import { stillSigningIn } from "./signing-in.ts";
 import type { Verdict } from "./verdict.ts";
 
 export const AGAIN =
-  "The page wasn't ready yet. Wait until it has loaded, then press the button again.";
+  "The page wasn't ready yet. Wait until it has loaded, then press the button.";
 const ASKED =
   "The site still asks you for something. Finish it here. If nothing happens then, press the button.";
 
@@ -19,6 +21,9 @@ const ASKED =
 export const firstWords = (site: Site, account: string) => {
   const where =
     site.origins[0] === firstOrigin(site) ? "" : ` on ${site.origins[0]}`;
+  if (site.ends_by_hand === true) {
+    return `Sign in to ${site.name}${where} here, as the account "${account}", and choose what it should use, such as the profile. Then press the button.`;
+  }
   return `Sign in to ${site.name}${where} here, as the account "${account}". iii notices when you're in. If nothing happens, press the button.`;
 };
 
@@ -38,55 +43,26 @@ const ASKS: ReadonlySet<Why> = new Set<Why>([
   "second_factor",
 ]);
 
-/**
- * Continue as the browser answers it, or, when it was pressed from outside the tab and the browser
- * does not answer, three seconds later: a page can keep the browser from ever showing its banner,
- * and the browser then never says that Continue was pressed.
- */
-export const continuing = (tab: Tab) =>
-  Effect.gen(function* listening() {
-    let pressed = yield* Deferred.make<boolean>();
-    return {
-      confirm: tab.confirm.pipe(
-        Effect.tap((went) =>
-          went ? Deferred.succeed(pressed, true) : Effect.void
-        )
-      ),
-      handoff: (words: string, left: number) =>
-        Effect.gen(function* waits() {
-          if (left <= 0) {
-            return false;
-          }
-          pressed = yield* Deferred.make<boolean>();
-          return yield* tab
-            .handoff(words, left, "I'm signed in")
-            .pipe(
-              Effect.raceFirst(
-                Deferred.await(pressed).pipe(
-                  Effect.tap(() => Effect.sleep("3 seconds"))
-                )
-              )
-            );
-        }),
-    };
-  });
+/** How long a second press still means that they insist. */
+const INSISTS_MS = 30_000;
 
 /**
- * Whether Continue was pressed in the middle of signing in. The `first` such press is answered at
- * once, and the page stays as they left it. Pressed `again` right after, the site is asked, since
- * a page may only look like that.
+ * Whether the button was pressed in the middle of signing in. Such a press is answered at once
+ * ("first"), and the page stays as they left it. Pressed "again" right after on the same page, the
+ * site is asked, since a page may only look like that.
  */
 export const earlyPress = (tab: Tab, site: Site) => {
-  let said = false;
-  return stillSigningIn(tab, site).pipe(
-    Effect.map((early) => {
-      said = early && !said;
-      if (said) {
-        return "first" as const;
-      }
-      return early ? ("again" as const) : ("no" as const);
-    })
-  );
+  let last: { readonly at: number; readonly page: string } | undefined;
+  return Effect.gen(function* pressed() {
+    const page = yield* stillSigningIn(tab, site);
+    const at = yield* Clock.currentTimeMillis;
+    const insists = last?.page === page && at - (last?.at ?? 0) < INSISTS_MS;
+    last = page === undefined || insists ? undefined : { at, page };
+    if (page === undefined) {
+      return "no";
+    }
+    return insists ? "again" : "first";
+  });
 };
 
 /** The answer to a first early press. */
@@ -111,32 +87,56 @@ const stillToDo = <E, R>(
     if (asks) {
       return ASKED;
     }
-    yield* take;
-    yield* openSignIn(tab, site);
+    // A page that does not load now ends nothing: they can load it again themselves.
+    yield* take.pipe(Effect.andThen(openSignIn(tab, site)), Effect.ignore);
     return nobodyYet(site);
   });
 
 /**
- * What the banner says after a check that was no yes, "closed" when the tab is gone, or nothing
- * when the sign-in may be kept as it is: they pressed Continue, and no page says they are not in.
+ * What follows a check that saved nothing: new words for the banner, the reason the sign-in ends
+ * with, or neither, when what the tab holds may be kept as it is, since no page says they are not in.
  */
 export const whatIsLeft = <E, R>(
   tab: Tab,
   site: Site,
-  verdict: Exclude<Verdict, { readonly answer: "yes" }>,
+  verdict: Verdict,
   take: Effect.Effect<void, E, R>,
-  by: { readonly early: boolean; readonly noticed: boolean }
+  by: {
+    readonly early: boolean;
+    readonly end: "noticed" | "over" | "pressed";
+    /** iii noticed them once, and the check could not tell: never lost when the time is up. */
+    readonly seemsIn: boolean;
+  }
 ) =>
   Effect.gen(function* after() {
-    if (!(yield* tab.probe({}).pipe(Effect.isSuccess))) {
-      return "closed" as const;
+    const keep = { next: "keep" as const };
+    if (verdict.answer === "yes") {
+      return keep;
     }
-    if (by.noticed) {
+    const { answer, reason } = verdict;
+    if (by.end === "over") {
+      return by.seemsIn && answer === "unknown"
+        ? keep
+        : {
+            next: "fail" as const,
+            reason:
+              reason.why === "signed_out"
+                ? { ...reason, why: "sign_in_incomplete" as const }
+                : reason,
+          };
+    }
+    if (!(yield* isOpen(tab))) {
+      return { next: "closed" as const };
+    }
+    if (by.end === "noticed") {
       // The banner stays while iii looks by itself. It goes now, since it says something new.
       yield* tab.confirm.pipe(Effect.ignore);
     }
-    if (verdict.answer === "no" || by.early) {
-      return yield* stillToDo(tab, site, verdict.reason.why, take);
+    if (answer === "no" || by.early) {
+      const words = yield* stillToDo(tab, site, reason.why, take);
+      return { next: "ask" as const, words };
     }
-    return by.noticed ? cannotTell(site) : undefined;
+    return by.end === "noticed"
+      ? { next: "ask" as const, words: cannotTell(site) }
+      : keep;
   });

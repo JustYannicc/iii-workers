@@ -174,7 +174,7 @@ const webSignInPage = (
       )
     : pages.donePage(
         `Finish signing in to ${suiteName(service)}`,
-        "A private tab waits for you in iii's Browser app: sign in there and press Continue."
+        "A private tab waits for you in iii's Browser app: sign in there. It closes by itself once you're in."
       );
 
 /**

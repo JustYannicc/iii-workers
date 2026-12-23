@@ -50,6 +50,8 @@ export interface FakeBrowser {
   takesProxy: boolean;
   /** Everything typed into any field of any tab, in order. */
   readonly typedValues: () => readonly string[];
+  /** Closes every open tab, as a person does: whoever waits in one is answered no. */
+  readonly close: () => void;
   /** Whether a wait for Continue goes on after it was pressed from outside the tab. */
   neverAnswers: boolean;
   /** What a person does during a handoff, given the tab; answers whether they pressed continue. */
@@ -225,12 +227,19 @@ export const fakeBrowser = (
     through.send ?? (async (url, init) => await fetch(url, init));
   const typed: string[] = [];
   const tabs = new Map<string, Tab>();
+  const closers = new Map<string, () => void>();
   const opens: FakeBrowser["opens"] = [];
   const state: Omit<FakeBrowser, "layer"> = {
     opened: { count: 0, open: 0 },
     opens,
     proxies: [],
     tabs,
+    close: () => {
+      for (const id of tabs.keys()) {
+        tabs.delete(id);
+        closers.get(id)?.();
+      }
+    },
     neverAnswers: false,
     takesProxy: true,
     typedValues: () => [...typed],
@@ -240,6 +249,11 @@ export const fakeBrowser = (
   const makeTab = (id: string): Tab => {
     let jar: Cookie[] = [];
     let waitingContinue: Deferred.Deferred<boolean> | undefined;
+    closers.set(id, () => {
+      if (waitingContinue !== undefined) {
+        Deferred.doneUnsafe(waitingContinue, Effect.succeed(false));
+      }
+    });
     const requested: Requested[] = [];
     const storage = new Map<string, Record<string, string>>();
     let url = "about:blank";
@@ -572,8 +586,8 @@ export const fakeBrowser = (
           return yield* Effect.raceAllFirst([
             Effect.promise(async () => await state.person(tab, instructions)),
             Deferred.await(pressed).pipe(
-              Effect.andThen(
-                state.neverAnswers ? Effect.never : Effect.succeed(true)
+              Effect.flatMap((went) =>
+                went && state.neverAnswers ? Effect.never : Effect.succeed(went)
               )
             ),
             Effect.sleep(timeoutMs).pipe(Effect.as(false)),

@@ -1,6 +1,6 @@
 // A session as the text of a secret. iii's secrets worker takes 64 KiB, and what a site's pages
 // keep in a browser can be megabytes, so a long one is compressed, and what still does not fit
-// loses its largest page entries: a site's own caches, long before a cookie or a token.
+// loses entries of the site's pages, its caches first and never a cookie.
 import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 
 import { Effect, Option, Schema } from "effect";
@@ -59,6 +59,24 @@ interface Entry {
   readonly origin: string;
   readonly size: number;
 }
+const placeOf = ({ area, key, of, origin }: Omit<Entry, "size">) =>
+  JSON.stringify([of, area, origin, key]);
+
+/** Larger than any token: a site's own cache. */
+const CACHE_BYTES = 8192;
+const CREDENTIAL = /auth|credential|csrf|jwt|oidc|session|token|user/iu;
+
+/**
+ * What goes first when not everything fits: large caches, then the rest of an unconfirmed sign-in,
+ * then the rest of the account's own session, and last what is named like a credential.
+ */
+const rank = ({ key, of, size }: Entry) => {
+  const named = CREDENTIAL.test(key);
+  if (!named && size > CACHE_BYTES) {
+    return 0;
+  }
+  return (of === "unconfirmed" ? 1 : 3) + (named ? 1 : 0);
+};
 
 const savedOf = (held: Held, of: Entry["of"]) =>
   of === "session" ? held.session : held.unconfirmed?.session;
@@ -79,18 +97,18 @@ const entriesOf = (held: Held): Entry[] =>
     )
   );
 
-const withoutIn = (saved: Saved, gone: readonly Entry[]): Saved => {
+const withoutIn = (
+  saved: Saved,
+  of: Entry["of"],
+  gone: ReadonlySet<string>
+): Saved => {
   const left = (area: Area) =>
     Object.fromEntries(
       Object.entries(saved[area] ?? {}).map(([origin, entries]) => [
         origin,
         Object.fromEntries(
           Object.entries(entries).filter(
-            ([key]) =>
-              !gone.some(
-                (one) =>
-                  one.area === area && one.origin === origin && one.key === key
-              )
+            ([key]) => !gone.has(placeOf({ area, key, of, origin }))
           )
         ),
       ])
@@ -101,44 +119,59 @@ const withoutIn = (saved: Saved, gone: readonly Entry[]): Saved => {
     : { ...rest, session_storage: left("session_storage") };
 };
 
-const without = ({ session, unconfirmed }: Held, gone: readonly Entry[]) => ({
+const without = (
+  { session, unconfirmed }: Held,
+  gone: ReadonlySet<string>
+): Held => ({
   session:
-    session === undefined
-      ? undefined
-      : withoutIn(
-          session,
-          gone.filter(({ of }) => of === "session")
-        ),
+    session === undefined ? undefined : withoutIn(session, "session", gone),
   unconfirmed:
     unconfirmed === undefined
       ? undefined
       : {
           ...unconfirmed,
-          session: withoutIn(
-            unconfirmed.session,
-            gone.filter(({ of }) => of === "unconfirmed")
-          ),
+          session: withoutIn(unconfirmed.session, "unconfirmed", gone),
         },
 });
 
 /**
  * The secret's text for `held`, as `encode` writes it, and how it came to fit: its own size, and
- * how many of the pages' entries were left out. Undefined when the cookies alone are too much.
+ * how many of the pages' entries were left out. `keys` are the entries the site's headers come
+ * from, which never are. Undefined when what must stay is too much.
  */
-export const fitted = (held: Held, encode: (held: Held) => string) => {
+export const fitted = (
+  held: Held,
+  encode: (held: Held) => string,
+  keys: readonly string[] = []
+) => {
   const whole = encode(held);
   const bytes = sizeOf(whole);
-  let text = packed(whole);
-  const entries = entriesOf(held).toSorted((a, b) => b.size - a.size);
-  let leftOut = 0;
-  while (sizeOf(text) > MOST_BYTES) {
-    if (leftOut === entries.length) {
-      return { bytes, leftOut, text: undefined };
-    }
-    leftOut += 1;
-    text = packed(encode(without(held, entries.slice(0, leftOut))));
+  const text = packed(whole);
+  if (sizeOf(text) <= MOST_BYTES) {
+    return { bytes, leftOut: 0, text };
   }
-  return { bytes, leftOut, text };
+  const named = new Set(keys);
+  const order = entriesOf(held)
+    .filter(({ key }) => !named.has(key))
+    .toSorted((a, b) => rank(a) - rank(b) || b.size - a.size)
+    .map(placeOf);
+  const leaving = (count: number) =>
+    packed(encode(without(held, new Set(order.slice(0, count)))));
+  // The fewest that make it fit, by halves: each try writes and compresses everything again.
+  let low = 1;
+  let high = order.length;
+  let best: string | undefined;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const tried = leaving(middle);
+    if (sizeOf(tried) <= MOST_BYTES) {
+      best = tried;
+      high = middle - 1;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return { bytes, leftOut: best === undefined ? 0 : low, text: best };
 };
 
 /** How large a session was and what of it was left out go on the event: numbers only. */

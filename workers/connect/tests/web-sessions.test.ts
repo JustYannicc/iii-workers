@@ -1494,7 +1494,7 @@ test("a refused sign-in check shows only the status and clears on connection", a
 });
 
 test("an unfinished handoff and a server problem give different next steps", () => {
-  assert.match(reasonOf("sign_in_incomplete").text, /closed.*Continue/u);
+  assert.match(reasonOf("sign_in_incomplete").text, /closed.*Sign in again/u);
   assert.match(
     reasonOf("sign_in_unavailable").text,
     /checked or saved.*try again/iu
@@ -1502,7 +1502,7 @@ test("an unfinished handoff and a server problem give different next steps", () 
 });
 
 for (const [why, words] of [
-  ["sign_in_incomplete", /closed.*Continue/u],
+  ["sign_in_incomplete", /closed.*Sign in again/u],
   ["check_refused", /429.*later/u],
 ] as const) {
   test(`the open page replaces Continue with the first sign-in's ${why} reason`, async ({

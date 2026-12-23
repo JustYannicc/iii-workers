@@ -6,6 +6,7 @@ import { asUnit, sayingChanges } from "iii-effect";
 
 import { now, turnOf } from "./account-of.ts";
 import { finishSignIn, TAB_MS } from "./accounts.ts";
+import { storageKeys } from "./auth.ts";
 import { check, TooFast } from "./contracts.ts";
 import type { Site, Why } from "./contracts.ts";
 import { openTab } from "./gate.ts";
@@ -17,7 +18,7 @@ import { withSessionLock } from "./session-lock.ts";
 import { capture, restore } from "./session.ts";
 import { settings } from "./settings.ts";
 import { Sessions } from "./store.ts";
-import type { Unconfirmed } from "./store.ts";
+import type { Saved, Unconfirmed } from "./store.ts";
 import {
   BY_HAND_MS,
   checkedBy,
@@ -57,19 +58,23 @@ const take = (site: Site, account: string, asked: Asked) =>
       checked_by: checkedBy(siteAsKept(site, kept)),
     };
     const sessions = yield* Sessions;
-    yield* sessions.writeUnconfirmed(site.id, account, taken);
+    yield* sessions.writeUnconfirmed(site.id, account, taken, {
+      keys: storageKeys(site),
+    });
     return { before: kept, kept: taken, state: "taken" as const };
   }).pipe(withSessionLock(site.id, account));
 
 /** Writes the kept sign-in again, unless it was discarded or a newer one took its place. */
-const rewrite = (site: string, account: string, kept: Unconfirmed) =>
+const rewrite = (site: Site, account: string, kept: Unconfirmed) =>
   Effect.gen(function* refresh() {
     const sessions = yield* Sessions;
-    const current = yield* sessions.readUnconfirmed(site, account);
+    const current = yield* sessions.readUnconfirmed(site.id, account);
     if (Option.exists(current, ({ id }) => id === kept.id)) {
-      yield* sessions.writeUnconfirmed(site, account, kept);
+      yield* sessions.writeUnconfirmed(site.id, account, kept, {
+        keys: storageKeys(site),
+      });
     }
-  }).pipe(withSessionLock(site, account));
+  }).pipe(withSessionLock(site.id, account));
 
 /** What a site may ask of a tab nobody watches, whoever is signed in there. */
 const ASKS: ReadonlySet<Why> = new Set<Why>([
@@ -79,7 +84,11 @@ const ASKS: ReadonlySet<Why> = new Set<Why>([
 ]);
 
 /** The site's test on the kept sign-in in a tab of its own, and the session the tab ends with. */
-const testInTab = (site: Site, account: string, kept: Unconfirmed) =>
+export const testInTab = (
+  site: Site,
+  account: string,
+  kept: Pick<Unconfirmed, "origin" | "session">
+) =>
   Effect.gen(function* test() {
     const turn = turnOf(site, yield* settings.get);
     const pace = yield* Pace;
@@ -146,6 +155,34 @@ const testInTab = (site: Site, account: string, kept: Unconfirmed) =>
     })
   );
 
+/** Connects the account with a session the site's check said yes to in a tab of its own. */
+export const connectWith = (
+  site: Site,
+  rec: Account,
+  session: Saved,
+  signedIn: Parameters<typeof finishSignIn>[4]
+) =>
+  Effect.gen(function* connecting() {
+    const sessions = yield* Sessions;
+    const stored = yield* sessions.read(site.id, rec.account);
+    // Another person's earlier cookies on these hosts are not part of this sign-in.
+    const base = withoutCookiesFor(
+      signInBase(site, Option.getOrUndefined(stored), empty),
+      familyOf(site).map((origin) => new URL(origin).hostname)
+    );
+    return yield* finishSignIn(
+      site,
+      rec,
+      Option.getOrElse(stored, () => empty),
+      // Dated by its check: a call still on the account's old session looks for a newer one.
+      signedInHere(site, base, {
+        ...addedOnto(base, session),
+        saved_at: yield* now,
+      }),
+      signedIn
+    );
+  });
+
 const checkKept = (registered: Site, rec: Account, asked: Asked) =>
   Effect.gen(function* checking() {
     const taken = yield* take(registered, rec.account, asked);
@@ -163,7 +200,7 @@ const checkKept = (registered: Site, rec: Account, asked: Asked) =>
     const { before, kept } = taken;
     const site = siteAsKept(registered, kept);
     // Nothing reached the site: the check did not happen, and may be made again at once.
-    const notMade = rewrite(site.id, rec.account, before);
+    const notMade = rewrite(site, rec.account, before);
     const tested = yield* testInTab(site, rec.account, kept).pipe(
       Effect.tapErrorTag("RouteUnavailable", () => notMade)
     );
@@ -172,24 +209,9 @@ const checkKept = (registered: Site, rec: Account, asked: Asked) =>
       return { answer: "unknown" as const };
     }
     if (tested.answer === "yes") {
-      const sessions = yield* Sessions;
-      const stored = yield* sessions.read(site.id, rec.account);
-      // Another person's earlier cookies on these hosts are not part of this sign-in.
-      const base = withoutCookiesFor(
-        signInBase(site, Option.getOrUndefined(stored), empty),
-        familyOf(site).map((origin) => new URL(origin).hostname)
-      );
-      const saved = yield* finishSignIn(
-        site,
-        rec,
-        Option.getOrElse(stored, () => empty),
-        // Dated by its check: a call still on the account's old session looks for a newer one.
-        signedInHere(site, base, {
-          ...addedOnto(base, tested.session),
-          saved_at: yield* now,
-        }),
-        { kept: kept.id }
-      );
+      const saved = yield* connectWith(site, rec, tested.session, {
+        kept: kept.id,
+      });
       return { answer: "yes" as const, saved, site };
     }
     if (tested.answer === "no") {
@@ -198,7 +220,7 @@ const checkKept = (registered: Site, rec: Account, asked: Asked) =>
     }
     if ("session" in tested && tested.session !== undefined) {
       // Such as a cookie the site turned over during the check.
-      yield* rewrite(site.id, rec.account, {
+      yield* rewrite(site, rec.account, {
         ...kept,
         session: tested.session,
       });

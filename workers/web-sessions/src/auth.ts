@@ -40,6 +40,14 @@ export const fieldOf = (
   return typeof current === "string" ? current : undefined;
 };
 
+/** The entries of the pages' storage the site's headers come from, by name. */
+export const storageKeys = (site: Site): readonly string[] =>
+  (site.apis ?? []).flatMap((api) =>
+    (api.auth ?? []).flatMap((auth) =>
+      "storage" in auth ? [auth.storage] : []
+    )
+  );
+
 /** Whether a session holds a value for a header the site's pages take from their storage. */
 export const holdsKey = (
   saved: Saved,

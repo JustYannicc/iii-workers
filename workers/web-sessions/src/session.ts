@@ -88,8 +88,7 @@ export const FIX: Record<Why, string> = {
     "the site asks for a second factor: sign in again with web-sessions::accounts::sign-in and enter it in iii's Browser app",
   account_not_found:
     "Add this account on Connect's page, then finish signing in there.",
-  sign_in_incomplete:
-    "The wait ended or the tab closed. Sign in again and press Continue when you finish.",
+  sign_in_incomplete: "The wait ended or the tab closed. Sign in again.",
   check_refused:
     "The site refused the sign-in check. Wait and try again later.",
   sign_in_unavailable:

@@ -77,6 +77,8 @@ export const handoff = defineFunction({
     "Pause a tab until a person has done something only they can do.",
   id: "browser::handoff",
   input: Schema.Struct({
+    // What the button says. A browser worker that does not know it ignores it.
+    confirm_label: Schema.String,
     instructions: Schema.String,
     session_id: Schema.String,
     timeout_ms: Schema.Int,

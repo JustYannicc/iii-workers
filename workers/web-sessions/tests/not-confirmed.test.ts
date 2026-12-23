@@ -48,9 +48,9 @@ test("a check that finds neither sign keeps the whole sign-in and connects nothi
 for (const [shows, why, asks] of [
   ["form", "sign_in_incomplete", /^You're not signed in to Shop yet\./u],
   ["visitor", "sign_in_incomplete", /^You're not signed in to Shop yet\./u],
-  ["captcha", "captcha", /still asks you for something/u],
+  ["captcha", "captcha", /^You're not signed in to Shop yet\./u],
   ["code", "second_factor", /^You're not signed in to Shop yet\./u],
-  ["identity", "confirm_identity", /still asks you for something/u],
+  ["identity", "confirm_identity", /^You're not signed in to Shop yet\./u],
 ] as const) {
   test(`Continue on a page showing ${shows} ends nothing, and the tab connects once they are signed in`, async () => {
     const w = world();
@@ -413,7 +413,7 @@ test("a page that was not ready is asked about again, and the second Continue co
   assert.equal(result.success.between?.state, "signing_in");
   assert.equal(
     w.asked[1],
-    "The page wasn't ready yet. Wait until it has loaded, then press the button again."
+    "The page wasn't ready yet. Wait until it has loaded, then press the button."
   );
   assert.equal(result.success.after?.state, "connected");
   assert.equal(w.h.kept.get(key)?.storage[app]?.token, "token-first");
@@ -722,4 +722,84 @@ test("the check's event says yes or no to what our code looks for, and no span c
     spans.join("\n"),
     /signed_in_element|signed_out_element|sign_in_form|on_expected_path|on_site/u
   );
+});
+
+/** A page of a site's own check, or of its sign-in's host, that names nothing every site has. */
+for (const [what, site, html] of [
+  [
+    "a code page only this site knows",
+    { ...shop, trouble: { second_factor: ["#pin"] } },
+    '<input id="pin" type="text">',
+  ],
+  ["a visitor's page", shop, SHOWS.visitor],
+] as const) {
+  test(`Continue on ${what} leaves the page as it is`, async () => {
+    const w = world();
+    w.site.shows = html;
+    const result = await w.h.run(
+      Effect.gen(function* early() {
+        yield* call(register, site);
+        yield* w.passing("the tab", call(signIn, who));
+        const loaded = w.sent.length;
+        yield* w.press(1);
+        yield* w.askedTimes(2);
+        assert.equal(w.sent.length, loaded);
+        yield* w.press(2, false);
+        yield* w.settled;
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+  });
+}
+
+test("a press on another page of the sign-in, or much later, is a first one again", async () => {
+  const w = world();
+  w.site.shows = SHOWS.form;
+  const result = await w.h.run(
+    Effect.gen(function* apart() {
+      yield* w.registered;
+      yield* w.passing("the tab", call(signIn, who));
+      const [tab] = [...w.h.browser.tabs.values()];
+      assert.ok(tab !== undefined);
+      yield* w.press(1);
+      yield* w.askedTimes(2);
+      yield* tab.go(`${app}/password`);
+      yield* w.press(2);
+      yield* w.askedTimes(3);
+      yield* TestClock.adjust("1 minute");
+      yield* w.press(3);
+      yield* w.askedTimes(4);
+      assert.ok(!w.sent.some(({ path }) => path === "/account"));
+      yield* w.press(4, false);
+      yield* w.settled;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+});
+
+test("a sign-in iii noticed and could not confirm is kept when nobody presses until its time is up", async () => {
+  const w = world();
+  w.site.shows = SHOWS.form;
+  const seen = {
+    ...shop,
+    signed_in: { css: ".in, [data-user]", path: "/account" },
+  };
+  const result = await w.h.run(
+    Effect.gen(function* unsure() {
+      yield* call(register, seen);
+      yield* w.passing("the tab", call(signIn, who));
+      const [tab] = [...w.h.browser.tabs.values()];
+      assert.ok(tab !== undefined);
+      w.site.shows = '<p class="in">Hello</p>';
+      yield* tab.go(`${app}/welcome`);
+      w.site.shows = SHOWS.unsure;
+      yield* w.askedTimes(2);
+      assert.match(w.asked[1] ?? "", /^Are you signed in to Shop\?/u);
+      yield* w.press(2, false);
+      return yield* w.settled;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success?.why, "not_confirmed");
+  assert.equal(w.h.unconfirmed.size, 1);
 });

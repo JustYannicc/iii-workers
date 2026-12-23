@@ -68,7 +68,7 @@ What a person may do still depends on their role in Zoho People: a scope never g
 
 ### Sign in the browser, for the web app
 
-The browser worker's profile needs a Zoho sign-in of its own, made once by the person: `iii call zoho-people::pages::sign-in` opens Zoho People in a tab of the browser worker, which the iii console shows, and waits until the person has signed in there and pressed Continue. The worker never sees a password. The browser worker has one profile, so at each data centre it is signed in as one person: the sign-in is recorded against the connect account it was made for (in iii's `state` worker, scope `zoho-people.web`), and the web-app functions refuse any other account with `WebSignInRequired`. That record is the person's word when they press Continue; the page itself is not checked for who is signed in.
+The browser worker's profile needs a Zoho sign-in of its own, made once by the person: `iii call zoho-people::pages::sign-in` opens Zoho People in a tab of the browser worker, which the iii console shows, and waits until the person has signed in there and pressed “I'm signed in”. The worker never sees a password. The browser worker has one profile, so at each data centre it is signed in as one person: the sign-in is recorded against the connect account it was made for (in iii's `state` worker, scope `zoho-people.web`), and the web-app functions refuse any other account with `WebSignInRequired`. That record is the person's word when they press Continue; the page itself is not checked for who is signed in.
 
 ## What a person can do in Zoho People, and how
 
