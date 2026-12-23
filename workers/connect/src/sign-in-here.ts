@@ -158,6 +158,9 @@ export interface SignInOf {
   readonly account: string;
 }
 
+/** A person may consent in the last second: its answer is still being finished after the expiry. */
+const FINISHES_WITHIN_MS = 60_000;
+
 interface Pending {
   readonly of: SignInOf;
   tab: string | undefined;
@@ -253,7 +256,7 @@ export const signInTabsLayer = (
       const tidy = Effect.gen(function* tidy() {
         const at = yield* Clock.currentTimeMillis;
         for (const [state, { tab, until }] of pending) {
-          if (until <= at) {
+          if (until + FINISHES_WITHIN_MS <= at) {
             pending.delete(state);
             if (tab !== undefined) {
               yield* stop(tab).pipe(Effect.forkIn(scope));

@@ -513,6 +513,50 @@ test("while none of a suite's services is here, nothing done to its account reac
   );
 });
 
+test("a service with the name of a suite kept apart, back in the first suite, never means that suite's account", async () => {
+  await world()(
+    Effect.gen(function* rolledBack() {
+      yield* press({ service: "mail", services: ["mail", "projects"] });
+      yield* services.set("google-cloud", member("google", "google-cloud"));
+      yield* removeAccountLive.handler({
+        account: "main",
+        service: "google-cloud",
+      });
+      assert.deepEqual(yield* onIn("google"), ["mail"]);
+      assert.deepEqual(yield* accountsOf("google-cloud"), []);
+      const refused = yield* removeAccountLive
+        .handler({ account: "main", service: "google-cloud" })
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "AccountNotFound");
+      assert.deepEqual(yield* onIn("google"), ["mail"]);
+    })
+  );
+});
+
+test("a later page whose provider checks no PKCE is not added to a press that began with one that does", async () => {
+  await world()(
+    Effect.gen(function* unchecked() {
+      yield* services.set(
+        "sleep",
+        member("google-health", "sleep", {
+          auth: {
+            ...provider.service.auth,
+            checks_pkce: false,
+            client: { type: "operator" },
+            scopes: ["openid", "sleep.read"],
+          },
+        })
+      );
+      const { pages } = yield* press({
+        service: "mail",
+        services: ["mail", "sleep"],
+      });
+      assert.equal(pages.length, 1);
+      assert.deepEqual(yield* accountsOf("google-health"), []);
+    })
+  );
+});
+
 test("workers updated in turn may ask differently for a while, at the same address with the same app", async () => {
   await world()(
     Effect.gen(function* inTurn() {

@@ -108,7 +108,7 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Delete, restore from trash | `… ::modify` (`trash`) |  |  |
 | Report spam, not spam | `… ::modify` (`spam`) |  |  |
 | Select all that match and act | `gmail::messages::search` or `::list`, then `gmail::messages::modify` |  |  |
-| Delete forever, empty trash, empty spam |  | planned: `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` (an opt-in full-access Gmail service in connect) |  |
+| Delete forever, empty trash, empty spam |  | planned: `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` (not built yet) |  |
 | Report phishing |  | planned: `gmail::messages::report-phishing` (browser) |  |
 | Mute a conversation |  | planned: `gmail::threads::mute` (browser) |  |
 | Snooze, unsnooze, see snoozed |  | built: `gmail::snoozed::create`, `::cancel`, `::list` (archive, durable wait, back unread) |  |
@@ -219,7 +219,7 @@ What the reads return is a person's mail and settings, and every other function 
 
 ## Signalbox tools → where
 
-Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's API. **69 are ported** to a function of their own (the media uploads are the upload endpoint the draft, import and insert functions use above 5 MiB), **13 are covered** by another function (a get by its list, update by patch, trash by modify, `gmail.send` and `messages.send` by drafts or `email::send`), and **13 are planned routes** whose functions refuse with `NotOffered` (permanent deletes need the widest scope; delegates, adding, removing and verifying send-as and forwarding addresses, and changing auto-forwarding are open only to an administrator's service account). None is dropped. The pull request lists every tool.
+Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's API. **69 are ported** to a function of their own (the media uploads are the upload endpoint the draft, import and insert functions use above 5 MiB), **13 are covered** by another function (a get by its list, update by patch, trash by modify, `gmail.send` and `messages.send` by drafts or `email::send`), and **13 are planned routes** whose functions refuse with `NotOffered` (permanent deletes are not built yet; delegates, adding, removing and verifying send-as and forwarding addresses, and changing auto-forwarding are open only to an administrator's service account). None is dropped. The pull request lists every tool.
 
 ## Files
 
