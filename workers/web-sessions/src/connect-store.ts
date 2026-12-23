@@ -76,7 +76,7 @@ const heldBy = (
 
 /**
  * `ours`, a session from before Connect kept them, put in the place Connect keeps now: none when
- * that place holds a session already.
+ * that place holds a session already. Where only one fits, it comes before a kept sign-in.
  */
 export const movedInto = (theirs: string, ours: string) => {
   if (theirs === EMPTY) {
@@ -84,7 +84,7 @@ export const movedInto = (theirs: string, ours: string) => {
   }
   const kept = unconfirmedIn(theirs);
   return Option.isSome(kept) && Option.isNone(sessionIn(theirs))
-    ? Option.fromUndefinedOr(fitted(heldBy(sessionIn(ours), kept), jsonOf).text)
+    ? Option.some(fitted(heldBy(sessionIn(ours), kept), jsonOf).text ?? ours)
     : Option.none<string>();
 };
 
@@ -178,7 +178,7 @@ const rewrite = (
   site: string,
   account: string,
   operation: string,
-  fresh: boolean,
+  { fresh = false, keys }: { fresh?: boolean; keys?: readonly string[] },
   heldFrom: (raw: string) => Held
 ) =>
   Effect.gen(function* rewriting() {
@@ -191,7 +191,7 @@ const rewrite = (
         "the account was removed in Connect; nothing was saved"
       );
     }
-    const fits = fitted(heldFrom(raw.value), jsonOf);
+    const fits = fitted(heldFrom(raw.value), jsonOf, keys);
     yield* noteSize(fits);
     if (fits.text === undefined) {
       return yield* failed(
@@ -278,7 +278,7 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
                 if (Option.isNone(raw.pipe(Option.flatMap(unconfirmedIn)))) {
                   return false;
                 }
-                yield* rewrite(site, account, operation, false, (current) =>
+                yield* rewrite(site, account, operation, {}, (current) =>
                   heldBy(sessionIn(current), Option.none())
                 );
                 return true;
@@ -290,7 +290,7 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
                 site,
                 account,
                 "keep a sign-in",
-                options?.fresh === true,
+                options ?? {},
                 (current) =>
                   heldBy(sessionIn(current), Option.some(unconfirmed))
               ).pipe(provide),
@@ -321,7 +321,7 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
                   site,
                   account,
                   "save a session",
-                  fresh,
+                  options ?? {},
                   (current) =>
                     heldBy(
                       Option.some(saved),

@@ -184,7 +184,7 @@ test("while the sign-in is being checked the row says so and offers no other sig
     assert.equal(page.button(AGAIN).disabled, false);
   });
   await page.press(AGAIN);
-  await page.press("Continue the Network sign-in");
+  await page.press("I'm signed in to Network");
   await vi.waitFor(() => {
     assert.match(
       text(),
@@ -232,7 +232,7 @@ test("a row whose account needs a sign-in never says that the one from before st
     assert.equal(page.button(AGAIN).disabled, false);
   });
   await page.press(AGAIN);
-  await page.press("Continue the Network sign-in");
+  await page.press("I'm signed in to Network");
   await act(async () => {
     ended = true;
     await Promise.resolve();

@@ -61,3 +61,32 @@ test("starting the worker registers the matching service and site", async () => 
   assert.equal(site.sign_in?.path, login);
   assert.deepEqual(manifest.connections.needs, ["account", "sign_in_by_hand"]);
 });
+
+test("with a viewer profile set, the sign-in waits for the person's own button", async () => {
+  const site = await Effect.runPromise(
+    Effect.gen(function* registration() {
+      const seen = yield* Deferred.make<typeof register.input.Type>();
+      const worker = application.pipe(
+        Layer.provide(settings.of({ profiles: { home: "Kids" } })),
+        Layer.provide(
+          serve(
+            implement(registerService, (given) =>
+              Effect.succeed({ service: given.id, sign_in_url: "" })
+            ),
+            implement(register, (given) =>
+              Deferred.succeed(seen, given).pipe(
+                Effect.as({ site: given.id, contract: CONTRACT })
+              )
+            )
+          )
+        ),
+        Layer.provide(testLayer({ name: manifest.name }))
+      );
+      return yield* Deferred.await(seen).pipe(
+        Effect.provide(worker),
+        Effect.scoped
+      );
+    })
+  );
+  assert.equal(site.ends_by_hand, true);
+});

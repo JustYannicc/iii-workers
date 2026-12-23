@@ -86,7 +86,12 @@ export interface SessionsShape {
     site: string,
     account: string,
     saved: Saved,
-    options?: { readonly fresh?: boolean; readonly signedIn?: boolean }
+    options?: {
+      readonly fresh?: boolean;
+      /** Entries of the pages' storage that are never left out, however large the session. */
+      readonly keys?: readonly string[];
+      readonly signedIn?: boolean;
+    }
   ) => Effect.Effect<void, StoreFailed>;
   /** The account's unconfirmed sign-in. `read` never answers it. */
   readonly readUnconfirmed: (
@@ -98,7 +103,7 @@ export interface SessionsShape {
     site: string,
     account: string,
     unconfirmed: Unconfirmed,
-    options?: { readonly fresh?: boolean }
+    options?: { readonly fresh?: boolean; readonly keys?: readonly string[] }
   ) => Effect.Effect<void, StoreFailed>;
   /** Drops the unconfirmed sign-in alone; whether there was one. */
   readonly dropUnconfirmed: (
@@ -198,13 +203,15 @@ export const engineSessions: Layer.Layer<Sessions, never, IIIWorker> =
             );
             return deleted;
           }).pipe(provide),
-        write: (site, account, saved) =>
+        write: (site, account, saved, options) =>
           Effect.gen(function* save() {
             const operation = "save a session";
             const name = sessionName(site, account);
             const held = yield* heldAt(name, operation);
-            const fits = fitted({ session: saved }, ({ session = saved }) =>
-              Schema.encodeSync(SavedJson)(session)
+            const fits = fitted(
+              { session: saved },
+              ({ session = saved }) => Schema.encodeSync(SavedJson)(session),
+              options?.keys
             );
             yield* noteSize(fits);
             const { text: value } = fits;

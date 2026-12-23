@@ -190,18 +190,19 @@ export const signInLive = implement(signIn, (input) =>
         // Signed in already, but as someone else or as nobody this worker knows: the person signs
         // out first. Either way only the person can sign in.
         const instructions = signedOut(tab.url)
-          ? `Sign in to Zoho People as ${found.identity.name}, then press Continue.`
-          : `This browser is signed in to Zoho, but not known to be ${found.identity.name}. Sign out of Zoho in this tab, sign in as ${found.identity.name}, then press Continue.`;
+          ? `Sign in to Zoho People as ${found.identity.name}, then press the button.`
+          : `This browser is signed in to Zoho, but not known to be ${found.identity.name}. Sign out of Zoho in this tab, sign in as ${found.identity.name}, then press the button.`;
         const waited = yield* call(
           handoff,
           {
+            confirm_label: "I'm signed in",
             instructions,
             session_id: tab.id,
             timeout_ms: Duration.toMillis(wait),
           },
           { timeout: after(wait) }
         ).pipe(Effect.mapError(unavailable));
-        // Pressing Continue is the person's word for who signed in; the tab must at least be on
+        // Pressing the button is the person's word for who signed in; the tab must at least be on
         // the web app.
         return {
           signed_in: waited.confirmed && !signedOut(waited.url),

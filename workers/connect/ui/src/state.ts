@@ -2302,7 +2302,7 @@ const checkedWords = ({
       return "We still couldn't confirm the sign-in. Check again later, or sign in again.";
     }
     case "signing_in": {
-      return "A sign-in is open. Finish it there first, then press Continue.";
+      return "A sign-in is open. Finish it there first.";
     }
     case "too_soon": {
       const left = seconds ?? 60;

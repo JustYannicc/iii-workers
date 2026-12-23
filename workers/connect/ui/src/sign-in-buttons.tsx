@@ -182,7 +182,7 @@ const waitingWords = (
       : "Still checking your sign-in. One moment. If the Browser panel still asks you for something, do that first.";
   }
   if (onContinue !== undefined) {
-    return "Use the Browser panel to sign in. This page updates by itself once you're in. If it doesn't, press Continue.";
+    return "Use the Browser panel to sign in. This page updates by itself once you're in. If it doesn't, press “I'm signed in”.";
   }
   if (suite.byCode === true) {
     return starting
@@ -325,11 +325,11 @@ export const SignInProgress = ({
       )}
       {onContinue !== undefined && (
         <Button
-          aria-label={`Continue the ${suite.name} sign-in`}
+          aria-label={`I'm signed in to ${suite.name}`}
           onClick={onContinue}
           size="sm"
         >
-          Continue
+          I&apos;m signed in
         </Button>
       )}
       {retry !== undefined && (

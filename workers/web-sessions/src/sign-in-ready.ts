@@ -18,14 +18,25 @@ import { activeSignIn, findAccount, stillCurrent } from "./records.ts";
 import type { Account } from "./records.ts";
 import { withSessionLock } from "./session-lock.ts";
 
+/** The tab a person signs in in, and when it stops waiting for them. */
+export interface OpenTab {
+  readonly tab: string;
+  readonly until: string;
+}
+
 // A tab may open after a later call has already started or even finished.
 // Look up Continue by the persisted attempt, never by tab opening order.
 interface Wait {
+  readonly open?: OpenTab | undefined;
   readonly onReplace: Effect.Effect<void>;
   readonly confirm: Effect.Effect<boolean, BrowserFailed>;
   readonly replaced: Deferred.Deferred<"replaced">;
 }
 const waiting = new Map<string, Wait>();
+
+/** The tab an account's sign-in waits in, once it is open. */
+export const openTabOf = ({ attempt }: Account) =>
+  attempt === undefined ? undefined : waiting.get(attempt)?.open;
 
 /** The person's sign-in each account has now, until its tab is closed. */
 const tabs = new Map<string, Deferred.Deferred<"closed">>();
@@ -52,7 +63,7 @@ export const afterLastTab = <A, E, R>(
     return yield* (
       last === undefined
         ? Effect.void
-        : Deferred.await(last).pipe(Effect.timeoutOption("10 seconds"))
+        : Deferred.await(last).pipe(Effect.timeoutOption("3 seconds"))
     ).pipe(Effect.andThen(self), Effect.ensuring(closed));
   });
 
@@ -78,7 +89,8 @@ export const retireWait = (
 export const waitsForPerson = (
   rec: Account,
   confirm: Effect.Effect<boolean, BrowserFailed>,
-  onReplace: Effect.Effect<void> = Effect.void
+  onReplace: Effect.Effect<void> = Effect.void,
+  open?: OpenTab
 ) =>
   Effect.acquireRelease(
     Effect.gen(function* register() {
@@ -86,7 +98,7 @@ export const waitsForPerson = (
         return;
       }
       const replaced = yield* Deferred.make<"replaced">();
-      waiting.set(rec.attempt, { confirm, onReplace, replaced });
+      waiting.set(rec.attempt, { confirm, onReplace, open, replaced });
       return Deferred.await(replaced);
     }).pipe(withSessionLock(rec.site, rec.account)),
     () =>
