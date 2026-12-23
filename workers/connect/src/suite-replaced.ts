@@ -30,7 +30,7 @@ import { isWebSession } from "./web-accounts.ts";
 export const signInOf = (service: Service) =>
   [
     service.auth.type === "oauth2"
-      ? { ...service.auth, scopes: [] }
+      ? { ...service.auth, more_scopes: [], scopes: [] }
       : service.auth,
     service.site ?? null,
     service.identity?.from === undefined ? null : service.identity,

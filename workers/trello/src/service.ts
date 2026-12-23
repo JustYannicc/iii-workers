@@ -28,19 +28,22 @@ export const service = defineService({
     // Each renewal returns a new refresh token, and the old one may not be used again; an unused
     // one expires after 90 days.
     rotating_refresh_tokens: true,
-    // Everything Trello offers a person outside its Enterprise plan, so what they connect can do
-    // what they can. offline_access is what makes Atlassian hand out a refresh token at all. Adding a scope later
-    // means every connected account signs in again.
+    // What the first version asked for, so an account connected with it still counts as connected.
+    // offline_access is what makes Atlassian hand out a refresh token at all.
     scopes: [
       "read:member:trello",
-      "write:member:trello",
       "read:board:trello",
       "write:board:trello",
+      "offline_access",
+    ],
+    // Everything else Trello offers a person outside its Enterprise plan. An account gets them
+    // when it signs in again; Trello refuses a sign-in that asks for one its app has not ticked.
+    more_scopes: [
+      "write:member:trello",
       "write:board:membership:trello",
       "read:organization:trello",
       "write:organization:trello",
       "write:organization:membership:trello",
-      "offline_access",
     ],
     type: "oauth2",
   },

@@ -168,7 +168,7 @@ const OAuth2 = Schema.Struct({
   more_scopes: Schema.optionalKey(
     Schema.Array(Schema.String).annotate({
       description:
-        "Asked for beside scopes, for a right the service may withhold from some accounts, plans or apps: the service turns on without it, and only the functions that need it are refused.",
+        "Asked for beside scopes, for a right the service may withhold from some accounts, plans or apps: the service turns on without it, and only the functions that need it are refused. An app the operator made is asked for all of them, so it must have them where the service refuses a sign-in that asks for more than its app has.",
     })
   ),
   issuer: Schema.String.annotate({
@@ -195,7 +195,7 @@ const OAuth2 = Schema.Struct({
   ),
   scopes: Schema.Array(Schema.String).annotate({
     description:
-      "What this service needs, as the service spells it in its answers. In a suite, a sign-in asks for the scopes of the services a person turns on, and no more.",
+      "What this service needs, as the service spells it in its answers. In a suite, a sign-in asks for the scopes of the services a person turns on, and their more_scopes.",
   }),
   token_endpoint: Schema.optionalKey(Schema.String),
   token_path: Schema.optionalKey(

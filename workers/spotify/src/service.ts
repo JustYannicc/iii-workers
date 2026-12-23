@@ -24,21 +24,25 @@ export const spotify = {
       // Creating playlists, changing their items, removing them from the library.
       "playlist-modify-public",
       "playlist-modify-private",
-      "ugc-image-upload",
       // The library and the artists the person follows. Spotify's API description asks for both
       // changes to remove anything from the library (DELETE /v1/me/library), a playlist included.
-      "user-library-read",
       "user-library-modify",
-      "user-follow-read",
       "user-follow-modify",
-      // What the person listened to, and where they stopped in an episode.
-      "user-top-read",
-      "user-read-recently-played",
-      "user-read-playback-position",
       // Devices, what plays, the queue; and changing any of it (Premium only, Spotify's rule).
       "user-read-playback-state",
       "user-read-currently-playing",
       "user-modify-playback-state",
+    ],
+    // The rest of it, which an account from before they were asked for gets when it signs in again:
+    // a playlist's cover, reading the library and the artists followed, what the person listened
+    // to, and where they stopped in an episode.
+    more_scopes: [
+      "ugc-image-upload",
+      "user-library-read",
+      "user-follow-read",
+      "user-top-read",
+      "user-read-recently-played",
+      "user-read-playback-position",
     ],
     type: "oauth2",
   },
