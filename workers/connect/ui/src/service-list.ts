@@ -26,17 +26,6 @@ export interface ServiceRow {
 const byName = new Intl.Collator(undefined, { sensitivity: "base" });
 const keyOf = (name: string) => name.trim().normalize().toLocaleLowerCase();
 
-export const withRefusals = (
-  rows: readonly ServiceRow[],
-  refused: NonNullable<Snapshot["refused_registrations"]>
-) =>
-  refused.length === 0
-    ? rows
-    : [
-        ...rows,
-        ...refused.map((refusal) => ({ name: refusal.worker, refusal })),
-      ].toSorted((a, b) => byName.compare(a.name, b.name));
-
 export const installationName = (app: Installation) =>
   app.name?.trim() ?? workerName(app.worker);
 

@@ -172,10 +172,9 @@ test("the Services tabs count one Cloudflare row with multiple accounts and no k
     connected: 1,
     available: 0,
   });
-  // A refused registration needs attention without adding a second connectable service.
   assert.equal(
-    servicesLine(countsOf(tabs, 1)),
-    "1 of 1 connected, 2 need attention."
+    servicesLine(countsOf(tabs)),
+    "1 of 1 connected, 1 needs attention."
   );
   assert.equal(tabs.all[0]?.mcp[0]?.logo, "cloudflare");
   assert.deepEqual(

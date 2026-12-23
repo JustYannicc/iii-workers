@@ -7,7 +7,7 @@ import type { Give } from "./actions.ts";
 import { AppForm } from "./app-needed.tsx";
 import { done, QUIET } from "./look.ts";
 import { PaneContext } from "./pane-visible.ts";
-import { RedirectHistory, RedirectRow } from "./redirect-uris.tsx";
+import { RedirectRow } from "./redirect-uris.tsx";
 import { FormFrame, idleFor, KIT_CONTROLS } from "./sheets.tsx";
 import type { AppRedirects, OAuthApp, SuiteRow } from "./suites.ts";
 
@@ -20,13 +20,11 @@ interface Props {
 const ClientRow = ({
   client,
   pending,
-  showHistory,
   onEdit,
   onRemove,
 }: {
   client: OAuthApp;
   pending: boolean;
-  showHistory: boolean;
   onEdit: () => void;
   onRemove: () => void;
 }) => {
@@ -87,7 +85,6 @@ const ClientRow = ({
           This client belongs to a previous sign-in address.
         </p>
       )}
-      {showHistory && <RedirectHistory app={client.redirects} />}
       {!bound && confirming && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span>
@@ -178,7 +175,6 @@ const ClientManager = ({
             <ClientRow
               key={item.ref}
               client={item}
-              showHistory={clients.length > 1}
               pending={pending}
               onEdit={() => {
                 setEditor({ kind: "edit", ref: item.ref });

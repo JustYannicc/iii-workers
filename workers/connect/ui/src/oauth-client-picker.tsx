@@ -1,6 +1,6 @@
 // A deliberate client choice applies to the next sign-in. Leaving it automatic lets Connect keep
 // an existing account on its saved client, or choose the right default for a site's own address.
-import { CopyButton } from "console-blocks/blocks/settings";
+import { CopyButton } from "console-blocks/copy-button";
 import { Field, FieldLabel } from "console-blocks/ui/field";
 import {
   Select,

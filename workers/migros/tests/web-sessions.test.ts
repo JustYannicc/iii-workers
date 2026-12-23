@@ -149,7 +149,7 @@ test("Connect takes the service, and its row says what works", () => {
     withConnect(Layer.empty, { body: {}, status: 200 }, { service })
   );
   assert.equal(service.id, site.site.id);
-  assert.equal(service.name, "Migros (search only - no account needed)");
+  assert.equal(service.name, "Migros");
   // A suite would join its row to another service's, and hide that name.
   assert.equal(service.suite, undefined);
 });

@@ -125,7 +125,7 @@ const mount = (suite: SuiteRow) => {
   return { button, container, removed };
 };
 
-test("two clients keep their own accounts and callback history, with setup instructions before any failure", async () => {
+test("two clients keep their own accounts, with setup instructions before any failure", async () => {
   const { button, container } = mount(await google());
   assert.ok(container.textContent.includes(instructions.how));
   assert.equal(container.querySelector("a")?.href, instructions.url);
@@ -137,8 +137,7 @@ test("two clients keep their own accounts and callback history, with setup instr
   const personal = button("Edit Personal").closest("li");
   assert.ok(work && personal);
   assert.match(work.textContent, /Used by main, work/u);
-  assert.match(work.textContent, /Sign-in address at setup/u);
-  assert.ok(work.textContent.includes(recorded));
+  assert.ok(!work.textContent.includes(recorded));
   assert.ok(!personal.textContent.includes(recorded));
   assert.equal(work.querySelector('[aria-label="Remove Work"]'), null);
   assert.match(personal.textContent, /Default/u);
@@ -149,8 +148,7 @@ test("two clients keep their own accounts and callback history, with setup instr
     });
     assert.equal(await navigator.clipboard.readText(), uri);
   };
-  assert.equal(container.querySelector("details button"), null);
-  await checkCopy("Copy the planned redirect address", planned);
+  assert.ok(!container.textContent.includes(planned));
   await checkCopy("Copy the redirect address", now);
   act(() => {
     button("Add another client").click();
@@ -181,12 +179,6 @@ test("a client with no accounts can be removed by reference after confirmation",
     await Promise.resolve();
   });
   assert.deepEqual(removed, ["second"]);
-});
-
-test("once the planned redirect is active it appears only under Now", async () => {
-  const { container } = mount(await google(now));
-  assert.ok(container.textContent.includes(now));
-  assert.doesNotMatch(container.textContent, /After the move|add both/iu);
 });
 
 const dynamic = (withInstructions: boolean) => {
@@ -255,7 +247,7 @@ test.each(["needed", "registers_itself"] as const)(
     assert.deepEqual(clientsAt(suite, "east"), []);
     const { button, container } = mount(suite);
     assert.ok(container.textContent.includes(now));
-    assert.ok(container.textContent.includes(planned));
+    assert.ok(!container.textContent.includes(planned));
     assert.match(container.textContent, /previous sign-in address/u);
     assert.doesNotMatch(
       container.textContent,
@@ -267,6 +259,9 @@ test.each(["needed", "registers_itself"] as const)(
     const form = document.querySelector("form");
     assert.ok(form);
     assert.match(form.textContent, /previous sign-in address/u);
-    assert.doesNotMatch(form.textContent, /Redirect URI to add|Make default/u);
+    assert.doesNotMatch(
+      form.textContent,
+      /Redirect address to add|Make default/u
+    );
   }
 );

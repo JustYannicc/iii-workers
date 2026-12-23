@@ -1,4 +1,5 @@
 import type { PageRenderProps } from "@iii-dev/console-ui";
+import { OptionSelect } from "console-blocks/blocks/option-select";
 import { Tag } from "console-blocks/blocks/tag";
 import {
   Card,
@@ -22,12 +23,11 @@ import type { Start } from "./actions.ts";
 import { AppConnection } from "./app-connection.tsx";
 import type { Tab } from "./look.ts";
 import type { McpServiceShown } from "./mcp-accounts.ts";
-import { RefusedRegistration, refusedUnder } from "./refused-registration.tsx";
-import { withRefusals } from "./service-list.ts";
 import type { ServiceRow } from "./service-list.ts";
 import { searchServices } from "./service-search.ts";
+import { keepSort, keptSort, sorted, SORTS } from "./service-sort.ts";
 import type { StepRow } from "./steps.ts";
-import type { ServiceEntry, Snapshot, SuiteRow } from "./suites.ts";
+import type { ServiceEntry, SuiteRow } from "./suites.ts";
 import { countsOf, servicesLine, tabsOf } from "./tally.ts";
 import { UnservedRow } from "./unserved.tsx";
 
@@ -124,7 +124,6 @@ export const Services = ({
   services,
   active,
   rows,
-  refused,
   render,
   onStart,
   renderMcp,
@@ -135,7 +134,6 @@ export const Services = ({
   services?: readonly ServiceEntry[];
   active?: ReadonlySet<string>;
   rows: readonly ServiceRow[];
-  refused: NonNullable<Snapshot["refused_registrations"]>;
   render: (suite: SuiteRow, start: Start, secondary: boolean) => ReactNode;
   onStart: Start;
   renderMcp: (service: McpServiceShown, onStart: () => () => void) => ReactNode;
@@ -144,6 +142,7 @@ export const Services = ({
 }) => {
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<Tab>("all");
+  const [sort, setSort] = useState(keptSort);
   const [lastMcpStart, setLastMcpStart] = useState<{ id: string }>();
   const startMcp = (id: string) => {
     // A late success belongs to that click, even if the same service was tried again.
@@ -197,9 +196,9 @@ export const Services = ({
       },
       index > 0
     );
-  const filtered = searchServices(rows, refused, search);
+  const filtered = searchServices(rows, search);
   const under = tabsOf(
-    filtered.rows,
+    filtered,
     tab,
     new Set(
       [...keep].flatMap(([id, parent]) =>
@@ -207,12 +206,12 @@ export const Services = ({
       )
     )
   );
-  const counts = countsOf(under, filtered.refused.length);
+  const counts = countsOf(under);
   // A blocked start can move its row out of the current tab. Keep the reason here,
   // without counting an unavailable service as available.
   const moved =
     lastMcpStart === undefined ||
-    !filtered.rows.some((row) =>
+    !filtered.some((row) =>
       row.mcp.some((entry) => entry.id === lastMcpStart.id)
     ) ||
     under[tab].some((row) =>
@@ -235,17 +234,33 @@ export const Services = ({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <Input
-          aria-label="Search services and accounts"
-          autoComplete="off"
-          className="mb-3"
-          onChange={(event) => {
-            setSearch(event.currentTarget.value);
-          }}
-          placeholder="Search services and accounts"
-          type="search"
-          value={search}
-        />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Input
+            aria-label="Search services and accounts"
+            autoComplete="off"
+            className="min-w-0 flex-1 basis-56"
+            onChange={(event) => {
+              setSearch(event.currentTarget.value);
+            }}
+            placeholder="Search services and accounts"
+            type="search"
+            value={search}
+          />
+          <div className="flex items-center gap-2">
+            <span aria-hidden className="text-muted-foreground text-sm">
+              Sort by
+            </span>
+            <OptionSelect
+              aria-label="Sort services by"
+              onValueChange={(next) => {
+                setSort(next);
+                keepSort(next);
+              }}
+              options={SORTS}
+              value={sort}
+            />
+          </div>
+        </div>
         <Tabs
           onValueChange={(value) => {
             const found = TABS.find((each) => each.value === value);
@@ -281,10 +296,7 @@ export const Services = ({
             </p>
           )}
           {TABS.map((each) => {
-            const listed = withRefusals(
-              under[each.value],
-              refusedUnder(filtered.refused, each.value)
-            );
+            const listed = sorted(under[each.value], sort);
             return (
               <TabsContent className="mt-2" key={each.value} value={each.value}>
                 {listed.length === 0 ? (
@@ -295,39 +307,32 @@ export const Services = ({
                   </p>
                 ) : (
                   <ul className="flex flex-col divide-y border-t">
-                    {listed.map((row) =>
-                      "refusal" in row ? (
-                        <RefusedRegistration
-                          key={`refused/${row.refusal.worker}/${row.refusal.service ?? ""}`}
-                          row={row.refusal}
-                        />
-                      ) : (
-                        <li
-                          key={row.name}
-                          ref={
-                            row === target && each.value === "all"
-                              ? destination
-                              : undefined
-                          }
-                          tabIndex={-1}
-                        >
-                          {row.suites.map(renderRow)}
-                          {row.steps.map((step, index): ReactNode =>
-                            renderStep(step, row.suites.length + index > 0)
-                          )}
-                          {row.mcp.map((entry): ReactNode =>
-                            renderMcp(entry, () => startMcp(entry.id))
-                          )}
-                          {row.apps.map((app) => (
-                            <AppConnection app={app} key={app.worker} />
+                    {listed.map((row) => (
+                      <li
+                        key={row.name}
+                        ref={
+                          row === target && each.value === "all"
+                            ? destination
+                            : undefined
+                        }
+                        tabIndex={-1}
+                      >
+                        {row.suites.map(renderRow)}
+                        {row.steps.map((step, index): ReactNode =>
+                          renderStep(step, row.suites.length + index > 0)
+                        )}
+                        {row.mcp.map((entry): ReactNode =>
+                          renderMcp(entry, () => startMcp(entry.id))
+                        )}
+                        {row.apps.map((app) => (
+                          <AppConnection app={app} key={app.worker} />
+                        ))}
+                        {each.value === "all" &&
+                          row.unserved.map((stored) => (
+                            <UnservedRow key={stored.id} row={stored} />
                           ))}
-                          {each.value === "all" &&
-                            row.unserved.map((stored) => (
-                              <UnservedRow key={stored.id} row={stored} />
-                            ))}
-                        </li>
-                      )
-                    )}
+                      </li>
+                    ))}
                   </ul>
                 )}
               </TabsContent>

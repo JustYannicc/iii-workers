@@ -89,7 +89,6 @@ test("a sign-in in both lists appears once beside ordinary and managed MCP accou
     root.render(
       createElement(Services, {
         rows,
-        refused: [],
         onStart: constVoid,
         render: (suite) =>
           suite.accounts.map((row) =>

@@ -5,36 +5,7 @@ import type { AppRedirects, SuiteRow } from "./suites.ts";
 
 type CopyControl = AppControls["Copy"];
 
-const copyLabels = {
-  Now: "Copy the redirect address",
-  "After the move": "Copy the planned redirect address",
-};
-
-const Address = ({
-  label,
-  note,
-  uri,
-  Copy,
-}: {
-  label: keyof typeof copyLabels | "Sign-in address at setup";
-  note?: string;
-  uri: string;
-  Copy?: CopyControl;
-}) => (
-  <div className="flex min-w-0 flex-col gap-1">
-    <dt className="text-sm font-medium">{label}</dt>
-    <dd className="bg-muted flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5">
-      <code className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere] select-all">
-        {uri}
-      </code>
-      {Copy !== undefined && label !== "Sign-in address at setup" && (
-        <Copy label={copyLabels[label]} value={uri} />
-      )}
-    </dd>
-    {note !== undefined && <dd className={QUIET}>{note}</dd>}
-  </div>
-);
-
+/** The one address a sign-in sends, to copy into the app at the service. */
 export const RedirectUris = ({
   app,
   Copy,
@@ -43,14 +14,16 @@ export const RedirectUris = ({
   Copy: CopyControl;
 }) => (
   <div className="flex min-w-0 flex-col gap-2">
-    <p className="text-sm font-medium">Redirect URI to add</p>
-    <dl className="flex min-w-0 flex-col gap-2">
-      <Address
-        label="Now"
-        uri={app.redirect}
-        Copy={Copy}
-        note="Sign-in sends this exact address."
-      />
+    <dl className="flex min-w-0 flex-col gap-1">
+      <dt className="text-sm font-medium">Redirect address to add</dt>
+      <dd className="bg-muted flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5">
+        <code className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere] select-all">
+          {app.redirect}
+        </code>
+        {Copy !== undefined && (
+          <Copy label="Copy the redirect address" value={app.redirect} />
+        )}
+      </dd>
     </dl>
     {app.from?.how === undefined && (
       <p className={QUIET}>
@@ -58,40 +31,8 @@ export const RedirectUris = ({
       </p>
     )}
     <GetIt from={app.from} what="the app" />
-    {app.next !== undefined && (
-      <dl>
-        <Address
-          label="After the move"
-          uri={app.next}
-          Copy={Copy}
-          note="Not in use yet. Adding only this address won't let you sign in now."
-        />
-      </dl>
-    )}
   </div>
 );
-
-export const RedirectHistory = ({ app }: { app: AppRedirects }) => {
-  if (app.recorded === undefined) {
-    return null;
-  }
-  return (
-    <details className="min-w-0">
-      <summary className={QUIET}>Sign-in address history</summary>
-      <dl className="flex min-w-0 flex-col gap-2">
-        <Address
-          label="Sign-in address at setup"
-          uri={app.recorded}
-          note={
-            app.changed === true
-              ? "The sign-in address has since changed. If the app already allows the address under Redirect URI to add, no edit is needed."
-              : "Check the app settings to see which addresses it allows."
-          }
-        />
-      </dl>
-    </details>
-  );
-};
 
 export const RedirectRow = ({
   suite,
@@ -104,7 +45,6 @@ export const RedirectRow = ({
   return app === undefined ? null : (
     <div className="min-w-0 pb-4 @md:pl-13">
       <RedirectUris app={app} Copy={Copy} />
-      <RedirectHistory app={app} />
     </div>
   );
 };

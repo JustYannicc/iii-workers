@@ -237,8 +237,7 @@ const Body = ({
   if (data === null) {
     return <LoadingAccounts />;
   }
-  const refused = data.refused_registrations ?? [];
-  const hasRows = rows.length + refused.length + mcpProblems.messages.size > 0;
+  const hasRows = rows.length + mcpProblems.messages.size > 0;
   if (!hasRows && !failed && !mcpFailed && steps.error === null) {
     return inventory === undefined ? (
       <LoadingAccounts />
@@ -357,7 +356,6 @@ const Body = ({
       )}
       {hasRows && (
         <Services
-          refused={refused}
           panelContext={panelContext}
           services={data.services}
           active={new Set([...waiting, ...undo].map((entry) => entry.suite))}

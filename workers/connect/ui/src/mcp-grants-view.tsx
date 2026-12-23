@@ -43,7 +43,7 @@ export const AgentAccess = ({
       !(await confirm({
         title: `Allow all agents to read Cloudflare through ${label}?`,
         description:
-          "Agents can read data through the tools approved by the operator, without asking each time. Access ends when you stop it or change sign-ins.",
+          "Agents can read data through the approved tools without asking each time. Access ends when you stop it or change sign-ins.",
         confirmLabel: "Allow agent reads",
       }))
     ) {

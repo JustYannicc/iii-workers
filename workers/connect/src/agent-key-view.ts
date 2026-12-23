@@ -50,8 +50,12 @@ form.addEventListener("submit", async (event) => {
   byId("shown").focus();
 });
 for (const button of document.querySelectorAll("[data-copy]")) button.addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(byId(button.dataset.copy).textContent); button.textContent = "Copied"; }
-  catch { button.textContent = "Select it and copy"; }
+  const shown = byId(button.dataset.copy);
+  let copied = false;
+  // A page at a plain http address has no navigator.clipboard, only the older copy command.
+  try { await navigator.clipboard.writeText(shown.textContent); copied = true; }
+  catch { getSelection().selectAllChildren(shown); copied = document.execCommand("copy"); }
+  button.textContent = copied ? "Copied" : "Select it and copy";
 });
 `;
 

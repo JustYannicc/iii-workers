@@ -23,5 +23,5 @@ export const web = defineService({
   api: { base_url: home },
   auth: { site: site.site.id, type: "web_session" },
   id: site.site.id,
-  name: "SBB (SwissPass sign-in only)",
+  name: "SBB",
 });

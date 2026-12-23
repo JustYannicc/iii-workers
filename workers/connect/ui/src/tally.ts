@@ -28,13 +28,9 @@ export const tabsOf = (
   ),
 });
 
-// Refusals need attention but aren't services the person can connect.
-export const countsOf = (
-  under: ReturnType<typeof tabsOf>,
-  refused = 0
-): Counts => ({
+export const countsOf = (under: ReturnType<typeof tabsOf>): Counts => ({
   all: under.all.length,
-  attention: under.attention.length + refused,
+  attention: under.attention.length,
   available: under.available.length,
   connected: under.connected.length,
 });
@@ -45,6 +41,5 @@ export const servicesLine = ({ all, attention, connected }: Counts): string => {
   if (attention === 0) {
     return `${status}.`;
   }
-  const needs = `${attention} ${attention === 1 ? "needs" : "need"} attention.`;
-  return all === 0 ? needs : `${status}, ${needs}`;
+  return `${status}, ${attention} ${attention === 1 ? "needs" : "need"} attention.`;
 };

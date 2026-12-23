@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./build": "./src/build.ts",
+    "./copy-button": "./src/copy-button.tsx",
     "./react": "./src/react.tsx",
     "./state": "./src/state.ts",
     "./utils": "./src/utils.ts",

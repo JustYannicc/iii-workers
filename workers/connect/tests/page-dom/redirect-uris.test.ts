@@ -62,25 +62,26 @@ const mount = (node: ReactNode) => {
 const rowOf = (suite: SuiteRow) =>
   mount(createElement(RedirectRow, { Copy: KIT_CONTROLS.Copy, suite }));
 
-const copy = async (root: ParentNode, label: string, uri: string) => {
+const ADDRESS = "Redirect address to add";
+
+const copy = async (root: ParentNode, uri: string) => {
   const address = [...root.querySelectorAll("dt")].find(
-    (term) => term.textContent === label
+    (term) => term.textContent === ADDRESS
   )?.nextElementSibling;
   assert.equal(address?.querySelector("code")?.textContent, uri);
   const button = address?.querySelector("button");
   assert.ok(button instanceof HTMLButtonElement);
   assert.equal(button.type, "button");
-  assert.equal(
-    button.getAttribute("aria-label"),
-    label === "Now"
-      ? "Copy the redirect address"
-      : "Copy the planned redirect address"
-  );
+  assert.equal(button.getAttribute("aria-label"), "Copy the redirect address");
   await act(async () => {
     button.click();
     await Promise.resolve();
   });
   assert.equal(await navigator.clipboard.readText(), uri);
+  assert.equal(
+    address?.querySelector('[role="status"]')?.textContent,
+    "Copied"
+  );
 };
 
 test("the setup sheet gives the Google instructions and copies the exact callback", async () => {
@@ -97,8 +98,7 @@ test("the setup sheet gives the Google instructions and copies the exact callbac
   const sheet = document.querySelector('[role="dialog"]');
   assert.ok(sheet);
   assert.ok(sheet.textContent.includes(GOOGLE));
-  assert.match(sheet.textContent, /Redirect URI to add/u);
-  await copy(sheet, "Now", NOW);
+  await copy(sheet, NOW);
 });
 
 test.each(["needed", "set"] as const)(
@@ -106,23 +106,11 @@ test.each(["needed", "set"] as const)(
   async (state) => {
     const row = rowOf(google({ state, client_id: "app" }));
     assert.ok(row.textContent.includes(GOOGLE));
-    assert.doesNotMatch(
-      row.textContent,
-      /After the move|Sign-in address at setup|has since changed/u
-    );
-    await copy(row, "Now", NOW);
+    await copy(row, NOW);
   }
 );
 
-test("a matching record is visible without a move warning", () => {
-  const row = rowOf(
-    google({ client_id: "app", registered_redirect_uri: NOW, state: "set" })
-  );
-  assert.match(row.textContent, /Sign-in address at setup/u);
-  assert.doesNotMatch(row.textContent, /has since changed|After the move/u);
-});
-
-test("a move distinguishes the active, planned and recorded callbacks without claiming what Google allows", async () => {
+test("a planned move and an address from before stay off the page: only the one sent shows", async () => {
   const row = rowOf(
     google({
       client_id: "app",
@@ -133,20 +121,12 @@ test("a move distinguishes the active, planned and recorded callbacks without cl
     })
   );
   assert.deepEqual(
-    [...row.querySelectorAll("dt")].map((term) => term.textContent),
-    ["Now", "After the move", "Sign-in address at setup"]
+    [...row.querySelectorAll("code")].map((code) => code.textContent),
+    [NOW]
   );
-  assert.match(row.textContent, /no edit is needed/u);
-  assert.match(row.textContent, /sign-in address has since changed/u);
-  assert.match(row.textContent, /Sign-in sends this exact address/u);
-  assert.match(row.textContent, /Not in use yet/u);
-  assert.equal(row.querySelector("code")?.textContent, NOW);
-  await copy(row, "Now", NOW);
-  assert.equal([...row.querySelectorAll("code")].at(-1)?.textContent, OLD);
-  await copy(row, "After the move", NEXT);
-  assert.equal(row.querySelector("details")?.open, false);
-  assert.equal(row.querySelector("details button"), null);
-  assert.equal(row.querySelector("details")?.textContent.includes(NOW), false);
+  assert.equal(row.textContent.includes(NEXT), false);
+  assert.equal(row.textContent.includes(OLD), false);
+  await copy(row, NOW);
 });
 
 test("a service supplies its own directions, with a fallback for a missing description", () => {

@@ -3,7 +3,7 @@
 // never makes or shows a key.
 import type { useConfirm } from "@iii-dev/console-ui";
 import { LogoTile } from "console-blocks/blocks/brand-logos";
-import { CopyButton } from "console-blocks/blocks/settings";
+import { CopyButton } from "console-blocks/copy-button";
 import { Button, buttonVariants } from "console-blocks/ui/button";
 import {
   Card,

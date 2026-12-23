@@ -1,7 +1,7 @@
 // The sheets a suite's forms open in: the OAuth app's and a key's, each the kit's form in a sheet
 // (forms-02's FormSheet, with the form its own: both forms keep their secret's field out of React,
 // so they draw their own <form> and the sheet only frames it).
-import { CopyButton } from "console-blocks/blocks/settings";
+import { CopyButton } from "console-blocks/copy-button";
 import { Button } from "console-blocks/ui/button";
 import { FieldError } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";

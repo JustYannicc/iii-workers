@@ -41,22 +41,6 @@ const appRedirects = (
     !registering && client.suite !== "google" ? appLink(setup) : setup;
   const app: Mutable<AppRedirects> = { redirect: client.redirect_uri };
   if (
-    client.next_redirect_uri !== undefined &&
-    client.next_redirect_uri !== client.redirect_uri
-  ) {
-    app.next = client.next_redirect_uri;
-  }
-  if (
-    !registering &&
-    client.state === "set" &&
-    client.registered_redirect_uri !== undefined
-  ) {
-    app.recorded = client.registered_redirect_uri;
-    if (client.redirect_changed === true) {
-      app.changed = true;
-    }
-  }
-  if (
     client.suite === "google" &&
     from?.how?.includes("Authorized redirect URIs") !== true
   ) {
@@ -132,9 +116,7 @@ export const appOf = (
       result.newApp = setup;
     }
   } else {
-    const current = appRedirects(entry, from);
-    const { recorded: _recorded, changed: _changed, ...shared } = current;
-    result.givenApp = clients.length > 1 ? shared : current;
+    result.givenApp = appRedirects(entry, from);
     result.newApp = setup;
     const chosen = clients.find((client) => client.isDefault);
     if (chosen !== undefined && first.id !== "withings") {
