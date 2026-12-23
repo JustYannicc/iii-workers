@@ -8,7 +8,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
 import { keeperShown, CHECK_NOW, checkKeeper } from "../ui/src/keeper.ts";
-import { accountTitle, reconnectPlace } from "../ui/src/look.ts";
+import { accountTitle, reconnectPlace, noteOf } from "../ui/src/look.ts";
 import { catalogue } from "../ui/src/service-list.ts";
 import {
   canSignInHere,
@@ -363,7 +363,7 @@ test("Reconnect never enables an available member when all enabled members are b
   const row = suite?.accounts[0];
   assert.ok(suite && row);
   assert.equal(row.again, undefined);
-  assert.equal(row.note, blocked.connecting.not_yet);
+  assert.equal(noteOf(suite, row), blocked.connecting.not_yet);
   assert.deepEqual(reconnectPlace(suite, row), {
     onRow: false,
     inMenu: false,

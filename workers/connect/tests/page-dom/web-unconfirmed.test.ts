@@ -133,7 +133,8 @@ for (const [state, said] of [
 test("Check again that connects the account shows it connected", async () => {
   let connected = false;
   const { page, text } = await mount({
-    stands: () => (connected ? { status: "connected" } : UNCONFIRMED),
+    stands: () =>
+      connected ? { proof: "proved", status: "connected" } : UNCONFIRMED,
     answer: {
       "connect::accounts::web-check": () => {
         connected = true;

@@ -54,6 +54,7 @@ const ACCOUNT: AccountRow = {
   labels: [],
   named: false,
   needsPerson: false,
+  proof: "proved",
   on: ["Notes"],
   turnOn: [],
   who: "example.com",
@@ -82,7 +83,9 @@ const KEY: DeclaredRow = {
 const GIVEN_AT = "2026-12-19T12:00:00.000Z";
 
 /** What connect answers a paste that connected an account. */
-const [ACCOUNT_ANSWER] = sample.accounts;
+const ACCOUNT_ANSWER = sample.accounts.find(
+  ({ status }) => status === "connected"
+);
 
 /** Every state a declared row can be in, with and without an account. */
 const STATES: readonly (readonly [string, SuiteRow])[] = [
@@ -181,6 +184,16 @@ test("a copy nothing in iii reads is never Connected: Kept with what it sees, or
     label: "Needs sign-in",
     status: "error",
   });
+  // One its service refuses says so, not that all is well.
+  for (const proof of ["refused", "unpaid"] as const) {
+    const account = { ...ACCOUNT, proof };
+    const refused = row({ ...KEY, readers: "none" }, [account]);
+    assert.deepEqual(accountLook(refused, account), {
+      label: "Error",
+      status: "error",
+    });
+    assert.deepEqual(suiteLook(refused), { label: "Error", status: "error" });
+  }
   for (const [name, suite] of STATES.filter(
     ([, each]) => each.declared?.readers === "none"
   )) {

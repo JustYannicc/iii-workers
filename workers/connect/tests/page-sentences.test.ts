@@ -104,6 +104,7 @@ const ACCOUNT: AccountRow = {
   labels: [],
   named: false,
   needsPerson: false,
+  proof: "proved",
   on: ["DNS"],
   turnOn: [],
   who: "example.com",

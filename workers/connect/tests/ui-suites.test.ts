@@ -6,7 +6,12 @@ import { test } from "vitest";
 
 import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
-import { reconnectPlace, suiteLook, suitesUnder } from "../ui/src/look.ts";
+import {
+  reconnectPlace,
+  suiteLook,
+  suitesUnder,
+  noteOf,
+} from "../ui/src/look.ts";
 import { nextStep } from "../ui/src/next-step.ts";
 import {
   anotherAction,
@@ -90,7 +95,9 @@ test("a suite's accounts: the default first, with their state and why one needs 
       ["work", false, true],
     ]
   );
-  assert.equal(google.accounts[1]?.note, "Google asked for a new sign-in.");
+  const [, work] = google.accounts;
+  assert.ok(work);
+  assert.equal(noteOf(google, work), "Google asked for a new sign-in.");
   assert.deepEqual(google.accounts[0]?.on, ["Gmail", "Google Drive"]);
 });
 
@@ -118,7 +125,10 @@ test("Reconnect skips a waiting service and disappears when only that service is
   });
   assert.ok(onlyMail);
   assert.equal(onlyMail.renewalBlocked, true);
-  assert.equal(onlyMail.note, "Google asked for a new sign-in.");
+  assert.equal(
+    noteOf(google, onlyMail),
+    "This sign-in no longer works. Mail is waiting."
+  );
   assert.equal(both?.renewalBlocked, undefined);
   assert.equal(reconnectPlace(google, onlyMail).onRow, false);
   assert.equal(reconnectPlace(google, onlyMail).inMenu, false);
@@ -743,6 +753,7 @@ test("separate ways keep their own accounts and actions even when a key sorts fi
     default: true,
     identity: { id, name: id },
     labels: [],
+    proof: "proved",
     scopes: [],
     service: id,
     services: [id],

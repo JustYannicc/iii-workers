@@ -7,14 +7,20 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
+import type { Account } from "../../ui/src/suites.ts";
 import { answers, keyAccount, service } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
 
 const site = "network";
 
+interface World {
+  open: boolean;
+  status: Account["status"];
+}
+
 /** Connections opened afresh while the account's sign-in is open; `open` false once it ended. */
 const opened = async (tab?: string, checking = false) => {
-  const world = { open: true, status: "needs_sign_in" };
+  const world: World = { open: true, status: "needs_sign_in" };
   const reply = answers([]);
   const finished: unknown[] = [];
   const client = fakeConsole((id, payload) => {
@@ -29,8 +35,9 @@ const opened = async (tab?: string, checking = false) => {
         identity_unknown: _unknown,
         ...account
       } = keyAccount(site, "main");
-      const row = {
+      const row: Account = {
         ...account,
+        proof: world.status === "connected" ? "proved" : "none",
         reason: "It has not been signed in yet.",
         status: world.status,
       };

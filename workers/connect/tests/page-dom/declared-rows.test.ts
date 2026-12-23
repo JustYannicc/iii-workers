@@ -42,6 +42,7 @@ const ACCOUNT: AccountRow = {
   labels: [],
   named: false,
   needsPerson: false,
+  proof: "proved",
   on: ["Cloudflare DNS"],
   turnOn: [],
   who: "example-zone.test",

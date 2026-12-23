@@ -12,7 +12,7 @@ import {
   mcpAccountsRemoveLive,
 } from "../src/mcp-accounts.ts";
 import { listServicesLive } from "../src/services.ts";
-import { mcpUnder } from "../ui/src/mcp-accounts.ts";
+import { mcpUnder, serviceLook } from "../ui/src/mcp-accounts.ts";
 import type { McpRow } from "../ui/src/mcp-accounts.ts";
 import { catalogue } from "../ui/src/service-list.ts";
 import { mcpAccountRows, snapshot } from "../ui/src/state.ts";
@@ -157,6 +157,55 @@ test("an MCP service without an account needs nobody, even where it can't be con
   assert.deepEqual(under({ accounts: [main], guard: "missing" }), [
     "attention",
     "connected",
+  ]);
+  // Not answering just now is nothing for the person to do.
+  assert.deepEqual(under({ accounts: [main], guard: "unknown" }), [
+    "connected",
+  ]);
+  // While mcp-client is silent, connect knows no account's state (mcp-account-rows.ts).
+  const silent = { ...main, state: "unknown" } as const;
+  assert.deepEqual(
+    under({ accounts: [silent], guard: "unknown", mcp_client: "cant_check" }),
+    []
+  );
+  for (const wrong of [
+    { by: "conflict" },
+    { removal_incomplete: "remove" },
+  ] as const) {
+    assert.deepEqual(
+      under({ accounts: [{ ...silent, ...wrong }], mcp_client: "cant_check" }),
+      ["attention"]
+    );
+  }
+});
+
+test("an MCP account being checked, or not reached just now, needs nobody; a broken one beside it does", () => {
+  const main = {
+    by: "connect",
+    label: "main",
+    server: "cloudflare-main",
+  } as const;
+  for (const state of ["connecting", "unavailable", "unknown"] as const) {
+    assert.deepEqual(under({ accounts: [{ ...main, state }] }), [], state);
+    assert.deepEqual(
+      under({
+        accounts: [{ ...main, removal_incomplete: "remove", state }],
+      }),
+      ["attention"],
+      state
+    );
+    const row = {
+      accounts: [{ ...main, state }],
+      guard: "ready",
+      guard_glob: "mcp::cloudflare-*::*",
+      mcp_client: "ready",
+      service: "cloudflare",
+    } as const;
+    const idle = { checking: false, waiting: false };
+    assert.notEqual(serviceLook({ row }, idle).label, "Needs attention", state);
+  }
+  assert.deepEqual(under({ accounts: [{ ...main, state: "sign_in_again" }] }), [
+    "attention",
   ]);
 });
 

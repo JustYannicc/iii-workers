@@ -28,7 +28,6 @@ import {
   accountChanged,
   attemptEnded,
   checkAccount,
-  checkAccounts,
   checksFinished,
   inputChanged,
   signInEnded,
@@ -196,7 +195,6 @@ export const iconSources = Atom.make((get) => {
 export const CHANGES = [
   accountChanged,
   checkAccount,
-  checkAccounts,
   checksFinished,
   setDefaultAccount,
   renameAccount,
@@ -1626,7 +1624,7 @@ const forRows = <A extends ReadonlyMap<string, unknown>>(
           ? Effect.fail(new SaidHere({ message: GENERIC }))
           : read(decodeRows(asked));
       },
-      [stepsWorkersChanged, accountChanged, checkAccounts, checksFinished],
+      [stepsWorkersChanged, accountChanged, checksFinished],
       { complete: ({ all }) => all }
     ),
     (get, answered) => AsyncResult.map(get(answered), ({ rows }) => rows)
@@ -2181,12 +2179,12 @@ export const pastedWords =
     if (suite.declared?.kind === "one_time") {
       return `Given to ${suite.name}.`;
     }
-    if (suite.declared === undefined && "key_unchecked" in answer) {
-      return `The ${suite.name} key is saved.`;
+    if (!vouched(suite)) {
+      return `The ${suite.name} key is kept.`;
     }
-    return suite.declared === undefined || vouched(suite)
+    return "proof" in answer && answer.proof === "proved"
       ? `${suite.name} is connected.`
-      : `The ${suite.name} key is kept.`;
+      : `The ${suite.name} key is saved.`;
   };
 
 /** What a refused pasted key says to do next. */
@@ -2439,24 +2437,81 @@ const thenRead = <A, E, R>(write: Effect.Effect<A, E, R>) =>
     (yield* AtomRegistry).refresh(snapshot);
   });
 
+// A check may renew the sign-in first, and the service has 30 seconds to answer each.
+const CHECK_TIMEOUT = "90 seconds";
+
+/** A website's account checked in a tab of its own: anything but connected is said as why. */
+const webChecked = (at: typeof webCheckFn.input.Type) =>
+  // It opens the site in a tab, at a person's pace.
+  call(webCheckFn, at, { timeout: "150 seconds" }).pipe(
+    Effect.flatMap((answer) =>
+      answer.state === "connected"
+        ? Effect.void
+        : Effect.fail(new SaidHere({ message: checkedWords(answer) }))
+    )
+  );
+
+/** Whether an answer names nothing wrong with the account's last check. */
+const sound = ({
+  check_pending: pending,
+  last_error: failed,
+}: typeof checkAccount.output.Type): boolean =>
+  pending === undefined && failed === undefined;
+
+/** What a check says out loud once it is done; the row says the rest. */
+const checkedNow =
+  (suite: SuiteRow, who: string) =>
+  (answer: typeof checkAccount.output.Type): string => {
+    const { status } = answer;
+    // A connect from before proofs says only what did not work.
+    const { proof = sound(answer) ? "proved" : "unreachable" } = answer;
+    const person = personOf(suite, who);
+    if (status !== "connected") {
+      return `${suite.name}: ${person} needs you to sign in again.`;
+    }
+    if (proof === "proved") {
+      return `${suite.name}: ${person} works.`;
+    }
+    return proof === "refused" || proof === "unpaid"
+      ? `${suite.name}: ${person} needs attention.`
+      : `${suite.name} couldn't be checked just now.`;
+  };
+
+/**
+ * Check now on an account's row: at its service (connect::accounts::check), or for a website, in a
+ * tab of its own (connect::accounts::web-check). One for each account, so two checks at once each
+ * have their own answer.
+ */
+export const checkNow = Atom.family(
+  ({ account }: { readonly account: string; readonly service: string }) =>
+    consoleRuntime.fn<Omit<AccountAt, "account">>()(({ suite, who }) =>
+      thenRead(
+        suite.takes === "web"
+          ? forSuite(
+              suite,
+              webChecked({ account, service: suite.connect.input.service }),
+              `${suite.name}: ${personOf(suite, who)} works.`
+            )
+          : forSuiteSaying(
+              suite,
+              call(
+                checkAccount,
+                { account, service: suite.id },
+                { timeout: CHECK_TIMEOUT }
+              ),
+              checkedNow(suite, who)
+            )
+      )
+    )
+);
+
 /** Check again on a web account's row (connect::accounts::web-check). */
 export const checkAgain = consoleRuntime.fn<UnconfirmedAt>()(
   ({ account, service, suite, who }) =>
     thenRead(
       forSuite(
         suite,
-        call(
-          webCheckFn,
-          { account, service },
-          // It opens the site in a tab, at a person's pace.
-          { timeout: "150 seconds" }
-        ).pipe(
-          Effect.flatMap((answer) =>
-            answer.state === "connected"
-              ? Effect.void
-              : Effect.fail(new SaidHere({ message: checkedWords(answer) }))
-          )
-        ),
+        webChecked({ account, service }),
         `${suite.name}: ${personOf(suite, who)} is connected.`
       )
     ),

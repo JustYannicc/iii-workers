@@ -144,11 +144,12 @@ export interface AccountRow {
    * placeholder, so the row shows the account's name alone.
    */
   readonly whoUnknown?: boolean;
-  /**
-   * A key saved without a check, since its service cannot check one without using it, that no
-   * request has used yet (connect's key_unchecked): not known to work.
-   */
-  readonly unchecked?: boolean;
+  /** What shows that it works, while it needs nobody (connect's proof); absent, nothing does. */
+  readonly proof?: Account["proof"];
+  /** Connect asks no more by itself, since each check costs something. */
+  readonly checkEnded?: true;
+  /** When its service last answered a real call with this sign-in or key. */
+  readonly provedAt?: string;
   readonly isDefault: boolean;
   readonly delivers?: true;
   readonly deliveryPending?: true;
@@ -176,9 +177,17 @@ export interface AccountRow {
   readonly unconfirmed?: { readonly service: string };
   /** Every service this account has on is waiting to allow sign-in. */
   readonly renewalBlocked?: true;
-  /** Why it needs a person, or why the last check did not go through. */
-  readonly note?: string;
-  readonly pendingCheck?: { readonly checkedAt: string | undefined };
+  /** What connect told of it, for the line that says what is wrong (look.ts's noteOf). */
+  readonly told?: {
+    readonly account: Account;
+    readonly service: ServiceEntry;
+    /** Why none of its services can be connected yet. */
+    readonly waiting?: string;
+  };
+  /** Which trouble it has, where connect knows it by name. */
+  readonly trouble?: NonNullable<Account["trouble"]>;
+  /** Its sign-in is not offered for the moment, while one of the row is being checked. */
+  readonly settling?: true;
   /** The names of the suite's services it has on. */
   readonly on: readonly string[];
   readonly again: Action | undefined;
@@ -363,6 +372,8 @@ export interface SuiteRow {
   readonly id: string;
   readonly name: string;
   readonly takes: ServiceEntry["takes"];
+  /** Using a key of one of its services shows that the key works. */
+  readonly shownByUse?: true;
   readonly services: readonly {
     readonly id: string;
     readonly name: string;
@@ -541,7 +552,7 @@ const withOpenSignIn = (row: AccountRow, account: Account): AccountRow => {
   if (account.signing_in === undefined || service === undefined) {
     return row;
   }
-  const { note: _before, unconfirmed: _kept, again: over, ...rest } = row;
+  const { told: _before, unconfirmed: _kept, again: over, ...rest } = row;
   const { tab } = account.signing_in;
   const open: Mutable<OpenSignInRow> = { service };
   if (tab !== undefined) {
@@ -552,6 +563,43 @@ const withOpenSignIn = (row: AccountRow, account: Account): AccountRow => {
   }
   return { ...rest, again: undefined, openSignIn: open };
 };
+/**
+ * Whether an account is shown as connected: a real call to its service went through, and nothing
+ * since said otherwise. A service that is merely away takes nothing back.
+ */
+export const proven = ({
+  proof,
+  provedAt,
+}: Pick<AccountRow, "proof" | "provedAt">): boolean =>
+  proof === "proved" || (proof === "unreachable" && provedAt !== undefined);
+
+/**
+ * What an account's row takes of its proof. A connect from before proofs answers none: the account
+ * then reads as that connect meant it, connected but for a key it says nothing has checked.
+ */
+const proofOf = (account: Account): Pick<AccountRow, "proof" | "provedAt"> => {
+  const { checked_at: checkedAt, connected_at: connectedAt } = account;
+  if (account.proof === undefined) {
+    if (account.key_unchecked === true) {
+      return { proof: "none" };
+    }
+    return account.check_pending === true
+      ? { proof: "unreachable", provedAt: checkedAt ?? connectedAt }
+      : { proof: "proved" };
+  }
+  return account.proved_at === undefined
+    ? { proof: account.proof }
+    : { proof: account.proof, provedAt: account.proved_at };
+};
+
+const checkEndedOf = (account: Account): Pick<AccountRow, "checkEnded"> =>
+  account.check_ended === true ? { checkEnded: true } : {};
+
+/** Whether an account's check failed for a reason that stays until somebody acts. */
+export const failsUntilFixed = ({
+  proof,
+}: Pick<AccountRow, "proof">): boolean =>
+  proof === "refused" || proof === "unpaid";
 
 /**
  * What was given beside an account's key: its address, by which two accounts of one name at two
@@ -583,7 +631,7 @@ const accountRow = (
   const on = members.filter((member) => account.services.includes(member.id));
   const firstOn = on.find(canConnect);
   const waiting = notYetOf(on);
-  const note = account.reason ?? waiting ?? account.last_error;
+  const [first] = members;
   const row: Mutable<AccountRow> = {
     account: account.account,
     again: againOf(account, firstOn),
@@ -595,9 +643,10 @@ const accountRow = (
       members,
       peers
     ),
+    ...proofOf(account),
+    ...checkEndedOf(account),
     needsPerson: account.status === "needs_sign_in",
     siteBlocked: account.site_blocked === true,
-    ...(note === undefined ? {} : { note }),
     on: on.map((member) => member.name),
     turnOn: members
       .filter(
@@ -611,21 +660,20 @@ const accountRow = (
         name: member.name,
         service: member.id,
       })),
-    unchecked: account.key_unchecked === true,
     ...givenWithKey(account, members),
     inputs: on.flatMap((member) =>
       (member.inputs ?? []).map((input) => inputRow(account, member, input))
     ),
   };
-  if (
-    account.check_pending === true &&
-    note === undefined &&
-    !row.needsPerson
-  ) {
-    row.pendingCheck = {
-      checkedAt:
-        account.key_unchecked === true ? undefined : account.checked_at,
+  if (first !== undefined) {
+    row.told = {
+      account,
+      service: first,
+      ...(waiting === undefined ? {} : { waiting }),
     };
+  }
+  if (account.trouble !== undefined) {
+    row.trouble = account.trouble;
   }
   if (account.title !== undefined) {
     row.title = account.title;
@@ -1138,6 +1186,7 @@ export const signInsOf = (
             : { id: service, name, plansUrl };
         }),
         takes: first.takes,
+        ...shownByUse(sorted),
       };
       if (row.needsApp !== undefined) {
         row.accounts = row.accounts.map((account) => ({
@@ -1228,6 +1277,14 @@ export const signInsOf = (
     .filter((suite): suite is SuiteRow => suite !== undefined)
     .toSorted((a, b) => a.name.localeCompare(b.name));
 };
+
+/** Whether using one of the row's keys shows that it works. */
+const shownByUse = (
+  services: readonly ServiceEntry[]
+): Pick<SuiteRow, "shownByUse"> =>
+  services.some((service) => service.shown_by_use === true)
+    ? { shownByUse: true }
+    : {};
 
 /**
  * Group only after building each sign-in. The service named by part_of is the recommendation,

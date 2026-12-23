@@ -4,11 +4,14 @@
 
 import { ConnectionStatusLabel } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
+import { useAtomSet } from "iii-effect-ui/react";
 import { Pencil } from "lucide-react";
 import { useState } from "react";
 
-import { QUIET } from "./look.ts";
+import { CheckedLine, useNow } from "./check-again.tsx";
+import { checkedWords, QUIET, reportIsOld } from "./look.ts";
 import { OneLine } from "./one-line.tsx";
+import { checkStepAccount } from "./steps-state.ts";
 import {
   accountCalled,
   accountLook,
@@ -60,6 +63,40 @@ const RenameStepAccount = ({
         title={`Rename ${called}`}
       />
     </>
+  );
+};
+
+/** When its worker last said how the account is, with Check now, as every account's row has it. */
+const StepChecked = ({
+  account,
+  label,
+  service,
+}: {
+  account: StepAccountRow;
+  label: string;
+  service: string;
+}) => {
+  const now = useNow();
+  const check = useAtomSet(
+    checkStepAccount({ account: account.account, service }),
+    { mode: "promise" }
+  );
+  // The time a check got no answer at: said until the account has a newer one.
+  const [missed, setMissed] = useState<string | null>(null);
+  const last = account.checked_at;
+  return (
+    <CheckedLine
+      label={label}
+      onCheck={async () => {
+        setMissed((await check(null)) ? null : (last ?? ""));
+      }}
+    >
+      {checkedWords(
+        last,
+        now,
+        missed === (last ?? "") || reportIsOld(last, now)
+      )}
+    </CheckedLine>
   );
 };
 
@@ -130,6 +167,13 @@ export const AccountLine = ({
           </Button>
         </div>
       </div>
+      {running && account.status === "connected" && (
+        <StepChecked
+          account={account}
+          label={`Check ${called} at ${row.name} now`}
+          service={row.id}
+        />
+      )}
       {account.reason !== undefined && (
         <p className={QUIET}>{account.reason}</p>
       )}

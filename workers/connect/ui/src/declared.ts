@@ -5,7 +5,7 @@
 // its tests need no browser.
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 
-import { knownWho, lacksInput } from "./suites.ts";
+import { failsUntilFixed, knownWho, lacksInput, proven } from "./suites.ts";
 import type { AccountRow, Action, DeclaredRow, SuiteRow } from "./suites.ts";
 
 /** A row's status, with the words shown in place of the status's own (look.ts's Look). */
@@ -166,6 +166,7 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
       (row) =>
         row.needsPerson ||
         lacksInput(row) ||
+        failsUntilFixed(row) ||
         waitsOnPage(row) ||
         row.deliveryPending === true
     )
@@ -175,7 +176,12 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
   if (declared.kind === "one_time") {
     return isGiven(declared) ? "done" : "available";
   }
-  return suite.accounts.length > 0 ? "done" : "available";
+  if (suite.accounts.length === 0) {
+    return "available";
+  }
+  // One connect vouches for is done once its service answered, as any other row; until then it is
+  // under All alone.
+  return vouched(suite) && !suite.accounts.some(proven) ? undefined : "done";
 };
 
 /** A declared row's account's status, or none for one that reads as any other. */
@@ -196,10 +202,15 @@ export const declaredAccountLook = (
   if (waitsOnPage(row) || row.deliveryPending === true) {
     return NOT_IN_USE;
   }
-  return declared.readers === "none"
+  // One its service refuses reads as any other that is: what is wrong, not that it is kept.
+  return declared.readers === "none" && !failsUntilFixed(row)
     ? { label: "Kept", status: "disconnected" }
     : undefined;
 };
+
+/** Whether an account's badge says it can't be checked, so nothing beside it speaks of a check. */
+export const cantCheck = (suite: SuiteRow, row: AccountRow): boolean =>
+  declaredAccountLook(suite, row) === CANT_CHECK;
 
 /**
  * Whether an account can be signed in again, or given a key, on its row now. A held declared row

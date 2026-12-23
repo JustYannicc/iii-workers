@@ -394,6 +394,11 @@ test("each account says its state; only one added here offers Rename, Sign in ag
   assert.equal(page.container.querySelector("form, input"), null);
 });
 
+test("an account never says it was checked: nothing here asks its server", () => {
+  const { container } = draw(ROW, () => ({}));
+  assert.doesNotMatch(container.textContent, /Check(?:ed| now)/u);
+});
+
 test("an account that needs removal offers only Remove until it is connected again", () => {
   const page = draw(
     { ...ROW, accounts: [own("remove_and_add", "work")] },

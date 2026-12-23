@@ -1,6 +1,6 @@
 // How a key service's account reads on the Connections page, from what connect's lists answer: an
 // account whose service says nobody's name shows the name it has and nothing under it, and a key
-// nobody has checked reads Key saved, not checked (never Connected) until its first use says
+// nobody has checked reads Not checked (never Connected) until its first use says
 // whether it works, counted neither connected nor needing the person until then.
 import assert from "node:assert/strict";
 
@@ -9,6 +9,8 @@ import { test } from "vitest";
 import {
   accountLook,
   accountTitle,
+  canCheckNow,
+  checkLine,
   done,
   needsAttention,
   renameStart,
@@ -16,6 +18,7 @@ import {
   suiteLook,
   servicesOn,
   uncheckedLine,
+  noteOf,
 } from "../ui/src/look.ts";
 import { nextStep } from "../ui/src/next-step.ts";
 import { serviceRows } from "../ui/src/service-list.ts";
@@ -29,6 +32,7 @@ const EXA: ServiceEntry = {
   accounts: [],
   id: "exa",
   name: "Exa",
+  shown_by_use: true,
   sign_in_url: `${BASE}/connect/start?service=exa`,
   suite: "exa",
   suite_name: "Exa",
@@ -43,6 +47,7 @@ const exaAccount = (account: string, more: Partial<Account> = {}): Account => ({
   identity: { id: "key:0123456789abcdef", name: account },
   identity_unknown: true,
   key_unchecked: true,
+  proof: "none",
   labels: [],
   named: false,
   scopes: [],
@@ -56,7 +61,7 @@ const exaAccount = (account: string, more: Partial<Account> = {}): Account => ({
 /** The same account once a request with its key went through: no longer unchecked. */
 const workedOnce = (account: Account): Account => {
   const { key_unchecked: _unchecked, ...rest } = account;
-  return rest;
+  return { ...rest, proof: "proved", proved_at: "2026-12-20T09:05:00Z" };
 };
 
 /** The same account with an identity its service said. */
@@ -77,8 +82,7 @@ const only = (suite: SuiteRow) => {
   return row;
 };
 
-const UNCHECKED_LINE =
-  "Exa must accept the key before it can show as connected.";
+const UNCHECKED_LINE = "It shows as connected once Exa has answered.";
 
 test("an account whose service says nobody's name is titled by its name, with nothing under it", () => {
   // Named by connect from the provisional name a link starts with, as connect from before kept it.
@@ -107,10 +111,10 @@ test("an account whose service says nobody's name is titled by its name, with no
   });
 });
 
-test("a key nobody has checked reads Key saved, not checked, with when it will be, and is not counted connected", () => {
+test("a key nothing can check reads Not checked, with what changes that, and is not counted connected", () => {
   const suite = exaSuite(exaAccount("exa"));
   const row = only(suite);
-  const unchecked = { label: "Key saved, not checked", status: "disconnected" };
+  const unchecked = { label: "Not checked", status: "disconnected" };
   assert.equal(accountLook(suite, row), null);
   assert.deepEqual(suiteLook(suite), unchecked);
   assert.equal(uncheckedLine(suite), UNCHECKED_LINE);
@@ -134,14 +138,23 @@ test("after its first use a key reads Connected when it worked, or Needs sign-in
   const why =
     "Exa refused the key on its first use (HTTP 401). Paste a new one.";
   const refused = exaSuite(
-    workedOnce(exaAccount("exa", { reason: why, status: "needs_sign_in" }))
+    workedOnce(
+      exaAccount("exa", {
+        reason: why,
+        status: "needs_sign_in",
+        trouble: "key_refused",
+      })
+    )
   );
   const row = only(refused);
   assert.deepEqual(accountLook(refused, row), {
     label: "Needs sign-in",
     status: "error",
   });
-  assert.equal(row.note, why);
+  assert.equal(
+    noteOf(refused, row),
+    "Exa doesn't accept this key. Paste a new key."
+  );
   assert.equal(uncheckedLine(refused), null);
   assert.equal(
     servicesLine(countsOf(tabsOf(serviceRows([refused], [])))),
@@ -158,7 +171,8 @@ test("one checked account beside an unchecked one keeps the suite connected; eac
   assert.ok(checked && unchecked);
   assert.deepEqual(suiteLook(suite), { status: "connected" });
   assert.deepEqual(accountLook(suite, checked), { status: "connected" });
-  assert.equal(accountLook(suite, unchecked)?.label, "Key saved, not checked");
+  assert.equal(accountLook(suite, unchecked), null);
+  assert.equal(uncheckedLine(suite), UNCHECKED_LINE);
 });
 
 test("three unchecked accounts show one badge and share one explanation on the suite", () => {
@@ -317,5 +331,78 @@ test("only anonymous keys share a numbered fallback, ordered by connection time 
       "2026": "2026",
       "account-1": "reader",
     }
+  );
+});
+
+test("an open sign-in is said before any check, unless the account works meanwhile", () => {
+  const [web] = suitesOf(
+    [{ ...EXA, takes: "web" }],
+    [exaAccount("exa", { proof: "checking", signing_in: {} })]
+  );
+  assert.ok(web);
+  const waiting = "Waiting for you to sign in";
+  assert.equal(accountLook(web, only(web))?.label, waiting);
+  assert.equal(suiteLook(web).label, waiting);
+  assert.equal(checkLine(web, only(web), Date.now()), undefined);
+  assert.equal(canCheckNow(web, only(web)), false);
+  const [works] = suitesOf(
+    [{ ...EXA, takes: "web" }],
+    [workedOnce(exaAccount("exa", { signing_in: {} }))]
+  );
+  assert.ok(works);
+  assert.deepEqual(accountLook(works, only(works)), { status: "connected" });
+});
+
+test("an account not checked yet, or whose service is away, needs nobody; one its service refuses does", () => {
+  for (const [proof, needs] of [
+    ["checking", false],
+    ["unreachable", false],
+    ["none", false],
+    ["refused", true],
+    ["unpaid", true],
+  ] as const) {
+    assert.equal(
+      needsAttention(exaSuite(exaAccount("exa", { proof }))),
+      needs,
+      proof
+    );
+  }
+});
+
+test("an account nothing can check says so; only a key whose use shows it works is said to connect", () => {
+  const account = exaAccount("exa");
+  const { shown_by_use: _use, ...unshown } = EXA;
+  for (const takes of ["sign_in", "key"] as const) {
+    const [suite] = suitesOf([{ ...unshown, takes }], [account]);
+    assert.ok(suite);
+    assert.equal(
+      uncheckedLine(suite),
+      "Nothing here can check this account yet.",
+      takes
+    );
+  }
+  assert.equal(uncheckedLine(exaSuite(account)), UNCHECKED_LINE);
+});
+
+test("beside a connect that answers no proof, an account reads as it did before", () => {
+  const { proof: _proof, ...unchecked } = exaAccount("exa");
+  const before = exaSuite(unchecked);
+  assert.equal(suiteLook(before).label, "Not checked");
+  const { key_unchecked: _unchecked, ...working } = unchecked;
+  const plain = exaSuite(working);
+  assert.deepEqual(suiteLook(plain), { status: "connected" });
+  assert.equal(done(plain), true);
+  assert.equal(checkLine(plain, only(plain), Date.now()), undefined);
+  const pending = exaSuite({ ...working, check_pending: true });
+  assert.deepEqual(suiteLook(pending), { status: "connected" });
+  assert.match(
+    checkLine(pending, only(pending), Date.now()) ?? "",
+    /^Couldn't check just now\./u
+  );
+  const failed = exaSuite({ ...working, last_error: "Exa answered 500." });
+  assert.deepEqual(suiteLook(failed), { status: "connected" });
+  assert.equal(
+    noteOf(failed, only(failed)),
+    "Exa couldn't be checked just now."
   );
 });
