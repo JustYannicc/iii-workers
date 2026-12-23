@@ -178,7 +178,8 @@ export const accountWords = (
     name: service.suite_name,
     offers,
   };
-  if (account.trouble !== undefined) {
+  // An address the server doesn't allow comes first: no other key or sign-in would help.
+  if (account.trouble !== undefined && account.site_blocked !== true) {
     return TROUBLES[account.trouble](told);
   }
   if (account.status === "needs_sign_in") {

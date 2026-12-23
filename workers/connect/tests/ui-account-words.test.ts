@@ -446,3 +446,40 @@ test("an account keeps its words while the sign-in of another is being checked",
   assert.equal(noteOf(suite, { ...waits, settling: true }), noteOf(suite, row));
   assert.equal(noteOf(suite, waits), "This sign-in no longer works.");
 });
+
+test("the day an account was connected is never said to be when it was last checked", () => {
+  // From before connect kept when a check went through: all it knows then is when it was connected.
+  const { connected_at: connected } = ACCEPTED;
+  const linesOf = (more: Partial<Account>) =>
+    shown(KINDS["a sign-in"], { proved_at: connected, ...more });
+  const missed = linesOf({ proof: "unreachable" });
+  // Connected, whose badge has no words of its own.
+  assert.equal(missed.badge, undefined);
+  assert.deepEqual(missed.lines, ["Couldn't check just now. We'll try again."]);
+  for (const proof of ["refused", "unpaid"] as const) {
+    assert.doesNotMatch(linesOf({ proof }).lines.join(" "), /Last/u, proof);
+  }
+  assert.doesNotMatch(
+    linesOf({ proof: "unreachable", trouble: "saved_unreadable" }).lines.join(
+      " "
+    ),
+    /Last/u
+  );
+  // Checked since, it says so again, and one just connected was asked then.
+  assert.deepEqual(
+    linesOf({ proof: "unreachable", proved_at: EARLIER }).lines,
+    ["Couldn't check just now. Last checked 3 hours ago."]
+  );
+  assert.match(linesOf({ proof: "proved" }).lines.join(" "), /^Checked /u);
+});
+
+test("an address the server doesn't allow is said before an older trouble", () => {
+  const blocked = "Exa's address isn't allowed on this server any more.";
+  const { lines } = shown(KINDS["a key"], {
+    reason: blocked,
+    site_blocked: true,
+    status: "needs_sign_in",
+    trouble: "key_refused",
+  });
+  assert.deepEqual(lines, [blocked]);
+});
