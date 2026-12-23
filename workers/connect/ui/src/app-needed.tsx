@@ -74,6 +74,13 @@ const whyNotApp = (
   return site === "" ? "Give the site the app was made at." : null;
 };
 
+/** What a suite's first app is called: a person names one only to tell it from another. */
+export const firstAppName = (suiteName: string): string =>
+  suiteName
+    .replaceAll(/[^A-Za-z0-9 .&'+()-]/gu, "")
+    .trim()
+    .slice(0, 48) || "App";
+
 /** What a save says when the page blanked a pasted secret that was never sent. */
 const CLEARED = "The secret was cleared for safety. Paste it again.";
 
@@ -135,6 +142,94 @@ const ClientOptions = ({
   </>
 );
 
+/** What the form hands on: only what was given. */
+const appInput = (typed: {
+  clientId: string;
+  clientRef: string | undefined;
+  makeDefault: boolean;
+  name: string;
+  secret: string;
+  site: string | undefined;
+}): AppInput => {
+  const app: Mutable<AppInput> = {
+    clientId: typed.clientId.trim(),
+    name: typed.name.trim(),
+  };
+  if (typed.clientRef !== undefined) {
+    app.clientRef = typed.clientRef;
+  }
+  if (typed.secret !== "") {
+    app.secret = typed.secret;
+  }
+  if (typed.site !== undefined) {
+    app.site = typed.site;
+  }
+  if (typed.makeDefault) {
+    app.makeDefault = true;
+  }
+  return app;
+};
+
+/** One labelled line of the form. */
+const TextLine = ({
+  children,
+  id,
+  input: TextInput,
+  label,
+  onText,
+  ...field
+}: Pick<ControlInputProps, "disabled" | "placeholder"> & {
+  children?: ReactNode;
+  id: string;
+  input: AppControls["Input"];
+  label: string;
+  onText: (text: string) => void;
+  value: string;
+}) => (
+  <div className="flex flex-col gap-2">
+    <label className={LABEL} htmlFor={id}>
+      {label}
+    </label>
+    <TextInput
+      autoComplete="off"
+      {...field}
+      id={id}
+      onChange={(event) => {
+        onText(event.currentTarget.value);
+      }}
+    />
+    {children}
+  </div>
+);
+
+/** What the form is for, and the address to allow at the service. */
+const Introduction = ({
+  client,
+  Copy,
+  name,
+  needs,
+}: {
+  client: OAuthApp | undefined;
+  Copy: AppControls["Copy"];
+  name: string;
+  needs: AppRedirects;
+}) => (
+  <>
+    <p className="text-muted-foreground text-sm text-pretty">
+      {client === undefined
+        ? `Enter the client ID of your OAuth app at ${name}. Add the client secret if the app uses one.`
+        : `Edit ${client.name} for ${name}. Its secret is never shown.`}
+    </p>
+    {client?.usable === false ? (
+      <p className="text-muted-foreground text-sm">
+        This client belongs to a previous sign-in address.
+      </p>
+    ) : (
+      <RedirectUris app={client?.redirects ?? needs} Copy={Copy} />
+    )}
+  </>
+);
+
 export const AppForm = ({
   name,
   needs,
@@ -145,6 +240,7 @@ export const AppForm = ({
   pending = false,
   client,
   firstClient = false,
+  saveLabel,
 }: {
   name: string;
   needs: AppRedirects;
@@ -158,8 +254,13 @@ export const AppForm = ({
   client?: OAuthApp | undefined;
   /** The first client at a site becomes the default automatically. */
   firstClient?: boolean;
+  /** What the button says, when saving is not all it does. */
+  saveLabel?: string;
 }) => {
-  const [clientName, setClientName] = useState(client?.name ?? "");
+  const asksName = client !== undefined || !firstClient;
+  const [clientName, setClientName] = useState(
+    client?.name ?? (firstClient ? firstAppName(name) : "")
+  );
   const [clientId, setClientId] = useState(client?.clientId ?? "");
   const [site, setSite] = useState("");
   const [makeDefault, setMakeDefault] = useState(false);
@@ -195,22 +296,14 @@ export const AppForm = ({
     }
     clearedRef.current = false;
     setProblem(null);
-    const app: Mutable<AppInput> = {
-      clientId: clientId.trim(),
-      name: clientName.trim(),
-    };
-    if (client !== undefined) {
-      app.clientRef = client.ref;
-    }
-    if (secret !== "") {
-      app.secret = secret;
-    }
-    if (given !== undefined) {
-      app.site = given;
-    }
-    if (makeDefault && !firstClient) {
-      app.makeDefault = true;
-    }
+    const app = appInput({
+      clientId,
+      clientRef: client?.ref,
+      makeDefault: makeDefault && !firstClient,
+      name: clientName,
+      secret,
+      site: given,
+    });
     void send(async () => {
       await onSave(app);
     });
@@ -218,61 +311,36 @@ export const AppForm = ({
   return (
     <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
-        <p className="text-muted-foreground text-sm text-pretty">
-          {client === undefined
-            ? `Enter the client ID of your OAuth app at ${name}. Add the client secret if the app uses one.`
-            : `Edit ${client.name} for ${name}. Its secret is never shown.`}
-        </p>
-        {client?.usable === false ? (
-          <p className="text-muted-foreground text-sm">
-            This client belongs to a previous sign-in address.
-          </p>
-        ) : (
-          <RedirectUris app={client?.redirects ?? needs} Copy={Copy} />
-        )}
-        <div className="flex flex-col gap-2">
-          <label className={LABEL} htmlFor={`${id}-name`}>
-            Client name
-          </label>
-          <TextInput
-            autoComplete="off"
+        <Introduction client={client} Copy={Copy} name={name} needs={needs} />
+        {asksName && (
+          <TextLine
             id={`${id}-name`}
-            onChange={(event) => {
-              setClientName(event.currentTarget.value);
-            }}
+            input={TextInput}
+            label="Client name"
+            onText={setClientName}
             placeholder="For example, personal or work"
             value={clientName}
           />
-        </div>
-        <div className="flex flex-col gap-2">
-          <label className={LABEL} htmlFor={`${id}-client`}>
-            Client ID
-          </label>
-          <TextInput
-            autoComplete="off"
-            disabled={client !== undefined && client.accounts.length > 0}
-            id={`${id}-client`}
-            onChange={(event) => {
-              setClientId(event.currentTarget.value);
-            }}
-            placeholder="The app's client ID"
-            value={clientId}
-          />
-        </div>
+        )}
+        <TextLine
+          disabled={client !== undefined && client.accounts.length > 0}
+          id={`${id}-client`}
+          input={TextInput}
+          label="Client ID"
+          onText={setClientId}
+          placeholder="The app's client ID"
+          value={clientId}
+        />
         {client === undefined && needs.site !== undefined && (
-          <div className="flex flex-col gap-2">
-            <label className={LABEL} htmlFor={`${id}-site`}>
-              {needs.site}
-            </label>
-            <TextInput
-              id={`${id}-site`}
-              onChange={(event) => {
-                setSite(event.currentTarget.value);
-              }}
-              value={site}
-            />
+          <TextLine
+            id={`${id}-site`}
+            input={TextInput}
+            label={needs.site}
+            onText={setSite}
+            value={site}
+          >
             <GetIt from={needs.siteFrom} what="the site" />
-          </div>
+          </TextLine>
         )}
         <ClientOptions
           client={client}
@@ -293,7 +361,7 @@ export const AppForm = ({
       </div>
       <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
         <SaveButton disabled={busy || pending} type="submit">
-          {client === undefined ? "Add client" : "Save changes"}
+          {saveLabel ?? (client === undefined ? "Add client" : "Save changes")}
         </SaveButton>
       </div>
     </form>
@@ -308,6 +376,7 @@ export const AppNeeded = ({
   onSave,
   footer,
   pending = false,
+  saveLabel,
 }: {
   suite: SuiteRow;
   controls: AppControls;
@@ -318,9 +387,11 @@ export const AppNeeded = ({
   footer?: ReactNode;
   /** Whether the page has a save of this app in flight already. */
   pending?: boolean;
+  saveLabel?: string;
 }) =>
   suite.needsApp === undefined ? null : (
     <AppForm
+      {...(saveLabel === undefined ? {} : { saveLabel })}
       controls={controls}
       footer={footer}
       pending={pending}

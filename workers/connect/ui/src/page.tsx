@@ -41,6 +41,7 @@ import {
   inBrowserOf,
   opensTab,
 } from "./here.ts";
+import type { SignInWay } from "./here.ts";
 import { accountTitle, renameInput, unconfirmedAt } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import {
@@ -54,7 +55,7 @@ import type { ConsoleUi } from "./register.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
 import { catalogue } from "./service-list.ts";
 import { Services } from "./services.tsx";
-import { BROWSER_PAGE, consoleOf } from "./sign-in-tab.ts";
+import { BROWSER_PAGE, openedAhead } from "./sign-in-tab.ts";
 import type { Panels } from "./sign-in-tab.ts";
 import {
   announcement as said,
@@ -496,6 +497,46 @@ export const AccountsPage = ({
   );
   // Promises, so a form that sends a credential stays inert until its call settles.
   const discard = useAtomSet(removeApp, { mode: "promise" });
+  // Where a click's sign-in goes, with the tab it needs opened here, inside the click.
+  const signInFrom = useCallback(
+    (suite: SuiteRow, action: Action, way: SignInWay): SignInStart => {
+      const given: Mutable<SignInStart> = { action, suite };
+      if (panels !== undefined) {
+        given.panels = panels;
+      }
+      // startSignIn goes where the page chose: iii's browser when asked with no tab, else the tab
+      // opened here, in the click; a web account's sign-in opens iii's Browser panel and no tab.
+      const here = goesHere(readiness, suite, action, way);
+      const inBrowser = inBrowserOf(way);
+      if (suite.providerTab === true) {
+        given.confirm = confirm;
+      }
+      if (here && inBrowser !== undefined) {
+        given.inBrowser = inBrowser;
+      } else if (suite.providerTab === true) {
+        // The confirmation click opens the provider tab, and a refusal opens nothing. With no
+        // question to come, this click is the last one a tab can open in.
+        given.browser =
+          action.confirmed === true
+            ? openedAhead(ui.openTab())
+            : {
+                console: ui.consoleAddress(),
+                host: window.location.hostname,
+                open: () => window.open("", "_blank"),
+              };
+      } else if (opensTab(readiness, suite, action, way)) {
+        given.browser = ui.openTab();
+      }
+      if (suite.byCode === true) {
+        given.console = ui.consoleAddress();
+      }
+      setClickedHere((earlier) =>
+        afterClick(earlier, suite, here ? action : undefined)
+      );
+      return given;
+    },
+    [confirm, panels, readiness, ui]
+  );
   const save = useAtomSet(saveApp, { mode: "promise" });
   const link = useAtomSet(linkKeyHere, { mode: "promise" });
   const askConsent = useAtomSet(consentHere, { mode: "promise" });
@@ -573,8 +614,38 @@ export const AccountsPage = ({
           );
         });
       },
+      saveAppAndSignIn: async (suite, { secret, ...app }) => {
+        await sends.run(appSend(suite), async () => {
+          const input: Mutable<Action["input"]> = { ...suite.connect.input };
+          if (app.site !== undefined) {
+            input.site = app.site.toLowerCase();
+          }
+          // The form showed the address to allow, beside the button the person pressed.
+          const action: Action = { ...suite.connect, confirmed: true, input };
+          const given = {
+            ...app,
+            signIn: signInFrom(suite, action, "here"),
+            suite,
+          };
+          await save(
+            secret === undefined
+              ? given
+              : { ...given, secret: pastedOnce(secret) }
+          );
+        });
+      },
     }),
-    [askConsent, discard, forgetOne, giveOne, link, putAway, save, sends]
+    [
+      askConsent,
+      discard,
+      forgetOne,
+      giveOne,
+      link,
+      putAway,
+      save,
+      sends,
+      signInFrom,
+    ]
   );
 
   const setDefault = useAtomSet(makeDefault);
@@ -675,39 +746,9 @@ export const AccountsPage = ({
       ) {
         return;
       }
-      const given: Mutable<SignInStart> = { action, suite };
-      if (panels !== undefined) {
-        given.panels = panels;
-      }
-      // startSignIn goes where the page chose: iii's browser when asked with no tab, else the tab
-      // opened here, in the click; a web account's sign-in opens iii's Browser panel and no tab.
-      const here = goesHere(readiness, suite, action, way);
-      const inBrowser = inBrowserOf(way);
-      if (suite.providerTab === true) {
-        given.confirm = confirm;
-      }
-      if (here && inBrowser !== undefined) {
-        given.inBrowser = inBrowser;
-      } else if (suite.providerTab === true) {
-        // The confirmation click opens the provider tab. A refusal opens nothing.
-        given.browser = {
-          console: consoleOf(window.location),
-          host: window.location.hostname,
-          open: () => window.open("", "_blank"),
-        };
-      } else if (opensTab(readiness, suite, action, way)) {
-        given.browser = ui.openTab();
-      }
-      const { console } = ui.openTab();
-      if (suite.byCode === true && console !== undefined) {
-        given.console = console;
-      }
-      setClickedHere((earlier) =>
-        afterClick(earlier, suite, here ? action : undefined)
-      );
-      start(given);
+      start(signInFrom(suite, action, way));
     },
-    [confirm, opening, panels, readiness, start, ui]
+    [opening, signInFrom, start]
   );
 
   const onContinue = useCallback(

@@ -132,6 +132,9 @@ export const AppSheet = ({
         footer={<Said problem={problem} />}
         onSave={onSave}
         pending={pending}
+        saveLabel={
+          suite.choices === undefined ? "Save and sign in" : "Save and continue"
+        }
         suite={suite}
       />
     </FormFrame>

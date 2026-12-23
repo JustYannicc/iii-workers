@@ -38,6 +38,7 @@ const draw = (suite: SuiteRow) => {
           putAwayInputs: () => assert.fail("nothing is put away"),
           removeApp: unexpected,
           saveApp: unexpected,
+          saveAppAndSignIn: unexpected,
         },
         manage: {
           bringIn: unexpected,
