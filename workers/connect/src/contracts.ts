@@ -3051,6 +3051,17 @@ export const mcpClientsShown = defineFunction({
   visibility: ["app"],
 });
 
+/** What the person calls an account mcp-client or a worker signs in: one line, for the page only. */
+const ShownTitle = Schema.String.check(
+  Schema.isTrimmed(),
+  Schema.isMinLength(1),
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[^\p{Cc}]*$/u)
+).annotate({
+  description:
+    "The name the page shows for it: 1 to 64 characters, trimmed, without control characters.",
+});
+
 /** Why connect did not do what the page asked of an MCP account (`connect::mcp-accounts::*`). */
 export const McpAccountWhy = Schema.Literals([
   "not_mcp_client",
@@ -3067,6 +3078,7 @@ export const McpAccountWhy = Schema.Literals([
   "not_connects",
   "sign_in_unavailable",
   "removal_incomplete",
+  "title_taken",
 ]);
 export type McpAccountWhy = typeof McpAccountWhy.Type;
 
@@ -3102,6 +3114,7 @@ const MCP_ACCOUNT_WORDS: Readonly<Record<McpAccountWhy, string>> = {
   set_up_by_hand:
     "An entry of that name was set up by hand in mcp-client, so connect leaves it alone.",
   sign_in_unavailable: "The sign-in could not be started.",
+  title_taken: "Another account of this service already has that name.",
   unsupported:
     "This server's mcp-client can't add or remove accounts yet: it needs a newer mcp-client.",
 };
@@ -3314,6 +3327,10 @@ export const mcpAccountsList = defineFunction({
         accounts: Schema.Array(
           Schema.Struct({
             label: Schema.String,
+            title: Schema.optionalKey(Schema.String).annotate({
+              description:
+                "The name the person gave it with Rename, when they did.",
+            }),
             server: Schema.String.annotate({
               description:
                 "Its entry's name in mcp-client, <service>-<label>, such as example-work.",
@@ -3382,6 +3399,21 @@ export const mcpAccountsSignOut = defineFunction({
   // Ends the person's own session in mcp-client; reaches nobody else.
   onBehalf: "nobody_else",
   output: Schema.Struct({ state: McpAccountState }),
+  visibility: ["app"],
+});
+
+/** `connect::mcp-accounts::rename`: the name the page shows for an account connect added. */
+export const mcpAccountsRename = defineFunction({
+  callers: "app",
+  description:
+    "For connect's own page: keeps the name the page shows for an account connect added. Its label, its entry in mcp-client and its sign-in stay as they are. title_taken when another account of the service shows that name already.",
+  error: Schema.Union([UnknownService, McpAccountRefused]),
+  id: "connect::mcp-accounts::rename",
+  input: Schema.Struct({ ...McpAccountRef.fields, title: ShownTitle }),
+  internal: true,
+  // The person's own name for their own account, kept by connect; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ renamed: Schema.Literal(true) }),
   visibility: ["app"],
 });
 
@@ -4992,17 +5024,6 @@ export const stepsCancel = defineFunction({
   visibility: ["app"],
 });
 
-/** What the person calls an account a worker signs in: one line, shown on the page only. */
-const StepAccountTitle = Schema.String.check(
-  Schema.isTrimmed(),
-  Schema.isMinLength(1),
-  Schema.isMaxLength(64),
-  Schema.isPattern(/^[^\p{Cc}]*$/u)
-).annotate({
-  description:
-    "The name the page shows for it: 1 to 64 characters, trimmed, without control characters.",
-});
-
 export const stepsRename = defineFunction({
   callers: "app",
   description:
@@ -5011,7 +5032,7 @@ export const stepsRename = defineFunction({
   input: Schema.Struct({
     account: AccountLabel,
     service: ServiceId,
-    title: StepAccountTitle,
+    title: ShownTitle,
   }),
   internal: true,
   // The person's own name for their own account, kept by connect; it reaches nobody else.
