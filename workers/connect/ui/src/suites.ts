@@ -399,6 +399,8 @@ export interface SuiteRow {
    * says Sign in with Amazon, and an account that needs it says Sign in again.
    */
   readonly signInWith?: string;
+  /** The sign-in lets iii act as the person everywhere on the service. */
+  readonly actsAsPerson?: ServiceEntry["acts_as_person"];
   /** Removing an account also ends its sign-in at the provider. */
   readonly removalEnds?: true;
   /** The person approves its sign-in with a code, which the row shows: no tab of connect's opens. */
@@ -967,6 +969,9 @@ const deviceWayOf = (first: ServiceEntry): Partial<SuiteRow> => {
   }
   if (first.sign_in_by_code === true) {
     way.byCode = true;
+  }
+  if (first.acts_as_person !== undefined) {
+    way.actsAsPerson = first.acts_as_person;
   }
   if (first.removal_ends_sign_in === true) {
     way.removalEnds = true;

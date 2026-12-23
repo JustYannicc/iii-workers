@@ -35,8 +35,12 @@ const GITHUB = {
     owner: "running" as const,
     readers: "owner" as const,
   },
+  acts_as_person: { deletes_repositories: true },
   sign_in_by_code: true as const,
 };
+/** Said on GitHub's row, and on no other's. */
+const RIGHTS =
+  "iii can then do everything you can on GitHub, deleting repositories included.";
 
 const started = (use: Started["use"], link: string): Started => ({
   account: "main",
@@ -124,6 +128,8 @@ for (const [row, press, opens, use, link, does, says] of [
       page.button(press);
     });
     assert.equal(page.button(press).querySelector("svg"), null);
+    // What it gives iii, before the press and beside the code: both before anybody can approve it.
+    assert.equal(page.text().includes(RIGHTS), row === GITHUB);
     assert.doesNotMatch(page.text(), /new tab/u);
     await page.press(press);
     const anchor = await vi.waitFor(() => {
@@ -134,6 +140,7 @@ for (const [row, press, opens, use, link, does, says] of [
       return found;
     });
     assert.match(page.text(), does);
+    assert.equal(page.text().includes(RIGHTS), row === GITHUB);
     assert.match([...page.said.values()].join("\n"), says);
     assert.equal(anchor.getAttribute("href"), link);
     assert.deepEqual(page.tabs, []);
