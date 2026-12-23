@@ -36,6 +36,12 @@
 // CONNECT_GITHUB_SOCKET Where connect listens for the service on this machine that may have the
 //                      GitHub login made with gh: an absolute path in a folder only the two can
 //                      enter (github-socket.ts). Unset: nowhere.
+// CONNECT_GITHUB_RUNNER_SOCKET Where connect listens for the service on this machine that runs
+//                      GitHub's jobs: an absolute path in a folder of its own only that service
+//                      can enter (github-runner-socket.ts). Unset: nowhere.
+// CONNECT_GITHUB_RUNNER_REPOSITORIES The private repositories a runner may be registered at, JSON
+//                      by full name with GitHub's number of each: {"owner/name": 123}. Unset or
+//                      empty: none, and no socket.
 import { Context, Layer, Schema } from "effect";
 
 import { publicAddress } from "./addresses.ts";
