@@ -158,10 +158,7 @@ export const AppConnection = ({ app }: { app: Installation }) => {
           )}
       {app.worker === "onepassword" &&
         app.status?.state === "needs_attention" && (
-          <p className={QUIET}>
-            The server owner sets up access to 1Password. After setup or
-            renewal, choose Check now.
-          </p>
+          <p className={QUIET}>Once that is done, choose Check now.</p>
         )}
     </ConnectionRow>
   );

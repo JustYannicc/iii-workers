@@ -247,9 +247,6 @@ export const suiteLook = (suite: SuiteRow): Look => {
       ? NEEDS_ATTENTION
       : NEEDS_SIGN_IN;
   }
-  if (suite.needsApp !== undefined) {
-    return { label: "Needs an app", status: "error" };
-  }
   if (suite.otherWays?.some(done) === true) {
     return { label: "Connected another way", status: "connected" };
   }
@@ -292,8 +289,7 @@ export const reconnectPlace = (
 };
 
 /**
- * Whether a suite needs the person: an app to give, an account to sign in again, or an input asked
- * for now; a declared row by where it stands (declaredStanding).
+ * Whether a suite needs the person: an account to sign in again, or an input asked for now; a declared row by where it stands (declaredStanding).
  */
 export const needsAttention = (suite: SuiteRow): boolean => {
   const standing = declaredStanding(suite);
@@ -302,7 +298,9 @@ export const needsAttention = (suite: SuiteRow): boolean => {
   }
   return (
     suite.notYet === undefined &&
-    (suite.needsApp !== undefined ||
+    // A service nobody connected yet needs nobody: its app is the first step of connecting it.
+    // One with accounts that lost its app cannot sign any of them in again.
+    ((suite.needsApp !== undefined && suite.accounts.length > 0) ||
       suite.accounts.some(
         (row) =>
           row.needsPerson || waitsOnPage(row) || row.inputs.some(wantedNow)

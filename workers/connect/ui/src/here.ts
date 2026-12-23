@@ -85,8 +85,10 @@ export const hereNotes = (
   fallen: boolean
 ): HereNotes => {
   const why = readiness.get(suite.id)?.why;
-  // Nothing where the row offers no sign-in at all, or shows its code itself.
+  // Nothing where the row offers no sign-in at all, or shows its code itself, nor once an account
+  // is there: it signed in that way.
   const signsIn =
+    suite.accounts.length === 0 &&
     suite.byCode !== true &&
     suite.notYet === undefined &&
     suite.needsApp === undefined &&

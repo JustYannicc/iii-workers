@@ -74,13 +74,34 @@ export const useClientChoice = (suite: SuiteRow, site?: string) => {
   };
 };
 
+/**
+ * Whether a sole client still has to be picked: an existing account can have lost its old one, and
+ * then only an explicit pick moves it to this one on its next sign-in.
+ */
+const needsPick = (
+  suite: SuiteRow,
+  only: OAuthApp,
+  account: string | undefined,
+  site: string | undefined
+): boolean => {
+  if (account !== undefined) {
+    return !only.accounts.includes(account);
+  }
+  return site === undefined
+    ? !suite.accounts.every((row) => only.accounts.includes(row.account))
+    : !only.isDefault;
+};
+
 /** Let a person select a client for the next sign-in, or keep Connect's default behavior. */
 export const OAuthClientPicker = ({
+  account,
   suite,
   site,
   value,
   onChange,
 }: {
+  /** The account it signs in again, on that account's row; none for a new one. */
+  account?: string;
   suite: SuiteRow;
   site?: string | undefined;
   value: string | undefined;
@@ -88,13 +109,9 @@ export const OAuthClientPicker = ({
 }) => {
   const clients = clientsAt(suite, site);
   const [first] = clients;
-  // An existing account can have lost its old client. Even a sole remaining client
-  // then needs an explicit pick to move the account on its next sign-in.
   if (
     first === undefined ||
-    (site === undefined &&
-      clients.length === 1 &&
-      suite.accounts.every((row) => first.accounts.includes(row.account)))
+    (clients.length === 1 && !needsPick(suite, first, account, site))
   ) {
     return null;
   }
@@ -160,7 +177,9 @@ export const AccountClient = ({
   suite: SuiteRow;
 }) => {
   const client = clientForAccount(suite, row.account);
-  return client === undefined ? null : (
+  // With one app there is nothing to tell apart, unless it no longer works.
+  const says = (suite.clients ?? []).length > 1 || client?.usable === false;
+  return client === undefined || !says ? null : (
     <p className="text-muted-foreground text-sm text-pretty">
       OAuth app: <span className="text-foreground">{client.name}</span>
       {client.site !== undefined && ` · ${client.site}`}

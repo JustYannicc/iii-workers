@@ -55,7 +55,7 @@ Atlassian lets no app register itself for its REST APIs, so whoever runs the eng
 1. **Create → OAuth 2.0 integration.** Under **Permissions** add the **User identity API** (scope `read:me`) and the **Jira API** with the scopes [below](#scopes). Add the scopes of Confluence and Service Management too when those workers are used; each product's sign-in asks only for its own.
 2. **Authorization → Callback URL**: the address `connect::clients::list` shows, `<public_url>/connect/callback`. Atlassian takes HTTPS only.
 3. **Distribution**: turn sharing on, or only the app's owner can sign in.
-4. Give connect the app on the Connections page in iii's console: under **Needs an app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
+4. Give connect the app on the Connections page in iii's console: **Set up the app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
 Open **Connections** in iii's console. For a new account, choose **Connect Atlassian** and sign in. The list that opens has the services to ask for ticked. If Jira is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Atlassian. Older accounts may need to grant the additional permissions here too.
 
@@ -337,7 +337,7 @@ Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads 
 node workers/jira/tests/stand-in.ts 4610
 ATLASSIAN_STAND_IN=http://127.0.0.1:4610 pnpm --filter connect dev
 ATLASSIAN_STAND_IN=http://127.0.0.1:4610 pnpm --filter jira dev
-# On the scratch engine console's Connections page, under Atlassian's Needs an app: client ID
+# On the scratch engine console's Connections page, Atlassian's Set up the app: client ID
 # stand-in, any secret (connect::clients::set answers that page alone).
 pnpm call connect::pages::start '{"headers":{},"query_params":{"service":"jira","account":"proof"}}'
 # open the location it answers; the stand-in sends it back to connect's callback

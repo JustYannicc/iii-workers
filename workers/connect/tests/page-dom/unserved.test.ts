@@ -41,6 +41,7 @@ const draw = (failure?: RemovalFailure) => {
     container.remove();
   });
   const asked: string[] = [];
+  const told: unknown[] = [];
   let answer = false;
   const render = (rows: (typeof notes)[]) => {
     act(() => {
@@ -48,8 +49,9 @@ const draw = (failure?: RemovalFailure) => {
         createElement(ConsolePage, {
           host: client,
           children: createElement(DescriptionRemoval, {
-            confirm: async ({ title }) => {
+            confirm: async ({ description, title }) => {
               asked.push(title);
+              told.push(description);
               return await Promise.resolve(answer);
             },
             children: rows.map((row) =>
@@ -69,7 +71,7 @@ const draw = (failure?: RemovalFailure) => {
       await Promise.resolve();
     });
   };
-  return { asked, calls: client.calls, click, container, render };
+  return { asked, calls: client.calls, click, container, render, told };
 };
 
 test("Remove asks once, respects Cancel and reports success after the last row goes", async () => {
@@ -77,16 +79,18 @@ test("Remove asks once, respects Cancel and reports success after the last row g
   page.render([notes]);
   assert.match(
     page.container.textContent,
-    /Inactive listing for Notes .*No running app offers this sign-in/u
+    /Notes \(notes\) isn't available right now\./u
   );
   assert.equal(page.container.querySelectorAll("button, a, input").length, 1);
   await page.click(false);
   assert.deepEqual(page.calls, []);
   await page.click(true);
   assert.deepEqual(page.asked, [
-    "Remove the inactive listing for Notes (notes)?",
-    "Remove the inactive listing for Notes (notes)?",
+    "Remove Notes (notes) from the list?",
+    "Remove Notes (notes) from the list?",
   ]);
+  // Removing deletes what the service handed out, so the question says it.
+  assert.match(String(page.told[0]), /credentials .* are taken back/u);
   assert.deepEqual(page.calls, [
     {
       functionId: "connect::services::remove",
@@ -96,7 +100,7 @@ test("Remove asks once, respects Cancel and reports success after the last row g
   page.render([]);
   assert.equal(
     page.container.textContent,
-    "Removed the inactive listing for Notes (notes)."
+    "Removed Notes (notes) from the list."
   );
 });
 
@@ -110,7 +114,7 @@ test("a kept service says why in the page's words and stays on the list", async 
   await page.click(true);
   assert.match(
     page.container.textContent,
-    /Kept Notes \(notes\): accounts still use this sign-in and nothing on this server has claimed it yet\. Start the part of the server it came with, then remove it here\./u
+    /Notes \(notes\) stays on the list: accounts still use it\./u
   );
   assert.doesNotMatch(page.container.textContent, /not for display/u);
   assert.equal(page.container.querySelector("button")?.disabled, false);

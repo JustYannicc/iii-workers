@@ -181,7 +181,7 @@ test("one searchable list includes installed apps, sign-ins and inactive listing
   find("old cal");
   assert.ok(
     list()?.querySelector(
-      '[aria-label="Remove inactive listing for Old calendar (old)"]'
+      '[aria-label="Remove Old calendar (old) from the list"]'
     )
   );
   find("personal");
@@ -226,16 +226,14 @@ test.each(["needed", "set"] as const)(
 test("a stale description with a live service’s name stays out of Connected", async () => {
   const { container, calls, prompts } = await mount();
   const remove = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Remove inactive listing for WhatsApp (old-chat)"]'
+    '[aria-label="Remove WhatsApp (old-chat) from the list"]'
   );
   assert.ok(remove);
   await act(async () => {
     remove.click();
     await Promise.resolve();
   });
-  assert.deepEqual(prompts, [
-    "Remove the inactive listing for WhatsApp (old-chat)?",
-  ]);
+  assert.deepEqual(prompts, ["Remove WhatsApp (old-chat) from the list?"]);
   assert.equal(
     calls.some(({ functionId }) => functionId === "connect::services::remove"),
     false
@@ -252,5 +250,5 @@ test("a stale description with a live service’s name stays out of Connected", 
   );
   assert.ok(panel);
   assert.match(panel.textContent, /WhatsApp/u);
-  assert.doesNotMatch(panel.textContent, /old-chat|Inactive listing/u);
+  assert.doesNotMatch(panel.textContent, /isn't available right now/u);
 });
