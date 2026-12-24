@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: JustYannicc/workers, ref: 446cf2740526d9e37308292dfc976529eb861391 }
       - run: |
-          cargo test --no-fail-fast > all.txt 2>&1; rc=$?; tail -5 all.txt; grep -A6 panicked all.txt | sed 's/^/::error::/' | head -12; exit $rc
+          rc=0; cargo test --no-fail-fast > all.txt 2>&1 || rc=$?; tail -5 all.txt; { grep -A6 panicked all.txt || true; } | head -24 | sed "s/^/::error::/"; exit $rc
   both:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: JustYannicc/workers, ref: caad26ce226549fe926a5ac6955bdc97e313e843 }
       - run: |
-          cargo test --no-fail-fast > all.txt 2>&1; rc=$?; tail -5 all.txt; grep -A6 panicked all.txt | sed 's/^/::error::/' | head -12; exit $rc
+          rc=0; cargo test --no-fail-fast > all.txt 2>&1 || rc=$?; tail -5 all.txt; { grep -A6 panicked all.txt || true; } | head -24 | sed "s/^/::error::/"; exit $rc
   without-clear:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
