@@ -74,7 +74,7 @@ A Gmail account becomes an `email` account on Gmail's own IMAP and SMTP servers 
 
 Every row is something a person can do or see in Gmail on the web or the phone. **API**: a function calls Google's Gmail API. **Another route**: built (the function works) or planned (the function refuses with `NotOffered` and names the route). **Not possible**: nothing a function could do.
 
-| Capability (57) | Through the API (40) | Through another route (19: 4 built, 15 planned) | Not possible (2) |
+| Capability (57) | Through the API (40) | Through another route (18: 4 built, 14 planned) | Not possible (3) |
 | --- | --- | --- | --- |
 | **Mail** |  |  |  |
 | List the inbox, a label, a search | `gmail::messages::list`, `gmail::threads::list` |  |  |
@@ -130,7 +130,7 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | IMAP and POP access | `gmail::settings::imap::get`, `::update`, `gmail::settings::pop::get`, `::update`; `::update-any` of each where mail would be lost (**asks**) |  |  |
 | Language | `gmail::settings::language::get`, `::update` |  |  |
 | Grant access to the account (delegates) |  | planned: `gmail::settings::delegates::list`, `::create`, `::delete` (administrator only; browser) |  |
-| Check mail from other accounts, import mail and contacts |  | `gmail::settings::accounts::check-mail-from` refuses: Gmail [takes no new ones](https://support.google.com/mail/answer/17101213) and stops in January 2027 |  |
+| Check mail from other accounts, import mail and contacts |  |  | `gmail::settings::accounts::check-mail-from` refuses: Gmail [takes no new ones](https://support.google.com/mail/answer/17101213) and stops in January 2027 |
 | S/MIME certificates | `gmail::send-as::smime::list`, `::get`, `::insert`, `::delete`, `::set-default` |  |  |
 | Client-side encryption identities and keys | `gmail::cse::identities::list`, `::get`, `::create`, `::update`, `::delete`, `gmail::cse::keypairs::list`, `::get`, `::create`, `::enable`, `::disable`, `::obliterate` |  |  |
 | Display and behaviour: inbox type and tabs, reading pane, density, conversation view, undo-send period, smart compose and reply, nudges, shortcuts, stars, notifications, auto-advance, theme |  | planned: `gmail::settings::display::get`, `::update` (browser) |  |

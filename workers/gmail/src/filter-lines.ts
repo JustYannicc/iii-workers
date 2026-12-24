@@ -75,8 +75,10 @@ const matchingSaid = (on: Matching, most: number) => {
 const ADDED = new Map([
   ["IMPORTANT", "mark it important"],
   ["SPAM", "put it in SPAM"],
+  ["STARRED", "star it"],
   ["TRASH", "put it in the BIN, gone after 30 days"],
 ]);
+const BRIEFLY_ADDED = new Map([...ADDED, ["TRASH", "BIN it for 30 days"]]);
 const TAKEN = new Map([
   ["IMPORTANT", "never mark it important"],
   ["INBOX", "skip the inbox"],
@@ -90,24 +92,42 @@ const labelled = (
   labels: readonly string[] = []
 ) => {
   const own = labels.filter((each) => !known.has(each.toUpperCase()));
-  const parts = [
+  return [
     ...labels.flatMap((each) => known.get(each.toUpperCase()) ?? []),
     ...(own.length === 0 ? [] : [`${what} ${own.map(whole).join(", ")}`]),
   ];
-  return parts.length === 0 ? undefined : parts.join(", ");
 };
 
-const doingSaid = (does: Doing) =>
+/** What it does, each once: a label and a field can say the same. */
+const doingSaid = (does: Doing, tight: number) =>
   joined([
-    (does.forward ?? null) === null
-      ? undefined
-      : `FORWARD it to ${addressed(does.forward ?? "")}`,
-    labelled("put it in", ADDED, does.add_labels),
-    labelled("take it out of", TAKEN, does.remove_labels),
-    either(does.archive, "skip the inbox", "keep it in the inbox"),
-    either(does.mark_read, "mark it read", "leave it unread"),
-    either(does.star, "star it", "no star"),
+    ...new Set([
+      (does.forward ?? null) === null
+        ? undefined
+        : `FORWARD it to ${addressed(does.forward ?? "")}`,
+      ...labelled(
+        "put it in",
+        tight >= 1 ? BRIEFLY_ADDED : ADDED,
+        does.add_labels
+      ),
+      ...labelled("take it out of", TAKEN, does.remove_labels),
+      either(does.archive, "skip the inbox", "keep it in the inbox"),
+      either(does.mark_read, "mark it read", "leave it unread"),
+      either(does.star, "star it", "no star"),
+    ]),
   ]);
+
+const refusedFor = (input: Doing & Matching) => {
+  if (
+    (input.size_comparison ?? null) !== null &&
+    (input.size ?? null) === null
+  ) {
+    return "size_comparison needs size";
+  }
+  return doingSaid(input, 0) === ""
+    ? "it does nothing; give at least one of forward, add_labels, remove_labels, archive, mark_read or star"
+    : undefined;
+};
 
 interface Account {
   readonly account?: string | undefined;
@@ -115,12 +135,9 @@ interface Account {
 
 export const createFilterLine = (input: Account & Doing & Matching): Line => ({
   account: input.account,
-  refused:
-    (input.size_comparison ?? null) !== null && (input.size ?? null) === null
-      ? "size_comparison needs size"
-      : undefined,
-  says: ({ most }) =>
-    `From now on, for ${matchingSaid(input, most)}: ${doingSaid(input)}`,
+  refused: refusedFor(input),
+  says: ({ most, tight }) =>
+    `From now on, for ${matchingSaid(input, most)}: ${doingSaid(input, tight)}`,
 });
 
 export const deleteFilterLine = ({
@@ -129,6 +146,6 @@ export const deleteFilterLine = ({
   ...does
 }: Account & Doing & { readonly criteria: Matching }): Line => ({
   account,
-  says: ({ most }) =>
-    `Delete the filter that says, for ${matchingSaid(criteria, most)}: ${doingSaid(does)}`,
+  says: ({ most, tight }) =>
+    `Delete the filter that says, for ${matchingSaid(criteria, most)}: ${doingSaid(does, tight)}`,
 });

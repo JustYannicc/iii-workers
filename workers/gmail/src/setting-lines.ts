@@ -33,9 +33,29 @@ const endsFirst = (start: string | undefined, end: string | undefined) =>
 /** Milliseconds since 1970 as a time; what is none, as it is written. */
 const timeSaid = (ms: string) => {
   const at = new Date(Number(ms));
+  // Without the seconds and their parts where there are none.
   return /^\d+$/u.test(ms) && !Number.isNaN(at.getTime())
-    ? at.toISOString()
+    ? at.toISOString().replace(/(?::00)?\.000Z$/u, "Z")
     : whole(ms);
+};
+
+/** From when to when it answers. */
+const timesSaid = (
+  {
+    endTime,
+    startTime,
+  }: { readonly endTime?: string; readonly startTime?: string },
+  isOn: boolean,
+  tight: number
+) => {
+  if (tight >= 1 && startTime !== undefined && endTime !== undefined) {
+    return `${timeSaid(startTime)} to ${timeSaid(endTime)}`;
+  }
+  const noEnd = tight >= 1 ? "NO END" : "with NO END until it is turned off";
+  const until =
+    endTime === undefined ? isOn && noEnd : `until ${timeSaid(endTime)}`;
+  const from = given(startTime, (at) => `from ${timeSaid(at)}`);
+  return listing(from, until) || undefined;
 };
 
 // Who gets a vacation reply, and until when: "only available for Google Workspace users" is the limit
@@ -79,39 +99,40 @@ export const vacationLine = (
 ): Line => ({
   account: input.account,
   refused: vacationRefused(input),
-  says: ({ isAmple, most }) => {
+  says: ({ isAmple, most, tight }) => {
     const isOn = input.enableAutoReply === true;
     const isBesideHtml = (input.responseBodyHtml ?? "") !== "";
     const unused = isAmple ? "text (NOT used beside HTML)" : "UNUSED text";
     const what = listing(
-      // Whom it reaches first.
+      // Whom it reaches first, in the same words whatever room there is.
       yesNo(input.restrictToContacts, "only contacts", "not only contacts"),
       yesNo(
         input.restrictToDomain,
-        isAmple
-          ? "only the own domain (Workspace only)"
-          : "only the own domain (Workspace)",
+        "only the own domain (if Workspace)",
         "any domain"
       ),
       textSaid("subject", input.responseSubject, most),
-      textSaid(
-        isBesideHtml ? unused : "text",
-        input.responseBodyPlainText,
-        most
-      ),
+      isBesideHtml && tight >= 1 && (input.responseBodyPlainText ?? "") !== ""
+        ? "text UNUSED"
+        : textSaid(
+            isBesideHtml ? unused : "text",
+            input.responseBodyPlainText,
+            most
+          ),
       textSaid("HTML", input.responseBodyHtml, most),
-      isAmple && isOn && "a signature, if one is set, below it",
-      given(input.startTime, (at) => `from ${timeSaid(at)}`),
-      input.endTime === undefined
-        ? isOn && "with NO END until it is turned off"
-        : `until ${timeSaid(input.endTime)}`
+      isOn &&
+        (isAmple ? "a signature, if one is set, below it" : "signature if set"),
+      timesSaid(input, isOn, tight)
     );
     const isForAll =
       input.restrictToContacts !== true && input.restrictToDomain !== true;
     const answers = isForAll
       ? "Answer whoever writes, by itself"
       : "Answer mail by itself";
-    return `${isOn ? answers : "Set the vacation reply, turned OFF"}: ${what === "" ? "nothing in it" : what}. ${isAmple ? "It replaces the whole vacation reply set now" : "Replaces the old"}`;
+    const replaces = isAmple
+      ? ". It replaces the whole vacation reply set now"
+      : ". Replaces the old";
+    return `${isOn ? answers : "Set the vacation reply, turned OFF"}: ${what === "" ? "nothing in it" : what}${tight >= 1 ? "" : replaces}`;
   },
 });
 
@@ -219,6 +240,16 @@ export const popLine = (
     )}`,
 });
 
+/** The date in the mail's own header, by which Google dates it unless told otherwise. */
+const datedSaid = (date: string | null, tight: number) => {
+  if (date === null) {
+    return tight >= 1 ? "NO DATE" : "with NO DATE of its own";
+  }
+  return tight >= 1
+    ? "dated by its header"
+    : `dated by its header ${whole(date)}`;
+};
+
 // It goes through "standard email delivery scanning and classification similar to receiving via SMTP";
 // whether filters or the vacation reply act on it is not said:
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/import
@@ -235,24 +266,24 @@ export const importLine = (
   refused: /^[A-Za-z0-9+/_\s-]+[=\s]*$/u.test(input.raw)
     ? undefined
     : "raw is not base64",
-  says: ({ isAmple, most }) => {
+  says: ({ isAmple, most, tight }) => {
     const { bytes, date, from, subject, text, to } = headOf(input.raw);
-    return `Put a mail in as if it had arrived${isAmple ? "; filters may forward or answer it" : " (filters may act on it)"}: ${listing(
+    const arrived = tight >= 1 ? "" : " as if it had arrived";
+    return `Put a mail in${arrived}${isAmple ? "; filters may forward or answer it" : " (filters may act on it)"}: ${listing(
       from === null ? "from NOBODY" : `from ${addressed(from)}`,
       to !== null && `to ${addressed(to)}`,
       subject === null ? "no subject" : `subject ${quoted(subject, most)}`,
       text === "" ? "NO readable text" : `text ${quoted(text, most)}`,
       `${bytes} bytes`,
-      given(input.labels, (names) => `labels ${names.map(whole).join(", ")}`),
-      given(input.internal_date_source, (source) =>
-        source === "receivedTime"
-          ? "dated now"
-          : `dated ${date === null ? "as it says" : whole(date)}`
-      ),
+      (input.labels ?? []).length > 0 &&
+        `labels ${(input.labels ?? []).map(whole).join(", ")}`,
+      input.internal_date_source === "receivedTime"
+        ? "dated now"
+        : datedSaid(date, tight),
       yesNo(input.never_mark_spam, "NEVER as spam", "as spam if it is"),
       yesNo(
         input.process_for_calendar,
-        "its MEETINGS into the calendar",
+        tight >= 1 ? "MEETINGS to calendar" : "its MEETINGS into the calendar",
         "no meetings"
       )
     )}`;

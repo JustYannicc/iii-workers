@@ -67,7 +67,8 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - `gmail::profile::get`, `gmail::history::list` — message and conversation counts, and what changed since a point.
 - `gmail::watch::start`, `gmail::watch::stop` — change notices to a Google Cloud Pub/Sub topic; starting asks.
 - `gmail::messages::import`, `gmail::messages::insert` — put a raw message in without sending it; import, where filters may act on it, asks.
-- `gmail::threads::mute`, `gmail::messages::report-phishing`, `gmail::templates::list`, `gmail::templates::save`, `gmail::messages::send-confidential`, `gmail::settings::display::get`, `gmail::settings::display::update`, `gmail::settings::accounts::check-mail-from`, `gmail::profile::storage` — not offered by Gmail's API; refuse with `NotOffered` and the planned route.
+- `gmail::threads::mute`, `gmail::messages::report-phishing`, `gmail::templates::list`, `gmail::templates::save`, `gmail::messages::send-confidential`, `gmail::settings::display::get`, `gmail::settings::display::update`, `gmail::profile::storage` — not offered by Gmail's API; refuse with `NotOffered` and the planned route.
+- `gmail::settings::accounts::check-mail-from` — refuses with `NotOffered` and no planned route: Gmail takes no new mailboxes to fetch from. The other provider can forward its mail.
 - `gmail::settings::auto-forwarding::update`, `gmail::settings::forwarding-addresses::create`, `gmail::settings::forwarding-addresses::delete`, `gmail::send-as::create`, `gmail::send-as::delete`, `gmail::send-as::verify`, `gmail::settings::delegates::list`, `gmail::settings::delegates::create`, `gmail::settings::delegates::delete` — open only to an administrator's service account; refuse with `NotOffered`.
 - `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` — not built yet; refuse with `NotOffered`.
 
