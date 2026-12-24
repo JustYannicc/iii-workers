@@ -1,5 +1,5 @@
-name: Claude Code, a turn handed over while it runs again
-on: { push: { branches: ["proof/claude-left-turn-5"] } }
+name: Claude Code, a turn left behind ends on its sign-in error
+on: { push: { branches: ["proof/claude-left-turn-6"] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash, working-directory: provider-claude-code } }
 jobs:
@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: 2a056ce737398a440d00d7347df6dd948ca11b20 }
+        with: { repository: JustYannicc/workers, ref: fdc9fe8032f294d5d72f2350b30f0402281e3a83 }
       - run: |
           rustup component add clippy rustfmt
           cargo fmt --check
@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: 2a056ce737398a440d00d7347df6dd948ca11b20 }
+        with: { repository: JustYannicc/workers, ref: fdc9fe8032f294d5d72f2350b30f0402281e3a83 }
       - run: |
           rc=0; cargo test --no-fail-fast > all.txt 2>&1 || rc=$?; grep -E '^test result|^error' all.txt | sed 's/^/::notice::/'; { grep -A6 panicked all.txt || true; } | head -24 | sed 's/^/::error::/'; exit $rc
   often-and-without:
@@ -26,12 +26,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: 2a056ce737398a440d00d7347df6dd948ca11b20 }
+        with: { repository: JustYannicc/workers, ref: fdc9fe8032f294d5d72f2350b30f0402281e3a83 }
       - name: 25 times each
         run: |
           cargo test --no-run
           bad=0
-          for i in $(seq 25); do for t in a_turn_left_behind_runs_again a_message_sent_as_the_worker_starts; do
+          for i in $(seq 25); do for t in a_turn_left_behind_that_failed a_message_sent_as_the_worker_starts; do
             cargo test --lib $t > one.txt 2>&1 && grep -q '1 passed; 0 failed' one.txt || { bad=$((bad+1)); [ $bad -gt 2 ] || { grep -A4 panicked one.txt || tail -5 one.txt; } | sed 's/^/::error::/'; }
           done; done
           echo "::notice::50 runs, $bad failed"; [ $bad = 0 ]
@@ -42,9 +42,7 @@ jobs:
           import sys
           p = 'src/cli/turns.rs'; s = open(p).read()
           a, b = {
-              'goes_on': ('t.id == turn_id && t.recovering && !t.left', 'false && t.id == turn_id'),
-              'ends': ('                if !ends(turn) {\n                    return Commit::Gone;\n                }\n', ''),
-              'clear': ('                turn.left = false;\n', ''),
+              'left': ('turn.slash || turn.left || turn.sign_in_retried', 'turn.slash || turn.sign_in_retried'),
               'refusal': ('s.left_ended.as_deref() == Some(turn_id.as_str())', 'false'),
           }[sys.argv[1]]
           assert s.count(a) == 1, (sys.argv[1], s.count(a)); open(p, 'w').write(s.replace(a, b))
@@ -56,8 +54,7 @@ jobs:
             elif grep -q '0 passed; 1 failed' out.txt && grep -qF "$3" out.txt; then echo "::notice::$1: fails without it, $(grep -m1 -A1 panicked out.txt | tail -1)"
             else echo "::error::$1: fails, but not as meant"; { grep -A5 panicked out.txt || tail -8 out.txt; } | head -8 | sed 's/^/::error::/'; rc=1; fi
           }
-          try goes_on a_turn_left_behind_runs_again 'Some("once it runs again")'
-          try ends a_turn_left_behind_runs_again 'Some("while tmux is asked")'
-          try clear a_turn_left_behind_runs_again '!turn.left'
+          try left a_turn_left_behind_that_failed panicked
+          try refusal a_turn_left_behind_that_failed panicked
           try refusal a_message_sent_as_the_worker_starts panicked
           exit $rc
