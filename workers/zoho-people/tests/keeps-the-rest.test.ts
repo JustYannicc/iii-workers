@@ -7,6 +7,7 @@ import { test } from "vitest";
 
 import {
   describeUpdateAttendance,
+  describeUpdateFor,
   updateAttendance,
   updateTimeLog,
 } from "../src/contracts.ts";
@@ -170,7 +171,78 @@ test("the person reads which time stays, and that old notes may be lost", async 
   assert.match(both ?? "", /T17:00\. Any old note may be lost\./u);
   assert.match(
     note ?? "",
-    /in note "Late"; in and out stay\. Any old note may be lost\./u
+    /in note "Late"; times stay\. Old in note goes, out note may\./u
   );
-  assert.match(notes ?? "", /; in and out stay\. Old notes will go\./u);
+  assert.match(notes ?? "", /; times stay\. Old notes go\. Payroll/u);
+});
+
+/** An address of so many characters. */
+const addressOf = (long: number) => `${"g".repeat(long - 12)}@example.com`;
+const ACCOUNT = "work-at-the-company";
+
+test("a colleague's entry is changed with its old notes given again, however long their address", async () => {
+  const people = [24, 28, 32, 36, 40].map(addressOf);
+  const notes = { check_in_note: "Late", check_out_note: "Forgot to check in" };
+  const changes = [
+    {
+      told: "in 08:00, in note .*; out stays\\. Old notes go",
+      check_in: "2026-03-05T08:00",
+      ...notes,
+    },
+    { told: "in note .*; times stay\\. Old notes go", ...notes },
+    {
+      told: "in 08:00, out note .*; out stays\\. Old out note goes, in note may",
+      check_in: "2026-03-05T08:00",
+      check_out_note: "Forgot to check in",
+    },
+    {
+      told: "in 08:00, out 17:00\\. Old notes may go",
+      check_in: "2026-03-05T08:00",
+      check_out: "2026-03-05T17:00",
+    },
+  ];
+  assert.equal(ACCOUNT.length, 19);
+  for (const { told, ...given } of changes) {
+    // oxlint-disable-next-line no-await-in-loop -- one line builder at a time.
+    const lines = await linesOf(
+      describeUpdateAttendance,
+      people.map((employee) => ({
+        ...entry,
+        ...given,
+        account: ACCOUNT,
+        employee,
+      }))
+    );
+    for (const [at, line] of lines.entries()) {
+      assert.ok(line.length <= 256, `${line.length}: ${line}`);
+      // Whose it is, what may be lost and whom it reaches, in the short form too.
+      assert.ok(line.includes(`"${people[at] ?? ""}"'s`), line);
+      assert.match(
+        line,
+        /note.* (?:goe?s?|lost|may|be)\. Payroll (?:may read it; managers may be told|and managers may see it)\. As account "work-at-the-company"$/u
+      );
+    }
+    assert.match(lines.at(-1) ?? "", new RegExp(told, "u"));
+  }
+});
+
+test("hours say that from and to go, and a long line of a time log leaves out no change", async () => {
+  const log = {
+    approval_now: "pending",
+    date_now: "2026-03-05",
+    employee: addressOf(28),
+    id: MINE,
+    job_name_now: "J".repeat(40),
+  } as const;
+  const [hours, range, moved] = await linesOf(describeUpdateFor, [
+    { ...log, hours: 2 },
+    { ...log, from: "08:00", to: "10:00" },
+    { ...log, job_id: "900000000000000019", job_name: "K".repeat(40) },
+  ]);
+  assert.match(hours ?? "", /2:00 hours, no from and to/u);
+  assert.match(range ?? "", /: 08:00 to 10:00\./u);
+  assert.match(
+    moved ?? "",
+    /^Change "g+@example\.com"'s SUBMITTED .*job "K{40}" \(9/u
+  );
 });

@@ -41,7 +41,7 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - `zoho-people::attendance::list` — day by day over a range, with overtime, shortfall and shift.
 - `zoho-people::attendance-entries::list` — the entries over a range, with the ids the entry functions take.
 - `zoho-people::attendance-entries::create` — add a punch pair for any day, past days included (attendance admins).
-- `zoho-people::attendance-entries::update` — change one entry's check-in, check-out or notes; a time left out stays, an old note may be lost.
+- `zoho-people::attendance-entries::update` — change one entry's check-in, check-out or notes; a time left out stays, but an old note may be lost: ask the person for it and give it again.
 - `zoho-people::attendance-entries::delete` — remove one entry, for good; give its times as the list has them.
 - `zoho-people::attendance::check-in`, `zoho-people::attendance::check-out` — punch now; through the web app's button when Zoho refuses the person's role through its API.
 - `zoho-people::attendance::regularize` — ask for a past day to be corrected to given times.
