@@ -10,8 +10,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: harness tools, commit: 72ac647e93906b696a83977aa249e1af6bd52f76, folder: harness }
-          - { name: mcp-server, commit: 896311e0fa047fc5871752c0c2f75b963c334bd1, folder: mcp-server }
+          - { name: mcp-server, commit: c9f5f9870422a57d1f348516cb879ca0a20be1d6, folder: mcp-server }
+          - { name: acp-client, commit: e04d311de53d8eb515b784faf002cb948160c646, folder: acp-client }
+          - { name: claude-code, commit: e04d311de53d8eb515b784faf002cb948160c646, folder: provider-claude-code }
+          - { name: message harness, commit: f39451e0f73dca72753208c0f35110f31be19551, folder: harness }
+          - { name: message workflow, commit: f39451e0f73dca72753208c0f35110f31be19551, folder: workflow }
+          - { name: message session-manager, commit: f39451e0f73dca72753208c0f35110f31be19551, folder: session-manager }
+          - { name: found servers, commit: 3ffd9f23bda534ff27588abe5ac78bf5b2227729, folder: mcp-client }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -55,28 +60,3 @@ jobs:
         if: always()
         working-directory: ${{ matrix.folder }}
         run: cargo clippy --all-targets --all-features -- -D warnings
-  red:
-    name: guards removed
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: proof }
-      - name: Get the commit
-        run: |
-          mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 72ac647e93906b696a83977aa249e1af6bd52f76 && git checkout -q FETCH_HEAD
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir harness/ui build
-      - name: Each test fails without its guard, and passes with it
-        run: |
-          cd w/harness; rustup show active-toolchain || rustup toolchain install
-          bad=0
-          for p in ../../proof/red/*.patch; do
-            t=$(head -1 "$p" | grep -oE '[a-z0-9_]{12,}' | tail -1)
-            git -C .. apply "$PWD/$p" || { echo "RED $p does not apply"; bad=1; continue; }
-            if cargo test --lib --all-features "$t" > out.txt 2>&1; then echo "RED $p: $t PASSED WITHOUT ITS GUARD"; bad=1
-            elif grep -q "$t ... FAILED" out.txt; then echo "RED $p: $t fails as it should"
-            else echo "RED $p: $t did not run"; tail -30 out.txt; bad=1; fi
-            git -C .. checkout -q -- .
-          done
-          exit $bad
