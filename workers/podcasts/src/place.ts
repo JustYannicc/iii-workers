@@ -2,6 +2,7 @@
 import { Effect, Option, Redacted } from "effect";
 
 import {
+  after,
   dropAddress,
   holdsKey,
   keepAddress,
@@ -62,7 +63,11 @@ export const mayMove = (
     (row.private === 0 && holdsKey(will)) ||
     // An address the person keeps under a name of their own is theirs to change.
     (row.private === 1 && row.secret !== ownName(row.id));
-  return refused ? undefined : { ...from, url: to };
+  if (refused) {
+    return;
+  }
+  const next = { ...from, url: to };
+  return row.private === 1 ? after(from, next) : next;
 };
 
 /** Whether a public feed says it lives elsewhere now. */

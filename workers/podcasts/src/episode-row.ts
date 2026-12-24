@@ -228,14 +228,16 @@ export const compared = (
       same.recording !== row.recording ||
       same.listed === 0
     ) {
-      changed.push({ ...row, id: same.id });
+      changed.push({
+        ...row,
+        id: same.id,
+        // One without a date stays where it was first put.
+        sort_ms: row.published_ms ?? same.sort_ms,
+      });
     }
   }
-  const replaced =
-    known.length > 0 &&
-    taken.size === 0 &&
-    outnamed.size === 0 &&
-    added.length > 1;
+  // One new episode under an old id does not make the rest of an archive news.
+  const replaced = known.length > 0 && taken.size === 0 && added.length > 1;
   return {
     // Oldest first, so what is reported comes in the order it came out.
     added: newsIn(added, known, replaced).toReversed(),

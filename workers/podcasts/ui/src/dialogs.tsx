@@ -7,11 +7,11 @@ import { Input } from "console-blocks/ui/input";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
 import { useAtom, useAtomValue } from "iii-effect-ui/react";
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import type { Feed } from "../../src/own.contracts.ts";
 import { AddressFields, OpenToAll, Problem } from "./bits.tsx";
-import { importFile, importShown } from "./import-state.ts";
+import { allFree, importFile, importShown } from "./import-state.ts";
 import { asked, deleteFeed, moveTyped, typed } from "./state.ts";
 import { failureWords, importFailureWords, importWords } from "./words.ts";
 
@@ -60,6 +60,7 @@ const MoveDialog = ({ feed }: AboutFeed) => {
       >
         <AddressFields
           busy={moved.waiting}
+          mayOpen={!feed.private}
           problem={
             AsyncResult.isFailure(moved) && !moved.waiting
               ? failureWords(failureOf(moved))
@@ -132,7 +133,7 @@ export const ImportDialog = () => {
   const id = useId();
   const [open, setOpen] = useAtom(importShown);
   const [imported, importIt] = useAtom(importFile);
-  const [free, setFree] = useState(false);
+  const [free, setFree] = useAtom(allFree);
   const failed = AsyncResult.isFailure(imported) && !imported.waiting;
   const done = AsyncResult.isSuccess(imported) && !imported.waiting;
   return (

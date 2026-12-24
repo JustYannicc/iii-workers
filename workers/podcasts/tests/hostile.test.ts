@@ -75,6 +75,42 @@ test("markup without an end, and text cut inside a character, are read in no tim
   assert.ok(text("word ".repeat(5000)).endsWith("word"));
 });
 
+const parts = (length: number) =>
+  `/${Array.from({ length }, (_, at) => `p${at + 1000}x`).join("/")}`;
+
+test("an address of thousands of parts holds up nothing", async () => {
+  const host = await podcastHost();
+  const { run } = podcasts();
+  const body = rss(
+    Array.from({ length: 500 }, (_, at) => ({
+      extra: `<description>${"p1x p2000 notes ".repeat(100)}</description>`,
+      guid: `g${at}`,
+    }))
+  );
+  host.pages.set("/feed.xml", {
+    headers: { location: parts(2300) },
+    status: 301,
+  });
+  host.pages.set(parts(2300), { body });
+  host.pages.set(parts(500), { body });
+  const refused = Result.getOrThrow(
+    await run(
+      Effect.all(
+        [host.at("/feed.xml"), host.at(parts(2300))].map((address) =>
+          Effect.flip(call(add, { address }))
+        )
+      )
+    )
+  );
+  assert.deepEqual(
+    refused.map((each) => each._tag === "FeedRefused" && each.reason),
+    ["address_unusable", "address_unusable"]
+  );
+  const start = performance.now();
+  Result.getOrThrow(await run(call(add, { address: host.at(parts(500)) })));
+  assert.ok(performance.now() - start < 3000);
+});
+
 test("a number no answer can carry breaks no list", async () => {
   const host = await podcastHost();
   const worker = podcasts();
@@ -500,7 +536,8 @@ test("a feed followed again whose address another moved to meanwhile is not read
   host.pages.set("/a.xml", { headers: { location: "/b.xml" }, status: 301 });
   await readAll(worker);
   const again = await worker.run(call(resume, { id }));
-  assert.equal(Result.getOrThrow(again).followed, false);
+  const { followed, problem } = Result.getOrThrow(again);
+  assert.deepEqual([followed, problem?.reason], [false, "same_address"]);
 });
 
 const many = (length: number) =>
@@ -591,6 +628,80 @@ test("an id given to every episode hides none of them", async () => {
     ["News 2", "News 3"],
     3,
   ]);
+});
+
+const dateless = (feed: string) =>
+  feed.replaceAll(/<pubDate>.*?<\/pubDate>/gu, "");
+
+test("an archive under new ids is no news when one episode of it has an old id", async () => {
+  const host = await podcastHost();
+  const replacing = async (path: string, written: (feed: string) => string) => {
+    const worker = podcasts();
+    host.pages.set(path, {
+      body: written(
+        rss([
+          { at: day(9), guid: "1" },
+          { at: day(8), guid: "2" },
+        ])
+      ),
+    });
+    await worker.run(call(follow, { address: host.at(path), public: true }));
+    return await reported(worker, async () => {
+      const archive = ["1", "a", "b"].map((guid, at) => ({
+        at: day(at + 1),
+        audio: `https://cdn.example.com/other/${guid}.mp3`,
+        guid,
+        title: `Archive ${guid}`,
+      }));
+      host.pages.set(path, { body: written(rss(archive)) });
+      await readAll(worker);
+    });
+  };
+  assert.deepEqual(
+    await Promise.all([
+      replacing("/dated.xml", (feed) => feed),
+      replacing("/undated.xml", dateless),
+    ]),
+    [[], []]
+  );
+});
+
+test("episodes without a date are listed as their feed lists them, and stay there when edited", async () => {
+  const host = await podcastHost();
+  const worker = podcasts();
+  const guids = ["e", "d", "c", "b", "a"];
+  const serve = (edited: string) => {
+    host.pages.set("/feed.xml", {
+      body: dateless(
+        rss(
+          guids.map((guid) => ({
+            extra:
+              guid === edited ? "<description>New notes</description>" : "",
+            guid,
+          }))
+        )
+      ),
+    });
+  };
+  serve("");
+  await worker.run(
+    call(follow, { address: host.at("/feed.xml"), public: true })
+  );
+  serve("a");
+  await readAll(worker);
+  const titles = Result.getOrThrow(
+    await worker.run(
+      Effect.gen(function* asked() {
+        const first = yield* call(listEpisodes, { limit: 3 });
+        const rest = yield* call(listEpisodes, {
+          cursor: first.next_cursor ?? "",
+          limit: 3,
+        });
+        return [...first.episodes, ...rest.episodes].map(({ title }) => title);
+      })
+    )
+  );
+  assert.deepEqual(titles, guids);
 });
 
 test("a feed is deleted only under its own title", async () => {

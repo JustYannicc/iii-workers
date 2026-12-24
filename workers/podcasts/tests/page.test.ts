@@ -11,7 +11,7 @@ import { test } from "vitest";
 import type { FeedProblem } from "../src/errors.ts";
 import { listEpisodes } from "../src/own.contracts.ts";
 import type { Feed } from "../src/own.contracts.ts";
-import { importFile } from "../ui/src/import-state.ts";
+import { allFree, importFile, importShown } from "../ui/src/import-state.ts";
 import {
   adding,
   addTyped,
@@ -224,6 +224,32 @@ test("a typed address is sent as an open one only when the person said so, once"
   assert.deepEqual(registry.get(typed), BLANK);
 });
 
+test("an address called open that holds a key is said to be kept private", async () => {
+  const console = fakeConsole(() => feed("a", { private: true }));
+  const registry = console.registry();
+  registry.mount(addTyped);
+  registry.mount(said);
+  registry.set(typed, { ...BLANK, address: ADDRESS, open: true });
+  registry.set(addTyped, { anyway: false });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, addTyped, { suspendOnWaiting: true })
+  );
+  assert.equal(
+    registry.get(said),
+    "You now follow Show a. Its address holds a key, so it is kept private."
+  );
+});
+
+test("what was said of one list is not said of the next", () => {
+  const registry = fakeConsole(() => ({})).registry();
+  registry.mount(allFree);
+  registry.set(importShown, true);
+  registry.set(allFree, true);
+  registry.set(importShown, false);
+  registry.set(importShown, true);
+  assert.equal(registry.get(allFree), false);
+});
+
 test("a sign-in that is not shown any more is not sent", async () => {
   const console = fakeConsole(() => feed("a"));
   const registry = console.registry();
@@ -293,6 +319,8 @@ test("a podcast moves to the typed address, which is forgotten after", async () 
     registry.mount<unknown>(atom);
   }
   registry.set(asked, { feed: feed("a"), what: "move" });
+  // Private until said otherwise, though the podcast is a free one.
+  assert.deepEqual(registry.get(typed), BLANK);
   registry.set(typed, { ...BLANK, address: ` ${ADDRESS} ` });
   registry.set(moveTyped, { id: "a" });
   await Effect.runPromise(
@@ -473,6 +501,10 @@ test("an unfollowed podcast says the show is followed under another address, and
   assert.equal(
     problemWords({ ...failing("same_show"), followed: false }),
     "This looks like a show you already follow from another address. Choose Follow again to have both."
+  );
+  assert.equal(
+    problemWords({ ...failing("same_address"), followed: false }),
+    "This address leads to a feed you already follow, so iii reads it only once."
   );
   assert.equal(
     problemWords({ ...failing("timeout"), followed: false }),

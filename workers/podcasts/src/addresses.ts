@@ -19,7 +19,8 @@ const KEY_NAMES = new Set(
     " "
   )
 );
-const namesKey = (name: string) =>
+/** Whether a field of a query says that it holds a key. */
+export const namesKey = (name: string) =>
   name
     .replaceAll(/(?<=[a-z])(?=[A-Z])/gu, "_")
     .split(/[^a-z]+/iu)
@@ -46,13 +47,28 @@ const isOpaque = (label: string) =>
   label.length >= 16 ||
   (label.length >= 12 && /\d/u.test(label) && /[a-z]/iu.test(label));
 
-/** The site an address is on, as it may be shown: a key can be part of a host's name too. */
-export const siteOf = (address: string) => {
-  const shown = new URL(address).hostname
-    .split(".")
-    .filter((label) => label !== "" && !isOpaque(label));
-  return shown.length === 0 ? "a host" : shown.join(".");
+/** Under a country, these stand between it and the name a site registered: example.co.uk. */
+const SECOND = new Set(["ac", "co", "com", "edu", "gov", "net", "or", "org"]);
+
+/**
+ * A host's name in what may be shown and what could be a key. The name its site registered is
+ * public however long it is, and without it the rest would name another site.
+ */
+export const splitHost = (hostname: string) => {
+  const labels = hostname.split(".").filter((label) => label !== "");
+  const second = labels.at(-2) ?? "";
+  const registered = labels.at(-1)?.length === 2 && SECOND.has(second) ? 3 : 2;
+  const isHidden = (label: string, at: number) =>
+    at < labels.length - registered && isOpaque(label);
+  return {
+    hidden: labels.filter(isHidden),
+    shown: labels.filter((label, at) => !isHidden(label, at)),
+  };
 };
+
+/** The site an address is on, as it may be shown: a key can be part of a host's name too. */
+export const siteOf = (address: string) =>
+  splitHost(new URL(address).hostname).shown.join(".");
 
 /**
  * Whether a sign-in given for one address may go to another: the same host, or that host once it
@@ -65,7 +81,7 @@ export const sameDoor = (from: URL, to: URL) =>
     from.host === to.host);
 
 /** Percent-encoding undone, or the text as it is when it is not that. */
-const plainly = (text: string) => {
+export const plainly = (text: string) => {
   try {
     return decodeURIComponent(text);
   } catch {
@@ -73,55 +89,8 @@ const plainly = (text: string) => {
   }
 };
 
-/** Words and short numbers, as a path is mostly made of. */
-const WORDY =
-  /^(?:[a-z]{1,15}|[A-Z][a-z]{0,14}|\d{1,6})(?:[-_.+](?:[a-z]{1,15}|[A-Z][a-z]{0,14}|\d{1,6}))*$/u;
-/** Query fields that say how a feed is wanted, not whose it is. */
-const HARMLESS = new Set(["feed", "fmt", "format", "lang", "type"]);
-
-/** A part of an address in each spelling it may turn up in elsewhere. */
-const spellings = (part: string) => {
-  const plain = plainly(part);
-  const spaced = plainly(part.replaceAll("+", " "));
-  return [part, plain, spaced, encodeURIComponent(plain)];
-};
-
-/**
- * What in a private feed's address could be the key, the longest first: every part of its path that
- * is long or no plain word, its query's values, long labels of its host, and its sign-in.
- */
-export const keysIn = ({
-  password = "",
-  url: text,
-  username = "",
-}: Address) => {
-  const url = new URL(text);
-  const values = url.search
-    .slice(1)
-    .split("&")
-    .flatMap((field) => {
-      const [name = "", ...rest] = field.split("=");
-      // A field without a value is one itself: ?KEY.
-      const value = rest.length === 0 ? name : rest.join("=");
-      return value.length < 4 || (HARMLESS.has(name) && value.length <= 8)
-        ? []
-        : [value];
-    });
-  const parts = [
-    ...url.hostname.split(".").filter(isOpaque),
-    ...url.pathname
-      .split("/")
-      .flatMap((part) => [part, ...part.split(/[.:~]/u)])
-      .filter(
-        (part) => part.length >= 12 || (part.length >= 5 && !WORDY.test(part))
-      ),
-    ...values,
-    ...[username, password].filter((word) => word.length >= 4),
-  ];
-  return [...new Set(parts.flatMap(spellings))].toSorted(
-    (a, b) => b.length - a.length
-  );
-};
+/** The longest address a feed is read from: real ones, signed for a day, stay well below it. */
+export const LONGEST_ADDRESS = 4096;
 
 const SCHEMES = /^(?:feed|itpc|pcast|podcast):(?:\/\/)?/iu;
 
@@ -141,7 +110,8 @@ export const readAddress = (
   if (
     url === null ||
     (url.protocol !== "https:" && url.protocol !== "http:") ||
-    !(url.hostname.includes(".") || url.hostname === "localhost")
+    !(url.hostname.includes(".") || url.hostname === "localhost") ||
+    url.href.length > LONGEST_ADDRESS
   ) {
     return Option.none();
   }
@@ -163,8 +133,20 @@ export const sameness = (address: string) => {
   return `${url.host.replace(/^www\./u, "")}${url.pathname.replace(/\/+$/u, "")}${url.search}`;
 };
 
+/** Most former addresses kept of one feed. */
+const MOST_FORMER = 5;
+
+/** A private feed's new address, with those it had: their keys may still stand in its notes. */
+export const after = (was: Address, will: Address): Address => ({
+  ...will,
+  former: [...new Set([was.url, ...(was.former ?? [])])]
+    .filter((url) => url !== will.url)
+    .slice(0, MOST_FORMER),
+});
+
 const AddressJson = Schema.fromJsonString(
   Schema.Struct({
+    former: Schema.optionalKey(Schema.Array(Schema.String)),
     password: Schema.optionalKey(Schema.String),
     url: Schema.String,
     username: Schema.optionalKey(Schema.String),
@@ -219,7 +201,10 @@ export const keptAddress = (name: string) =>
           // Only what is plainly an address: a key named by mistake must not be asked for as a host.
           onNone: () =>
             /^\s*[a-z]+:\/\//iu.test(text) ? readAddress(text) : Option.none(),
-          onSome: ({ url, ...signIn }) => readAddress(url, signIn),
+          onSome: ({ former, url, ...signIn }) =>
+            Option.map(readAddress(url, signIn), (found) =>
+              former === undefined ? found : { ...found, former }
+            ),
         })
       )
     );

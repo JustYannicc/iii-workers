@@ -8,6 +8,7 @@ import { EvlogLogger } from "iii-effect";
 
 import {
   dropAddress,
+  holdsKey,
   keepAddress,
   ownName,
   readAddress,
@@ -16,7 +17,7 @@ import {
 import { feedOf } from "./answers.ts";
 import { askHost, kept } from "./ask-host.ts";
 import { episodeRow, feedFields } from "./episode-row.ts";
-import { hideLinks, writeEpisodes } from "./episode-store.ts";
+import { hideEpisodes, writeEpisodes } from "./episode-store.ts";
 import { AlreadyFollowed, FeedRefused } from "./errors.ts";
 import {
   feedAt,
@@ -27,12 +28,14 @@ import {
 } from "./feed-store.ts";
 import type { FeedRow } from "./feed-store.ts";
 import type { Address } from "./fetch-feed.ts";
+import { keysOf } from "./keys.ts";
 import { alikesOf, digestOf, markFor } from "./marks.ts";
 import type { Mark } from "./marks.ts";
 import { announcesMove, keepWhileThere, placeOf } from "./place.ts";
 import { claimOf, writingFor } from "./read.ts";
 import { settings } from "./settings.ts";
 import { together } from "./tables.ts";
+import { hidden } from "./text.ts";
 
 const MINUTE_MS = 60_000;
 
@@ -53,11 +56,14 @@ export const usable = (
     onSome: Effect.succeed,
   });
 
-/** Whether a feed is private: with a sign-in always, and otherwise until somebody says it is not. */
+/**
+ * Whether a feed is private: until somebody says it is not, and whatever they say with a sign-in or
+ * an address that plainly holds a key.
+ */
 export const isPrivateFeed = (
-  { username }: Address,
+  { url, username }: Address,
   open: boolean | undefined
-) => username !== undefined || open !== true;
+) => open !== true || username !== undefined || holdsKey(new URL(url));
 
 export const alreadyFollowed = (
   { id, title }: FeedRow,
@@ -162,8 +168,17 @@ export const readFrom = (
       Effect.gen(function* writingPlace() {
         yield* updateFeed(row.id, place);
         if (own && row.private === 0) {
-          yield* hideLinks(row.id);
-          yield* updateFeed(row.id, { image: null, website: null });
+          // Its key may be the one it was public with, and stand in anything kept since.
+          const keys = keysOf([address, { url: row.address ?? address.url }]);
+          yield* hideEpisodes(row.id, (text) => hidden(text, keys));
+          yield* updateFeed(row.id, {
+            author: row.author === null ? null : hidden(row.author, keys),
+            description: hidden(row.description, keys),
+            image: null,
+            podcast_guid: null,
+            title: hidden(row.title, keys),
+            website: null,
+          });
         }
       })
     );

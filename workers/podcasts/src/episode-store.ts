@@ -41,6 +41,7 @@ const Known = Schema.Struct({
   listed: Schema.Finite,
   published_ms: Whole,
   recording: Schema.String,
+  sort_ms: Schema.Finite,
   title: Schema.String,
 });
 export type Known = typeof Known.Type;
@@ -75,7 +76,7 @@ export const knownEpisodes = (feedId: string) =>
     const sql = yield* SqlClient.SqlClient;
     return yield* read(
       Known,
-      sql`SELECT id, guid, recording, title, published_ms, digest, listed
+      sql`SELECT id, guid, recording, title, published_ms, sort_ms, digest, listed
           FROM podcasts_episodes WHERE feed_id = ${feedId}`
     );
   });
@@ -150,17 +151,39 @@ export const trimEpisodes = (feedId: string) =>
       sql`DELETE FROM podcasts_episodes WHERE feed_id = ${feedId} AND listed = 0
             AND position_seconds IS NULL AND finished = 0 AND id NOT IN (
               SELECT id FROM podcasts_episodes WHERE feed_id = ${feedId}
-              ORDER BY listed DESC, sort_ms DESC LIMIT ${MOST_KEPT})`
+              ORDER BY listed DESC, sort_ms DESC, seq DESC LIMIT ${MOST_KEPT})`
     );
   });
 
+const Said = Schema.Struct({
+  seq: Schema.Finite,
+  summary: Schema.String,
+  title: Schema.String,
+});
+
 /**
- * Takes the links off every episode of a feed that is private from now on. Those it still lists are
- * written anew at its next read.
+ * Takes the links off every episode of a feed that is private from now on, and what `hide` takes out
+ * of their words. Those it still lists are written anew at its next read; the rest never are.
  */
-export const hideLinks = (feedId: string) =>
+export const hideEpisodes = (feedId: string, hide: (text: string) => string) =>
   Effect.gen(function* hiding() {
     const sql = yield* SqlClient.SqlClient;
+    for (let after: number | undefined = 0; after !== undefined;) {
+      const said: readonly (typeof Said.Type)[] = yield* read(
+        Said,
+        sql`SELECT seq, title, summary FROM podcasts_episodes
+            WHERE feed_id = ${feedId} AND seq > ${after} ORDER BY seq LIMIT ${BATCH}`
+      );
+      for (const { seq, summary, title } of said) {
+        const shown = { summary: hide(summary), title: hide(title) };
+        if (shown.summary !== summary || shown.title !== title) {
+          yield* run(
+            sql`UPDATE podcasts_episodes SET ${sql.update(shown)} WHERE seq = ${seq}`
+          );
+        }
+      }
+      after = said.at(-1)?.seq;
+    }
     yield* run(
       sql`UPDATE podcasts_episodes SET ${sql.update({
         chapters: null,
@@ -196,7 +219,9 @@ export const episodesByIds = (ids: readonly string[]) =>
   });
 
 export interface EpisodeFilter {
-  readonly after?: { readonly id: string; readonly sortMs: number } | undefined;
+  readonly after?:
+    | { readonly seq: number; readonly sortMs: number }
+    | undefined;
   readonly feedId?: string | undefined;
   readonly followedOnly?: boolean;
   /** Only those begun and not finished. */
@@ -206,7 +231,7 @@ export interface EpisodeFilter {
   readonly sinceMs?: number | undefined;
 }
 
-/** Newest first, one more than asked for, so the caller knows whether there are more. */
+/** Newest first, those without a date as their feed lists them; one more than asked for, so the caller knows whether there are more. */
 export const listEpisodes = (filter: EpisodeFilter) =>
   Effect.gen(function* listing() {
     const sql = yield* SqlClient.SqlClient;
@@ -230,15 +255,15 @@ export const listEpisodes = (filter: EpisodeFilter) =>
       );
     }
     if (filter.after !== undefined) {
-      const { id, sortMs } = filter.after;
+      const { seq, sortMs } = filter.after;
       where.push(
-        sql`(e.sort_ms < ${sortMs} OR (e.sort_ms = ${sortMs} AND e.id < ${id}))`
+        sql`(e.sort_ms < ${sortMs} OR (e.sort_ms = ${sortMs} AND e.seq < ${seq}))`
       );
     }
     return yield* read(
       EpisodeRow,
       sql`${sql.literal(EPISODE)} WHERE ${sql.and(where)}
-          ORDER BY e.sort_ms DESC, e.id DESC LIMIT ${filter.most + 1}`
+          ORDER BY e.sort_ms DESC, e.seq DESC LIMIT ${filter.most + 1}`
     );
   });
 

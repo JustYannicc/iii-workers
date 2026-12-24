@@ -13,9 +13,6 @@ const siteIn = (address: string) =>
     ? siteOf(address)
     : "a link";
 
-const literally = (text: string) =>
-  text.replaceAll(/[$()*+.?[\\\]^{|}/]/gu, String.raw`\$&`);
-
 /** The start of a text, at the end of a word when one is near, and never inside a character. */
 const cut = (text: string, most: number) => {
   if (text.length <= most) {
@@ -27,15 +24,25 @@ const cut = (text: string, most: number) => {
   return start.slice(0, end).replace(/[\uD800-\uDBFF]$/u, "");
 };
 
+/** Every address in a text as the name of its site. */
+const sitesOnly = (text: string) =>
+  text
+    .replaceAll(ADDRESS, siteIn)
+    .replaceAll(BARE, (address) => siteIn(`https://${address}`));
+
+/** A text kept from when its feed was public, as a private feed's is kept. */
+export const hidden = (text: string, keys: RegExp) =>
+  sitesOnly(text.replaceAll(keys, "…"));
+
 /**
- * What a feed or a list says, as it is kept. `keys` are what in a private feed's address could be the
- * key (keysIn), and undefined for a public one. They are taken out before anything is cut, so no part
+ * What a feed or a list says, as it is kept. `keys` finds what in a private feed's address could be
+ * the key (keysOf), and is undefined for a public one. They are taken out before anything is cut, so no part
  * of one is left; then every address, since those in a private feed often carry a key of their own.
  */
 export const plain = (
   value: string | undefined,
   most: number,
-  keys: readonly string[] | undefined
+  keys: RegExp | undefined
 ) => {
   let text = (value ?? "")
     .replaceAll(/<(?:br|\/p|\/li|\/div)\b[^<>]*>/giu, "\n")
@@ -44,13 +51,7 @@ export const plain = (
     .replaceAll(/ ?\n[ \n]*/gu, "\n")
     .trim();
   if (keys !== undefined) {
-    for (const key of keys) {
-      text = text.replaceAll(new RegExp(literally(key), "giu"), "…");
-    }
-    text = text
-      .slice(0, most * 4)
-      .replaceAll(ADDRESS, siteIn)
-      .replaceAll(BARE, (address) => siteIn(`https://${address}`));
+    text = sitesOnly(text.replaceAll(keys, "…").slice(0, most * 4));
   }
   // The database worker does not answer half a character.
   return cut(text, most).toWellFormed();

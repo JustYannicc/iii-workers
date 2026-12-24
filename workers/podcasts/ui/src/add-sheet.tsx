@@ -200,7 +200,7 @@ const AddressForm = ({ feeds }: { readonly feeds: Feeds }) => {
         }
       }}
     >
-      <AddressFields busy={added.waiting} problem={problem} />
+      <AddressFields busy={added.waiting} mayOpen problem={problem} />
       {AsyncResult.isFailure(added) &&
       !added.waiting &&
       looksFollowed(failureOf(added)) ? (

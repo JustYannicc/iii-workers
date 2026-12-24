@@ -66,8 +66,8 @@ export const migrate = Effect.gen(function* migratePodcasts() {
     progress_ms INTEGER
   )`;
   yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS podcasts_episodes_guid ON podcasts_episodes (feed_id, guid)`;
-  yield* sql`CREATE INDEX IF NOT EXISTS podcasts_episodes_feed ON podcasts_episodes (feed_id, sort_ms, id)`;
-  yield* sql`CREATE INDEX IF NOT EXISTS podcasts_episodes_sort ON podcasts_episodes (sort_ms, id)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS podcasts_episodes_feed ON podcasts_episodes (feed_id, sort_ms, seq)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS podcasts_episodes_sort ON podcasts_episodes (sort_ms, seq)`;
 });
 
 /** A column that may hold nothing. */

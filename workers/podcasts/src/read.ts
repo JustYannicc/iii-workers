@@ -66,7 +66,7 @@ const NOTHING = { changed: 0, new: 0 };
 const UNCHANGED: Changes = { added: [], changed: [], gone: [], outnamed: [] };
 
 /**
- * The followed feed this one doubles, looked for where it is written, since several are read at once:
+ * How this feed doubles a followed one, looked for where it is written, since several are read at once:
  * one read from an address of this one's, or, when this one was never read, one that is the same show
  * by all both say and that the person did not say to keep beside it.
  */
@@ -74,11 +74,13 @@ const doubled = (row: FeedRow, addresses: readonly string[], claim: Claim) =>
   Effect.gen(function* lookingFor() {
     const there = yield* feedAt(addresses, row.id);
     if (there?.followed === 1) {
-      return there;
+      return "same_address" as const;
     }
-    return row.checked_ms === null && row.apart === 0
-      ? yield* feedClaimed(claim, row.id)
-      : undefined;
+    const alike =
+      row.checked_ms === null && row.apart === 0
+        ? yield* feedClaimed(claim, row.id)
+        : undefined;
+    return alike === undefined ? undefined : ("same_show" as const);
   });
 
 /** Reads one feed and keeps what changed. Its failure is recorded by `refreshed`. */
@@ -142,13 +144,12 @@ const readKept = (row: FeedRow) =>
           return;
         }
         // One of the two is enough, or each episode would be reported twice.
-        if (
-          (yield* doubled(row, addresses, claimOf(writing, marks, feed))) !==
-          undefined
-        ) {
+        const claim = claimOf(writing, marks, feed);
+        const problem = yield* doubled(row, addresses, claim);
+        if (problem !== undefined) {
           yield* updateFeed(row.id, {
             followed: 0,
-            problem: "same_show",
+            problem,
             problem_ms: nowMs,
           });
           return;
