@@ -75,22 +75,24 @@ export const BalanceSettings = Schema.Struct({
         "Use watch to calculate suggested shares or off to skip a provider, with watch as the default.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
-  minChange: Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 }))
-    .annotate({
+  // Optional without a default filled in: a stored value from before they existed reads back as it
+  // is, which a team's release check holds.
+  minChange: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate({
       title: "Smallest change of a share to write (points of 100)",
       description:
-        "A larger number writes to the proxy less often once shares are applied.",
+        "A larger number writes to the proxy less often once shares are applied, and 5 is used when this is empty.",
     })
-    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
-  minWriteGapSeconds: Schema.Int.check(
-    Schema.isBetween({ maximum: 86_400, minimum: 0 })
-  )
-    .annotate({
+  ),
+  minWriteGapSeconds: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: 86_400, minimum: 0 })
+    ).annotate({
       title: "Shortest time between writes (seconds)",
       description:
-        "Shares that change sooner than this wait, since every write makes the proxy count its requests from zero.",
+        "Shares that change sooner wait, since every write makes the proxy count its requests from zero, and 60 is used when this is empty.",
     })
-    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
+  ),
   rule: Schema.NonEmptyString.annotate({
     title: "Balancing function",
     description:
@@ -107,6 +109,10 @@ export const BalanceSettings = Schema.Struct({
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
 });
 export type BalanceValues = typeof BalanceSettings.Type;
+
+/** What applying shares goes by when a person set nothing. */
+export const MIN_CHANGE = 5;
+export const MIN_WRITE_GAP_SECONDS = 60;
 
 /** Every balance setting at its default, for tests and fixed settings. */
 export const balanceDefaults: BalanceValues = Schema.decodeUnknownSync(

@@ -6,6 +6,7 @@ import type { MemoryState } from "iii-effect";
 import { test } from "vitest";
 
 import type { AccountShare } from "../src/balance-contract.ts";
+import { BalanceSettings, balanceDefaults } from "../src/balance-settings.ts";
 import { balanceApply, balanceExplain, balanceRun } from "../src/contracts.ts";
 import { list, noFileName } from "./balance-fixtures.ts";
 import { FIXTURE_NOW } from "./fixtures.ts";
@@ -563,4 +564,18 @@ test("an account that is gone at the switch-off is named", async () => {
   assert.deepEqual(back.success.notes, [
     "claude-bbbbbb is no longer in the proxy's list, so its weight could not be put back.",
   ]);
+});
+
+test("settings stored before applying existed read back unchanged", () => {
+  const {
+    minChange: _change,
+    minWriteGapSeconds: _gap,
+    ...stored
+  } = {
+    minChange: 1,
+    minWriteGapSeconds: 1,
+    ...balanceDefaults,
+  };
+  assert.deepEqual(balanceDefaults, stored);
+  assert.deepEqual(Schema.decodeUnknownSync(BalanceSettings)(stored), stored);
 });

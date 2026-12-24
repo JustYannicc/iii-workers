@@ -19,6 +19,7 @@ import {
   writeStrategy,
   writeWeight,
 } from "./balance-proxy.ts";
+import { MIN_CHANGE, MIN_WRITE_GAP_SECONDS } from "./balance-settings.ts";
 import type { BalanceValues } from "./balance-settings.ts";
 import type { AppliedRecord, AppliedStore } from "./balance-store.ts";
 import { present } from "./fields.ts";
@@ -98,7 +99,7 @@ export const planWeights = (input: {
   readonly held: HeldWeights;
   readonly settings: Pick<BalanceValues, "minChange" | "pins">;
 }) => {
-  const { minChange, pins } = input.settings;
+  const { minChange = MIN_CHANGE, pins } = input.settings;
   const writes: WeightWrite[] = [];
   const changedElsewhere: RawEntry[] = [];
   for (const { index, weight } of input.accounts) {
@@ -244,7 +245,8 @@ export const followShares = (input: {
       );
       // Each write makes the proxy start its running totals for the provider again.
       const due =
-        (applied.wroteAt[kind] ?? 0) + settings.minWriteGapSeconds * 1000;
+        (applied.wroteAt[kind] ?? 0) +
+        (settings.minWriteGapSeconds ?? MIN_WRITE_GAP_SECONDS) * 1000;
       if (writes.length > 0 && due > now) {
         followed.dueAt = Math.min(followed.dueAt ?? due, due);
       } else if (writes.length > 0) {
