@@ -10,7 +10,8 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 import { toPrice } from "./answers.ts";
 import { buyBook, CannotBuy, describeBuy, PriceChanged } from "./contracts.ts";
 import type { Payment, Price } from "./contracts.ts";
-import { accountWords, at, note, service } from "./service.ts";
+import { purchase } from "./contracts/purchase.ts";
+import { at, note, service } from "./service.ts";
 import { owns, productOf } from "./store.ts";
 
 const same = (a: string, b: string) =>
@@ -146,13 +147,4 @@ export const buyBookLive = implement(
     })
 );
 
-const costOf = (pay: typeof Payment.Type) =>
-  pay.with === "credit"
-    ? `${pay.credits} ${pay.credits === 1 ? "credit" : "credits"}`
-    : `${pay.price.amount.toFixed(2)} ${pay.price.currency} on the card on the account`;
-
-export const describeBuyLive = implementDescription(
-  describeBuy,
-  ({ account, marketplace, pay, title }: typeof buyBook.input.Type) =>
-    `Buy "${title}" on Audible (${marketplace ?? "us"}), ${accountWords(account)}, for ${costOf(pay)}`
-);
+export const describeBuyLive = implementDescription(describeBuy, purchase.line);

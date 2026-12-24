@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { getAccount, request } from "connect/contracts";
 import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
-import { engineInfo } from "person-approval/testing";
+import { unshownFields, engineInfo } from "person-approval/testing";
 import { test } from "vitest";
 import { withWebSessions } from "web-sessions/testing";
 import type { SiteRequest } from "web-sessions/testing";
@@ -439,24 +439,57 @@ test("a confirmation naming another refund than the approved one is reported", a
 
 test("what the person reads names the title and ASIN, the account, what leaves and what comes back", async () => {
   const h = await engine(audible());
-  const result = await h.run(
-    call(describeReturn, {
-      arguments: {
-        account: ACCOUNT,
-        asin: ASIN,
-        paid: "1 Credit",
-        reason: "accidental",
-        refund: { amount: "1", currency: "Credit" },
-        title: "The Quiet Harbour",
-      },
-    }),
-    asAgent
-  );
-  assert.ok(result._tag === "Success");
+  const lineOf = async (input: typeof returnBook.input.Type) => {
+    const result = await h.run(
+      call(describeReturn, { arguments: input }),
+      asAgent
+    );
+    assert.ok(result._tag === "Success");
+    return result.success.summary;
+  };
+  const plain = {
+    account: ACCOUNT,
+    asin: ASIN,
+    paid: "1 Credit",
+    reason: "accidental" as const,
+    refund: { amount: "1", currency: "Credit" },
+    title: "The Quiet Harbour",
+  };
   assert.equal(
-    result.success.summary,
-    'Return "The Quiet Harbour" (B0EXAMPLE1) to Audible (us) from account personal: it leaves the library, and 1 Credit comes back (paid: 1 Credit; reason: Accidental purchase)'
+    await lineOf(plain),
+    'Return "The Quiet Harbour" ("B0EXAMPLE1") to Audible (us): it leaves the library, and "1 Credit" comes back (paid: "1 Credit"; reason: Accidental purchase). As account "personal"'
   );
+  assert.deepEqual(
+    await unshownFields({
+      contract: returnBook,
+      crowd: { title: "Harbour ".repeat(60) },
+      held: {},
+      lineOf,
+      plain,
+      samples: [
+        { account: "work" },
+        { asin: "B0EXAMPLE2" },
+        { marketplace: "de" },
+        { paid: "EUR 9.95" },
+        { reason: "narration" },
+        { refund: { amount: "2", currency: "Credit" } },
+        { refund: { amount: "1", currency: "EUR" } },
+        { title: "Emma" },
+      ],
+    }),
+    []
+  );
+  // Two volumes whose long titles differ only where the line has no room for them.
+  const series =
+    "The Quiet Harbour, the complete and unabridged stories ".repeat(3);
+  const volumes = await Promise.all(
+    [
+      { asin: "B0EXAMPLE1", title: `${series}1` },
+      { asin: "B0EXAMPLE2", title: `${series}2` },
+    ].map(async (volume) => await lineOf({ ...plain, ...volume }))
+  );
+  assert.match(volumes[0] ?? "", /…" \("B0EXAMPLE1"\) to Audible/u);
+  assert.match(volumes[1] ?? "", /…" \("B0EXAMPLE2"\) to Audible/u);
   await h.close();
 });
 

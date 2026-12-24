@@ -22,7 +22,8 @@ import {
   returnBook,
   UnexpectedAnswer,
 } from "./contracts.ts";
-import { accountWords, note, service } from "./service.ts";
+import { giveBack } from "./contracts/purchase.ts";
+import { note, service } from "./service.ts";
 import type { Marketplace } from "./service.ts";
 import { owns } from "./store.ts";
 import {
@@ -88,30 +89,10 @@ const Refund = Schema.Struct({
   currency: Schema.NonEmptyString,
 });
 
-/** What a return is about, as the person reads it. */
-interface Return {
-  readonly account: string;
-  readonly asin: string;
-  readonly marketplace?: Marketplace | undefined;
-  readonly paid: string;
-  readonly reason: Reason;
-  readonly refund: { readonly amount: string; readonly currency: string };
-  readonly title: string;
-}
-
-/** The line the person approves. */
-const lineOf = ({
-  account,
-  asin,
-  marketplace,
-  paid,
-  reason,
-  refund,
-  title,
-}: Return) =>
-  `Return "${title}" (${asin}) to Audible (${marketplace ?? "us"}) from ${accountWords(account)}: it leaves the library, and ${refund.amount} ${refund.currency} comes back (paid: ${paid}; reason: ${REASONS[reason]})`;
-
-export const describeReturnLive = implementDescription(describeReturn, lineOf);
+export const describeReturnLive = implementDescription(
+  describeReturn,
+  giveBack.line
+);
 
 /**
  * The words of the write, the same in the preview and the return. They name only what both calls
