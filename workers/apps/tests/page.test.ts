@@ -253,7 +253,7 @@ test("where nothing can be built, the page does not ask for it", () => {
   assert.match(noneYet(true), /Describe one in a chat/u);
   assert.equal(
     noneYet(false),
-    "None yet. Building automations comes with the next update."
+    "None yet. Building automations comes with a later update."
   );
   assert.equal(noneYet(undefined), "None yet.");
 });
