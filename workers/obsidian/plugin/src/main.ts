@@ -54,6 +54,8 @@ export default class VaultSync extends Plugin {
   private timer: number | undefined;
   private retrying: number | undefined;
   private settling: number | undefined;
+  /** What a sync has gone through for since the plugin started, by the key of its state. */
+  private readonly synced = new Set<string>();
   private readonly runner = createRunner<Engine>({
     connect: (identity) => this.connect(identity),
     retry: (ms) => {
@@ -231,6 +233,7 @@ export default class VaultSync extends Plugin {
     const { maxFileBytes, name } = this.settings;
     const key = `${url} ${device}`;
     const sync = createSync({
+      again: !this.synced.has(key),
       device: { id: device, name },
       maxFileBytes,
       operation: () => `${device}-${crypto.randomUUID()}`,
@@ -250,6 +253,7 @@ export default class VaultSync extends Plugin {
     });
     try {
       const report = await sync.run();
+      this.synced.add(key);
       const waiting =
         report.waiting > 0 ? `, ${report.waiting} waiting for you` : "";
       this.show(`synced${waiting}`);

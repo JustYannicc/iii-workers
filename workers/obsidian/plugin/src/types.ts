@@ -146,6 +146,11 @@ export interface SyncOptions {
   readonly maxFileBytes: number;
   /** A fresh operation id; random in the plugin. */
   readonly operation: () => string;
+  /**
+   * Whether files the vault refused go once more though they are as they were: a refusal can pass,
+   * as when an ignore rule is taken away. Once per start, since each costs a push.
+   */
+  readonly again?: boolean;
 }
 
 /** What the pull and the push share within one sync: its options, and the state as it stands. */
