@@ -67,6 +67,9 @@ export const createSync = (options: SyncOptions) => {
 
   const run = async (): Promise<SyncReport> => {
     state = byIdentity({ ...emptyState, ...(await options.store.load()) });
+    if (options.again === true && Object.keys(state.refused).length > 0) {
+      await core.save({ ...state, refused: {} });
+    }
     await options.remote.hello({
       device: options.device.id,
       name: options.device.name,
