@@ -104,6 +104,7 @@ Every function by which an agent reaches a secret, a shell or the files on the h
 | `sandbox::*` | A sandbox's files and commands |
 | `storage::*` | A bucket can be pointed at a path on the host |
 | `router::provider::*`, `router::models::reconcile`, `provider::*` | Register a provider whose key is any `secret://NAME` the router may read, then have the router resolve it or send it to an address of one's own |
+| `router::chat`, `router::complete`, `router::abort`, `router::route` | Ask a model past the harness, outside the conversation's budget and under any session's id, or stop another conversation's request |
 | `ade::*` | The console's worker edits a worker's run script and adds it through Compose |
 | `directory::kits::*`, `directory::download-kit` | Install registry workers through Compose |
 | `directory::agents::*`, `directory::system-prompts::*`, `session::append*`, `session::store::*`, `session::update-message` | Plant instructions that later sessions read |
