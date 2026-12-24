@@ -8,7 +8,7 @@ import { nudgeBalance } from "./balance-triggers.ts";
 import { present } from "./fields.ts";
 import { open } from "./handlers.ts";
 import type { Connection } from "./management.ts";
-import { asking, ResetFiles, sendUse } from "./resets-ask.ts";
+import { asking, ended, ResetFiles, sendUse } from "./resets-ask.ts";
 import type {
   Grant,
   Limits,
@@ -34,7 +34,6 @@ import {
   pressesOf,
   replacePresses,
   sameReset,
-  stillMatters,
 } from "./resets-record.ts";
 import type { Pressed, Presses } from "./resets-record.ts";
 
@@ -101,11 +100,10 @@ const stillOpen = (
   );
   return (last?.unanswered ?? []).filter(
     (use) =>
-      stillMatters(use, now, offered) &&
-      // One without an id may be any of them.
-      (unsure.has(undefined) ||
-        unsure.has(use.grant) ||
-        offered.some((reset) => sameReset(reset, use)))
+      offered.some((reset) => sameReset(reset, use)) ||
+      unsure.has(use.grant) ||
+      // One without an id may be any that has not ended.
+      (unsure.has(undefined) && !ended(use.until, now))
   );
 };
 
@@ -354,8 +352,7 @@ export const resetUseLive = implement(resetUse, (input) =>
       last,
       // Read now, after the vendor's answers: the hold counts from the send, however slow they were.
       yield* Clock.currentTimeMillis,
-      resetOf(grant),
-      reading.grants.map(resetOf)
+      resetOf(grant)
     );
     // Written before anything is sent: whatever happens next, this press is known.
     if (

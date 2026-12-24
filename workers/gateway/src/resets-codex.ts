@@ -69,7 +69,12 @@ const readCodex = (ask: Ask, file: ResetFile, now: number) =>
           until: toUtc(credit.value.expires_at),
           ...present({ says }),
         });
-      } else if (!SETTLED.has(credit.value.status)) {
+      } else if (
+        !(
+          SETTLED.has(credit.value.status) ||
+          ended(credit.value.expires_at, now)
+        )
+      ) {
         // Being redeemed, or a status nobody knows: a use of it may still be under way.
         unsettled.push(credit.value.id);
       }

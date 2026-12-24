@@ -16,6 +16,7 @@ import {
   CONSUME_URL,
   credit,
   grant,
+  LATER,
   ORG,
   PROFILE_URL,
   said,
@@ -422,6 +423,11 @@ test("only a reset that may be the unanswered one keeps its warning up", async (
 test.each([
   ["being redeemed", { status: "redeeming" }, true],
   ["of an unknown kind", { reset_type: "something_new" }, true],
+  [
+    "gone, beside another unreadable one",
+    { id: "new", reset_type: "something_new" },
+    false,
+  ],
   ["redeemed", { status: "redeemed" }, false],
 ] as const)(
   "an unanswered use of a credit now %s: warned of is %s",
@@ -581,23 +587,80 @@ test("two unanswered uses are both kept, each until its own reset is used", asyn
   assert.equal(requestOf(second), requestOf(week));
 });
 
-test("an unanswered use is dropped once its reset has ended", async () => {
-  const lost = world({ answers: { [CLAIM_URL]: "unreachable" } });
-  await lost.use(await lost.press(CLAUDE));
-  const ended = world({
-    grants: [grant({ ends_at: "2026-04-20T00:00:00Z", id: "grant_april" })],
-    now: Date.parse("2026-03-21T00:00:00Z"),
-    state: lost.state,
+const HALF_HOUR = 30 * MINUTE;
+const END_SOON = new Date(FIXTURE_NOW + 2 * MINUTE).toISOString();
+const OTHER_CREDIT = credit({ expires_at: null, id: "other" });
+const OTHER_GRANT = grant({ clears: ["five_hour"], id: "grant_session" });
+
+test.each([
+  ["being redeemed", CODEX, [credit({ status: "redeeming" })], true],
+  ["unreadable", CODEX, [credit({ reset_type: "something_new" })], true],
+  ["missing", CODEX, [], false],
+  ["unreadable", CLAUDE, [{ id: "grant_week" }], true],
+  ["missing", CLAUDE, [], false],
+] as const)(
+  "an unanswered use outlives its first end while its reset is %s for %s and another is used",
+  async (_name, index, listed, warned) => {
+    const codex = index === CODEX;
+    const url = codex ? CONSUME_URL : CLAIM_URL;
+    const sentId = (seen: ReturnType<typeof world>) => {
+      const sent = decodeSent(seen.spends()[0]?.data);
+      return codex ? sent.redeem_request_id : sent.request_id;
+    };
+    const lost = world({
+      answers: { [url]: "unreachable" },
+      credits: [credit({ expires_at: END_SOON })],
+      grants: [grant({ ends_at: END_SOON })],
+    });
+    await lost.use(await lost.press(index));
+    const { state } = lost;
+    const between = world({
+      answers: {
+        [CLAIM_URL]: said({ result: "cooldown" }),
+        [CONSUME_URL]: said({ code: "nothing_to_reset" }),
+      },
+      credits: [...(codex ? listed : []), OTHER_CREDIT],
+      grants: [...(codex ? [] : listed), OTHER_GRANT],
+      now: FIXTURE_NOW + HALF_HOUR,
+      state,
+    });
+    const meanwhile = await between.account(index);
+    assert.ok(meanwhile.state === "read");
+    assert.equal(meanwhile.unanswered !== undefined, warned);
+    const told = outcome(await between.use(await between.press(index)));
+    assert.equal(told.earlier !== undefined, warned);
+    assert.notEqual(sentId(between), sentId(lost));
+    const back = world({ now: FIXTURE_NOW + 2 * HALF_HOUR, state });
+    const row = await back.account(index);
+    assert.ok(row.state === "read");
+    assert.equal(row.unanswered?.at, new Date(FIXTURE_NOW).toISOString());
+    await back.use(await back.press(index));
+    assert.equal(sentId(back), sentId(lost));
+  }
+);
+
+const warnedOf = async (expires: string | null) => {
+  const lost = world({
+    answers: { [CONSUME_URL]: "unreachable" },
+    credits: [credit({ expires_at: expires })],
   });
-  await ended.use(await ended.press(CLAUDE));
-  assert.notEqual(requestOf(ended), requestOf(lost));
+  await lost.use(await lost.press(CODEX));
   const later = world({
-    now: Date.parse("2026-03-15T00:00:00Z"),
+    answers: { [CONSUME_URL]: said({ code: "nothing_to_reset" }) },
+    credits: [{ id: 4 }, OTHER_CREDIT],
+    now: FIXTURE_NOW + HALF_HOUR,
     state: lost.state,
   });
-  const row = await later.account(CLAUDE);
+  const row = await later.account(CODEX);
   assert.ok(row.state === "read");
-  assert.equal(row.unanswered, undefined);
+  const told = outcome(await later.use(await later.press(CODEX)));
+  return [row.unanswered !== undefined, told.earlier !== undefined];
+};
+
+test("an entry without an id warns of a use without an end, and of one with an end only until then", async () => {
+  assert.deepEqual(await warnedOf(null), [true, true]);
+  assert.deepEqual(await warnedOf(LATER), [true, true]);
+  assert.deepEqual(await warnedOf(END_SOON), [false, false]);
 });
 
 test("a vendor that never answers is no_answer, but only after the proxy's own wait", async () => {
