@@ -597,3 +597,14 @@ export const mayBeOlder = (
 ): boolean =>
   trigger.kind === "event" &&
   facts.get(trigger.event)?.needs.includes("at") !== true;
+
+/** Whether its steps read something of the event that starts it, so it cannot be started without one. */
+export const needsEvent = ({
+  steps,
+  trigger,
+}: Pick<Definition, "steps" | "trigger">): boolean =>
+  trigger.kind !== "schedule" &&
+  everyStep(steps)
+    .flatMap(filledIn)
+    .flatMap(pathsIn)
+    .some(({ optional, path }) => !optional && rootOf(path) === "event");

@@ -1,6 +1,9 @@
 // An automation's picture, drawn from its definition and nothing else: what starts it, each step,
 // and the way it goes from one to the next.
 import type { Diagram, DiagramEdge, DiagramNode } from "../shapes.ts";
+import { whenOf } from "../when.ts";
+import { eventTitle } from "../words.ts";
+import { cronOf } from "./cron.ts";
 import type { Definition, Step } from "./definition.ts";
 import { functionOf } from "./next.ts";
 
@@ -22,17 +25,22 @@ const triggerNode = (trigger: Definition["trigger"]): DiagramNode => {
       detail: trigger.event,
       id: TRIGGER,
       kind: "trigger",
-      title: "When this happens",
+      title: eventTitle(trigger.event),
     };
   }
-  return trigger.kind === "schedule"
-    ? {
-        detail: `${trigger.at} (${trigger.timezone})`,
-        id: TRIGGER,
-        kind: "trigger",
-        title: "At set times",
-      }
-    : { id: TRIGGER, kind: "trigger", title: "When somebody starts it" };
+  if (trigger.kind === "schedule") {
+    const cron = cronOf(trigger);
+    return {
+      detail:
+        cron === undefined
+          ? `${trigger.at} (${trigger.timezone})`
+          : whenOf(cron),
+      id: TRIGGER,
+      kind: "trigger",
+      title: "At set times",
+    };
+  }
+  return { id: TRIGGER, kind: "trigger", title: "When somebody starts it" };
 };
 
 const nodeOf = (step: Step): DiagramNode => {

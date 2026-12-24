@@ -53,6 +53,7 @@ export const RUN_STATES: Readonly<Record<Run["state"], string>> = {
   failed: "Failed",
   running: "Running",
   starting: "Starting",
+  stopped: "Stopped",
   waitingForYou: "Waiting for you",
 };
 

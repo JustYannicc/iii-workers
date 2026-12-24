@@ -6,6 +6,7 @@ import { CurrentInvocation, EvlogLogger, implement, serve } from "iii-effect";
 import * as IiiLanguageModel from "iii-effect-adapters/language-model";
 
 import { change, existing, startedBy } from "./changing.ts";
+import { needsEvent } from "./check.ts";
 import {
   getAutomation,
   listAutomations,
@@ -17,6 +18,7 @@ import {
   think,
 } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
+import { scheduledAt } from "./cron.ts";
 import { diagramOf } from "./diagram.ts";
 import { thinkingModel } from "./model.ts";
 import { chatOf, lastRunShown, rowOf, rowOfEnded, runOfChat } from "./runs.ts";
@@ -32,6 +34,7 @@ const rowFor = (automation: Automation) =>
       description,
       id,
       name,
+      needsEvent: needsEvent(automation),
       on,
       removed,
       startedBy: startedBy(automation),
@@ -110,7 +113,17 @@ const runLive = implement(runAutomation, ({ event = null, id }) =>
     if (automation.removed) {
       return yield* new NoSuchAutomation({ id });
     }
-    const started = yield* startRun(automation, event, "hand");
+    const { trigger } = automation;
+    // What a scheduled one reads is the time it runs, and that is now.
+    const { event_id: _tick, ...now } =
+      trigger.kind === "schedule"
+        ? scheduledAt(
+            new Date(yield* Clock.currentTimeMillis),
+            trigger.timezone
+          )
+        : { event_id: "" };
+    const read = event === null && trigger.kind === "schedule" ? now : event;
+    const started = yield* startRun(automation, read, "hand");
     return started.kind === "started"
       ? { chat: chatOf(started.run), run: started.run.id }
       : yield* new NotStarted({ id, reason: started.kind });

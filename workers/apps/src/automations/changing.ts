@@ -1,8 +1,7 @@
 // What the functions share: finding an automation, and what follows a change of one.
 import { Effect, Option } from "effect";
-import { isObserved, raise, saidOnce } from "iii-effect";
 
-import { changed } from "../contracts.ts";
+import { announce } from "./announce.ts";
 import { ChangedMeanwhile, NoSuchAutomation } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import type { Definition } from "./definition.ts";
@@ -17,14 +16,6 @@ export const existing = (id: string) =>
       ? found.value
       : yield* new NoSuchAutomation({ id });
   });
-
-/** The page reads the apps again. It is only its news: a save stands whether or not this got out. */
-const announce = Effect.gen(function* announceChange() {
-  if (yield* isObserved(changed)) {
-    const all = yield* (yield* Store).automations;
-    yield* raise(changed, { apps: all.length });
-  }
-}).pipe(saidOnce("telling the page that an automation changed"));
 
 export const follow = (now: Automation) =>
   Effect.gen(function* followOne() {

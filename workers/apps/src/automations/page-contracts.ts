@@ -66,6 +66,10 @@ const RowFields = {
   description: Schema.String,
   id: Schema.String,
   name: Schema.String,
+  needsEvent: Schema.Boolean.annotate({
+    description:
+      "Its steps read what started it, so apps::automations::run needs an event for it.",
+  }),
   on: Schema.Boolean,
   removed: Schema.Boolean,
   startedBy: Schema.String.annotate({
@@ -81,6 +85,7 @@ const RunState = Schema.Literals([
   "waitingForYou",
   "done",
   "failed",
+  "stopped",
 ]);
 
 export const RunRow = Schema.Struct({

@@ -105,7 +105,10 @@ const Remove = ({
 };
 
 export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
-  const { id, name, on, stoppedBecause } = row;
+  const { id, name, needsEvent, on, stoppedBecause } = row;
+  const whenOff = needsEvent
+    ? "Off: does not start"
+    : "Off: starts only when you run it";
   const label = useId();
   const [switched, turn] = useAtom(switching(id));
   const [started, start] = useAtom(starting(id));
@@ -131,21 +134,23 @@ export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
               }}
             />
             <Label htmlFor={label}>
-              {on ? "On: starts by itself" : "Off: starts only when you run it"}
+              {on ? "On: starts by itself" : whenOff}
             </Label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              disabled={started.waiting}
-              onClick={() => {
-                start({ id });
-              }}
-              size="sm"
-              variant="outline"
-            >
-              <Play aria-hidden data-icon="inline-start" />
-              Run now
-            </Button>
+            {needsEvent ? null : (
+              <Button
+                disabled={started.waiting}
+                onClick={() => {
+                  start({ id });
+                }}
+                size="sm"
+                variant="outline"
+              >
+                <Play aria-hidden data-icon="inline-start" />
+                Run now
+              </Button>
+            )}
             <Remove id={id} name={name} />
           </div>
         </div>

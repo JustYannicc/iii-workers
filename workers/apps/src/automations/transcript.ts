@@ -38,12 +38,16 @@ const Typed = Schema.fromJsonString(
 );
 const readTyped = Schema.decodeUnknownOption(Typed);
 
+/** How an error's text says which function it came through; the step's title says that already. */
+const TRAVELLED = /^(?:[\w-]+(?:::[\w-]+)+: )?remote error \([\w/.-]+\): /u;
+
 /** An error's text for a person: what a typed failure says of itself, without how it travelled. */
 const inWords = (text: string): string => {
   const at = text.indexOf("{");
   const typed = at === -1 ? Option.none() : readTyped(text.slice(at));
   if (Option.isNone(typed)) {
-    return text;
+    const plain = text.replace(TRAVELLED, "").trim();
+    return plain === "" ? text : plain;
   }
   const { _tag, message, reason } = typed.value.failure;
   return message ?? (reason === undefined ? _tag : `${_tag} (${reason})`);

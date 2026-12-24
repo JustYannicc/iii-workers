@@ -107,6 +107,22 @@ test("a typed failure is told in its own words, not as it travelled", () => {
   assert.equal(travelled({ _tag: "ServiceDown" }), "ServiceDown");
 });
 
+test("a plain error is told without the way it came", () => {
+  const { results } = readRun([
+    answered(
+      "gone",
+      {
+        error: {
+          code: "invocation_failed",
+          message: "mail::read: remote error (invocation_failed): no such mail",
+        },
+      },
+      { is_error: true }
+    ),
+  ]);
+  assert.equal(results.get("gone")?.message, "no such mail");
+});
+
 const asked: Message = {
   content: [{ id: "ok", type: "function_call" }],
   role: "assistant",
