@@ -14,6 +14,14 @@ on:
         description: The branch the lists that only shrink are held against, as a pull request's base is.
         type: string
         required: true
+      onto:
+        description: The commit this pull request's own commits start from, in the lander's train.
+        type: string
+        default: ""
+      base:
+        description: Main's tip before the lander's train.
+        type: string
+        default: ""
   # The lander starts a run on main when what it merged is not what CI ran on.
   workflow_dispatch:
 # A newer push to a pull request cancels the run it replaces. Every other run gets a group of its
@@ -36,6 +44,7 @@ jobs:
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       workers: ${{ steps.plan.outputs.workers }}
+      release: ${{ steps.release.outputs.release }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -59,6 +68,13 @@ jobs:
           else
             node scripts/affected.ts
           fi
+      # In the lander's proof only: whether this pull request changes what the managed release holds.
+      - id: release
+        if: inputs.onto != ''
+        env:
+          ONTO: ${{ inputs.onto }}
+          REF: ${{ inputs.ref }}
+        run: node scripts/release-paths.ts "$ONTO" "$REF"
 
   # Every static check and type check, on the whole repository: they hold the rules across
   # packages, whatever the change touches.
@@ -325,6 +341,16 @@ jobs:
       - if: always() && needs.affected.outputs.workers != ''
         run: pnpm engine stop
 
+  # The managed release on ARM64, rehearsed once per pull request that changes what it holds, before
+  # that lands. Rolls back to main's tip before the train.
+  arm-release:
+    needs: affected
+    if: needs.affected.outputs.release == 'true'
+    uses: ./.github/workflows/release-linux.yml
+    with:
+      ref: ${{ inputs.ref }}
+      earlier: ${{ inputs.base }}
+
   # A new worker starts correct: scaffold one worker and one service from the templates, as a
   # thread would, and run every check on the untouched copies.
   templates:
@@ -347,19 +373,21 @@ jobs:
   # The one regular check the lander reads for each prefix (`prefix-<n> / all-green`): every other
   # regular job must pass. The by-hand job is intentionally outside this gate; the lander reads it
   # separately. A test holds that `needs` names every job except by-hand. Registry may be skipped
-  # only by its own `if:` because it runs on pull requests only.
+  # only by its own `if:` because it runs on pull requests only, and arm-release only when the
+  # affected job says the pull request changes nothing of the managed release.
   all-green:
     if: always()
-    needs: [affected, static, test, pack, registry, templates]
+    needs: [affected, static, test, pack, registry, arm-release, templates]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
           MAY_SKIP: ${{ github.event_name != 'pull_request' && 'registry' || '' }}
+          RELEASE_MAY_SKIP: ${{ needs.affected.outputs.release != 'true' && 'arm-release' || '' }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          not_green=$(echo "$NEEDS" | jq -r --arg may_skip "$MAY_SKIP" '
+          not_green=$(echo "$NEEDS" | jq -r --arg may_skip "$MAY_SKIP $RELEASE_MAY_SKIP" '
             ($may_skip | split(" ")) as $skippable
             | to_entries[]
             | select(.value.result != "success")

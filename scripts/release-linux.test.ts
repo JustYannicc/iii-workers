@@ -12,7 +12,7 @@ import { repo } from "./gate-fixtures.ts";
 const workflow = parseDocument(
   readFileSync(".github/workflows/release-linux.yml", "utf-8")
 );
-const steps = workflow.getIn(["jobs", "release-linux", "steps"]);
+const steps = workflow.getIn(["jobs", "pins", "steps"]);
 assert.ok(isSeq(steps));
 const pins = steps.items.find(
   (step) => isMap(step) && step.get("id") === "pins"
@@ -40,40 +40,39 @@ const octopus = revision(base, base, head, snapshot);
 const output = path.join(root, ".git", "output");
 const summary = path.join(root, ".git", "summary");
 
-// Use real Git history and the workflow's shell, supplying only the runner architecture.
+// Use real Git history and the workflow's shell.
 const verify = ({
   checkout = candidate,
   sha = checkout,
   event = "pull_request",
   prBase = snapshot,
   prHead = head,
+  earlier = "",
 }: {
   checkout?: string;
   sha?: string;
   event?: string;
   prBase?: string;
   prHead?: string;
+  earlier?: string;
 }) => {
   git("switch", "--quiet", "--detach", checkout);
   writeFileSync(output, "");
   writeFileSync(summary, "");
-  const result = spawnSync(
-    "bash",
-    ["-e", "-c", `uname() { echo aarch64; }\n${run}`],
-    {
-      cwd: root,
-      encoding: "utf-8",
-      env: {
-        GITHUB_EVENT_NAME: event,
-        GITHUB_OUTPUT: output,
-        GITHUB_SHA: sha,
-        GITHUB_STEP_SUMMARY: summary,
-        PATH: process.env.PATH,
-        PR_BASE: prBase,
-        PR_HEAD: prHead,
-      },
-    }
-  );
+  const result = spawnSync("bash", ["-e", "-c", run], {
+    cwd: root,
+    encoding: "utf-8",
+    env: {
+      CANDIDATE: sha,
+      EARLIER: earlier,
+      GITHUB_EVENT_NAME: event,
+      GITHUB_OUTPUT: output,
+      GITHUB_STEP_SUMMARY: summary,
+      PATH: process.env.PATH,
+      PR_BASE: prBase,
+      PR_HEAD: prHead,
+    },
+  });
   assert.ifError(result.error);
   return {
     output: readFileSync(output, "utf-8"),
@@ -114,6 +113,32 @@ for (const [name, options] of Object.entries({
     assert.equal(result.output, "");
     assert.equal(result.summary, "");
   });
+}
+
+// A train's prefix: two pull requests on main's tip, one of two commits. Its first parent is a commit
+// that never was on main.
+git("switch", "--quiet", "--detach", base);
+commit({ first: "one" });
+commit({ first: "two" });
+const prefix = commit({ second: "one" });
+{
+  const event = "workflow_run";
+  const result = verify({ checkout: prefix, earlier: base, event });
+  test("a train rolls back to main's tip before it, not to a commit in its middle", () => {
+    assert.equal(result.status, 0);
+    assert.equal(result.output, `earlier=${base}\n`);
+  });
+  for (const [name, earlier] of Object.entries({
+    "a commit off the train's history": head,
+    "no commit": "main",
+    "the candidate itself": prefix,
+  })) {
+    const refused = verify({ checkout: prefix, earlier, event });
+    test(`a train refuses to roll back to ${name}`, () => {
+      assert.ok(refused.status !== null && refused.status > 0);
+      assert.equal(refused.output, "");
+    });
+  }
 }
 
 for (const event of ["schedule", "workflow_dispatch"]) {

@@ -18,6 +18,10 @@ on:
       - ".github/workflows/console-blocks-regenerate.yml"
       - "tsconfig.base.json"
       - "tsconfig.effect.json"
+# A newer push to a pull request cancels the run it replaces; every other run has its own group.
+concurrency:
+  group: console-blocks-regenerate-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

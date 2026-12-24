@@ -295,6 +295,20 @@ const prefixSays = (jobs: readonly Job[], prefix: number): PrefixOutcome => {
   return hand === "passed" ? (greenSays(green, own) ?? "unknown") : hand;
 };
 
+/**
+ * Whether CI skipped the ARM64 release rehearsal this prefix asked for: it cannot build both sides
+ * when the pins they share changed. The landing says so, since a skipped rehearsal tested nothing.
+ */
+export const rehearsalSkipped = (
+  jobs: readonly Job[],
+  prefix: number
+): boolean =>
+  jobs.some(
+    (job) =>
+      job.name === `${prefixLabel(prefix)} / arm-release / rehearse` &&
+      job.conclusion === "skipped"
+  );
+
 /** Each prefix's outcome, and why each one that is unknown is, a line each for the run's log. */
 export interface PrefixReading {
   readonly outcomes: readonly PrefixOutcome[];

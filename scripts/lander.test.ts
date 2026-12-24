@@ -29,6 +29,7 @@ import {
   pullRef,
   pushAnswer,
   refusalPasses,
+  rehearsalSkipped,
   SETUP_MINUTES,
   SMALL_TRAIN,
   SPARE_MINUTES,
@@ -342,14 +343,28 @@ test("ci.yml's all-green needs every job except by-hand, always runs, and permit
   assert.deepEqual(needs.toSorted(), others.toSorted());
   assert.ok(!needs.includes(BY_HAND_CHECK), "all-green excludes by-hand");
   const text = readFileSync(".github/workflows/ci.yml", "utf-8");
-  const maySkip = /MAY_SKIP: \$\{\{ .*'(?<names>[\w -]+)'/u.exec(text)?.groups
-    ?.names;
-  for (const name of (maySkip ?? "").split(" ").filter((each) => each !== "")) {
+  const maySkip = [
+    ...text.matchAll(/MAY_SKIP: \$\{\{ .*'(?<names>[\w -]+)' \|\| ''/gu),
+  ].flatMap((match) => (match.groups?.names ?? "").split(" "));
+  assert.deepEqual(maySkip, ["registry", "arm-release"]);
+  for (const name of maySkip) {
     assert.ok(
       jobs[name]?.if !== undefined,
       `${name} skips only by its own if:`
     );
   }
+});
+
+test("a release rehearsal that was skipped is told apart from one that passed", () => {
+  const rehearse = (conclusion: string) => [
+    ...prefixJobs(1),
+    job("prefix-1 / arm-release / rehearse", conclusion),
+  ];
+  assert.equal(rehearsalSkipped(rehearse("skipped"), 1), true);
+  assert.equal(rehearsalSkipped(rehearse("success"), 1), false);
+  // Another prefix's says nothing about this one, and one that asked for none has no such job.
+  assert.equal(rehearsalSkipped(rehearse("skipped"), 2), false);
+  assert.equal(rehearsalSkipped(prefixJobs(1), 1), false);
 });
 
 test("ci.yml runs the lint configuration gate even when its pin gate fails", () => {

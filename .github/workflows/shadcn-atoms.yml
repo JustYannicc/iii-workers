@@ -15,6 +15,10 @@ on:
       - "examples/shadcn-atoms/**"
       - ".github/workflows/shadcn-atoms.yml"
       - "tsconfig.base.json"
+# A newer push to a pull request cancels the run it replaces; every other run has its own group.
+concurrency:
+  group: shadcn-atoms-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
