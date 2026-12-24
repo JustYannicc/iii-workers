@@ -56,6 +56,11 @@ test("parallel subagents keep accounts of their own and leave the main preferenc
     assert.deepEqual(await p.play([main]), [200]);
   };
   await overlap();
+  // Ranking alone would now take the main conversation elsewhere.
+  const [home] = p.route("main");
+  assert.ok(home !== undefined);
+  p.spent.set(home, 5000);
+  p.pass(reuseMs);
   await overlap();
   await overlap();
   const homes = ["main", "first", "second"].map((name) => [
