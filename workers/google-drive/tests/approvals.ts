@@ -26,10 +26,12 @@ const file = (id: string, name: string, rest: Said = {}) => ({
   name,
   ownedByMe: true,
   shared: false,
+  trashed: false,
   ...rest,
 });
 const PERMISSION = {
   emailAddress: "bo@example.com",
+  expirationTime: "2026-12-31T17:00:00.000Z",
   id: "p1",
   role: "reader",
   type: "user",
@@ -52,14 +54,21 @@ const SHARED_DRIVE = { colorRgb: "#4285F4", id: "sd1", name: "Team" };
 
 /** Drive's answers by path, below /drive/v3/. */
 export type There = Readonly<Record<string, Said>>;
+/** What google-drive::files::empty-trash::preview says of the ids of that bin. */
+export const FINGERPRINT =
+  "8260d59e4d25f701dd17d84ae428ab0612f6c062cf03a6750bca0343bc5c4b6a";
 export const THERE = {
   "drives/sd1": SHARED_DRIVE,
   files: {
-    files: ["Old plan", "Draft", "Notes", "List"].map((name) => ({ name })),
+    files: ["Old plan", "Draft", "Notes", "List"].map((name, at) => ({
+      id: `b${at + 1}`,
+      name,
+    })),
   },
   "files/doc1": file("doc1", "Garden plans", { mimeType: DOC }),
   "files/file1": file("file1", "report.pdf", {
     capabilities: { canUntrash: true },
+    owners: [{ emailAddress: "ada@example.com" }],
     parents: ["mine"],
     shared: true,
     size: "2400000",
@@ -78,6 +87,7 @@ export const THERE = {
   "files/file1/revisions/v1": VERSION,
   "files/from": file("from", "report-new.pdf", { size: "3" }),
   "files/mine": file("mine", "Plans", { mimeType: FOLDER }),
+  "files/org": file("org", "Company", { driveId: "sd1", mimeType: FOLDER }),
   "files/team": file("team", "Team", { mimeType: FOLDER, shared: true }),
 } satisfies There;
 

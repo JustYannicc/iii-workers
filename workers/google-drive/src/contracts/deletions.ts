@@ -2,7 +2,7 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { asking } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { fitted, isShown, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import { FileName, fileOf, isFolder, MimeType } from "./asks.ts";
@@ -39,15 +39,51 @@ const InBin = {
   files: Schema.Int.annotate({
     description: "How many files are in it, those in a folder there included.",
   }),
-  latest: Schema.Array(Schema.String).annotate({
+  fingerprint: Schema.String.check(
+    Schema.isPattern(/^[0-9a-f]{64}$/u)
+  ).annotate({
+    description: "Of the ids of all of them: other files have another one.",
+  }),
+  latest: Schema.Array(Schema.String).check(Schema.isMaxLength(3)).annotate({
     description: "The names of the three changed last, or fewer.",
   }),
+};
+
+/** The shortest a file's name gets in the line: rather fewer names than ones that say nothing. */
+const LEAST_NAME = 20;
+
+/** The names of the latest files, as many as leave the line shown, and how many more there are. */
+const binLine = (input: {
+  readonly account?: string;
+  readonly drive_name?: string;
+  readonly files: number;
+  readonly latest: readonly string[];
+}) => {
+  const { drive_name, files, latest } = input;
+  const lineOf = (named: number) =>
+    fitted((most) => {
+      const names = latest
+        .slice(0, named)
+        .map((name) => quoted(name, Math.max(most, LEAST_NAME)));
+      const more =
+        files > named
+          ? [
+              `${files - named} ${named === 0 ? "whose names are in the call" : "more"}`,
+            ]
+          : [];
+      return `DELETE FOR GOOD ${files === 1 ? "the one file" : `all ${files} files`} in the bin of ${drive_name === undefined ? "My Drive" : `the shared drive ${whole(drive_name)}, for everyone in it`}: ${[...names, ...more].join(", ")}. Whoever can still open one loses it`;
+    }, input.account);
+  let named = latest.length;
+  while (named > 0 && !isShown(lineOf(named))) {
+    named -= 1;
+  }
+  return lineOf(named);
 };
 
 export const previewEmptyTrash = defineFunction({
   ...reads,
   description:
-    "Says what google-drive::files::empty-trash would delete for good, as that function has to be told: how many files, and the names of the three changed last.",
+    "Says what google-drive::files::empty-trash would delete for good, as that function has to be told: how many files, the names of the three changed last, and a fingerprint of all of them. With drive_id, files is also what google-drive::drives::delete has to be told.",
   error: Failure,
   id: "google-drive::files::empty-trash::preview",
   input: Schema.Struct({ account, drive_id }),
@@ -56,7 +92,7 @@ export const previewEmptyTrash = defineFunction({
 
 export const { contract: emptyTrash, describe: describeEmptyTrash } = asking({
   description:
-    "Deletes everything in the bin of a Google Drive account, or of one shared drive, for good. Give files and latest as google-drive::files::empty-trash::preview answers them: when the bin holds something else by then, nothing is deleted. A bin of more than 10,000 files is refused.",
+    "Deletes everything in the bin of a Google Drive account, or of one shared drive, for good. Give files, latest and fingerprint as google-drive::files::empty-trash::preview answers them: when other files are in the bin once the person approved, nothing is deleted. A file put there in the moment between that look and Google's deletion goes too. A bin of more than 10,000 files is refused.",
   error: Failure,
   id: "google-drive::files::empty-trash",
   input: Schema.Struct({
@@ -72,11 +108,6 @@ export const { contract: emptyTrash, describe: describeEmptyTrash } = asking({
     ),
     Schema.makeFilter((input) => input.files > 0 || "the bin is empty")
   ),
-  line: (input) =>
-    fitted((most) => {
-      const names = input.latest.map((name) => quoted(name, most)).join(", ");
-      const more = input.files - input.latest.length;
-      return `DELETE FOR GOOD all ${input.files} files in the bin of ${input.drive_name === undefined ? "My Drive" : `the shared drive ${whole(input.drive_name)}, for everyone in it`}: ${names}${more > 0 ? ` and ${more} more` : ""}. Whoever can still open one loses it`;
-    }, input.account),
+  line: binLine,
   output: Schema.Struct({ emptied: Schema.Boolean }),
 });

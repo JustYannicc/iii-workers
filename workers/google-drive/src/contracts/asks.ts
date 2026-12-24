@@ -78,11 +78,6 @@ export const Moment = Schema.String.check(
   description: "An RFC 3339 time, such as 2026-12-24T17:00:00Z.",
 });
 
-/** The addresses in a text, whole: Google tells those a comment names. */
-export const naming = (text: string) => {
-  const found =
-    text.match(/[^\s@<>()[\]",;:]+@[^\s@<>()[\]",;:]+\.[^\s@<>()[\]",;:]+/gu) ??
-    [];
-  const named = [...new Set(found)].map(whole);
-  return named.length === 0 ? "" : `, naming ${named.join(", ")}`;
-};
+/** What a change of a folder or a shared drive takes along. */
+export const withAll = (type: string) =>
+  isFolder(type) ? " with everything in it" : "";
