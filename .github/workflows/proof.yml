@@ -1,0 +1,61 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - commit: 7463a6b5a240b68fcab1fbf1a92b8fef4af7744c
+            workers: provider-claude-code provider-command-code provider-kimi
+          - commit: 7463a6b5a240b68fcab1fbf1a92b8fef4af7744c
+            workers: provider-openai-codex provider-gemini provider-zai
+          - commit: 7463a6b5a240b68fcab1fbf1a92b8fef4af7744c
+            workers: provider-antigravity provider-llamacpp provider-sarvam
+          - commit: 7463a6b5a240b68fcab1fbf1a92b8fef4af7744c
+            workers: provider-opencode-go provider-openrouter provider-github-copilot
+          - commit: a4b451edc920b30cb82d84df29748b7c8d12d1a3
+            workers: provider-command-code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          git log --oneline -1
+      - name: Build the pages the providers embed
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir llm-router/ui build
+          pnpm --dir provider-openai-codex/ui build
+      - name: Format, Clippy and tests of each provider
+        env:
+          WORKERS: ${{ matrix.workers }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          failed=""
+          check() {
+            echo "::group::$worker: $*"
+            if "$@"; then echo "::endgroup::"; else echo "::endgroup::"; echo "::error::$worker: $* failed"; failed="$failed $worker"; fi
+          }
+          for worker in $WORKERS; do
+            cd "$GITHUB_WORKSPACE/$worker"
+            check cargo fmt --all -- --check
+            check cargo clippy --locked --all-targets --all-features -- -D warnings
+            check cargo test --locked --all-features --no-fail-fast
+          done
+          [ -z "$failed" ] || { echo "Failed:$failed"; exit 1; }
