@@ -27,9 +27,15 @@ export const Snoozed = Schema.Struct({
   gmail_status: opt(Schema.Int),
   id: Schema.String,
   snoozed_at: Schema.String,
+  returning_by: opt(
+    Schema.Literals(["run", "cancel"]).annotate({
+      description:
+        "What put it back last: its run, when it was due, or a cancel.",
+    })
+  ),
   returning_since: opt(
     Schema.String.annotate({
-      description: "When the run began to put it back.",
+      description: "When it was last begun to be put back.",
     })
   ),
   status: Schema.Literals([
@@ -40,7 +46,7 @@ export const Snoozed = Schema.Struct({
     "cancelled",
   ]).annotate({
     description:
-      "waiting until until; returning: being put back now; back in the inbox; failed: it could not be archived or put back, or nobody knows whether it was (failure OutcomeUnknown), so it may still be archived; cancelled: put back early by gmail::snoozed::cancel.",
+      "waiting until until; returning: being put back now; back in the inbox; failed: it could not be archived or put back, or nobody knows whether it was (failure OutcomeUnknown), so it may still be archived; cancelled: put back early by gmail::snoozed::cancel, or its conversation no longer exists.",
   }),
   thread_id: Schema.String,
   until: Schema.String,
@@ -82,7 +88,7 @@ export const listSnoozed = defineFunction({
 export const cancelSnoozed = defineFunction({
   ...writes,
   description:
-    "Unsnoozes a conversation: puts it back in the inbox now and stops the wait. A snooze that failed to come back is put back and dismissed. When it cannot be put back it stays listed as failed, to be cancelled again.",
+    "Unsnoozes a conversation: puts it back in the inbox now and stops the wait. A snooze that failed to come back is put back and dismissed. When it cannot be put back it stays listed as failed, to be cancelled again; when the conversation no longer exists it is dismissed.",
   error: Schema.Union([Failure, ScheduleNotFound, AccountChanged]),
   id: "gmail::snoozed::cancel",
   input: Schema.Struct({ id: Id }),

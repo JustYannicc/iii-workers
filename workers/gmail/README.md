@@ -189,7 +189,7 @@ When the time comes the run moves the row from `waiting` to `sending` (stamping 
 
 ### Snooze
 
-`gmail::snoozed::create` writes its row, archives the conversation and puts it back in the inbox, unread, at `until`. If Gmail refuses the archive the row is taken back out; if the answer was lost the row stays `failed`, and cancelling it puts the conversation back. At the time the run moves the row `waiting` to `returning` before it puts the conversation back, and `gmail::snoozed::cancel` moves it to `returning` too, stops the run, puts the conversation back at once and only then says `cancelled`. When Gmail refuses, it becomes `failed` instead: it stays listed, and can be cancelled again. They do not show in Gmail's own Snoozed folder.
+`gmail::snoozed::create` writes its row, archives the conversation and puts it back in the inbox, unread, at `until`. If Gmail refuses the archive the row is taken back out; if the answer was lost the row stays `failed`, and cancelling it puts the conversation back. At the time the run moves the row `waiting` to `returning` before it puts the conversation back, and `gmail::snoozed::cancel` moves it to `returning` too, stops the run, puts the conversation back at once and only then says `cancelled`. A run that wakes at that moment leaves it to the cancel. When Gmail refuses, it becomes `failed` instead: it stays listed, and can be cancelled again. A conversation Gmail no longer has (404) leaves nothing to put back, so cancelling ends as `cancelled`. They do not show in Gmail's own Snoozed folder.
 
 ### What is kept, and when it goes
 

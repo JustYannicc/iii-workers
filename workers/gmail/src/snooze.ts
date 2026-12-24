@@ -71,7 +71,8 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
       name: "until",
     });
     // The row moves waiting -> returning first, as a scheduled send's does: a snooze cancelled
-    // meanwhile is left alone, and never put back a second time.
+    // meanwhile is left alone, and never put back a second time. One already returning is this
+    // run's own claim, from a try before this one, unless a cancel put it there.
     const go = yield* Activity.make({
       error: CallFailed,
       execute: rows
@@ -79,6 +80,7 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
           row.status === "waiting"
             ? {
                 ...row,
+                returning_by: "run",
                 returning_since: new Date().toISOString(),
                 status: "returning",
               }
@@ -86,7 +88,11 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
         )
         .pipe(
           Effect.retry(throughOutage),
-          Effect.map(({ row }) => (row?.status === "returning" ? "go" : "stop"))
+          Effect.map(({ row }) =>
+            row?.status === "returning" && row.returning_by !== "cancel"
+              ? "go"
+              : "stop"
+          )
         ),
       name: "claim",
       success: Schema.Literals(["go", "stop"]),
@@ -222,10 +228,14 @@ const claimBack = (each: Snoozed): Snoozed | undefined => {
   } = each;
   return {
     ...row,
+    returning_by: "cancel",
     returning_since: new Date().toISOString(),
     status: "returning",
   };
 };
+
+const isGone = (failure: { readonly _tag: string; readonly status?: number }) =>
+  failure._tag === "ServiceRefused" && failure.status === 404;
 
 /** Ends a snooze this cancel put back, or could not: a run that recorded its own end first wins. */
 const endBack = (id: string, end: Partial<Snoozed>) =>
@@ -256,6 +266,8 @@ export const cancelSnoozedLive = implement(cancelSnoozed, ({ id }) =>
       Effect.andThen(
         put(row.account, row.thread_id, { archive: false, read: false })
       ),
+      // Gmail no longer has the conversation: there is nothing to put back.
+      Effect.catchIf(isGone, () => Effect.void),
       // It stays archived, so its row stays listed and can be cancelled again.
       Effect.tapError((failure) =>
         endBack(id, {

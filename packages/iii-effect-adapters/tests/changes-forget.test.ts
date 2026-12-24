@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { call, defineFunction, memoryState } from "iii-effect";
+import { call, CallFailed, defineFunction, memoryState } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { stateTake } from "iii-effect/state";
 import { test } from "vitest";
 
 import { changes, PollFailed } from "../src/changes.ts";
@@ -34,6 +35,8 @@ const world = () => {
     ["work", "work"],
   ]);
   const refusing = new Set<string>();
+  /** How many more deletes state answers; after them it is away. */
+  let deletes = Infinity;
   /** The cursors the polls were asked from, and what each finds. */
   const asked: (string | undefined)[] = [];
   const found: string[] = [];
@@ -73,6 +76,18 @@ const world = () => {
                         Schema.decodeUnknownSync(Change)(made.payload).event_id
                       );
                     }
+                    if (made.functionId === stateTake.id) {
+                      deletes -= 1;
+                      if (deletes < 0) {
+                        return Effect.fail(
+                          new CallFailed({
+                            code: "TIMEOUT",
+                            functionId: made.functionId,
+                            message: "state is away",
+                          })
+                        );
+                      }
+                    }
                     return proceed;
                   },
                   observed: (id) => id === onChanged.id,
@@ -88,6 +103,9 @@ const world = () => {
     found,
     raised,
     refusing,
+    setDeletes: (now: number) => {
+      deletes = now;
+    },
     watched: owners,
     state,
   };
@@ -204,6 +222,25 @@ test("another account signed in under the old one's name starts the key from now
   at.asked.length = 0;
   await at.run(at.look);
   assert.deepEqual(at.asked, ["2", undefined], "work is asked from now");
+  const owners = await at.run(at.kept.owners);
+  assert.deepEqual(owners.map(({ account }) => account).toSorted(), [
+    "home",
+    "new",
+  ]);
+});
+
+test("a look cut short between dropping the old account's two records does not stop the key", async () => {
+  const at = world();
+  await at.run(at.look);
+  at.watched.set("work", "new");
+  at.setDeletes(1);
+  const cut = await at.run(at.look);
+  const failed = cut.looks?.find(({ key }) => key === "work")?.failed;
+  assert.match(failed ?? "", /state is away/u);
+  at.setDeletes(Infinity);
+  const next = await at.run(at.look);
+  const work = next.looks?.find(({ key }) => key === "work");
+  assert.deepEqual(work?.codes, ["starting_point"]);
   const owners = await at.run(at.kept.owners);
   assert.deepEqual(owners.map(({ account }) => account).toSorted(), [
     "home",
