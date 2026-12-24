@@ -11,11 +11,7 @@ import type { Name, Names } from "./names.ts";
 import { isField, takingProblems } from "./narrow.ts";
 import { PEOPLE, peopleIn } from "./people.ts";
 import type { Show } from "./shows.ts";
-import { listing, whole, wholeList } from "./words.ts";
-
-/** How much of an account id tells two people of one name apart. */
-const END = 6;
-const endOf = (id: string) => (id.length > END ? `…${id.slice(-END)}` : id);
+import { listing, shownId, whole, wholeList } from "./words.ts";
 
 /** What a line is made of: the call, and the names it carries. */
 export interface LineOf<K extends string> {
@@ -90,7 +86,7 @@ export const asking =
         const call: LineOf<string> = {
           called,
           given,
-          holder: (id) => `${whole(person(id))} (id ${endOf(id)})`,
+          holder: (id) => `${whole(person(id))} (id ${shownId(id)})`,
           most,
           name: (key) => namesGiven(given, key)[0] ?? "",
           names: (key) => namesGiven(given, key),

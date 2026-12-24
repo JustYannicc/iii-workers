@@ -65,18 +65,18 @@ const renaming = (projects: readonly string[]) => ({
   body: { options: [{ id: "501", value: "Crimson" }] },
   names: { field: "Colour", options: ["Red"], projects },
 });
-const BOTH = ["Website", "App"];
+const BOTH = ["Website (WEB)", "App (APP)"];
 
 test("a choice's new name says that every issue shows it, and where", () => {
   assert.equal(
     lineOf(UPDATE, renaming(BOTH)),
-    'Change choices of the field "Colour" (id 10023) in the projects "Website", "App". EVERY issue shows the new name; filters, boards, rules by the old may break: "Red" (id 501) to "Crimson". As default account'
+    'Change choices of the field "Colour" (id 10023) in projects "Website" (WEB), "App" (APP). EVERY issue shows the new name; filters, boards, rules by the old may break: "Red" (id 501) to "Crimson". As default account'
   );
   assert.match(
     lineOf(UPDATE, renaming(["ALL PROJECTS"])),
     / in ALL PROJECTS without choices of their own\. EVERY issue/u
   );
-  assert.match(lineOf(UPDATE, renaming([])), / in the projects NONE\./u);
+  assert.match(lineOf(UPDATE, renaming([])), / in projects NONE\./u);
 });
 
 test("a global context is ALL PROJECTS, and nobody gets past it by naming one", async () => {
@@ -89,7 +89,7 @@ test("a global context is ALL PROJECTS, and nobody gets past it by naming one", 
   const [all, one, missing] = await run(UPDATE, [
     { input: renaming(["ALL PROJECTS"]), there },
     { input: renaming(BOTH), there },
-    { input: renaming(["Website"]) },
+    { input: renaming(["Website (WEB)"]) },
   ]);
   assert.ok(all?.result._tag === "Success", JSON.stringify(all));
   assert.deepEqual(all.result.success, {
@@ -126,21 +126,21 @@ test("projects on a second page are read too, and a list that stops early is not
       },
     },
     {
-      input: renaming(["Website"]),
+      input: renaming(["Website (WEB)"]),
       there: {
         [`${COVERED}?startAt=0`]: first,
         [`${COVERED}?startAt=1`]: second,
       },
     },
     {
-      input: renaming(["Website"]),
+      input: renaming(["Website (WEB)"]),
       there: {
         [`${COVERED}?startAt=0`]: first,
         [`${COVERED}?startAt=1`]: { isLast: false, values: [] },
       },
     },
     {
-      input: renaming(["Website"]),
+      input: renaming(["Website (WEB)"]),
       there: {
         [COVERED]: {
           isLast: true,
@@ -462,7 +462,7 @@ test("a team-managed field is for its one project, and more than thirty are refu
     ],
   };
   const [own, all] = await run(UPDATE, [
-    { input: renaming(["Website"]), there },
+    { input: renaming(["Website (WEB)"]), there },
     { input: renaming(["ALL PROJECTS"]), there },
   ]);
   assert.equal(own?.result._tag, "Success", JSON.stringify(own));
@@ -493,6 +493,61 @@ test("a template says who can use it and what goes on being shared, or is not sa
   isRefused(saving(screens), /whether the workflows are copied/u);
   assert.equal(
     saving(joined(screens, { enableWorkflowDelegatedAdminSupport: false })),
-    'Save the project "Website" as template "Roofs", for whom Jira admins let. Later changes to what it shares reach all projects made from it: LIVE, unexplained by Atlassian, copying its screens, sharing its workflows. As default account'
+    'Save project "Website" (id 10000) as template "Roofs", for whom Jira admins let. Later changes to what it shares reach all made from it: LIVE, unexplained by Atlassian, copies screens, SHARES workflows. As default account'
+  );
+});
+
+test("ordinary names fit: a template of a long-named project, and a choice of three projects", () => {
+  const saved = lineOf("api::save-template", {
+    body: {
+      templateDescription: "What every plan of ours begins with",
+      templateFromProjectRequest: {
+        projectId: 10_000,
+        templateGenerationOptions: {
+          enableScreenDelegatedAdminSupport: true,
+          enableWorkflowDelegatedAdminSupport: false,
+        },
+        templateType: "SNAPSHOT",
+      },
+      templateName: "Marketing planning 2027",
+    },
+    names: { project: "Marketing Team Planning" },
+  });
+  assert.match(
+    saved,
+    /^Save project "Marke[^"]*…" \(id 10000\) as template "/u
+  );
+  const [renamed] = [
+    lineOf(UPDATE, {
+      ...renaming([
+        "Marketing Team Planning (MTP)",
+        "Customer Support Europe (CSE)",
+        "Website Relaunch 2027 (WEB)",
+      ]),
+      names: {
+        field: "Business unit",
+        options: ["Germany > Other"],
+        projects: [
+          "Marketing Team Planning (MTP)",
+          "Customer Support Europe (CSE)",
+          "Website Relaunch 2027 (WEB)",
+        ],
+      },
+    }),
+  ];
+  assert.match(
+    renamed ?? "",
+    /\(MTP\), "[^"]*" \(CSE\), "[^"]*" \(WEB\)\. EVERY/u
+  );
+  const deleting = lineOf("api::remove-template", {
+    names: {
+      project: "Marketing Team Planning",
+      template: "Marketing planning 2027",
+    },
+    templateKey: "com.example.jira.templates:marketing-planning-2027-4f5b7ef6",
+  });
+  assert.match(
+    deleting,
+    /\(key "…5b7ef6"\), made from the project "Marketing Team Planning"/u
   );
 });

@@ -111,10 +111,20 @@ const projectCalled = (at: Site, id: string) =>
     service.as(Named),
     Effect.map(({ name }) => known(name))
   );
+/** `Website (WEB)`: with the key beside it, which no other project has, a long name can be cut. */
+const projectWithKey = (at: Site, id: string) =>
+  readProject(at, id).pipe(
+    service.as(Schema.Struct({ key: text, name: text })),
+    Effect.map(({ key, name }) =>
+      known(key) === undefined || known(name) === undefined
+        ? undefined
+        : `${name} (${key})`
+    )
+  );
 
 /** The projects the choices are for. */
 export const coveredProjects: Reads = several({
-  description: `The name of each project the context covers (jira::api::get-project-context-mapping), or "${ALL_PROJECTS}" alone when it is global (isGlobalContext of jira::api::get-contexts-for-field); a global one of a team-managed field is for the one project of its scope (jira::api::get-fields).`,
+  description: `The name and key of each project the context covers, as in: Website (WEB) (jira::api::get-project-context-mapping), or "${ALL_PROJECTS}" alone when it is global (isGlobalContext of jira::api::get-contexts-for-field); a global one of a team-managed field is for the one project of its scope (jira::api::get-fields).`,
   of: ["contextId"],
   read: (given, at) =>
     Effect.gen(function* readsCovered() {
@@ -141,7 +151,7 @@ export const coveredProjects: Reads = several({
         const own = yield* ownProject(at, field);
         return own === undefined
           ? [ALL_PROJECTS]
-          : all([yield* projectCalled(at, own)]);
+          : all([yield* projectWithKey(at, own)]);
       }
       const covered = yield* everyPage(
         at,
@@ -162,7 +172,7 @@ export const coveredProjects: Reads = several({
       // Too many to name: their ids, which no call carries, so it is held to be another list.
       return ids === undefined || ids.length > MOST_PROJECTS
         ? ids
-        : all(yield* Effect.all(ids.map((id) => projectCalled(at, id))));
+        : all(yield* Effect.all(ids.map((id) => projectWithKey(at, id))));
     }),
 });
 

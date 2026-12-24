@@ -18,6 +18,7 @@ const List = left(Schema.Array(Schema.Json));
 const Shared = { editPermissions: List, sharePermissions: List };
 
 const Filter = Schema.Struct({
+  ...Shared,
   description: left(Schema.String),
   jql: Schema.String,
   name: Schema.String,
@@ -200,6 +201,11 @@ export const ownFilter = Effect.fn("jira.ownFilter")(function* ownFilter(
   yield* unless(
     ownedBy(listed?.owner, person) ??
       openTo(listed ?? {}) ??
+      // Its own answer may leave the lists out; one that has somebody counts all the same.
+      openTo({
+        editPermissions: found.editPermissions ?? [],
+        sharePermissions: found.sharePermissions ?? [],
+      }) ??
       mailedTo(found.subscriptions, person),
     asks,
     { id, what: "filter" }

@@ -38,4 +38,4 @@ export {
   words,
 } from "./shows.ts";
 export type { Show } from "./shows.ts";
-export { cut, listing, quoted, whole, wholeList } from "./words.ts";
+export { cut, listing, quoted, shownId, whole, wholeList } from "./words.ts";

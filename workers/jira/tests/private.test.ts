@@ -478,6 +478,24 @@ test("a dashboard is shared when either answer lists somebody, though the other 
   }
 });
 
+test("a filter whose own answer lists somebody is shared, though the search lists nobody", async () => {
+  const runs = RUNS.filter(({ change }) => change.startsWith(`PUT ${FILTER}`));
+  assert.ok(runs.length > 0);
+  const made = await make(
+    runs.map((each) =>
+      calling(each, {
+        ...HOME,
+        [FILTER]: joined(filter, { sharePermissions: [{ type: "global" }] }),
+      })
+    )
+  );
+  for (const { result, sent } of made) {
+    assert.ok(result._tag === "Failure", JSON.stringify(result));
+    assert.match(JSON.stringify(result.failure), /"reason":"shared"/u);
+    assert.deepEqual(changesOf(sent), []);
+  }
+});
+
 test("only the account itself stops watching", async () => {
   const [made] = await make([
     {

@@ -476,7 +476,7 @@ export const examples = {
       names: {
         field: "Colour",
         options: ["Red"],
-        projects: ["Website", "App"],
+        projects: ["Website (WEB)", "App (APP)"],
       },
     },
     others: { "body.options.1.optionId": "502" },
@@ -539,7 +539,10 @@ export const examples = {
           },
         ],
       },
-      names: { fields: ["Colour", "Points"], projects: ["Website", "App"] },
+      names: {
+        fields: ["Colour", "Points"],
+        projects: ["Website", "App"],
+      },
     },
   },
   "api::create-or-update-remote-issue-link": {
@@ -907,7 +910,7 @@ export const examples = {
           field: "Colour",
           options: ["Red", "Green"],
           parent: "",
-          projects: ["Website", "App"],
+          projects: ["Website (WEB)", "App (APP)"],
         },
       },
     },
@@ -920,7 +923,7 @@ export const examples = {
           field: "Colour",
           options: ["Red"],
           parent: "",
-          projects: ["Website", "App"],
+          projects: ["Website (WEB)", "App (APP)"],
         },
       },
       others: { "body.position": "Last" },
@@ -1091,7 +1094,7 @@ export const examples = {
       names: {
         field: "Colour",
         options: ["Red", "Green"],
-        projects: ["Website", "App"],
+        projects: ["Website (WEB)", "App (APP)"],
       },
     },
   },

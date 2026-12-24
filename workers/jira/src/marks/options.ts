@@ -6,6 +6,7 @@ import {
   either,
   listAt,
   quoted,
+  shownId,
   textAt,
   textsAt,
   valueAt,
@@ -40,6 +41,15 @@ const options = (given: Given) => listAt(given, "body", "options");
 
 type Names = "field" | "projects";
 
+const WITH_KEY = /^(?<name>.*) \((?<key>[A-Z][A-Z\d_]*)\)$/su;
+/** A project by its key, whole, and its name, which may be cut before it. */
+const projectSaid = (said: string, most: number) => {
+  const { key, name } = WITH_KEY.exec(said)?.groups ?? {};
+  return key === undefined || name === undefined
+    ? whole(said)
+    : `${quoted(name, most)} (${key})`;
+};
+
 /** The field by its name and id, two can share a name, and the projects its choices are for. */
 const theField = ({
   most,
@@ -51,23 +61,25 @@ const theField = ({
   const where =
     covered[0] === ALL_PROJECTS
       ? `${ALL_PROJECTS} without choices of their own`
-      : `${covered.length === 1 ? "the project" : "the projects"} ${covered.map(whole).join(", ") || "NONE"}`;
+      : `${covered.length === 1 ? "project" : "projects"} ${covered.map((each) => projectSaid(each, most)).join(", ") || "NONE"}`;
   return `the field ${named(name("field"), text("fieldId").replace("customfield_", ""), most)} in ${where}`;
 };
 const CONTEXT = { field: theFieldName, projects: coveredProjects };
 const PLACE = ["contextId", "fieldId"];
 
 /** A choice of a call, by what it is called now and its id: two can be called the same. */
-const called = (name: string | undefined, id: string | undefined) =>
-  name === undefined || id === undefined
-    ? undefined
-    : `${whole(name)} (id ${id})`;
+const called = (
+  name: string | undefined,
+  id: string | undefined,
+  most: number
+) =>
+  name === undefined || id === undefined ? undefined : named(name, id, most);
 
 const isOff = (option: Schema.JsonObject) =>
   option.disabled === undefined || Predicate.isBoolean(option.disabled);
 
 /** New choices, each under the one it belongs to where the field has two steps. */
-const added: Show = (value, { names }) => {
+const added: Show = (value, { most, names }) => {
   const above = [...names("options")];
   return eachOf(value, (option) => {
     if (
@@ -82,7 +94,7 @@ const added: Show = (value, { names }) => {
     const under =
       option.optionId === undefined
         ? ""
-        : called(above.shift(), textAt(option, "optionId"));
+        : called(above.shift(), textAt(option, "optionId"), most);
     return under === undefined
       ? undefined
       : `${whole(option.value)}${under === "" ? "" : ` under ${under}`}${option.disabled === true ? ", SWITCHED OFF" : ""}`;
@@ -95,7 +107,7 @@ const changed = (given: Given) =>
   options(given).flatMap((option) => textAt(option, "id") ?? []);
 
 /** Choices renamed, switched off or on. */
-const renamed: Show = (value, { names }) =>
+const renamed: Show = (value, { most, names }) =>
   eachOf(value, (option, at) => {
     if (
       !isRecord(option) ||
@@ -105,7 +117,7 @@ const renamed: Show = (value, { names }) =>
       return;
     }
     const { disabled, value: next } = option;
-    const old = called(names("options")[at], textAt(option, "id"));
+    const old = called(names("options")[at], textAt(option, "id"), most);
     if (
       old === undefined ||
       (next === undefined && disabled === undefined) ||
@@ -113,7 +125,7 @@ const renamed: Show = (value, { names }) =>
     ) {
       return;
     }
-    const to = next === undefined ? [] : [`to ${whole(next)}`];
+    const to = next === undefined ? [] : [`to ${quoted(next, most)}`];
     const off =
       disabled === undefined
         ? []
@@ -163,8 +175,8 @@ export const choices: JiraMarks = {
     asks: asks({
       names: { project: templateProject, template: templateName },
       said: ["templateKey"],
-      says: ({ name, text }) =>
-        `Delete the project template ${whole(name("template"))} (key ${whole(text("templateKey"))}), made from ${name("project") === "" ? "a project Jira does not name" : `the project ${whole(name("project"))}, which stays`}, for everyone, perhaps for good: Atlassian does not say that it can be brought back`,
+      says: ({ most, name, text }) =>
+        `Delete the project template ${quoted(name("template"), most)} (key ${whole(shownId(text("templateKey")))}), made from ${name("project") === "" ? "a project Jira does not name" : `the project ${whole(name("project"))}, which stays`}, for everyone, perhaps for good: Atlassian does not say that it can be brought back`,
     }),
     mark: "sends",
     why: "Nobody can make a project from it any more.",
@@ -186,14 +198,14 @@ export const choices: JiraMarks = {
         const names = call.names("options");
         const ids = moved(call.given);
         const each = ids
-          .map((id, at) => called(names[at], id) ?? "")
+          .map((id, at) => called(names[at], id, call.most) ?? "")
           .join(", ");
         const place = call.text("body.position");
         const parent = call.name("parent");
         const under = parent === "" ? "" : ` under ${whole(parent)}`;
         const where =
           place === ""
-            ? `right after ${called(names[ids.length], after(call.given)) ?? ""}`
+            ? `right after ${called(names[ids.length], after(call.given), call.most) ?? ""}`
             : `to be ${place.toLowerCase()}`;
         return `Move the choices ${each} ${where}${under} in ${theField(call)}, for everyone`;
       },
@@ -218,15 +230,15 @@ export const choices: JiraMarks = {
           TYPES.has(textAt({ value }, "value") ?? "")
             ? `${textAt({ value }, "value")}, unexplained by Atlassian`
             : undefined,
-        [SCREENS]: either("copying its screens", "sharing its screens"),
-        [WORKFLOWS]: either("copying its workflows", "sharing its workflows"),
+        [SCREENS]: either("copies screens", "SHARES screens"),
+        [WORKFLOWS]: either("copies workflows", "SHARES workflows"),
       },
       names: {
         project: projectName("body.templateFromProjectRequest.projectId"),
       },
       said: ["body.templateFromProjectRequest.projectId", "body.templateName"],
-      says: ({ name, text }) =>
-        `Save the project ${whole(name("project"))} as template ${whole(text("body.templateName"))}, for whom Jira admins let. Later changes to what it shares reach all projects made from it`,
+      says: ({ most, name, text }) =>
+        `Save project ${named(name("project"), text("body.templateFromProjectRequest.projectId"), most)} as template ${quoted(text("body.templateName"), most)}, for whom Jira admins let. Later changes to what it shares reach all made from it`,
     }),
     mark: "sends",
     refusedFor: (given) =>
