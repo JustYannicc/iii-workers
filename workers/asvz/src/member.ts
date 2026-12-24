@@ -210,9 +210,22 @@ const enrolmentRequest = (
   site: "schalter",
 });
 
+/** web-sessions' kit refusing to build an approved write, as this worker's failure. */
+export const notBuilt = (account: string | undefined) =>
+  Effect.mapError(
+    ({ reason }: { readonly reason: string }) =>
+      new SessionRefused({ account: account ?? "default", reason })
+  );
+
+/** Sends it, once; a 401 or 403 means the session lapsed. */
+export const sendApproved = (request: Request, intent: ApprovedJsonIntent) =>
+  signedInApproved(request, intent).pipe(
+    Effect.flatMap((answer) => signedOut(intent.request.account, answer))
+  );
+
 /**
- * The enrolment or withdrawal the person approved, as web-sessions sends it: the lesson in its
- * path bound to the lesson they approved, and the empty body the page sends.
+ * The enrolment or withdrawal the person approved: the lesson in its path bound to the lesson they
+ * approved, and the empty body the page sends.
  */
 const approvedEnrolment = (
   proof: PersonApproved<typeof enrol> | PersonApproved<typeof withdraw>,
@@ -232,15 +245,7 @@ const approvedEnrolment = (
         path: `${API_PATH}/Lessons/{lesson}/Enrollment`,
         terms: { recipient: "{lesson}" },
       })
-      .pipe(
-        Effect.mapError(
-          (refusal) =>
-            new SessionRefused({
-              account: account ?? "default",
-              reason: refusal.reason,
-            })
-        )
-      );
+      .pipe(notBuilt(account));
   });
 
 /** What moved on the lesson since the person approved it; empty when nothing did. */

@@ -4,9 +4,10 @@
 // Every name, place, id and number in these answers is made up; only their shapes are ASVZ's.
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
-import { memoryState, serve, testLayer } from "iii-effect";
+import { call, memoryState, serve, testLayer } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
+import type { FunctionSpec } from "iii-effect/contract";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 
 import { AsvzUnavailable, SignInRequired } from "../src/contracts.ts";
@@ -125,8 +126,8 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
         answer(
           {
             body: intent.request.body ?? null,
-            // asvz approves only enrolling (POST) and withdrawing (DELETE).
-            method: intent.request.method === "DELETE" ? "DELETE" : "POST",
+            method:
+              intent.request.method === "PATCH" ? "PUT" : intent.request.method,
             path: intent.request.path.slice(API_PATH.length),
             site: "schalter",
           },
@@ -179,7 +180,12 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
     await Effect.runPromise(
       Effect.result(effect).pipe(Effect.provide(worker), Effect.scoped)
     );
-  return { events, gate, raised, run, sent };
+  /** A person allows `spec` called with `input`, then the harness runs it. */
+  const approved = async <I, O, E>(spec: FunctionSpec<I, O, E>, input: I) => {
+    gate.allow(spec, input, SESSION);
+    return await run(call(spec, input, fromAgent));
+  };
+  return { approved, events, gate, raised, run, sent };
 };
 
 // ── Answers, in the shapes ASVZ sends them (names and numbers made up) ────────────────────────

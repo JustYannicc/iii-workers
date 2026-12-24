@@ -102,7 +102,7 @@ Each write starts with a signed-in read so web-sessions can renew before the cha
 
 **Enrolling and withdrawing run only on the person's approval of exactly that call, once.** An enrolment takes a place others compete for; a withdrawal gives one up, cannot be taken back, and late it can count against the member. So both are marked `onBehalf: "sends"` ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)): put `asvz::enrolments::create` and `asvz::enrolments::delete` in the deployment's approval-gate `always_ask`. Each takes, beside the lesson's id, the lesson's title, start and place as `asvz::lessons::get` gives them (a withdrawal its `cancel_until` too), and its approval line reads them back: "Enrol ASVZ account personal in Strength Basics, Tue 15 Dec 2026, 08:00, Sport Centre East (lesson 800001); not attending counts toward a suspension", and for a withdrawal whether it falls inside ASVZ's withdrawal window, or that ASVZ does not say and it may count. The handler asks for the approval before anything else. It then reads the approved account, which may take a renewal, and the lesson again right before sending: if any of those facts moved, it fails with `LessonChanged` and sends nothing. Otherwise it sends one request, built by web-sessions' `approvedJson` from the approval: the lesson in its path is bound to the lesson the person approved, the body is the page's own `{}`, and web-sessions sends that request once. A second call with the same approval is refused, and so is any call without one (`NeedsPersonApproval`), with nothing sent.
 
-Changing the profile, leaving a waitlist and asking for the insurer confirmation change something at ASVZ in the member's name, spend nothing (lessons carry no price) and send nothing to another person. Each is marked as a write for iii's rules, with the account it acts for, and names a describe function (`<id>::describe`) that gives the approval card one line: the deployment's rules decide whether a call is held for a person. `iii-permissions.yaml` records the posture the worker is written for, which leaves them to approval.
+**So do changing the profile and leaving a waitlist.** A profile change says for each field what it holds now and what it is to hold, and the line shows both; a field that holds something else by then is not changed (`ProfileChanged`). ASVZ writes to the address in the profile, and a place in a waiting list is gone for good, so both are marked `onBehalf: "sends"` too: put `asvz::profile::update` and `asvz::registrations::leave-waitlist` in `always_ask`. web-sessions sends an approved request only when a text the person read is in it, so a call that only sets a yes or no, a number or an empty field also gives `kept`: a text field that stays, such as the email. The line then says whose profile it is, and nothing changes when the field holds something else. Asking for the insurer confirmation needs no approval: it costs nothing and ASVZ sends it to the member alone. ASVZ refuses when too many were requested already, and does not say how many it allows.
 
 What would spend money (a paid course, a membership renewal, a lesson that is really a course) refuses and sends nothing, whatever any rule or mode allows: the worker has no way to pay.
 
@@ -114,7 +114,7 @@ The worker makes one attempt per enrolment call, at the same pace as other reque
 | --- | --- | --- |
 | `AsvzUnavailable` | No usable answer from ASVZ: it or web-sessions could not be reached or did not answer in time, or a write's answer was a gateway's 5xx, 408 or 429. For a write it says the write may have happened | Check before trying again (`asvz::enrolments::get` for an enrolment); try later |
 | `SignInRequired` | The member's session is missing or lapsed | The member signs in again through Connect, as its `reason` says |
-| `NeedsPersonApproval` | Enrolling or withdrawing without the person's approval of exactly this call, or with one already used; nothing was sent | Ask the person in a way they can approve: the call goes in approval-gate's `always_ask` |
+| `NeedsPersonApproval` | Enrolling, withdrawing, changing the profile or leaving a waitlist without the person's approval of exactly this call, or with one already used; nothing was sent | Ask the person in a way they can approve: the call goes in approval-gate's `always_ask` |
 | `LessonChanged` | The lesson's title, start, place (or withdrawal deadline) moved since the person approved it; nothing was sent | Read it again with `asvz::lessons::get` and ask again |
 | `SessionRefused` | Web-sessions refused the guest or member request before sending it (ASVZ not registered with it, not allowed, the selected route unavailable) | Read its `reason`; don't retry in a loop |
 | `AsvzRefused` | ASVZ answered with an error | Read its `reason` |
@@ -124,14 +124,15 @@ The worker makes one attempt per enrolment call, at the same pace as other reque
 | `EnrolmentClosed`, `LessonCancelled`, `NotEnrollable` | The lesson takes no enrolment now, or never here (its page shows no enrolment button: open to all, enrolment switched off, a course, or booked elsewhere); nothing was sent | Pick another lesson |
 | `EnrolmentRefused` | ASVZ refused the attempt, such as for a full lesson | Follow the lesson: `asvz::on-place-freed` says when a place comes free |
 | `EnrolmentUnknown` | The attempt's answer was lost (none, 5xx, 408, 429) and the place is not shown as held, or ASVZ took the attempt but then showed no enrolment: the member may or may not be enrolled, now or shortly | Check `asvz::enrolments::get` before trying again |
-| `NotOnWaitlist` | The id is not an entry of the member's course waitlist; nothing was sent | Take an id from `asvz::registrations::waitlist` |
+| `NotOnWaitlist` | No entry of the member's course waitlist has that id, title and start; nothing was sent | Take them from `asvz::registrations::waitlist` |
+| `ProfileChanged` | A field holds something else than the call said; nothing was changed | Read it again with `asvz::profile::get` and ask again |
 | `UnknownProfileField` | A profile change named a field the profile does not have, nested ones by their dotted path; nothing was changed | Use the names `asvz::profile::get` gives |
 | `ConfirmationRefused` | ASVZ would not issue the insurer confirmation, with its reason (the membership, too few lessons, too many requests) | Read its `reason` |
 | `WithdrawalRefused` | ASVZ refused, such as after the withdraw deadline. A gateway's 5xx, 408 or 429 is `AsvzUnavailable` instead: the withdrawal may have happened | — |
 
 ## Permissions
 
-Reads, follows and the job are open to agents. The writes above, and the functions that refuse because they would write or spend money through another route (`asvz::profile::picture`, `asvz::registrations::create`, `asvz::memberships::renew`), are left off that list in `iii-permissions.yaml`, which records the posture the worker is written for: the approval policy decides whether a person confirms them. Agents may not call the events or the settings hook.
+Reads, follows, the job and the insurer confirmation are open to agents. The other writes above, and the functions that refuse because they would write or spend money through another route (`asvz::profile::picture`, `asvz::registrations::create`, `asvz::memberships::renew`), are left off that list in `iii-permissions.yaml`, which records the posture the worker is written for: the approval policy decides whether a person confirms them. Agents may not call the events or the settings hook.
 
 ## Files
 
@@ -140,7 +141,7 @@ Reads, follows and the job are open to agents. The writes above, and the functio
 | `src/contracts.ts`, `src/contracts/`, `src/shapes.ts`, `src/failures.ts` | The functions' contracts by area, the shapes callers get, the failures |
 | `src/http.ts`, `src/pace.ts` | The two doors to ASVZ (public, as a visitor; signed in, through the session), and the pace every request waits for |
 | `src/site.ts`, `src/session.ts`, `src/service.ts` | ASVZ's member app described for web-sessions, the signed-in door through web-sessions, and the `web_session` service registered with connect |
-| `src/contracts/describe.ts`, `src/describe.ts` | The one line the approval card shows for each write |
+| `src/contracts/describe.ts`, `src/describe.ts`, `src/account-lines.ts` | The one line the approval card shows for each write |
 | `src/raw.ts` | ASVZ's own answers, and how each becomes this worker's shape |
 | `src/timetable.ts`, `src/member.ts`, `src/account.ts`, `src/follows.ts`, `src/refused.ts` | The handlers |
 | `src/watch.ts` | The job that looks at followed lessons and raises the events |

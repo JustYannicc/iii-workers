@@ -327,7 +327,7 @@
     "scripts/readme.ts": 1,
     "scripts/rename-plain.ts": 1,
     "workers/anki/src/machine.ts": 1,
-    "workers/asvz/src/account.ts": 2,
+    "workers/asvz/src/account.ts": 1,
     "workers/asvz/src/shapes.ts": 1,
     "workers/asvz/src/timetable.ts": 1,
     "workers/asvz/tests/account.test.ts": 2,
