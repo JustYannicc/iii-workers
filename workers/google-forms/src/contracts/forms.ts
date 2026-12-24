@@ -138,7 +138,7 @@ const Replies = {
 };
 const BeforeEach = Schema.Array(Before).annotate({
   description:
-    "What each request replaced, in order, in the shape the same kind of request takes: item or info or settings with its updateMask, or the index a moved item had; null for one that added something. A field updateMask names and that is not there had no value. To undo a batch, give them back from the last to the first, each item at the place it has then. Old words are without formatting or links, and what this worker does not know in a question cannot be given back.",
+    "What each request replaced, in order, in the shape the same kind of request takes: item or info or settings with its updateMask, or the index a moved item had; null for one that added something. A field updateMask names and that is not there had no value. To undo a batch, give them back from the last to the first, each item at the place it has then; through google-forms::forms::batch-update-any with a gone of its own, since what the change brought goes again. Old words are without formatting or links, and what this worker does not know in a question cannot be given back.",
 });
 
 export const batchUpdate = defineFunction({
@@ -188,7 +188,13 @@ export const batchUpdateAny = defineFunction({
     requests: Schema.Array(NamedRequest).check(Schema.isMinLength(1)),
     sections_now: Schema.optionalKey(SectionsNow),
     title_now: formTitle,
-  }).check(namesItsSections, showsWhole(changeLine)),
+  }).check(
+    namesItsSections,
+    showsWhole(
+      changeLine,
+      "everything this names: change less in one call, say it shorter, say in long_list what is new in a long list of choices, or let them do it in Google Forms"
+    )
+  ),
   onBehalf: "sends",
   output: Schema.Struct({ before: BeforeEach, id: Schema.String, ...Replies }),
 });

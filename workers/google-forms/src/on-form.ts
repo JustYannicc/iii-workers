@@ -4,14 +4,14 @@
 import { Effect } from "effect";
 
 import { apply, asksOf, isPublished, kindOf, readNow } from "./api.ts";
-import { ASKING, heldTo, leftTo } from "./asks.ts";
+import { ASKING, heldTo, leftTo, NotWhatWasApproved } from "./asks.ts";
 import { asksOnAnyForm, canBeUndone, foundBy } from "./change.ts";
 import type {
   NamedRequest,
   Request,
   SectionsNow,
 } from "./contracts/requests.ts";
-import { goneBy, isSameGone } from "./gone.ts";
+import { saidOtherwise } from "./gone.ts";
 import type { GoogleForm, ItemNow } from "./google.ts";
 
 interface OnForm {
@@ -85,10 +85,23 @@ const isAsRead = (request: NamedRequest, item: ItemNow = {}) => {
   );
 };
 
-/** Whether an update takes away what the person read that it does, and nothing else. */
-const isGoneAsRead = (request: NamedRequest, item: ItemNow = {}) =>
-  !("updateItem" in request) ||
-  isSameGone(request.gone ?? {}, goneBy(item, request.updateItem));
+/** Fails unless every update takes away and brings what the person read, and nothing else. */
+const isGoneAsRead = Effect.fnUntraced(function* isGoneAsRead(
+  requests: readonly NamedRequest[],
+  items: readonly (ItemNow | undefined)[]
+) {
+  for (const [at, request] of requests.entries()) {
+    const said_otherwise =
+      "updateItem" in request ? saidOtherwise(items[at] ?? {}, request) : [];
+    if (said_otherwise.length > 0) {
+      return yield* new NotWhatWasApproved({
+        reason: "other_loss",
+        request: at,
+        said_otherwise,
+      });
+    }
+  }
+});
 
 /**
  * Applies what the person approved, when every item and section it names is what they read, and
@@ -118,9 +131,9 @@ export const changeAsRead = Effect.fnUntraced(function* changeAsRead(
         )
       )
   );
-  yield* heldTo(
-    "other_loss",
-    requests.every((request, at) => isGoneAsRead(request, found[at]?.item))
+  yield* isGoneAsRead(
+    requests,
+    found.map(({ item }) => item)
   );
   const answer = yield* apply({
     account,

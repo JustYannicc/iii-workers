@@ -8,7 +8,7 @@ import { test } from "vitest";
 
 import { batchUpdateAny, describeBatchUpdateAny } from "../src/contracts.ts";
 import type { NamedRequest } from "../src/contracts.ts";
-import type { Gone } from "../src/contracts/gone.ts";
+import type { Gone, LongList } from "../src/contracts/gone.ts";
 import { allowed, lineOf } from "./approvals.ts";
 import type { There } from "./approvals.ts";
 
@@ -45,6 +45,10 @@ const GRADING = {
     whenWrong: { text: "Look again" },
   },
 } as const;
+const rightly = (value: string) => ({
+  correctAnswers: { answers: [{ value }] },
+  pointValue: 2,
+});
 const asking = (question: Has) => ({ questionItem: { question } });
 const radioNow = (...values: readonly string[]) => ({
   choiceQuestion: {
@@ -52,6 +56,13 @@ const radioNow = (...values: readonly string[]) => ({
     type: "RADIO",
   },
 });
+const QUIZ = {
+  ...radioNow("Brn", "Basel", "Zug"),
+  grading: {
+    correctAnswers: { answers: [{ value: "Brn" }, { value: "Zug" }] },
+    pointValue: 2,
+  },
+};
 const watching = (video: Has) => ({ videoItem: { video } });
 
 /** A published form with one item as Google has it, and what Google answers a change of it. */
@@ -243,19 +254,14 @@ const CASES: readonly (readonly [
   [
     "all of a grading that is taken off",
     asking({
-      grading: {
-        correctAnswers: { answers: [{ value: "Bern" }, { value: "Zug" }] },
-        pointValue: 2,
-        whenRight: { material: [{ link: { uri: why } }], text: "Yes" },
-      },
+      grading: { ...rightly("Bern"), whenRight: { text: "Yes" } },
       textQuestion: {},
     }),
     "short_answer",
     {},
     {
-      links: [why],
-      parts: ["feedback_when_right"],
-      right_answers: ["Bern", "Zug"],
+      parts: ["automatic_scoring", "feedback_when_right"],
+      right_answers: ["Bern"],
     },
   ],
   [
@@ -279,11 +285,69 @@ const CASES: readonly (readonly [
     {},
   ],
   [
-    "nothing of choices that a text takes the place of",
+    "where choices lead that make place for a text",
     asking(CHOICES),
     "multiple_choice",
-    question({ grading: { pointValue: 1 }, textQuestion: {} }),
+    question({ textQuestion: {} }),
+    { parts: ["choice_leads"] },
+  ],
+  [
+    "nothing of choices that lead nowhere and make place for a text",
+    asking(radioNow("Bern", "Zug")),
+    "multiple_choice",
+    question({ textQuestion: {} }),
     {},
+  ],
+  [
+    "a right answer whose choice goes",
+    asking(QUIZ),
+    "multiple_choice",
+    radio([{ value: "Basel" }, { value: "Zug" }]),
+    { choices: ["Brn"], right_answers: ["Brn"] },
+  ],
+  [
+    "the only right answer, whose choice is reworded, and with it the scoring",
+    asking({ ...QUIZ, grading: rightly("Brn") }),
+    "multiple_choice",
+    radio([{ value: "Bern" }, { value: "Basel" }, { value: "Zug" }]),
+    {
+      choices: ["Brn"],
+      parts: ["automatic_scoring"],
+      right_answers: ["Brn"],
+    },
+  ],
+  [
+    "a wrong choice, and no right answer",
+    asking({ ...QUIZ, grading: rightly("Brn") }),
+    "multiple_choice",
+    radio([{ value: "Brn" }, { value: "Zug" }]),
+    { choices: ["Basel"] },
+  ],
+  [
+    "a choice that is reworded together with the right answer",
+    asking({ ...QUIZ, grading: rightly("Brn") }),
+    "multiple_choice",
+    question({
+      choiceQuestion: {
+        options: [{ value: "Bern" }, { value: "Basel" }, { value: "Zug" }],
+        type: "RADIO",
+      },
+      grading: rightly("Bern"),
+    }),
+    { choices: ["Brn"], right_answers: ["Brn"] },
+  ],
+  [
+    "a feedback and a label that are given empty",
+    asking({
+      grading: { pointValue: 2, whenWrong: { text: "Look again" } },
+      scaleQuestion: { high: 5, highLabel: "Good", low: 1 },
+    }),
+    "linear_scale",
+    question({
+      grading: { pointValue: 2, whenWrong: { text: "" } },
+      scaleQuestion: { high: 5, highLabel: "", low: 1 },
+    }),
+    { parts: ["high_label", "feedback_when_wrong"] },
   ],
 ];
 
@@ -323,6 +387,9 @@ for (const [what, now, asks_now, change, gone] of CASES) {
       );
       assert.ok(failure?._tag === "NotWhatWasApproved", JSON.stringify(other));
       assert.equal(failure.reason, "other_loss");
+      assert.equal(failure.request, 0);
+      assert.equal(failure.said_otherwise?.length, 1);
+      assert.match(failure.message, /\(request 0: [a-z_]+\)/u);
       assert.deepEqual(changes, []);
     }
   });
@@ -345,6 +412,141 @@ test("a change earlier in the batch counts for what goes later", async () => {
     having(asking({ dateQuestion: { includeTime: true, includeYear: true } }))
   );
   assert.equal(failure, undefined, failure?.message);
+});
+
+const TEN = Array.from({ length: 10 }, (_, at) => `Answer ${at + 1}`);
+const LINED = {
+  account: "work",
+  id: "1FAIpQL_guests",
+  published_now: true,
+  title_now: "Guest feedback",
+};
+/** A change of the ten choices of a question, by what is new in the list. */
+const listing = (
+  options: Parameters<typeof radio>[0],
+  gone: Gone,
+  long_list: LongList
+) => ({
+  ...LINED,
+  requests: updating(radio(options), gone, "multiple_choice").requests.map(
+    (request) => ({
+      ...request,
+      item_title_now: "How was your stay with us this year?",
+      long_list,
+    })
+  ),
+});
+const valued = (values: readonly string[]) =>
+  values.map((value) => ({ value }));
+const stay = (item: Has): There => ({
+  answer: ({ method }) => ({
+    body:
+      method === "GET"
+        ? {
+            formId: "1FAIpQL_guests",
+            info: { title: "Guest feedback" },
+            items: [
+              {
+                itemId: "a1",
+                title: "How was your stay with us this year?",
+                ...item,
+              },
+            ],
+            publishSettings: { publishState: { isPublished: true } },
+            revisionId: "r1",
+          }
+        : { replies: [{}] },
+    status: 200,
+  }),
+});
+
+test("one of ten choices is corrected by what goes, what is new and how many stay", async () => {
+  const corrected = listing(
+    valued(TEN.with(2, "Reply 3")),
+    {
+      choices: ["Answer 3"],
+      parts: ["automatic_scoring"],
+      right_answers: ["Answer 3"],
+    },
+    { new: [2], reordered: false }
+  );
+  const [second = "", ...others] = TEN.slice(1);
+  const moved = listing(
+    [
+      ...valued(others),
+      { value: second },
+      { goToAction: "SUBMIT_FORM", value: "Answer 1" },
+    ],
+    {},
+    { new: [9], reordered: true }
+  );
+  const said = [
+    await lineOf(describeBatchUpdateAny, corrected),
+    await lineOf(describeBatchUpdateAny, moved),
+  ];
+  assert.deepEqual(said, [
+    'Change the Google Form "Guest fee…" (14) (…guests) (PUBLISHED): change multiple choice question no. 1 "How was y…" (36): LOSES choice "Answer 3" (right answer), automatic scoring; now one of 10: no. 3 "Reply 3" / 9 stay, in their order. As account "work"',
+    'Change the Google Form "Guest feedback" (…guests) (PUBLISHED): change multiple choice question no. 1 "How was your stay with us this year?" to: one of 10: no. 10 "Answer 1" (submits the form) / 9 stay, IN ANOTHER ORDER. As account "work"',
+  ]);
+  const there = stay(
+    asking({ ...radioNow(...TEN), grading: rightly("Answer 3") })
+  );
+  for (const input of [corrected, moved]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const { changes, failure } = await allowed(batchUpdateAny, input, there);
+    assert.equal(failure, undefined, failure?.message);
+    assert.equal(changes.length, 1);
+  }
+  for (const long_list of [
+    { new: [], reordered: false },
+    { new: [2, 3], reordered: false },
+    { new: [3], reordered: false },
+    { new: [2], reordered: true },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const { changes, failure } = await allowed(
+      batchUpdateAny,
+      listing(
+        valued(TEN.with(2, "Reply 3")),
+        { choices: ["Answer 3"] },
+        long_list
+      ),
+      stay(asking(radioNow(...TEN)))
+    );
+    assert.ok(failure?._tag === "NotWhatWasApproved");
+    assert.deepEqual(
+      [failure.request, failure.said_otherwise],
+      [0, ["long_list"]]
+    );
+    assert.deepEqual(changes, []);
+  }
+});
+
+test("a list that fits is read whole, and long_list names places of a list there is", async () => {
+  const input = listing(
+    valued(["Good", "Bad"]),
+    { choices: ["Fair"] },
+    { new: [], reordered: false }
+  );
+  assert.match(
+    await lineOf(describeBatchUpdateAny, input),
+    /LOSES choice "Fair"; now one of "Good" \/ "Bad"\./u
+  );
+  const isTaken = Schema.is(batchUpdateAny.input);
+  assert.ok(isTaken(input));
+  const placed = (long_list: LongList) =>
+    listing(valued(["Good", "Bad"]), {}, long_list);
+  assert.ok(!isTaken(placed({ new: [2], reordered: false })));
+  assert.ok(!isTaken(placed({ new: [1, 1], reordered: false })));
+  assert.ok(
+    !isTaken({
+      ...input,
+      requests: input.requests.map((request) => ({
+        ...request,
+        asks_now: "short_answer" as const,
+      })),
+    })
+  );
 });
 
 test("what goes is said exactly with an update that replaces something whole", () => {
@@ -373,7 +575,10 @@ test("the person reads what goes before what comes, in one line of ordinary leng
     ),
     updating(
       question({ grading: { pointValue: 3 } }),
-      { parts: ["feedback_when_right"], right_answers: ["Bern"] },
+      {
+        parts: ["automatic_scoring", "feedback_when_right"],
+        right_answers: ["Bern"],
+      },
       "short_answer"
     ),
     updating(
@@ -409,7 +614,7 @@ test("the person reads what goes before what comes, in one line of ordinary leng
     'Change the Google Form "Quiz" (…f1) (published: whoever answers it sees this): change the short answer question no. 1 "Capital?": LOSES right answer "Bern", automatic scoring, feedback if right; now 3 points. As account "work"',
     `Change the Google Form "Quiz" (…f1) (published: whoever answers it sees this): change the linear scale question no. 1 "Capital?": LOSES high end's label, low end's label; now a scale from 1 to 10. As account "work"`,
     'Change the Google Form "Quiz" (…f1) (PUBLISHED): change no. 1 "Capital?" FROM multiple choice TO checkboxes: LOSES choice "Zug"; now any of "Bern" (may lose its grading and answer rule; given answers may not fit). As account "work"',
-    'Change the Google Form "Guest feedback" (…guests) (PUBLISHED): change the multiple choice question no. 1 "How was your stay with us this year?": LOSES choice "Neither good nor bad", Other; now one of "Very good" / "Good" / "Bad". As account "work"',
+    'Change the Google Form "Guest feedback" (…guests) (PUBLISHED): change multiple choice question no. 1 "How was your stay with us this year?": LOSES choice "Neither good nor bad", Other; now one of "Very good" / "Good" / "Bad". As account "work"',
   ]);
 });
 
