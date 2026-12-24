@@ -16,7 +16,7 @@ import greeter from "../../../workers/greeter/ui/page.tsx";
 import inbox from "../../../workers/inbox/ui/page.tsx";
 import packageUpdates from "../../../workers/package-updates/ui/page.tsx";
 import sampleService from "../../../workers/sample-service/ui/page.tsx";
-import { fakeConsole } from "../src/testing.ts";
+import { fakeConsole, typedFailure } from "../src/testing.ts";
 
 /** What each function answers, by its id. */
 type Answers = Readonly<Record<string, Schema.Json>>;
@@ -192,9 +192,9 @@ const tab = ({ before, setup }: Example) => {
     throw new Error("Expected a registered worker page");
   }
   return {
-    /** From now on every call fails with this code. */
-    fail: (code: string) => {
-      failure = Object.assign(new Error(code), { code });
+    /** From now on every call fails like this. */
+    fail: (like: Error) => {
+      failure = like;
       if (held !== undefined) {
         Deferred.doneUnsafe(held, Effect.succeed(undefined));
       }
@@ -245,6 +245,9 @@ const tab = ({ before, setup }: Example) => {
   };
 };
 
+/** A call that failed with one of iii's codes. */
+const coded = (code: string) => Object.assign(new Error(code), { code });
+
 /** Opens the page, waits for its first answer, and leaves. */
 const seenOnce = async (of: Example) => {
   const console = tab(of);
@@ -274,7 +277,7 @@ for (const each of examples) {
 
   test(`${name} says how old its data is when no fresh answer can be had`, async () => {
     const console = await seenOnce(each);
-    console.fail("TIMEOUT");
+    console.fail(coded("TIMEOUT"));
     const second = console.open();
     await expect
       .poll(second.text)
@@ -288,7 +291,7 @@ for (const each of examples) {
     console.hold();
     const second = console.open();
     await expect.poll(second.text).toContain("Goldcrest");
-    console.fail("FORBIDDEN");
+    console.fail(coded("FORBIDDEN"));
     await expect.poll(second.text).not.toContain("Goldcrest");
     second.leave();
     console.hold();
@@ -307,4 +310,34 @@ test("an answer can be picked while the Inbox is updating, and sent once it is f
   await expect.poll(() => second.locked(["Send answer"])).toEqual([true]);
   console.release(waiting.after);
   await expect.poll(() => second.locked(["Send answer"])).toEqual([false]);
+});
+
+/** The Inbox's own failure, as its worker answers it. */
+const inboxSays = (reason: "forbidden" | "unavailable") =>
+  typedFailure("inbox::list", { _tag: "InboxError", reason });
+
+test("a console the Inbox shows nothing to keeps nothing of an earlier visit", async () => {
+  const console = await seenOnce(waiting);
+  console.hold();
+  const second = console.open();
+  await expect.poll(second.text).toContain("Goldcrest");
+  console.fail(inboxSays("forbidden"));
+  await expect.poll(second.text).toContain("Not shown in the console");
+  expect(second.text()).not.toContain("Goldcrest");
+  expect(second.locked(["Send answer"])).toEqual([undefined]);
+  second.leave();
+  console.hold();
+  const third = console.open();
+  await expect.poll(third.text).toContain("Opening the Inbox");
+  expect(third.text()).not.toContain("Goldcrest");
+});
+
+test("an Inbox whose store is away keeps its questions, which nobody can answer meanwhile", async () => {
+  const console = await seenOnce(waiting);
+  console.fail(inboxSays("unavailable"));
+  const second = console.open();
+  await expect.poll(second.text).toContain("Couldn’t update.");
+  expect(second.text()).toContain("Goldcrest");
+  second.press("Keep");
+  await expect.poll(() => second.locked(["Send answer"])).toEqual([true]);
 });
