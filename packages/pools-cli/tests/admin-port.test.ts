@@ -5,7 +5,7 @@ import { Predicate, Schema } from "effect";
 import { expect, it, onTestFinished } from "vitest";
 
 import { run } from "../src/cli.ts";
-import { holderIn } from "../src/port-holder.ts";
+import { holderIn, portHolder } from "../src/port-holder.ts";
 import { adminFixture } from "./admin-fixture.ts";
 
 const keys = ["admin", "keys"];
@@ -15,16 +15,15 @@ const offered = Schema.decodeUnknownSync(
   Schema.Struct({ redirectUri: Schema.String, codeChallenge: Schema.String })
 );
 
-// Another program on this machine. Counts whatever reaches it.
-const squatter = async () => {
+// Another program on this machine. Keeps whatever is sent to it.
+const squatter = async (host = "127.0.0.1") => {
   const seen: string[] = [];
   const server = createServer((socket) => {
-    seen.push("connection");
     socket.on("data", (data) => {
       seen.push(data.toString("utf-8"));
     });
   });
-  server.listen({ host: "127.0.0.1", port: 0 });
+  server.listen({ host, port: 0 });
   await once(server, "listening");
   const address = server.address();
   if (address === null || Predicate.isString(address)) {
@@ -61,24 +60,27 @@ it("holds the port the pool fixed, for one command after another", async () => {
   await expect(fetch(f.launchTargets[1] ?? "")).rejects.toThrow();
 });
 
-it("stops when another program holds the port, and nothing reaches that program", async () => {
-  const other = await squatter();
-  const f = adminFixture({ fixedPort: other.port });
-  await f.signed();
-  // The whole message, so no sign-in value can hide in it.
-  await expect(run(f.rt, keys)).rejects.toThrow(
-    new RegExp(
-      `^Port ${other.port} on 127\\.0\\.0\\.1 is already in use by (?:[\\w .+-]+ \\(process \\d+\\)|another program, possibly one of another user)\\. This pool requires that port for administrator sign-in\\. Wait for any other pools administrator command to finish or close that program, then start again\\. No sign-in was opened\\.$`,
-      "u"
-    )
-  );
-  expect(other.seen).toEqual([]);
-  // Neither the browser nor Access hears anything more, on this or any port.
-  expect(f.launchTargets).toEqual([]);
-  expect(f.warnings).toEqual([]);
-  expect(f.adminRequests.map(endpoint)).toEqual(["/access/v1/admin/start"]);
-  expect(f.requests).toEqual([]);
-});
+it.each(["127.0.0.1", "0.0.0.0", "::"])(
+  "stops when another program holds the port on %s, and tells it nothing",
+  async (host) => {
+    const other = await squatter(host);
+    const f = adminFixture({ fixedPort: other.port });
+    await f.signed();
+    // The whole message, so no sign-in value can hide in it.
+    await expect(run(f.rt, keys)).rejects.toThrow(
+      new RegExp(
+        `^Port ${other.port} on 127\\.0\\.0\\.1 is already in use by (?:[\\w .+-]+ \\(process \\d+\\)|another program, possibly one of another user)\\. This pool requires that port for administrator sign-in\\. Wait for any other pools administrator command to finish or close that program, then start again\\. No sign-in was opened\\.$`,
+        "u"
+      )
+    );
+    expect(other.seen).toEqual([]);
+    // Neither the browser nor Access hears anything more, on this or any port.
+    expect(f.launchTargets).toEqual([]);
+    expect(f.warnings).toEqual([]);
+    expect(f.adminRequests.map(endpoint)).toEqual(["/access/v1/admin/start"]);
+    expect(f.requests).toEqual([]);
+  }
+);
 
 it("refuses a second command while the first waits on the fixed port", async () => {
   const fixedPort = await freePort();
@@ -155,9 +157,33 @@ it.each([
   expect(f.launchTargets).toEqual([]);
 });
 
-it("names a port's holder in plain characters only", () => {
-  expect(holderIn("p4242\ncnode\nf23\n")).toBe("node (process 4242)");
-  expect(holderIn("p7\ncsafe\u001B[31m\n")).toBe("safe (process 7)");
-  expect(holderIn("p7\nc\u001B[31m\n")).toBeUndefined();
+// What lsof prints for one program: its process, name and listening addresses.
+const listed = (pid: number, name: string, ...addresses: string[]) =>
+  [
+    `p${pid}`,
+    `c${name}`,
+    ...addresses.flatMap((address) => ["f1", `n${address}:28741`]),
+    "",
+  ].join("\n");
+
+it.each([
+  ["node", "127.0.0.1", "node (process 7)"],
+  ["node", "*", "node (process 7)"],
+  ["safe\u001B[31m", "127.0.0.1", "safe (process 7)"],
+  ["\u001B[31m", "127.0.0.1", undefined],
+])("names the holder %j on %s in plain characters only", (name, at, shown) => {
+  expect(holderIn(listed(7, name, at))).toBe(shown);
+});
+
+it("never blames a program on another address of the same port", () => {
+  const other = listed(1, "other", "[::1]", "192.0.2.1");
+  expect(holderIn(other)).toBeUndefined();
+  expect(holderIn(other + listed(2, "holder", "127.0.0.1"))).toBe(
+    "holder (process 2)"
+  );
   expect(holderIn("")).toBeUndefined();
+});
+
+it("leaves the holder unnamed without lsof", () => {
+  expect(portHolder(28_741, "/nonexistent/lsof")).toBeUndefined();
 });
