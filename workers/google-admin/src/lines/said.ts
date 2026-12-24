@@ -56,35 +56,37 @@ export const ending = (id: string) =>
   whole(id.length > SHORT ? `…${id.slice(-SHORT)}` : id);
 
 /**
- * A list by what is new in it, each with the one it comes after, and how many of it stay as they
- * are; `shown` and `added` hold the same texts.
+ * A list by what is new in it, each with the one it comes after, or in short its place, and how
+ * many of it stay as they are; `shown` and `added` hold the same texts.
  */
-export const newSaid = (shown: readonly string[], added: readonly string[]) => {
+export const newSaid = (
+  shown: readonly string[],
+  added: readonly string[],
+  isAmple = true
+) => {
   const left = [...added];
-  const runs: {
-    readonly after: string | undefined;
-    readonly names: string[];
-  }[] = [];
-  let last: string | undefined;
-  let isInRun = false;
-  for (const each of shown) {
-    const at = left.indexOf(each);
-    if (at === -1) {
-      last = each;
-    } else {
-      left.splice(at, 1);
-      if (!isInRun) {
-        runs.push({ after: last, names: [] });
+  const runs: { readonly at: number; readonly names: string[] }[] = [];
+  for (const [at, each] of shown.entries()) {
+    const found = left.indexOf(each);
+    if (found !== -1) {
+      left.splice(found, 1);
+      const last = runs.at(-1);
+      if (last !== undefined && last.at + last.names.length === at) {
+        last.names.push(each);
+      } else {
+        runs.push({ at, names: [each] });
       }
-      runs.at(-1)?.names.push(each);
     }
-    isInRun = at !== -1;
   }
-  const fresh = runs.map(
-    ({ after, names }) =>
-      `${names.join(", ")} ${after === undefined ? "first" : `after ${after}`}`
-  );
-  return `${runs.length === 0 ? "nothing new" : `new ${fresh.join(", ")}`}, ${shown.length - added.length} stay as they are`;
+  const fresh = runs.map(({ at, names }) => {
+    if (!isAmple) {
+      return names
+        .map((name, by) => `${name} as no. ${at + by + 1}`)
+        .join(", ");
+    }
+    return `${names.join(", ")} ${at === 0 ? "first" : `after ${shown[at - 1] ?? ""}`}`;
+  });
+  return `${runs.length === 0 ? "nothing new" : `new ${fresh.join(", ")}`}, ${shown.length - added.length} stay${isAmple ? " as they are" : ""}`;
 };
 
 /** The line of a call as an account, from what it does. */

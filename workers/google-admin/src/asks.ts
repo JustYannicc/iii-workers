@@ -16,6 +16,7 @@ const What = Schema.Literals([
   "app password",
   "building",
   "device",
+  "field with several values",
   "group",
   "list of address lines",
   "list of features",
@@ -36,6 +37,9 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   { what: What }
 ) {
   override get message() {
+    if (this.what === "field with several values") {
+      return "Nothing was changed: a custom field that this call gives one value has several at Google. Give it the whole list, and in values_gone what goes, as google-admin::users::get with with_custom_fields reads them.";
+    }
     const how =
       this.what === "list of values"
         ? "Read them again with google-admin::users::get and with_custom_fields, and ask with every value exactly as it is there."
@@ -171,11 +175,14 @@ export const HANDS_BACK =
 export const Before = Schema.Record(Schema.String, Schema.Json);
 
 /** Refuses a call whose line would not show whole whom and what it must. */
-export const showsWhole = <I>(line: (input: I) => Line, instead = "") =>
+export const showsWhole = <I>(
+  line: (input: I) => Line,
+  instead: (input: I) => string = () => ""
+) =>
   Schema.makeFilter((input: I) =>
     isWhole(line(input))
       ? true
-      : `the person could not read whole, in the 256 characters they are shown, everything this names: change fewer things in one call, or say it shorter${instead}; where names alone are too long, an administrator does it in Google's Admin console`
+      : `the person could not read whole, in the 256 characters they are shown, everything this names: change fewer things in one call, or say it shorter${instead(input)}; where names alone are too long, an administrator does it in Google's Admin console`
   );
 
 /** What a call says of a list it gives: Google takes it as the whole list. */
@@ -187,7 +194,7 @@ export const newIn = (list: string) =>
   `Only with a ${list} too long for the person to read whole: exactly its entries that are not there yet, and empty when none is. They then read these, each with the one it comes after, what goes, and how many stay as they are. Those that stay keep their order, and nothing changes when anything is otherwise by then.`;
 
 /** What to do where a list is too long to be read whole. */
-export const orOnlyNew = (name: string) =>
+export const orOnlyNew = (name: string) => () =>
   `; of a long list, name what is new in ${name}, and they read that instead of all of it`;
 
 /** Refuses a list without what goes for it, and the other way round. */

@@ -52,6 +52,10 @@ type SomeValues = Readonly<
 >;
 
 const isList = Schema.is(Schema.Array(Schema.Json));
+/** Free text, and nothing that finds somebody or something: an address or a link stays whole. */
+const isWords = Schema.is(
+  Schema.String.check(Schema.isPattern(/^(?!.*(?:@|:\/\/)).*\s/su))
+);
 /** One of the several values of a field, with its type; whole, since it can be an address. */
 const oneSaid = (item: Json) => {
   const one = partsOf(item);
@@ -66,7 +70,15 @@ const oneSaid = (item: Json) => {
   return `${whole(value)}${kind === "" ? "" : ` (${kind})`}`;
 };
 
-const valueSaid = (value: Json, added: readonly Json[] | undefined) => {
+/** A value that goes: a text of several words may be cut, where it can be seen, with its length. */
+const goesSaid = (item: Json, most: number) =>
+  isWords(item) ? quoted(item, most) : oneSaid(item);
+
+const valueSaid = (
+  value: Json,
+  added: readonly Json[] | undefined,
+  isAmple: boolean
+) => {
   if (value === null) {
     return " emptied";
   }
@@ -75,35 +87,25 @@ const valueSaid = (value: Json, added: readonly Json[] | undefined) => {
   }
   const values = value.map(oneSaid);
   if (added !== undefined) {
-    return `: ${newSaid(values, added.map(oneSaid))}`;
+    return `: ${newSaid(values, added.map(oneSaid), isAmple)}`;
   }
   return values.length === 0 ? " emptied" : ` = ${values.join(", ")}`;
 };
 
-/** Each value of the Workspace's own fields, by schema and field. */
+/** Each value of the Workspace's own fields, by schema and field, with what goes from it. */
 const customSaid =
-  (added: SomeValues = {}) =>
-  (values: CustomValues) =>
+  (isAmple: boolean, added: SomeValues = {}, gone: SomeValues = {}) =>
+  (values: CustomValues, most: number) =>
     Object.entries(values)
       .flatMap(([schema, fields]) =>
-        Object.entries(fields).map(
-          ([field, value]) =>
-            `${whole(`${schema}.${field}`)}${valueSaid(value, added[schema]?.[field])}`
-        )
+        Object.entries(fields).map(([field, value]) => {
+          const goes = (gone[schema]?.[field] ?? []).map((item) =>
+            goesSaid(item, most)
+          );
+          return `${whole(`${schema}.${field}`)}${valueSaid(value, added[schema]?.[field], isAmple)}${goes.length === 0 ? "" : ` (LOSES ${goes.join(", ")})`}`;
+        })
       )
       .join(", ");
-
-/** The values a list leaves out of the one a field has. */
-const valuesGoneSaid = (gone: SomeValues) =>
-  Object.entries(gone)
-    .flatMap(([schema, fields]) =>
-      Object.entries(fields).map(([field, values]) =>
-        values.length === 0
-          ? ""
-          : `; ${whole(`${schema}.${field}`)} LOSES ${values.map(oneSaid).join(", ")}`
-      )
-    )
-    .join("");
 
 /**
  * How each field of an account that is there is said; the short wording says the same.
@@ -118,7 +120,7 @@ const fieldsSaid = (isAmple: boolean) => ({
         "need not change their password at the next sign-in"
       )
     : either("must change password", "need not change password"),
-  customSchemas: customSaid(),
+  customSchemas: customSaid(isAmple),
   includeInGlobalAddressList: either(
     "shown in the directory",
     "hidden from the directory"
@@ -242,7 +244,7 @@ export const updateUserLine = lineOf(
       {
         name: nameSaid,
         ...fieldsSaid(isAmple),
-        customSchemas: customSaid(values_new),
+        customSchemas: customSaid(isAmple, values_new, values_gone),
         primaryEmail: (address: string) =>
           isAmple
             ? `new address ${whole(address)} to sign in with, the old one stays an alias`
@@ -250,7 +252,7 @@ export const updateUserLine = lineOf(
       },
       changes,
       most
-    )}${valuesGoneSaid(values_gone)}${lossSaid(changes, isAmple)}`
+    )}${lossSaid(changes, isAmple)}`
 );
 
 // https://knowledge.workspace.google.com/admin/billing/add-archived-user-licenses
