@@ -18,6 +18,7 @@ import { notify } from "notify/contracts";
 import { onTrigger } from "../src/automations/contracts.ts";
 import { automationFunctions } from "../src/automations/functions.ts";
 import {
+  approvalsPending,
   harnessRetry,
   harnessSend,
   harnessStatus,
@@ -48,6 +49,8 @@ export interface World {
   status: typeof harnessStatus.output.Type;
   /** The conversations `harness::retry` was asked for. */
   readonly retried: string[];
+  /** The conversations with a call that waits for a yes. */
+  readonly held: string[];
   /** The conversations `harness::stop` was asked for. */
   readonly stopped: string[];
   /** Whether the harness is away when it is asked to stop one. */
@@ -66,6 +69,7 @@ export interface World {
 export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   away: 0,
   caller: "llm-router",
+  held: [],
   messages: new Map(),
   observed: [],
   providers: [],
@@ -173,6 +177,11 @@ const standIns = (world: World) =>
         world.retried.push(session_id);
         return { turn_id: "again" };
       })
+    ),
+    implement(approvalsPending, () =>
+      Effect.sync(() => ({
+        pending: world.held.map((session_id) => ({ session_id })),
+      }))
     ),
     implement(harnessStatus, () => Effect.sync(() => world.status))
   );

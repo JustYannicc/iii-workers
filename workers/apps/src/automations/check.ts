@@ -9,7 +9,7 @@ import type { Place } from "./fields.ts";
 import { THINK } from "./next.ts";
 import { isList, isObject, isOnePath, pathsIn, unreadIn } from "./values.ts";
 import type { Named } from "./values.ts";
-import { saysWhere } from "./where.ts";
+import { saysPlace, saysWhere } from "./where.ts";
 
 /** What a scheduled run's steps read as the event (`triggers.ts` fills them in). */
 export const SCHEDULE_FIELDS = [
@@ -502,17 +502,21 @@ const conditionsOf = (step: Step): readonly Condition[] => {
     : [];
 };
 
-/** The paths a call uses to say where something goes. */
-const wherePaths = (value: Schema.Json, isWhere = false): readonly Named[] => {
+/** The paths in the arguments whose name `isWhere` picks, and in all that is inside them. */
+const pathsWhere = (
+  value: Schema.Json,
+  isWhere: (name: string) => boolean,
+  isIn = false
+): readonly Named[] => {
   if (isList(value)) {
-    return value.flatMap((item) => wherePaths(item, isWhere));
+    return value.flatMap((item) => pathsWhere(item, isWhere, isIn));
   }
   if (isObject(value)) {
     return Object.entries(value).flatMap(([name, item]) =>
-      wherePaths(item, isWhere || saysWhere(name))
+      pathsWhere(item, isWhere, isIn || isWhere(name))
     );
   }
-  return isWhere ? pathsIn(value) : [];
+  return isIn ? pathsIn(value) : [];
 };
 
 const STARTS_ANOTHER = "apps::automations::run";
@@ -527,10 +531,11 @@ const steering = (
     return pathsIn(given);
   }
   const whole = pathsIn(given).filter(({ path }) => !path.includes("."));
-  // What reaches nobody may keep an address a model read, such as a new contact's.
-  return facts.get(called)?.staysWithPerson === true
-    ? whole
-    : [...whole, ...wherePaths(given)];
+  // What reaches nobody may keep an address a model read, such as a new contact's; what it opens or
+  // connects to is never a model's to say.
+  const isWhere =
+    facts.get(called)?.staysWithPerson === true ? saysPlace : saysWhere;
+  return [...whole, ...pathsWhere(given, isWhere)];
 };
 
 /**

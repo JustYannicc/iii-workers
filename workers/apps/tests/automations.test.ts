@@ -881,3 +881,33 @@ test("another event that names its change alike starts a run of its own", async 
     })
   );
 });
+
+test("a run whose call was lost ends and says so, one that waits for a yes goes on waiting", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* losing() {
+      const { chat, id, run, seen } = yield* running(world);
+      const store = yield* Store;
+      const now = store
+        .run({ automation: id, id: run.id })
+        .pipe(Effect.map(Option.getOrThrow));
+      const longAgo = Date.now() - 31 * 60_000;
+      world.status = { status: "awaiting_functions" };
+      yield* lookAfter(yield* now);
+      assert.notEqual((yield* now).waitsForNothing, undefined);
+      world.held.push(chat);
+      yield* store.keepWaiting(yield* now, longAgo);
+      yield* lookAfter(yield* now);
+      assert.equal((yield* now).waitsForNothing, undefined);
+      assert.equal((yield* seen)[0], "waitingForYou");
+      world.held.pop();
+      yield* store.keepWaiting(yield* now, longAgo);
+      yield* lookAfter(yield* now);
+      assert.deepEqual(world.stopped, [chat]);
+      const [state, why] = yield* seen;
+      assert.equal(state, "failed");
+      assert.match(String(why), /may have happened/u);
+    })
+  );
+});
