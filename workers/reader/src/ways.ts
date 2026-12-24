@@ -72,11 +72,14 @@ const readPage = (url: URL, mediaTried: boolean, fresh: boolean) =>
       ),
       Effect.catchTag("Trouble", (trouble) => {
         // A media worker that cannot read anything here says so, over a page without text of its
-        // own: the caller is pointed at reader::status, not told the link holds nothing.
+        // own: the caller is pointed at reader::status, not told the link holds nothing, or
+        // nothing in the part the browser handed over (the one `too_large` a page fails with).
         if (
           page === null &&
           trouble.reason === "unavailable" &&
-          (pageTrouble === null || pageTrouble.reason === "no_text")
+          (pageTrouble === null ||
+            pageTrouble.reason === "no_text" ||
+            pageTrouble.reason === "too_large")
         ) {
           return Effect.fail(trouble);
         }

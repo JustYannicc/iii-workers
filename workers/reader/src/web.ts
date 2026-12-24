@@ -109,6 +109,13 @@ const render = (url: string, stealth: boolean) =>
     } satisfies Candidate;
   });
 
+/**
+ * Whether the browser got the page, and never the whole of it. Few words from a plain request may
+ * then not be all of the page; one whole look at it says they are.
+ */
+const onlyCut = (opened: readonly Candidate[]): boolean =>
+  opened.length > 0 && opened.every((candidate) => candidate.cutByBrowser);
+
 /** Why a page that was opened gives no text. */
 const wordless = (cut: boolean): Trouble =>
   cut
@@ -124,7 +131,7 @@ const wordless = (cut: boolean): Trouble =>
 
 /** What limits trust in a page's text. */
 const warningsOf = (
-  found: Extracted,
+  { found, via }: Candidate,
   read: {
     readonly browserFailed: boolean;
     readonly cut: boolean;
@@ -133,7 +140,11 @@ const warningsOf = (
 ): string[] => {
   const warnings: string[] = [];
   if (read.cut) {
-    warnings.push("The page was cut off at the 64 KB the browser hands over.");
+    warnings.push(
+      via === "browser"
+        ? "The page was cut off at the 64 KB the browser hands over."
+        : `Only ${found.words} words came from a plain request, and the browser handed over only the first 64 KB: this may not be the whole page.`
+    );
   } else if (read.thin) {
     warnings.push(
       read.browserFailed
@@ -158,7 +169,8 @@ const fromPage = (first: Candidate) =>
 
     let best = first;
     let browserFailed: string | null = null;
-    let browserCut = false;
+    /** What the browser got of the page itself, not of something in front of it. */
+    const opened: Candidate[] = [];
     if (short(first) && current.useBrowser) {
       for (const stealth of current.stealth ? [false, true] : [false]) {
         if (!short(best)) {
@@ -172,7 +184,9 @@ const fromPage = (first: Candidate) =>
         if (Result.isSuccess(tried)) {
           best = better(best, tried.success);
           browserFailed = null;
-          browserCut = tried.success.cutByBrowser;
+          if (!turnedAway(tried.success)) {
+            opened.push(tried.success);
+          }
         } else if (tried.failure.reason === "blocked_address") {
           return yield* tried.failure;
         } else {
@@ -193,8 +207,7 @@ const fromPage = (first: Candidate) =>
       });
     }
     const thin = found.words < current.minWords;
-    // Few words from the request count as cut too, when the browser had more than it handed over.
-    const cut = best.cutByBrowser || (thin && browserCut);
+    const cut = best.cutByBrowser || (thin && onlyCut(opened));
     if (found.words === 0) {
       return yield* wordless(cut);
     }
@@ -211,7 +224,7 @@ const fromPage = (first: Candidate) =>
         published: found.published,
         site: found.site,
         title: found.title,
-        warnings: warningsOf(found, {
+        warnings: warningsOf(best, {
           browserFailed: browserFailed !== null,
           cut,
           thin,

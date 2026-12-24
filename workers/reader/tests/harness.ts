@@ -193,10 +193,13 @@ export interface World {
   /** What a plain request for an address answers; it may fail or take its time. */
   readonly fetch?: (url: string) => Effect.Effect<Answer, Trouble>;
   /**
-   * The page the browser worker draws for an address; it may fail. Without it, the browser
-   * worker is not on the engine.
+   * The page the browser worker draws for an address, in its plain or its stealthy tier; it may
+   * fail. Without it, the browser worker is not on the engine.
    */
-  readonly render?: (url: string) => Effect.Effect<Drawn, Trouble>;
+  readonly render?: (
+    url: string,
+    stealth: boolean
+  ) => Effect.Effect<Drawn, Trouble>;
   /**
    * What media::transcript answers for a link; it may fail or take its time. Without it, the
    * media worker is not on the engine.
@@ -279,7 +282,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
       : serve(
           implement(browserFetch(id), (asked) => {
             calls.render += 1;
-            return draw(asked.url).pipe(
+            return draw(asked.url, id === stealthyFetch.id).pipe(
               Effect.orDie,
               Effect.map((drawn) => browserAnswer(drawn, asked))
             );
