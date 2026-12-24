@@ -883,7 +883,7 @@ test("an address left out of those the person read stops the change of a client"
     {
       id: 9,
       name_now: "Support",
-      redirect_uris: [uri],
+      redirect_uris: ["https://new.example.com/back"],
       redirect_uris_now: [uri],
     },
     (sent) =>

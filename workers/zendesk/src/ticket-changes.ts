@@ -12,7 +12,9 @@ import {
   isTicket,
   notFound,
   peopleOf,
+  sameSet,
 } from "./held.ts";
+import type { RawTicket } from "./raw.ts";
 import {
   attachmentOf,
   OneTicket,
@@ -81,6 +83,28 @@ export const createTicketLive = implement(createTicket, (input) =>
   })
 );
 
+const isTexts = Schema.is(Schema.Array(Schema.String));
+
+/** A field that holds several options holds the ones the person read: a new list takes their place. */
+const areTheirOptions = (
+  fields: typeof updateTicket.input.Type.custom_fields,
+  held: typeof RawTicket.Type.custom_fields
+) =>
+  Effect.forEach(
+    fields ?? [],
+    ({ id, value, value_now: now = [] }) => {
+      const there = held?.find((one) => one.id === id)?.value;
+      if (isTexts(there)) {
+        return heldTo("ticket field", sameSet(now, there));
+      }
+      // Left out, or a list of something else: nobody can say what a new list takes the place of.
+      return Array.isArray(there) || (there === undefined && isTexts(value))
+        ? notFound("ticket field")
+        : heldTo("ticket field", now.length === 0);
+    },
+    { discard: true }
+  );
+
 export const updateTicketLive = implement(updateTicket, (input) =>
   Effect.gen(function* updateTicketHandler() {
     yield* requirePersonApproval(updateTicket);
@@ -93,6 +117,7 @@ export const updateTicketLive = implement(updateTicket, (input) =>
     );
     yield* areIncidents(input, before, input.status === "solved");
     yield* areNamed(input);
+    yield* areTheirOptions(input.custom_fields, before.custom_fields);
     const { ticket } = yield* service
       .send({
         account: input.account,

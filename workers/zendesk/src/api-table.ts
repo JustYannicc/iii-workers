@@ -107,6 +107,11 @@ export interface Entry {
     params: Readonly<Record<string, string>>,
     isBrief: boolean
   ) => string;
+  /**
+   * Fields a change sends again as they are now, such as who may use a view. Nothing is changed when
+   * Zendesk does not say them.
+   */
+  readonly keeps?: readonly string[];
   /** The request's body, from the fields given; left out when it sends none. */
   readonly body?: (fields: Fields) => Json;
 }
@@ -203,6 +208,11 @@ const SUSPENDED: readonly Named[] = [
 
 const organization = { details: text, external_id: name, name, notes: text };
 const listed = { active: flag, description: text, title: name };
+/**
+ * Who may use a view or a macro goes along with every change of it, as Zendesk asks:
+ * https://developer.zendesk.com/api-reference/ticketing/business-rules/views/#update-view
+ */
+const FOR_WHOM = { keeps: ["restriction"] };
 
 export const TABLE: readonly Entry[] = [
   {
@@ -358,23 +368,29 @@ export const TABLE: readonly Entry[] = [
     { description: text, name },
     "All agents see it; Explore reports by an old name go empty"
   ),
-  renamed(
-    "macro",
-    "macros",
-    "title",
-    "business-rules/macros/#update-macro",
-    "It changes for every agent who has it; active false takes it from them",
-    listed
-  ),
+  {
+    ...renamed(
+      "macro",
+      "macros",
+      "title",
+      "business-rules/macros/#update-macro",
+      "It changes for every agent who has it; active false takes it from them",
+      listed
+    ),
+    ...FOR_WHOM,
+  },
   deleted("macro", "macros", "title", "business-rules/macros/#delete-macro"),
-  renamed(
-    "view",
-    "views",
-    "title",
-    "business-rules/views/#update-view",
-    "It changes for every agent who has it; active false takes it from them",
-    { active: flag, title: name }
-  ),
+  {
+    ...renamed(
+      "view",
+      "views",
+      "title",
+      "business-rules/views/#update-view",
+      "It changes for every agent who has it; active false takes it from them",
+      { active: flag, title: name }
+    ),
+    ...FOR_WHOM,
+  },
   deleted("view", "views", "title", "business-rules/views/#delete-view"),
   {
     // https://developer.zendesk.com/api-reference/ticketing/tickets/suspended_tickets/#recover-suspended-ticket

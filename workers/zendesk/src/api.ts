@@ -7,7 +7,7 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import type { Named } from "./api-table.ts";
+import type { Entry, Named } from "./api-table.ts";
 import { plain } from "./api-table.ts";
 import { filesOf, matched, peopleIn } from "./api-writes.ts";
 import { apiRead, apiWrite } from "./contracts.ts";
@@ -179,6 +179,26 @@ const isNamed = Effect.fnUntraced(function* isNamed(
     : heldTo(what, name === now[thing]);
 });
 
+/** What a change sends again as it is there; one Zendesk does not say changes nothing. */
+const keptOf = Effect.fnUntraced(function* keptOf(
+  { keeps = [], named }: Entry,
+  before: typeof Schema.Json.Type | undefined
+) {
+  const kept: Record<string, typeof Schema.Json.Type> = {};
+  const row = isRow(before) ? before[named[0]?.in ?? ""] : undefined;
+  for (const name of keeps) {
+    const value = isRow(row) ? row[name] : undefined;
+    if (value === undefined) {
+      return yield* notFound("thing its path names");
+    }
+    // Nothing there, or an empty object, is a view or a macro for everybody already.
+    if (isRow(value) && Object.keys(value).length > 0) {
+      kept[name] = value;
+    }
+  }
+  return kept;
+});
+
 export const apiWriteLive = implement(apiWrite, (input) =>
   Effect.gen(function* apiWriteHandler() {
     yield* requirePersonApproval(apiWrite);
@@ -211,11 +231,11 @@ export const apiWriteLive = implement(apiWrite, (input) =>
             account,
             method: "GET",
             ...asRaw(at(entry.path, params)),
-          })
+          }).pipe(service.as(Schema.Json))
         : undefined;
     const body = yield* exactly({
       account,
-      body: entry.body?.(fields),
+      body: entry.body?.({ ...(yield* keptOf(entry, before)), ...fields }),
       method: entry.method,
       ...asRaw(at(entry.path, params)),
     });

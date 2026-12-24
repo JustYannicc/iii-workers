@@ -66,7 +66,7 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - `zendesk::api-tokens::delete` — turn an API token off and remove it, for good. A write.
 - `zendesk::oauth-clients::list` — the account's OAuth clients, never their secrets.
 - `zendesk::oauth-clients::create` — create an OAuth client kept in the secret store; refuses with `NotOffered` until connect can.
-- `zendesk::oauth-clients::update` — rename an OAuth client or change where it sends people back. A write.
+- `zendesk::oauth-clients::update` — rename an OAuth client or change where it sends people back: `redirect_uris` is the whole new list. A write.
 - `zendesk::oauth-clients::new-secret` — give an OAuth client a new secret, kept in the secret store; refuses with `NotOffered` until connect can.
 - `zendesk::oauth-clients::delete` — remove an OAuth client and every sign-in through it, for good. A write.
 - `zendesk::oauth-tokens::list` — the sign-ins OAuth clients hold: the person's own, or with `all` every user's (admins). Never a token.

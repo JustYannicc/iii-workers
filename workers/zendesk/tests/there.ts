@@ -45,6 +45,9 @@ export const comment = (
   public: isPublic,
 });
 
+/** Who may use a view or a macro, as Zendesk writes it: here one group. */
+export const RESTRICTION = { id: 360, ids: [360], type: "Group" };
+
 const routes = ({ address, name, subject }: World) => {
   const suspended = { author: { email: address }, id: 5, subject };
   const answers = {
@@ -68,7 +71,8 @@ const routes = ({ address, name, subject }: World) => {
       ok({ deleted_tickets: [{ id: 7, subject }] }),
     "/api/v2/groups/360": () => ok({ group: { id: 360, name } }),
     "/api/v2/groups/360.json": () => ok({ group: { id: 360, name } }),
-    "/api/v2/macros/3": () => ok({ macro: { id: 3, title: name } }),
+    "/api/v2/macros/3": () =>
+      ok({ macro: { id: 3, restriction: RESTRICTION, title: name } }),
     "/api/v2/macros/3.json": () =>
       ok({
         macro: {
@@ -92,6 +96,7 @@ const routes = ({ address, name, subject }: World) => {
           id: 9,
           identifier: "agents",
           name,
+          scope: "tickets:read",
           redirect_uri: ["https://old.example.com/back"],
           user_id: 901,
         },
@@ -151,7 +156,8 @@ const routes = ({ address, name, subject }: World) => {
         meta: { has_more: false },
       }),
     "/api/v2/users/show_many.json": (sent: Sent) => people(sent, address),
-    "/api/v2/views/50": () => ok({ view: { id: 50, title: name } }),
+    "/api/v2/views/50": () =>
+      ok({ view: { id: 50, restriction: RESTRICTION, title: name } }),
   } satisfies Record<string, Has>;
   return new Map<string, Has>(Object.entries(answers));
 };

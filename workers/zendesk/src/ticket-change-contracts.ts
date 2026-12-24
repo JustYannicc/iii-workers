@@ -18,7 +18,14 @@ import {
 } from "./on-ticket.ts";
 import { service } from "./service.ts";
 import { Ticket, ZendeskId } from "./shapes.ts";
-import { fitted, fittedOrBrief, listing, quoted, whole } from "./words.ts";
+import {
+  fitted,
+  fittedOrBrief,
+  inPlaceOf,
+  listing,
+  quoted,
+  whole,
+} from "./words.ts";
 
 const { account } = service;
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
@@ -38,17 +45,26 @@ const FieldValue = Schema.Union([
   Schema.Null,
   Schema.Array(Schema.String),
 ]);
-const CustomFields = Schema.Array(
+const fieldSet = {
+  id: ZendeskId,
+  title: Said.annotate({
+    description: `What the field is called, from zendesk::ticket-fields::list. ${READS}`,
+  }),
+  value: FieldValue.annotate({
+    description:
+      "Text, a number, true or false, a drop-down option's value, a list of values for a multi-select, or null to clear it.",
+  }),
+};
+const closed = { parseOptions: { onExcessProperty: "error" } } as const;
+const CustomFields = Schema.Array(Schema.Struct(fieldSet).annotate(closed));
+const ChangedFields = Schema.Array(
   Schema.Struct({
-    id: ZendeskId,
-    title: Said.annotate({
-      description: `What the field is called, from zendesk::ticket-fields::list. ${READS}`,
-    }),
-    value: FieldValue.annotate({
-      description:
-        "Text, a number, true or false, a drop-down option's value, a list of values for a multi-select, or null to clear it.",
-    }),
-  }).annotate({ parseOptions: { onExcessProperty: "error" } })
+    ...fieldSet,
+    value_now: optional(
+      Schema.Array(Schema.String),
+      `For a multi-select that holds something: every value it holds now, as zendesk::tickets::get gives it, since the list given takes the place of all of them. ${READS}`
+    ),
+  }).annotate(closed)
 );
 
 /** Whom the ticket is assigned to, by id and by what the person reads. */
@@ -66,7 +82,7 @@ const assigned = {
 interface Set {
   readonly assignee_email?: string | undefined;
   readonly assignee_id?: number | null | undefined;
-  readonly custom_fields?: typeof CustomFields.Type | undefined;
+  readonly custom_fields?: typeof ChangedFields.Type | undefined;
   readonly group_id?: number | null | undefined;
   readonly group_name?: string | undefined;
   readonly priority?: string | undefined;
@@ -120,8 +136,8 @@ const setting = (input: Set, most: number) =>
     ),
     standsFor(input.group_id, input.group_name, "group", "no group"),
     ...(input.custom_fields ?? []).map(
-      ({ id, title, value }) =>
-        `${whole(title)} (${id}) ${valueOf(value, most)}`
+      ({ id, title, value, value_now: now = [] }) =>
+        `${whole(title)} (${id}) ${now.length === 0 ? valueOf(value, most) : inPlaceOf(now, value === null || isList(value) ? value : undefined, valueOf(value, most))}`
     )
   );
 
@@ -226,7 +242,7 @@ export const { contract: updateTicket, describe: describeUpdateTicket } =
       ),
       ...assigned,
       ...onTicket,
-      custom_fields: optional(CustomFields, "Custom fields to set."),
+      custom_fields: optional(ChangedFields, "Custom fields to set."),
       due_at: optional(
         Schema.NullOr(Schema.String),
         "When a task is due, as an ISO 8601 time; null to clear."

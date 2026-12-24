@@ -28,7 +28,7 @@ import {
 import { listAll } from "./paging.ts";
 import { maybe, OneTicket, ticketOf, ticketAt } from "./raw.ts";
 import { service } from "./service.ts";
-import { whole } from "./words.ts";
+import { inPlaceOf, moves, whole } from "./words.ts";
 
 const MacrosPage = Schema.Struct({
   macros: Schema.Array(
@@ -268,17 +268,6 @@ const isSolvedBy = Effect.fnUntraced(function* isSolvedBy(
   return (yield* saidOf(account, category, custom)) === "solved";
 });
 
-const tagWords = (had: readonly string[], then: readonly string[]) => {
-  const added = then.filter((tag) => !had.includes(tag));
-  const gone = had.filter((tag) => !then.includes(tag));
-  return [
-    ...(added.length === 0 ? [] : [`add tags ${added.map(whole).join(", ")}`]),
-    ...(gone.length === 0
-      ? []
-      : [`take off tags ${gone.map(whole).join(", ")}`]),
-  ];
-};
-
 /** One change of a macro, in words, its people, groups and fields by name. */
 const wordsOf = Effect.fnUntraced(function* wordsOf(
   account: string | undefined,
@@ -289,8 +278,10 @@ const wordsOf = Effect.fnUntraced(function* wordsOf(
   const people = PEOPLE.get(key);
   if (people !== undefined && isIds(then)) {
     const names = yield* peopleOf(account, "macro", then);
+    const gone = isIds(now) ? now.filter((id) => !then.includes(id)) : [];
+    const left = yield* peopleOf(account, "macro", gone, { withDeleted: true });
     return [
-      `${people} ${names.length === 0 ? "nobody" : names.map(whole).join(", ")}`,
+      `${people} ${names.length === 0 ? "nobody" : names.map(whole).join(", ")}${left.length === 0 ? "" : ` and no longer ${left.map(whole).join(", ")}`}`,
     ];
   }
   if (key === "assignee_id" && isId(then)) {
@@ -306,10 +297,23 @@ const wordsOf = Effect.fnUntraced(function* wordsOf(
     return [`${kind.called} ${whole(name)} (${then})`];
   }
   if (key === "tags" && isTexts(then)) {
-    return tagWords(isTexts(now) ? now : [], then);
+    return moves("tags ", isTexts(now) ? now : [], then);
   }
   if ((key === "custom_fields" || key === "fields") && isValues(then)) {
     const had = isValues(now) ? now : [];
+    const told = (id: number, value: Value) => {
+      const held = had.find((one) => one.id === id)?.value;
+      // Several options at once: the list there takes the place of the one before.
+      if (!isTexts(held) || held.length === 0) {
+        return shown(value);
+      }
+      const isNone = value === null || value === undefined;
+      return inPlaceOf(
+        held,
+        isNone || isTexts(value) ? (value ?? null) : undefined,
+        shown(value)
+      );
+    };
     return yield* Effect.all(
       then
         .filter(({ id, value }) =>
@@ -317,7 +321,7 @@ const wordsOf = Effect.fnUntraced(function* wordsOf(
         )
         .map(({ id, value }) =>
           fieldTitle(account, id).pipe(
-            Effect.map((title) => `${whole(title)} (${id}) ${shown(value)}`)
+            Effect.map((title) => `${whole(title)} (${id}) ${told(id, value)}`)
           )
         )
     );

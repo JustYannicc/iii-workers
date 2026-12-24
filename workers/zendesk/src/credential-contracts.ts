@@ -12,8 +12,7 @@ import { ZendeskId } from "./shapes.ts";
 import { fitted, listing, quoted, whole } from "./words.ts";
 
 const { account, Failure } = service;
-const addresses = (uris: readonly string[]) =>
-  uris.length === 0 ? "nowhere" : uris.map(whole).join(", ");
+const addresses = (uris: readonly string[]) => uris.map(whole).join(", ");
 const Removed = Schema.Struct({ removed: Schema.Boolean });
 const Complete = Schema.Boolean.annotate({
   description:
@@ -215,6 +214,18 @@ export const {
   output: Removed,
 });
 
+/** What a new list of addresses does to the old one, whose place it takes. */
+const swapped = (now: readonly string[], then: readonly string[]) => {
+  const added = then.filter((uri) => !now.includes(uri));
+  const gone = now.filter((uri) => !then.includes(uri));
+  const kept = then.length - added.length;
+  return listing(
+    added.length > 0 && `send sign-ins to ${addresses(added)}`,
+    gone.length > 0 && `NO LONGER to ${addresses(gone)}, where they then fail`,
+    kept > 0 && `the other ${kept === 1 ? "address stays" : `${kept} stay`}`
+  );
+};
+
 const Address = Schema.String.check(
   Schema.makeFilter(
     (value: string) =>
@@ -228,7 +239,7 @@ export const {
   describe: describeUpdateOAuthClient,
 } = asking({
   description:
-    "Changes a Zendesk OAuth client's name or the addresses it may send people back to, which decide who receives a sign-in made through it. Never shows its secret.",
+    "Changes a Zendesk OAuth client's name or the addresses it may send people back to, which decide who receives a sign-in made through it. The rest of it stays, its limit on scopes too. Never shows its secret.",
   error: AskFailure,
   id: "zendesk::oauth-clients::update",
   input: Schema.Struct({
@@ -238,7 +249,8 @@ export const {
     name_now: clientNameNow,
     redirect_uris: Schema.optionalKey(
       Schema.Array(Address).annotate({
-        description: "Every address it may send people back to from now on.",
+        description:
+          "Every address it may send people back to from now on, in place of all it has: one left out no longer works. The person reads which are added and which go.",
       })
     ),
     redirect_uris_now: Schema.optionalKey(
@@ -254,7 +266,7 @@ export const {
           input.name !== undefined &&
             `rename it to ${quoted(input.name, most)}`,
           input.redirect_uris !== undefined &&
-            `send sign-ins to ${addresses(input.redirect_uris)} instead of ${addresses(input.redirect_uris_now ?? [])}`
+            swapped(input.redirect_uris_now ?? [], input.redirect_uris)
         )}`,
       input.account
     ),
@@ -268,6 +280,13 @@ export const {
     const { redirect_uris: then, redirect_uris_now: now } = input;
     if ([then, now].some((uris = []) => new Set(uris).size < uris.length)) {
       return "it names an address twice";
+    }
+    if (
+      then !== undefined &&
+      then.length === now?.length &&
+      then.every((uri) => now.includes(uri))
+    ) {
+      return "redirect_uris holds just what the client has: leave both out";
     }
     return (
       changesNothing(Object.keys(input), [
