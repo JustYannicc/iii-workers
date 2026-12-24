@@ -39,7 +39,7 @@ const remove = (account: string | undefined, path: string, id: number) =>
   Effect.gen(function* removeOne() {
     const log = yield* EvlogLogger;
     log.set({ zendesk: { removed: id } });
-    yield* service.send({ account, method: "DELETE", params: { id }, path });
+    yield* exactly({ account, method: "DELETE", params: { id }, path });
     return { removed: true };
   });
 
@@ -123,7 +123,7 @@ export const deleteApiTokenLive = implement(deleteApiToken, (input) =>
         sameAddress(makerOf(now) ?? "", input.made_by_now ?? "") &&
         sameAddress(assigned, input.assigned_to_now ?? "")
     );
-    yield* service.send({
+    yield* exactly({
       account,
       body: { api_token: { active: false } },
       method: "PUT",
@@ -314,20 +314,18 @@ export const updateApiTokenLive = implement(updateApiToken, (input) =>
     const log = yield* EvlogLogger;
     log.set({ zendesk: { api_token: input.id } });
     yield* apiTokenNow(input);
-    const { api_token: token } = yield* service
-      .send({
-        account: input.account,
-        body: {
-          api_token: given({
-            active: input.active,
-            description: input.description,
-          }),
-        },
-        method: "PUT",
-        params: { id: input.id },
-        path: `/api/v2/api_tokens/{id}.json`,
-      })
-      .pipe(service.as(OneToken));
+    const { api_token: token } = yield* exactly({
+      account: input.account,
+      body: {
+        api_token: given({
+          active: input.active,
+          description: input.description,
+        }),
+      },
+      method: "PUT",
+      params: { id: input.id },
+      path: `/api/v2/api_tokens/{id}.json`,
+    }).pipe(service.as(OneToken));
     return {
       active: token.active ?? true,
       description: token.description ?? "",
@@ -349,20 +347,18 @@ export const updateOAuthClientLive = implement(updateOAuthClient, (input) =>
         (input.redirect_uris_now === undefined ||
           sameSet(input.redirect_uris_now, uris))
     );
-    const { client } = yield* service
-      .send({
-        account: input.account,
-        body: {
-          client: given({
-            name: input.name,
-            redirect_uri: input.redirect_uris,
-          }),
-        },
-        method: "PUT",
-        params: { id: input.id },
-        path: `/api/v2/oauth/clients/{id}.json`,
-      })
-      .pipe(service.as(OneClient));
+    const { client } = yield* exactly({
+      account: input.account,
+      body: {
+        client: given({
+          name: input.name,
+          redirect_uri: input.redirect_uris,
+        }),
+      },
+      method: "PUT",
+      params: { id: input.id },
+      path: `/api/v2/oauth/clients/{id}.json`,
+    }).pipe(service.as(OneClient));
     return {
       id: client.id,
       identifier: client.identifier,

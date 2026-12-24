@@ -461,21 +461,19 @@ export const applyMacroLive = implement(applyMacro, (input) =>
         plan.comment.read?.public === input.comment?.public &&
         !differs(filesIn(plan.comment.read), filesIn(input.comment))
     );
-    const { ticket } = yield* service
-      .send({
-        account: input.account,
-        body: {
-          ticket: given({
-            ...plan.changes,
-            comment: plan.comment.sent,
-            safe_update: true,
-            updated_stamp: plan.stamp,
-          }),
-        },
-        method: "PUT",
-        ...ticketAt(input.ticket_id),
-      })
-      .pipe(service.as(OneTicket));
+    const { ticket } = yield* exactly({
+      account: input.account,
+      body: {
+        ticket: given({
+          ...plan.changes,
+          comment: plan.comment.sent,
+          safe_update: true,
+          updated_stamp: plan.stamp,
+        }),
+      },
+      method: "PUT",
+      ...ticketAt(input.ticket_id),
+    }).pipe(service.as(OneTicket));
     return ticketOf(ticket);
   })
 );
