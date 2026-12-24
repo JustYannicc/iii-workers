@@ -1,5 +1,5 @@
-// Changing attendance: each but the delete runs only once the person approved exactly that call,
-// and a change to an entry only while it is the one they read. Entries, by id, are on Zoho's newer
+// Changing attendance: each runs only once the person approved exactly that call, and a change to
+// an entry or its deletion only while it is the one they read. Entries, by id, are on Zoho's newer
 // API, which speaks the organisation's date format both ways.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";

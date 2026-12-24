@@ -87,6 +87,7 @@ Of the 27 things below, 20 go through Zoho's API, 7 through another route (2 bui
 | See jobs, projects and clients | `jobs::list`, `projects::list`, `clients::list` |  |  |
 | Create a timesheet and send it for approval | `timesheets::list`, `::create` |  |  |
 | Approve or reject a timesheet | `timesheets::decide` |  |  |
+| Delete a timesheet | `timesheets::delete` |  |  |
 | Apply for leave, cancel it, see requests | `leave::create`, `::cancel`, `::list` |  |  |
 | See leave balances | `leave::balance` |  |  |
 | See holidays | `holidays::list` |  |  |
@@ -120,12 +121,13 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `zoho-people::attendance::break-start`, `::break-end` | Start or end a break (refuses until its route is built) |
 | `zoho-people::time-logs::list` | Time logged over at most 31 days |
 | `zoho-people::time-logs::create` | Log the person's own time, on a day in no timesheet that is waiting for approval or approved (`AlreadySubmitted`) |
-| `zoho-people::time-logs::update`, `::delete` | Change a time log of the person's own, handing back what it was in `before`, or remove some for good, handing back the same (two or three at a time: the person reads each one's day, job and hours). Whether Zoho refuses the id of somebody else's log is not documented, so the worker reads whose each one is first and refuses any other with `NotTheirTime`. Both refuse one that is waiting for approval or approved with `AlreadySubmitted`; the person deletes such a one in Zoho People. `::update` also refuses a move onto a day in such a timesheet, and leaves the day and length of one a timer made alone. Hours go to Zoho to the minute, so what `before` says sets them back exactly |
+| `zoho-people::time-logs::update`, `::delete` | Change a time log of the person's own, handing back what it was in `before`, or remove some for good, handing back the same, but not when a timer ran (two or three at a time: the person reads each one's day, job and hours). Whether Zoho refuses the id of somebody else's log is not documented, so the worker reads whose each one is first and refuses any other with `NotTheirTime`. Both refuse one that is waiting for approval or approved with `AlreadySubmitted`; to delete such a one its timesheet goes first (`timesheets::delete`). `::update` also refuses a move onto a day in such a timesheet, and leaves the day and length of one a timer made alone. Hours go to Zoho to the minute, so what `before` says sets them back exactly |
 | `zoho-people::time-logs::create-for`, `::update-for` | Log or change another employee's time, where the account may; each call runs only once the person approved exactly it, and `::update-for` only on a time log that is that employee's. The person's own time that is already submitted is changed here too, with their own address as `employee` |
 | `zoho-people::timers::get`, `::start`, `::pause`, `::resume` | The running timer, and running one; Zoho's stop is a pause. `::pause` and `::resume` read whose the timer is first and refuse any but the person's own with `NotTheirTime`, and one whose time is waiting for approval or approved with `AlreadySubmitted`; `::resume` runs only one that is not running. `::start` reads the person's timesheets around the day first and refuses one in a submitted or approved timesheet the same way |
 | `zoho-people::jobs::list`, `zoho-people::projects::list`, `zoho-people::clients::list` | What time is logged against |
 | `zoho-people::timesheets::list`, `::create` | Timesheets, and sending a period for approval |
 | `zoho-people::timesheets::decide` | Approve or reject a timesheet, whole or per time log |
+| `zoho-people::timesheets::delete` | Delete one timesheet for good, submitted and approved ones too, where Zoho lets the account; once the person approved exactly that, its status among what they read. Zoho's page does not say whether the time in it stays, so `before` hands back every time log it held |
 | `zoho-people::timesheets::withdraw` | Take a timesheet back from approval (refuses until its route is built) |
 | `zoho-people::leave::list`, `::balance` | Leave requests, and what is left of each type |
 | `zoho-people::leave::create`, `::cancel` | Apply for leave, cancel a request |
@@ -153,7 +155,7 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `UnexpectedAnswer` | Zoho answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `NeedsPersonApproval` | The person has not approved exactly this call | Ask through the approval gate; do not retry it unasked |
 | `NotWhatWasApproved` | What the call names reads otherwise in Zoho People, is somebody else's, or was not found (`what`, `reason`); nothing was changed | List it again, and ask with what it says now |
-| `AlreadySubmitted` | The time log, or the timesheet over the day time would go on, is waiting for approval or approved, or Zoho did not say (`approval`); nothing was changed | Ask the person, and use `time-logs::update-for`, or `::create-for` for a new log, with their own address as `employee`: each runs once they approve the call. Submitted time is deleted by the person in Zoho People alone. A timer's is paused or resumed once they withdrew the timesheet in Zoho People |
+| `AlreadySubmitted` | The time log, or the timesheet over the day time would go on, is waiting for approval or approved, or Zoho did not say (`approval`); nothing was changed | Ask the person, and use `time-logs::update-for`, or `::create-for` for a new log, with their own address as `employee`: each runs once they approve the call, and Zoho may still refuse it. To delete submitted time, delete its timesheet first (`timesheets::delete`), and see with `time-logs::list` whether the time is still there. A timer's is paused or resumed once the timesheet is withdrawn in Zoho People or deleted |
 | `NotTheirTime` | The time log is under another address than the account's (or than the employee's named), was not made by a timer or runs already (`timers::pause`, `::resume`), was made by one (a new day or length), or Zoho did not say whose it is or not all of what it was (`why`); nothing was changed | Take the id from `time-logs::list` or `timers::get`; another employee's log is changed with `time-logs::update-for`. `unreadable`: change it in Zoho People |
 | `NeedsAnotherRoute` | Zoho's API cannot do this; its route is named and not built yet | The person does it in Zoho People's web app |
 | `BrowserUnavailable` | The browser worker is not running or could not open the page | Start `browser`; try again |
@@ -161,7 +163,7 @@ Every function takes `account`; most take `employee`, another employee's email, 
 
 ## Permissions
 
-Reads are open to agents without approval. `time-logs::create`, `time-logs::update`, `timers::start`, `::pause` and `::resume` touch only the person's own time, refuse anybody else's, and run without asking. Each also refuses time that is submitted or approved, and to put time on a day in a timesheet that is. `pages::sign-in` does too: only the person can finish it.
+Reads are open to agents without approval. `time-logs::create`, `time-logs::update`, `timers::start`, `::pause` and `::resume` touch only the person's own time, refuse anybody else's, and run without asking. Each also refuses time that is submitted or approved, and to put time on a day in a timesheet that is. `pages::sign-in` runs without asking too: only the person can finish it.
 
 Every other write goes to an approver or a colleague, or changes the employer's record, so the worker holds it to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. The person reads one line, for example:
 

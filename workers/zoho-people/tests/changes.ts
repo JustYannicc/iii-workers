@@ -152,6 +152,16 @@ const ownLog = {
   job_name: "Vacation",
 };
 
+/** A time log of the timesheet, as the worker hands it back. */
+const LOGGED = {
+  approval: "pending",
+  billable: true,
+  employee: "grace@example.com",
+  hours: 1.5,
+  job: { id: JOB, name: "Vacation" },
+  running: false,
+};
+
 export const changes: readonly Change[] = [
   change({
     contract: contracts.checkIn,
@@ -864,6 +874,57 @@ export const changes: readonly Change[] = [
     },
     otherwise: [OTHER_NAME],
     plain: { ...range, name: "Week 10" },
+  }),
+  change({
+    answers: zoho({
+      response: { result: { timesheetId: [ID] }, status: 0 },
+    }),
+    contract: contracts.deleteTimesheet,
+    describe: contracts.describeDeleteTimesheet,
+    expected: {
+      answer: {
+        before: {
+          time_logs: [
+            { ...LOGGED, date: "2026-03-05", id: LOG },
+            { ...LOGGED, date: "2026-03-06", id: OTHER_LOG },
+          ],
+          timesheet: {
+            description: "All of it",
+            ...range,
+            id: ID,
+            name: "Week 10",
+            status: "pending",
+          },
+        },
+        id: ID,
+      },
+      line: `Delete FOR GOOD the SUBMITTED timesheet "Week 10" (${ID}) of "grace@example.com" in Zoho People, 2026-03-05 to 2026-03-06. Zoho doesn't say if the time in it stays. As account "work"`,
+      paths: [
+        `GET /people/api/timetracker/gettimesheetdetails?dateFormat=yyyy-MM-dd&timesheetId=${ID}`,
+        `POST /people/api/timetracker/deletetimesheet?timesheetId=${ID}`,
+      ],
+      sent: { timesheetId: ID },
+    },
+    fields: {
+      account,
+      employee: [{ employee: "linus@example.com" }],
+      ...ranges,
+      id: byIds.id,
+      name: [{ name: "Week 11" }],
+      status_now: [
+        { status_now: "approved" },
+        { status_now: "draft" },
+        { status_now: "rejected" },
+      ],
+    },
+    input: {
+      ...byId,
+      employee: "grace@example.com",
+      ...range,
+      name: "Week 10",
+      status_now: "pending",
+    },
+    otherwise: [OTHER_DAY],
   }),
   change({
     contract: contracts.decideTimesheet,

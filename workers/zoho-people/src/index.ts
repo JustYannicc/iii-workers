@@ -78,6 +78,7 @@ import {
   createTimesheetLive,
   decideTimesheetLive,
   deleteTimeLogsLive,
+  deleteTimesheetLive,
   updateTimeLogForLive,
 } from "./timesheets.ts";
 
@@ -144,6 +145,7 @@ const functions = serve(
   createTimeLogForLive,
   createTimesheetLive,
   decideTimesheetLive,
+  deleteTimesheetLive,
   updateTimeLogForLive,
   readPageLive,
   signInLive,
