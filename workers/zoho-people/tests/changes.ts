@@ -244,7 +244,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeUpdateAttendance,
     expected: {
       answer: { before: { check_in: "2026-03-05T05:15" }, ok: true },
-      line: `Change your attendance of 2026-03-05 in Zoho People (${ID}; now in 2026-03-05T05:15, out none): out 2026-03-05T17:00, out note "Forgot"; in stays. Any old note may be lost. Payroll may read it; managers may be told. As account "work"`,
+      line: `Change your Zoho attendance of 2026-03-05 (${ID}), now 05:15 to none: out 17:00, out note "Forgot"; in stays. Old out note goes, in note may. Payroll and managers may see it. As account "work"`,
       paths: [
         `GET /api/v3/attendance/entries/${ID}?date=05-Mar-2026`,
         `PUT /api/v3/attendance/entries/${ID}`,
@@ -800,7 +800,7 @@ export const changes: readonly Change[] = [
         },
         id: LOG,
       },
-      line: `Change "grace@example.com"'s time log of 2026-03-05 on "Vacation" in Zoho People (${LOG}): 2:00 hours, not billable, described "Audit". The rest stays. As account "work"`,
+      line: `Change "grace@example.com"'s time log of 2026-03-05 on "Vacation" in Zoho People (${LOG}): 2:00 hours, no from and to, not billable, described "Audit". The rest stays. As account "work"`,
       paths: [
         `GET /people/api/timetracker/gettimelogdetails?timelogId=${LOG}`,
         `POST /people/api/timetracker/edittimelog?billingStatus=non-billable&dateFormat=yyyy-MM-dd&description=Audit&hours=2%3A00&timeLogId=${LOG}&user=grace%40example.com`,

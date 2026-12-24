@@ -13,7 +13,7 @@ import {
   optional,
   text,
 } from "../shapes.ts";
-import { fitted, fittedOrBrief, listing, whole } from "../words.ts";
+import { fitted, fittedOrBrief, isShown, listing, whole } from "../words.ts";
 import { AskFailure, asking, changesNothing } from "./asking.ts";
 import { WebFailure } from "./pages.ts";
 import { forWhom, goesTo, said, saying, whose } from "./said.ts";
@@ -120,21 +120,48 @@ const EntryRef = {
 const NOW =
   "as zoho-people::attendance-entries::list gives it; leave out when it has none. The person reads it when approving, and nothing changes when it is otherwise.";
 
-/** Which of an entry's times a change leaves as it is. */
-const staying = (input: {
+interface Entry {
   readonly check_in?: string | undefined;
+  readonly check_in_note?: string | undefined;
   readonly check_in_now?: string | undefined;
   readonly check_out?: string | undefined;
+  readonly check_out_note?: string | undefined;
   readonly check_out_now?: string | undefined;
-}) => {
-  const kept = [
-    input.check_in === undefined && input.check_in_now !== undefined && "in",
-    input.check_out === undefined && input.check_out_now !== undefined && "out",
-  ].filter((one) => one !== false);
-  if (kept.length === 0) {
-    return "";
+}
+
+/** Which of an entry's times a change leaves as it is. */
+const staying = (input: Entry, isBrief: boolean) => {
+  const isInKept =
+    input.check_in === undefined && input.check_in_now !== undefined;
+  const isOutKept =
+    input.check_out === undefined && input.check_out_now !== undefined;
+  if (isInKept && isOutKept) {
+    return isBrief ? "; times stay" : "; in and out stay";
   }
-  return `; ${kept.join(" and ")} ${kept.length === 1 ? "stays" : "stay"}`;
+  if (isInKept) {
+    return "; in stays";
+  }
+  return isOutKept ? "; out stays" : "";
+};
+
+/**
+ * What becomes of the notes that are there: a new one takes the place of its own, and Zoho does not say
+ * whether it keeps one the call leaves out.
+ */
+const notesGone = (
+  { check_in_note: onIn, check_out_note: onOut }: Entry,
+  isBrief: boolean
+) => {
+  if (onIn === undefined && onOut === undefined) {
+    return isBrief ? "Old notes may go" : "Any old note may be lost";
+  }
+  if (onIn !== undefined && onOut !== undefined) {
+    return isBrief ? "Old notes go" : "Any old notes are lost";
+  }
+  const [gone, other] = onOut === undefined ? ["in", "out"] : ["out", "in"];
+  return isBrief
+    ? `Old ${gone} note goes, ${other} note may`
+    : `Any old ${gone} note is lost, an ${other} note may be`;
 };
 
 export const {
@@ -142,7 +169,7 @@ export const {
   describe: describeUpdateAttendance,
 } = asking({
   description:
-    "Changes one attendance entry's check-in or check-out time, or its notes. A time the call leaves out stays: the worker sends it to Zoho again as it was. A note cannot stay that way: Zoho gives none back, and does not say whether it keeps one the call leaves out, so ask the person for it and give it again. The times it replaced come back in before.",
+    "Changes one attendance entry's check-in or check-out time, or its notes. A time the call leaves out is sent to Zoho again as it was, to the minute. A note cannot stay that way: Zoho gives none back, and does not say whether it keeps one the call leaves out, so ask the person for it and give it again. The times it replaced come back in before.",
   error: AskFailure,
   id: "zoho-people::attendance-entries::update",
   input: Schema.Struct({
@@ -156,20 +183,31 @@ export const {
     check_out_now: optional(LocalTime, `The check-out now, ${NOW}`),
     employee,
   }),
-  line: (input) =>
-    fittedOrBrief((most, isBrief) => {
+  line: (input) => {
+    const says = (most: number, isBrief: boolean, isNumbered = true) => {
       // A short line says the day once, and leaves out nobody who may read or hear of it.
       const at = (time: string | undefined) =>
         isBrief && time?.startsWith(`${input.date}T`) === true
           ? time.slice(input.date.length + 1)
           : (time ?? "none");
-      return `Change ${whose(input.employee)} attendance of ${input.date} in Zoho People (${input.id}; now in ${at(input.check_in_now)}, out ${at(input.check_out_now)}): ${listing(
+      const now = { in: at(input.check_in_now), out: at(input.check_out_now) };
+      const what = `${listing(
         input.check_in !== undefined && `in ${at(input.check_in)}`,
         input.check_out !== undefined && `out ${at(input.check_out)}`,
         said("in note", input.check_in_note, most),
         said("out note", input.check_out_note, most)
-      )}${staying(input)}. ${isBrief ? "Old notes" : "Any old note"} ${input.check_in_note === undefined || input.check_out_note === undefined ? "may" : "will"} ${isBrief ? "go" : "be lost"}. Payroll may read it; ${TOLD}`;
-    }, input.account),
+      )}${staying(input, isBrief)}. ${notesGone(input, isBrief)}`;
+      return isBrief
+        ? `Change ${whose(input.employee)} Zoho attendance of ${input.date}${isNumbered ? ` (${input.id})` : ""}, now ${now.in} to ${now.out}: ${what}. Payroll and managers may see it`
+        : `Change ${whose(input.employee)} attendance of ${input.date} in Zoho People (${input.id}; now in ${now.in}, out ${now.out}): ${what}. Payroll may read it; ${TOLD}`;
+    };
+    const line = fittedOrBrief(says, input.account);
+    // The entry's number says nothing to a person, and it is held to the day, the times and the owner
+    // they read: it is the first to go.
+    return isShown(line)
+      ? line
+      : fitted((most) => says(most, true, false), input.account);
+  },
   output: ChangedFrom,
   wrong: (input) =>
     changesNothing(Object.keys(input), [

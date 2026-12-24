@@ -22,6 +22,7 @@ import {
   days,
   forWhom,
   howLongIs,
+  howLongNow,
   said,
   saying,
   whose,
@@ -99,7 +100,7 @@ export const { contract: createTimeLogFor, describe: describeCreateFor } =
 export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
   asking({
     description:
-      "Changes another employee's time log in Zoho People, where the account may, or the person's own that is submitted, which Zoho may still refuse. Nothing changes when the log is of another day, job or approval, or somebody else's, than the call says. What the call leaves out stays: the worker sends it to Zoho again as it was. The day and length of one a timer made stay as they are.",
+      "Changes another employee's time log in Zoho People, where the account may, or the person's own that is submitted, which Zoho may still refuse. Nothing changes when the log is of another day, job or approval, or somebody else's, than the call says. What the call leaves out stays as it was: Zoho is asked to change the day and the job only where the call names them, and the worker sends the rest again. Hours take the place of a range, whose from and to go. Of a location or comments on it Zoho gives nothing back and does not say whether they stay. The day and length of one a timer made cannot be changed, and its length is not sent.",
     error: Schema.Union([AskFailure, NotTheirTime]),
     id: UPDATE_FOR,
     input: Schema.Struct({
@@ -117,20 +118,23 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
       job_name_now: jobName,
     }),
     line: (input) =>
-      fitted(
-        (most) =>
-          `Change ${whose(input.employee)} ${SENT[input.approval_now]}time log of ${input.date_now} on ${whole(input.job_name_now)} in Zoho People (${input.id}): ${listing(
-            input.date !== undefined && `day ${input.date}`,
-            (input.hours !== undefined || input.from !== undefined) &&
-              howLongIs(input),
-            input.job_id !== undefined &&
-              `job ${called(input.job_name ?? "", input.job_id)}`,
-            billed(input.billable),
-            said("item", input.work_item, most),
-            said("described", input.description, most)
-          )}. The rest stays`,
-        input.account
-      ),
+      fittedOrBrief((most, isBrief) => {
+        const what = listing(
+          input.date !== undefined && `day ${input.date}`,
+          (input.hours !== undefined || input.from !== undefined) &&
+            howLongNow(input),
+          input.job_id !== undefined &&
+            `job ${called(input.job_name ?? "", input.job_id)}`,
+          billed(input.billable),
+          said("item", input.work_item, most),
+          said("described", input.description, most)
+        );
+        const log = `time log of ${input.date_now} on ${whole(input.job_name_now)}`;
+        const theirsNow = `Change ${whose(input.employee)} ${SENT[input.approval_now]}`;
+        return isBrief
+          ? `${theirsNow}Zoho ${log} (${input.id}): ${what}`
+          : `${theirsNow}${log} in Zoho People (${input.id}): ${what}. The rest stays`;
+      }, input.account),
     output: Schema.Struct({
       before: TimeLog.annotate({
         description: "The time log as it was before the change.",

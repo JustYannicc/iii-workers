@@ -40,6 +40,12 @@ export const howLongIs = (input: {
     ? `${input.from} to ${input.to}`
     : `${inMinutes(input.hours)} hours`;
 
+/** How long a time log is from now on: hours take the place of a range it may have had. */
+export const howLongNow = (input: Parameters<typeof howLongIs>[0]) =>
+  input.hours === undefined
+    ? howLongIs(input)
+    : `${howLongIs(input)}, no from and to`;
+
 /**
  * Where a request goes: to an approver only where the organisation set one, and else it may be
  * approved by itself, as Zoho says of some requests and implies of others.
