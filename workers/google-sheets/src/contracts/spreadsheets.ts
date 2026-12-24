@@ -17,6 +17,7 @@ import {
   spreadsheet_id,
   Tab,
   Values,
+  GoogleObject,
 } from "./shared.ts";
 
 export const getSpreadsheet = defineFunction({
@@ -175,7 +176,6 @@ export const createSpreadsheet = change({
   output: About,
 });
 
-const GoogleObject = Schema.Record(Schema.String, Schema.Json);
 const AsGoogleHasThem = Schema.optionalKey(Schema.Array(GoogleObject));
 
 export const batchUpdateSpreadsheet = change({
@@ -199,7 +199,7 @@ export const batchUpdateSpreadsheet = change({
       properties: Schema.optionalKey(GoogleObject),
     }).annotate({
       description:
-        "What the batch changed or deleted, as it was before it, in Google's own form, to set it back with: named ranges, filter views, changed developer metadata (deleted entries are in the replies), and the spreadsheet's properties, its title among them. Only the kinds the batch touched.",
+        "What the batch changed or deleted, as it was before it, in Google's own form, to set it back with: named ranges and filter views, those of a deleted tab too, changed developer metadata (deleted entries are in the replies), and the spreadsheet's properties, its title among them. Only the kinds the batch touched.",
     }),
     replies: Schema.Array(GoogleObject).annotate({
       description:

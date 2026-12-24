@@ -288,3 +288,6 @@ export const DataFilters = Schema.Array(DataFilter).check(
   Schema.isMinLength(1),
   Schema.isMaxLength(100)
 );
+
+/** Something of a spreadsheet's in Google's own form, to hand back to Google. */
+export const GoogleObject = Schema.Record(Schema.String, Schema.Json);
