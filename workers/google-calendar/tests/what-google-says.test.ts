@@ -2,6 +2,7 @@
 // the help denies. The pages are named beside each line in src/.
 import assert from "node:assert/strict";
 
+import { nothing } from "person-approval/line";
 import { test } from "vitest";
 
 import {
@@ -26,6 +27,7 @@ import {
 } from "../src/contracts.ts";
 import { hasSpare, rightsSaid } from "../src/event-parts.ts";
 import type { Rights, RightsNow } from "../src/event-parts.ts";
+import { textOf } from "../src/words.ts";
 import { allowed, AS_IT_IS, lineOf, linesOf, runs } from "./approvals.ts";
 import { GARDEN_ID, MET, RIGHTS_NOW, TEAM_ID, there } from "./there.ts";
 
@@ -194,7 +196,7 @@ const rights = GIVEN.flatMap((guests_can_invite_others) =>
 );
 
 test("a right given and one refused are never taken for each other, in any combination", () => {
-  const ample = { isAmple: true, most: 60, people: "" };
+  const ample = { isAmple: true, most: 60 };
   for (const [input, isAmple] of [
     ...rights,
     ...rights.flatMap((each) =>
@@ -210,7 +212,9 @@ test("a right given and one refused are never taken for each other, in any combi
         [each, false],
       ] as const
   )) {
-    const said = rightsSaid(input, { isAmple, most: 60, people: "" }) ?? "";
+    const piece = rightsSaid(input);
+    const said =
+      piece === undefined ? "" : textOf(piece, { isAmple, most: 60 });
     const [may = "", mayNot = ""] = [
       /guests may (?!NOT)[^,]*(?:, invite(?: others and see each other|, see each other))?/u.exec(
         said
@@ -244,19 +248,22 @@ test("a right given and one refused are never taken for each other, in any combi
     }
   }
   assert.equal(
-    rightsSaid(
-      { guests_can_invite_others: false, guests_can_modify: true },
+    textOf(
+      rightsSaid({
+        guests_can_invite_others: false,
+        guests_can_modify: true,
+      }) ?? nothing,
       ample
     ),
     "guests may change it, invite others and see each other, although set NOT to invite others"
   );
   assert.equal(
-    rightsSaid(
-      {
+    textOf(
+      rightsSaid({
         guests_can_invite_others: false,
         guests_can_modify: false,
         guests_can_see_other_guests: false,
-      },
+      }) ?? nothing,
       ample
     ),
     "guests may NOT invite others, change it or see each other"
@@ -388,7 +395,7 @@ test("a private event is still read by its guests and by who may change all", as
   assert.match(changed, /PRIVATE.* on ALL dates of its series\. As/u);
 });
 
-test("what follows from a call is left out before the call is refused or its title cut to a few letters", async () => {
+test("that guests may invite others stands, by their number where not all fit, and Gmail's part goes first elsewhere", async () => {
   const ordinary = {
     ...party,
     account: "a".repeat(25),
@@ -400,10 +407,7 @@ test("what follows from a call is left out before the call is refused or its tit
     [four.slice(0, 2), four].map((attendees) => ({ ...ordinary, attendees }))
   );
   assert.match(invites[0] ?? "", /guests may invite/u);
-  assert.doesNotMatch(invites[1] ?? "", /guests may invite|REFUSED/u);
-  for (const email of four) {
-    assert.ok((invites[1] ?? "").includes(`"${email}"`));
-  }
+  assert.match(invites[1] ?? "", /^4 invited\. .*guests may invite.*More: /u);
   const away = await lineOf(describeOutOfOffice, {
     ...when,
     account: ordinary.account,
@@ -414,7 +418,7 @@ test("what follows from a call is left out before the call is refused or its tit
   });
   assert.match(away, /Calendar is PUBLIC\. DECLINES new invitations/u);
   assert.doesNotMatch(away, /refused/u);
-  assert.ok(!hasSpare({ isAmple: false, most: 16, people: "" }));
+  assert.ok(!hasSpare({ isAmple: false, most: 16 }));
 });
 
 const plants = {

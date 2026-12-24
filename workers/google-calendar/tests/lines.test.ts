@@ -29,7 +29,7 @@ import {
   updateAnyEvent,
 } from "../src/contracts.ts";
 import { lineOf, runs } from "./approvals.ts";
-import { BOS, GARDEN_ID, MET, RIGHTS_NOW, TEAM_ID, there } from "./there.ts";
+import { BOS, GARDEN_ID, RIGHTS_NOW, TEAM_ID, there } from "./there.ts";
 
 const SHOWN = 256;
 
@@ -57,7 +57,10 @@ const full = async <I>(
 ) => {
   const line = await lineOf(describe, input);
   assert.ok(line.length <= SHOWN, `${line.length}: ${line}`);
-  assert.match(line, /\. As account "a{32}"$/u);
+  assert.match(
+    line,
+    /\. As account "a{32}"(?:\. More: open the whole call)?$/u
+  );
   assert.doesNotMatch(line, /[\p{Cc}\u202E]|REFUSED|refused/u);
   return line;
 };
@@ -206,22 +209,11 @@ for (const [kind, long] of TEXTS) {
   });
 }
 
-const many = Array.from(
-  { length: 14 },
-  (_, at) => `firstname.lastname${at}@example.com`
-);
 const calendar = { calendar_name: "Team" };
 const when = {
   end: "2026-12-10T12:00",
   start: "2026-12-10T11:00",
   time_zone: "America/Chicago",
-};
-const crowd = {
-  ...calendar,
-  ...when,
-  attendees: many,
-  public_calendar: false,
-  summary: "Party",
 };
 const event = {
   ...calendar,
@@ -233,39 +225,6 @@ const event = {
   summary_now: "Plants",
   version: "0123456789abcdef0123456789abcdef",
 };
-
-test("guests who do not fit are counted in the line, which says the call is refused, and it is", async () => {
-  const line = await lineOf(describeCreateAny, crowd);
-  assert.ok(line.length <= SHOWN, line);
-  const named = many.filter((email) => line.includes(`"${email}"`));
-  assert.ok(named.length > 0, line);
-  assert.ok(
-    line.includes(
-      `and ${many.length - named.length} MORE who do not fit: this will be REFUSED`
-    ),
-    line
-  );
-  const { changes, failure } = await runs(createAnyEvent, crowd, there());
-  assert.equal(codeOf(failure), "invalid_input");
-  assert.deepEqual(changes, []);
-});
-
-test("guests added to an event are named whole or the call is refused too", async () => {
-  const input = {
-    ...event,
-    ...RIGHTS_NOW,
-    add_guests: many,
-    public_calendar: false,
-  };
-  assert.match(await lineOf(describeUpdateAny, input), /this will be REFUSED/u);
-  const { changes, failure } = await runs(
-    updateAnyEvent,
-    input,
-    there({ event: MET })
-  );
-  assert.equal(codeOf(failure), "invalid_input");
-  assert.deepEqual(changes, []);
-});
 
 test("guests who stay as they are come by their number, however many", async () => {
   const line = await lineOf(describeUpdateAny, {
@@ -314,7 +273,7 @@ test("more changes than a line can say are refused, and the line says so", async
   };
   assert.equal(
     await lineOf(describeUpdateAny, input),
-    "Too many changes to show at once: this will be refused"
+    "This will be refused: give it fewer other things at once, and the rest in another call"
   );
   const { failure } = await runs(updateAnyEvent, input, there());
   assert.equal(codeOf(failure), "invalid_input");
@@ -435,7 +394,7 @@ test("a cut text says how long it is, and somebody else's primary calendar whose
     status_now: null,
     summary_now: "Road trip ".repeat(25),
   });
-  assert.match(line, /"Road trip [^"]*…" \(250 characters\)/u);
+  assert.match(line, /"Road trip [^"]*…" \(250\)/u);
   assert.match(line, /calendar "Bo" of "bo@example\.com"/u);
 });
 

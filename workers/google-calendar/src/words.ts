@@ -1,7 +1,10 @@
-// The line a person approves, and their words in it. The gate cuts a line at 256 characters, so a
-// long title or note is shortened here, where it can be seen, with its length. Nothing a call sends
-// or loses is left out: what does not fit is refused. Names of people, addresses, calendars and
-// accounts are never shortened: two may differ only in what would be left out.
+// The lines a person approves that are put together from texts, and their words in them. The gate cuts
+// a line at 256 characters, so a long title or note is shortened here, where it can be seen, with its
+// length. Nothing a call sends or loses is left out: what does not fit is refused. Names of people,
+// addresses, calendars and accounts are never shortened: two may differ only in what would be left out.
+import { inRoom } from "person-approval/line";
+import type { Said } from "person-approval/line";
+
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
@@ -52,17 +55,21 @@ export interface Room {
   readonly isAmple: boolean;
   /** How long each text may be. */
   readonly most: number;
-  /** Everyone in `people`, where they belong in the line; empty for nobody. */
-  readonly people: string;
 }
+
+/** What a piece says in that room, for the lines that are put together here. */
+export const textOf = (piece: Said, { isAmple, most }: Room) =>
+  inRoom(piece, { most, words: isAmple ? 0 : 1 });
+
+/** The same for a piece that says one thing in every room, such as a time or a calendar's name. */
+export const plainly = (piece: Said) =>
+  textOf(piece, { isAmple: true, most: READABLE });
 
 /** What a call does, as the person approving it reads it. */
 export interface Line {
   readonly account?: string | undefined;
-  /** Whom the call adds or takes off, each as the line names them, whole. */
-  readonly people?: readonly string[];
   readonly says: (room: Room) => string;
-  /** What the line says instead when more than its people do not fit. */
+  /** What the line says instead when it does not fit. */
   readonly tooLong?: string;
 }
 
@@ -75,36 +82,21 @@ const ROOMS = [
 ];
 
 /** The fullest version of the line that the gate shows, or the shortest there is. */
-const fitted = ({ account, says }: Line, people: string) => {
+const fitted = ({ account, says }: Line) => {
   // Its name whole: another account of the person's may begin the same.
   const whose =
     account === undefined ? "default account" : `account ${whole(account)}`;
-  const lines = ROOMS.map(
-    (room) => `${says({ ...room, people })}. As ${whose}`
-  );
+  const lines = ROOMS.map((room) => `${says(room)}. As ${whose}`);
   return lines.find(isShown) ?? lines.at(-1) ?? "";
 };
 
-/** Whether the person can read everyone and everything the line must name whole. */
-export const isWhole = (line: Line) =>
-  isShown(fitted(line, (line.people ?? []).join(", ")));
+/** Whether the person can read everything the line must name whole. */
+export const isWhole = (line: Line) => isShown(fitted(line));
 
-/**
- * The line for the person. One that has no room for everyone names those it can, how many more
- * there are, and that the call will be refused: the contract refuses it, after the person was asked.
- */
+/** The line for the person, or that the call will be refused, which the contract then does. */
 export const lineFor = (line: Line) => {
-  if (isWhole(line)) {
-    return fitted(line, (line.people ?? []).join(", "));
-  }
-  const people = line.people ?? [];
-  const shorter = people.map((_, left) => {
-    const named = people.slice(0, -1 - left);
-    const more = `and ${left + 1} MORE who do not fit: this will be REFUSED`;
-    return fitted(line, [...named, more].join(", "));
-  });
-  return (
-    shorter.find(isShown) ??
-    `${line.tooLong ?? "Too much to show"}: this will be refused`
-  );
+  const text = fitted(line);
+  return isShown(text)
+    ? text
+    : `${line.tooLong ?? "Too much to show"}: this will be refused`;
 };

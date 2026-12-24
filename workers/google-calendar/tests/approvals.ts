@@ -1,6 +1,11 @@
 // The worker behind stand-ins for connect and approval-gate, for the functions that ask: a call
 // the person allowed, one they said no to, and the line they read.
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import type { KeyObject } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
@@ -9,7 +14,9 @@ import { call, serve } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
+import { onTestFinished } from "vitest";
 
+import { createAnyEvent, updateAnyEvent } from "../src/contracts.ts";
 import { fingerprintOf } from "../src/fingerprint.ts";
 import { service } from "../src/service.ts";
 import { functions, google } from "./harness.ts";
@@ -73,11 +80,41 @@ const SESSION = "s_1";
 const fromSession = { metadata: { __harness_session: SESSION } };
 export const FROM_HARNESS = { caller: { worker: "harness" } };
 
-/** The call, allowed by the person exactly as it is. */
+/** What runs only once the person was shown the whole call, since its line may only count the guests. */
+const NEEDS_WHOLE: ReadonlySet<string> = new Set([
+  createAnyEvent.id,
+  updateAnyEvent.id,
+]);
+
+let key: KeyObject | undefined;
+/** The gate signs its answers, and for the rest of the test the worker has the key to check them. */
+const signingGate = () => {
+  if (key === undefined) {
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const folder = mkdtempSync(path.join(tmpdir(), "receipt-key-"));
+    const file = path.join(folder, "approval-receipt.pub");
+    writeFileSync(file, publicKey.export({ format: "pem", type: "spki" }));
+    process.env.APPROVAL_RECEIPT_KEY_FILE = file;
+    key = privateKey;
+    onTestFinished(() => {
+      Reflect.deleteProperty(process.env, "APPROVAL_RECEIPT_KEY_FILE");
+      key = undefined;
+      rmSync(folder, { force: true, recursive: true });
+    });
+  }
+  gate.signing = { key };
+};
+
+/** The call, allowed by the person exactly as it is, where they were shown as much as it needs. */
 export const once = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
   Effect.suspend(() => {
     gate.clear();
-    gate.allow(contract, input, SESSION);
+    signingGate();
+    if (NEEDS_WHOLE.has(contract.id)) {
+      gate.allowShownWhole(contract, input, SESSION);
+    } else {
+      gate.allow(contract, input, SESSION);
+    }
     return call(contract, input, fromSession);
   });
 
@@ -103,6 +140,24 @@ export const allowed = async <I, O, E extends Failed>(
   };
 };
 
+/** The same where the person allowed it on a card that need not have shown all of it. */
+export const allowedUnseen = async <I, O, E extends Failed>(
+  contract: FunctionSpec<I, O, E>,
+  input: I,
+  route: Route
+) => {
+  gate.clear();
+  signingGate();
+  const { run, sent } = worker(route);
+  const asked = versioned(input, route);
+  gate.allow(contract, asked, SESSION);
+  const result = await run(call(contract, asked, fromSession));
+  return {
+    failure: result._tag === "Failure" ? result.failure : undefined,
+    sent,
+  };
+};
+
 /** The same for a call that asks nobody. */
 export const runs = async <I, O, E extends Failed>(
   contract: FunctionSpec<I, O, E>,
@@ -125,6 +180,7 @@ export const denied = async <I, O, E extends Failed>(
   route: Route
 ) => {
   gate.clear();
+  signingGate();
   gate.decide("person_denies", SESSION, contract.id, input);
   const { run, sent } = worker(route);
   const result = await run(call(contract, input, fromSession));

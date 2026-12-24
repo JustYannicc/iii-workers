@@ -1,5 +1,18 @@
 // The lines of an event made or changed, as the person approving reads them: when it is, in which
-// calendar, what changes and whom that reaches. Every field a call gives is in its line.
+// calendar, what changes and whom that reaches. Every field a call gives is in its line. What may go
+// where room is short is marked so (`mayGo`); all else stands in every form of the line.
+import {
+  exact,
+  joined,
+  line,
+  mayGo,
+  named,
+  nothing,
+  own,
+  shorter,
+} from "person-approval/line";
+import type { ElseTotals, Said } from "person-approval/line";
+
 import {
   eventOf,
   losesDates,
@@ -14,49 +27,94 @@ import {
   remindersSaid,
   repeatSaid,
   rightsSaid,
+  sized,
   spreads,
-  textSaid,
 } from "./event-parts.ts";
 import type { File, Look, Remind, Rights, RightsNow } from "./event-parts.ts";
+import { asOptional, group, isElsewhereOf, orCounted } from "./people-lines.ts";
 import { spanOf, timesSaid } from "./span.ts";
 import type { Span, Zone } from "./span.ts";
 import { calendarCalled } from "./whose.ts";
-import { quoted, whole } from "./words.ts";
-import type { Line, Room } from "./words.ts";
 
-/** People with what is done to them before the first: `invite "a@example.com"`, `"b@example.com"`. */
-const group = (what: string, emailsOf: readonly string[] | undefined) =>
-  (emailsOf ?? []).map((email, at) =>
-    at === 0 ? `${what}${whole(email)}` : whole(email)
-  );
+const isSaid = (part: Said | undefined): part is Said => part !== undefined;
+/** The parts there are, or undefined for none. */
+const together = (parts: readonly (Said | undefined)[]) => {
+  const said = parts.filter(isSaid);
+  return said.length === 0 ? undefined : joined(said);
+};
 
 const SEEN = {
   default: ["details as the calendar shows them", "details as the calendar"],
   // Its guests and who may change every event of the calendar still read it
   // (https://support.google.com/calendar/answer/34580).
-  private: ["PRIVATE (only guests and who may change all events)", "PRIVATE"],
+  private: [
+    "PRIVATE (only guests and who may change all events)",
+    "PRIVATE (but guests, editors read it)",
+  ],
   public: ["details for all who see the calendar", "details PUBLIC"],
 } as const;
 
 /** Who reads its details from then on. */
-const seenBy = (
-  visibility: keyof typeof SEEN | undefined,
-  { isAmple }: Room
-) => {
+const seenBy = (visibility: keyof typeof SEEN | undefined) => {
   if (visibility === undefined) {
     return;
   }
   const [full, short] = SEEN[visibility];
-  return isAmple ? full : short;
+  return shorter(own(full), own(short));
 };
 
-const isSaid = (part: string | undefined) => part !== undefined && part !== "";
-
-/** The same as a part of a line that invites somebody. */
-const spreadSaid = (input: Rights & RightsNow, room: Room) => {
-  const may = spreads(input, room);
-  return may === undefined ? undefined : `guests may ${may}`;
+/** What the guests a call invites may do that nothing else in its line says. */
+const spreadSaid = (input: Rights & RightsNow) => {
+  const may = spreads(input);
+  return may === undefined ? undefined : line`guests may ${may}`;
 };
+
+/**
+ * What is given, which where there is no room goes by its name alone: the whole call holds it. One that
+ * takes something away says so in every form.
+ */
+const orMentioned = (
+  name: Said,
+  given: { readonly length: number } | undefined,
+  said: Said | undefined
+) =>
+  said !== undefined && given !== undefined && given.length > 0
+    ? mayGo(1, said, name)
+    : said;
+/** A long text by its beginning and length; an empty one takes away what was there. */
+const textSaid = (what: Said, text: string | undefined) =>
+  text === undefined
+    ? undefined
+    : orMentioned(
+        what,
+        text,
+        text === "" ? line`NO ${what}` : line`${what} ${sized(text)}`
+      );
+
+/** What a call gives an event, new or there, that the whole call holds too. */
+const givenSaid = (input: {
+  readonly attachments?: readonly File[];
+  readonly description?: string;
+  readonly location?: string;
+  readonly recurrence?: readonly string[];
+}) => ({
+  files: orMentioned(
+    own("files"),
+    input.attachments,
+    filesSaid(input.attachments)
+  ),
+  repeats: orMentioned(
+    own("REPEATING"),
+    input.recurrence,
+    repeatSaid(input.recurrence)
+  ),
+  texts: [
+    textSaid(own("place"), input.location),
+    textSaid(own("description"), input.description),
+  ],
+});
+
+const THE_EVENT = shorter(own("the event "), nothing);
 
 export const createLine = (
   input: Look &
@@ -79,36 +137,46 @@ export const createLine = (
       readonly summary: string;
       readonly visibility?: keyof typeof SEEN;
     }
-): Line => {
-  const invited = [
-    ...group("inviting ", input.attendees),
-    ...group("inviting as optional ", input.optional_attendees),
-  ];
-  return {
-    account: input.account,
-    people: invited,
-    says: (room) => {
-      const { isAmple, most, people } = room;
-      const parts = [
-        `Create ${isAmple ? "the event " : ""}${titled(input.summary, most)}`,
-        spanOf(input),
-        repeatSaid(input.recurrence),
-        `calendar ${calendarCalled(input.calendar_name, input.calendar_id)}`,
-        people,
-        textSaid("place", input.location, most),
-        textSaid("description", input.description, most),
-        input.meet === true ? "Meet link" : undefined,
-        filesSaid(input.attachments, most),
-        rightsSaid(input, room),
-        invited.length > 0 ? spreadSaid(input, room) : undefined,
-        seenBy(input.visibility, room),
-        lookSaid(input),
-        remindersSaid(input.reminders),
-        input.id === undefined ? undefined : `with the id ${whole(input.id)}`,
-      ].filter(isSaid);
-      return `${parts.join(", ")}${mails(input.send_updates, invited.length > 0, room)}${seenByAll(input.public_calendar)}`;
-    },
+): ElseTotals => {
+  const { attendees = [], optional_attendees = [] } = input;
+  const invited = [...attendees, ...optional_attendees];
+  const isElsewhere = isElsewhereOf(invited);
+  const { files, repeats, texts } = givenSaid(input);
+  const says = (people: Said | undefined) => {
+    const parts = together([
+      line`Create ${mayGo(2, line`${THE_EVENT}${titled(input.summary)}`, own("an event"))}`,
+      spanOf(input),
+      repeats,
+      line`calendar ${calendarCalled(input.calendar_name, input.calendar_id)}`,
+      people,
+      ...texts,
+      input.meet === true ? own("Meet link") : undefined,
+      files,
+      rightsSaid(input),
+      invited.length > 0 ? spreadSaid(input) : undefined,
+      seenBy(input.visibility),
+      lookSaid(input),
+      remindersSaid(input.reminders),
+      input.id === undefined ? undefined : line`with the id ${exact(input.id)}`,
+    ]);
+    return line`${parts ?? nothing}${mails(input.send_updates, invited.length > 0)}${seenByAll(input.public_calendar)}`;
   };
+  return orCounted(says, {
+    account: input.account,
+    invited,
+    parts: [
+      named(attendees, "invited", "invited", isElsewhere),
+      asOptional(
+        optional_attendees,
+        optional_attendees.length === invited.length,
+        isElsewhere
+      ),
+    ],
+    people: together([
+      group(own("inviting "), attendees),
+      group(own("inviting as optional "), optional_attendees),
+    ]),
+  });
 };
 
 interface Changes extends Look, Rights, RightsNow {
@@ -129,32 +197,31 @@ interface Changes extends Look, Rights, RightsNow {
 }
 
 /** Everything the call changes beside the guests, with what it becomes. */
-const changesSaid = (input: Changes, room: Room) => {
-  const { most } = room;
+const changesSaid = (input: Changes) => {
   const times = timesSaid(input);
-  const seen = seenBy(input.visibility, room);
+  const seen = seenBy(input.visibility);
+  const { files, repeats, texts } = givenSaid(input);
   return [
     input.summary === undefined
       ? undefined
-      : `call it ${quoted(input.summary, most)}`,
+      : mayGo(1, line`call it ${sized(input.summary)}`, own("a new title")),
     times === undefined
       ? undefined
-      : `${room.isAmple ? "move it" : "move"}: ${times}`,
-    repeatSaid(input.recurrence),
-    textSaid("place", input.location, most),
-    textSaid("description", input.description, most),
+      : line`${shorter(own("move it"), own("move"))}: ${times}`,
+    repeats,
+    ...texts,
     seen === undefined || input.whole_series !== true
       ? seen
-      : `${seen} on ALL dates of its series`,
-    filesSaid(input.attachments, most),
-    input.meet === true ? "Meet link if it has none" : undefined,
+      : line`${seen} on ALL dates of its series`,
+    files,
+    input.meet === true ? own("Meet link if it has none") : undefined,
     input.busy === undefined
       ? undefined
-      : `shown as ${input.busy ? "busy" : "free"}`,
-    rightsSaid(input, room),
+      : line`shown as ${input.busy ? own("busy") : own("free")}`,
+    rightsSaid(input),
     lookSaid(input),
     remindersSaid(input.reminders),
-  ].filter(isSaid);
+  ];
 };
 
 export const updateLine = (
@@ -169,44 +236,60 @@ export const updateLine = (
       readonly remove_guests?: readonly string[];
       readonly send_updates?: SendUpdates;
     }
-): Line => {
-  const named = [
-    ...group("invite ", input.add_guests),
-    ...group("invite as optional ", input.add_optional_guests),
-    ...group("TAKE OFF ", input.remove_guests),
-    ...group("make optional ", input.make_optional),
-    ...group("make required ", input.make_required),
-  ];
+): ElseTotals => {
+  const {
+    add_guests = [],
+    add_optional_guests = [],
+    make_optional = [],
+    make_required = [],
+    remove_guests = [],
+  } = input;
+  const invited = [...add_guests, ...add_optional_guests];
+  const isElsewhere = isElsewhereOf(invited);
+  const everyone = together([
+    group(own("invite "), add_guests),
+    group(own("invite as optional "), add_optional_guests),
+    group(own("TAKE OFF "), remove_guests),
+    group(own("make optional "), make_optional),
+    group(own("make required "), make_required),
+  ]);
   const isMoved =
     timesSaid(input) !== undefined || input.recurrence !== undefined;
-  return {
-    account: input.account,
-    people: named,
-    tooLong: "Too many changes to show at once",
-    says: (room) => {
-      const invites = [
-        ...(input.add_guests ?? []),
-        ...(input.add_optional_guests ?? []),
-      ];
-      const changes = [
-        room.people,
-        invites.length > 0 ? spreadSaid(input, room) : undefined,
-        ...changesSaid(input, room),
-      ].filter(isSaid);
-      const declines =
-        input.may_decline === true
-          ? `. ${room.isAmple ? "Google may DECLINE invitations at its new time" : "May DECLINE invitations then"}`
-          : "";
-      const hasGuests =
-        named.length > 0 ||
-        input.guests_now !== 0 ||
-        input.organizer_now !== null;
-      // Google does not say whether new times keep the answers guests gave.
-      const answers =
-        isMoved && input.guests_now !== 0
-          ? `. ${room.isAmple ? "Guests may have to answer again" : "Answers may go"}`
-          : "";
-      return `Change ${eventOf(input, room)}: ${changes.join(", ")}${losesDates(input.repeats_now && isMoved, room)}${declines}${mails(input.send_updates, hasGuests, room)}${answers}${seenByAll(input.public_calendar)}`;
-    },
+  const hasGuests =
+    everyone !== undefined ||
+    input.guests_now !== 0 ||
+    input.organizer_now !== null;
+  const declines =
+    input.may_decline === true
+      ? line`. ${shorter(own("Google may DECLINE invitations at its new time"), own("May DECLINE invitations then"))}`
+      : nothing;
+  // Google does not say whether new times keep the answers guests gave.
+  const answers =
+    isMoved && input.guests_now !== 0
+      ? line`. ${shorter(own("Guests may have to answer again"), own("Answers may go"))}`
+      : nothing;
+  const says = (people: Said | undefined) => {
+    const changes = together([
+      people,
+      invited.length > 0 ? spreadSaid(input) : undefined,
+      ...changesSaid(input),
+    ]);
+    return line`Change ${eventOf(input)}: ${changes ?? own("its guests")}${losesDates(input.repeats_now && isMoved)}${declines}${mails(input.send_updates, hasGuests)}${answers}${seenByAll(input.public_calendar)}`;
   };
+  return orCounted(says, {
+    account: input.account,
+    invited,
+    parts: [
+      named(add_guests, "invited", "invited", isElsewhere),
+      asOptional(
+        add_optional_guests,
+        add_optional_guests.length === invited.length,
+        isElsewhere
+      ),
+      named(remove_guests, "TAKEN OFF", "TAKEN OFF"),
+      named(make_optional, "made optional", "made optional"),
+      named(make_required, "made required", "made required"),
+    ],
+    people: everyone,
+  });
 };

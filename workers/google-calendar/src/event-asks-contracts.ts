@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { askedWithTotals } from "person-approval/line";
 
 import {
   ASKS,
@@ -43,6 +44,9 @@ import {
   TimeZone,
 } from "./shapes.ts";
 
+/** What to do about a call that has no room even with its guests counted. */
+const TOO_MUCH =
+  "give it fewer other things at once, and the rest in another call";
 const CREATE = { id: "google-calendar::events::create-any" };
 const CreateInput = Schema.Struct({
   ...onCalendar,
@@ -51,13 +55,14 @@ const CreateInput = Schema.Struct({
   public_calendar: publicCalendar,
   send_updates: SendUpdates,
 });
+const create = askedWithTotals(CreateInput, createLine, undefined, TOO_MUCH);
 export const createAnyEvent = defineFunction({
   ...writes,
   ...CREATE,
   approvalDescribe: describeId(CREATE),
-  description: `Creates an event where google-calendar::events::create refuses: with guests, whom Google invites; with its details for everyone who sees the calendar; in somebody else's primary calendar; or in one everyone on the internet can see. ${ASKS} The person reads every guest and everything else it is given, so only as many as fit in one line go in one call: invite the rest with google-calendar::events::update-any.`,
+  description: `Creates an event where google-calendar::events::create refuses: with guests, whom Google invites; with its details for everyone who sees the calendar; in somebody else's primary calendar; or in one everyone on the internet can see. ${ASKS} However many guests, the person is shown the whole call before they allow it; everything else it is given has to fit in one line.`,
   error: Schema.Union([SendFailure, BadTimes]),
-  input: CreateInput.check(showsWhole(createLine), namesItsZone),
+  input: create.input.check(namesItsZone),
   onBehalf: "sends",
   output: Event,
 });
@@ -101,14 +106,14 @@ const UpdateInput = Schema.Struct({
     })
   ),
 });
+const update = askedWithTotals(UpdateInput, updateLine, undefined, TOO_MUCH);
 export const updateAnyEvent = defineFunction({
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
-  description: `Changes an event where google-calendar::events::update refuses, guests included: they see the change. Only the fields given change, and guests not named stay, with their answers. On a repeating event it changes every occurrence; on an occurrence's id, that one. ${ASKS} The person reads every guest it names and every change, so only as many as fit in one line go in one call.`,
+  description: `Changes an event where google-calendar::events::update refuses, guests included: they see the change. Only the fields given change, and guests not named stay, with their answers. On a repeating event it changes every occurrence; on an occurrence's id, that one. ${ASKS} However many guests it names, the person is shown the whole call before they allow it; the other changes have to fit in one line.`,
   error: EventSendFailure,
-  input: UpdateInput.check(
-    showsWhole(updateLine),
+  input: update.input.check(
     namesItsZone,
     changesSomething(
       "add_guests",
@@ -323,14 +328,14 @@ export const quickAdd = defineFunction({
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeCreateAny = describeContract({
-  ...createAnyEvent,
-  input: CreateInput,
-});
-export const describeUpdateAny = describeContract({
-  ...updateAnyEvent,
-  input: UpdateInput,
-});
+export const describeCreateAny = Object.assign(
+  describeContract({ ...createAnyEvent, input: create.described }),
+  { line: create.line }
+);
+export const describeUpdateAny = Object.assign(
+  describeContract({ ...updateAnyEvent, input: update.described }),
+  { line: update.line }
+);
 export const describeDeleteAny = describeContract({
   ...deleteAnyEvent,
   input: DeleteInput,

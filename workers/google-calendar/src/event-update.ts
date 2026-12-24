@@ -6,13 +6,12 @@ import { randomUUID } from "node:crypto";
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { heldTo, leftTo } from "./asks.ts";
 import { BadTimes, ChangedMeanwhile, SENT_TO } from "./common.ts";
 import { describeUpdateAny, updateAnyEvent } from "./event-asks-contracts.ts";
 import { replaced, visibilityNow } from "./event-before.ts";
-import { updateLine } from "./event-change-lines.ts";
 import { updateEvent } from "./event-contracts.ts";
 import { extrasBody, extrasQuery } from "./event-extras.ts";
 import type { guestsElsewhere } from "./event-extras.ts";
@@ -44,7 +43,7 @@ import {
   onlyTheirs,
 } from "./sharing.ts";
 import { isNamed as isNamedZone } from "./span.ts";
-import { describing, takesAll } from "./takes.ts";
+import { takesAll } from "./takes.ts";
 import { calendarZone, meetRequest, timesOf } from "./times.ts";
 
 type Asked = typeof updateEvent.input.Type;
@@ -277,7 +276,6 @@ export const updateEventLive = implement(updateEvent, (asked) =>
 export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
   Effect.gen(function* update() {
     yield* requirePersonApproval(updateAnyEvent);
-    yield* takesAll(updateAnyEvent, input);
     const log = yield* EvlogLogger;
     log.set({ event_id: input.id });
     const calendarId = input.calendar_id ?? PRIMARY;
@@ -311,4 +309,7 @@ export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
   })
 );
 
-export const describeUpdateAnyLive = describing(describeUpdateAny, updateLine);
+export const describeUpdateAnyLive = implementDescription(
+  describeUpdateAny,
+  describeUpdateAny.line
+);
