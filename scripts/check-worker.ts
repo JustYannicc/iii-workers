@@ -108,6 +108,15 @@ import {
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { traceHeaderProblems } from "./trace-headers.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
+import {
+  formWeightProblems,
+  pageWeightProblems,
+  raisedWeights,
+  readWeights,
+  WEIGHT_FILE,
+  weightsAt,
+} from "./ui-weight.ts";
+import type { Weights } from "./ui-weight.ts";
 import { jsonWriteProblems } from "./web-json.ts";
 import { kitProblems } from "./web-sessions-kit.ts";
 import {
@@ -290,6 +299,13 @@ const allowedRead = existsSync(path.join(root, ALLOW_FILE))
   : Option.some({});
 const allowed: Allowed = Option.getOrElse(allowedRead, () => ({}));
 const credentialLike = new Map<string, string[]>();
+const weights: Weights = Option.getOrThrowWith(
+  readWeights(readFileSync(path.join(root, WEIGHT_FILE), "utf-8")),
+  () =>
+    new Error(
+      `${WEIGHT_FILE} is not { "form": <kB>, "pages": { "<worker>": <kB> } } in whole numbers`
+    )
+);
 
 /** A function iii-effect registers for the worker rather than its contracts. */
 const hook = (id: string): Registered => ({
@@ -762,6 +778,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...unknownIds("README.md", readme, prefixes, known),
     ...unknownIds("skills/SKILL.md", skill, prefixes, known),
     ...(await uiProblems(dir)),
+    ...(await pageWeightProblems(dir, weights)),
   ];
 };
 
@@ -810,6 +827,17 @@ const allowedBefore = (): Allowed => {
     return allowed;
   }
 };
+/** The page limits where this branch left main; today's where git cannot tell or had none. */
+const weightsBefore = (): Weights => {
+  try {
+    return Option.getOrElse(
+      weightsAt(root, mergeBase(root, "origin/main")),
+      () => weights
+    );
+  } catch {
+    return weights;
+  }
+};
 // Across the repository, not one worker: lint directives a formatter may have pushed down, and
 // baseline entries for workers that are gone, and names on the list of layers without a backend
 // that are no layer.
@@ -851,6 +879,15 @@ const problems = [
             ]),
         ...staleAllowed(allowed, credentialLike),
         ...grownAllowed(allowed, allowedBefore()),
+        ...(await formWeightProblems(weights)),
+        ...raisedWeights(weights, weightsBefore()),
+        ...Object.keys(weights.pages).flatMap((worker) =>
+          existsSync(path.join(root, "workers", worker, "ui/build.mjs"))
+            ? []
+            : [
+                `${WEIGHT_FILE} lists ${worker}, which has no page. Fix: take it off the list`,
+              ]
+        ),
       ]),
 ];
 // On every run: the writes on main that reach another person or spend money and still say nothing

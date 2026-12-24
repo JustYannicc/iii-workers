@@ -108,12 +108,29 @@ export const settingsForm = (worker: string, form?: URL) => {
  * Serve the worker's console page from `dist`, the folder ui/build.mjs writes (pass
  * `new URL("../ui/dist/", import.meta.url)` from src/index.ts; pnpm pack-worker keeps it beside the
  * bundle). The worker's name is the first segment of each asset's path.
+ *
+ * The console downloads the page on every visit, whichever page a person opens. `modules` names
+ * further files of `dist` it only downloads when the page asks for one: code a single view needs,
+ * built by an entry point of its own and loaded there with
+ * `host.importModule("<worker>/<file>")`.
  */
-export const consolePage = (dist: URL) =>
+export const consolePage = (
+  dist: URL,
+  { modules = [] }: { readonly modules?: readonly `${string}.js`[] } = {}
+) =>
   Layer.unwrap(
     Effect.gen(function* consolePageLayer() {
       const worker = yield* IIIWorker;
-      const assets = FILES.map((file) => ({
+      // Modules first: the console serves files in the order they are offered, and the page's
+      // script may ask for one as soon as it runs.
+      const assets = [
+        ...modules.map((file) => ({
+          contentType: "text/javascript",
+          file,
+          kind: "module",
+        })),
+        ...FILES,
+      ].map((file) => ({
         ...file,
         path: `${worker.name}/${file.file}`,
       }));
