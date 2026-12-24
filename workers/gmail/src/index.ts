@@ -4,6 +4,7 @@ import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { changedEvents, receivedEvents } from "./events.ts";
 import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -17,11 +18,12 @@ const worker = layer({
   version: manifest.version,
 });
 
-// The functions, the scheduled sends' workflow engine, and the description connect needs,
+// The functions, the mail events, the scheduled sends' workflow engine, and the description connect
+// needs,
 // registered when the worker starts.
 runMain(
   Layer.mergeAll(
-    functions.pipe(
+    Layer.mergeAll(functions, receivedEvents.layer, changedEvents.layer).pipe(
       Layer.provide(settings.layer),
       Layer.provide(workflowLayer({ worker: manifest.name }))
     ),

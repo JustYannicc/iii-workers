@@ -17,6 +17,12 @@ export {
   updateDraft,
 } from "./compose-contracts.ts";
 export {
+  MessageChanged,
+  messageChanged,
+  MessageReceived,
+  messageReceived,
+} from "./event-contracts.ts";
+export {
   createFilter,
   deleteFilter,
   Filter,

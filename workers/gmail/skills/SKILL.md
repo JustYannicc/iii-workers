@@ -1,14 +1,14 @@
 ---
 name: gmail
 description: >-
-  A person's Gmail, everything they can do in Gmail itself: search every connected Google account, read messages, conversations and attachments, archive, label, star, snooze, report spam, block and unsubscribe, write drafts, replies and forwards from a send-as address, send them now or at a time, and manage filters, labels and settings. Use it when a person asks about their Gmail or wants something done in it.
+  A person's Gmail, everything they can do in Gmail itself: search every connected Google account, read messages, conversations and attachments, archive, label, star, snooze, report spam, block and unsubscribe, write drafts, replies and forwards from a send-as address, send them now or at a time, and manage filters, labels and settings. It reports new and changed mail as events. Use it when a person asks about their Gmail, wants something done in it, or wants something to happen when mail arrives.
 ---
 
 # gmail
 
 This worker is Gmail through its own API, plus routes of its own where the API stops short. Each function acts in a Google account a person connected by signing in through `connect`; the worker holds no token. A person can connect several Google accounts and name them, such as `personal` and `work`. Functions take that name as `account`; `gmail::messages::search` and `gmail::labels::list` without one ask every connected account and say which they could not ask in `missed`, the others use the default account.
 
-Plain mail belongs to iii's stock `email` worker: sending a message now with no Gmail feature (`email::send`), reading a folder, reacting to new mail (`email::on-new-mail`). Reach for this worker for anything Gmail has: its search, Gmail ids, labels and tabs, drafts, send-as, scheduled sends, snooze, filters and settings. Scheduled sends and snoozes need iii's `state` and `cron` workers on the engine.
+Plain mail belongs to iii's stock `email` worker: sending a message now with no Gmail feature (`email::send`), reading a folder, new mail in a mailbox that is not Gmail (`email::on-new-mail`). Reach for this worker for anything Gmail has: its search, its new and changed mail, Gmail ids, labels and tabs, drafts, send-as, scheduled sends, snooze, filters and settings. Scheduled sends and snoozes need iii's `state` and `cron` workers on the engine.
 
 ## When to Use
 
@@ -18,6 +18,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - Something must go out at a time, or with a chance to take it back: `gmail::scheduled::create`; `gmail::scheduled::cancel` stops it.
 - Mail is spam: `gmail::spam::report`, which asks the person, with `senders` for up to five.
 - A sender is unwanted: `gmail::senders::block`, or `gmail::messages::unsubscribe` for a list.
+- Something should happen when mail arrives, is read or is archived: observe `gmail::on-message-received` or `gmail::on-message-changed` ([Observing events](#observing-events)).
 - A setting: vacation, signature (`gmail::send-as::update`), IMAP, POP, language, filters, S/MIME.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
 - A function fails with `NotOffered`: Google's API does not offer it, or this worker does not do it yet; tell the person to do it in Gmail and name the planned `route`.
@@ -55,8 +56,28 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - `gmail::send-as::smime::list`, `gmail::send-as::smime::get`, `gmail::send-as::smime::insert`, `gmail::send-as::smime::delete`, `gmail::send-as::smime::set-default` — S/MIME certificates.
 - `gmail::cse::identities::list`, `gmail::cse::identities::get`, `gmail::cse::identities::create`, `gmail::cse::identities::update`, `gmail::cse::identities::delete`, `gmail::cse::keypairs::list`, `gmail::cse::keypairs::get`, `gmail::cse::keypairs::create`, `gmail::cse::keypairs::enable`, `gmail::cse::keypairs::disable`, `gmail::cse::keypairs::obliterate` — client-side encryption.
 - `gmail::profile::get`, `gmail::history::list` — message and conversation counts, and what changed since a point.
+- `gmail::on-message-received`, `gmail::on-message-changed` — events: mail that arrived; mail read, archived, labelled or deleted.
 - `gmail::watch::start`, `gmail::watch::stop` — change notices to a Google Cloud Pub/Sub topic.
 - `gmail::messages::import`, `gmail::messages::insert` — put a raw message in without sending it.
 - `gmail::threads::mute`, `gmail::messages::report-phishing`, `gmail::templates::list`, `gmail::templates::save`, `gmail::messages::send-confidential`, `gmail::settings::display::get`, `gmail::settings::display::update`, `gmail::settings::accounts::check-mail-from`, `gmail::profile::storage` — not offered by Gmail's API; refuse with `NotOffered` and the planned route.
 - `gmail::settings::auto-forwarding::update`, `gmail::settings::forwarding-addresses::create`, `gmail::settings::forwarding-addresses::delete`, `gmail::send-as::create`, `gmail::send-as::delete`, `gmail::send-as::verify`, `gmail::settings::delegates::list`, `gmail::settings::delegates::create`, `gmail::settings::delegates::delete` — open only to an administrator's service account; refuse with `NotOffered`.
 - `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` — not built yet; refuse with `NotOffered`.
+
+## Observing events
+
+`gmail::on-message-received` is called once per message that arrives in a connected account, with `account`, `message_id`, `thread_id`, `place` (`inbox`, `spam`, `elsewhere`), `label_ids` and `event_id`. `gmail::on-message-changed` is called once per message `relabelled` (read, archived, starred, trashed: see `labels_added`, `labels_removed`) or `deleted` for good (`kind`). Neither holds a sender, subject or text: read those with `gmail::messages::get` or `gmail::messages::read`. They arrive up to `pollSeconds` (30) after the change and can come twice (act once per `event_id`); a subscriber that was away while others observed misses what they got, so search the mailbox after a long absence. Drafts and mail the person sent are not reported. Observe them rather than polling `gmail::messages::search` or `gmail::history::list`.
+
+```ts
+worker.registerFunction("triage::on-mail", async ({ input }) => {
+  await triage(input.account, input.message_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "gmail::on-message-received",
+    filters: { "input.place": { $eq: "inbox" } },
+    capture: ["input"],
+  },
+  "triage::on-mail"
+);
+```

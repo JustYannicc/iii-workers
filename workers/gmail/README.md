@@ -34,6 +34,10 @@ iii call gmail::messages::read account=work id=<id>
 | `maxAttachmentMegabytes` | 10 | The largest attachment, in MiB, whose bytes `gmail::attachments::get` returns; a larger one answers its size and, for a text file, its text. The bytes cross the engine as base64, a third larger |
 | `maxMessageMegabytes` | 10 | The largest message a draft, import or insert may be, in MB; Gmail takes up to 25. Raise it only where the uplink to Google is fast, since a message has to go out within connect's 30-second call |
 | `searchLimit` | 20 | Messages a search returns from each account when the caller gives no `limit` |
+| `pollSeconds` | 30 | Seconds between two looks at a mailbox while something observes its [events](#events) |
+| `eventAccounts` | empty | The accounts whose mail is reported, by their names on the Connections page; empty for every connected Gmail account |
+| `dueLimit` | 1000 | Events of one mailbox that may wait to be sent before its looks are held |
+| `eventAttempts` | 5 | Tries an event may have when it is uncertain whether it was sent, before it is passed over |
 
 Change them with `configuration::set` on the entry `default-gmail` in the default Compose namespace (`gmail` when started directly).
 
@@ -63,7 +67,7 @@ iii's stock [`email`](https://github.com/iii-hq/workers/tree/main/email) worker 
 | Sending a message now (`email::send`) | Gmail's search language, across every connected account at once |
 | Listing and reading a folder by IMAP uid | Reading a message or a conversation by its Gmail id, as a search answers it |
 | Flags and moving between folders | Labels, tabs, importance, spam, trash, snooze, mute, blocking, unsubscribing |
-| New mail as it arrives (`email::on-new-mail`, IMAP IDLE) | Drafts, replies kept in their conversation, forwards, send-as, scheduled sends; Gmail's settings |
+| New mail in any mailbox over IMAP (`email::on-new-mail`) | New and changed mail of the Gmail accounts connect signed in ([events](#events)), with Gmail's ids and labels; drafts, replies kept in their conversation, forwards, send-as, scheduled sends; Gmail's settings |
 
 A Gmail account becomes an `email` account on Gmail's own IMAP and SMTP servers (`imap.gmail.com:993`, `smtp.gmail.com:587`). Today that is an [app password](https://support.google.com/accounts/answer/185833) in `email`'s configuration, beside the sign-in connect holds. With connect, the same sign-in will serve both once two things exist, neither of which does yet:
 
@@ -138,7 +142,7 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Message and conversation counts | `gmail::profile::get` |  |  |
 | Storage used |  | planned: `gmail::profile::storage` (Google Drive's storage quota, which counts Gmail's share) |  |
 | What changed since a point | `gmail::history::list` |  |  |
-| New mail as it arrives | `gmail::watch::start`, `gmail::watch::stop` (to a Pub/Sub topic), or `email::on-new-mail` |  |  |
+| New mail as it arrives, mail read, archived, labelled or deleted | `gmail::on-message-received`, `gmail::on-message-changed` ([events](#events)); `gmail::watch::start`, `gmail::watch::stop` (to a Pub/Sub topic) |  |  |
 | Put a message in without sending it | `gmail::messages::import`, `gmail::messages::insert` |  |  |
 
 A **browser** route is iii's stock `browser` worker driving Gmail's own page behind the same function, so a caller cannot tell the difference. It needs the Google account signed in once in the browser worker's profile by a person; nothing here signs in to anything, and none of these routes is built yet.
@@ -200,6 +204,42 @@ When the time comes the run moves the row from `waiting` to `sending` (stamping 
 
 `gmail::spam::report` does it (`onBehalf: "sends"`), once the person approved exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)); otherwise it fails with `NeedsPersonApproval`. Put it in approval-gate's `always_ask`. It takes up to 1000 messages and 100 conversations. The person reads how many, and that Google gets a copy. For up to five together the call names every sender in `senders`, the line shows them whole, and the worker reads each mail's From and changes nothing when they are others (`NotWhatWasApproved`). For more, the line says that it does not name the senders. `spam: false` on the two functions above takes mail back out of Spam.
 
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `gmail::on-message-received` | A message that arrived: `account`, `message_id`, `thread_id`, `place` (`inbox`, `spam`, or `elsewhere`, as when a filter archived it), `label_ids` and `event_id` |
+| `gmail::on-message-changed` | A message changed: `kind` `relabelled` (read, archived, starred, moved to the trash or spam, a label of the person's own) with `labels_added` and `labels_removed`, or `deleted` for good; `account`, `message_id`, `thread_id` and `event_id` |
+
+Neither carries an address, a subject or text. Read the message with `gmail::messages::read`, or its sender and subject alone with `gmail::messages::get`. Labels are Gmail's ids (`UNREAD`, `CATEGORY_PROMOTIONS`, `Label_12`); `gmail::labels::list` names them.
+
+```ts
+worker.registerFunction("triage::on-mail", async ({ input }) => {
+  await triage(input.account, input.message_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "gmail::on-message-received",
+    filters: { "input.place": { $eq: "inbox" } },
+    capture: ["input"],
+  },
+  "triage::on-mail"
+);
+```
+
+Gmail pushes changes only to a Google Cloud Pub/Sub topic, so the worker reads each mailbox's [history](https://developers.google.com/workspace/gmail/api/guides/sync) from the last id it saw: one request per account every `pollSeconds`, only while something observes that event. One request costs 2 of the 6,000 quota units Google gives an account a minute, so two events at the default 30 seconds use 8. `gmail::on-message-received::poll` and `gmail::on-message-changed::poll` are those looks; call one to look now. When Google refuses (429, 5xx), that account waits as long as Google asked, and longer after each refusal in a row, up to 30 minutes; the others go on.
+
+What a subscriber may rely on:
+
+- **At least once.** The history id in `state` moves only after every change behind it was sent: act once per `event_id`. It is the account, the message and Gmail's id of the change, the same in every copy of the worker.
+- **What is not reported.** Drafts, and messages the person sent, unless they sent them to themselves. A first look starts from now.
+- **While nothing observes, nothing is lost** as long as Gmail keeps the history, which is a week or longer: the first subscriber back gets what changed meanwhile. After that Gmail answers 404, and the event starts again from now (`token_dropped` on the look's wide event); search the mailbox to catch up. While others observe, one that is away misses what they got.
+- **An account is a mailbox.** When its name is given to another Google account, the event starts from now there (`account_changed`). One that needs a person to sign in is left out until they did, then goes on from where it stood.
+- **Bounded.** An event the engine refused stays due until it goes out; one that may have been sent is tried `eventAttempts` times, then passed over with `gave_up`. While `dueLimit` events wait, the look is held and says `due_full`.
+
+`live/events.ts` proves it on a scratch engine: new mail in two accounts, a message read, and mail that arrived around a restart of the worker, each once, with no word of a message in an event or in the engine's logs.
+
 ## Failures
 
 | Failure | Means | What helps |
@@ -226,7 +266,7 @@ Wide events carry ids, counts and account names, never subjects, text, addresses
 
 ## Permissions
 
-What the reads return is a person's mail and settings, and every other function sends, deletes or changes them, so none is open to agents without approval. `gmail::spam::report` refuses without it by itself; `gmail::spam::report::describe` is the line the person reads, and changes nothing. `gmail::on-config-change` is denied: only the configuration worker runs it. The sweep that wakes scheduled sends and snoozes (the worker's name, then ::workflow::sweep) is registered by `iii-effect-workflow` rather than by a contract here, so `iii-permissions.yaml` cannot name it. Deny it with the [`agent-guard`](https://github.com/JustYannicc/iii-workers/tree/main/workers/agent-guard) worker on the engine: add the line gmail::workflow::sweep (as it is, without quotes) to the `deny` setting of its entry `agent-guard` (`<namespace>-agent-guard` under Compose; the worker's README, "Settings"), keeping the defaults already there. Only cron and the worker's own clocks need to call it.
+What the reads return is a person's mail and settings, and every other function sends, deletes or changes them, so none is open to agents without approval. `gmail::spam::report` refuses without it by itself; `gmail::spam::report::describe` is the line the person reads, and changes nothing. `gmail::on-config-change` is denied: only the configuration worker runs it. The events and their polls are denied: an agent observes an event, it does not call one. The sweep that wakes scheduled sends and snoozes (the worker's name, then ::workflow::sweep) is registered by `iii-effect-workflow` rather than by a contract here, so `iii-permissions.yaml` cannot name it. Deny it with the [`agent-guard`](https://github.com/JustYannicc/iii-workers/tree/main/workers/agent-guard) worker on the engine: add the line gmail::workflow::sweep (as it is, without quotes) to the `deny` setting of its entry `agent-guard` (`<namespace>-agent-guard` under Compose; the worker's README, "Settings"), keeping the defaults already there. Only cron and the worker's own clocks need to call it.
 
 ## Signalbox tools → where
 
@@ -244,6 +284,7 @@ Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's A
 | `src/preferences.ts`, `src/send-as.ts`, `src/cse.ts`, `src/thin.ts` | Settings, send-as and S/MIME, client-side encryption: one Gmail method each |
 | `src/spam.ts`, `src/asks.ts`, `src/takes.ts`, `src/words.ts` | Reporting spam; how a function leaves something to one that asks and holds a call to what the person read; fields not taken; the line the person reads |
 | `src/scheduled.ts`, `src/snooze.ts`, `src/workflows.ts`, `src/rows.ts` | Scheduled sends and snoozes on the workflow engine, and their rows |
+| `src/events.ts`, `src/event-contracts.ts` | New and changed mail as events |
 | `src/refusals.ts` | What Google's API does not offer, refusing with its planned route |
 | `tests/` | Every function against stand-ins for connect and Google; the message builder and reader on their own; the workflows on the in-memory state worker |
 | `live/` | Gmail in memory, for a proof on a local engine (`packages/google-suite`) |
