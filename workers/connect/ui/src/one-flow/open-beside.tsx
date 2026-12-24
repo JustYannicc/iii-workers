@@ -36,8 +36,12 @@ const overOf = (
  * in with: nothing where it cannot open so, or did. Where it goes is asked again, as for any start.
  */
 const usePrivately = (
-  { opening, page, suite }: Pick<Entrance, "opening" | "page" | "suite">,
-  waits: boolean,
+  {
+    opening,
+    page,
+    suite,
+    wait,
+  }: Pick<Entrance, "opening" | "page" | "suite" | "wait">,
   onStart: Start
 ): (() => void) | undefined => {
   const readiness = useContext(ReadinessContext);
@@ -46,7 +50,8 @@ const usePrivately = (
   if (
     pressed ||
     opening ||
-    !waits ||
+    // Until connect has made its link, there is nothing a private tab could take the place of.
+    wait?.attempt === undefined ||
     clicked === undefined ||
     !goesHere(readiness, suite, clicked, "private")
   ) {
@@ -120,11 +125,7 @@ const Strip = ({
 }) => {
   const { busy, inFlight, send } = useOneSend();
   const service = serviceFrom(suite);
-  const privately = usePrivately(
-    { opening, page, suite },
-    wait !== undefined,
-    onStart
-  );
+  const privately = usePrivately({ opening, page, suite, wait }, onStart);
   const open = row?.openSignIn;
   const { openTab } = manage;
   const tab = openTab === undefined ? undefined : open?.tab;

@@ -469,6 +469,14 @@ test("another try goes on beside those of the same account, and of no other", ()
   assert.deepEqual(tries({ suite: "google" }), ["a", "b"]);
   assert.equal(tries({ account: "main", suite: "google" }), undefined);
   assert.equal(tries({ suite: "slack" }), undefined);
+  // One whose link connect has not made yet hides none of those before it.
+  assert.deepEqual(
+    triedBefore(
+      [{ account: "work", earlier: ["a"], name: "Google", suite: "google" }],
+      { account: "work", suite: "google" }
+    ).earlier,
+    ["a"]
+  );
 });
 
 test("a wait for an account not named yet ends with one connecting, not a check finding one broken", () => {
