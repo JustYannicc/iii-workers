@@ -238,3 +238,28 @@ test("archiving a project shows the person every field of the call", async () =>
     { ...others, sub_projects: ["Posters", "Print shop"] }
   );
 });
+
+test("a text is never cut inside the host of a link in it", async () => {
+  const link = "https://google.com.example.net/session/new";
+  // Wherever the cut falls, the host is whole or not there.
+  const lines = await Promise.all(
+    Array.from(
+      { length: 60 },
+      async (_, at) =>
+        await lineOf(describeUpdateComment, {
+          content: `${"x".repeat(at)} ${link} ${"Road trip ".repeat(20)}`,
+          id,
+          starts_with: "Fine",
+        })
+    )
+  );
+  for (const said of lines) {
+    assert.ok(
+      !said.includes("https://") ||
+        said.includes("https://google.com.example.net"),
+      said
+    );
+  }
+  assert.ok(lines.some((said) => said.includes("https://")));
+  assert.ok(lines.some((said) => !said.includes("https://")));
+});

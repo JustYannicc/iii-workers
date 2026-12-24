@@ -27,6 +27,10 @@ export const quoted = (words: string, most: number) => {
     }
     start += segment;
   }
+  // A link is cut after its host or before it: the start of a host can read as another one.
+  if (/^[^\s/?#]/u.test(words.slice(start.length))) {
+    start = start.replace(/https?:\/\/[^\s/?#]*$/iu, "");
+  }
   return whole(`${start}…`);
 };
 
