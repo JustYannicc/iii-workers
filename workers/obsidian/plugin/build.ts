@@ -1,13 +1,14 @@
 // Builds the Obsidian plugin into dist/ (main.js beside manifest.json), as one CommonJS bundle for
-// a browser: Obsidian's mobile app has no Node, so neither may the plugin. Then proves it: the
-// bundle is run with a browser's globals and a `require` that knows only "obsidian" and refuses
-// every other module, and its text may name no Node built-in; and the plugin's sync core, bundled
-// the same way, runs a whole sync in that context against an in-memory vault, its pushed bytes
-// and blob ids checked against Node's own SHA-1 from outside.
+// a browser: Obsidian's mobile app has no Node, so the plugin may not need it there. Then proves
+// it: the bundle is run with a browser's globals and a `require` that knows only "obsidian" and
+// refuses every other module; the only Node modules its text names are those of `ws`, the desktop
+// app's socket (src/socket.ts), which nothing asks for until the desktop app does; and the
+// plugin's sync core, bundled the same way, runs a whole sync in that context against an in-memory
+// vault, its pushed bytes and blob ids checked against Node's own SHA-1 from outside.
 //   pnpm build:plugin
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile } from "node:fs/promises";
-import { builtinModules } from "node:module";
+import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 
@@ -17,12 +18,33 @@ import type { BuildResult } from "esbuild";
 const here = import.meta.dirname;
 const out = path.join(here, "dist");
 
+/** The Node modules `ws` is made of, all of which Obsidian's desktop app has. */
+const SOCKET_MODULES = [
+  "buffer",
+  "crypto",
+  "events",
+  "http",
+  "https",
+  "net",
+  "querystring",
+  "stream",
+  "tls",
+  "url",
+  "util",
+  "zlib",
+];
+
 await mkdir(out, { recursive: true });
 await build({
+  // For a browser `ws` is a stub that throws; the desktop app takes the real one.
+  alias: { ws: createRequire(import.meta.url).resolve("ws") },
   bundle: true,
   entryPoints: [path.join(here, "src", "main.ts")],
-  external: ["obsidian"],
+  // `ws` tries the last two, native speed-ups, and goes on without them.
+  external: ["obsidian", ...SOCKET_MODULES, "bufferutil", "utf-8-validate"],
   format: "cjs",
+  // The SDK's `WebSocket` is the one src/socket.ts chooses.
+  inject: [path.join(here, "src", "socket.ts")],
   logLevel: "warning",
   outfile: path.join(out, "main.js"),
   platform: "browser",
@@ -36,7 +58,7 @@ await copyFile(
 const bundle = await readFile(path.join(out, "main.js"), "utf-8");
 const named = builtinModules.filter(
   (name) =>
-    bundle.includes(`require("${name}")`) ||
+    (!SOCKET_MODULES.includes(name) && bundle.includes(`require("${name}")`)) ||
     bundle.includes(`require("node:${name}")`)
 );
 if (named.length > 0) {
@@ -61,8 +83,9 @@ const requireOnlyObsidian = (name: string) => {
   }
   // What a class extends must be a class; nothing runs until Obsidian loads the plugin.
   return {
+    Modal: Stand,
     Notice: Stand,
-    Platform: { isMobile: false },
+    Platform: { isDesktopApp: false, isMobile: true },
     Plugin: Stand,
     PluginSettingTab: Stand,
     Setting: Stand,
@@ -177,5 +200,5 @@ if (answer !== expected) {
   );
 }
 console.log(
-  `built ${path.relative(process.cwd(), out)}/main.js (${bundle.length} bytes): no Node modules, and a sync runs without Node`
+  `built ${path.relative(process.cwd(), out)}/main.js (${bundle.length} bytes): loads and syncs without Node`
 );

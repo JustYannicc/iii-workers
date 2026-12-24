@@ -15,7 +15,11 @@ import { blobId, utf8 } from "../plugin/src/bytes.ts";
 import { decodeSaved, savedOrFresh, stateUnder } from "../plugin/src/saved.ts";
 import { byIdentity } from "../plugin/src/spelling.ts";
 import { createSync } from "../plugin/src/sync.ts";
-import { MAX_PUSH_FILE, PUSH_WIRE_BYTES } from "../plugin/src/transfer.ts";
+import {
+  decodeNoFolder,
+  MAX_PUSH_FILE,
+  PUSH_WIRE_BYTES,
+} from "../plugin/src/transfer.ts";
 import { emptyState } from "../plugin/src/types.ts";
 import type {
   LocalVault,
@@ -1501,4 +1505,46 @@ test("state saved under the engine's address with a trailing slash is still foun
     ),
     undefined
   );
+});
+
+test("a change pushed together with a conflict lands in the same sync, not only the next one", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Clash.md": "title\nbody\n",
+    "Lines.md": "a\nb\nc\nd\ne\nf\n",
+  });
+  laptop.disk.set("Clash.md", utf8("title\nfrom the laptop\n"));
+  laptop.disk.set("Lines.md", utf8("A\nb\nc\nd\ne\nf\n"));
+  await laptopSync.run();
+  phone.disk.set("Clash.md", utf8("title\nfrom the phone\n"));
+  phone.disk.set("Lines.md", utf8("a\nb\nc\nd\ne\nF\n"));
+  const report = await phoneSync.run();
+  assert.equal(report.conflicts.length, 1);
+  assert.equal(report.pushed, 1);
+  assert.equal(await onDisk(root, "Lines.md"), "A\nb\nc\nd\ne\nF\n");
+  assert.equal(phone.text("Lines.md"), "A\nb\nc\nd\ne\nF\n");
+  assert.equal(phone.text("Clash.md"), "title\nfrom the phone\n");
+  assert.deepEqual(Object.keys(phoneSync.state().frozen), ["clash.md"]);
+});
+
+test("a note against a folder of its name ends the sync, and the note stays here", async () => {
+  const { laptop, laptopSync, phone, phoneSync } = await twoSynced({
+    "Other.md": "other\n",
+  });
+  laptop.disk.set("Plan.md/Inside.md", utf8("in the folder\n"));
+  await laptopSync.run();
+  phone.disk.set("Plan.md", utf8("the note\n"));
+  const report = await phoneSync.run();
+  assert.equal(report.conflicts.length, 1);
+  assert.equal(phone.text("Plan.md"), "the note\n");
+});
+
+const failing = (tag: string) => ({
+  code: "invocation_failed",
+  message: `{"iii-effect":1,"origin":"obsidian::sync::hello","failure":{"_tag":"${tag}","setting":"folder"}}`,
+});
+
+test("a vault without a folder is told from an engine that is away, in the form the browser SDK rejects with", () => {
+  assert.equal(decodeNoFolder(failing("FolderNotSet"))._tag, "Some");
+  assert.equal(decodeNoFolder(failing("FolderUnavailable"))._tag, "None");
+  assert.equal(decodeNoFolder(new Error("offline"))._tag, "None");
 });

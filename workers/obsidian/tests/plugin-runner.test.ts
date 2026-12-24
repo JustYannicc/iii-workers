@@ -12,7 +12,8 @@ const at = (url: string) => ({ device: "laptop", url });
 const setUp = (failClose: readonly string[] = []) => {
   const opened: string[] = [];
   const closed: string[] = [];
-  const syncs: { through: string; finish: () => void }[] = [];
+  const syncs: { through: string; finish: (went?: boolean) => void }[] = [];
+  const retries: number[] = [];
   const waiting: { count: number; resolve: (value: null) => void }[] = [];
   /** Resolves once `count` syncs have started. */
   const started = async (count: number) => {
@@ -21,6 +22,16 @@ const setUp = (failClose: readonly string[] = []) => {
     }
     const { promise, resolve } = Promise.withResolvers<null>();
     waiting.push({ count, resolve });
+    return await promise;
+  };
+  const asked: { count: number; resolve: (value: null) => void }[] = [];
+  /** Resolves once a sync has been asked for later `count` times. */
+  const retried = async (count: number) => {
+    if (retries.length >= count) {
+      return null;
+    }
+    const { promise, resolve } = Promise.withResolvers<null>();
+    asked.push({ count, resolve });
     return await promise;
   };
   const runner = createRunner({
@@ -37,11 +48,19 @@ const setUp = (failClose: readonly string[] = []) => {
         },
       };
     },
+    later: (ms) => {
+      retries.push(ms);
+      for (const waiter of asked.filter(
+        ({ count }) => count <= retries.length
+      )) {
+        waiter.resolve(null);
+      }
+    },
     sync: async (connection) => {
-      const { promise, resolve } = Promise.withResolvers<null>();
+      const { promise, resolve } = Promise.withResolvers<boolean>();
       syncs.push({
-        finish: () => {
-          resolve(null);
+        finish: (went = true) => {
+          resolve(went);
         },
         through: connection.url,
       });
@@ -50,10 +69,10 @@ const setUp = (failClose: readonly string[] = []) => {
       )) {
         waiter.resolve(null);
       }
-      await promise;
+      return await promise;
     },
   });
-  return { closed, opened, runner, started, syncs };
+  return { closed, opened, retried, retries, runner, started, syncs };
 };
 
 test("a move waits for the running sync, and a sync asked for meanwhile runs after, on the new engine", async () => {
@@ -133,4 +152,41 @@ test("a stop while a move waits for the running sync opens nothing after it", as
   await Promise.all([move, stop]);
   assert.deepEqual(opened, ["a"]);
   assert.equal(runner.connection(), undefined);
+});
+
+test("after a failed sync with nothing else asked for, the next is asked for in five seconds, then ten", async () => {
+  const { retried, retries, runner, started, syncs } = setUp();
+  await runner.moveTo(at("a"));
+  const fails = async (count: number) => {
+    runner.syncNow();
+    await started(count);
+    syncs[count - 1]?.finish(false);
+    await retried(count);
+  };
+  await fails(1);
+  await fails(2);
+  await fails(3);
+  assert.deepEqual(retries, [5000, 10_000, 20_000]);
+  // One that goes through starts the row again: the sync after it follows once it is over.
+  runner.syncNow();
+  await started(4);
+  runner.syncNow();
+  syncs[3]?.finish(true);
+  await started(5);
+  syncs[4]?.finish(false);
+  await retried(4);
+  assert.equal(retries.at(-1), 5000);
+});
+
+test("a sync that fails while the plugin stops asks for no other", async () => {
+  const { retries, runner, started, syncs } = setUp();
+  await runner.moveTo(at("a"));
+  runner.syncNow();
+  await started(1);
+  const move = runner.moveTo(at("b"));
+  await runner.stop();
+  syncs[0]?.finish(false);
+  // The move waits for the running sync, so once it is over the sync's end is behind it.
+  await move;
+  assert.deepEqual(retries, []);
 });

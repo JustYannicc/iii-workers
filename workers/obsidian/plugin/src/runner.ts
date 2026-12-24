@@ -17,9 +17,15 @@ export interface Connection extends Identity {
 export interface RunnerOptions<C extends Connection> {
   /** Opens a connection as `identity`, or none when there is nowhere to connect (no address). */
   readonly connect: (identity: Identity) => C | undefined;
-  /** One sync through `connection`; it reports its own failures and does not reject. */
-  readonly sync: (connection: C) => Promise<void>;
+  /** One sync through `connection`: whether it went through. It reports its own failures. */
+  readonly sync: (connection: C) => Promise<boolean>;
+  /** Asks for `syncNow` in `ms`, unless something asks sooner. */
+  readonly later: (ms: number) => void;
 }
+
+/** How long after a sync that failed the next one comes, twice as long each time up to the last. */
+const RETRY_MS = 5000;
+const RETRY_AT_MOST_MS = 300_000;
 
 export const createRunner = <C extends Connection>(
   options: RunnerOptions<C>
@@ -30,6 +36,7 @@ export const createRunner = <C extends Connection>(
   let moving = 0;
   let moves: Promise<null> = Promise.resolve(null);
   let stopped = false;
+  let failed = 0;
 
   /** Syncs now, or after the running sync and any move asked for. */
   const syncNow = () => {
@@ -46,12 +53,19 @@ export const createRunner = <C extends Connection>(
     }
     running = options
       .sync(through)
-      .catch(() => null)
-      .then(() => {
+      .catch(() => false)
+      .then((went) => {
         running = undefined;
+        failed = went ? 0 : failed + 1;
         if (again) {
           again = false;
           syncNow();
+        } else if (!went && !stopped) {
+          // Being connected is not enough: an engine that has just started answers before the
+          // vault's worker is back, and nothing else would ask again until the next edit.
+          options.later(
+            Math.min(RETRY_MS * 2 ** (failed - 1), RETRY_AT_MOST_MS)
+          );
         }
         return null;
       });
