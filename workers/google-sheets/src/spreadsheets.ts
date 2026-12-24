@@ -8,6 +8,7 @@ import { accountOn, everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { cappedAll } from "./answers.ts";
+import { fetchSpreadsheet } from "./as-read.ts";
 import { cap } from "./cells.ts";
 import {
   createSpreadsheet,
@@ -28,17 +29,6 @@ import type { GridData } from "./google-spreadsheet.ts";
 import { SPREADSHEET, ValueRange, VALUES } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-
-const fetchSpreadsheet = (account: string | undefined, id: string) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      params: { spreadsheetId: id },
-      path: SPREADSHEET,
-      query: { fields: SPREADSHEET_FIELDS, includeGridData: false },
-    })
-    .pipe(service.as(Spreadsheet));
 
 const tabsOf = (spreadsheet: Spreadsheet) =>
   (spreadsheet.sheets ?? []).map((each) => tabOf(each.properties));

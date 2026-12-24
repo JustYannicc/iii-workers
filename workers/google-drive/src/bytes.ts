@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
-import { callerIs, implement } from "iii-effect";
+import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { theFileNow } from "./as-read.ts";
@@ -175,9 +175,6 @@ const multipart = (
   };
 };
 
-/** google-sheets' own import has its place in a deployment's lists, as this function has. */
-const isSheets = (worker: string) => worker === "google-sheets";
-
 /** Fails for what only the person may let happen: google-drive::files::upload is for the rest. */
 const onlyNewAndOwn = (input: typeof uploadFile.input.Type) =>
   Effect.gen(function* newAndOwn() {
@@ -196,8 +193,7 @@ const onlyNewAndOwn = (input: typeof uploadFile.input.Type) =>
     }
     if (
       input.convert_to === "spreadsheet" &&
-      !isPlainTable(input.content_type, input.base64) &&
-      !(yield* callerIs(isSheets))
+      !isPlainTable(input.content_type, input.base64)
     ) {
       return yield* refuse(
         403,

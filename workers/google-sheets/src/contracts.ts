@@ -3,19 +3,24 @@
 // account; without it the default account is used, except google-sheets::spreadsheets::read, which then
 // asks every account with Sheets turned on.
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { NotWhatWasApproved } from "google-suite/asking";
 export { NeedsPersonApproval } from "person-approval/contract";
 
 export { CellInfo, getCells } from "./contracts/cells.ts";
 export {
   addComment,
+  describeAddComment,
   copySpreadsheet,
+  describeCopySpreadsheet,
   emailSpreadsheet,
+  describeEmailSpreadsheet,
   importSpreadsheet,
   insertFileChip,
   listComments,
   listVersions,
   moveSpreadsheet,
   shareSpreadsheet,
+  describeShareSpreadsheet,
   trashSpreadsheet,
 } from "./contracts/files.ts";
 export {
@@ -61,10 +66,12 @@ export {
 } from "./contracts/spreadsheets.ts";
 export {
   askGemini,
+  describeAskGemini,
   cellHistory,
   createTimeline,
   getActivity,
   installAddOn,
+  describeInstallAddOn,
   checkSpelling,
   createNamedFunction,
   createScript,
@@ -73,14 +80,28 @@ export {
   insertDrawing,
   insertImage,
   linkForm,
+  describeLinkForm,
   listNamedFunctions,
   nameVersion,
   NotOffered,
   publishSpreadsheet,
+  describePublishSpreadsheet,
   restoreVersion,
+  describeRestoreVersion,
   setNotifications,
 } from "./contracts/routes.ts";
-export { addTab, copyTab, deleteTab, renameTab } from "./contracts/tabs.ts";
+export {
+  changeProtection,
+  describeChangeProtection,
+} from "./contracts/protection.ts";
+export {
+  addTab,
+  copyAnyTab,
+  copyTab,
+  deleteTab,
+  describeCopyAnyTab,
+  renameTab,
+} from "./contracts/tabs.ts";
 export {
   appendValues,
   batchClearValues,

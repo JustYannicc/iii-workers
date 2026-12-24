@@ -1,102 +1,34 @@
-import { given } from "connect/service";
+import { given, ServiceRefused } from "connect/service";
 // The handlers that change a spreadsheet's structure: Google's batchUpdate requests as they are,
 // the common tab changes as one request each, and a tab copied into another spreadsheet. The
 // wide event gets ids, counts and request kinds, never a title.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { fetchSpreadsheet, theSpreadsheetNow, theTabNow } from "./as-read.ts";
 import {
   addTab,
   batchUpdateSpreadsheet,
+  copyAnyTab,
   copyTab,
   deleteTab,
   renameTab,
 } from "./contracts.ts";
+import { tabTaken } from "./contracts/requests.ts";
+import type { GoogleRequest } from "./contracts/requests.ts";
 import {
+  aboutOf,
   BatchUpdateSpreadsheetResponse,
   SheetProperties,
   tabOf,
 } from "./google-spreadsheet.ts";
 import { SPREADSHEET } from "./google.ts";
+import { protectedRanges } from "./protected-ranges.ts";
 import { service } from "./service.ts";
 
-// The request kinds Google documents, for the wide event: a kind not among them is logged as
-// "other", so a caller's own words never reach the event.
-// https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request
-const KINDS = new Set([
-  "addBanding",
-  "addChart",
-  "addConditionalFormatRule",
-  "addDataSource",
-  "addDimensionGroup",
-  "addFilterView",
-  "addNamedRange",
-  "addProtectedRange",
-  "addSheet",
-  "addSlicer",
-  "addTable",
-  "appendCells",
-  "appendDimension",
-  "autoFill",
-  "autoResizeDimensions",
-  "cancelDataSourceRefresh",
-  "clearBasicFilter",
-  "copyPaste",
-  "createDeveloperMetadata",
-  "cutPaste",
-  "deleteBanding",
-  "deleteConditionalFormatRule",
-  "deleteDataSource",
-  "deleteDeveloperMetadata",
-  "deleteDimension",
-  "deleteDimensionGroup",
-  "deleteDuplicates",
-  "deleteEmbeddedObject",
-  "deleteFilterView",
-  "deleteNamedRange",
-  "deleteProtectedRange",
-  "deleteRange",
-  "deleteSheet",
-  "deleteTable",
-  "duplicateFilterView",
-  "duplicateSheet",
-  "findReplace",
-  "insertDimension",
-  "insertRange",
-  "mergeCells",
-  "moveDimension",
-  "pasteData",
-  "randomizeRange",
-  "refreshDataSource",
-  "repeatCell",
-  "setBasicFilter",
-  "setDataValidation",
-  "sortRange",
-  "textToColumns",
-  "trimWhitespace",
-  "unmergeCells",
-  "updateBanding",
-  "updateBorders",
-  "updateCells",
-  "updateChartSpec",
-  "updateConditionalFormatRule",
-  "updateDataSource",
-  "updateDeveloperMetadata",
-  "updateDimensionGroup",
-  "updateDimensionProperties",
-  "updateEmbeddedObjectBorder",
-  "updateEmbeddedObjectPosition",
-  "updateFilterView",
-  "updateNamedRange",
-  "updateProtectedRange",
-  "updateSheetProperties",
-  "updateSlicerSpec",
-  "updateSpreadsheetProperties",
-  "updateTable",
-]);
-
 /** Google's batchUpdate: the requests applied together or not at all, and one reply each. */
-const batchUpdate = Effect.fn("google-sheets.batchUpdate")(
+export const batchUpdate = Effect.fn("google-sheets.batchUpdate")(
   function* batchUpdate(
     account: string | undefined,
     spreadsheet: string,
@@ -104,9 +36,8 @@ const batchUpdate = Effect.fn("google-sheets.batchUpdate")(
   ) {
     const log = yield* EvlogLogger;
     log.set({
-      requests: requests.flatMap((request) =>
-        Object.keys(request).map((kind) => (KINDS.has(kind) ? kind : "other"))
-      ),
+      // The kinds this worker knows: a caller's own words never get here.
+      requests: requests.flatMap((request) => Object.keys(request)),
       spreadsheet_id: spreadsheet,
     });
     return yield* service
@@ -121,15 +52,81 @@ const batchUpdate = Effect.fn("google-sheets.batchUpdate")(
   }
 );
 
+/**
+ * Refuses when one of these tabs is a connected database's: it takes the connection along when it
+ * goes, and whether the version history brings that back is not known.
+ */
+const withoutDatabase = Effect.fnUntraced(function* withoutDatabase(
+  account: string | undefined,
+  spreadsheet: string,
+  sheetIds: readonly number[]
+) {
+  const { tabs } = aboutOf(yield* fetchSpreadsheet(account, spreadsheet));
+  if (
+    tabs.some(
+      (tab) =>
+        sheetIds.includes(tab.sheet_id) &&
+        tab.type !== "GRID" &&
+        tab.type !== "OBJECT"
+    )
+  ) {
+    return yield* new ServiceRefused({
+      reason:
+        "the tab is a connected database's, whose connection a person set up, and nothing was changed: change that tab in Google Sheets",
+      service: service.service.name,
+      status: 403,
+    });
+  }
+  return yield* Effect.void;
+});
+
+/** A protected range may be a named range or a table, and then moves with it. */
+const movesAName = (request: typeof GoogleRequest.Type) =>
+  [
+    request.deleteNamedRange,
+    request.deleteTable,
+    request.updateNamedRange,
+    request.updateTable,
+  ].some((body) => body !== undefined);
+
+const withoutProtection = Effect.fnUntraced(function* withoutProtection(
+  account: string | undefined,
+  spreadsheet: string
+) {
+  const ranges = yield* protectedRanges(account, spreadsheet);
+  if (
+    ranges.some(
+      (range) => range.namedRangeId !== undefined || range.tableId !== undefined
+    )
+  ) {
+    return yield* new ServiceRefused({
+      reason:
+        "a named range or a table of this spreadsheet is protected, so changing one may change who may edit cells, and nothing was changed: take that protection off with google-sheets::protected-ranges::change, which needs the person's approval, or change it in Google Sheets",
+      service: service.service.name,
+      status: 403,
+    });
+  }
+  return yield* Effect.void;
+});
+
 export const batchUpdateSpreadsheetLive = implement(
   batchUpdateSpreadsheet,
   (input) =>
-    batchUpdate(input.account, input.spreadsheet_id, input.requests).pipe(
-      Effect.map((answer) => ({
+    Effect.gen(function* batchUpdateHandler() {
+      const { account, requests, spreadsheet_id } = input;
+      const tabs = requests.flatMap((request) => tabTaken(request) ?? []);
+      if (tabs.length > 0) {
+        yield* withoutDatabase(account, spreadsheet_id, tabs);
+      }
+      if (requests.some(movesAName)) {
+        yield* withoutProtection(account, spreadsheet_id);
+      }
+      const answer = yield* batchUpdate(account, spreadsheet_id, requests);
+      return {
         replies: answer.replies ?? [],
         spreadsheet_id: answer.spreadsheetId,
-      }))
-    )
+      };
+    })
 );
 
 // https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/response#AddSheetResponse
@@ -162,51 +159,91 @@ export const addTabLive = implement(addTab, (input) =>
 );
 
 export const renameTabLive = implement(renameTab, (input) =>
-  batchUpdate(input.account, input.spreadsheet_id, [
-    {
-      updateSheetProperties: {
-        fields: "title",
-        properties: { sheetId: input.sheet_id, title: input.title },
+  Effect.gen(function* rename() {
+    const { tabs } = aboutOf(
+      yield* fetchSpreadsheet(input.account, input.spreadsheet_id)
+    );
+    yield* batchUpdate(input.account, input.spreadsheet_id, [
+      {
+        updateSheetProperties: {
+          fields: "title",
+          properties: { sheetId: input.sheet_id, title: input.title },
+        },
       },
-    },
-  ]).pipe(Effect.as({ sheet_id: input.sheet_id, title: input.title }))
+    ]);
+    return {
+      before: {
+        title:
+          tabs.find((tab) => tab.sheet_id === input.sheet_id)?.title ?? null,
+      },
+      sheet_id: input.sheet_id,
+      title: input.title,
+    };
+  })
 );
 
 export const deleteTabLive = implement(deleteTab, (input) =>
-  batchUpdate(input.account, input.spreadsheet_id, [
-    { deleteSheet: { sheetId: input.sheet_id } },
-  ]).pipe(
-    Effect.as({
-      sheet_id: input.sheet_id,
-      spreadsheet_id: input.spreadsheet_id,
-    })
-  )
+  Effect.gen(function* remove() {
+    const { sheet_id, spreadsheet_id } = input;
+    yield* withoutDatabase(input.account, spreadsheet_id, [sheet_id]);
+    yield* batchUpdate(input.account, spreadsheet_id, [
+      { deleteSheet: { sheetId: sheet_id } },
+    ]);
+    return { sheet_id, spreadsheet_id };
+  })
 );
+
+const copyTo = Effect.fnUntraced(function* copyTo(input: {
+  readonly account?: string;
+  readonly destination: string;
+  readonly sheet_id: number;
+  readonly spreadsheet_id: string;
+}) {
+  const log = yield* EvlogLogger;
+  log.set({
+    destination_spreadsheet_id: input.destination,
+    sheet_id: input.sheet_id,
+    spreadsheet_id: input.spreadsheet_id,
+  });
+  // sheet_id is an integer, so it cannot change the path.
+  const properties = yield* service
+    .send({
+      account: input.account,
+      body: { destinationSpreadsheetId: input.destination },
+      method: "POST",
+      params: {
+        sheet_id: String(input.sheet_id),
+        spreadsheetId: input.spreadsheet_id,
+      },
+      path: `${SPREADSHEET}/sheets/{sheet_id}:copyTo`,
+    })
+    .pipe(service.as(SheetProperties));
+  return {
+    destination_spreadsheet_id: input.destination,
+    tab: tabOf(properties),
+  };
+});
 
 export const copyTabLive = implement(copyTab, (input) =>
   Effect.gen(function* copy() {
-    const log = yield* EvlogLogger;
-    log.set({
-      destination_spreadsheet_id: input.destination_spreadsheet_id,
-      sheet_id: input.sheet_id,
-      spreadsheet_id: input.spreadsheet_id,
-    });
-    // sheet_id is an integer, so it cannot change the path.
-    const properties = yield* service
-      .send({
-        account: input.account,
-        body: { destinationSpreadsheetId: input.destination_spreadsheet_id },
-        method: "POST",
-        params: {
-          sheet_id: String(input.sheet_id),
-          spreadsheetId: input.spreadsheet_id,
-        },
-        path: `${SPREADSHEET}/sheets/{sheet_id}:copyTo`,
-      })
-      .pipe(service.as(SheetProperties));
-    return {
-      destination_spreadsheet_id: input.destination_spreadsheet_id,
-      tab: tabOf(properties),
-    };
+    const { sheet_id, spreadsheet_id } = input;
+    yield* withoutDatabase(input.account, spreadsheet_id, [sheet_id]);
+    return yield* copyTo({ ...input, destination: spreadsheet_id });
+  })
+);
+
+export const copyAnyTabLive = implement(copyAnyTab, (input) =>
+  Effect.gen(function* copyAny() {
+    yield* requirePersonApproval(copyAnyTab);
+    const { account, sheet_id, spreadsheet_id } = input;
+    const destination = input.destination_spreadsheet_id;
+    const { tabs } = yield* theSpreadsheetNow(
+      account,
+      spreadsheet_id,
+      input.spreadsheet_title
+    );
+    yield* theTabNow(tabs, sheet_id, input.tab_title);
+    yield* theSpreadsheetNow(account, destination, input.destination_title);
+    return yield* copyTo({ ...input, destination });
   })
 );

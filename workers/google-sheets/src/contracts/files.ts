@@ -1,11 +1,13 @@
 import { Id } from "connect/service";
 // A spreadsheet as a file in Drive: copying, sharing, moving, trashing, importing, emailing, its
-// versions and its comments. Google's Drive API does most of these, with Drive's own origin and
-// scopes, which this worker does not hold; until a route through google-drive is built, each
-// fails with NotOffered naming it. Each function takes the inputs it will keep.
+// versions and its comments. Google's Drive API does most of these, so google-drive's functions do
+// them; each of these fails with NotOffered naming the one, and takes the inputs it will keep. A new
+// spreadsheet from a file is made through google-drive.
 import { Schema } from "effect";
 import { Base64 } from "google-drive/contracts";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { change, closed, refused } from "google-suite/asking";
+import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import { Done, NotOffered, refusing } from "./routes.ts";
@@ -41,21 +43,35 @@ const next_page_token = Schema.NullOr(Schema.String).annotate({
     "Pass as page_token to read the next page; null on the last page.",
 });
 
-export const copySpreadsheet = defineFunction({
-  ...writes,
-  ...refusing("Makes a copy of the spreadsheet (File > Make a copy)."),
-  id: "google-sheets::spreadsheets::copy",
-  input: Schema.Struct({
-    account,
-    folder_id: Schema.optionalKey(folder_id),
-    spreadsheet_id,
-    title: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
-  }),
-  output: Schema.Struct({ spreadsheet_id: Schema.String, url: Schema.String }),
-});
+export const { contract: copySpreadsheet, describe: describeCopySpreadsheet } =
+  refused({
+    ...refusing("Makes a copy of the spreadsheet (File > Make a copy)."),
+    id: "google-sheets::spreadsheets::copy",
+    input: Schema.Struct({
+      account,
+      folder_id: Schema.optionalKey(folder_id),
+      spreadsheet_id,
+      title: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
+    }),
+    output: Schema.Struct({
+      spreadsheet_id: Schema.String,
+      url: Schema.String,
+    }),
+    line: (input) =>
+      fitted(
+        () =>
+          `Copy the Google Sheet with the id ${whole(input.spreadsheet_id)}, with the form it collects answers from, if any${input.title === undefined ? "" : `, as ${whole(input.title)}`}${input.folder_id === undefined ? "" : `, into the folder with the id ${whole(input.folder_id)}`}`,
+        input.account
+      ),
+    onBehalf: "sends",
+    refuses:
+      "Drive's API does this, at www.googleapis.com with Drive's scopes, which google-sheets does not hold.",
+  });
 
-export const shareSpreadsheet = defineFunction({
-  ...writes,
+export const {
+  contract: shareSpreadsheet,
+  describe: describeShareSpreadsheet,
+} = refused({
   ...refusing(
     "Gives a person, a group, a domain or anyone with the link access to the spreadsheet, changes it, or takes it away (role none) (Share)."
   ),
@@ -107,18 +123,34 @@ export const shareSpreadsheet = defineFunction({
     )
   ),
   output: Schema.Struct({ permission_id: Schema.NullOr(Schema.String) }),
+  line: (input) =>
+    fitted((most) => {
+      const { with: to } = input;
+      const whom =
+        to.anyone_with_link === true
+          ? "ANYONE who has the link"
+          : whole(to.person ?? to.group ?? to.domain ?? "nobody named");
+      const said =
+        input.message === undefined
+          ? ""
+          : `, saying ${quoted(input.message, most)}`;
+      return `Make ${whom} ${input.role === "none" ? "lose access to" : `${input.role} of`} the Google Sheet with the id ${whole(input.spreadsheet_id)}${input.expires_at === undefined ? "" : ` until ${whole(input.expires_at)}`}${input.allow_discovery === true ? ", found by search" : ""}${input.notify === false ? ", without an email" : ""}${said}`;
+    }, input.account),
+  onBehalf: "sends",
+  refuses:
+    "Drive's API does this, at www.googleapis.com with Drive's scopes, which google-sheets does not hold.",
 });
 
-export const moveSpreadsheet = defineFunction({
-  ...writes,
+export const moveSpreadsheet = change({
   ...refusing("Moves the spreadsheet to a Drive folder (File > Move)."),
   id: "google-sheets::spreadsheets::move",
   input: Schema.Struct({ account, folder_id, spreadsheet_id }),
   output: Done,
+  refuses:
+    "Drive's API does this, at www.googleapis.com with Drive's scopes, which google-sheets does not hold.",
 });
 
-export const trashSpreadsheet = defineFunction({
-  ...writes,
+export const trashSpreadsheet = change({
   ...refusing(
     "Moves the spreadsheet to the trash, where Drive keeps it for 30 days, or takes it back out (File > Move to trash)."
   ),
@@ -133,12 +165,13 @@ export const trashSpreadsheet = defineFunction({
     spreadsheet_id,
   }),
   output: Done,
+  refuses:
+    "Drive's API does this, at www.googleapis.com with Drive's scopes, which google-sheets does not hold.",
 });
 
-export const importSpreadsheet = defineFunction({
-  ...writes,
+export const importSpreadsheet = change({
   description:
-    "Makes a new Google Sheet from an xlsx, xls, ods, csv or tsv file, through the google-drive worker, which uploads it converted (up to 5 MB). Importing into an existing spreadsheet (into: new tab, replace, append, at a cell, as File > Import does) is not offered yet: it fails with NotOffered, which names the planned route.",
+    "Makes a new Google Sheet, which only the account can open, from a csv or tsv file in UTF-8 without a function in it, through the google-drive worker, which uploads it converted (up to 5 MB). An xlsx, xls or ods file, and a table with a function, are refused, since a formula in one may fetch an address as soon as the sheet exists: upload the file as it is with google-drive::files::upload, then make it a Google Sheet with google-drive::files::copy-any and convert_to spreadsheet, which asks the person. Importing into an existing spreadsheet (into: new tab, replace, append, at a cell, as File > Import does) is not offered yet: it fails with NotOffered, which names the planned route.",
   error: Schema.Union([Failure, NotOffered]),
   id: "google-sheets::spreadsheets::import",
   input: Schema.Struct({
@@ -147,27 +180,30 @@ export const importSpreadsheet = defineFunction({
       description:
         "The file, standard base64 with its padding, on one line: no line breaks, no data: prefix.",
     }),
-    content_type: Schema.Literals([
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "application/vnd.ms-excel",
-      "application/vnd.oasis.opendocument.spreadsheet",
-      "text/csv",
-      "text/tab-separated-values",
-    ]),
+    content_type: Schema.String.check(
+      Schema.makeFilter(
+        (type) =>
+          type === "text/csv" ||
+          type === "text/tab-separated-values" ||
+          "only text/csv and text/tab-separated-values: a formula in any other file may fetch an address and is not looked for. Upload the file with google-drive::files::upload, then make it a Google Sheet with google-drive::files::copy-any, which needs the person's approval"
+      )
+    ).annotate({ description: "text/csv or text/tab-separated-values." }),
     folder_id: Schema.optionalKey(folder_id),
     into: Schema.optionalKey(
-      Schema.Struct({
-        cell: Schema.optionalKey(Cell),
-        mode: Schema.Literals([
-          "new-tab",
-          "replace-spreadsheet",
-          "replace-tab",
-          "append-to-tab",
-          "at-cell",
-        ]),
-        sheet_id: Schema.optionalKey(sheet_id),
-        spreadsheet_id,
-      }).annotate({
+      closed(
+        Schema.Struct({
+          cell: Schema.optionalKey(Cell),
+          mode: Schema.Literals([
+            "new-tab",
+            "replace-spreadsheet",
+            "replace-tab",
+            "append-to-tab",
+            "at-cell",
+          ]),
+          sheet_id: Schema.optionalKey(sheet_id),
+          spreadsheet_id,
+        })
+      ).annotate({
         description:
           "An existing spreadsheet to import into; left out, a new spreadsheet is made. replace-tab and append-to-tab need sheet_id, at-cell needs cell.",
       })
@@ -177,8 +213,10 @@ export const importSpreadsheet = defineFunction({
   output: Schema.Struct({ spreadsheet_id: Schema.String, url: Schema.String }),
 });
 
-export const emailSpreadsheet = defineFunction({
-  ...writes,
+export const {
+  contract: emailSpreadsheet,
+  describe: describeEmailSpreadsheet,
+} = refused({
   ...refusing(
     "Emails the spreadsheet (File > Email): as an attachment, its content in the mail, or a note to its collaborators."
   ),
@@ -218,6 +256,15 @@ export const emailSpreadsheet = defineFunction({
     )
   ),
   output: Done,
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Email the Google Sheet with the id ${whole(input.spreadsheet_id)}${input.sheet_id === undefined ? "" : `, tab ${input.sheet_id},`} (${input.format ?? input.mode}) to ${input.to?.map(whole).join(", ") ?? "everyone it is shared with"}: ${quoted(input.subject, most)}${input.message === undefined ? "" : `, ${quoted(input.message, most)}`}`,
+      input.account
+    ),
+  onBehalf: "sends",
+  refuses:
+    "The mail is Gmail's, which google-sheets does not send, and a note to collaborators has no API.",
 });
 
 export const listVersions = defineFunction({
@@ -276,8 +323,63 @@ export const listComments = defineFunction({
   output: Schema.Struct({ comments: Schema.Array(Comment), next_page_token }),
 });
 
-export const addComment = defineFunction({
-  ...writes,
+const CommentAction = Schema.Struct({
+  delete: Schema.optionalKey(
+    Schema.Struct({
+      comment_id: Schema.String,
+      reply_id: Schema.optionalKey(Schema.String),
+    })
+  ),
+  edit: Schema.optionalKey(
+    Schema.Struct({
+      comment_id: Schema.String,
+      reply_id: Schema.optionalKey(Schema.String),
+      text: Schema.String,
+    })
+  ),
+  new: Schema.optionalKey(
+    Schema.Struct({
+      cell: Schema.optionalKey(
+        Cell.annotate({
+          description: "Left out: a comment on the whole spreadsheet.",
+        })
+      ),
+      text: Schema.String,
+    })
+  ),
+  reopen: Schema.optionalKey(Schema.Struct({ comment_id: Schema.String })),
+  reply: Schema.optionalKey(
+    Schema.Struct({ comment_id: Schema.String, text: Schema.String })
+  ),
+  resolve: Schema.optionalKey(
+    Schema.Struct({
+      comment_id: Schema.String,
+      text: Schema.optionalKey(Schema.String),
+    })
+  ),
+});
+const a = (id: string, reply?: string) =>
+  reply === undefined
+    ? `the comment ${whole(id)}`
+    : `the reply ${whole(reply)} to the comment ${whole(id)}`;
+/** What a call does to a comment; exactly one of them is given. */
+const commenting = (action: typeof CommentAction.Type, most: number) => {
+  const { delete: gone, edit, new: made, reopen, reply, resolve } = action;
+  const does = [
+    gone && `Delete for good ${a(gone.comment_id, gone.reply_id)}`,
+    edit &&
+      `Change ${a(edit.comment_id, edit.reply_id)} to say ${quoted(edit.text, most)}`,
+    made &&
+      `Comment ${quoted(made.text, most)} on ${made.cell === undefined ? "the whole file" : `the cell ${whole(made.cell)}`}`,
+    reopen && `Reopen ${a(reopen.comment_id)}`,
+    reply && `Reply ${quoted(reply.text, most)} to ${a(reply.comment_id)}`,
+    resolve &&
+      `Resolve ${a(resolve.comment_id)}${resolve.text === undefined ? "" : ` with ${quoted(resolve.text, most)}`}`,
+  ];
+  return does.find((each) => each !== undefined) ?? "";
+};
+
+export const { contract: addComment, describe: describeAddComment } = refused({
   ...refusing(
     "Comments on a cell or on the whole spreadsheet, replies, edits, resolves, reopens or deletes a comment (Insert > Comment)."
   ),
@@ -285,52 +387,24 @@ export const addComment = defineFunction({
   input: Schema.Struct({
     account,
     action: exactlyOne(
-      Schema.Struct({
-        delete: Schema.optionalKey(
-          Schema.Struct({
-            comment_id: Schema.String,
-            reply_id: Schema.optionalKey(Schema.String),
-          })
-        ),
-        edit: Schema.optionalKey(
-          Schema.Struct({
-            comment_id: Schema.String,
-            reply_id: Schema.optionalKey(Schema.String),
-            text: Schema.String,
-          })
-        ),
-        new: Schema.optionalKey(
-          Schema.Struct({
-            cell: Schema.optionalKey(
-              Cell.annotate({
-                description: "Left out: a comment on the whole spreadsheet.",
-              })
-            ),
-            text: Schema.String,
-          })
-        ),
-        reopen: Schema.optionalKey(
-          Schema.Struct({ comment_id: Schema.String })
-        ),
-        reply: Schema.optionalKey(
-          Schema.Struct({ comment_id: Schema.String, text: Schema.String })
-        ),
-        resolve: Schema.optionalKey(
-          Schema.Struct({
-            comment_id: Schema.String,
-            text: Schema.optionalKey(Schema.String),
-          })
-        ),
-      }),
+      CommentAction,
       "new, reply, edit, resolve, reopen and delete"
     ),
     spreadsheet_id,
   }),
   output: Schema.Struct({ id: Schema.NullOr(Schema.String) }),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `${commenting(input.action, most)} in the Google Sheet with the id ${whole(input.spreadsheet_id)}`,
+      input.account
+    ),
+  onBehalf: "sends",
+  refuses:
+    "Drive's API does this, at www.googleapis.com with Drive's scopes, which google-sheets does not hold. Drive's comments on a spreadsheet are on the whole file: Drive cannot put one on a cell.",
 });
 
-export const insertFileChip = defineFunction({
-  ...writes,
+export const insertFileChip = change({
   ...refusing(
     "Puts a smart chip for a Drive file in a cell, inside its text where an @ stands (type @ and the file's name)."
   ),
@@ -351,4 +425,6 @@ export const insertFileChip = defineFunction({
     ),
   }),
   output: Done,
+  refuses:
+    "The Sheets API writes file chips (updateCells chipRuns) only with a Drive scope, which this worker does not ask for; asking for one later makes every account sign in again.",
 });

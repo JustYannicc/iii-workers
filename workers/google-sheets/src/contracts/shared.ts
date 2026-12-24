@@ -3,6 +3,7 @@
 // Google takes, and the shapes of a tab, a range's values, a write and a data filter.
 import { Id } from "connect/service";
 import { Schema } from "effect";
+import { closed } from "google-suite/asking";
 
 import { staysInside } from "../formulas.ts";
 import { service } from "../service.ts";
@@ -13,6 +14,18 @@ export const { Failure, account } = service;
 export const spreadsheet_id = Id.annotate({
   description:
     "The spreadsheet's id: the part after /d/ in its address, docs.google.com/spreadsheets/d/<id>/edit.",
+});
+
+/** The spreadsheet a change goes into. */
+export const edited_spreadsheet_id = Id.annotate({
+  description:
+    "The spreadsheet's id: the part after /d/ in its address, docs.google.com/spreadsheets/d/<id>/edit. One published to the web shows the change there by itself, unless whoever published it turned that off.",
+});
+
+/** The spreadsheet by its title, which is read again before anything is changed. */
+export const spreadsheet_title = Schema.NonEmptyString.annotate({
+  description:
+    "The spreadsheet's title as google-sheets::spreadsheets::get gives it, for the person approving the call. Another one is refused.",
 });
 
 /** A non-negative id Google keeps as a 32-bit integer, such as a sheet id or a metadata id. */
@@ -262,9 +275,9 @@ export const MetadataLookup = Schema.Struct({
 
 /** What part of a spreadsheet to act on: an A1 range, a grid range or developer metadata. */
 export const DataFilter = Schema.Union([
-  Schema.Struct({ a1_range: Range }),
-  Schema.Struct({ grid_range: GridRange }),
-  Schema.Struct({ developer_metadata_lookup: MetadataLookup }),
+  closed(Schema.Struct({ a1_range: Range })),
+  closed(Schema.Struct({ grid_range: GridRange })),
+  closed(Schema.Struct({ developer_metadata_lookup: MetadataLookup })),
 ]).annotate({
   description:
     "One of a1_range, grid_range, or developer_metadata_lookup (the cells the matching developer metadata is attached to).",

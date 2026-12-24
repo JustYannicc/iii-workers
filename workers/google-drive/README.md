@@ -118,7 +118,7 @@ What stays the person's own, or can be taken back, runs. What reaches others, ta
 | `::copy` | A Google Form | Google doesn't say whether the copy of a published form starts out taking answers. `google-forms` may, for its own `google-forms::forms::copy` | `google-drive::files::copy-any` |
 | `::copy` | Another file of Google's, such as a script or a site | Its copy may do or show more than the file | `google-drive::files::copy-any` |
 | `::copy` | A shortcut | It may point to any of these | The file it points to, by its own id |
-| `::upload` | Converting to a Google Sheet, unless the file is UTF-8 CSV or TSV without a function in it | A formula such as `=IMAGE(…)` sends what is in the sheet to an address. An Office file isn't looked into. `google-sheets` may, for its own `google-sheets::spreadsheets::import` | Upload it unconverted, then `google-drive::files::copy-any` with `convert_to` |
+| `::upload` | Converting to a Google Sheet, unless the file is UTF-8 CSV or TSV without a function in it | A formula such as `=IMAGE(…)` sends what is in the sheet to an address. An Office file isn't looked into | Upload it unconverted, then `google-drive::files::copy-any` with `convert_to` |
 | `google-drive::revisions::update` | Publishing a version or stopping that; no longer keeping a version for good | Anyone may read it; Drive may then delete it | `google-drive::revisions::update-any` |
 | `google-drive::drives::update` | A shared drive's restrictions and theme, and acting as an administrator | It changes what its people may do; the old theme cannot be read back | `google-drive::drives::update-any` |
 

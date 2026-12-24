@@ -1,6 +1,7 @@
 // Every function of the worker, served; the worker (index.ts) and the tests provide settings.
 import { serve } from "iii-effect";
 
+import { describing } from "./describing.ts";
 import { fileRoutes } from "./files.ts";
 import {
   batchClearValuesByDataFilterLive,
@@ -12,6 +13,7 @@ import {
   getDeveloperMetadataLive,
   searchDeveloperMetadataLive,
 } from "./metadata.ts";
+import { changeProtectionLive } from "./protection.ts";
 import { routes } from "./routes.ts";
 import {
   createSpreadsheetLive,
@@ -22,6 +24,7 @@ import {
 import {
   addTabLive,
   batchUpdateSpreadsheetLive,
+  copyAnyTabLive,
   copyTabLive,
   deleteTabLive,
   renameTabLive,
@@ -33,13 +36,12 @@ import {
   batchGetValuesLive,
   batchUpdateValuesLive,
   clearValuesLive,
-  describeAnyFormulaLive,
   getValuesLive,
   updateAnyFormulaLive,
   updateValuesLive,
 } from "./values.ts";
 
-export const served = serve(
+export const handlers = [
   readSpreadsheetLive,
   getSpreadsheetLive,
   getSpreadsheetByDataFilterLive,
@@ -50,13 +52,13 @@ export const served = serve(
   addTabLive,
   renameTabLive,
   deleteTabLive,
+  copyAnyTabLive,
   copyTabLive,
   getValuesLive,
   batchGetValuesLive,
   batchGetValuesByDataFilterLive,
   updateValuesLive,
   updateAnyFormulaLive,
-  describeAnyFormulaLive,
   batchUpdateValuesLive,
   batchUpdateValuesByDataFilterLive,
   appendValuesLive,
@@ -67,5 +69,9 @@ export const served = serve(
   searchDeveloperMetadataLive,
   ...routes,
   ...fileRoutes,
-  ...transferHandlers
-);
+  ...transferHandlers,
+  changeProtectionLive,
+  ...describing,
+] as const;
+
+export const served = serve(...handlers);

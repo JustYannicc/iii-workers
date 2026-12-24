@@ -4,6 +4,7 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { refusing } from "person-approval";
 
 import type { Failure } from "./contracts.ts";
 import {
@@ -35,6 +36,14 @@ const BROWSER =
 const SCRIPT =
   "the Apps Script API (script.googleapis.com, scopes script.projects and the script's own) as a google-apps-script service on connect, running a script bound to the spreadsheet";
 
+/** The refusal of a write that cannot act yet: its contract says why, this names the route. */
+export const notOffered = (
+  contract: { readonly refuses?: string | undefined },
+  capability: string,
+  route: string
+) => new NotOffered({ capability, reason: contract.refuses ?? "", route });
+
+/** A read Google's API does not offer: it fails saying why, and names the capability on the event. */
 export const refuse = <I, O>(
   contract: FunctionSpec<I, O, NotOffered | typeof Failure.Type>,
   capability: string,
@@ -49,19 +58,136 @@ export const refuse = <I, O>(
     })
   );
 
+export const restoreVersionLive = implement(
+  restoreVersion,
+  refusing(restoreVersion, () =>
+    notOffered(
+      restoreVersion,
+      "restore a version",
+      `${BROWSER}: File > Version history > Restore this version.`
+    )
+  )
+);
+export const nameVersionLive = implement(
+  nameVersion,
+  refusing(nameVersion, () =>
+    notOffered(
+      nameVersion,
+      "name a version",
+      `${BROWSER}: File > Version history > Name current version.`
+    )
+  )
+);
+export const createNamedFunctionLive = implement(
+  createNamedFunction,
+  refusing(createNamedFunction, () =>
+    notOffered(
+      createNamedFunction,
+      "add a named function",
+      `${BROWSER}: Data > Named functions > Add new function.`
+    )
+  )
+);
+export const insertImageLive = implement(
+  insertImage,
+  refusing(insertImage, () =>
+    notOffered(
+      insertImage,
+      "an image over cells",
+      `${SCRIPT} (Sheet.insertImage), or ${BROWSER}: Insert > Image > Insert image over cells.`
+    )
+  )
+);
+export const insertDrawingLive = implement(
+  insertDrawing,
+  refusing(insertDrawing, () =>
+    notOffered(insertDrawing, "a drawing", `${BROWSER}: Insert > Drawing.`)
+  )
+);
+export const createScriptLive = implement(
+  createScript,
+  refusing(createScript, () =>
+    notOffered(
+      createScript,
+      "an Apps Script project, macros, custom functions",
+      `${SCRIPT} (projects.create with parentId).`
+    )
+  )
+);
+export const linkFormLive = implement(
+  linkForm,
+  refusing(linkForm, () =>
+    notOffered(
+      linkForm,
+      "a form linked to the spreadsheet",
+      `${SCRIPT} (Form.setDestination), or ${BROWSER}: Tools > Create a new form.`
+    )
+  )
+);
+export const setNotificationsLive = implement(
+  setNotifications,
+  refusing(setNotifications, () =>
+    notOffered(
+      setNotifications,
+      "notification settings",
+      `${BROWSER}: Tools > Notification settings.`
+    )
+  )
+);
+export const askGeminiLive = implement(
+  askGemini,
+  refusing(askGemini, () =>
+    notOffered(
+      askGemini,
+      "Gemini in Sheets",
+      `${BROWSER}: the Gemini side panel, on an account with Gemini for Workspace.`
+    )
+  )
+);
+export const extractChipsLive = implement(
+  extractChips,
+  refusing(extractChips, () =>
+    notOffered(
+      extractChips,
+      "data extraction from smart chips",
+      `${BROWSER}: Data > Data extraction.`
+    )
+  )
+);
+export const publishSpreadsheetLive = implement(
+  publishSpreadsheet,
+  refusing(publishSpreadsheet, () =>
+    notOffered(
+      publishSpreadsheet,
+      "publish to the web",
+      "google-drive::revisions::list, then google-drive::revisions::update-any on the latest, which asks the person."
+    )
+  )
+);
+export const createTimelineLive = implement(
+  createTimeline,
+  refusing(createTimeline, () =>
+    notOffered(
+      createTimeline,
+      "a timeline view",
+      `${BROWSER}: Insert > Timeline.`
+    )
+  )
+);
+export const installAddOnLive = implement(
+  installAddOn,
+  refusing(installAddOn, () =>
+    notOffered(
+      installAddOn,
+      "an add-on",
+      `${BROWSER}: Extensions > Add-ons > Get add-ons.`
+    )
+  )
+);
+
 export const routes = [
-  refuse(
-    restoreVersion,
-    "restore a version",
-    "Drive's revisions API lists a spreadsheet's versions and exports them, but cannot make one current again.",
-    `${BROWSER}: File > Version history > Restore this version.`
-  ),
-  refuse(
-    nameVersion,
-    "name a version",
-    "Neither the Sheets nor the Drive API can name a version of a Google Sheet.",
-    `${BROWSER}: File > Version history > Name current version.`
-  ),
+  restoreVersionLive,
+  nameVersionLive,
   refuse(
     cellHistory,
     "a cell's edit history",
@@ -74,82 +200,27 @@ export const routes = [
     "The Sheets API does not read named functions.",
     `${BROWSER}: Data > Named functions.`
   ),
-  refuse(
-    createNamedFunction,
-    "add a named function",
-    "The Sheets API does not write named functions.",
-    `${BROWSER}: Data > Named functions > Add new function.`
-  ),
-  refuse(
-    insertImage,
-    "an image over cells",
-    "The Sheets API places charts over cells but not images; Apps Script's Sheet.insertImage does, behind a second origin. An image in a cell works now: =IMAGE(url) through google-sheets::values::update with USER_ENTERED.",
-    `${SCRIPT} (Sheet.insertImage), or ${BROWSER}: Insert > Image > Insert image over cells.`
-  ),
-  refuse(
-    insertDrawing,
-    "a drawing",
-    "Google's APIs do not make drawings in a spreadsheet.",
-    `${BROWSER}: Insert > Drawing.`
-  ),
-  refuse(
-    createScript,
-    "an Apps Script project, macros, custom functions",
-    "The Apps Script API makes a project bound to a spreadsheet (projects.create with parentId), but it lives at script.googleapis.com, a second origin connect cannot send to from this service, and needs the script.projects scope this worker does not ask for.",
-    `${SCRIPT} (projects.create with parentId).`
-  ),
-  refuse(
-    linkForm,
-    "a form linked to the spreadsheet",
-    "The Forms API makes forms but cannot set where their responses go; Apps Script's Form.setDestination can, behind a second origin.",
-    `${SCRIPT} (Form.setDestination), or ${BROWSER}: Tools > Create a new form.`
-  ),
-  refuse(
-    setNotifications,
-    "notification settings",
-    "Google's APIs do not offer a spreadsheet's notification rules.",
-    `${BROWSER}: Tools > Notification settings.`
-  ),
+  createNamedFunctionLive,
+  insertImageLive,
+  insertDrawingLive,
+  createScriptLive,
+  linkFormLive,
+  setNotificationsLive,
   refuse(
     checkSpelling,
     "spelling",
     "Google's APIs do not offer the spell check.",
     `${BROWSER}: Tools > Spelling > Spell check.`
   ),
-  refuse(
-    askGemini,
-    "Gemini in Sheets",
-    "Gemini in Sheets has no API; the Gemini API cannot open the person's spreadsheet as the side panel does.",
-    `${BROWSER}: the Gemini side panel, on an account with Gemini for Workspace.`
-  ),
-  refuse(
-    extractChips,
-    "data extraction from smart chips",
-    "The Sheets API reads and writes chips, but not the data extraction columns.",
-    `${BROWSER}: Data > Data extraction.`
-  ),
-  refuse(
-    publishSpreadsheet,
-    "publish to the web",
-    "Publishing is Drive's (revisions.update with published), which needs a Drive scope this worker does not ask for.",
-    "google-drive, which holds Drive's scopes: revisions.list, then revisions.update { published, publishAuto } on the latest revision."
-  ),
+  askGeminiLive,
+  extractChipsLive,
+  publishSpreadsheetLive,
   refuse(
     getActivity,
     "the activity dashboard",
     "Google's APIs do not offer who viewed a spreadsheet; the Drive Activity API reports edits and moves, not views.",
     `${BROWSER}: Tools > Activity dashboard.`
   ),
-  refuse(
-    createTimeline,
-    "a timeline view",
-    "The Sheets API does not make timeline views.",
-    `${BROWSER}: Insert > Timeline.`
-  ),
-  refuse(
-    installAddOn,
-    "an add-on",
-    "Google's APIs do not install Workspace Marketplace add-ons for a person.",
-    `${BROWSER}: Extensions > Add-ons > Get add-ons.`
-  ),
+  createTimelineLive,
+  installAddOnLive,
 ] as const;

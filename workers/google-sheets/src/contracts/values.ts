@@ -1,13 +1,10 @@
 // The values of a spreadsheet's cells: read, written, appended and cleared, by A1 range or by
 // data filter (a grid range, or where developer metadata is attached).
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { asking, change, closed } from "google-suite/asking";
+import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
-import {
-  describeContract,
-  describeId,
-  NeedsPersonApproval,
-} from "person-approval/contract";
 
 import {
   account,
@@ -15,11 +12,14 @@ import {
   DataFilter,
   DataFilters,
   date_time_render_option,
+  edited_spreadsheet_id,
   Failure,
   major_dimension,
   Range,
   Ranges,
+  reachingFormulas,
   spreadsheet_id,
+  spreadsheet_title,
   staysInSheet,
   Updated,
   UpdatedAll,
@@ -79,8 +79,7 @@ export const batchGetValuesByDataFilter = defineFunction({
   output: Schema.Struct({ ranges: Schema.Array(Values) }),
 });
 
-export const updateValues = defineFunction({
-  ...writes,
+export const updateValues = change({
   description:
     "Overwrites the cells of one range of a spreadsheet with rows of values, starting at its first cell. A range's first cell is enough.",
   error: Failure,
@@ -90,37 +89,67 @@ export const updateValues = defineFunction({
     major_dimension,
     range: Range,
     rows: WrittenRows,
-    spreadsheet_id,
+    spreadsheet_id: edited_spreadsheet_id,
     value_input_option,
   }).check(staysInSheet),
   output: Updated,
 });
 
-const ANY_FORMULA = { id: "google-sheets::values::update-any-formula" };
+/** How many of the other cells the line names. */
+const NAMED_CELLS = 3;
+
+const typedCells = (rows: typeof WrittenRows.Type, most: number) => {
+  const reaching = reachingFormulas(rows);
+  const others = rows
+    .flat()
+    .filter(
+      (cell) => cell !== null && !reaching.some((formula) => formula === cell)
+    );
+  const more = others.length - NAMED_CELLS;
+  const named = others
+    .slice(0, NAMED_CELLS)
+    .map((cell) => quoted(String(cell), most))
+    .join(", ");
+  return [
+    ...(reaching.length === 0
+      ? []
+      : [
+          `the formula${reaching.length === 1 ? "" : "s"} ${reaching.map(whole).join(", ")}, which may send cells elsewhere`,
+        ]),
+    ...(others.length === 0
+      ? []
+      : [`${named}${more > 0 ? ` and ${more} more cells` : ""}`]),
+  ].join("; ");
+};
+
 /**
  * What a formula sends and to whom cannot be told for every function a spreadsheet may have, so
  * this is a send, and the person reads the formulas before one runs.
  */
-export const updateAnyFormula = defineFunction({
-  ...ANY_FORMULA,
-  approvalDescribe: describeId(ANY_FORMULA),
-  description:
-    "Overwrites the cells of one range as if typed, with formulas that may reach outside the spreadsheet: IMAGE, IMPORTRANGE, IMPORTXML and the like, a script's function, or a name in another language. It runs only after the person approves exactly this call.",
-  error: Schema.Union([Failure, NeedsPersonApproval]),
-  input: Schema.Struct({
-    account,
-    major_dimension,
-    range: Range,
-    rows: WrittenRows,
-    spreadsheet_id,
-  }),
-  onBehalf: "sends",
-  output: Updated,
-});
-export const describeAnyFormula = describeContract(updateAnyFormula);
+export const { contract: updateAnyFormula, describe: describeAnyFormula } =
+  asking({
+    description:
+      "Overwrites the cells of one range as if typed, with formulas that may reach outside the spreadsheet: IMAGE, IMPORTRANGE, IMPORTXML and the like, a script's function, or a name in another language.",
+    error: Failure,
+    id: "google-sheets::values::update-any-formula",
+    input: Schema.Struct({
+      account,
+      major_dimension,
+      range: Range,
+      rows: WrittenRows,
+      spreadsheet_id: edited_spreadsheet_id,
+      spreadsheet_title,
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Type into ${whole(input.range)} of the Google Sheet ${whole(input.spreadsheet_title)}, over what is there${input.major_dimension === "COLUMNS" ? ", column by column" : ""}: ${typedCells(input.rows, most)}`,
+        input.account
+      ),
+    output: Updated,
+  });
 
-export const batchUpdateValues = defineFunction({
-  ...writes,
+export const batchUpdateValues = change({
   description:
     "Overwrites the cells of several ranges of a spreadsheet in one request.",
   error: Failure,
@@ -128,16 +157,17 @@ export const batchUpdateValues = defineFunction({
   input: Schema.Struct({
     account,
     data: Schema.Array(
-      Schema.Struct({ major_dimension, range: Range, rows: WrittenRows })
+      closed(
+        Schema.Struct({ major_dimension, range: Range, rows: WrittenRows })
+      )
     ).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
-    spreadsheet_id,
+    spreadsheet_id: edited_spreadsheet_id,
     value_input_option,
   }).check(staysInSheet),
   output: UpdatedAll,
 });
 
-export const batchUpdateValuesByDataFilter = defineFunction({
-  ...writes,
+export const batchUpdateValuesByDataFilter = change({
   description:
     "Overwrites the cells each data filter selects, starting at its first cell, in one request.",
   error: Failure,
@@ -145,20 +175,21 @@ export const batchUpdateValuesByDataFilter = defineFunction({
   input: Schema.Struct({
     account,
     data: Schema.Array(
-      Schema.Struct({
-        data_filter: DataFilter,
-        major_dimension,
-        rows: WrittenRows,
-      })
+      closed(
+        Schema.Struct({
+          data_filter: DataFilter,
+          major_dimension,
+          rows: WrittenRows,
+        })
+      )
     ).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
-    spreadsheet_id,
+    spreadsheet_id: edited_spreadsheet_id,
     value_input_option,
   }).check(staysInSheet),
   output: UpdatedAll,
 });
 
-export const appendValues = defineFunction({
-  ...writes,
+export const appendValues = change({
   description:
     "Adds rows after the last row of the table in range: a tab's name, or the table's range. The rows go below whatever table Google finds there.",
   error: Failure,
@@ -173,7 +204,7 @@ export const appendValues = defineFunction({
     ),
     range: Range,
     rows: WrittenRows,
-    spreadsheet_id,
+    spreadsheet_id: edited_spreadsheet_id,
     value_input_option,
   }).check(staysInSheet),
   output: Schema.Struct({
@@ -185,35 +216,44 @@ export const appendValues = defineFunction({
   }),
 });
 
-export const clearValues = defineFunction({
-  ...writes,
+export const clearValues = change({
   description:
     "Empties the cells of one range of a spreadsheet. Their formatting stays.",
   error: Failure,
   id: "google-sheets::values::clear",
-  input: Schema.Struct({ account, range: Range, spreadsheet_id }),
+  input: Schema.Struct({
+    account,
+    range: Range,
+    spreadsheet_id: edited_spreadsheet_id,
+  }),
   output: Schema.Struct({
     cleared_range: Schema.String,
     spreadsheet_id: Schema.String,
   }),
 });
 
-export const batchClearValues = defineFunction({
-  ...writes,
+export const batchClearValues = change({
   description:
     "Empties the cells of several ranges of a spreadsheet in one request. Their formatting stays.",
   error: Failure,
   id: "google-sheets::values::batch-clear",
-  input: Schema.Struct({ account, ranges: Ranges, spreadsheet_id }),
+  input: Schema.Struct({
+    account,
+    ranges: Ranges,
+    spreadsheet_id: edited_spreadsheet_id,
+  }),
   output: Cleared,
 });
 
-export const batchClearValuesByDataFilter = defineFunction({
-  ...writes,
+export const batchClearValuesByDataFilter = change({
   description:
     "Empties the cells data filters select, in one request. Their formatting stays.",
   error: Failure,
   id: "google-sheets::values::batch-clear-by-data-filter",
-  input: Schema.Struct({ account, data_filters: DataFilters, spreadsheet_id }),
+  input: Schema.Struct({
+    account,
+    data_filters: DataFilters,
+    spreadsheet_id: edited_spreadsheet_id,
+  }),
   output: Cleared,
 });
