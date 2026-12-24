@@ -4,18 +4,19 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# A stack of nine commits, each on top of the one before; L0 is main.
+# A stack of ten commits, each on top of the one before; L0 is main.
 env:
   L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6ccf1cdbb3f901b2248d90c65bb2937f54e2d6c5
   L4: 466eafe30396ec3e88279a99a489d4dca176f39a
-  L5: d062e5bb3ab082e379bac95e49f5d3b3123868a8
-  L6: 6f80d43cc056bb3c770c1122b9023978f88499dd
-  L7: 7f2a8159d528e5ad28e933506262f1de75e235f6
-  L8: 4cd85369ff5daf11c6b1bf34d90dafc03984f837
-  L9: cabdb8ff439578aaf4aeaa67fb0dca99ddaf4206
+  L5: f8af8367ee54c3a879572e72fcca3c4e4d5ff265
+  L6: c451670911dfc90ab88e0d8dde183a7d34cdf11f
+  L7: f61db80c700acdc7c446d20855ac4e98a5dd8597
+  L8: 00b444d53d2f0fa24293882879d82c514e435c49
+  L9: 8a352f21c2b2b6dba52733a3449b17cc6e91adec
+  L10: 74be5c3ba43e43d7a86c6d1ff3b63607066948ab
 
 jobs:
   test:
@@ -25,18 +26,18 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: checks, layers: "1 2 3 4 5 6 7 8 9", kind: checks }
+          - { name: checks, layers: "1 2 3 4 5 6 7 8 9 10", kind: checks }
           - { name: web, layers: "2 8", kind: web }
           - { name: fails-first, layers: "3 4", kind: fails_first, pages: "llm-router provider-openai", engine: true }
           - { name: llm-router, layers: "1 2 3 4 5 7", kind: router, pages: llm-router, engine: true }
           - { name: harness, layers: "2 5", kind: harness, pages: harness, engine: true }
           - { name: provider-openai, layers: "1 2 4 7", kind: crates, crates: provider-openai, pages: "llm-router provider-openai", engine: true }
           - { name: anthropic-codex, layers: "1 2 3 7 8", kind: crates, crates: "provider-anthropic provider-openai-codex", pages: "llm-router provider-anthropic provider-openai-codex", engine: true }
-          - { name: claude-code-acp, layers: "2 6 7 9", kind: crates, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: providers-a, layers: "2 7", kind: crates, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
-          - { name: providers-b, layers: "2 7", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
-          - { name: contracts-a, layers: "1 2 3 4 5 6 7", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
-          - { name: contracts-b, layers: "1 2 3 4 5 7 8", kind: contracts, crates: "provider-openai provider-openai-codex provider-openrouter provider-xai provider-zai", pages: all-providers, engine: true }
+          - { name: claude-code-acp, layers: "2 6 7 9 10", kind: crates, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: providers-a, layers: "2 7 10", kind: crates, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
+          - { name: providers-b, layers: "2 7 10", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
+          - { name: contracts-a, layers: "1 2 3 4 5 6 7 10", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
+          - { name: contracts-b, layers: "1 2 3 4 5 7 8 10", kind: contracts, crates: "provider-openai provider-openai-codex provider-openrouter provider-xai provider-zai", pages: all-providers, engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -52,9 +53,9 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 80 https://github.com/JustYannicc/workers.git "$L9"
+          git init -q . && git fetch -q --depth 80 https://github.com/JustYannicc/workers.git "$L10"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
-          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L9"
+          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L10"
       - name: Build the pages the crates carry
         if: matrix.pages
         run: |
@@ -120,7 +121,7 @@ jobs:
             for worker in $(sed -n 's/^changed_workers=//p' "$RUNNER_TEMP/found" | jq -r '.[]'); do
               step "$worker is valid" python3 .github/scripts/validate_worker.py --worker "$worker" --base-ref "$before" --source-changed "$source_changed"
             done
-            case $n in 3|9)
+            case $n in 3|10)
               step "script tests" pytest -q -n auto .github/scripts/tests/ ade/web/e2e/test_namespaced_provider_ports.py kits/app-skills/tests/
               step actionlint /tmp/actionlint ;;
             esac
@@ -150,7 +151,7 @@ jobs:
           crates() {
             for name in $CRATES; do
               # Only what this layer or the shared router under it changed.
-              if git diff --quiet "$before" HEAD -- "$name" llm-router; then echo "RESULT L$n $name: unchanged, not run"; continue; fi
+              if git diff --quiet "$before" HEAD -- "$name" llm-router/src llm-router/model-manifest.json; then echo "RESULT L$n $name: unchanged, not run"; continue; fi
               if [ "$name" = acp-client ] && [ "$n" != 9 ]; then continue; fi
               lint "$name"
               step "$name tests" crate "$name" cargo test --locked --all-features --no-fail-fast -- --show-output --test-threads=1
@@ -158,7 +159,7 @@ jobs:
           }
           contracts() {
             for name in $CRATES; do
-              if git diff --quiet "$before" HEAD -- "$name" llm-router; then echo "RESULT L$n $name contract: unchanged, not run"; continue; fi
+              if git diff --quiet "$before" HEAD -- "$name" llm-router/src llm-router/model-manifest.json; then echo "RESULT L$n $name contract: unchanged, not run"; continue; fi
               step "$name contract" cargo test --locked --manifest-path crates/provider-integration-testkit/Cargo.toml --features "$name" tests::provider_contract -- --ignored --exact --nocapture
               if [ "$name" = provider-openai-codex ] && { [ "$n" = 1 ] || [ "$n" = 8 ]; }; then
                 step "codex login" cargo test --locked --manifest-path crates/provider-integration-testkit/Cargo.toml --features "$name" codex_login -- --ignored --nocapture
