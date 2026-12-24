@@ -1,0 +1,32 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      COMMIT: 43399b394c3462a8052590a252e43033a43c502a
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Test, format and Clippy
+        working-directory: crates/connection-owner
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          failed=0
+          cargo test --locked --no-fail-fast || failed=1
+          for n in 1 2 3 4 5; do cargo test --locked --quiet || failed=1; done
+          cargo clippy --locked --all-targets -- -D warnings || failed=1
+          cargo fmt -- --check || failed=1
+          exit $failed
