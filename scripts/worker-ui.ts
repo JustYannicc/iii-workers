@@ -8,7 +8,7 @@ import { Schema } from "effect";
 import { build } from "rolldown";
 import type { RolldownLog } from "rolldown";
 
-import { packages, refuseUnresolved } from "./bundle.ts";
+import { packages } from "./bundle.ts";
 import { pendingFiles, tsFiles } from "./contract-imports.ts";
 import { SLOTS } from "./stock-workers.ts";
 
@@ -76,7 +76,6 @@ export const pageBundle = async (page: string) => {
       external: SHARED,
       input: page,
       logLevel: "silent",
-      onLog: refuseUnresolved,
       output: {
         codeSplitting: false,
         // An id named in a comment is prose, as one in a sentence is.

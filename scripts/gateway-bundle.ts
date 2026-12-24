@@ -175,12 +175,11 @@ const hiddenLoads = (code: string, file: string): string[] => {
   return found;
 };
 
-// A load of a module written out, which the graph names.
-const PLAIN_LOAD =
-  /(?<![\w$.])(?:require|import)\s*\(\s*(?:"[^"\\\n]*"|'[^'\\\n]*')\s*\)/gu;
-// What is left when every load is plain: no `require`, no `import(`, not spelled with escapes or
-// with a comment before its bracket either.
-const OTHER_LOAD = /\brequire\b|\bimport\s*[(/]|\\u(?:\{0*|00)[67]/iu;
+// What a file that may load something hidden holds somewhere: `require`, an `import` that is a call
+// (`import(`, `import.defer(`, a comment in between), or either spelled with escapes. A static import
+// and `import.meta` are neither.
+const MAY_LOAD =
+  /\brequire\b|\bimport\s*(?:[(/]|\.(?!meta\b))|\\u(?:\{0*|00)[67]/iu;
 
 /** Every module of the graph is checked, what tree-shaking leaves out of the bundle too. */
 export const gatewayBundle: Plugin = {
@@ -191,8 +190,8 @@ export const gatewayBundle: Plugin = {
       if (id === RUNTIME_MODULE_ID || !/^[jt]sx?$/u.test(moduleType)) {
         return;
       }
-      // Most files load only plainly, and parsing every one would take most of the build.
-      if (!OTHER_LOAD.test(code.replaceAll(PLAIN_LOAD, ""))) {
+      // Most files only import statically, which the graph names; the others are parsed.
+      if (!MAY_LOAD.test(code)) {
         return;
       }
       const hidden = hiddenLoads(code, id.replace(/[?#].*$/u, ""));
