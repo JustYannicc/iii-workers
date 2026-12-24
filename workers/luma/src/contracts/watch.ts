@@ -149,6 +149,8 @@ export const removeWatch = defineFunction({
     "Stops watching a calendar, Discover page or event, and hands the watch back with its note: luma::watch::add with its id and note watches it again; leave note out when it is null.",
   error: LookUnavailable,
   id: "luma::watch::remove",
+  keeps:
+    "The answer has the watch with its note, and luma::watch::add watches it again.",
   onBehalf: "nobody_else",
   input: Schema.Struct({ id: WatchId }),
   output: Schema.Struct({
