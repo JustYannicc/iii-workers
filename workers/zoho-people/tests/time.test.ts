@@ -10,7 +10,7 @@ import {
   listTimeLogs,
   updateTimeLog,
 } from "../src/contracts.ts";
-import { standIn, zoho } from "./stand-in.ts";
+import { NO_TIMESHEET, TIMESHEETS, standIn, zoho } from "./stand-in.ts";
 
 const TIME_LOGS = {
   response: {
@@ -114,29 +114,32 @@ test("more than a month of time logs is refused before anything is sent, as Zoho
   assert.deepEqual(sent, []);
 });
 
+const LOGGED = zoho({
+  response: { result: [{ timeLogId: "900000000000000011" }], status: 0 },
+});
+
 test("logging time sends hours or a range, never both", async () => {
-  const { run, sent } = standIn(
-    zoho({
-      response: { result: [{ timeLogId: "900000000000000011" }], status: 0 },
-    })
+  const { run, sent } = standIn((request) =>
+    request.path === TIMESHEETS ? NO_TIMESHEET : LOGGED
   );
   const logged = await run(
     call(createTimeLog, {
       billable: false,
       date: "2026-03-05",
       description: "Release review",
-      hours: 2.5,
+      hours: 1.33,
       job_id: "900000000000000002",
     })
   );
   assert.ok(logged._tag === "Success");
   assert.deepEqual(logged.success, { id: "900000000000000011" });
-  assert.equal(sent[0]?.method, "POST");
-  assert.deepEqual(sent[0]?.query, {
+  assert.equal(sent[1]?.method, "POST");
+  assert.deepEqual(sent[1]?.query, {
     billingStatus: "non-billable",
     dateFormat: "yyyy-MM-dd",
     description: "Release review",
-    hours: "2.5",
+    // To the minute, as Zoho answers it again: 1:20 comes back as 1.33.
+    hours: "1:20",
     jobId: "900000000000000002",
     user: "ada@example.com",
     workDate: "2026-03-05",
@@ -146,6 +149,8 @@ test("logging time sends hours or a range, never both", async () => {
     { from: "08:00" },
     {},
     { from: "10:00", to: "09:00" },
+    { hours: -1 },
+    { hours: 25 },
   ];
   const refused = await Promise.all(
     wrong.map(
@@ -158,12 +163,9 @@ test("logging time sends hours or a range, never both", async () => {
   for (const [index, each] of refused.entries()) {
     assert.ok(each._tag === "Failure", JSON.stringify(wrong[index]));
   }
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 2);
 });
 
-const LOGGED = zoho({
-  response: { result: [{ timeLogId: "900000000000000011" }], status: 0 },
-});
 const time = { date: "2026-03-05", hours: 1, job_id: "1" };
 const change = { employee: "grace@example.com", hours: 2, id: "7" };
 

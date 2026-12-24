@@ -72,11 +72,15 @@ const submitted = (
 
 /** The person's own time log, once Zoho said too that it is not submitted or approved. */
 export const ownOpenTimeLog = Effect.fn("zoho-people.ownOpenTimeLog")(
-  function* ownOpenTimeLog(account: string | undefined, id: string) {
+  function* ownOpenTimeLog(
+    account: string | undefined,
+    id: string,
+    is: "time_log" | "timer" = "time_log"
+  ) {
     const row = yield* timeLogOwnedBy({ account, id });
     const approval = submitted(string(row.approvalStatus));
     if (approval !== undefined) {
-      return yield* new AlreadySubmitted({ approval, time_log_id: id });
+      return yield* new AlreadySubmitted({ approval, is, time_log_id: id });
     }
     return row;
   }
@@ -129,23 +133,24 @@ export const dayNotSubmitted = Effect.fn("zoho-people.dayNotSubmitted")(
     const [approval] =
       sheets.length < MOST ? states : [...states, "not_said" as const];
     if (approval !== undefined) {
-      return yield* new AlreadySubmitted({ approval, date });
+      return yield* new AlreadySubmitted({ approval, date, is: "day" });
     }
   }
 );
+
+/** A timer made the time log, or runs on it: Zoho's type 2, made of the stretches it ran. */
+export const isTimed = (row: typeof Row.Type) =>
+  row.timerLog === true ||
+  String(row.type) === "2" ||
+  row.isCurrentlyRunning === true;
 
 /** Fails unless it is the person's own timer, and not submitted: a time log of theirs a timer made. */
 export const ownTimer = Effect.fn("zoho-people.ownTimer")(function* ownTimer(
   input: { readonly account?: string; readonly time_log_id: string },
   toResume: boolean
 ) {
-  const row = yield* ownOpenTimeLog(input.account, input.time_log_id);
-  // Zoho's type 2 is a time log made by a timer.
-  const timed =
-    row.timerLog === true ||
-    String(row.type) === "2" ||
-    row.isCurrentlyRunning === true;
-  if (!timed) {
+  const row = yield* ownOpenTimeLog(input.account, input.time_log_id, "timer");
+  if (!isTimed(row)) {
     return yield* new NotTheirTime({
       time_log_id: input.time_log_id,
       why: "not_a_timer",

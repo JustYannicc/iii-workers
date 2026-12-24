@@ -11,6 +11,8 @@ export const { Failure, account } = service;
 
 const NOT_THEIRS = {
   not_a_timer: "was not made by a timer",
+  made_by_a_timer:
+    "was made by a timer, and Zoho does not say what becomes of its stretches when its day or length changes",
   not_paused: "has its timer running already, or Zoho did not say",
   other_employee: "is under another address than the employee's named",
   owner_not_said: "was not found, or Zoho did not say whose it is",
@@ -29,6 +31,7 @@ export class NotTheirTime extends Schema.TaggedError<NotTheirTime>()(
       "other_employee",
       "owner_not_said",
       "not_a_timer",
+      "made_by_a_timer",
       "not_paused",
       "unreadable",
     ]),

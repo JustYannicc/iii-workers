@@ -119,8 +119,8 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `zoho-people::attendance::regularize` | Ask for a past day to be corrected |
 | `zoho-people::attendance::break-start`, `::break-end` | Start or end a break (refuses until its route is built) |
 | `zoho-people::time-logs::list` | Time logged over at most 31 days |
-| `zoho-people::time-logs::create` | Log the person's own time |
-| `zoho-people::time-logs::update`, `::delete` | Change a time log of the person's own, handing back what it was in `before`, or remove some for good, handing back the same (two or three at a time: the person reads each one's day, job and hours). Whether Zoho refuses the id of somebody else's log is not documented, so the worker reads whose each one is first and refuses any other with `NotTheirTime`. `::update` also refuses one that is waiting for approval or approved, with `AlreadySubmitted` |
+| `zoho-people::time-logs::create` | Log the person's own time, on a day in no timesheet that is waiting for approval or approved (`AlreadySubmitted`) |
+| `zoho-people::time-logs::update`, `::delete` | Change a time log of the person's own, handing back what it was in `before`, or remove some for good, handing back the same (two or three at a time: the person reads each one's day, job and hours). Whether Zoho refuses the id of somebody else's log is not documented, so the worker reads whose each one is first and refuses any other with `NotTheirTime`. `::update` also refuses one that is waiting for approval or approved, or a move onto a day in such a timesheet, with `AlreadySubmitted`, and leaves the day and length of one a timer made alone. Hours go to Zoho to the minute, so what `before` says sets them back exactly |
 | `zoho-people::time-logs::create-for`, `::update-for` | Log or change another employee's time, where the account may; each call runs only once the person approved exactly it, and `::update-for` only on a time log that is that employee's. The person's own time that is already submitted is changed here too, with their own address as `employee` |
 | `zoho-people::timers::get`, `::start`, `::pause`, `::resume` | The running timer, and running one; Zoho's stop is a pause. `::pause` and `::resume` read whose the timer is first and refuse any but the person's own with `NotTheirTime`, and one whose time is waiting for approval or approved with `AlreadySubmitted`; `::resume` runs only one that is not running. `::start` reads the person's timesheets around the day first and refuses one in a submitted or approved timesheet the same way |
 | `zoho-people::jobs::list`, `zoho-people::projects::list`, `zoho-people::clients::list` | What time is logged against |
@@ -153,15 +153,15 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `UnexpectedAnswer` | Zoho answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `NeedsPersonApproval` | The person has not approved exactly this call | Ask through the approval gate; do not retry it unasked |
 | `NotWhatWasApproved` | What the call names reads otherwise in Zoho People, is somebody else's, or was not found (`what`, `reason`); nothing was changed | List it again, and ask with what it says now |
-| `AlreadySubmitted` | The time log, or the timesheet over the day a timer would start on, is waiting for approval or approved, or Zoho did not say (`approval`); nothing was changed | Ask the person, and use `time-logs::update-for`, or `::create-for` for a new log, with their own address as `employee`: each runs once they approve the call |
-| `NotTheirTime` | The time log is under another address than the account's (or than the employee's named), was not made by a timer or runs already (`timers::pause`, `::resume`), or Zoho did not say whose it is or not all of what it was (`why`); nothing was changed | Take the id from `time-logs::list` or `timers::get`; another employee's log is changed with `time-logs::update-for`. `unreadable`: change it in Zoho People |
+| `AlreadySubmitted` | The time log, or the timesheet over the day time would go on, is waiting for approval or approved, or Zoho did not say (`approval`); nothing was changed | Ask the person, and use `time-logs::update-for`, or `::create-for` for a new log, with their own address as `employee`: each runs once they approve the call. A timer's is paused or resumed once they withdrew the timesheet in Zoho People |
+| `NotTheirTime` | The time log is under another address than the account's (or than the employee's named), was not made by a timer or runs already (`timers::pause`, `::resume`), was made by one (a new day or length), or Zoho did not say whose it is or not all of what it was (`why`); nothing was changed | Take the id from `time-logs::list` or `timers::get`; another employee's log is changed with `time-logs::update-for`. `unreadable`: change it in Zoho People |
 | `NeedsAnotherRoute` | Zoho's API cannot do this; its route is named and not built yet | The person does it in Zoho People's web app |
 | `BrowserUnavailable` | The browser worker is not running or could not open the page | Start `browser`; try again |
 | `WebSignInRequired` | The browser worker is not signed in to Zoho as this account | The person runs `pages::sign-in` once |
 
 ## Permissions
 
-Reads are open to agents without approval. `time-logs::create`, `time-logs::update`, `timers::start`, `::pause` and `::resume` touch only the person's own time, refuse anybody else's, and run without asking; all but `::create` also refuse time that is submitted or approved. `pages::sign-in` does too: only the person can finish it.
+Reads are open to agents without approval. `time-logs::create`, `time-logs::update`, `timers::start`, `::pause` and `::resume` touch only the person's own time, refuse anybody else's, and run without asking. Each also refuses time that is submitted or approved, and to put time on a day in a timesheet that is. `pages::sign-in` does too: only the person can finish it.
 
 Every other write goes to an approver or a colleague, or changes the employer's record, so the worker holds it to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. The person reads one line, for example:
 
@@ -208,7 +208,7 @@ pnpm engine stop
 | `src/contracts/asking.ts`, `src/words.ts`, `src/describing.ts` | A contract that asks, its line, and the lines served |
 | `src/pages.ts`, `src/web/browser.ts` | The handlers on the web app, through iii's browser worker |
 | `src/routes.ts` | The functions that wait for another route |
-| `src/owner.ts` | Whose a time log is, read before one is changed |
+| `src/owner.ts` | Whose a time log is, and whether it or its day was submitted, read before one is changed |
 | `src/employees.ts` | An employee by email, and their leave types |
 | `src/people.ts`, `src/answers.ts`, `src/dates.ts` | One request, Zoho's answers with their 18-digit ids kept exact, dates both ways |
 | `src/settings.ts` | The settings |

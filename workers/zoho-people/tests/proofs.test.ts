@@ -171,6 +171,7 @@ for (const [which, more, reason] of [
 
 test("more time logs than the person can read in one line are refused before anyone is asked", async () => {
   const time_logs = Array.from({ length: 5 }, (_, at) => ({
+    approval_now: "notsubmitted",
     date: "2026-03-05",
     hours: 1.5,
     id: `90000000000000001${at}`,
