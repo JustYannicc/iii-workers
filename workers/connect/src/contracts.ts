@@ -15,6 +15,7 @@ import {
   AccountLabel,
   AccountNotFound,
   AnswerTooLarge,
+  RedirectHost,
   ServiceUnavailable,
   SignInRequired,
   slug,
@@ -5079,9 +5080,9 @@ export const request = defineFunction({
     }),
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     redirects: Schema.optionalKey(
-      Schema.Literal("away").annotate({
+      Schema.Literals(["away", "none"]).annotate({
         description:
-          "Follow a redirect only once it leaves the service, where nothing of the credential goes, and never with what a write carries. One within the service is not followed: the answer names it in redirect. For a caller that has its own rules for a path, which hold for that one too. Without it, connect follows both. Not with media, sign or target, nor for a service that lists discovered origins.",
+          "Which redirects to follow, for a caller that has its own rules. away: only one that leaves the service, where nothing of the credential goes, and never with what a write carries; one within the service is the answer, which names it in redirect. Not with media, sign or target, nor for a service that lists discovered origins. none: none at all, so that any redirect is the answer; redirect names one within the service, redirect_host the host of one that leaves it. Without it, connect follows both.",
       })
     ),
     service: ServiceId,
@@ -5164,7 +5165,13 @@ export const request = defineFunction({
     redirect: Schema.optionalKey(
       Schema.NullOr(Schema.String).annotate({
         description:
-          "For a request with redirects away: the path and query within the service that this answer redirects to, which was not followed, or null when there is none. Absent when connect did not hold to redirects: such an answer may come from another path than the one asked for.",
+          "For a request with redirects: the path and query within the service that this answer redirects to, which was not followed, or null when there is none. Absent when connect did not hold to redirects: such an answer may come from another path than the one asked for.",
+      })
+    ),
+    redirect_host: Schema.optionalKey(
+      Schema.NullOr(RedirectHost).annotate({
+        description:
+          "For a request with redirects none: the other host that this answer redirects to, which was not followed, or null when it redirects to no other host or to none with a name on the internet.",
       })
     ),
     status: Schema.Int,

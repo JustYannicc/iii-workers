@@ -84,6 +84,22 @@ export class AnswerTooLarge extends Schema.TaggedError<AnswerTooLarge>()(
   }
 }
 
+/** Names kept for this machine, a home or office network or a tailnet. */
+const NEAR_NAME =
+  /(?:^|\.)(?:localhost|local|localdomain|internal|intranet|private|corp|home|lan|home\.arpa|ts\.net|fritz\.box)$/u;
+
+/**
+ * The name of a host on the internet, as a redirect may name one: letters, digits, dashes and dots,
+ * never an address of a machine or a name kept for a near network, and nothing of a path or a query.
+ */
+export const RedirectHost = Schema.String.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(/^(?:[a-z0-9-]{1,63}\.)+[a-z][a-z0-9-]{1,62}$/u),
+  Schema.makeFilter((host: string) =>
+    NEAR_NAME.test(host) ? "a name of a near network is not given" : undefined
+  )
+);
+
 /** The service answered with a status outside 2xx. */
 export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
   "ServiceRefused",
@@ -92,6 +108,13 @@ export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
     // when it is not one of them. What a worker branches on, never the service's words.
     code: Schema.optionalKey(Schema.String),
     reason: SaidReason,
+    // Beside the reason, which holds connect's own words alone.
+    redirected_to: Schema.optionalKey(
+      RedirectHost.annotate({
+        description:
+          "For a redirect to another host that was not followed: that host, when it has a name on the internet.",
+      })
+    ),
     // How long the service asked to be left alone, in seconds, when it said so in Retry-After.
     retry_after: Schema.optionalKey(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
@@ -107,7 +130,11 @@ export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
   override get message() {
     const code =
       this.code === undefined || this.code === "other" ? "" : ` (${this.code})`;
-    return `${this.service} answered HTTP ${this.status}${code}: ${this.reason}`;
+    const to =
+      this.redirected_to === undefined
+        ? ""
+        : ` It leads to ${this.redirected_to}.`;
+    return `${this.service} answered HTTP ${this.status}${code}: ${this.reason}${to}`;
   }
 }
 
