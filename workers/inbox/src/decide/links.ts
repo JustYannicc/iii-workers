@@ -23,7 +23,6 @@ const FileSchema = Schema.fromJsonString(
 );
 
 const DAY_MS = 24 * 60 * 60_000;
-/** Longer than a call from outside waits and the gate then knows how it ended. */
 const KEPT_MS = 7 * DAY_MS;
 const MOST_KEPT = 1000;
 
@@ -80,6 +79,22 @@ export const remember = (folder: string, calls: readonly Named[]) =>
       )
     );
   });
+
+/** Longer than a call from outside waits and the gate then knows how it ended, a day each. */
+const RECENT_MS = 3 * DAY_MS;
+
+/** The calls whose links were made lately, the newest first. */
+export const recent = (folder: string, now: number) =>
+  Effect.sync(() =>
+    Object.entries(linksIn(folder))
+      .filter(([, { seen }]) => now - seen < RECENT_MS)
+      .toSorted(([, one], [, other]) => other.seen - one.seen)
+      .map(([id, { function_call_id, session_id }]) => ({
+        function_call_id,
+        id,
+        session_id,
+      }))
+  );
 
 /** The call a link named, as long as it is remembered. */
 export const linked = (folder: string, id: string) =>

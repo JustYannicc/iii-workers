@@ -183,13 +183,16 @@ export const said = (text: string) =>
 /** The most of a name someone else chose: what follows it stays in sight. */
 const MOST_NAME = /^.{0,120}/su;
 
-/** A name whoever asks gave itself, on one line, cut where it is long. */
-export const nameGiven = (name: string) => {
-  // The page puts it in quotes, which it must not seem to close.
-  const line = said(name).replaceAll(/[“”]/gu, '"');
+/** A line cut where it is long, visibly. */
+export const cut = (line: string) => {
   const [start = ""] = MOST_NAME.exec(line) ?? [];
   return start.length < line.length ? `${start} ${CUT}` : line;
 };
+
+/** A name whoever asks gave itself, on one line, cut where it is long. */
+export const nameGiven = (name: string) =>
+  // The page puts it in quotes, which it must not seem to close.
+  cut(said(name).replaceAll(/[“”]/gu, '"'));
 
 export const shownOf = (held: HeldCall): Shown => {
   const blocked = new Set<Blocked>();

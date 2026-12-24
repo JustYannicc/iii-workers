@@ -91,6 +91,8 @@ const MAGIC = Buffer.from("SSHSIG");
 interface GateState {
   /** The calls it holds now. */
   calls: readonly HeldCall[];
+  /** Rows of its list that this page does not know. */
+  strange?: readonly Readonly<Record<string, string>>[];
   /** What it lets through for the rest of a chat. */
   always: readonly Omit<Always, "chat">[];
   /** Whether this page's Allow may cover the function's later calls. */
@@ -193,7 +195,10 @@ export const decideWorld = async (
         const from = Number(cursor ?? 0);
         const to = from + (gate.pageSize ?? gate.calls.length);
         return {
-          pending: gate.calls.slice(from, to).map(listed),
+          pending: [
+            ...(from === 0 ? (gate.strange ?? []) : []),
+            ...gate.calls.slice(from, to).map(listed),
+          ],
           ...(to < gate.calls.length && { next_cursor: String(to) }),
         };
       })

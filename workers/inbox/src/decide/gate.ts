@@ -7,6 +7,7 @@ import { call, CallFailed, defineFunction } from "iii-effect";
 import { argumentsDigest, canonicalJson } from "person-approval/canonical";
 
 import { InboxError } from "../contracts.ts";
+import { NotReadable } from "./not-readable.ts";
 import { heldId } from "./place.ts";
 import { sshSignature } from "./signature.ts";
 
@@ -67,7 +68,8 @@ export const listPending = defineFunction({
   }),
   output: Schema.Struct({
     next_cursor: optionalString,
-    pending: Schema.Array(Held),
+    /** Read one by one: a row this page does not know must not hide the others. */
+    pending: Schema.Array(Schema.Unknown),
   }),
 });
 
@@ -161,9 +163,21 @@ export const takeBack = defineFunction({
 
 const MOST_LISTED = 200;
 
+const readRow = Schema.decodeUnknownOption(Held);
+const readIds = Schema.decodeUnknownOption(
+  Schema.Struct({ function_call_id: Schema.String, session_id: Schema.String })
+);
+
+interface Listed {
+  readonly calls: readonly HeldCall[];
+  /** The links of rows this page can't read, as far as they have the two ids; empty ones among them. */
+  readonly unreadable: readonly string[];
+}
+
 /** Every call the gate lists, one it released without learning how it ended among them. */
 export const heldCalls = Effect.gen(function* listHeld() {
-  const all: HeldCall[] = [];
+  const calls: HeldCall[] = [];
+  const unreadable: string[] = [];
   let cursor: string | undefined;
   do {
     const page: typeof listPending.output.Type = yield* call(
@@ -172,10 +186,23 @@ export const heldCalls = Effect.gen(function* listHeld() {
         ? { limit: MOST_LISTED }
         : { cursor, limit: MOST_LISTED }
     );
-    all.push(...page.pending);
+    for (const row of page.pending) {
+      const held = readRow(row);
+      if (Option.isSome(held)) {
+        calls.push(held.value);
+        continue;
+      }
+      unreadable.push(
+        Option.match(readIds(row), {
+          onNone: () => "",
+          onSome: ({ function_call_id, session_id }) =>
+            heldId(session_id, function_call_id),
+        })
+      );
+    }
     cursor = page.next_cursor;
   } while (cursor !== undefined);
-  return all;
+  return { calls, unreadable } satisfies Listed;
 });
 
 /** What the person can answer: `always` allows this call and the function's later ones in its chat. */
@@ -298,7 +325,11 @@ export interface Found {
 /** The held call a link names, whole. None when nothing waits under that name any more. */
 export const heldNamed = (key: KeyObject, id: string) =>
   Effect.gen(function* findHeld() {
-    const found = (yield* heldCalls).find(
+    const { calls, unreadable } = yield* heldCalls;
+    if (unreadable.includes(id)) {
+      return yield* new NotReadable();
+    }
+    const found = calls.find(
       (held) => heldId(held.session_id, held.function_call_id) === id
     );
     if (found === undefined) {
