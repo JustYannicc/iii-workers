@@ -161,9 +161,8 @@ test("inventory and snapshots require an explicit null on complete Claude counte
   }
 });
 
-// A provider can date a week that has just begun moments past seven days. That
-// may keep its own account out of use, never the rest of the pool.
-test("a week that ends moments late leaves the other accounts usable", async () => {
+// A provider can date a week that has just begun moments past seven days.
+test("a week that ends moments late leaves every account usable", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "quota-"));
   const socket = path.join(home, "proxy");
   const full = route(sonnet, "one", []);
@@ -202,8 +201,7 @@ test("a week that ends moments late leaves the other accounts usable", async () 
     assert.ok(row);
     const [week] = row.windows;
     assert.ok(week);
-    assert.ok(!validWindowReadings(row, input));
-    // Sampling takes the reading, as it does from an account with both limits.
+    assert.ok(validWindowReadings(row, input));
     assert.ok(
       operatorBalanceCurrent(row, input.now, input.now, input.maxAgeMs)
     );

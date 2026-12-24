@@ -1,5 +1,5 @@
 // Provider observations and reservation arithmetic shared by dispatch and capacity replay.
-import { validUndatedLimits } from "./claude-windows.ts";
+import { resetLead, validUndatedLimits } from "./claude-windows.ts";
 
 export interface Window {
   readonly bucket: string;
@@ -128,15 +128,16 @@ const validBalance = (
   positive(window.periodMs);
 
 // An isolated counter cannot establish a plan with an undated limit.
-export const validWindowReading = (
+const validWindowReading = (
   window: Window,
-  input: Pick<Selection, "now" | "maxAgeMs">
+  input: Pick<Selection, "now" | "maxAgeMs">,
+  lead: number
 ) =>
   validBalance(window, input) &&
   window.resetAt !== null &&
   positive(window.resetAt) &&
   window.resetAt > input.now &&
-  window.resetAt - window.observedAt <= window.periodMs;
+  window.resetAt - window.observedAt <= window.periodMs + lead;
 
 export const validWindowReadings = (
   route: Route,
@@ -144,7 +145,9 @@ export const validWindowReadings = (
 ) =>
   validUndatedLimits(route) &&
   route.windows.every((w) =>
-    w.resetAt === null ? validBalance(w, input) : validWindowReading(w, input)
+    w.resetAt === null
+      ? validBalance(w, input)
+      : validWindowReading(w, input, resetLead(route))
   );
 
 const rate = (provider: string, window: Window, input: Selection) => {

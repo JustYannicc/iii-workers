@@ -13,7 +13,7 @@ type codexWindow struct {
 }
 
 func (w codexWindow) valid(now int64) bool {
-	return w.Used != nil && *w.Used >= 0 && *w.Used <= 100 && w.Seconds >= 1 && w.Seconds <= 31*86400 && w.Reset > 0 && w.Reset <= 1e11 && w.Reset*1000 > now && w.Reset*1000-now <= w.Seconds*1000+60000
+	return w.Used != nil && *w.Used >= 0 && *w.Used <= 100 && w.Seconds >= 1 && w.Seconds <= 31*86400 && w.Reset > 0 && w.Reset <= 1e11 && w.Reset*1000 > now && w.Reset*1000-now <= w.Seconds*1000+resetLeadMs
 }
 
 // Keep a null window apart from a missing one. Only null says that the plan

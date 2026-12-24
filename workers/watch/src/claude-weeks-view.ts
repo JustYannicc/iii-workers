@@ -3,7 +3,10 @@ import type {
   WeekReport,
   WeekReset,
 } from "health-contract/claude-weeks";
-import { claudeWindowApplies } from "pool-routing/claude-windows";
+import {
+  claudeWindowApplies,
+  RESET_LEAD_MS,
+} from "pool-routing/claude-windows";
 
 import { claudeAlternatives, consistentAccount } from "./claude-weeks.ts";
 import { minute } from "./page-quarters.ts";
@@ -34,7 +37,8 @@ const reported = (r: RouteReading) => {
         w.observedAt === r.observedAt &&
         w.periodMs ===
           (w.claudeWindow === "five_hour" ? 18_000_000 : 604_800_000) &&
-        (w.resetAt === null || w.resetAt - w.observedAt <= w.periodMs)
+        (w.resetAt === null ||
+          w.resetAt - w.observedAt <= w.periodMs + RESET_LEAD_MS)
     )
   );
 };

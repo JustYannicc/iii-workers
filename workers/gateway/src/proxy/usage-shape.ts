@@ -55,15 +55,39 @@ const decode = (raw: string): UsageCheck => {
   return { checked, codes };
 };
 
+// The Gateway can refuse a reading that the proxy accepted. Report it under
+// the proxy's own code. That provider then has no complete check, and a
+// broken header still stands alone.
+const withRefused = (
+  check: UsageCheck | undefined,
+  refused: ReadonlySet<string>
+): UsageCheck | undefined => {
+  const added = providers.filter((provider) => refused.has(provider));
+  if (added.length === 0 || check === invalid) {
+    return check;
+  }
+  return {
+    checked: (check?.checked ?? []).filter((p) => !refused.has(p)),
+    codes: [
+      ...new Set([
+        ...(check?.codes ?? []),
+        ...added.map((provider) => `${provider}_invalid_usage`),
+      ]),
+    ],
+  };
+};
+
 // A shared read can have several subscribers. Keep diagnostics with that
 // exact array, outside route data, captures and forwarded responses.
 const checks = new WeakMap<readonly Route[], UsageCheck>();
 export const rememberUsageCheck = (
   routes: readonly Route[],
-  raw: string | null
+  raw: string | null,
+  refused: ReadonlySet<string> = new Set()
 ) => {
-  if (raw !== null) {
-    checks.set(routes, decode(raw));
+  const check = withRefused(raw === null ? undefined : decode(raw), refused);
+  if (check) {
+    checks.set(routes, check);
   }
 };
 export const usageCheck = (routes: readonly Route[]) => checks.get(routes);

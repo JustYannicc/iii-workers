@@ -48,6 +48,35 @@ test("a slot counts once per blocked family and reset, independent of model orde
   );
 });
 
+// A pool that turned incomplete for a minute would show that somebody has
+// just started.
+test("a session dated up to a minute late changes nothing on the page", () => {
+  const session = 5 * 60 * minute;
+  const report = (late: number) => {
+    const account = partial("a");
+    return weekReport(
+      sample(start, [
+        {
+          ...account,
+          windows: account.windows.map((w) =>
+            w.claudeWindow === "five_hour"
+              ? { ...w, resetAt: start + session + late }
+              : w
+          ),
+        },
+        partial("b"),
+      ]),
+      start
+    );
+  };
+  const onTime = report(0);
+  assert.equal(onTime?.incomplete, false);
+  for (const late of [1, 30_000, 60_000]) {
+    assert.deepEqual(report(late), onTime);
+  }
+  assert.equal(report(60_001)?.incomplete, true);
+});
+
 test("weekly-only Claude history reports its week while a missing week stays incomplete", () => {
   const full = partial("sessionless");
   const weeklyOnly = {
