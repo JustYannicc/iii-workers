@@ -16,9 +16,11 @@
     "connect": "workspace:*",
     "effect": "4.2.1",
     "evlog": "2.39.0",
+    "fflate": "0.8.4",
     "google-suite": "workspace:*",
     "iii-effect": "workspace:*",
-    "person-approval": "workspace:*"
+    "person-approval": "workspace:*",
+    "saxes": "6.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
