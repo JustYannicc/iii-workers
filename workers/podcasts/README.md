@@ -16,7 +16,7 @@ tar -xzf "$bundle" -C "$dir/podcasts"
 pnpm engine --with cron --with database --with secrets --with web --with "$dir/podcasts"
 ```
 
-It needs iii's `cron`, `database` (one connection; SQLite is enough), `state`, `secrets` for private feeds, and `web` for the search.
+It needs iii's `cron`, `database` with a SQLite connection (the one named `primary` when there are several), `state`, `secrets` for private feeds, and `web` for the search.
 
 ## Quickstart
 
@@ -72,6 +72,7 @@ The service is `podcasts`: `watching::subscriptions::list` has the shows, `watch
 - **A feed** keeps its id when it moves. It moves when its host redirects there for good (every hop a 301 or 308), or when the feed names a new address and the feed there has an episode of this one. A feed's word alone moves nothing. A private feed is never moved on its own word, and nothing moves from HTTPS to HTTP.
 - **One show followed twice** is refused with `AlreadyFollowed`: the same address in another spelling, the address the feed gives as its own, or the same Podcasting 2.0 id. A paid edition and the free one of a show often share that id and are kept apart.
 - **An episode** keeps its id when its title, notes or file change. When a host gives every episode a new id, as after a move, an episode is known by its recording, or by its title and time together.
+- **A feed that replaces every id, file and title** reports only what is dated after everything known, so its archive is not news.
 - **What a feed no longer lists** is kept, with `listed: false`. An empty or broken answer changes nothing: the feed says why under `problem` and is tried again later each time, up to a day apart, or as long as the host asks.
 
 **A position belongs to one copy of a recording.** Many hosts put adverts into a file as it is downloaded, so the same address can give another length tomorrow. This worker says what the feed says and opens no recording. A clip that must stay in place is bound to the bytes it was cut from, as the [`media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media) worker's clips are.
@@ -83,6 +84,7 @@ A paid show gives each listener an address of their own, and whoever has it hear
 - An address that may hold a key is kept in iii's `secrets`, readable by this worker alone. That is one with a sign-in, a telling name (`auth`, `token`, …), a paid-podcast service's host, or a long mixed part such as a UUID. The last kind is also how some public hosts name shows: `public: true` on `podcasts::feeds::follow` says it is one.
 - No address of a private feed is ever answered, logged, reported or written to the database: not its own, nor those of its recordings, pictures, chapters or pages. Addresses in its show notes become the name of the site, and the feed's key is taken out wherever else it stands. Failures name the host only.
 - `podcasts::feeds::follow` refuses an address that plainly holds a key (`PrivateAddress`), since it was then already in a chat or a trace. The person types it on the Podcasts page, whose functions refuse every other caller, or keeps it as a secret with `podcasts` among its consumers and gives the secret's name.
+- Ids say nothing: a feed's and an episode's are random. What a private feed's are found again by (its address, the show's id, the feed's guids) is kept as an HMAC whose key is in `secrets`, `podcasts.marks-key`. Without that key its episodes are known by title and time alone.
 - A feed's user name and password go to the feed's own host, never to one it redirects to.
 
 What this does not cover: any worker on the engine can add itself to a secret's consumers ([the secrets adapter](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#secrets) says more), and the recording of a private episode cannot be fetched through this worker yet.
@@ -97,7 +99,7 @@ The worker asks podcast hosts itself, not through `web::fetch`: a call's payload
 
 - Following a feed reports none of the episodes it has, nor does taking it up again.
 - What appears late but came out more than `new_within_days` ago is kept and not reported.
-- While nothing observes, nothing is raised, and the first observer back gets what came meanwhile.
+- The first look ever starts from now: what came before anything observed is not raised. After that, what comes while nothing observes waits for the first observer back.
 - The look behind it reads this worker's table and asks no podcast host. It follows the nine rules of [`changes()`](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#changes), with `event_attempts` tries and `due_limit` waiting.
 
 ## Permissions

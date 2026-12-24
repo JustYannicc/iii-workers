@@ -111,6 +111,24 @@ test("the same feed under another spelling, its own address or its show's id is 
   );
 });
 
+test("a public feed is followed and read without the secrets worker", async () => {
+  const host = await podcastHost();
+  const { database, run } = podcasts({}, { secrets: false });
+  host.pages.set("/feed.xml", { body: rss([{ guid: "one" }]) });
+  await run(call(follow, { address: host.at("/feed.xml") }));
+  host.pages.set("/feed.xml", {
+    body: rss([{ guid: "one" }, { guid: "two" }]),
+  });
+  database.exec(due);
+  const { feeds } = Result.getOrThrow(
+    await run(Effect.andThen(fire(readDue), call(listFeeds, {})))
+  );
+  assert.deepEqual(
+    feeds.map(({ episodes, problem }) => [episodes, problem]),
+    [[2, undefined]]
+  );
+});
+
 test("an episode keeps its id when its title changes, its file moves or its host renames every id", async () => {
   const host = await podcastHost();
   const { database, run } = podcasts();
@@ -381,4 +399,29 @@ test("an unfollowed feed is left alone until it is taken up again; a removed one
   );
   assert.deepEqual(gone.feeds.feeds, []);
   assert.deepEqual(gone.episodes.episodes, []);
+});
+
+test("a feed removed while its host is asked leaves no episode behind", async () => {
+  const host = await podcastHost();
+  const { database, run } = podcasts();
+  host.pages.set("/feed.xml", { body: rss([{ guid: "one" }]) });
+  const { id } = Result.getOrThrow(
+    await run(call(follow, { address: host.at("/feed.xml") }))
+  );
+  // The host's answer comes only after the feed is gone.
+  host.pages.set("/feed.xml", {
+    before: () => {
+      database.exec(
+        "DELETE FROM podcasts_episodes; DELETE FROM podcasts_feeds"
+      );
+    },
+    body: rss([{ guid: "one" }, { guid: "two" }]),
+  });
+  database.exec("UPDATE podcasts_feeds SET checked_ms = 1");
+  const refused = await run(Effect.flip(call(refresh, { id })));
+  assert.equal(Result.getOrThrow(refused)._tag, "NoSuchFeed");
+  const left = database
+    .prepare("SELECT COUNT(*) AS n FROM podcasts_episodes")
+    .get();
+  assert.equal(left?.n, 0);
 });

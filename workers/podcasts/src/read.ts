@@ -5,21 +5,17 @@
 import { Clock, Effect, Option, Redacted } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import {
-  keepAddress,
-  keptAddress,
-  keysIn,
-  ownName,
-  sameness,
-} from "./addresses.ts";
-import { compared, digestOf, episodeRow, feedFields } from "./episode-row.ts";
+import { keepAddress, keptAddress, keysIn, ownName } from "./addresses.ts";
+import { compared, episodeRow, feedFields } from "./episode-row.ts";
 import type { Writing } from "./episode-row.ts";
 import { knownEpisodes, unlist, writeEpisodes } from "./episode-store.ts";
 import { FeedRefused } from "./errors.ts";
-import { updateFeed } from "./feed-store.ts";
+import { feedById, feedLike, updateFeed } from "./feed-store.ts";
 import type { FeedRow } from "./feed-store.ts";
 import { Fetcher } from "./fetch-feed.ts";
 import type { Address, Validators } from "./fetch-feed.ts";
+import { alikeOf, alikesOf, digestOf, knownMarks, markFor } from "./marks.ts";
+import type { Mark } from "./marks.ts";
 import { readFeed } from "./read-feed.ts";
 import type { ReadFeed } from "./read-feed.ts";
 import { settings } from "./settings.ts";
@@ -27,9 +23,6 @@ import { together } from "./tables.ts";
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
-
-/** By which an address given twice is known, without keeping it. */
-export const alikeOf = (address: string) => digestOf(sameness(address));
 
 /** What a host sent, read: the feed, or that it has not changed. */
 export const askHost = (
@@ -63,11 +56,13 @@ export const askHost = (
 export const writingOf = (
   feedId: string,
   isPrivate: boolean,
-  address: Redacted.Redacted<Address>
+  address: Redacted.Redacted<Address>,
+  mark: Mark
 ): Writing => ({
   feedId,
   isPrivate,
   keys: isPrivate ? keysIn(Redacted.value(address)) : [],
+  mark,
 });
 
 export const addressOf = (row: FeedRow) =>
@@ -85,7 +80,7 @@ const provenMove = (row: FeedRow, feed: ReadFeed) =>
     if (
       row.private === 1 ||
       movedTo === undefined ||
-      alikeOf(movedTo) === row.alike
+      alikeOf(digestOf, movedTo) === row.alike
     ) {
       return;
     }
@@ -109,7 +104,17 @@ const movedFields = (row: FeedRow, address: Address, to: string | undefined) =>
     ) {
       return {};
     }
-    const place = { alike: alikeOf(to), host: new URL(to).hostname };
+    // Two feeds never become one by moving: the other is followed already.
+    const there = yield* feedLike(
+      row.private === 1,
+      undefined,
+      alikesOf(yield* knownMarks, [to])
+    );
+    if (there !== undefined && there.id !== row.id) {
+      return {};
+    }
+    const mark = yield* markFor(row.private === 1);
+    const place = { alike: alikeOf(mark, to), host: new URL(to).hostname };
     if (row.private === 0) {
       return { ...place, address: to };
     }
@@ -153,7 +158,13 @@ const readKept = (row: FeedRow) =>
       yield* updateFeed(row.id, { ...well, ...place });
       return { changed: 0, new: 0 };
     }
-    const writing = writingOf(row.id, row.private === 1, address);
+    const isPrivate = row.private === 1;
+    const writing = writingOf(
+      row.id,
+      isPrivate,
+      address,
+      yield* markFor(isPrivate)
+    );
     const reports = row.checked_ms !== null;
     const oldest = nowMs - new_within_days * DAY_MS;
     const now = feed.episodes.map((episode) =>
@@ -164,6 +175,8 @@ const readKept = (row: FeedRow) =>
     );
     const difference = yield* together(
       Effect.gen(function* writingDifference() {
+        // Removed while its host was asked: nothing of it is written back.
+        yield* feedById(row.id);
         const found = compared(now, yield* knownEpisodes(row.id));
         yield* writeEpisodes([...found.added, ...found.changed]);
         yield* unlist(found.gone);

@@ -59,7 +59,7 @@ export const Feed = Schema.Struct({
   }),
   podcast_guid: optional(
     Schema.String,
-    "The show's id across podcast apps, when the feed gives one."
+    "The show's id across podcast apps, when a public feed gives one."
   ),
   private: Schema.Boolean.annotate({
     description:

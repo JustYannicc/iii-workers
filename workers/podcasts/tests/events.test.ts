@@ -77,6 +77,45 @@ test("only what comes out after a feed was followed is new, oldest first, and an
   assert.deepEqual(later.changes, []);
 });
 
+test("a feed whose every id, file and title is replaced reports no archive; one that lists only its latest reports each", async () => {
+  const host = await podcastHost();
+  const { database, run, store } = podcasts();
+  const readAs = async (items: Parameters<typeof rss>[0]) => {
+    host.pages.set("/feed.xml", { body: rss(items) });
+    database.exec("UPDATE podcasts_feeds SET next_ms = 0");
+    const { cursor } = await store(newSince(undefined));
+    await run(fire(readDue));
+    const { changes } = await store(newSince(cursor));
+    return changes.map(({ title }) => title);
+  };
+  host.pages.set("/feed.xml", { body: rss([{ at: day(3), guid: "a" }]) });
+  await run(call(follow, { address: host.at("/feed.xml") }));
+  assert.deepEqual(await readAs([{ at: day(4), guid: "b" }]), ["b"]);
+  assert.deepEqual(
+    await readAs([
+      { at: day(5), guid: "x3" },
+      { at: day(2), guid: "x2" },
+      { at: "", guid: "x1" },
+    ]),
+    ["x3"]
+  );
+});
+
+test("one feed followed twice at the same moment is followed once", async () => {
+  const host = await podcastHost();
+  const { database, run } = podcasts();
+  host.pages.set("/feed.xml", { body: rss([{ guid: "one" }]) });
+  const once = Effect.result(call(follow, { address: host.at("/feed.xml") }));
+  const both = Result.getOrThrow(
+    await run(Effect.all([once, once], { concurrency: 2 }))
+  );
+  assert.equal(both.filter((each) => Result.isSuccess(each)).length, 1);
+  const kept = database
+    .prepare("SELECT COUNT(*) AS n FROM podcasts_episodes")
+    .get();
+  assert.equal(kept?.n, 1);
+});
+
 test("more new episodes than a page are read on, none twice and none left out", async () => {
   const host = await podcastHost();
   const { database, run, store } = podcasts();

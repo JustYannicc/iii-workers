@@ -7,8 +7,8 @@ import { StoreUnavailable } from "./errors.ts";
 
 export const migrate = Effect.gen(function* migratePodcasts() {
   const sql = yield* SqlClient.SqlClient;
-  // address: a public feed's own. secret: the name a private one's is kept under. alike: a digest
-  // of the address, by which one given twice is known. next_ms: when it is read again.
+  // address: a public feed's own. secret: the name a private one's is kept under. alike: a
+  // mark of the address (marks.ts), by which one given twice is known. next_ms: when it is read again.
   yield* sql`CREATE TABLE IF NOT EXISTS podcasts_feeds (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -36,8 +36,7 @@ export const migrate = Effect.gen(function* migratePodcasts() {
     digest TEXT
   )`;
   // seq only grows and is never used twice: podcasts::on-episode reads on from it. fresh: new
-  // since the feed was followed, so reported. guid and recording: digests, since either can hold
-  // an address with a key in it.
+  // since the feed was followed, so reported. guid and recording: marks (marks.ts).
   yield* sql`CREATE TABLE IF NOT EXISTS podcasts_episodes (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
@@ -64,6 +63,7 @@ export const migrate = Effect.gen(function* migratePodcasts() {
     finished INTEGER NOT NULL DEFAULT 0,
     progress_ms INTEGER
   )`;
+  yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS podcasts_episodes_guid ON podcasts_episodes (feed_id, guid)`;
   yield* sql`CREATE INDEX IF NOT EXISTS podcasts_episodes_feed ON podcasts_episodes (feed_id, sort_ms, id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS podcasts_episodes_sort ON podcasts_episodes (sort_ms, id)`;
 });

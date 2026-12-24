@@ -142,7 +142,8 @@ export const secretDelete = defineFunction({
 // What the secrets worker said may pass on its backend's words, so only the fact is kept.
 const unavailable = () => new FeedRefused({ reason: "secrets_unavailable" });
 
-const held = (name: string) =>
+/** What a secret this worker may read holds, or none. */
+export const heldSecret = (name: string) =>
   resolveSecret(`secret://${name}`).pipe(
     Effect.map((value) => Option.some(Redacted.value(value))),
     Effect.catchIf(
@@ -158,7 +159,7 @@ export const ownName = (feedId: string) => `${OWN}${feedId}`;
 /** The address kept under a secret's name: this worker's own, or a plain address a person keeps. */
 export const keptAddress = (name: string) =>
   Effect.gen(function* readKept() {
-    const value = yield* held(name);
+    const value = yield* heldSecret(name);
     // The secret as this worker wrote it, or the plain address a person keeps under a name.
     const address = value.pipe(
       Option.flatMap((text) =>
@@ -177,6 +178,21 @@ export const keptAddress = (name: string) =>
     });
   });
 
+/** Keeps a value under a name that has none; answers what is kept, another copy's if it came first. */
+export const keepNew = (name: string, value: string) =>
+  Effect.gen(function* keepFirst() {
+    yield* call(compareAndSet, {
+      consumers: [manifest.name],
+      expected: null,
+      name,
+      value,
+    }).pipe(Effect.mapError(unavailable));
+    return yield* Option.match(yield* heldSecret(name), {
+      onNone: () => Effect.fail(unavailable()),
+      onSome: Effect.succeed,
+    });
+  });
+
 /** Keeps a private address for a feed, replacing the one it had. */
 export const keepAddress = (
   feedId: string,
@@ -186,7 +202,7 @@ export const keepAddress = (
     const name = ownName(feedId);
     const { swapped } = yield* call(compareAndSet, {
       consumers: [manifest.name],
-      expected: Option.getOrNull(yield* held(name)),
+      expected: Option.getOrNull(yield* heldSecret(name)),
       name,
       value: JSON.stringify(Redacted.value(address)),
     }).pipe(Effect.mapError(unavailable));
@@ -197,7 +213,7 @@ export const keepAddress = (
 /** Deletes a feed's address, when this worker keeps it; one a person named stays theirs. */
 export const dropAddress = (name: string) =>
   Effect.gen(function* drop() {
-    if (!name.startsWith(OWN) || Option.isNone(yield* held(name))) {
+    if (!name.startsWith(OWN) || Option.isNone(yield* heldSecret(name))) {
       return;
     }
     yield* call(secretDelete, { name }).pipe(Effect.mapError(unavailable));

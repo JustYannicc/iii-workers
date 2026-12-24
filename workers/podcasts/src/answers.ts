@@ -31,13 +31,16 @@ export const feedOf = (row: CountedFeed): Feed => {
     "author",
     "image",
     "language",
-    "podcast_guid",
     "website",
   ] as const) {
     const value = row[field];
     if (value !== null) {
       feed[field] = value;
     }
+  }
+  // A private feed's is only a mark of it.
+  if (row.podcast_guid !== null && row.private === 0) {
+    feed.podcast_guid = row.podcast_guid;
   }
   if (row.checked_ms !== null) {
     feed.checked_at = iso(row.checked_ms);

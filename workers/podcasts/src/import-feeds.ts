@@ -8,8 +8,8 @@ import { readAddress } from "./addresses.ts";
 import { importFeeds } from "./contracts.ts";
 import { FeedRefused } from "./errors.ts";
 import { feedLike, insertFeed } from "./feed-store.ts";
-import { alikeOf } from "./read.ts";
-import { feedIdFor, note, privacy, unread, withAddress } from "./take-up.ts";
+import { alikesOf, digestOf, knownMarks, markFor } from "./marks.ts";
+import { note, privacy, unread, withAddress } from "./take-up.ts";
 
 /** The addresses in an OPML file, folders within folders included, with the titles beside them. */
 const feedsIn = (opml: string) => {
@@ -36,25 +36,33 @@ export const importFeedsLive = implement(importFeeds, ({ opml }) =>
       catch: () => new FeedRefused({ reason: "not_a_feed" }),
       try: () => feedsIn(opml),
     });
-    const counts = { added: 0, already: 0, unusable: 0 };
-    for (const each of found) {
-      const address = Option.getOrUndefined(readAddress(each.address));
-      if (address === undefined) {
-        counts.unusable += 1;
-        continue;
-      }
-      const isPrivate = privacy(address) !== "public";
-      const alike = alikeOf(address.url);
-      if ((yield* feedLike(isPrivate, undefined, [alike])) !== undefined) {
+    const feeds = found.flatMap(({ address: text, title }) =>
+      Option.match(readAddress(text), {
+        onNone: () => [],
+        onSome: (address) => [
+          { address, isPrivate: privacy(address) !== "public", title },
+        ],
+      })
+    );
+    // Read once for the whole list, and the key made only for a list with a private feed in it.
+    const privateMark = yield* markFor(feeds.some((each) => each.isPrivate));
+    const marks = yield* knownMarks;
+    const counts = {
+      added: 0,
+      already: 0,
+      unusable: found.length - feeds.length,
+    };
+    for (const { address, isPrivate, title } of feeds) {
+      const alikes = alikesOf(marks, [address.url]);
+      if ((yield* feedLike(isPrivate, undefined, alikes)) !== undefined) {
         counts.already += 1;
         continue;
       }
-      const id = yield* feedIdFor(isPrivate, alike);
       const row = unread(
-        id,
-        each.title === "" ? new URL(address.url).hostname : each.title,
+        title === "" ? new URL(address.url).hostname : title,
         address,
         isPrivate,
+        isPrivate ? privateMark : digestOf,
         yield* Clock.currentTimeMillis
       );
       yield* withAddress(row, Redacted.make(address), insertFeed(row));
