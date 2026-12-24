@@ -44,7 +44,7 @@ export const SettingsSection = ({
   children,
   ref,
 }: SettingsSectionProps & { readonly ref?: Ref<HTMLElement> }) => (
-  <section ref={ref}>
+  <section ref={ref} style={{ containerType: "inline-size" }}>
     {title}
     {children}
   </section>
@@ -63,7 +63,11 @@ export const ListItem = ({ label, description }: ListItemProps) => (
   </li>
 );
 export const List = "ul";
-export const SettingsList = "div";
+export const SettingsList = ({
+  children,
+}: {
+  readonly children: ReactNode;
+}) => <div style={{ overflow: "hidden" }}>{children}</div>;
 export const Skeleton = "span";
 export const Button = "button";
 
@@ -76,7 +80,11 @@ export const SettingsRow = ({
   readonly control: ReactNode;
   readonly "data-setting-path"?: string;
 }) => (
-  <div data-settings-row="" data-setting-path={path}>
+  <div
+    data-settings-row=""
+    data-setting-path={path}
+    style={{ containerType: "inline-size" }}
+  >
     {control}
   </div>
 );
@@ -90,13 +98,35 @@ export const SettingsField = ({
   readonly renderControl: (props: { "data-field": string }) => ReactNode;
   readonly "data-setting-path"?: string;
 }) => (
-  <div data-settings-row="" data-setting-path={path}>
+  <div
+    data-settings-row=""
+    data-setting-path={path}
+    style={{ containerType: "inline-size" }}
+  >
     {renderControl({ "data-field": field })}
   </div>
 );
 
 export const Input = "input";
-export const Switch = "input";
+// The console's switch keeps a hidden checkbox beside it, placed absolutely. Nothing between it and
+// the pane is positioned, so it overflows the pane and not the column the form scrolls in.
+export const Switch = ({
+  "data-field": field,
+}: {
+  readonly "data-field": string;
+}) => (
+  <>
+    <button type="button" role="switch" aria-checked="false" data-field={field}>
+      Off
+    </button>
+    <input
+      type="checkbox"
+      aria-hidden="true"
+      tabIndex={-1}
+      style={{ height: 1, margin: -1, position: "absolute", width: 1 }}
+    />
+  </>
+);
 export const Select = ({
   "data-field": field,
 }: {

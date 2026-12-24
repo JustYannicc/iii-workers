@@ -1,5 +1,6 @@
 // The React side of a console page: `ConsolePage` gives the page's atoms the tab's engine client,
-// `PageScroll` is the column a page's content scrolls in, and the hooks read and set atoms.
+// `PageScroll` is the column a page's content scrolls in, `bring` takes the person to a place in it,
+// and the hooks read and set atoms.
 // Components stay iii's own (`@iii-dev/console-ui`); every one that takes `value` and
 // `onValueChange` (or `open` and `onOpenChange`) is driven by `useAtom` with no adapter.
 import { RegistryProvider } from "@effect/atom-react";
@@ -19,6 +20,7 @@ export {
   useAtomSet,
   useAtomValue,
 } from "@effect/atom-react";
+export { bring } from "./bring.ts";
 
 /**
  * Wrap a page's render in this, with the `host` given to `setup`. The page's atoms live as long as

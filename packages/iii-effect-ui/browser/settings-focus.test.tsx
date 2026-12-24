@@ -1,88 +1,43 @@
-import type { ConfigFormProps, Host } from "@iii-dev/console-ui";
-import { uiClasses } from "@iii-dev/console-ui/ui-classes";
-import type { ComponentType } from "react";
-import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 
-import { registerSettings } from "../src/settings-form.tsx";
-import { fakeConsole } from "../src/testing.ts";
+import { mountSettings } from "./settings.tsx";
 
-const unregister = () => {
-  // This host is private to the test.
+const FORM = {
+  schema: {
+    "x-sections": [
+      { title: "General", fields: ["name", "items.0", "model"] },
+      { title: "Advanced", fields: ["items", "other"] },
+    ],
+    properties: {
+      name: { type: "string" },
+      "items.0": { type: "string" },
+      items: {
+        type: "array",
+        items: { type: "string", enum: ["a", "b"] },
+      },
+      other: { type: "array", items: { type: "string" } },
+      model: { type: "string", "x-chat-model-empty": "Default" },
+      optional: { type: "string" },
+      fixed: { type: "string", readOnly: true },
+    },
+  },
+  value: {
+    name: "A",
+    "items.0": "B",
+    items: ["a"],
+    other: [],
+    model: "",
+    fixed: "C",
+  },
 };
 
 const mount = () => {
-  const forms: ComponentType<ConfigFormProps>[] = [];
-  const host: Host = {
-    components: {},
-    configForms: {
-      register: (_, component) => {
-        forms.push(component);
-        return unregister;
-      },
-    },
-    functionCalls: { register: () => unregister },
-    iii: fakeConsole((id) =>
-      id.endsWith("settings-models") ? { options: [] } : { needs: [] }
-    ).iii,
-    pages: { register: () => unregister },
-    path: "/",
-    uiClasses,
-    useTheme: () => "light",
-  };
-  registerSettings(host, "example");
-  const [Form] = forms;
-  if (!Form) {
-    throw new Error("Missing settings form");
-  }
   const container = document.createElement("div");
   document.body.append(container);
-  const root = createRoot(container);
   onTestFinished(() => {
-    root.unmount();
     container.remove();
   });
-  const render = (focusField?: string[], id = "example") => {
-    flushSync(() => {
-      root.render(
-        <Form
-          id={id}
-          schema={{
-            "x-sections": [
-              { title: "General", fields: ["name", "items.0", "model"] },
-              { title: "Advanced", fields: ["items", "other"] },
-            ],
-            properties: {
-              name: { type: "string" },
-              "items.0": { type: "string" },
-              items: {
-                type: "array",
-                items: { type: "string", enum: ["a", "b"] },
-              },
-              other: { type: "array", items: { type: "string" } },
-              model: { type: "string", "x-chat-model-empty": "Default" },
-              optional: { type: "string" },
-              fixed: { type: "string", readOnly: true },
-            },
-          }}
-          value={{
-            name: "A",
-            "items.0": "B",
-            items: ["a"],
-            other: [],
-            model: "",
-            fixed: "C",
-          }}
-          focusField={focusField}
-          onChange={() => {
-            throw new Error("Focus changed the draft");
-          }}
-        />
-      );
-    });
-  };
-  return { container, render };
+  return { container, render: mountSettings(container, FORM) };
 };
 
 test("opens only the linked branch and distinguishes a literal dot from an array index", () => {
