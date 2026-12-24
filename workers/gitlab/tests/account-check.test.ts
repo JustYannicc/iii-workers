@@ -81,3 +81,16 @@ test.each([
     assert.deepEqual(await afterTwo(status), [first, second]);
   }
 );
+
+test("connect is told how a token is renewed, and that only the one made with our link is", () => {
+  const { auth, connecting } = service.service;
+  assert.ok(auth.type === "api_key");
+  assert.deepEqual(auth.renews, {
+    began: "created_at",
+    ends: "expires_at",
+    name: "iii",
+    path: "/api/v4/personal_access_tokens/self/rotate",
+    says: "/api/v4/personal_access_tokens/self",
+  });
+  assert.match(connecting?.key_from?.url ?? "", /[?&]name=iii(?:&|$)/u);
+});
