@@ -76,7 +76,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-contacts::people::delete` | Deletes a saved contact |
 | `google-contacts::people::delete-many` | Deletes up to 500 saved contacts in one request |
 | `google-contacts::photos::update` | Sets the photo of a saved contact that has none, from base64 image bytes |
-| `google-contacts::photos::replace` | Sets it where there is one already, which is then gone (**asks**) |
+| `google-contacts::photos::replace` | Sets it where there is one already, which this worker cannot bring back (**asks**) |
 | `google-contacts::photos::delete` | Removes a saved contact's photo |
 | `google-contacts::groups::list` | Contact groups (labels), the person's own and Google's system groups, with member counts |
 | `google-contacts::groups::get` | One group and its members' resource names |
@@ -121,7 +121,7 @@ pnpm call google-contacts::people::update '{"resource_name":"people/c…","etag"
 
 ### What asks the person first
 
-`google-contacts::photos::replace` loses the old photo, which nothing brings back, so it asks (`onBehalf: "sends"`): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Put it in approval-gate's `always_ask`. The call carries the contact's `name`, which the person reads in one line and the worker checks against Google before the change. An image is longer than the 256 characters approval-gate's card shows, so it needs an allow from where the whole call is shown (person-approval's README, "What the person sees"). `google-contacts::photos::update` looks first and fails with `AsksFirst` when there is a photo, or when Google does not say. Google takes no etag with a photo, so one that somebody sets between that look and the change, a moment later, is replaced all the same.
+`google-contacts::photos::replace` loses the old photo, which nothing here brings back, so it asks (`onBehalf: "sends"`): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Put it in approval-gate's `always_ask`. The call carries the contact's `name`, which the person reads in one line and the worker checks against Google before the change. An image is longer than the 256 characters approval-gate's card shows, so it needs an allow from where the whole call is shown (person-approval's README, "What the person sees"). `google-contacts::photos::update` looks first and fails with `AsksFirst` when there is a photo, or when Google does not say. In Google Contacts a person can [undo all changes](https://support.google.com/contacts/answer/7280886) to their contacts of up to 30 days, all at once; Google does not say whether that brings a photo back. Google takes no etag with a photo, so one that somebody sets between that look and the change, a moment later, is replaced all the same.
 
 `google-contacts::delegates::add` and `::remove` are marked the same and refuse every call; `google-contacts::trash::restore`, `google-contacts::file-as::update` and `google-contacts::settings::update` are marked as the person's own and refuse every call too, since Google's API does not offer them. Every other marked write runs.
 

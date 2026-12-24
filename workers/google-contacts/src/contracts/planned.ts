@@ -200,7 +200,7 @@ export const listDelegates = defineFunction({
 export const addDelegate = defineFunction({
   ...writes,
   description:
-    "Lets another person of the same Workspace organization manage this account's contacts. Not offered by Google's API to a person yet: fails with NotOffered naming the planned route.",
+    "Lets another person of the same Workspace organization see, change and delete this account's contacts, its Other contacts too, where its administrator turned contact sharing on. A personal account has no delegates. Not offered by Google's API to a person yet: fails with NotOffered naming the planned route.",
   approvalDescribe: describeId({ id: "google-contacts::delegates::add" }),
   error: Schema.Union([error, NeedsPersonApproval]),
   id: "google-contacts::delegates::add",

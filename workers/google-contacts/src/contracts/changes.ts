@@ -200,7 +200,7 @@ export const replacePhoto = defineFunction({
   ...writes,
   ...REPLACE,
   approvalDescribe: describeId(REPLACE),
-  description: `Sets a saved contact's photo where it has one already, which is then gone for good. ${ASKS}`,
+  description: `Sets a saved contact's photo where it has one already, which this worker cannot bring back. In Google Contacts a person can undo all changes to their contacts of up to 30 days, all at once; Google does not say whether that brings a photo back. ${ASKS}`,
   error: SendFailure,
   input: ReplaceInput.check(showsWhole(replacePhotoLine)),
   onBehalf: "sends",

@@ -9,6 +9,8 @@ import { test } from "vitest";
 import {
   addDelegate,
   AsksFirst,
+  describeAddDelegate,
+  describeReplacePhoto,
   FieldNotTaken,
   modifyMembers,
   NotOffered,
@@ -19,7 +21,7 @@ import {
   updatePerson,
   updatePhoto,
 } from "../src/contracts.ts";
-import { allowed, denied, runs, untyped } from "./approvals.ts";
+import { allowed, denied, lineOf, runs, untyped } from "./approvals.ts";
 
 type Photo = Readonly<Record<string, string | boolean>>;
 
@@ -145,4 +147,24 @@ test("what cannot be read cannot be handed back, so it is not replaced", async (
   );
   assert.ok(nameless.failure instanceof UnexpectedAnswer);
   assert.deepEqual(nameless.changes, []);
+});
+
+test("the lines say what Google's pages say follows, and no more", async () => {
+  const photo = {
+    name: "Ada Lovelace",
+    photo: "iVBORw0KGgo=",
+    resource_name: "people/c7",
+  };
+  assert.equal(
+    await lineOf(describeReplacePhoto, photo),
+    'Replace the photo of the contact "Ada Lovelace" (people/c7) with a PNG image, 8 bytes. Nothing here brings the OLD PHOTO back. Google Contacts may, for 30 days, by undoing ALL changes to contacts since. As default account'
+  );
+  assert.match(
+    await lineOf(describeReplacePhoto, { ...photo, name: "Ada ".repeat(20) }),
+    /Nothing here brings the OLD PHOTO back\. As/u
+  );
+  assert.match(
+    await lineOf(describeAddDelegate, { email: "bo@example.com" }),
+    /see, change and delete ALL contacts of the account, its Other contacts too/u
+  );
 });
