@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber, Redacted } from "effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { findAccount, updateAccount } from "../src/accounts.ts";
+import { Credentials } from "../src/credentials.ts";
 import { syncDeclared } from "../src/declared-copies.ts";
 import { copies } from "../src/declared-copy-records.ts";
 import { registerDeclared } from "../src/declared.ts";
@@ -406,6 +407,57 @@ test("a switch to an account that needs a sign-in is said to be able to stop its
       assert.equal(made.secrets.get(FIXED), home);
       assert.equal(made.secrets.get(FILES), home);
     }).pipe(under(both))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("a switch to an account with none of the copied services on is said to be able to stop them, and leaves their copies to run out", async () => {
+  const { made, run } = world();
+  const chats = {
+    ...slack,
+    id: "slack-chats",
+    name: "Slack chats",
+    suite: SUITE,
+  };
+  const copied = (description: typeof files, secret: string) => ({
+    description,
+    owner: "slack",
+    store_as: { readers: ["slack"], secret },
+  });
+  const result = await run(
+    Effect.gen(function* noneOn() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInToBoth("work");
+      provider.person = { email: "home@example.com", id: "home" };
+      yield* signInOnPage("home", chats);
+      const before = accessOf(made, "work");
+      assert.equal(
+        yield* asked("home"),
+        "Slack and Slack files aren't turned on for this account and can stop working on this server."
+      );
+      yield* choose("home");
+      assert.equal(made.secrets.get(FIXED), before);
+      assert.equal(made.secrets.get(FILES), before);
+      // Renewed for work alone: neither copy follows it any more.
+      yield* (yield* Credentials).token(
+        slack,
+        yield* findAccount("slack", "work"),
+        Redacted.make(before ?? "")
+      );
+      yield* syncDeclared();
+      assert.notEqual(accessOf(made, "work"), before);
+      assert.equal(made.secrets.get(FIXED), before);
+      assert.equal(made.secrets.get(FILES), before);
+    }).pipe(
+      under(
+        readOf(
+          copied({ ...slack, suite: SUITE }, FIXED),
+          copied(files, FILES),
+          { description: chats, owner: "slack" }
+        )
+      )
+    )
   );
   assert.ok(Exit.isSuccess(result), String(result));
 });

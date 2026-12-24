@@ -166,28 +166,42 @@ const NAMES = new Intl.ListFormat("en-GB", {
   type: "conjunction",
 });
 
+/** What one switch says of the Allows it ends, after what it said of their services. */
+const allowsLine = (ended: number, saidAllow: boolean): string => {
+  if (ended > 1) {
+    return "Switching back needs a new Allow for each.";
+  }
+  return saidAllow
+    ? "Switching back needs a new Allow too."
+    : "Switching back needs a new Allow.";
+};
+
 /**
  * What stops working once an account becomes the default, by service: copies kept only on the
  * person's Allow for another account, which end with the switch, and those of services the account
- * has not turned on; and what may stop while the account still needs a sign-in. None when nothing
- * stops. A row of one service names itself.
+ * has not turned on; and what may stop, since it stays with the account before and is renewed no
+ * more. None when nothing stops. A row of one service names itself.
  */
 export const lostBySwitch = (
   suite: SuiteRow,
-  { switchStops }: AccountRow
+  { needsPerson, switchStops }: AccountRow
 ): string | undefined => {
   if (switchStops === undefined) {
     return undefined;
   }
-  const { endsAllow, notOn, untilAllowed, untilSignedIn } = switchStops;
+  const { allowsEnded, notOn, notOnYetKept, untilAllowed, untilSignedIn } =
+    switchStops;
   const said = (names: readonly string[]) =>
     suite.services.length === 1 ? suite.name : NAMES.format(names);
   const lines: string[] = [];
   if (untilAllowed.length > 0) {
     const [stop, it] =
       untilAllowed.length === 1 ? ["stops", "it"] : ["stop", "them"];
+    const until = needsPerson
+      ? `you sign in to this account again, then review and allow ${it}`
+      : `you review and allow ${it} for this account`;
     lines.push(
-      `${said(untilAllowed)} ${stop} working on this server at once, until you review and allow ${it} for this account.`
+      `${said(untilAllowed)} ${stop} working on this server at once, until ${until}.`
     );
   }
   if (untilSignedIn.length > 0) {
@@ -202,10 +216,15 @@ export const lostBySwitch = (
       `${said(notOn)} ${are} turned on for this account, so ${they} working on this server.`
     );
   }
-  if (endsAllow) {
-    lines.push("Switching back needs a new Allow too.");
+  if (notOnYetKept.length > 0) {
+    lines.push(
+      `${said(notOnYetKept)} ${notOnYetKept.length === 1 ? "isn't" : "aren't"} turned on for this account and can stop working on this server.`
+    );
   }
-  return lines.join(" ");
+  if (allowsEnded > 0) {
+    lines.push(allowsLine(allowsEnded, untilAllowed.length > 0));
+  }
+  return lines.length === 0 ? undefined : lines.join(" ");
 };
 
 /** Why an account is not in use yet, and what happens next. */
