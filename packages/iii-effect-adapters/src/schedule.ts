@@ -4,7 +4,6 @@
 import {
   Clock,
   Cron,
-  DateTime,
   Duration,
   Effect,
   Exit,
@@ -25,13 +24,19 @@ import {
 import type { Invocation } from "iii-effect";
 import type { WireSchema } from "iii-effect/contract";
 
-import { isFire, resolveCron, toIIIExpression } from "./cron-expression.ts";
+import {
+  isFire,
+  resolveCron,
+  toIIIExpression,
+  withCron,
+} from "./cron-expression.ts";
 import { checkEvery, claimFire, makeMissed } from "./schedule-missed.ts";
 import type { Missed } from "./schedule-missed.ts";
 import { makeOwed } from "./schedule-owed.ts";
 
 export {
   cronForInterval,
+  declaredCron,
   IntervalNotExpressible,
   isFire,
   toIIIExpression,
@@ -174,12 +179,6 @@ const mayRun = (run: {
   return run.catchingUp || run.allowManual;
 };
 
-const zoneOf = (cron: Cron.Cron) =>
-  Option.match(cron.tz, {
-    onNone: () => "UTC",
-    onSome: DateTime.zoneToString,
-  });
-
 /**
  * A job the engine runs on `cron`. `layer` serves the function `id` and observes `cron::on-tick`
  * with the observer id `<id>@cron::on-tick` while it lives; each fire is one invocation, with
@@ -263,7 +262,7 @@ export const schedule = <E = never, R = never>(
     );
   }
   const spec = defineFunction({
-    description: `${options.description} (cron ${Cron.format(cron, { includeSeconds: true })} ${zoneOf(cron)}; observes ${conversion.expression} UTC)`,
+    description: withCron(options.description, cron, conversion.expression),
     id: options.id,
     input: RunInput,
     output: RunOutput,

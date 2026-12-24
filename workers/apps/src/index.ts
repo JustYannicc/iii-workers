@@ -1,0 +1,34 @@
+// Keeps every function's input and output out of the engine's traces, whatever the environment says.
+import "iii-effect/private";
+import { Effect, Layer } from "effect";
+import { consolePage, layer, runMain, serve } from "iii-effect";
+
+import manifest from "../package.json" with { type: "json" };
+import { changedLive, makeChanges } from "./changes.ts";
+import { getLive, listLive } from "./read.ts";
+
+// The worker's name is the package name; the engine address comes from III_URL, else the local default.
+const worker = layer({
+  connections: manifest.connections,
+  description:
+    "Shows every app on the engine in one place, with what each does, what starts it, what reacts to it and a diagram.",
+  name: manifest.name,
+  version: manifest.version,
+});
+
+// Its page in iii's console: ui/build.mjs writes ui/dist, which pnpm pack-worker ships beside the code.
+const page = consolePage(new URL("../ui/dist/", import.meta.url));
+
+const functions = Layer.unwrap(
+  makeChanges.pipe(
+    Effect.map(({ engineChangedLive, following }) =>
+      following.pipe(
+        Layer.provideMerge(
+          serve(listLive, getLive, changedLive, engineChangedLive)
+        )
+      )
+    )
+  )
+);
+
+runMain(Layer.mergeAll(functions, page).pipe(Layer.provide(worker)));

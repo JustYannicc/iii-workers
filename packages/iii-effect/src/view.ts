@@ -83,6 +83,7 @@ export const viewMetadata = (
       : { approval_describe: spec.approvalDescribe }),
     ...(spec.onBehalf === undefined ? {} : { on_behalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
+    ...(spec.flow === undefined ? {} : { flow: spec.flow }),
   };
   // A door reads it: `mcp-apps` never offers a `callers: "app"` function.
   const called =

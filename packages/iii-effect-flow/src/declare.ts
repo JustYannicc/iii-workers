@@ -3,6 +3,8 @@
 import type { Duration, Effect } from "effect";
 import type { IIIWorker, WireSchema } from "iii-effect";
 
+import type { FlowPicture, FlowStage } from "./picture.ts";
+
 /** Where a stage goes next, with fields of the record's data to change on the way. */
 export interface Next<N extends string = string> {
   readonly to: N;
@@ -328,3 +330,54 @@ export const diagram = <D, R>(options: {
   }
   return lines.join("\n");
 };
+
+/** A stage as data, for `picture`. */
+const pictured = <D, R>(
+  name: string,
+  stage: Stage<D, string, R>
+): FlowStage => {
+  if (stage === "end") {
+    return { calls: [], kind: "end", name, next: [] };
+  }
+  if (isWait(stage)) {
+    return {
+      calls: [],
+      kind: "wait",
+      label: stage.label,
+      name,
+      next: targetsOf(stage),
+    };
+  }
+  if (isAsk(stage)) {
+    return {
+      calls: (stage.remind?.calls ?? []).map((spec) => spec.id),
+      kind: "ask",
+      label: stage.label,
+      name,
+      next: stage.next,
+    };
+  }
+  const work: FlowStage = {
+    calls: (stage.calls ?? []).map((spec) => spec.id),
+    kind: "work",
+    label: stage.label,
+    name,
+    next: stage.next,
+  };
+  return stage.onFail === undefined ? work : { ...work, on_fail: stage.onFail };
+};
+
+/** The declaration as data: what `<id>::get` carries on its metadata. */
+export const picture = <D, R>(options: {
+  readonly id: string;
+  readonly description: string;
+  readonly start: string;
+  readonly stages: Readonly<Record<string, Stage<D, string, R>>>;
+}): FlowPicture => ({
+  description: options.description,
+  id: options.id,
+  stages: Object.entries(options.stages).map(([name, stage]) =>
+    pictured(name, stage)
+  ),
+  start: options.start,
+});

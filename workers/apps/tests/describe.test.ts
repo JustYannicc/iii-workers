@@ -1,0 +1,156 @@
+// What an app is said to be, from an engine's lists.
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import { describe, describeAll } from "../src/describe.ts";
+import { indexOf } from "../src/lookup.ts";
+import { NOW, snapshot } from "./snapshot.ts";
+
+const index = indexOf(snapshot);
+const known = (app: string) => {
+  const described = describe(index, app);
+  assert.ok(described, `${app} is an app`);
+  return described;
+};
+
+test("every worker is an app but connections that offer nothing, and iii's own are marked", () => {
+  assert.deepEqual(
+    describeAll(index).map(({ app, kind, part_of_iii }) => [
+      app,
+      kind,
+      part_of_iii,
+    ]),
+    [
+      ["greeter", "app", false],
+      ["briefing", "automation", false],
+      ["expenses", "app", false],
+      ["door", "app", false],
+      ["cron", "app", true],
+      ["iii-telemetry", "app", true],
+    ]
+  );
+});
+
+test("an app's tools leave out events, plumbing and what only its page calls", () => {
+  const { events, settings_id, tools } = known("greeter");
+  assert.deepEqual(
+    tools.map(({ acts, only_reads, title }) => [title, only_reads, acts]),
+    [
+      ["Greet", true, undefined],
+      ["Compose", false, "nobody_else"],
+    ]
+  );
+  assert.equal(settings_id, "default-greeter");
+  // Two observers of one app are one reaction; a browser tab's is none.
+  assert.deepEqual(events, [
+    {
+      description: "Called by greeter each time it greets someone.",
+      function_id: "greeter::on-greeted",
+      reacting: [{ app: "expenses", title: "Expenses" }],
+      title: "Greeter greeted",
+    },
+  ]);
+});
+
+test("what starts an app: another app's event, there or not", () => {
+  assert.deepEqual(
+    known("expenses").starts.events.map(({ from, installed, title }) => [
+      title,
+      from.title,
+      installed,
+    ]),
+    [
+      ["Greeter greeted", "Greeter", true],
+      ["Forms sent", "Forms", false],
+    ]
+  );
+});
+
+test("a web address is what starts an app, not a tool, and the skill says what it does", () => {
+  const door = known("door");
+  assert.deepEqual(door.starts.web_addresses, [
+    {
+      function_id: "door::open",
+      method: "POST",
+      path: "/door/:who",
+      what: "Answers the door (POST /door/:who).",
+    },
+  ]);
+  assert.deepEqual(door.tools, []);
+  assert.equal(door.description, "Use it to answer the door.");
+});
+
+test("a schedule runs on its job's own clock, and a flow's net is no schedule", () => {
+  const { schedules } = known("briefing").starts;
+  assert.deepEqual(schedules, [
+    {
+      function_id: "briefing::morning",
+      // 06:30 in Chicago the next morning.
+      next_at: Date.UTC(2026, 11, 25, 12, 30),
+      what: "Starts the morning briefing.",
+      when: "Every day at 06:30 (Chicago time)",
+    },
+  ]);
+});
+
+test("the cron worker's list adds a saved schedule's name, zone and pause", () => {
+  const saved = {
+    enabled: true,
+    expression: "0 0 9 * * MON-FRI",
+    name: "Morning hello",
+    next_at: NOW + 5000,
+    origin: "saved",
+    target: { function_id: "greeter::greet" },
+    timezone: "Europe/Lisbon",
+  };
+  const listed = indexOf({
+    ...snapshot,
+    schedules: [saved, { ...saved, enabled: false }, { target: null }],
+  });
+  const starts = describe(listed, "greeter")?.starts.schedules;
+  assert.deepEqual(
+    starts?.map(({ name, next_at, paused, when }) => [
+      name,
+      when,
+      next_at,
+      paused,
+    ]),
+    [
+      [
+        "Morning hello",
+        "Monday to Friday at 09:00 (Lisbon time)",
+        NOW + 5000,
+        undefined,
+      ],
+      [
+        "Morning hello",
+        "Monday to Friday at 09:00 (Lisbon time)",
+        undefined,
+        true,
+      ],
+    ]
+  );
+});
+
+test("an app outside the default namespace keeps its functions apart", () => {
+  const index2 = indexOf({
+    ...snapshot,
+    functions: [
+      ...snapshot.functions,
+      {
+        function_id: "greeter::greet",
+        namespace: "lab",
+        worker_name: "greeter",
+      },
+    ],
+    workers: [...snapshot.workers, { name: "greeter", namespace: "lab" }],
+  });
+  assert.equal(describe(index2, "lab/greeter")?.tools.length, 1);
+  assert.equal(describe(index2, "lab/greeter")?.title, "Greeter");
+  assert.equal(describe(index2, "greeter")?.tools.length, 2);
+});
+
+test("an app that is not on the engine is none", () => {
+  assert.equal(describe(index, "forms"), undefined);
+});

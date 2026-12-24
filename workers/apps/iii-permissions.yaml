@@ -1,0 +1,17 @@
+# Agent permissions for the apps worker. First match wins.
+#
+# list and get only read what is registered on the engine: an agent may call both without approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # The event: observed, never called; only apps raises it.
+  - "!apps::on-changed"
+  # Told by the engine that something changed; only the engine should run it.
+  - "!apps::on-engine-changed"
+  - apps::list
+  - apps::get
+  # Hands iii's console the worker's page; it holds nothing private.
+  - apps::ui-content
