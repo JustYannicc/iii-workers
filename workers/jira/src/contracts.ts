@@ -90,6 +90,15 @@ export {
   updateOwnFilter,
   updateOwnGadget,
 } from "./contracts/own.ts";
+export {
+  issueEvent,
+  IssueState,
+  issueWatchStatus,
+  lookAtIssues,
+  unwatchIssue,
+  WatchedIssue,
+  watchIssue,
+} from "./contracts/watch.ts";
 export { listWorklogs, Worklog } from "./contracts/worklogs.ts";
 // Each generated function's contract, by name (jira::api::get-issue is apiGetIssue), for callers
 // and for the repository's checks. Written by scripts/contracts.ts.

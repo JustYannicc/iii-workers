@@ -4,7 +4,7 @@ import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
   description:
-    "How the Jira functions pick a site and how much they read, and which accounts report changed issues, how often.",
+    "How the Jira functions pick a site and how much they read, which accounts report changed issues, how often, and how often a watched issue is checked.",
   schema: Schema.Struct({
     poll_seconds: Schema.Int.check(
       Schema.isBetween({ maximum: 3600, minimum: 30 })
@@ -52,5 +52,14 @@ export const settings = defineSettings({
           "How many issues, comments, work logs, projects or people a list returns when a call does not say.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
+    watch_seconds: Schema.Int.check(
+      Schema.isBetween({ maximum: 3600, minimum: 30 })
+    )
+      .annotate({
+        title: "Check interval of a watch (seconds)",
+        description:
+          "How often to check Jira for changes to an issue a chat watches.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
   }),
 });

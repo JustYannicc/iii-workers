@@ -6,6 +6,7 @@
 import { writeFileSync } from "node:fs";
 
 import { issueChanged, onAccountRemoved } from "../src/contracts/events.ts";
+import { issueWatchStatus, lookAtIssues } from "../src/contracts/watch.ts";
 import { implementations } from "../src/functions.ts";
 
 const HEAD = `# Agent permissions for the jira worker. First match wins. Written by scripts/permissions.ts
@@ -32,6 +33,14 @@ const EVENTS = `  # Deletes what is kept about accounts removed on Connections; 
   # The event: observed, never called. Its poll asks Jira on the worker's own clock.
   - "!${issueChanged.id}"
   - "!${issueChanged.id}::poll"
+  # One chat follows one issue: its look runs on the worker's own clock. jira::issues::on-event has no
+  # rule: a deny would keep a chat from observing it. It is private, so only the worker calls it.
+  - "!${lookAtIssues.id}"
+`;
+
+const WATCH = `  # How a chat's watch stands. watch and unwatch write only the worker's own record, so they keep the
+  # default.
+  - ${issueWatchStatus.id}
 `;
 
 const ADMINISTERS = `  # What several projects or the whole site share, and who may do what: no approval of one call
@@ -62,6 +71,7 @@ export const permissionsYaml = () => {
     EVENTS,
     ADMINISTERS,
     ...administers.map((id) => `  - "!${id}"\n`),
+    WATCH,
     "  # The person's own stars, preferences, columns, watching and private filters and dashboards.\n",
     ...runs.map((id) => `  - ${id}\n`),
     "  # Hand-written reads, and the reads among the functions that name a route.\n",

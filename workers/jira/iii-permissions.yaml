@@ -20,6 +20,9 @@ rules:
   # The event: observed, never called. Its poll asks Jira on the worker's own clock.
   - "!jira::on-issue-changed"
   - "!jira::on-issue-changed::poll"
+  # One chat follows one issue: its look runs on the worker's own clock. jira::issues::on-event has no
+  # rule: a deny would keep a chat from observing it. It is private, so only the worker calls it.
+  - "!jira::issues::watch-look"
   # What several projects or the whole site share, and who may do what: no approval of one call
   # says whom it reaches, so no agent ever calls them, and they always refuse.
   - "!jira::api::add-field-to-default-screen"
@@ -187,6 +190,9 @@ rules:
   - "!jira::api::update-workflow-scheme"
   - "!jira::api::update-workflow-scheme-draft"
   - "!jira::api::update-workflows"
+  # How a chat's watch stands. watch and unwatch write only the worker's own record, so they keep the
+  # default.
+  - jira::issues::watch-status
   # The person's own stars, preferences, columns, watching and private filters and dashboards.
   - jira::api::delete-favourite-for-filter
   - jira::api::export-archived-issues

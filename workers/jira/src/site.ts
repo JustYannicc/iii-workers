@@ -49,8 +49,10 @@ export const preferredSite = settings.get.pipe(
 /**
  * The site a call means, and its requests: `send` as the call's account, `download` the same for
  * an answer that is a file, `issue(key)` an issue's address, `browse(key)` where a person opens
- * it, `root` the prefix the generated functions put Atlassian's own paths under. `keys` go on the wide event: ids and keys, never text. It is also the `at` of the
- * generated functions (api.ts), which need `root` and `send`.
+ * it, `root` the prefix the generated functions put Atlassian's own paths under. `keys` go on the
+ * wide event: ids and keys, never text. It is also the `at` of the generated functions (api.ts),
+ * which need `root` and `send`. `account` and `site` are what the call came to, for a watch to go
+ * on with.
  */
 export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
   input: { readonly account?: string; readonly site?: string },
@@ -66,6 +68,7 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
   );
   log.set({ jira: { site: chosen.id } });
   return {
+    account,
     browse: (key: string) =>
       `${chosen.url.replace(/\/+$/u, "")}/browse/${encodeURIComponent(key)}`,
     issue: (key: string): Where => ({
@@ -73,6 +76,7 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
       path: `${API}/issue/{key}`,
     }),
     root: ROOT,
+    site: chosen,
     download: (request: Omit<ServiceCall, "account">) =>
       service.download({ ...onSite(request, chosen.id), account }),
     send: (
