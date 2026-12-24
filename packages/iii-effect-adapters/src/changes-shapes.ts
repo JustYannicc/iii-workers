@@ -4,6 +4,7 @@ import type { Duration, Effect } from "effect";
 import { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
+import type { Owner } from "./owner.ts";
 import type { Slot } from "./schedule.ts";
 
 /** The poll could not read the service now. The next tick waits at least `retry_after_ms`. */
@@ -51,6 +52,11 @@ export interface Poll<C> {
    * `changes` is empty. The look raises nothing and says why on its wide event.
    */
   readonly restarted?: RestartReason | undefined;
+  /**
+   * The connected account this was read from. Kept beside the cursor, so the records go when the
+   * person removes the account: hand `kept` to `forgetsRemoved` (package removed-accounts).
+   */
+  readonly owner?: Owner | undefined;
   /** What the poll skipped because it could not read it, said on the wide event. */
   readonly unreadable?: readonly string[] | undefined;
   /** Codes of the worker's own (`beyond_newest`), said beside the helper's, in `said`. */

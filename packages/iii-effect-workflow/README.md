@@ -17,7 +17,7 @@ Pre-1.0, like iii. Each guarantee below is in one of three states.
 
 **Not done:**
 
-- History is never deleted: every execution keeps its scope (see [Limits](#limits)).
+- History is deleted only when the worker asks, one ended execution at a time (see [Limits](#limits)).
 - `interruptUnsafe` of a parked run is a safe `interrupt`, not an immediate one.
 - Activities are spans inside the invocation that ran them, not invocations of their own.
 - An `Effect.log` inside a run after the function that started or woke it returned is dropped.
@@ -91,9 +91,9 @@ The engine is Effect's `WorkflowEngine.makeUnsafe` over a journal of JSON object
 
 | Scope | Key | Value | Lifetime |
 | --- | --- | --- | --- |
-| `workflow.<worker>/<execution id>` | `exec` | `{ id, workflow, payload, result? }`, payload and result encoded with the workflow's schemas | forever |
-|  | `act/<activity>/<attempt>` | `{ exit }` | forever |
-|  | `def/<deferred>` | `{ exit }`; a sleep's deferred is `DurableClock/<name>` | forever |
+| `workflow.<worker>/<execution id>` | `exec` | `{ id, workflow, payload, result? }`, payload and result encoded with the workflow's schemas | until `History.forget` |
+|  | `act/<activity>/<attempt>` | `{ exit }` | until `History.forget` |
+|  | `def/<deferred>` | `{ exit }`; a sleep's deferred is `DurableClock/<name>` | until `History.forget` |
 | `workflow.<worker>.pending` | `run/<id>` | `{ kind: "run", id, workflow, mode, failures?, error?, stuck? }`: a run is in flight or a wake is requested | until the run settles with nothing left to do |
 |  | `clock/<id>/<name>` | `{ kind: "clock", id, name, workflow, deferredName, wakeUp }` | until it fired |
 |  | `parent/<child>/<parent>` | `{ kind: "parent", child, parent, workflow }` | until the parent was woken |
@@ -182,7 +182,7 @@ One gap the design must close: `swap` receives the expected record, not a versio
 
 ## Limits
 
-- **History is never deleted.** Each execution keeps a scope with its `exec` record plus one key per activity attempt and per deferred (sleeps included). State rewrites a whole scope when it changes. Private scopes have no list of keys or release operation.
+- **History stays until the worker deletes it.** Each execution keeps a scope with its `exec` record plus one key per activity attempt and per deferred (sleeps included). State rewrites a whole scope when it changes. `History.use((history) => history.forget(executionId, { activities, clocks, deferreds }))`, a service `layer` provides, deletes the records of one execution that has ended and answers true; it answers false, deleting nothing, while the execution has not ended, is still being settled, or has a parent that was not told yet. The worker names the steps, since a private scope has no list of its keys; a record under a name left out stays, and is logged. The execution's own record goes last, so a delete cut short is finished by asking again. Executing the same payload afterwards starts it anew. An emptied scope stays claimed: state has no release.
 - **One owner.** Runs happen in the process that provides the layer. The engine allows one host per function id and one connection per worker name; two workers with different names have different journals. Complete deferreds through a function of the hosting worker: a completion written by another process can race the owner deleting a run row.
 - **Activities are spans, not invocations.** A run is a `workflow <Name>` span with one child span per activity, inside the invocation that started or woke it. Making every activity an invocation of its own would take one registered function per activity, called by the engine, with its own retries and timeout.
 - **Logs inside a run.** Put what a run learns into its activities' results or its journal, not `Effect.log`: see [Where a run shows up](#where-a-run-shows-up-in-the-engine). A run does not have a wide event of its own; `iii-effect`'s sessions could give it one, and this package does not use them yet.

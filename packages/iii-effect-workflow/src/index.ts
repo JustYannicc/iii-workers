@@ -1,12 +1,13 @@
 // Effect workflows that survive their worker: a WorkflowEngine whose journal is iii's state (or a
 // store of the author's) and whose wakes come from a sweep on a cron tick or a clock's deadline.
-import { Duration, Effect, Layer } from "effect";
+import { Context, Duration, Effect, Layer } from "effect";
 import type { Scope } from "effect";
 import { WorkflowEngine } from "effect/workflow";
 import { call } from "iii-effect";
 import type { CallFailed, IIIWorker, ObserveFailed } from "iii-effect";
 
 import { makeEngine } from "./engine.ts";
+import { History, makeHistory } from "./history.ts";
 import { makeStateJournal } from "./journal.ts";
 import type { Journal, JournalContext } from "./journal.ts";
 import { slotsOf } from "./records.ts";
@@ -64,11 +65,11 @@ export const scopes = (options: Pick<Options, "scope" | "worker">) => {
 export const layer = <E = never, R = never>(
   options: Options<E, R>
 ): Layer.Layer<
-  WorkflowEngine.WorkflowEngine,
+  WorkflowEngine.WorkflowEngine | History,
   CallFailed | ObserveFailed | E,
   IIIWorker | Exclude<R, Scope.Scope>
 > =>
-  Layer.effect(WorkflowEngine.WorkflowEngine)(
+  Layer.effectContext(
     Effect.gen(function* buildEngine() {
       const base = baseOf(options);
       const context = { base, worker: options.worker };
@@ -121,10 +122,17 @@ export const layer = <E = never, R = never>(
         slots,
         worker: options.worker,
       });
-      return built.engine;
+      return Context.make(WorkflowEngine.WorkflowEngine, built.engine).pipe(
+        Context.add(
+          History,
+          makeHistory({ inflight: built.inflight, journal, slots })
+        )
+      );
     })
   );
 
+export { History } from "./history.ts";
+export type { StepNames } from "./history.ts";
 export { sweepFunction } from "./sweep.ts";
 export type { Journal, JournalContext } from "./journal.ts";
 export { tables } from "./records.ts";

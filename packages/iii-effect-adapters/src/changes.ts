@@ -22,8 +22,8 @@ import {
   serve,
   sayOnChange,
 } from "iii-effect";
-import { stateTake } from "iii-effect/state";
 
+import { clearRecords, keptUnder, lockScopeOf } from "./changes-forget.ts";
 import { lookOf } from "./changes-look.ts";
 import { PollFailed, PollOutput, pollId } from "./changes-shapes.ts";
 import type {
@@ -33,7 +33,7 @@ import type {
   LookOutput,
   SkipReason,
 } from "./changes-shapes.ts";
-import { dueKeyOf, recordKeyOf } from "./changes-store.ts";
+import { recordKeyOf } from "./changes-store.ts";
 import { withLock } from "./lock.ts";
 
 export {
@@ -80,6 +80,9 @@ const waitAfter = (
  * What a subscriber may rely on is the README's "Changes": at least once while observed, an
  * `event_id` that depends only on the change, a starting point and then only what was raised,
  * nothing lost silently, and raising again bounded by `attempts`.
+ *
+ * `kept` says whose the records are and deletes one account's, for a worker whose poll gives the
+ * `owner` of its cursor.
  */
 export const changes = <C extends Change, R = never, RE = never>(
   options: ChangesOptions<C, R, RE>
@@ -175,7 +178,7 @@ export const changes = <C extends Change, R = never, RE = never>(
       const lockOf = (at: string, limit: Duration.Duration) =>
         withLock(recordKeyOf(key, at), {
           lease: Duration.sum(limit, LEASE_MARGIN),
-          scope: `${scope}-looking`,
+          scope: lockScopeOf(scope),
           timeout: "0 millis",
         });
 
@@ -398,21 +401,10 @@ export const changes = <C extends Change, R = never, RE = never>(
             implement(spec, handler),
             implement(reset, ({ key: at }) =>
               Effect.gen(function* clear() {
-                const placeKey = recordKeyOf(key, at ?? "");
-                // The due list first, then the cursor, one after the other. A look between the two
-                // finds a cursor without its due list and stops (record_unreadable) writing
-                // nothing; with the cursor taken first, a look between them would write a fresh
-                // due list for the reset to take, and a cursor after it, for good.
-                const taken = yield* Effect.all(
-                  [dueKeyOf(placeKey), placeKey].map((one) =>
-                    call(stateTake, { key: one, scope }).pipe(
-                      Effect.map((was) =>
-                        was === null || was === undefined ? [] : [one]
-                      )
-                    )
-                  )
+                const cleared = yield* clearRecords(
+                  scope,
+                  recordKeyOf(key, at ?? "")
                 );
-                const cleared = taken.flat();
                 // A person asked for a fresh start: the key is looked at now.
                 refusals.delete(at ?? "");
                 yield* Queue.offer(wake, true);
@@ -433,5 +425,5 @@ export const changes = <C extends Change, R = never, RE = never>(
       );
     })
   );
-  return { layer, reset, spec };
+  return { kept: keptUnder(scope, key), layer, reset, spec };
 };

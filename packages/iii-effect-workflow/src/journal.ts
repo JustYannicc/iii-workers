@@ -40,7 +40,7 @@ export interface Journal {
     value: A
   ) => Effect.Effect<boolean, CallFailed>;
   readonly remove: (slot: Slot) => Effect.Effect<void, CallFailed>;
-  /** Every record in `scope` (only ever the attention scope) that decodes as the table's kind. */
+  /** Every record in `scope` (the attention scope, or one execution's) that decodes as the table's kind. */
   readonly list: <A>(
     table: Table<A>,
     scope: string

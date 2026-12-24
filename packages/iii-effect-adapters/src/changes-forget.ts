@@ -1,0 +1,87 @@
+// Deleting what changes() keeps for a key: by hand (the poll's reset), or for every key whose
+// cursor belongs to an account the person removed.
+import { Effect, Option } from "effect";
+import { call } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { stateGet, stateKeys, stateTake } from "iii-effect/state";
+
+import { readPlace } from "./changes-record.ts";
+import { dueKeyOf } from "./changes-store.ts";
+import { dropLock, withLock } from "./lock.ts";
+import type { Kept } from "./owner.ts";
+
+// Two deletes and a read, each a call to state of its own.
+const LEASE = "1 minute";
+
+/** The scope of the locks that keep copies from looking at one key together. */
+export const lockScopeOf = (scope: string) => `${scope}-looking`;
+
+/**
+ * Deletes a key's two records and answers which there were. The due list first, then the cursor,
+ * one after the other. A look between the two finds a cursor without its due list and stops
+ * (record_unreadable) writing nothing; with the cursor taken first, a look between them would
+ * write a fresh due list for this to take, and a cursor after it, for good.
+ */
+export const clearRecords = (scope: string, placeKey: string) =>
+  Effect.all(
+    [dueKeyOf(placeKey), placeKey].map((key) =>
+      call(stateTake, { key, scope }).pipe(
+        Effect.map((was) => (was === null || was === undefined ? [] : [key]))
+      )
+    )
+  ).pipe(Effect.map((taken) => taken.flat()));
+
+/**
+ * What the records under `key` keep about accounts. They are found by their keys in state, not by
+ * the worker's settings, so the record of a key no longer looked at is found too.
+ */
+export const keptUnder = (scope: string, key: string): Kept<IIIWorker> => {
+  const ownerAt = (placeKey: string) =>
+    call(stateGet, { key: placeKey, scope }).pipe(
+      Effect.map((stored) => Option.getOrUndefined(readPlace(stored))?.owner)
+    );
+  const owned = Effect.gen(function* readOwners() {
+    const { keys } = yield* call(stateKeys, { scope });
+    // A due list has no cursor, so it reads as nobody's and goes with the cursor beside it.
+    const found = yield* Effect.forEach(
+      keys.filter((each) => each === key || each.startsWith(`${key}/`)),
+      (placeKey) =>
+        ownerAt(placeKey).pipe(Effect.map((owner) => ({ owner, placeKey })))
+    );
+    return found.flatMap(({ owner, placeKey }) =>
+      owner === undefined ? [] : [{ owner, placeKey }]
+    );
+  });
+
+  // Under the key's own lock, reading again whose it is: a look may have started the key afresh
+  // for another account meanwhile, whose cursor stays.
+  const clearIfOf = (accountId: string, placeKey: string) =>
+    Effect.gen(function* clearOwned() {
+      const owner = yield* ownerAt(placeKey);
+      if (owner?.account_id === accountId) {
+        yield* clearRecords(scope, placeKey);
+      }
+    }).pipe(
+      withLock(placeKey, {
+        lease: LEASE,
+        scope: lockScopeOf(scope),
+        timeout: "0 millis",
+      }),
+      // The lock's key may hold the account's name.
+      Effect.andThen(dropLock(placeKey, lockScopeOf(scope))),
+      // A look holds the key: `owners` still names the account, and it is asked again.
+      Effect.catchTag("LockTimeout", () => Effect.void)
+    );
+
+  return {
+    forget: ({ account_id }) =>
+      Effect.gen(function* forgetOwner() {
+        for (const { owner, placeKey } of yield* owned) {
+          if (owner.account_id === account_id) {
+            yield* clearIfOf(account_id, placeKey);
+          }
+        }
+      }),
+    owners: owned.pipe(Effect.map((found) => found.map(({ owner }) => owner))),
+  };
+};
