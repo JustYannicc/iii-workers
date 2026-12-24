@@ -28,7 +28,7 @@ const again =
 
 export const telegram: NetworkModule = {
   // Stopped between Telegram's yes and its own record of the login, the bridge drops the session
-  // without signing it out (login.go:195-199,312-347; mautrix-go v0.34.0 userlogin.go:202), or
+  // without signing it out (login.go:212-216,307-349; mautrix-go v0.34.0 userlogin.go:202), or
   // finishes the login and answers only that it was stopped (provisioninglogin.go:849-862). A code
   // is answered for within the 30 seconds it lasts, an answer the person typed within 45.
   answersFirst: 45,
@@ -79,7 +79,7 @@ export const telegram: NetworkModule = {
   },
   refuseField: ({ id, type }) =>
     ASKED.get(id) === type ? undefined : ENDS.unexpected("Telegram"),
-  // login.go:51-88,102-143. Every limit Telegram sets comes as M_LIMIT_EXCEEDED.
+  // login.go:55-92,105-148. Every limit Telegram sets comes as M_LIMIT_EXCEEDED.
   refusals: new Map([
     ["M_LIMIT_EXCEEDED", ENDS.signInsLimited],
     ["FI.MAU.TELEGRAM.API_ID_INVALID", ENDS.setup],

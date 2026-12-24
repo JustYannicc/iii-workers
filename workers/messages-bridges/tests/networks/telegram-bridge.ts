@@ -33,6 +33,12 @@ interface Held {
   readonly response: ServerResponse;
 }
 
+/** Requests to stop a sign-in that wait while `on`, until the test lets each go. */
+interface SlowStop {
+  on: boolean;
+  readonly waiting: (() => void)[];
+}
+
 interface Pending {
   readonly step: string;
   readonly cycle: number;
@@ -92,8 +98,15 @@ export const telegramBridge = (secret: string) => {
   const cancelled: string[] = [];
   /** The logins signed out, by id, in the order the bridge was asked. */
   const ended: string[] = [];
-  /** The sessions open at Telegram, whether the bridge knows of them or not. */
-  const sessions = new Set<string>();
+  /** The sessions open at Telegram, by the sign-in that opened each, with whose they are. One the
+   * bridge no longer knows of stays open. */
+  const sessions = new Map<string, string>();
+  /** The session each login at the bridge runs on. */
+  const runsOn = new Map<string, string>();
+  /** While `on`, a logout gets no answer the worker can use. */
+  const slowLogout = { on: false };
+  /** While `on`, a request to stop a sign-in waits until the test lets it go. */
+  const slowStop: SlowStop = { on: false, waiting: [] };
   /** What the bridge holds while nothing is scripted. */
   let held: Held | undefined;
   /** The state each login reports, in place of connected. */
@@ -162,7 +175,8 @@ export const telegramBridge = (secret: string) => {
         answer.status
       );
     } else {
-      sessions.add(answer.id);
+      sessions.set(id, answer.id);
+      runsOn.set(answer.id, id);
       logins.set(answer.id, answer);
       reply(response, {
         complete: { user_login_id: answer.id },
@@ -199,10 +213,27 @@ export const telegramBridge = (secret: string) => {
     }
     goOn(id, at, to);
   };
+  const stopped = (id: string, response: ServerResponse) => {
+    pending.delete(id);
+    cancelled.push(id);
+    // What it was answering ends as stopped. A session Telegram has opened meanwhile stays open
+    // (provisioninglogin.go:849-862, login.go:212-216).
+    if (held?.id === id) {
+      reply(held.response, { errcode: "FI.MAU.BRIDGE.LOGIN_CANCELLED" }, 410);
+      held = undefined;
+    }
+    reply(response, {});
+  };
   const post = (path: string, raw: Buffer, response: ServerResponse) => {
     const [, section, verb, id = ""] = path.split("/");
-    if (section === "logout" && verb !== undefined && logins.delete(verb)) {
-      sessions.delete(verb);
+    if (section === "logout" && slowLogout.on) {
+      reply(response, { errcode: "M_UNKNOWN" }, 503);
+    } else if (
+      section === "logout" &&
+      verb !== undefined &&
+      logins.delete(verb)
+    ) {
+      sessions.delete(runsOn.get(verb) ?? "");
       ended.push(verb);
       reply(response, {});
     } else if (verb === "start") {
@@ -212,15 +243,15 @@ export const telegramBridge = (secret: string) => {
         response,
         id === "qr" ? qr(process, 1) : ask(process, "phone_number")
       );
-    } else if (verb === "cancel" && pending.delete(id)) {
-      cancelled.push(id);
-      // What it was answering ends as stopped. A session Telegram has opened meanwhile stays open
-      // (provisioninglogin.go:849-862, login.go:195-199).
-      if (held?.id === id) {
-        reply(held.response, { errcode: "FI.MAU.BRIDGE.LOGIN_CANCELLED" }, 410);
-        held = undefined;
+    } else if (verb === "cancel" && pending.has(id)) {
+      const stop = () => {
+        stopped(id, response);
+      };
+      if (slowStop.on) {
+        slowStop.waiting.push(stop);
+      } else {
+        stop();
       }
-      reply(response, {});
     } else {
       step(id, path, raw, response);
     }
@@ -258,8 +289,11 @@ export const telegramBridge = (secret: string) => {
   return {
     cancelled,
     /** The phone confirmed: Telegram has opened the session, the bridge has not said so yet. */
-    confirm: ({ id }: Identity) => {
-      sessions.add(id);
+    confirm: (identity: Identity) => {
+      if (held === undefined) {
+        throw new Error("nothing is shown to confirm");
+      }
+      sessions.set(held.id, identity.id);
     },
     ended,
     handle,
@@ -277,6 +311,8 @@ export const telegramBridge = (secret: string) => {
       }
     },
     sessions,
+    slowLogout,
+    slowStop,
     started,
     states,
     submitted,

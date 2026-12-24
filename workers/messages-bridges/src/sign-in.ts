@@ -22,8 +22,8 @@
 import { randomUUID } from "node:crypto";
 
 import { fromConnect, StepUnavailable } from "connect/worker-steps";
-import { Cause, Effect, Exit, Fiber, Option, Result } from "effect";
-import { implement } from "iii-effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Option, Result } from "effect";
+import { asUnit, implement } from "iii-effect";
 
 import {
   flowsOf,
@@ -57,7 +57,7 @@ import {
   keepFinished,
   letGo,
   lettingGoFirst,
-  MOMENT_SECONDS,
+  momentFor,
   prune,
   remember,
   settleOwn,
@@ -592,22 +592,22 @@ const fromBrowser = (id: string, sign: SignIn, bridge: Bridge, current: Step) =>
     return yield* wentOn(id, sign, bridge, current, status.next);
   }).pipe(settled(id, sign));
 
-/** Submits the answers to the fields asked; while one is missing or no choice, asks again. */
-const submit = (
+/** Submits the answers to the fields asked, and what came of it. */
+const submitted = (
   id: string,
   sign: SignIn,
   bridge: Bridge,
   current: Step,
-  given: Readonly<Record<string, string>>
+  answers: Readonly<Record<string, string>>
 ) =>
   Effect.gen(function* submitting() {
-    const answers = answersFor(sign, given);
-    if (answers === undefined) {
-      return sign.shown ?? (yield* answerFor(id, sign, current));
-    }
-    const sent =
-      sign.waiting ??
-      (yield* onItsWay(sign, bridge, current, answers, SUBMIT_SECONDS));
+    const sent = yield* onItsWay(
+      sign,
+      bridge,
+      current,
+      answers,
+      SUBMIT_SECONDS
+    );
     const next = yield* Fiber.await(sent);
     if (sign.waiting !== sent) {
       // Stopped while the answer was on its way: whoever stopped it ends what came of it.
@@ -616,6 +616,39 @@ const submit = (
     sign.waiting = undefined;
     return yield* answerFor(id, sign, yield* next);
   }).pipe(settled(id, sign, current));
+
+/**
+ * Submits the answers to the fields asked; while one is missing or no choice, asks again. Sent
+ * twice at once (the page tried again while the first was on its way), the bridge gets the first,
+ * and both are answered with what came of it.
+ */
+const submit = (
+  id: string,
+  sign: SignIn,
+  bridge: Bridge,
+  current: Step,
+  given: Readonly<Record<string, string>>
+) =>
+  Effect.gen(function* sending() {
+    if (sign.answering !== undefined) {
+      return yield* Deferred.await(sign.answering);
+    }
+    const answers = answersFor(sign, given);
+    if (answers === undefined) {
+      return (
+        sign.shown ??
+        (yield* answerFor(id, sign, current).pipe(settled(id, sign, current)))
+      );
+    }
+    const answering = yield* Deferred.make<Answer, StepUnavailable>();
+    sign.answering = answering;
+    return yield* submitted(id, sign, bridge, current, answers).pipe(
+      Effect.onExit((exit) => {
+        delete sign.answering;
+        return Deferred.done(answering, exit);
+      })
+    );
+  });
 
 /** A sign-in begun now, at the bridge of connect's row. */
 const started = (
@@ -629,7 +662,12 @@ const started = (
     if (bridge === undefined) {
       return refused(ENDS.noNetwork());
     }
-    yield* lettingGoFirst(bridge);
+    if (!(yield* lettingGoFirst(bridge))) {
+      yield* note({ waits_for: "cancelled_sign_in" });
+      return yield* new StepUnavailable({
+        reason: "the sign-in before this one is still being stopped; try again",
+      });
+    }
     // A live login is never replaced: refused before any login starts at the bridge or anything
     // is written.
     const network = networkOf(bridge.network);
@@ -691,7 +729,7 @@ export const stepLive = implement(step, (input) =>
     if (wantsCode || current === undefined) {
       // A code in place of the QR: the QR's login stops (one scanned meanwhile is ended), and one
       // by phone number starts. The wait is let go of first, so a step still waiting on it sees so.
-      yield* letGo(sign, MOMENT_SECONDS);
+      yield* letGo(sign, momentFor(sign));
       return yield* begin(id, sign, bridge, true);
     }
     if (current.type === "user_input") {
@@ -724,6 +762,10 @@ export const cancelLive = implement(cancel, (input) =>
               "A cancelled sign-in could not be stopped at the bridge"
             )
           ),
+          // This call's own wide event is out by the time it ends.
+          asUnit("messages-bridges::sign-in::ending", {
+            network: sign.bridge?.network,
+          }),
           Effect.forkDetach({ startImmediately: true })
         )
       : stopping;

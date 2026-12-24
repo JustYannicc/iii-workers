@@ -22,7 +22,7 @@ export const SIGNAL_RELINKED =
   "It now uses the device you just linked. In Signal on your phone, open Linked devices and remove the older entry for this server to free a slot.";
 
 // The bridge puts the new session on the same login and leaves the one before at Telegram
-// (mautrix-telegram v0.2612.0 pkg/connector/login.go L357-L364).
+// (mautrix-telegram v0.2612.0 pkg/connector/login.go L336-L349).
 export const TELEGRAM_RELINKED =
   "It now uses the sign-in you just made. In Telegram, open Devices in the settings and end the older session for this server.";
 
