@@ -2,7 +2,7 @@
 // gate knows the key from its start, so holding the name `inbox` is not enough to decide.
 import type { KeyObject } from "node:crypto";
 
-import { Effect, Option, Predicate, Schema } from "effect";
+import { Data, Effect, Option, Predicate, Schema } from "effect";
 import { call, CallFailed, defineFunction } from "iii-effect";
 import { argumentsDigest, canonicalJson } from "person-approval/canonical";
 
@@ -368,17 +368,25 @@ export const decide = (key: KeyObject, decision: Decision) =>
     );
   });
 
-/** Ends one approval for the rest of a chat. True once the gate said that it no longer counts. */
-export const endAlways = (
+/** The gate did not take a "Take back". */
+class NotTakenBack extends Data.TaggedError("NotTakenBack") {}
+
+/** Ends one approval for the rest of a chat, or fails when the gate did not say that it no longer counts. */
+export const sendTakeBack = (
   key: KeyObject,
   request: typeof TakeBackSchema.Type
 ) =>
-  Effect.gen(function* sendTakeBack() {
+  Effect.gen(function* sendSigned() {
     const signed = yield* signedFor(key, { function_id: TAKE_BACK, request });
     if (Predicate.isString(signed)) {
-      return false;
+      return yield* new NotTakenBack();
     }
     // Not there any more is as good: either way the next call asks.
-    yield* call(takeBack, { ...request, ...signed });
-    return true;
-  }).pipe(Effect.orElseSucceed(() => false));
+    return yield* call(takeBack, { ...request, ...signed });
+  });
+
+/** The same for a button: whether it is known to have ended. */
+export const endAlways = (
+  key: KeyObject,
+  request: typeof TakeBackSchema.Type
+) => Effect.isSuccess(sendTakeBack(key, request));

@@ -8,6 +8,7 @@ import { withLogger } from "evlog/effect";
 import { EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
+import { endOldForever } from "./always-end.ts";
 import {
   alwaysAnother,
   alwaysEnded,
@@ -115,7 +116,7 @@ const settle = (held: HeldCall, decision: Answer, place: Place) =>
     (yield* EvlogLogger).set({
       decide: { decision, function: held.function_id, ...told },
     });
-    return pages.outcomePage(decision, told);
+    return pages.outcomePage(decision, told, yield* Clock.currentTimeMillis);
   }).pipe(
     // Only the reading above can fail, so nothing was sent.
     Effect.catchCause(() => Effect.succeed(pages.notSent))
@@ -313,4 +314,5 @@ export const makeListener = (place: Place) =>
 export const decisionListener = (place: Place) =>
   Effect.gen(function* serveDecisions() {
     yield* listen(yield* makeListener(place), place.socket);
+    yield* Effect.forkScoped(endOldForever(place.key));
   });

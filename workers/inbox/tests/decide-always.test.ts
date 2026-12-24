@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 
 import { onTestFinished, test } from "vitest";
 
-import { ago } from "../src/decide/always-page.ts";
+import { endOld } from "../src/decide/always-end.ts";
+import { ago, endOf } from "../src/decide/always-page.ts";
+import { ALWAYS_MS } from "../src/decide/always.ts";
 import type { HeldCall } from "../src/decide/gate.ts";
 import {
   decideWorld,
@@ -37,7 +39,7 @@ test("one answer allows the call and the function's later ones in its chat, and 
   );
   assert.ok(said > 0 && said < shown.html.indexOf(ALWAYS));
   assert.match(shown.html, /sends, buys or deletes something/u);
-  assert.match(shown.html, /until you take it back or the approval gate/u);
+  assert.match(shown.html, /This lasts 12 hours at most, and less when you/u);
   const done = await answer(tokenOf(shown.html), "always");
   assert.match(done.html, /This one call was released/u);
   assert.match(done.html, /Later calls of this function in this chat run/u);
@@ -243,4 +245,55 @@ test("for clicks in the browser the wider answer says what it covers", async () 
     click.html,
     /every click and key press on every website, payment pages too\. .*value="always"/u
   );
+});
+
+test("an approval for the rest of a chat ends by itself after twelve hours, and no other does", async () => {
+  const { gate, open, runInside } = await world();
+  const now = Date.now();
+  const old = { ...granted, granted_at: now - ALWAYS_MS };
+  const young = {
+    ...granted,
+    granted_at: now - ALWAYS_MS + 60_000,
+    session_id: "s_2",
+  };
+  const elsewhere = { ...old, namespace: "other" };
+  gate.always = [old, young, elsewhere];
+  await runInside(endOld);
+  assert.deepEqual(gate.always, [young]);
+  // A gate that does not answer keeps it, and the next look ends it.
+  gate.always = [old, young];
+  gate.silent.add("approval::revoke-approve-always");
+  await runInside(endOld);
+  assert.deepEqual(gate.always, [old, young]);
+  gate.silent.clear();
+  await runInside(endOld);
+  assert.deepEqual(gate.always, [young]);
+  // One the gate refuses to end does not keep the next.
+  gate.always = [{ ...old, session_id: "s_stuck" }, old, young];
+  gate.stuck = "s_stuck";
+  await runInside(endOld);
+  assert.deepEqual(
+    gate.always.map((each) => each.session_id),
+    ["s_stuck", "s_2"]
+  );
+  gate.always = [young];
+  const listed = await open("/decide");
+  assert.ok(
+    listed.html.includes(
+      `<dt>Ends</dt><dd><time datetime="${new Date(young.granted_at + ALWAYS_MS).toISOString()}">`
+    )
+  );
+});
+
+test("the page says until when, before and after the wider answer", async () => {
+  const { answer, open } = await world();
+  const shown = await open();
+  assert.match(shown.html, /This lasts 12 hours at most/u);
+  const done = await answer(tokenOf(shown.html), "always");
+  assert.match(
+    done.html,
+    /This ends <time datetime="[^"]+">in 12 hours<\/time>, or before/u
+  );
+  assert.match(endOf(0, ALWAYS_MS - 1), />in a moment</u);
+  assert.match(endOf(0, ALWAYS_MS - 3 * 60_000), />in 3 minutes</u);
 });
