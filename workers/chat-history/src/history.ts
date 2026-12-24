@@ -40,4 +40,6 @@ export interface Conversation {
   readonly url: string | null;
   readonly archived: boolean;
   readonly messages: readonly Message[];
+  /** Part of it could not be read: it never replaces a stored copy. */
+  readonly incomplete?: boolean | undefined;
 }

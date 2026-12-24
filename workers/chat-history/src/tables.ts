@@ -48,7 +48,11 @@ CREATE TABLE IF NOT EXISTS imports (
   source TEXT PRIMARY KEY,
   at INTEGER NOT NULL,
   file TEXT NOT NULL,
-  uploaded_at INTEGER
+  uploaded_at INTEGER,
+  skipped INTEGER,
+  files_left INTEGER,
+  versions_left INTEGER,
+  tool_texts_left INTEGER
 ) STRICT;
 CREATE VIRTUAL TABLE IF NOT EXISTS message_text USING fts5 (
   text, content = 'messages', content_rowid = 'rowid',
@@ -165,15 +169,24 @@ export const filterSql = (filter: Filter, alias: string) => {
   return { sql: clauses.join(" AND "), values };
 };
 
-/** Adds a column an index made by an earlier version does not have. */
+/** Adds the columns an index made by an earlier version does not have. */
 export const addColumns = (db: DatabaseSync) => {
-  const has = db
-    .prepare(
-      "SELECT 1 FROM pragma_table_info('imports') WHERE name = 'uploaded_at'"
-    )
-    .get();
-  if (has === undefined) {
-    db.exec("ALTER TABLE imports ADD COLUMN uploaded_at INTEGER");
+  const has = new Set(
+    db
+      .prepare("SELECT name FROM pragma_table_info('imports')")
+      .all()
+      .map((row) => text(row, "name"))
+  );
+  for (const name of [
+    "uploaded_at",
+    "skipped",
+    "files_left",
+    "versions_left",
+    "tool_texts_left",
+  ]) {
+    if (!has.has(name)) {
+      db.exec(`ALTER TABLE imports ADD COLUMN ${name} INTEGER`);
+    }
   }
 };
 

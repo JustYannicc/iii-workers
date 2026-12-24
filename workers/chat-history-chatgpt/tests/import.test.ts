@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 
-import { ingestAdd, ingestBegin, ingestFinish } from "chat-history/contracts";
-import type { Incoming } from "chat-history/contracts";
+import {
+  ingestAdd,
+  ingestBegin,
+  ingestFinish,
+  OlderExport,
+} from "chat-history/contracts";
+import type { Incoming, NotKept } from "chat-history/contracts";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer } from "iii-effect";
@@ -32,6 +38,8 @@ import { conversations, dataDir, HIDDEN, zip } from "./fixture.ts";
 // --- A stand-in for iii's storage worker: objects in memory, signed GETs from a local listener. --
 
 const objects = new Map<string, { bytes: Buffer; modified: string }>();
+/** Runs once, when an export is asked for: what happens in the bucket while it is read. */
+let meanwhile: (() => void) | null = null;
 const listener = createServer((request, response) => {
   const key = decodeURIComponent((request.url ?? "/").slice(1));
   const found = objects.get(key);
@@ -40,6 +48,8 @@ const listener = createServer((request, response) => {
     return;
   }
   response.writeHead(200).end(found.bytes);
+  meanwhile?.();
+  meanwhile = null;
 });
 listener.listen(0, "127.0.0.1");
 await once(listener, "listening");
@@ -67,6 +77,7 @@ const storageStandIn = [
       objects: [...objects.entries()]
         .filter(([key]) => key.startsWith(prefix))
         .map(([key, { bytes, modified }]) => ({
+          etag: createHash("sha256").update(bytes).digest("hex"),
           key,
           last_modified: modified,
           size: bytes.length,
@@ -87,15 +98,23 @@ const storageStandIn = [
 
 let handed: Incoming[] = [];
 let begun = 0;
+/** Whether chat-history has a newer export in by the time the import opens. */
+let isOutrun = false;
 let uploadedAt: number | null | undefined;
 let finished: {
   keepMissing: boolean;
-  notKept: number | undefined;
+  notKept: NotKept | undefined;
   skipped: number;
 } | null = null;
+const NOTHING = { files: 0, otherVersions: 0, toolTexts: 0 };
+/** The made-up export's: an answer made again, and code the assistant ran. */
+const LEFT = { files: 0, otherVersions: 1, toolTexts: 1 };
 const ingestStandIn = [
   implement(ingestBegin, (input) =>
-    Effect.sync(() => {
+    Effect.gen(function* begin() {
+      if (isOutrun) {
+        return yield* new OlderExport({ file: input.file, source: "chatgpt" });
+      }
       ({ uploadedAt } = input);
       begun += 1;
       handed = [];
@@ -122,7 +141,7 @@ const ingestStandIn = [
         file: "export.zip",
         meaning: "off" as const,
         messages: handed.reduce((sum, chat) => sum + chat.messages.length, 0),
-        notKept: notKept ?? 0,
+        notKept: notKept ?? NOTHING,
         skipped,
         source: "chatgpt",
       };
@@ -178,7 +197,7 @@ test("imports the newest export in the bucket, in batches, into chat-history", a
   );
   assert.deepEqual(finished, {
     keepMissing: false,
-    notKept: 0,
+    notKept: LEFT,
     skipped: 0,
   });
   assert.equal(
@@ -239,7 +258,7 @@ test("an export's pictures and files are counted before it is deleted, ChatGPT's
   put("chatgpt/files.zip", readFileSync(file));
   const { result } = await run(call(importExport, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.equal(result.success.notKept, 3);
+  assert.deepEqual(result.success.notKept, { ...LEFT, files: 3 });
   assert.ok(!objects.has("chatgpt/files.zip"));
 });
 
@@ -280,7 +299,7 @@ test("a lone part of a split export, or one with unreadable entries, removes not
   assert.ok(part.result._tag === "Success");
   assert.deepEqual(finished, {
     keepMissing: true,
-    notKept: 0,
+    notKept: { ...NOTHING, otherVersions: 1 },
     skipped: 0,
   });
   objects.clear();
@@ -289,11 +308,63 @@ test("a lone part of a split export, or one with unreadable entries, removes not
   assert.ok(odd.result._tag === "Success");
   assert.deepEqual(finished, {
     keepMissing: true,
-    notKept: 0,
+    notKept: { ...NOTHING, otherVersions: 1 },
     skipped: 1,
   });
   // An export with entries this worker could not read is their only copy: it stays.
   assert.ok(objects.has("chatgpt/odd.zip"));
+});
+
+test("an export with a conversation it could not read whole stays, and hands that one on as incomplete", async () => {
+  objects.clear();
+  const [one, two] = conversations();
+  assert.ok(one !== undefined && two !== undefined);
+  const { [Object.keys(two.mapping)[0] ?? ""]: _root, ...mapping } =
+    two.mapping;
+  put("chatgpt/half.zip", exportZip([one, { ...two, mapping }]));
+  const { events, result } = await run(call(importExport, {}));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    handed.map(({ id, incomplete }) => [id, incomplete === true]),
+    [
+      ["conv-sourdough", false],
+      ["conv-taxes", true],
+    ]
+  );
+  assert.deepEqual(finished, { keepMissing: true, notKept: LEFT, skipped: 1 });
+  assert.ok(objects.has("chatgpt/half.zip"));
+  const event = events.find(
+    ({ action }) => action === "chat-history-chatgpt::import"
+  );
+  assert.equal(JSON.stringify(event?.import).includes('"deleted":false'), true);
+});
+
+test("an export uploaded again under its name while it is read is not deleted", async () => {
+  objects.clear();
+  put("chatgpt/export.zip", exportZip());
+  const again = exportZip(conversations().slice(0, 1));
+  meanwhile = () => {
+    put("chatgpt/export.zip", again, "2026-12-01T00:00:01Z");
+  };
+  const { result } = await run(call(importExport, {}));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(objects.get("chatgpt/export.zip")?.bytes, again);
+});
+
+test("an export a newer one has outrun is OlderExport, for an upload too, and stays", async () => {
+  objects.clear();
+  put("chatgpt/late.zip", exportZip());
+  isOutrun = true;
+  const { result } = await run(call(importExport, {}));
+  const uploaded = await run(
+    call(onExportUploaded, { bucket: "chat-history", key: "chatgpt/late.zip" })
+  );
+  isOutrun = false;
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "OlderExport");
+  assert.ok(uploaded.result._tag === "Success");
+  assert.equal(uploaded.result.success.imported, false);
+  assert.ok(objects.has("chatgpt/late.zip"));
 });
 
 test("an upload under the prefix is imported; anything else is left alone", async () => {
@@ -350,7 +421,7 @@ test("a later file failing closes the import with what came in, removing nothing
   );
   assert.deepEqual(finished, {
     keepMissing: true,
-    notKept: 0,
+    notKept: { ...NOTHING, otherVersions: 1 },
     skipped: 0,
   });
   assert.ok(objects.has("chatgpt/split.zip"));

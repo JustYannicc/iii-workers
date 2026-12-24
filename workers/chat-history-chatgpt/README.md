@@ -22,7 +22,7 @@ iii call chat-history::status
 iii call chat-history::search query="sourdough starter"
 ```
 
-`iii call chat-history::import` imports the newest export by hand, or `file=<name>` one of those it lists under `waiting`, unless it was uploaded before the one last imported. By hand, import the parts of a split export in the order they were uploaded: an earlier one is refused after a later one.
+`iii call chat-history::import` imports the newest export by hand, or `file=<name>` one of those it lists under `waiting`, unless it was uploaded before the one last imported. The zip holds a split export whole. If you put its parts in the bucket one by one, upload each only once the one before it is in: a part uploaded earlier is refused after a later one, and a later one ends the import of an earlier one still running.
 
 ## Configuration
 
@@ -33,7 +33,7 @@ Entry `default-chat-history-chatgpt` in the default Compose namespace (`chat-his
 | `bucket` | `chat-history` | The storage worker's bucket the exports are uploaded to |
 | `prefix` | `chatgpt/` | Where in the bucket ChatGPT's exports go |
 | `importOnUpload` | `true` | Import an export as soon as it is uploaded under the prefix |
-| `deleteAfterImport` | `true` | Delete the export file once all of it is imported, with the pictures and files in it, which the index does not keep; one with entries it could not read stays. The import's answer says how many such files there were (`notKept`) |
+| `deleteAfterImport` | `true` | Delete the export file once every conversation in it could be read. What the index does not keep goes with it ([below](#the-export)); one with anything it could not read stays, and so does one uploaded again under the same name meanwhile |
 | `batchSize` | `50` | Conversations per `chat-history::ingest::add` call |
 
 ## Functions
@@ -41,7 +41,7 @@ Entry `default-chat-history-chatgpt` in the default Compose namespace (`chat-his
 | Function | Does | Fails with |
 | --- | --- | --- |
 | `chat-history-chatgpt::describe` | How it reaches ChatGPT (an export), and the exports it holds |  |
-| `chat-history-chatgpt::import` | Reads an export and hands it to chat-history's index; given `notBefore`, refuses one uploaded before it | `ImportFailed`, `OlderExport` |
+| `chat-history-chatgpt::import` | Reads an export and hands it to chat-history's index; refuses one uploaded before `notBefore`, or before the one last imported or being imported | `ImportFailed`, `OlderExport` |
 | `chat-history-chatgpt::forget-exports` | Deletes every export the bucket holds under the prefix; `chat-history::forget-all` calls it | `ImportFailed` |
 | `chat-history-chatgpt::on-export-uploaded` | Imports an export when the storage worker reports its upload |  |
 
@@ -49,7 +49,19 @@ All four are internal: people and agents use chat-history's functions, which cal
 
 ## The export
 
-A zip of `conversations.json`, or in larger exports `conversations-000.json`, `conversations-001.json` and on, read one after another; a single conversations `.json` is read too. Each conversation is a tree of messages (an edited message or a regenerated answer starts a branch), and only the branch last seen is kept. A whole export removes from the index what ChatGPT no longer has; a lone part of a split export, or an export with entries this worker cannot read, removes nothing.
+A zip of `conversations.json`, or in larger exports `conversations-000.json`, `conversations-001.json` and on, read one after another; a single conversations `.json` is read too. Each conversation is a tree of messages (an edited message or a regenerated answer starts a branch). A whole export removes from the index what ChatGPT no longer has; a lone part of a split export, or an export with something this worker cannot read, removes nothing.
+
+**What is kept** is the text of the branch last seen: what the person and ChatGPT wrote, an image as `[image]`, a voice message as its transcript, and a canvas document ChatGPT wrote whole, new or rewritten, as `[document: <name>]` and its text.
+
+**What is not kept** goes with the export file when that is deleted (`deleteAfterImport`). Three things are counted, in the import's answer and in `chat-history::status` (`notKept`):
+
+- `files`: pictures and other files.
+- `otherVersions`: messages of the other branches, such as a question before it was edited.
+- `toolTexts`: what ChatGPT sent to a tool: code it ran, searches it made, changes to a part of a canvas document.
+
+Not counted: system and tool messages, hidden context (custom instructions, memory), reasoning and browsing results.
+
+**What cannot be read** is never deleted. A content or part of a type this worker does not know, a message by somebody it does not know, a message whose parent is missing, or a last message that is: each makes its conversation incomplete. It counts in `skipped`, the export file stays, nothing is removed from the index, and the incomplete copy goes in only where the index has none. So if ChatGPT changes its format, exports pile up in the bucket until this worker knows it.
 
 **Why an export.** ChatGPT's own apps search chats through chatgpt.com's undocumented endpoints, signed in as the person. OpenAI offers no API, connector or MCP server for another program, and its terms of use forbid "automatically or programmatically extracting data". The export is the route OpenAI provides. So this source cannot rename, archive, delete or share a conversation in ChatGPT; a live source acting in the person's own session would be another worker behind the same layer, and a choice about their account.
 

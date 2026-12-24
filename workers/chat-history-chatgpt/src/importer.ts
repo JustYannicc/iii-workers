@@ -10,7 +10,11 @@ import {
   ingestFinish,
   OlderExport,
 } from "chat-history/contracts";
-import type { ImportGone, SourceDescription } from "chat-history/contracts";
+import type {
+  ImportGone,
+  NotKept,
+  SourceDescription,
+} from "chat-history/contracts";
 import { Effect, Stream } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
@@ -25,6 +29,7 @@ import { isPart, readExport, UnreadableError } from "./exports.ts";
 import type { Part } from "./exports.ts";
 import { settings } from "./settings.ts";
 import { deleteObject, download, exportsIn, isExport } from "./storage.ts";
+import type { Stored } from "./storage.ts";
 
 const SOURCE = "chatgpt";
 
@@ -42,6 +47,16 @@ const layerFailed = (file: string) => (failure: CallFailed | ImportGone) =>
 
 const storageFailed = (file: string | null) => (failure: CallFailed) =>
   failed(file, `the storage worker did not answer (${failure.code})`);
+
+/** Whether what the bucket holds under an export's key is still that upload. */
+const isStillThere = (bucket: string, chosen: Stored) =>
+  exportsIn(bucket, chosen.key).pipe(
+    Effect.map((found) =>
+      found.some(
+        ({ key, upload }) => key === chosen.key && upload === chosen.upload
+      )
+    )
+  );
 
 export const describeLive = implement(describe, () =>
   Effect.gen(function* describeSource() {
@@ -99,7 +114,7 @@ export const importLive = implement(
         let importId: string | null = null;
         let conversations = 0;
         let skipped = 0;
-        let notKept = 0;
+        let notKept: NotKept = { files: 0, otherVersions: 0, toolTexts: 0 };
         const handOver = (part: Part) =>
           Effect.gen(function* oneFile() {
             if (importId === null) {
@@ -108,13 +123,24 @@ export const importLive = implement(
                 source: SOURCE,
                 // 0 when storage gave no date this worker can read.
                 uploadedAt: chosen.modified === 0 ? null : chosen.modified,
-              }).pipe(Effect.mapError(layerFailed(name)));
+              }).pipe(
+                // A newer export went in, or is going in, since this one was chosen.
+                Effect.mapError((failure) =>
+                  failure._tag === "OlderExport"
+                    ? failure
+                    : layerFailed(name)(failure)
+                )
+              );
               ({ importId } = opened);
             }
             const id = importId;
             conversations += part.conversations.length;
             skipped += part.skipped;
-            notKept += part.notKept;
+            notKept = {
+              files: notKept.files + part.files,
+              otherVersions: notKept.otherVersions + part.otherVersions,
+              toolTexts: notKept.toolTexts + part.toolTexts,
+            };
             for (
               let at = 0;
               at < part.conversations.length;
@@ -158,17 +184,23 @@ export const importLive = implement(
           return yield* failed(name, "it holds no conversations");
         }
         // Removing what an export lacks is only safe when it is whole: not one part of a split
-        // export, and not one with entries this worker could not read.
+        // export, and not one of which this worker could not read everything.
         const whole = skipped === 0 && !isPart(chosen.key);
         const result = yield* call(ingestFinish, {
           importId,
-          keepMissing: keepMissing ?? !whole,
+          keepMissing: keepMissing === true || !whole,
           notKept,
           skipped,
         }).pipe(Effect.mapError(layerFailed(name)));
-        // Only an export read whole is deleted: one with entries this worker could not read stays,
-        // since it is their only copy.
-        const deleted = value.deleteAfterImport && skipped === 0;
+        // Only an export read whole is deleted: one with something this worker could not read stays,
+        // since it is its only copy. So does one uploaded again under the name meanwhile, which
+        // nobody has read.
+        const deleted =
+          value.deleteAfterImport &&
+          skipped === 0 &&
+          (yield* isStillThere(value.bucket, chosen).pipe(
+            Effect.mapError(storageFailed(name))
+          ));
         if (deleted) {
           yield* call(deleteObject, {
             bucket: value.bucket,
@@ -176,7 +208,7 @@ export const importLive = implement(
           }).pipe(Effect.mapError(storageFailed(name)));
         }
         log.set({
-          import: { ...result.conversations, deleted, notKept },
+          import: { ...result.conversations, deleted, notKept, skipped },
         });
         return result;
       })

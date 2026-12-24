@@ -16,14 +16,18 @@ const readAll = async (
   name: string
 ): Promise<Parsed & { parts: number }> => {
   const found: Parsed["conversations"][number][] = [];
+  let otherVersions = 0;
   let skipped = 0;
+  let toolTexts = 0;
   let parts = 0;
   for await (const part of readExport(file, name)) {
     found.push(...part.conversations);
+    otherVersions += part.otherVersions;
     skipped += part.skipped;
+    toolTexts += part.toolTexts;
     parts += 1;
   }
-  return { conversations: found, parts, skipped };
+  return { conversations: found, otherVersions, parts, skipped, toolTexts };
 };
 
 const parsed = () => {
@@ -79,6 +83,180 @@ test("counts entries that are not conversations, refuses what is not a list", ()
   assert.equal(result?.skipped, 2);
   assert.equal(parseConversations({ conversations: [] }), null);
 });
+
+interface Turn {
+  readonly content: unknown;
+  readonly id: string;
+  readonly parent?: string | null;
+  readonly recipient?: string;
+  readonly role?: string;
+}
+
+/** A made-up conversation from its turns, each the child of the one before it unless it says so. */
+const talk = (turns: readonly Turn[], current?: string) => {
+  let last = "root";
+  const nodes = turns.map(
+    ({ content, id, parent = last, recipient = "all", role = "assistant" }) => {
+      last = id;
+      return {
+        id,
+        message: {
+          author: { role },
+          content,
+          create_time: 1_780_000_000,
+          id,
+          recipient,
+        },
+        parent,
+      };
+    }
+  );
+  const root = { id: "root", message: null, parent: null };
+  return {
+    conversation_id: "conv-talk",
+    current_node: current ?? last,
+    mapping: Object.fromEntries(
+      [root, ...nodes].map((node) => [node.id, node] as const)
+    ),
+    title: "Talk",
+  };
+};
+const said = (...parts: unknown[]) => ({ content_type: "text", parts });
+const question = { content: said("Why?"), id: "q", role: "user" };
+
+const readOne = (raw: ReturnType<typeof talk>) => {
+  const result = parseConversations([raw]);
+  assert.ok(result !== null);
+  const [conversation] = result.conversations;
+  assert.ok(conversation !== undefined);
+  return {
+    ...result,
+    incomplete: conversation.incomplete === true,
+    texts: conversation.messages.map((message) => message.text),
+  };
+};
+
+test("counts what it leaves out on purpose: other versions, and what went to a tool", () => {
+  const { otherVersions, skipped, toolTexts } = parsed();
+  // The answer that was made again, and the code the assistant ran.
+  assert.deepEqual(
+    { otherVersions, skipped, toolTexts },
+    { otherVersions: 1, skipped: 0, toolTexts: 1 }
+  );
+  const edited = readOne(
+    talk([
+      question,
+      { content: said("Because."), id: "a" },
+      { content: said("Why not?"), id: "q2", parent: "root", role: "user" },
+      { content: said("Indeed."), id: "a2" },
+    ])
+  );
+  assert.deepEqual(edited.texts, ["Why not?", "Indeed."]);
+  assert.equal(edited.otherVersions, 2);
+  assert.equal(edited.incomplete, false);
+});
+
+const rewrite = (pattern: string, replacement: string) =>
+  JSON.stringify({ updates: [{ multiple: false, pattern, replacement }] });
+const code = (text: string) => ({ content_type: "code", text });
+const canvas = (
+  tool: string,
+  id: string,
+  content: ReturnType<typeof code> | ReturnType<typeof said>
+) => ({
+  content,
+  id,
+  recipient: `canmore.${tool}_textdoc`,
+});
+
+test("keeps a canvas document written whole, in either shape, and counts a change to a part of one", () => {
+  const letter = { content: "Dear Ada,", name: "letter", type: "document" };
+  const read = readOne(
+    talk([
+      question,
+      canvas("create", "c1", code(JSON.stringify(letter))),
+      canvas("create", "c2", said(JSON.stringify({ content: "Older shape" }))),
+      canvas("update", "u1", code(rewrite(".*", "Dear Bob,"))),
+      canvas("update", "u2", code(rewrite("Bob", "Cleo"))),
+      canvas("create", "c3", code("{ not json")),
+      { content: said("Done."), id: "a" },
+    ])
+  );
+  assert.deepEqual(read.texts, [
+    "Why?",
+    "[document: letter]\nDear Ada,",
+    "[document: untitled]\nOlder shape",
+    "[document, rewritten]\nDear Bob,",
+    "Done.",
+  ]);
+  assert.equal(read.toolTexts, 2);
+  assert.equal(read.incomplete, false);
+});
+
+test("a recording without a transcript, reasoning and browsing are known, and leave a conversation whole", () => {
+  const read = readOne(
+    talk([
+      {
+        content: {
+          content_type: "multimodal_text",
+          parts: [
+            { content_type: "real_time_user_audio_video_asset_pointer" },
+            { content_type: "audio_asset_pointer" },
+            { content_type: "audio_transcription", text: "Why?" },
+          ],
+        },
+        id: "q",
+        role: "user",
+      },
+      { content: { content_type: "thoughts", thoughts: [] }, id: "t" },
+      { content: { content: "3s", content_type: "reasoning_recap" }, id: "r" },
+      { content: { content_type: "tether_quote", text: "x" }, id: "b" },
+      { content: said("", "Because."), id: "a" },
+    ])
+  );
+  assert.deepEqual(read.texts, ["Why?", "Because."]);
+  assert.equal(read.incomplete, false);
+  assert.equal(read.skipped, 0);
+});
+
+/** What this reader does not know, or cannot follow: each must keep the export. */
+const UNREADABLE: readonly (readonly [string, ReturnType<typeof talk>])[] = [
+  [
+    "a content of a type it does not know",
+    talk([question, { content: { content_type: "poem", text: "x" }, id: "a" }]),
+  ],
+  [
+    "a part of a type it does not know",
+    talk([question, { content: said({ content_type: "chart" }), id: "a" }]),
+  ],
+  [
+    "a text without its parts",
+    talk([question, { content: { content_type: "text" }, id: "a" }]),
+  ],
+  [
+    "a message by somebody it does not know",
+    talk([question, { content: said("Hm."), id: "a", role: "referee" }]),
+  ],
+  [
+    "a message whose parent is missing",
+    talk([question, { content: said("Because."), id: "a", parent: "gone" }]),
+  ],
+  [
+    "messages that are each other's parents",
+    talk([
+      { content: said("One"), id: "a", parent: "b" },
+      { content: said("Two"), id: "b" },
+    ]),
+  ],
+  ["a last message that is missing", talk([question], "gone")],
+];
+for (const [what, raw] of UNREADABLE) {
+  test(`${what} makes the conversation incomplete, and counts as skipped`, () => {
+    const read = readOne(raw);
+    assert.equal(read.incomplete, true);
+    assert.equal(read.skipped, 1);
+  });
+}
 
 test("reads a zip, deflated or stored, and split files in order", async () => {
   const folder = dataDir();

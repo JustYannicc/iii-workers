@@ -16,6 +16,7 @@ import {
   Count,
   ImportResult,
   Incoming,
+  NotKept,
   optional,
   SourceName,
 } from "./shapes.ts";
@@ -23,7 +24,7 @@ import { ExportFile } from "./source.ts";
 
 export const importConversations = defineFunction({
   description:
-    "Brings in an assistant's conversations through its source (ChatGPT: the newest data export in its storage bucket): new and changed ones go in, and those a whole export no longer has come out. It takes an export uploaded no earlier than the one last imported, as an upload does by itself; an older one fails with OlderExport, since it would put old text over newer and remove newer conversations.",
+    "Brings in an assistant's conversations through its source (ChatGPT: the newest data export in its storage bucket): new and changed ones go in, and those a whole export no longer has come out. It takes an export uploaded no earlier than the one last imported, as an upload does by itself; an older one fails with OlderExport, since it would put old text over newer and remove newer conversations. ChatGPT's source deletes the export file once every conversation in it could be read (its setting deleteAfterImport); `notKept` says what went with it that the index does not keep.",
   error: Schema.Union([NoSource, ImportFailed, OlderExport]),
   id: "chat-history::import",
   input: takesOnly(
@@ -31,7 +32,7 @@ export const importConversations = defineFunction({
       file: ExportFile,
       keepMissing: optional(
         Schema.Literal(true),
-        "true keeps the conversations the export no longer has. Unless given, a whole export removes them, and one part of a split export, or one with entries that could not be read, removes nothing."
+        "true keeps the conversations the export no longer has. Unless given, a whole export removes them, and one part of a split export, or one of which something could not be read, removes nothing."
       ),
       source: optional(SourceName, "chatgpt unless given."),
     })
@@ -96,7 +97,8 @@ export const forgetAll = defineFunction({
 
 export const ingestBegin = defineFunction({
   description:
-    "Opens an import for a source. Sources call it, then ingest::add in batches, then ingest::finish.",
+    "Opens an import for a source. An export uploaded before the one last imported, or before one being imported, is refused (OlderExport). Sources call it, then ingest::add in batches, then ingest::finish.",
+  error: OlderExport,
   id: "chat-history::ingest::begin",
   input: takesOnly(
     Schema.Struct({
@@ -104,7 +106,7 @@ export const ingestBegin = defineFunction({
       source: SourceName,
       uploadedAt: optional(
         Schema.NullOr(Count),
-        "When the export was uploaded (Unix milliseconds), null when the source cannot tell: chat-history::import takes none uploaded before it."
+        "When the export was uploaded (Unix milliseconds). Null, when the source cannot tell, is taken only while nothing of the source was imported; a source that reads the assistant itself gives when it began to read."
       ),
     })
   ),
@@ -115,7 +117,7 @@ export const ingestBegin = defineFunction({
 
 export const ingestAdd = defineFunction({
   description:
-    "Puts a batch of a source's conversations in the index: new ones added, changed ones replaced.",
+    "Puts a batch of a source's conversations in the index: new ones added, changed ones replaced, but never by a copy that is incomplete.",
   error: ImportGone,
   id: "chat-history::ingest::add",
   input: takesOnly(
@@ -139,8 +141,8 @@ export const ingestFinish = defineFunction({
       importId: Schema.String,
       keepMissing: Schema.Boolean,
       notKept: optional(
-        Count,
-        "Pictures and other files of the export, which the index does not keep; 0 unless given."
+        NotKept,
+        "What the export held that the index does not keep; nothing unless given."
       ),
       skipped: Count,
     })
