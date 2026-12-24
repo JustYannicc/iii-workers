@@ -1,14 +1,16 @@
-// The one answer the front door changes: Anthropic's `GET /v1/models`, whose models get the
+// The one answer the front door changes. Anthropic's `GET /v1/models`, whose models get the
 // `capabilities` Anthropic's own API states and the proxy leaves out, as far as the proxy knows
 // them. Clients read a model's effort levels there. The fields are written into the proxy's own
 // text, so every other byte of the list stays as it was, and a list the door cannot read or knows
-// nothing about goes out untouched.
+// nothing about goes out untouched. In OpenAI's format it only adds its own model, when that is on.
 import { isUtf8 } from "node:buffer";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { Option, Schema } from "effect";
 
+import { isListEncoding, withCleanupModel } from "./cleanup-list.ts";
 import { clientKeyOf } from "./limits-keys.ts";
+import { rowEnds } from "./list-rows.ts";
 import { EFFORTS_TIMING, effortsReader, MAX_LIST } from "./model-efforts.ts";
 import type { EffortsTiming } from "./model-efforts.ts";
 import { header, passOn, pathOf } from "./relay-headers.ts";
@@ -17,27 +19,31 @@ import type { Target } from "./relay.ts";
 /** The levels Anthropic's format has a field for. */
 const LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
-/** Whether the proxy answers `req` with its Anthropic-format list, by the proxy's own rules. */
-const asksForList = (req: IncomingMessage) => {
+/** The format of the list the proxy answers `req` with, by the proxy's own rules. */
+const listFormat = (req: IncomingMessage) => {
   if (req.method !== "GET" || pathOf(req.url) !== "/v1/models") {
-    return false;
+    return;
   }
   const query = new URLSearchParams((req.url ?? "").split("?")[1]);
   const agent = header(req, "user-agent") ?? "";
-  return (
-    !query.has("client_version") &&
-    !agent.toLowerCase().includes("grok-shell") &&
-    ((header(req, "anthropic-version") ?? "") !== "" ||
-      agent.startsWith("claude-cli"))
-  );
+  if (
+    query.has("client_version") ||
+    agent.toLowerCase().includes("grok-shell")
+  ) {
+    return;
+  }
+  return (header(req, "anthropic-version") ?? "") !== "" ||
+    agent.startsWith("claude-cli")
+    ? "anthropic"
+    : "openai";
 };
 
-const isPlainJson = (answer: IncomingMessage) =>
+const encodingOf = (answer: IncomingMessage) =>
+  (answer.headers["content-encoding"] ?? "").trim().toLowerCase();
+
+const isJson = (answer: IncomingMessage) =>
   answer.statusCode === 200 &&
-  /^application\/json\s*(?:;|$)/iu.test(answer.headers["content-type"] ?? "") &&
-  ["", "identity"].includes(
-    (answer.headers["content-encoding"] ?? "").trim().toLowerCase()
-  );
+  /^application\/json\s*(?:;|$)/iu.test(answer.headers["content-type"] ?? "");
 
 const decodeList = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -55,49 +61,6 @@ const decodeList = Schema.decodeUnknownOption(
 const isClaude = Schema.is(
   Schema.Struct({ id: Schema.String, owned_by: Schema.Literal("anthropic") })
 );
-const decodeName = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.String)
-);
-
-/**
- * Where each object of the top-level `data` array ends (its closing brace). For JSON that has been
- * parsed already: strings are the only place a bracket means nothing.
- */
-const rowEnds = (text: string) => {
-  const ends: number[] = [];
-  let depth = 0;
-  let quoted = false;
-  let start = 0;
-  let name = "";
-  let inData = false;
-  for (let at = 0; at < text.length; at += 1) {
-    const ch = text[at];
-    if (quoted) {
-      if (ch === "\\") {
-        at += 1;
-      } else if (ch === '"') {
-        quoted = false;
-        if (depth === 1) {
-          name = text.slice(start, at + 1);
-        }
-      }
-    } else if (ch === '"') {
-      quoted = true;
-      start = at;
-    } else if (ch === "{" || ch === "[") {
-      depth += 1;
-      if (depth === 2) {
-        inData = ch === "[" && decodeName(name) === "data";
-      }
-    } else if (ch === "}" || ch === "]") {
-      if (depth === 3 && inData) {
-        ends.push(at);
-      }
-      depth -= 1;
-    }
-  }
-  return ends;
-};
 
 /** A list in Anthropic's format, with the Claude models that state no capabilities, and their ends. */
 const listOf = (body: Buffer) => {
@@ -146,6 +109,7 @@ const capabilitiesOf = (levels: readonly string[] | undefined) => {
 /** Headers that describe the exact bytes of a body, which a changed one no longer has. */
 const OF_THE_BODY = new Set([
   "content-digest",
+  "content-encoding",
   "content-length",
   "content-md5",
   "digest",
@@ -165,8 +129,24 @@ const headersFor = (answer: IncomingMessage, length: number) => {
   return [...kept, "Content-Length", String(length)];
 };
 
-export const modelLists = (timing: EffortsTiming = EFFORTS_TIMING) => {
+/** `cleanupListed` says whether the door's own model (cleanup-door.ts) goes into the lists. */
+export const modelLists = (
+  timing: EffortsTiming = EFFORTS_TIMING,
+  cleanupListed: () => boolean = () => false
+) => {
   const effortsFor = effortsReader(timing);
+
+  /** Whether the door may add to `answer`, by its format. */
+  const mayAdd = (req: IncomingMessage, answer: IncomingMessage) => {
+    const format = listFormat(req);
+    const encoding = encodingOf(answer);
+    if (format === undefined || !isJson(answer)) {
+      return false;
+    }
+    return format === "anthropic"
+      ? ["", "identity"].includes(encoding)
+      : cleanupListed() && isListEncoding(encoding);
+  };
 
   const withCapabilities = async (
     req: IncomingMessage,
@@ -221,7 +201,7 @@ export const modelLists = (timing: EffortsTiming = EFFORTS_TIMING) => {
       readonly waiting: () => void;
     }
   ) => {
-    if (!asksForList(req) || !isPlainJson(answer)) {
+    if (!mayAdd(req, answer)) {
       return;
     }
     const chunks: Buffer[] = [];
@@ -254,11 +234,11 @@ export const modelLists = (timing: EffortsTiming = EFFORTS_TIMING) => {
       }
     };
     const send = async () => {
-      const changed = await withCapabilities(
-        req,
-        target,
-        Buffer.concat(chunks)
-      );
+      const body = Buffer.concat(chunks);
+      const changed =
+        listFormat(req) === "anthropic"
+          ? await withCapabilities(req, target, body)
+          : withCleanupModel(body, encodingOf(answer), MAX_LIST);
       if (released || res.destroyed) {
         return;
       }

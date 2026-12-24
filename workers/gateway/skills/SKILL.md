@@ -33,6 +33,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 
 - For `403 cap_not_allowed`, use the capped key’s listed endpoint and exact model ID, including its suffix, and omit `extra_body`. Retrying the same request cannot help.
 - For a front-door `429 cap_reached` or `503 cap_unavailable`, respect `Retry-After`. These are daily client key caps, independent of the vendor's quota. A `403 cap_websocket_unsupported` means the key is capped. Use HTTP streaming with an allowed model and endpoint. The cap is enforced on HTTP requests only.
+- The model `voice-cleanup` is only for dictation apps, while `dictationCleanup` is on: the door answers it with iii's `voice::cleanup`. On the engine, call that function yourself.
 - Use the Models page for account changes and sign-in. A `DestinationNotAllowed` failure names the instance and the field to check against the worker's `GATEWAY_INSTANCES`.
 - Limit figures are what the vendor said on the last answer an account gave. An account that has not served a request since the proxy started has none, and the worker does not send requests to find out.
 - The proxy's request counters reset on restart. Historical totals depend on the configured CPA Manager Plus source. Sync runs at startup and when its timer says the history is stale. Reads return the retained rows. Reconciliation checks completed days in the configured time zone.

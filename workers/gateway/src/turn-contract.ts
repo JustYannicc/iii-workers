@@ -23,6 +23,17 @@ export const Turn = Schema.Struct({
     description:
       "The conversation the turn belongs to: the tool's thread id when it sends one (hashed), else the client and tool",
   }),
+  cleanup: Schema.optionalKey(
+    Schema.Struct({
+      answerCharacters: Count,
+      characters: Count,
+      model: Schema.optionalKey(Schema.String),
+      result: Schema.Literals(["cleaned", "unchanged", "skipped"]),
+    }).annotate({
+      description:
+        "A dictation the voice worker answered for: the text's length before and after, the model Voice used, and whether the text was cleaned, needed no change or was handed back because the clean-up failed. Never the text.",
+    })
+  ),
   closedBy: Schema.optionalKey(
     Schema.Literal("socket").annotate({
       description:

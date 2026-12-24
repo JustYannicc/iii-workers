@@ -63,6 +63,7 @@ Entry `default-gateway` in the default Compose namespace (`gateway` when started
 | --- | --- | --- |
 | `instances` | `[]` | The instances, the first one the default and the one the front door relays to. Each has `name`, `url`, `managementKey` (`secret://NAME`), `labels` (account index to name) and, when model traffic goes elsewhere than `url`, `trafficUrl`. |
 | `caps` | `[]` | [Daily client key caps](#daily-client-key-caps) for requests, tokens or estimated list-price cost in USD, with required model and endpoint lists. |
+| `dictationCleanup` | `false` | Whether the front door answers the model `voice-cleanup` with the `voice` worker, for [dictation apps](#dictation-apps). |
 | `listen` | `127.0.0.1:8317` | TCP address in `host:port` form. Clear it to stop TCP while keeping any Unix listener open. |
 | `connectSeconds` | `10` | How long the front door waits for the proxy to accept a connection |
 | `streamIdleSeconds` | `120` | How long an answer may be silent before it is cut |
@@ -372,9 +373,36 @@ To add a Unix socket, set `GATEWAY_UNIX_LISTEN` in the worker’s environment to
 - **One wide event per conversation** as well: its model turns and failures add up (turns, failures, tokens, time) and come out when it has been quiet for an hour. A caller that sends no thread id has one conversation per key and tool.
 - **Which account served a turn** is available for imported usage where Manager Plus recorded the account.
 
+### Dictation apps
+
+A dictation app that can only call the OpenAI chat API gets its text cleaned up by iii's `voice` worker when it asks for the model `voice-cleanup`. Turn on `dictationCleanup` first. In the app, set the endpoint to `/v1/chat/completions` on the front door, the key to a client key of the proxy and the model to `voice-cleanup`. The door calls `voice::cleanup` with the dictated text and answers as a chat completion, or as a stream if the app asked for one. It needs a `voice` worker that has `voice::cleanup`.
+
+**Voice's settings decide everything.** Its `stt.cleanup` settings hold the model, the instructions, the time limit and whether to clean up at all. The app's own prompt is ignored, so a prompt that translates, answers or rewrites only cleans up here. Give such a prompt another model. Voice sends the text to its model through `llm-router`, whose traces keep what they are sent.
+
+**Only the dictation goes to Voice.** The door takes what the app marks as dictated. Prompts, clipboard, screen, memories and selected text are left out. VoiceInk's vocabulary goes along as spelling hints, at most 40.
+
+| App | What it sends |
+| --- | --- |
+| VoiceInk 2.27 and later | The prompt as a system message. The user message ends with a `<TRANSCRIPT>` box, after boxes for the vocabulary, clipboard and screen. A lone `test` is its connection test. |
+| TypeWhisper on the Mac | The prompt and screen text as a system message, the dictation between `BEGIN` and `END TYPEWHISPER DICTATED TEXT`. Leave its LLM API on Chat Completions. |
+| TypeWhisper on Windows | The prompt as a system message and the dictation as the user message, or as `sourceText` beside `memories`. |
+| Dictate 6.5 and later | One user message: the prompt, then the dictation in a `<text>` box or after `Transcript:`. |
+
+Any other request gets 400 with `dictation_unclear`, since cleaning it up could paste a prompt or the clipboard. Work on selected text in VoiceInk gets 400 with `selection_unsupported`.
+
+**When it fails, the app keeps its own text.** Without the function, or when the call fails, the door answers 503 with `cleanup_unavailable` and `Retry-After: 10`. When Voice cannot clean the text up, it hands the text back as it was and the door passes that on with 200. VoiceInk gives up after 7 seconds and asks up to three times, while Voice allows a clean-up 12 seconds: set VoiceInk's timeout above `stt.cleanup.timeout_ms`.
+
+- **The proxy never gets the text.** The door asks it for `/v1/models` with the caller's key, as [the limits read](#the-pools-limits-for-a-client-get-v1iiilimits) does, and allows 60 clean-ups a minute per key. Whatever fails, a request for this model is not relayed.
+- **Other requests are unchanged.** While the setting is on, the door reads a `/v1/chat/completions` body until its first `model` and then relays every byte as it came. A body over 8 MiB that has not named a model by then is relayed. A clean-up over 8 MiB gets 413. A caller that hangs up before its model is known leaves no `gateway::turn`.
+- **The model list.** `GET /v1/models` in OpenAI's format gets a `voice-cleanup` row while the setting is on. A list the proxy compressed goes out uncompressed then. An empty list stays empty.
+- **Capped keys** need `voice-cleanup` in `models`, `/v1/chat/completions` in `endpoints` and a limit on `requests` alone. Each clean-up counts as one request, a failed one too. A key with a token or cost limit gets 403 with `cap_not_allowed`, because Voice does not say what a clean-up used.
+- **What is recorded.** Its `gateway::turn` has `cleanup`: the text's length before and after, the model Voice used, and `cleaned`, `unchanged` or `skipped`. The text is never logged or recorded.
+
+With the setting off, `voice-cleanup` is a model like any other and is relayed to the proxy, dictation included. Change the app's model before turning it off. Live audio through the door is not supported.
+
 ### Effort levels in the model list
 
-Anthropic's own `GET /v1/models` says in `capabilities` which effort levels a model has, and iii's Anthropic provider offers a choice of effort only for a model that says so. CLIProxyAPI's Anthropic-format list has no `capabilities`, so the front door adds them. This is the only answer it changes, and only in personal mode: the managed front door relays to a service that writes its own list, in OpenAI's format.
+Anthropic's own `GET /v1/models` says in `capabilities` which effort levels a model has, and iii's Anthropic provider offers a choice of effort only for a model that says so. CLIProxyAPI's Anthropic-format list has no `capabilities`, so the front door adds them. This and the row for [dictation apps](#dictation-apps) are the only changes it makes to an answer, and only in personal mode: the managed front door relays to a service that writes its own list, in OpenAI's format.
 
 - **What is added.** `capabilities.effort` with `low`, `medium`, `high`, `xhigh` and `max`, each supported or not, and `capabilities.thinking` with `adaptive`, which is how the proxy asks a model that has levels to think. Nothing else is claimed: the other fields of Anthropic's format are left out, since the proxy does not tell them. Only a model the proxy lists as `"owned_by": "anthropic"` gets `capabilities`, and only when the proxy states levels for it; a missing field means unknown, and one already there stays. With `adaptive` stated, iii asks such a model for adaptive thinking even when nobody chose a level, which it did not before. The rest of the list stays byte for byte; `Content-Length` is the new one, and `ETag` and digest headers go.
 - **Where the levels come from.** From the proxy, by a second `GET /v1/models` with the caller's own key and `grok-shell` in the user agent, which selects the format the proxy has for Grok's client (read at v8.1.29 and v8.1.37). It lists the same ids from the same registry with each model's levels. It also gives low, medium and high to any model of an OpenAI-compatible provider that is configured without levels, which is why another owner's models get nothing, whatever their id; that includes Claude models served through Copilot or Antigravity. The proxy names one owner per id, the account registered last, so an id that a Claude account and Copilot both serve can lose its levels. The door cannot tell a provider that is itself named `anthropic` in the proxy's configuration, or a Vertex model configured as `anthropic/…`, from Anthropic's own. The Codex format (`?client_version=…`) is no source: it gives a model the proxy knows nothing of a GPT model's levels. An id the proxy rewrites for Anthropic clients (`claude-fable-5-dd-…`, another vendor's model) is in no other list, so it gets nothing.
