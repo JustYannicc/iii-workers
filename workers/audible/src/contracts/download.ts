@@ -5,6 +5,7 @@
 // joins the download under way.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { account, Asin, Failure, marketplace } from "./shapes.ts";
 
@@ -87,24 +88,26 @@ export const downloadBook = defineFunction({
   // A copy of the person's own book into their own storage: it costs nothing and reaches nobody.
   // An agent's copy still waits for the person where the gate puts it in always_ask (README).
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    asin: Asin,
-    fresh: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Copy it again even if storage has it.",
-      })
-    ),
-    marketplace,
-    wait_seconds: Schema.optionalKey(
-      Schema.Int.check(Schema.isBetween({ maximum: 600, minimum: 0 })).annotate(
-        {
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      asin: Asin,
+      fresh: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description: "Copy it again even if storage has it.",
+        })
+      ),
+      marketplace,
+      wait_seconds: Schema.optionalKey(
+        Schema.Int.check(
+          Schema.isBetween({ maximum: 600, minimum: 0 })
+        ).annotate({
           description:
             "How long to wait before answering working; the waitSeconds setting unless given.",
-        }
-      )
-    ),
-  }),
+        })
+      ),
+    })
+  ),
   output: Schema.Union([
     Schema.Struct({
       ...Copy.fields,

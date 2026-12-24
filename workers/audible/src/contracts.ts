@@ -41,6 +41,8 @@ export {
   markFinished,
   PLUS_PLAN,
   rateBook,
+  describeRating,
+  rating,
   RATING_PLAN,
   removePlusTitle,
   createCollection,
