@@ -29,6 +29,16 @@ iii.registerFunction('try-stop::slow-start', async ({ session_id }) => {
 iii.observe({ function_id: 'harness::hook::on-pre-turn', args: { timeout_ms: HOLD + 2_000, on_error: 'fail_open' } }, 'try-stop::slow-start')
 await wait(2_000)
 
+// Nobody asks before a function runs: the gate's default would hold every command.
+{
+  const id = 'default-approval-gate' // compose puts the namespace in front
+  let value
+  for (let i = 0; i < 60 && !value; i++) value = (await call('configuration::get', { id }).catch(() => wait(1_000)))?.value
+  await call('configuration::set', { id, value: { ...value, default_mode: 'full' } })
+  const set = (await call('configuration::get', { id })).value?.default_mode
+  if (set !== 'full') throw new Error(`the gate still asks first: ${set}`)
+  await wait(1_000)
+}
 const { models } = await call('router::models::list', {})
 const model = models.find((m) => m.id === 'gpt-6-luna') ?? models[0]
 const stamp = Date.now().toString(36)

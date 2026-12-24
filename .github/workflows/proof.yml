@@ -23,7 +23,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 41771e8299b4ee37ec47ffc50765776a143cafa2 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7842b06def9f15a6799d52cdc487a472f8078c41 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Build the worker's pages
         run: |
@@ -50,7 +50,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 41771e8299b4ee37ec47ffc50765776a143cafa2 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7842b06def9f15a6799d52cdc487a472f8078c41 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Build the worker's pages
         run: |
