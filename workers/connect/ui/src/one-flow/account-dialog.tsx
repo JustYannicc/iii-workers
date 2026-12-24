@@ -31,8 +31,9 @@ const Done = ({
         aria-hidden
         className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400"
       />
-      {step.account ?? step.said ?? `iii keeps it for ${service.name}.`}
+      {step.account ?? `iii keeps it for ${service.name}.`}
     </p>
+    {step.said !== undefined && <p className="text-pretty">{step.said}</p>}
     {step.off !== undefined && (
       <p className="text-muted-foreground text-pretty">{step.off}</p>
     )}

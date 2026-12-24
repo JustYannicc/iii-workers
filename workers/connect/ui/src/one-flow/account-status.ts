@@ -21,6 +21,12 @@ const GIVE_SECRET: Fix = { does: "app" };
 const errorOf = (said: string, fix?: Fix): Status =>
   fix === undefined ? { said, state: "error" } : { fix, said, state: "error" };
 
+/** An error of an account that was taken all the same: a new key or sign-in changes nothing. */
+const savedBut = (said: string, fix?: Fix): Status => ({
+  ...errorOf(said, fix),
+  saved: true,
+});
+
 /**
  * Whether it can be signed in again; a site that is not ready now, or an app that is gone, says so
  * once that is asked for.
@@ -40,7 +46,7 @@ const heldBack = (suite: SuiteRow, row: AccountRow): Status | undefined => {
   }
   if (row.review !== undefined) {
     const { url } = row.review;
-    return errorOf(
+    return savedBut(
       said,
       url === undefined ? undefined : { does: "allow", url }
     );
@@ -50,7 +56,7 @@ const heldBack = (suite: SuiteRow, row: AccountRow): Status | undefined => {
       ? { fix: SIGN_IN, state: "needs_sign_in" }
       : errorOf(said);
   }
-  return errorOf(said, row.deliveryPending === true ? CHECK : undefined);
+  return savedBut(said, row.deliveryPending === true ? CHECK : undefined);
 };
 
 const lastWorked = ({ seenAt }: AccountRow): Pick<Status, "workedAt"> =>
@@ -201,7 +207,7 @@ export const statusFrom = (suite: SuiteRow, row: AccountRow): Status => {
   }
   const wanted = row.inputs.find(wantedNow);
   if (wanted !== undefined) {
-    return errorOf(whyAsked(wanted), { does: "give" });
+    return savedBut(whyAsked(wanted), { does: "give" });
   }
   // Its row says why nothing can be told of it, or its own line does.
   return (

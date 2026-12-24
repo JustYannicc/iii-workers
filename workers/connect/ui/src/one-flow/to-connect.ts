@@ -253,6 +253,11 @@ export const endedAs = (name: string, mine: Account | undefined): Happened => {
         : { account: mine.name, off: mine.off, type: "connected" };
     }
     case "error": {
+      if (mine.status.saved === true) {
+        const { fix, said } = mine.status;
+        const allow = fix?.does === "allow" ? fix.url : undefined;
+        return { allow, said, type: "kept" };
+      }
       return {
         said: mine.status.said ?? `${name} did not accept it.`,
         type: "stopped",
