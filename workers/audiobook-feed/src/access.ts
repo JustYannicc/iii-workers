@@ -97,11 +97,28 @@ const privateIpv6 = (address: string) =>
   /^fe[89ab][0-9a-f]:/u.test(address);
 
 /**
- * Whether a host name is one a private network reaches: a tailnet name, a local name, a private
- * or tailnet address, this machine. A public name or address is never one. A tailnet name made
- * public with Tailscale Funnel still ends in .ts.net: never Funnel the engine's http port.
+ * Names of the operator's own domain that lead into the private network, comma separated in the
+ * worker's environment: nothing in such a name shows where it leads. Not a setting, since any caller
+ * of configuration::set could then open the feeds at a public name.
  */
-export const isPrivateHost = (host: string) => {
+export const namedPrivate = (
+  names: string | undefined = process.env.AUDIOBOOK_FEED_PRIVATE_NAMES
+): readonly string[] =>
+  (names ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter((name) => name !== "");
+
+/**
+ * Whether a host name is one a private network reaches: a tailnet name, a local name, a private
+ * or tailnet address, this machine, or a name the operator named (`named`). Any other public name or
+ * address is never one. A tailnet name made public with Tailscale Funnel still ends in .ts.net: never
+ * Funnel the engine's http port.
+ */
+export const isPrivateHost = (
+  host: string,
+  named: readonly string[] = namedPrivate()
+) => {
   let name: string;
   try {
     // The URL parser splits a port off and unwraps an IPv6 address, as a browser would.
@@ -120,5 +137,8 @@ export const isPrivateHost = (host: string) => {
   if (/^[\d.]+$/u.test(name)) {
     return isPrivateAddress(name);
   }
-  return PRIVATE_SUFFIXES.some((suffix) => name.endsWith(suffix));
+  return (
+    named.includes(name) ||
+    PRIVATE_SUFFIXES.some((suffix) => name.endsWith(suffix))
+  );
 };
