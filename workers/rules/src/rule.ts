@@ -1,13 +1,14 @@
 // What a rule is: a function with a sentence a person reads, the functions it looks at, its
 // parameters as settings, examples that run as its tests, and one answer per call: continue,
 // deny, hold, or skip when the call is not its business.
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { defineFunction, Facts } from "iii-effect/contract";
 import type { GuardFacts } from "iii-effect/contract";
 
 /** The kinds of caller a rule can tell apart. Worked out from the caller's name by a setting. */
 export const CallerKindSchema = Schema.Literals([
   "agent",
+  "approved",
   "automation",
   "schedule",
   "web",
@@ -17,16 +18,44 @@ export const CallerKindSchema = Schema.Literals([
   "unidentified",
 ]).annotate({
   description:
-    "Who is asking. agent: an AI model acting (through the agent harness, or from outside through MCP). schedule: a timer or a queued message. web: a web request. program: something a person ran by hand. worker: another of our apps, for lines that name one (a name no line matches is unknown, which by default is held). automation: an automation (none is named yet). unknown: a caller none of the names fit. unidentified: a caller with no name yet, only right after it connects.",
+    "Who is asking. agent: an AI model acting (through the agent harness, or from outside through MCP). approved: iii's approval-gate itself, running a call from outside the chats that a person said yes to; it fits only a call that carries the gate's own session. schedule: a timer or a queued message. web: a web request. program: something a person ran by hand. worker: another of our apps, for lines that name one (a name no line matches is unknown, which by default is held). automation: an automation (none is named yet). unknown: a caller none of the names fit. unidentified: a caller with no name yet, only right after it connects.",
 });
 export type CallerKind = typeof CallerKindSchema.Type;
 
 /** The agent harness's worker name: its calls are approval-gate's to decide. */
 export const HARNESS = "harness";
 
+/** approval-gate's worker name: it runs a call from outside iii's chats itself, after the yes. */
+export const APPROVAL_GATE = "approval-gate";
+/** The call metadata approval-gate stamps on such a call: a session of that one call's own. */
+const APPROVAL_SESSION = "__approval_session";
+/** What the agent harness stamps; approval-gate's own call never carries it. */
+const HARNESS_SESSION = "__harness_session";
+
+/**
+ * Whether a call says it is one approval-gate runs after a person's yes: the gate's session on it,
+ * and not the harness's too. Never an observer's delivery: whoever creates an observer writes the
+ * metadata of what it delivers. The engine calls for an observer in its own name, not the gate's,
+ * so this holds even should that change. Who called is for whoever asks to check.
+ */
+export const saysApproved = (question: {
+  readonly caller: { readonly observer?: string | undefined };
+  readonly metadata?: Schema.Json | undefined;
+}): boolean => {
+  const { caller, metadata } = question;
+  return (
+    caller.observer === undefined &&
+    Predicate.hasProperty(metadata, APPROVAL_SESSION) &&
+    Predicate.isString(metadata[APPROVAL_SESSION]) &&
+    metadata[APPROVAL_SESSION] !== "" &&
+    !Predicate.hasProperty(metadata, HARNESS_SESSION)
+  );
+};
+
 /** Who is asking, in words, for the settings form and for the reasons a person reads. */
 export const WHO: Record<CallerKind, string> = {
   agent: "an AI agent",
+  approved: "approval-gate, running what a person approved",
   automation: "an automation",
   program: "a program a person ran",
   schedule: "a timer or a queued message",

@@ -130,8 +130,10 @@ test("caller names become kinds by the first matching line", () => {
   const of = (worker: string | undefined, fn?: string): CallerKind =>
     kindOf(
       {
-        ...(worker === undefined ? {} : { worker }),
-        ...(fn === undefined ? {} : { function: fn }),
+        caller: {
+          ...(worker === undefined ? {} : { worker }),
+          ...(fn === undefined ? {} : { function: fn }),
+        },
       },
       kinds
     );

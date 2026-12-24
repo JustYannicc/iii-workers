@@ -2,12 +2,19 @@
 // iii-effect's guard(), from another worker, a schedule, a queued delivery, a web request, or an
 // agent reaching in through MCP. A call from the agent harness was decided by approval-gate before
 // it was made (rules::check is its policy): a rule that refuses still refuses it, and what a rule
-// would only hold goes ahead.
+// would only hold goes ahead. The same holds for a call approval-gate runs itself, for a client
+// outside iii's chats, after a person's yes.
 import { Effect } from "effect";
 import { decide, EvlogLogger, implement } from "iii-effect";
 
 import { list } from "./contracts.ts";
-import { callerMatches, evaluate, kindOf, RULES } from "./evaluate.ts";
+import {
+  callerMatches,
+  evaluate,
+  fallbackFor,
+  kindOf,
+  RULES,
+} from "./evaluate.ts";
 import type { Decision } from "./evaluate.ts";
 import type { RuleCall } from "./rule.ts";
 import { settings, settingsRead } from "./settings.ts";
@@ -27,7 +34,7 @@ export const decideLive = implement(decide, (question) =>
     const ruleCall: RuleCall = {
       caller: {
         ...question.caller,
-        kind: kindOf(question.caller, all.callerKinds),
+        kind: kindOf(question, all.callerKinds),
       },
       facts: question.facts,
       function: question.function,
@@ -46,12 +53,14 @@ export const decideLive = implement(decide, (question) =>
     // A call approval-gate has decided: a deny still refuses it, what would be held goes ahead,
     // because the gate asked a person before the call was made. A continue stays as it is, with
     // the rule that gave it: a function that runs only on one rule's continue reads that rule.
+    const approved = ruleCall.caller.kind === "approved";
     const decided: Decision =
-      decidedByGate(question.caller, all) && evaluated.decision === "hold"
+      (approved || decidedByGate(question.caller, all)) &&
+      evaluated.decision === "hold"
         ? {
             decision: "continue",
             evaluated: evaluated.evaluated,
-            reason: `approval-gate decided this agent call before it was made (the rules alone would say ${evaluated.decision}: ${evaluated.reason})`,
+            reason: `${approved ? "a person approved this call in approval-gate, which runs it" : "approval-gate decided this agent call before it was made"} (the rules alone would say ${evaluated.decision}: ${evaluated.reason})`,
           }
         : evaluated;
     log.set({
@@ -107,7 +116,11 @@ export const listLive = implement(list, () =>
         };
       }),
       runWhenRulesAway: all.runWhenRulesAway,
-      whenNoRuleApplies: all.whenNoRuleApplies,
+      whenNoRuleApplies: {
+        ...all.whenNoRuleApplies,
+        // What it comes to, set or not.
+        approved: fallbackFor("approved", all.whenNoRuleApplies).answer,
+      },
     };
   })
 );

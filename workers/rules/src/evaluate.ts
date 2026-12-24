@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { call, functionMatches } from "iii-effect";
 import type { decide } from "iii-effect";
 
-import { skips, WHO } from "./rule.ts";
+import { APPROVAL_GATE, saysApproved, skips, WHO } from "./rule.ts";
 import type {
   BaseParams,
   CallerKind,
@@ -24,7 +24,8 @@ import {
 import type { RulesSettings } from "./settings.ts";
 
 export type Decision = typeof decide.output.Type;
-type Caller = (typeof decide.input.Type)["caller"];
+type Question = typeof decide.input.Type;
+type Caller = Question["caller"];
 
 /** A rule with the part of the settings that is its own. */
 interface Bound {
@@ -66,7 +67,6 @@ export const RULES: readonly Bound[] = [
   bind(playsFromOwnStorage, (all) => all.rules["plays-from-own-storage"]),
 ];
 
-/** The kind of caller, by the first line of `callerKinds` that matches its names. */
 /** Whether a settings line naming a worker, and maybe the function it calls from, fits a caller. */
 export const callerMatches = (
   line: { readonly worker: string; readonly function?: string | undefined },
@@ -78,14 +78,31 @@ export const callerMatches = (
     (caller.function !== undefined &&
       functionMatches([line.function], caller.function)));
 
+/**
+ * Asked after a deployment's own lines, so a list stored before this kind needs no new one. A line
+ * of its own that fits the gate's name comes first.
+ */
+const APPROVED = { kind: "approved", worker: APPROVAL_GATE } as const;
+
+/**
+ * The kind of caller, by the first line of `callerKinds` that matches its names, then by the line
+ * above. A line that says `approved` fits only a call that carries the gate's own session, so the
+ * name alone stays what it was.
+ */
 export const kindOf = (
-  caller: Caller,
+  { caller, metadata }: Pick<Question, "caller" | "metadata">,
   lines: RulesSettings["callerKinds"]
 ): CallerKind => {
   if (caller.worker === undefined || caller.worker === "") {
     return "unidentified";
   }
-  return lines.find((each) => callerMatches(each, caller))?.kind ?? "unknown";
+  const approved = saysApproved({ caller, metadata });
+  return (
+    [...lines, APPROVED].find(
+      (each) =>
+        (each.kind !== "approved" || approved) && callerMatches(each, caller)
+    )?.kind ?? "unknown"
+  );
 };
 
 interface Heard {
@@ -104,11 +121,40 @@ const DONE = {
   hold: "is stopped for a person",
 } as const;
 
+/** The answer when no rule gives one, and the kind of caller whose setting gave it. */
+interface Fallback {
+  readonly answer: keyof typeof DONE;
+  readonly setting: CallerKind;
+}
+
+/**
+ * The default for a kind of caller. What a person approved, unless the setting says otherwise, is
+ * refused where a caller nobody named or an agent is: the kind is a claim, and the client behind
+ * such a call is an agent, so it never gets past a default that refuses either.
+ */
+export const fallbackFor = (
+  kind: CallerKind,
+  defaults: RulesSettings["whenNoRuleApplies"]
+): Fallback => {
+  if (kind !== "approved") {
+    return { answer: defaults[kind], setting: kind };
+  }
+  if (defaults.approved !== undefined) {
+    return { answer: defaults.approved, setting: kind };
+  }
+  const refusing = (["unknown", "agent"] as const).find(
+    (other) => defaults[other] === "deny"
+  );
+  return refusing === undefined
+    ? { answer: "continue", setting: kind }
+    : { answer: "deny", setting: refusing };
+};
+
 /** Why the default decided, as the caller and the person read it. */
-const defaultReason = (kind: CallerKind, answer: keyof typeof DONE) =>
+const defaultReason = (kind: CallerKind, { answer, setting }: Fallback) =>
   kind === "unidentified" && answer === "deny"
     ? "the engine has not named the caller yet; try again in a moment"
-    : `no rule answers this call, and a call from ${WHO[kind]} that no rule answers ${DONE[answer]} (whenNoRuleApplies.${kind})`;
+    : `no rule answers this call, and a call from ${WHO[kind]} that no rule answers ${DONE[answer]} (whenNoRuleApplies.${setting})`;
 
 /** The strictest answer that counts, else the fallback for the kind of caller; `mode` last. */
 const combine = (
@@ -125,10 +171,14 @@ const combine = (
     const found = counting.find((each) => each.answer.answer === decision);
     return found === undefined ? [] : [{ decision, found }];
   });
-  const fallback = all.whenNoRuleApplies[kind];
+  const fallback = fallbackFor(kind, all.whenNoRuleApplies);
   const decided: Decision =
     winner === undefined
-      ? { decision: fallback, evaluated, reason: defaultReason(kind, fallback) }
+      ? {
+          decision: fallback.answer,
+          evaluated,
+          reason: defaultReason(kind, fallback),
+        }
       : {
           decision: winner.decision,
           evaluated,
