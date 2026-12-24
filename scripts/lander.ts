@@ -17,7 +17,7 @@
 //                                   only while main is the commit the one before left it on; gives
 //                                   the one whose prefix failed after them its verdict
 // A pull request in a GitHub stack is taken out of it (lander-stack.ts): by pick before CI, and by
-// finish right before the merge when it was put in one since. Once one landed, finish gives `main` to
+// finish, before its last look at main, when it was put in one since. Once one landed, finish gives `main` to
 // the pull requests opened on its branch and comments the rebase each needs.
 // Every verdict, whatever found it, goes out only once the pull request and its queue entry, read
 // again, still say so; a verdict that cannot be posted, or whose pull request cannot be read again,
@@ -1687,8 +1687,12 @@ const freeOfStack = (
   now: typeof FinishPull.Type,
   deadline: number
 ): boolean => {
-  // One closed or pushed to since is not landed anyway: its stack is left alone.
-  if (now.stack === null || now.state !== "open" || now.headRefOid !== head) {
+  // One closed, pushed to or given another base since is not landed anyway: its stack is left alone.
+  const mayLand =
+    now.state === "open" &&
+    now.headRefOid === head &&
+    now.baseRefName === "main";
+  if (now.stack === null || !mayLand) {
     return true;
   }
   if (!unstacked(number, head, now.stack)) {

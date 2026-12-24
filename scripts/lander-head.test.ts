@@ -44,7 +44,7 @@ if (args.includes("graphql")) {
 } else if (/\/pulls\/\d+ --jq \.stack/.test(call)) {
   console.log(call.includes("/pulls/17 ") ? "54" : "");
 } else if (call.includes("/unstack")) {
-  const status = { 51: 200, 52: 422, 53: 409, 54: 200 }[call.match(/stacks\/(\d+)/)[1]];
+  const status = { 51: 200, 52: 422, 53: 409, 54: 200, 55: 404 }[call.match(/stacks\/(\d+)/)[1]];
   if (status !== 200) {
     console.error("gh: Refused (HTTP " + status + ")");
     process.exitCode = 1;
@@ -147,7 +147,7 @@ const setup = () => {
     remote("update-ref", "refs/pull/10/head", stale);
     remote("update-ref", "refs/pull/11/head", head);
     remote("update-ref", "refs/pull/12/head", normal);
-    for (const number of [13, 14, 15, 17]) {
+    for (const number of [13, 14, 15, 17, 18]) {
       remote("update-ref", `refs/pull/${number}/head`, normal);
     }
     git(checkout, "init", "-q", "-b", "main");
@@ -241,6 +241,7 @@ let blocked: PickResult;
 let movedLate: PickResult;
 let recovered: PickResult;
 let stacked: PickResult;
+let alreadyGone: PickResult;
 let refused: PickResult;
 let leftovers: PickResult;
 let upper: string;
@@ -280,6 +281,10 @@ beforeAll(() => {
   stacked = fixture.run({ 13: fixture.normal }, { 13: 51 });
 });
 
+beforeAll(() => {
+  alreadyGone = fixture.run({ 18: fixture.normal }, { 18: 55 });
+});
+
 // Last: it moves main.
 beforeAll(() => {
   upper = fixture.landLower();
@@ -293,6 +298,10 @@ test("a pull request in a GitHub stack is taken out of it before CI", () => {
   );
   assert.ok(stacked.output.includes(`"head":"${fixture.normal}","number":13`));
   assert.doesNotMatch(ordinary.calls, /unstack/u);
+  // A stack somebody dissolved first is a 404, and the pull request read again is in none.
+  assert.ok(
+    alreadyGone.output.includes(`"head":"${fixture.normal}","number":18`)
+  );
 });
 
 test("a stack GitHub will not dissolve costs no proof", () => {

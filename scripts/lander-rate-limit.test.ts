@@ -338,10 +338,12 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
     joined.includes("actions/workflows/ci.yml/dispatches")
   ) {
     limited();
-  } else if (joined.includes("repos/owner/repo/pulls/7 --jq")) {
-    success(JSON.stringify({ baseRefName: "main", headRefName: "topic", headRefOid: process.env.FAKE_HEAD, headRepository: "owner/repo", stack: process.env.FAKE_GH_MODE.startsWith("finish-stacked") ? 5 : null, state: "open" }));
   } else if (joined.includes("pulls/7 --jq .stack.number")) {
     success("");
+  } else if (args[0] === "pr" && joined.includes("baseRefName,headRefOid,isDraft,state")) {
+    success(JSON.stringify({ baseRefName: "main", headRefOid: process.env.FAKE_HEAD, isDraft: false, state: "OPEN" }));
+  } else if (joined.includes("repos/owner/repo/pulls/7 --jq")) {
+    success(JSON.stringify({ baseRefName: "main", headRefName: "topic", headRefOid: process.env.FAKE_HEAD, headRepository: "owner/repo", stack: process.env.FAKE_GH_MODE.startsWith("finish-stacked") ? 5 : null, state: "open" }));
   } else if (joined.includes("/unstack") && process.env.FAKE_GH_MODE === "finish-stacked-refused") {
     process.stderr.write("gh: Validation Failed (HTTP 422)\n");
     process.exitCode = 1;
@@ -1728,6 +1730,7 @@ test("finish dissolves a stack made since the pick, merges the proved head, and 
       `git rebase --onto origin/main ${HEAD}`
     )
   );
+  assert.ok(at(`/compare/${HEAD}...${BASE}?`) !== -1);
   assert.ok(
     at("issues/8/comments") < at("PATCH repos/owner/repo/pulls/8 -f base=main")
   );
@@ -1737,6 +1740,7 @@ test("finish dissolves a stack made since the pick, merges the proved head, and 
 test("finish merges nothing when GitHub will not dissolve a stack made since the pick", () => {
   const { directory } = scenario("finish-stacked-refused");
   const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.ok(calls.includes("stacks/5/unstack"));
   assert.ok(calls.includes(`Not landed at ${HEAD}: it is in a stack`));
   assert.ok(!calls.includes("pulls/7/merge"));
 });

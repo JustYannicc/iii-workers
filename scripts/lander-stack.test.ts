@@ -46,8 +46,10 @@ test("only a branch of this repository, never main, has pull requests opened on 
 });
 
 test("a dissolve counts only once GitHub no longer has the pull request in a stack", () => {
-  assert.equal(afterDissolve("").kind, "gone");
-  const still = afterDissolve("5");
+  assert.equal(afterDissolve(5, "").kind, "gone");
+  // Regrouped since the queue was read: nothing against it, the next run dissolves that stack.
+  assert.equal(afterDissolve(5, "6").kind, "wait");
+  const still = afterDissolve(5, "5");
   assert.ok(still.kind === "refused");
   assert.match(still.reason, /still has it in stack 5/u);
 });
@@ -60,6 +62,10 @@ test("the one above is told the exact rebase only when it holds the head that la
   assert.ok(!earlier.includes(landed.head));
   assert.match(earlier, /an earlier push of #6/u);
   assert.ok(earlier.includes("git rebase --onto origin/main <that commit>"));
+  // When GitHub did not say, neither is claimed.
+  const unknown = aboveComment(landed, { holdsLanded: undefined, number: 8 });
+  assert.ok(unknown.includes(`--onto origin/main ${landed.head}`));
+  assert.match(unknown, /if it was built on an earlier push of #6/u);
 });
 
 test("giving main to what is above starts only while the lander's restart still fits", () => {
