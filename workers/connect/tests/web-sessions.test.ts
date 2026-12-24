@@ -234,6 +234,37 @@ test("web-sessions' states keep connect's account: connected, then needing a per
   );
 });
 
+test("a sign-in that cannot renew itself says when it ends, until one that can takes its place", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* ending() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      const listed = listAccountsLive
+        .handler({})
+        .pipe(Effect.map(({ accounts }) => accounts[0]));
+      const ends_at = "2099-01-01T12:00:00.000Z";
+      yield* applyWebState(
+        state("work", "connected", {
+          checked_at: "2026-02-01T00:00:00.000Z",
+          ends_at,
+        })
+      );
+      const said = yield* listed;
+      yield* applyWebState(
+        state("work", "connected", { checked_at: "2026-02-02T00:00:00.000Z" })
+      );
+      return { renewed: yield* listed, said };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.said?.status, "connected");
+  assert.equal(exit.value.said.ends?.at, "2099-01-01T12:00:00.000Z");
+  assert.equal(exit.value.renewed?.status, "connected");
+  assert.equal(exit.value.renewed.ends, undefined);
+});
+
 test("a state never makes an account, an older one changes nothing, and a removed account stays removed", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(

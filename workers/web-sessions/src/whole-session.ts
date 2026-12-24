@@ -5,8 +5,9 @@ import { Clock, Effect, Schedule } from "effect";
 
 import { holdsKey } from "./auth.ts";
 import type { Tab } from "./browser.ts";
-import { noteCapture, readHere, visitOthers } from "./capture.ts";
+import { readHere, visitOthers } from "./capture.ts";
 import type { Site, TooFast } from "./contracts.ts";
+import { noteCapture } from "./login-pages.ts";
 import { familyOf, isOwn } from "./origin.ts";
 import type { Pace } from "./pace.ts";
 import { hostsOf } from "./rules.ts";
@@ -124,7 +125,7 @@ export const wholeSession = (
       "sign-in",
       take
     );
-    yield* noteCapture(visited.unread, visited.counts);
+    yield* noteCapture(site, visited);
     const next = withLost((before ?? app).held, visited.next);
     const family = familyOf(site);
     if (!holdsKeys(site, next, (origin) => family.includes(origin))) {

@@ -26,10 +26,15 @@ const description = {
     { origin: "https://www.asvz.ch" },
     // Of the login hosts, web-sessions opens only these cookie pages after a check
     // or sign-in. The provider's root leads to its admin console. Its robots.txt
-    // sees root cookies. The API's configuration page sees / and /api but not /api/sso.
+    // sees root cookies. The login API's status page sees / and /api and /api/sso, where the
+    // login page's own calls go, and says whether the browser holds a login there.
     { cookie_path: "/robots.txt", origin: "https://idp.asvz.ch" },
     { origin: "https://id.asvz.ch" },
-    { cookie_path: "/api/config", origin: "https://api.id.asvz.ch" },
+    {
+      cookie_path: "/api/sso/status",
+      login_field: "hasSession",
+      origin: "https://api.id.asvz.ch",
+    },
   ],
   transport: "http",
   endpoints: [

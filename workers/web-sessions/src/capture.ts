@@ -1,25 +1,21 @@
 // What a tab can give back to a saved session, one page at a time.
-import { Clock, Effect, Option, Schedule } from "effect";
+import { Clock, Effect, Schedule } from "effect";
 import { constUndefined } from "effect/Function";
-import { EvlogLogger } from "iii-effect";
 
 import type { RenewalWindow } from "./app-check.ts";
 import { holdsKey } from "./auth.ts";
 import type { Cookie, Probe, Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site, TooFast } from "./contracts.ts";
+import { cookiePages, noteCapture, saysHeld } from "./login-pages.ts";
+import type { Visited } from "./login-pages.ts";
 import { familyOf, speaksFor } from "./origin.ts";
 import type { Pace } from "./pace.ts";
 import { apiSignIn, hostsOf } from "./rules.ts";
-import { cookieKey } from "./saved.ts";
+import { cookieKey, visibleOn } from "./saved.ts";
 import type { Saved } from "./store.ts";
 import { asksToSignIn, lookedAgain, showsSignIn } from "./turned-away.ts";
 
-const bare = (domain: string | undefined) => (domain ?? "").replace(/^\./u, "");
-const visibleOn = (host: string) => (c: Cookie) => {
-  const d = bare(c.domain);
-  return d === host || host.endsWith(`.${d}`);
-};
 /** Whether a cookie's path applies to a page's path, as a browser decides it. */
 const pathCovers = (cookiePath: string, pagePath: string) =>
   pagePath === cookiePath ||
@@ -79,18 +75,10 @@ export const readHere = (
     };
   });
 
-const cookiePages = (site: Site) => {
-  const family = familyOf(site);
-  return (site.apis ?? []).flatMap(({ origin, cookie_path: path }) =>
-    path === undefined ||
-    (site.origins.includes(origin) && !family.includes(origin))
-      ? []
-      : [{ url: new URL(path, origin), cookiesOnly: true }]
-  );
-};
-
 interface Place {
   readonly cookiesOnly: boolean;
+  /** Where the page says whether it holds a login. */
+  readonly loginField?: string | undefined;
   /** A token endpoint, which may refuse the account. */
   readonly token?: boolean;
   readonly url: URL;
@@ -264,23 +252,6 @@ const withoutOldLogins = (site: Site, saved: Saved) => {
   };
 };
 
-/** Which places could not be read, and how many cookies each gave: names of hosts and counts. */
-export const noteCapture = (
-  unread: ReadonlySet<string>,
-  counts: readonly { host: string; count: number }[]
-) =>
-  Effect.gen(function* report() {
-    const log = yield* Effect.serviceOption(EvlogLogger);
-    if (Option.isSome(log)) {
-      if (counts.length > 0) {
-        log.value.set({ web: { cookie_counts: counts } });
-      }
-      if (unread.size > 0) {
-        log.value.set({ web: { unread_origins: [...unread] } });
-      }
-    }
-  });
-
 /** Every other place of this sign-in, one paced visit each, added onto `saved`. */
 export const visitOthers = (
   tab: Tab,
@@ -289,15 +260,16 @@ export const visitOthers = (
   here: string,
   mode: "check" | "sign-in",
   take: Effect.Effect<void, TooFast, Pace>
-) =>
+): Effect.Effect<Visited, TooFast, Pace> =>
   Effect.gen(function* others() {
     const unread = new Set<string>();
     const counts: { host: string; count: number }[] = [];
+    const logins: (boolean | undefined)[] = [];
     let next = saved;
     // Once a page turned the account away, the tab holds a visitor's cookies: it opens no other.
     let away = false;
     for (const place of placesFor(site, here)) {
-      const { cookiesOnly, url } = place;
+      const { cookiesOnly, loginField, url } = place;
       const visit = visitPage(tab, site, next, place, mode);
       const retry = cookiesOnly && mode === "sign-in";
       const visited: Effect.Success<typeof visit> = away
@@ -320,12 +292,22 @@ export const visitOthers = (
       if (cookiesOnly) {
         counts.push({ count: snapshot?.count ?? 0, host: url.host });
       }
+      // Asked only of a new sign-in. One whose page was not read saved nothing of a login there.
+      if (loginField !== undefined && mode === "sign-in") {
+        logins.push(
+          snapshot === undefined
+            ? false
+            : yield* take.pipe(Effect.andThen(saysHeld(tab, url, loginField)))
+        );
+      }
     }
-    return { counts, next, unread };
+    const known = logins.filter((login) => login !== undefined);
+    const held = known.length === 0 ? undefined : known.every(Boolean);
+    return { counts, held, next, unread };
   });
 
-/** Save the current page. After sign-in and checks, also collect the other pages' cookies. */
-export const capture = (
+/** What a tab holds, and for a new sign-in whether the site's login pages say they hold it. */
+export const captureLogin = (
   tab: Tab,
   saved: Saved,
   site: Site,
@@ -354,24 +336,37 @@ export const capture = (
           ));
         if (snapshot === undefined || away) {
           const left = mode === "check" ? placesFor(site, here) : [];
-          yield* noteCapture(
-            new Set([here, ...left.map(({ url }) => url.origin)]),
-            left.flatMap(({ cookiesOnly, url }) =>
+          yield* noteCapture(site, {
+            counts: left.flatMap(({ cookiesOnly, url }) =>
               cookiesOnly ? [{ count: 0, host: url.host }] : []
-            )
-          );
-          return saved;
+            ),
+            next: saved,
+            unread: new Set([here, ...left.map(({ url }) => url.origin)]),
+          });
+          return { saved };
         }
         ({ next } = snapshot);
       } else if (mode === "check") {
-        return saved;
+        return { saved };
       }
     }
+    let held: boolean | undefined;
     if (mode !== "run") {
       const others = yield* visitOthers(tab, site, next, here, mode, take);
-      ({ next } = others);
-      yield* noteCapture(others.unread, others.counts);
+      ({ held, next } = others);
+      yield* noteCapture(site, others);
     }
     // A session already bound keeps its hosts, whatever the description says later.
-    return { ...next, hosts: next.hosts ?? [...hostsOf(site)], saved_at: now };
+    return {
+      held,
+      saved: {
+        ...next,
+        hosts: next.hosts ?? [...hostsOf(site)],
+        saved_at: now,
+      },
+    };
   });
+
+/** Save the current page. After sign-in and checks, also collect the other pages' cookies. */
+export const capture = (...args: Parameters<typeof captureLogin>) =>
+  captureLogin(...args).pipe(Effect.map(({ saved }) => saved));

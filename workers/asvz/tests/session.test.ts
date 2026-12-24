@@ -516,7 +516,11 @@ test("the worker registers the site on a fresh engine with no route", async () =
   assert.equal(site?.contract, 4);
   assert.deepEqual(
     site?.apis?.find((api) => api.origin === "https://api.id.asvz.ch"),
-    { cookie_path: "/api/config", origin: "https://api.id.asvz.ch" }
+    {
+      cookie_path: "/api/sso/status",
+      login_field: "hasSession",
+      origin: "https://api.id.asvz.ch",
+    }
   );
   assert.deepEqual(site?.signed_in, {
     endpoint: "/tn-api/api/MemberPerson",

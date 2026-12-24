@@ -199,6 +199,20 @@ const webIdentityOf = (site: string, account: string) => ({
   name: account,
 });
 
+/** When a sign-in that cannot renew itself ends, counted from when web-sessions first said so. */
+const endOf = (
+  { checked_at: checkedAt, ends_at: endsAt }: WebState,
+  existing: AccountRecord | undefined,
+  at: string
+): Pick<AccountRecord, "began_at" | "refresh_ends_at"> => {
+  if (endsAt === undefined) {
+    return {};
+  }
+  const began =
+    existing?.refresh_ends_at === endsAt ? existing.began_at : undefined;
+  return { began_at: began ?? checkedAt ?? at, refresh_ends_at: endsAt };
+};
+
 /** The account connected as web-sessions describes it, built on what connect already kept of it. */
 export const webRecord = (
   state: WebState,
@@ -224,11 +238,18 @@ export const webRecord = (
     scopes: existing?.scopes ?? [],
     service: suite,
     status: "connected",
+    ...endOf(state, existing, at),
   };
   return existing === undefined
     ? described
     : {
-        ...Struct.omit(existing, ["reason", "last_error", "web_pending"]),
+        ...Struct.omit(existing, [
+          "began_at",
+          "last_error",
+          "reason",
+          "refresh_ends_at",
+          "web_pending",
+        ]),
         ...described,
       };
 };

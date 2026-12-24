@@ -56,7 +56,8 @@ test("a counted account allows a cookie page on an existing origin but no change
 
 const collect = async (
   scenario: "frame" | "redirect" | "once" | "twice",
-  separate = false
+  separate = false,
+  cookies = ["login=remembered; Path=/api"]
 ) => {
   let visits = 0;
   let attempt = 0;
@@ -87,7 +88,10 @@ const collect = async (
           throw new Error("the cookie page did not load");
         }
         return new Response("{}", {
-          headers: { "set-cookie": "login=remembered; Path=/api" },
+          headers: cookies.map((cookie): [string, string] => [
+            "set-cookie",
+            cookie,
+          ]),
         });
       }
       return new Response("<main>Member</main>", {
@@ -229,6 +233,31 @@ test("a sign-in on one store drops the old provider cookie if its page stays unr
   assert.partialDeepStrictEqual(events[1], {
     web: { unread_origins: [provider] },
   });
+});
+
+test("the event names a login cookie without its value or anything that could name a person", async () => {
+  const { events, snapshots } = await collect("redirect", false, [
+    "member-4711982_sso.anna%40example.org=private; Path=/api",
+    "login=remembered; Path=/api; Max-Age=3600",
+  ]);
+  assert.equal(snapshots[0]?.cookies.length, 3);
+  assert.partialDeepStrictEqual(events[0], {
+    web: {
+      login_cookies: [
+        {
+          ends: "session",
+          host: "login.example.com",
+          name: "member-…_sso.….org",
+          path: "/api",
+        },
+        { host: "login.example.com", name: "login", path: "/api" },
+      ],
+    },
+  });
+  assert.doesNotMatch(
+    JSON.stringify(events),
+    /4711982|anna|private|remembered/u
+  );
 });
 
 test("a failed API check does not even read the tab's changed cookies or storage", async () => {

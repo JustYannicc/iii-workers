@@ -7,6 +7,7 @@ import { sayingChanges } from "iii-effect";
 import { markConnected, turnOf } from "./account-of.ts";
 import { checkSession } from "./accounts.ts";
 import type { Site, Why } from "./contracts.ts";
+import { expiryOf } from "./expiry.ts";
 import { atSignedIn } from "./origin.ts";
 import type { Account } from "./records.ts";
 import { withSessionLock } from "./session-lock.ts";
@@ -43,7 +44,10 @@ export const checkOwn = (registered: Site, rec: Account) =>
     if (!value) {
       return over(site, "signed_out");
     }
-    yield* markConnected(rec, { check: true }).pipe(
+    // A check that brought no newer token leaves the sign-in ending when it said it would.
+    const endsAt =
+      rec.ends_at === expiryOf(site, saved) ? rec.ends_at : undefined;
+    yield* markConnected(rec, { check: true, endsAt }).pipe(
       withSessionLock(rec.site, rec.account)
     );
     return { saved, site, works: true as const };

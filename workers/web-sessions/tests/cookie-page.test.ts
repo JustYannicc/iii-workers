@@ -60,6 +60,18 @@ for (const path of [
   });
 }
 
+test("a login_field without a cookie page to read it from is refused", async () => {
+  const result = await harness().run(
+    call(register, {
+      ...site,
+      apis: [{ login_field: "hasSession", origin: api }],
+      contract: CONTRACT,
+    })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "NotAllowed");
+});
+
 test("a cookie page requires contract 4", async () => {
   const result = await harness().run(
     call(register, withPage("/api/config", 3))

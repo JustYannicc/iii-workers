@@ -214,8 +214,15 @@ const signInAtRefusal = (site: typeof register.input.Type) => {
 
 const checkCookiePaths = (site: typeof register.input.Type) =>
   Effect.gen(function* validate() {
-    for (const { cookie_path: path, origin } of site.apis ?? []) {
+    for (const api of site.apis ?? []) {
+      const { cookie_path: path, origin } = api;
       if (path === undefined) {
+        if (api.login_field !== undefined) {
+          return yield* new NotAllowed({
+            reason: "login_field names a field of what cookie_path answers",
+            site: site.id,
+          });
+        }
         continue;
       }
       const url = URL.parse(path, origin);

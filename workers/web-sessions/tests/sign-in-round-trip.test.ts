@@ -50,8 +50,29 @@ const description = {
   trouble: { confirm_identity: ["#identity"] },
 } as const;
 
+const asksStatus = {
+  ...description,
+  apis: description.apis.map((entry) =>
+    entry.origin === api
+      ? {
+          cookie_path: "/api/sso/status",
+          login_field: "hasSession",
+          origin: api,
+        }
+      : entry
+  ),
+};
+
+/** A token of the app's that says when it ends. */
+const ENDS_AT = "2033-05-18T03:33:20.000Z";
+const ENDING = [{ alg: "none" }, { exp: Date.parse(ENDS_AT) / 1000 }, "sign"]
+  .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+  .join(".");
+
 interface Scenario {
   readonly cookie?: string;
+  /** Asks the login API's own status page, below which its cookie can be scoped. */
+  readonly status?: boolean;
   readonly delayed?: boolean;
   readonly expired?: boolean;
   readonly away?: string;
@@ -59,6 +80,8 @@ interface Scenario {
   readonly returnAfter?: number;
   readonly redirectConfig?: boolean;
   readonly unavailable?: boolean;
+  /** What the app keeps as its token and goes on accepting; by default one that ends. */
+  readonly token?: string;
 }
 
 const site = (scenario: Scenario) => {
@@ -71,6 +94,7 @@ const site = (scenario: Scenario) => {
   let old = false;
   const cookie = scenario.cookie ?? "Path=/api";
   const form = scenario.form ?? "<form>Sign in</form>";
+  const tokenOf = (issued: string) => scenario.token ?? issued;
   const authorize = () =>
     Response.redirect(
       old && scenario.away !== undefined
@@ -134,13 +158,13 @@ const site = (scenario: Scenario) => {
         case `${app}/original`:
         case `${app}/renewed`: {
           return new Response(
-            `<script>localStorage.setItem("access_token", "${url.pathname.slice(1)}")</script>`
+            `<script>localStorage.setItem("access_token", "${tokenOf(url.pathname.slice(1))}")</script>`
           );
         }
         case `${app}${member}`: {
           const auth = sent.get("authorization");
           headers.push(auth);
-          const expected = old ? "Bearer renewed" : "Bearer original";
+          const expected = `Bearer ${tokenOf(old ? "renewed" : "original")}`;
           return Response.json(
             { member: 42 },
             { status: auth === expected ? 200 : 401 }
@@ -151,6 +175,11 @@ const site = (scenario: Scenario) => {
             throw new Error("private browser failure");
           }
           return new Response("Provider");
+        }
+        case `${api}/api/sso/status`: {
+          return Response.json({
+            hasSession: sent.get("cookie") === "session=remembered",
+          });
         }
         case `${api}/api/config`: {
           if (scenario.redirectConfig === true) {
@@ -181,7 +210,7 @@ const site = (scenario: Scenario) => {
   };
   const h = harness({ browser, settings: { pace_ms: 0 }, testClock: true });
   const flow = Effect.gen(function* flow() {
-    yield* call(register, description);
+    yield* call(register, scenario.status === true ? asksStatus : description);
     yield* call(signIn, who);
     const first = yield* until(
       "the person's sign-in",
@@ -264,6 +293,48 @@ test("a login cookie scoped below the cookie page is invisible and the login for
   assert.partialDeepStrictEqual(sign, {
     web: { cookie_counts: [{ count: 0, host: "api.login.example.com" }] },
   });
+});
+
+for (const cookie of ["Path=/api/sso", "Path=/api/sso; Max-Age=3600"]) {
+  test(`a login cookie scoped to the login's own calls (${cookie}) is saved from its status page and renews the app`, async () => {
+    const { after, current, events, first, read, saved } = await run({
+      cookie,
+      status: true,
+    });
+    const [held] = saved?.cookies ?? [];
+    assert.equal(held?.path, "/api/sso");
+    assert.equal(held.http_only, true);
+    assert.equal(held.secure, true);
+    assert.equal((held.expires ?? 0) > 0, cookie.includes("Max-Age"));
+    assert.equal(current.state, "connected");
+    assert.equal(after?.storage[app]?.access_token, "renewed");
+    assert.deepEqual(read?.body, { member: 42 });
+    assert.equal(first?.ends_at, undefined);
+    const sign = events.find((e) => e.action === `${signIn.id}#person`);
+    assert.partialDeepStrictEqual(sign, {
+      web: {
+        login_cookies: [
+          { host: "api.login.example.com", name: "session", path: "/api/sso" },
+        ],
+        login_held: true,
+      },
+    });
+    assert.doesNotMatch(JSON.stringify(events), /remembered/u);
+  });
+}
+
+test("a sign-in the login page does not hold says when it ends, right after the sign-in and after a check", async () => {
+  const { current, events, first } = await run({
+    cookie: "Path=/api/other",
+    status: true,
+    token: ENDING,
+  });
+  assert.equal(first?.state, "connected");
+  assert.equal(first.ends_at, ENDS_AT);
+  assert.equal(current.state, "connected");
+  assert.equal(current.ends_at, ENDS_AT);
+  const sign = events.find((e) => e.action === `${signIn.id}#person`);
+  assert.partialDeepStrictEqual(sign, { web: { login_held: false } });
 });
 
 test("a cookie page redirected to a different declared host supplies nothing", async () => {

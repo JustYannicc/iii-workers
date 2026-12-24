@@ -23,6 +23,12 @@ export const AccountState = Schema.Struct({
   account: Schema.String,
   checked_at: Schema.optionalKey(Schema.String),
   check_status: CheckStatus,
+  ends_at: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "When a connected account's sign-in ends for good, as ISO 8601: the site's login page holds no login that could renew it. Absent when it can renew and when nobody can tell",
+    })
+  ),
   fix: Schema.optionalKey(
     Schema.String.annotate({
       description:

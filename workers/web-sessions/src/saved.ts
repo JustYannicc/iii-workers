@@ -8,11 +8,18 @@ import type { Site } from "./contracts.ts";
 import { hostsOf } from "./rules.ts";
 import type { Saved } from "./store.ts";
 
-const bare = (domain: string | undefined) => (domain ?? "").replace(/^\./u, "");
+export const bareDomain = (domain: string | undefined) =>
+  (domain ?? "").replace(/^\./u, "");
+
+/** Whether a browser would send a cookie to this host, whatever its path. */
+export const visibleOn = (host: string) => (c: Cookie) => {
+  const domain = bareDomain(c.domain);
+  return domain === host || host.endsWith(`.${domain}`);
+};
 
 /** A cookie's identity in a browser's jar: name, domain and path. */
 export const cookieKey = (c: Cookie) =>
-  `${c.name}\u0000${bare(c.domain)}\u0000${c.path ?? "/"}`;
+  `${c.name}\u0000${bareDomain(c.domain)}\u0000${c.path ?? "/"}`;
 
 /** One store's entries with what a call changed applied: set where it set, gone where it removed. */
 const applyChanges = <V>(
@@ -154,7 +161,7 @@ export const withoutCookiesFor = (
 ): Saved => ({
   ...saved,
   cookies: saved.cookies.filter((cookie) => {
-    const domain = bare(cookie.domain);
+    const domain = bareDomain(cookie.domain);
     return !hosts.some((h) => h === domain || h.endsWith(`.${domain}`));
   }),
 });

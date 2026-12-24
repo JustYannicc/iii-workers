@@ -236,14 +236,20 @@ export const markConnected = (
     check?: boolean;
     expected?: Account;
     finished?: SignInFinished | undefined;
+    /** When its sign-in ends, for one that cannot renew itself. */
+    endsAt?: string | undefined;
   } = {}
 ) =>
   Effect.gen(function* connect() {
-    const next: Account = {
+    const plain: Account = {
       ...withoutReason(rec),
       checked_at: yield* now,
       state: "connected",
     };
+    const next =
+      options.endsAt === undefined
+        ? plain
+        : { ...plain, ends_at: options.endsAt };
     yield* saveAccount(
       next,
       Option.some(options.expected ?? rec),

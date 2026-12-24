@@ -48,6 +48,7 @@ export const newAttempt = () => {
 // These sentences identify the reason even after the advice that follows them changes.
 const reference = "Sign-in in progress. Reference ";
 const reconnect = "Reconnect in progress. Reference ";
+const ending = "This sign-in does not renew itself. It ends at ";
 const explanations = [
   ["account_not_found", "Connect could not find this account."],
   ["check_refused", "The account could not be verified."],
@@ -58,10 +59,13 @@ const explanations = [
 const httpStatus = /^The site returned HTTP (?<status>[4-9]\d{2})\. /u;
 
 const storedAccount = (rec: Account): Account => {
-  const { attempt, check_status: status, ...base } = rec;
+  const { attempt, check_status: status, ends_at: endsAt, ...base } = rec;
   if (attempt !== undefined) {
     const prefix = rec.state === "connected" ? reconnect : reference;
     return { ...base, state: "signing_in", fix: `${prefix}${attempt}` };
+  }
+  if (endsAt !== undefined) {
+    return { ...base, fix: `${ending}${endsAt}` };
   }
   const entry = explanations.find(([why]) => why === rec.why);
   if (entry === undefined) {
@@ -86,6 +90,9 @@ const restoredAccount = (rec: Account): Account => {
   }
   if (rec.state === "signing_in" && fix?.startsWith(reference) === true) {
     return { ...base, attempt: fix.slice(reference.length) };
+  }
+  if (rec.state === "connected" && fix?.startsWith(ending) === true) {
+    return { ...base, ends_at: fix.slice(ending.length) };
   }
   if (rec.why !== "sign_in_failed" || fix === undefined) {
     return rec;
@@ -165,6 +172,7 @@ export const withoutReason = (rec: Account) => {
   const {
     attempt: _attempt,
     check_status: _status,
+    ends_at: _ends,
     fix: _fix,
     why: _why,
     ...rest
