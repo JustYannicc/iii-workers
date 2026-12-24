@@ -10,9 +10,10 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { takesOnly } from "person-approval/line";
+import { asked } from "person-approval/line";
 import { Failure as WebFailure } from "web-sessions/contracts";
 
+import { buyLine, returnLine } from "../purchase-lines.ts";
 import {
   account,
   Asin,
@@ -23,6 +24,7 @@ import {
   optional,
 } from "./shapes.ts";
 
+export { REASONS } from "../purchase-lines.ts";
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
   MaybeDone,
@@ -73,23 +75,27 @@ export const Payment = Schema.Union([
   description: "How it is paid and what it costs, as the person approves it.",
 });
 
+/** The input of buyBook, and the line the person reads. */
+export const purchase = asked(
+  Schema.Struct({
+    account,
+    asin: Asin,
+    marketplace,
+    pay: Payment,
+    title: Schema.NonEmptyString.annotate({
+      description: "The title exactly as audible::book::get gives it.",
+    }),
+  }),
+  buyLine
+);
+
 export const buyBook = defineFunction({
   approvalDescribe: describeId({ id: "audible::book::buy" }),
   description:
     "Buys an Audible title for the person with a credit or with the card on their account. Name the exact title and cost from audible::book::get. Spends their credit or money: it buys only after the person allowed this very call in approval-gate, once (NeedsPersonApproval otherwise, with its reason; nothing was bought), and nothing is bought if Audible's title or price differs (PriceChanged), or if it cannot be bought that way (CannotBuy: owned, no credits, not sold).",
   error: Schema.Union([Failure, PriceChanged, CannotBuy, NeedsPersonApproval]),
   id: "audible::book::buy",
-  input: takesOnly(
-    Schema.Struct({
-      account,
-      asin: Asin,
-      marketplace,
-      pay: Payment,
-      title: Schema.NonEmptyString.annotate({
-        description: "The title exactly as audible::book::get gives it.",
-      }),
-    })
-  ),
+  input: purchase.input,
   onBehalf: "spends",
   output: Schema.Struct({
     asin: Asin,
@@ -101,7 +107,10 @@ export const buyBook = defineFunction({
 });
 
 /** What the person approving a purchase reads; approval-gate calls it. It changes nothing. */
-export const describeBuy = describeContract(buyBook);
+export const describeBuy = describeContract({
+  ...buyBook,
+  input: purchase.described,
+});
 
 const Reason = Schema.Literals([
   "not_as_expected",
@@ -110,14 +119,6 @@ const Reason = Schema.Literals([
   "other",
 ]).annotate({ description: "Why, as Audible's return form asks." });
 export type Reason = typeof Reason.Type;
-
-/** How Audible's return form words each reason. */
-export const REASONS: Readonly<Record<Reason, string>> = {
-  accidental: "Accidental purchase",
-  narration: "Did not like the narration",
-  not_as_expected: "Not what I expected",
-  other: "Other",
-};
 
 /** Audible's own words for one purchase and its return, as its pages show them. */
 const Shown = {
@@ -179,21 +180,25 @@ export const previewReturn = defineFunction({
   readOnly: true,
 });
 
+/** The input of returnBook, and the line the person reads. */
+export const giveBack = asked(
+  Schema.Struct({
+    account: Named,
+    asin: Asin,
+    marketplace: onTheWeb,
+    reason: Reason,
+    ...Shown,
+  }),
+  returnLine
+);
+
 export const returnBook = defineFunction({
   approvalDescribe: describeId({ id: "audible::book::return" }),
   description:
     "Returns a book the person bought, for the credit or money it cost, on Audible's website: the book leaves their library, and Audible takes back a title bought with a credit within a year. Read audible::returns::preview first, with the reason, and pass its account, marketplace, title, paid, refund and reason exactly. It returns only after the person allowed this very call in approval-gate, once (NeedsPersonApproval otherwise; nothing was returned), and only while Audible's pages show exactly that purchase and refund right before the confirm click (NotAsAgreed otherwise: preview again and ask again). PageChanged: Audible's page did not look as expected before the confirm click, so nothing was returned. MaybeDone: the return was confirmed but did not finish as expected, and the book is still in the library; check audible::library::get later, never ask again as if nothing happened. NeedsPerson: show its fix; never retry.",
   error: Schema.Union([Web, NeedsPersonApproval]),
   id: "audible::book::return",
-  input: takesOnly(
-    Schema.Struct({
-      account: Named,
-      asin: Asin,
-      marketplace: onTheWeb,
-      reason: Reason,
-      ...Shown,
-    })
-  ),
+  input: giveBack.input,
   onBehalf: "spends",
   output: Schema.Struct({
     amount_confirmed: Schema.Boolean.annotate({
@@ -211,7 +216,10 @@ export const returnBook = defineFunction({
 });
 
 /** What the person approving a return reads; approval-gate calls it. It changes nothing. */
-export const describeReturn = describeContract(returnBook);
+export const describeReturn = describeContract({
+  ...returnBook,
+  input: giveBack.described,
+});
 
 export const getCredits = defineFunction({
   description:

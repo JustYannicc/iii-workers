@@ -158,7 +158,3 @@ export const service: typeof kit = misconfigured
       send: refused,
     }
   : kit;
-
-/** The account a call acts for, as a person reads it. */
-export const accountWords = (account: string | undefined) =>
-  account === undefined ? "the default account" : `account ${account}`;

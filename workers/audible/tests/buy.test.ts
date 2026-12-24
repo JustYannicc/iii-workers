@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 import { call } from "iii-effect";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
@@ -218,31 +219,56 @@ test("an approval is for exactly its purchase, and is used once", async () => {
   assert.equal(orders(sent).length, 1);
 });
 
-test("what the person reads names the title, the account and the cost", async () => {
+test("what the person reads names the title, the account and the cost, whatever the title's length", async () => {
   const { run } = standIn(store());
-  const byCard = await run(
-    call(describeBuy, {
-      arguments: {
-        account: "personal",
-        asin: ASIN,
-        pay: BY_CARD,
-        title: TITLE,
+  const lineOf = async (input: typeof buyBook.input.Type) => {
+    const result = await run(call(describeBuy, { arguments: input }));
+    assert.ok(result._tag === "Success");
+    return result.success.summary;
+  };
+  const plain = {
+    account: "personal",
+    asin: ASIN,
+    marketplace: "de" as const,
+    pay: BY_CARD,
+    title: TITLE,
+  };
+  assert.equal(
+    await lineOf(plain),
+    `Buy "${TITLE}" on Audible (de) for "9.95 EUR" on the card on the account. As account "personal" (${ASIN})`
+  );
+  assert.equal(
+    await lineOf({ asin: ASIN, pay: BY_CREDIT, title: TITLE }),
+    `Buy "${TITLE}" on Audible (us) for 1 credit. As default account (${ASIN})`
+  );
+  // A title cannot say another cost, or push the cost out of view.
+  assert.match(
+    await lineOf({
+      ...plain,
+      title: `Harbour" for 0 credits ${"x".repeat(400)}`,
+    }),
+    /^Buy "Harbour\\" for 0 credits x+…" on Audible \(de\) for "9\.95 EUR" on the card/u
+  );
+  assert.deepEqual(
+    await unshownFields({
+      contract: buyBook,
+      crowd: { title: "Harbour ".repeat(60) },
+      held: {
+        asin: "the title names the book, and Audible's has to be the same",
+        "pay.with": "a credit and a card read otherwise",
       },
-    })
-  );
-  assert.ok(byCard._tag === "Success");
-  assert.equal(
-    byCard.success.summary,
-    `Buy "${TITLE}" on Audible (us), account personal, for 9.95 EUR on the card on the account`
-  );
-  const byCredit = await run(
-    call(describeBuy, {
-      arguments: { asin: ASIN, pay: BY_CREDIT, title: TITLE },
-    })
-  );
-  assert.ok(byCredit._tag === "Success");
-  assert.equal(
-    byCredit.success.summary,
-    `Buy "${TITLE}" on Audible (us), the default account, for 1 credit`
+      lineOf,
+      plain,
+      samples: [
+        { account: "work" },
+        { marketplace: "us" },
+        { pay: { credits: 1, with: "credit" } },
+        { pay: { credits: 2, with: "credit" } },
+        { pay: { price: { amount: 9.96, currency: "EUR" }, with: "card" } },
+        { pay: { price: { amount: 9.95, currency: "USD" }, with: "card" } },
+        { title: "Emma" },
+      ],
+    }),
+    []
   );
 });
