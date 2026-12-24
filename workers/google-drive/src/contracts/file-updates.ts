@@ -14,7 +14,12 @@ import {
 import { account, Email, Failure, FileId, Id } from "./common.ts";
 import { FileDetails } from "./files.ts";
 
-const lock_reason = Schema.optionalKey(Schema.String);
+const lock_reason = Schema.optionalKey(
+  Schema.String.annotate({
+    description:
+      "Why it is locked. Of a file that is locked already the reason stays unless another is given.",
+  })
+);
 const locked = Schema.optionalKey(
   Schema.Boolean.annotate({
     description: "Lock the content against edits, or unlock it.",
@@ -61,6 +66,10 @@ const Changed = Schema.Struct({
   }).annotate({
     description:
       "What this call changed, as it was, to set it back with; null where Drive had or said none. editors_can_copy, which viewers_can_copy true lifts too, and lock_owner_only, a lock only the owner may take off, are set back in Drive itself: google-drive::files::update refuses a change that would lose either.",
+  }),
+  lock_owner_only: KeptFlag.annotate({
+    description:
+      "After locking or unlocking it: whether only its owner may take the lock off now, null where Drive does not say. A lock that was the owner's stays so when the file is locked again.",
   }),
   restorable_until: Schema.NullOr(Schema.String).annotate({
     description:

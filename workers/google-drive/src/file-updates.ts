@@ -60,13 +60,19 @@ const FileNow = Schema.Struct({
 });
 type Now = typeof FileNow.Type;
 
+/** The same as DETAIL_FIELDS, with all that a lock says. */
+const LOCK_FIELDS = DETAIL_FIELDS.replace(
+  "contentRestrictions(readOnly)",
+  "contentRestrictions(ownerRestricted,readOnly,reason)"
+);
+
 const nowAt = (account: Account, id: string) =>
   ask(FileNow, {
     account,
     method: "GET",
     ...fileAt(id),
     query: {
-      fields: `${DETAIL_FIELDS.replace("contentRestrictions(readOnly)", "contentRestrictions(ownerRestricted,readOnly,reason)")},capabilities(canTrash,canUntrash),downloadRestrictions(itemDownloadRestriction)`,
+      fields: `${LOCK_FIELDS},capabilities(canTrash,canUntrash),downloadRestrictions(itemDownloadRestriction)`,
       supportsAllDrives: true,
     },
   });
@@ -98,8 +104,10 @@ const limitsOf = (was: Now) =>
 const allowed = <A>(limited: boolean | undefined, unsaid: A) =>
   limited === undefined ? unsaid : !limited;
 
+type Locked = Pick<Now, "contentRestrictions">;
+
 /** Whether only the owner may take the file's lock off; null where Drive does not say. */
-const isOwnersLock = ({ contentRestrictions = [] }: Now) => {
+const isOwnersLock = ({ contentRestrictions = [] }: Locked) => {
   if (contentRestrictions.some((each) => each.ownerRestricted === true)) {
     return true;
   }
@@ -108,6 +116,10 @@ const isOwnersLock = ({ contentRestrictions = [] }: Now) => {
   );
   return isUnsaid ? null : false;
 };
+
+/** The lock on a file, if it has one. */
+const lockOn = ({ contentRestrictions = [] }: Locked) =>
+  contentRestrictions.find((each) => each.readOnly === true);
 
 interface Change {
   readonly description?: string | undefined;
@@ -129,7 +141,11 @@ interface Move {
 /** Drive keeps a file 30 days in the bin, in a shared drive's too. */
 const IN_BIN_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** The change in Drive's own fields. */
+/**
+ * The change in Drive's own fields. "Setting a content restriction on an item overwrites the existing
+ * one", so what a lock has already goes along: whose it is, and its reason unless another is given.
+ * https://developers.google.com/workspace/drive/api/guides/content-restrictions
+ */
 const bodyOf = (was: Now, change: Change) =>
   given({
     contentRestrictions:
@@ -137,12 +153,13 @@ const bodyOf = (was: Now, change: Change) =>
         ? undefined
         : [
             given({
-              // A lock written anew replaces the old one: the owner's stays the owner's.
               ownerRestricted:
                 change.locked && isOwnersLock(was) === true ? true : undefined,
               readOnly: change.locked,
               // Drive keeps a reason only on a lock.
-              reason: change.locked ? change.lock_reason : undefined,
+              reason: change.locked
+                ? (change.lock_reason ?? lockOn(was)?.reason)
+                : undefined,
             }),
           ],
     copyRequiresWriterPermission:
@@ -161,9 +178,6 @@ const bodyOf = (was: Now, change: Change) =>
 const beforeOf = (was: Now, change: Change, move: Move | undefined) => {
   const before = detailed(was);
   const { restrictedForReaders, restrictedForWriters } = limitsOf(was);
-  const lock = (was.contentRestrictions ?? []).find(
-    (each) => each.readOnly === true
-  );
   return given({
     description:
       change.description === undefined ? undefined : before.description,
@@ -180,7 +194,7 @@ const beforeOf = (was: Now, change: Change, move: Move | undefined) => {
     lock_owner_only:
       change.locked === undefined ? undefined : isOwnersLock(was),
     lock_reason:
-      change.locked === undefined ? undefined : (lock?.reason ?? null),
+      change.locked === undefined ? undefined : (lockOn(was)?.reason ?? null),
     locked: change.locked === undefined ? undefined : before.locked,
     name: change.name === undefined ? undefined : before.name,
     parents: move === undefined ? undefined : before.parents,
@@ -201,14 +215,20 @@ const send = Effect.fnUntraced(function* send(
   move: Move | undefined
 ) {
   const remove = move?.remove ?? [];
-  const made = yield* ask(DriveFileDetails, {
+  if (change.locked === true && isOwnersLock(was) === null) {
+    return yield* refuse(
+      403,
+      "Drive does not say whether only the file's owner may take its lock off, and locking it again could end that: the person does it in Google Drive"
+    );
+  }
+  const made = yield* ask(FileNow, {
     account,
     body: bodyOf(was, change),
     method: "PATCH",
     ...fileAt(was.id),
     query: {
       addParents: move?.add,
-      fields: DETAIL_FIELDS,
+      fields: LOCK_FIELDS,
       removeParents: remove.length === 0 ? undefined : remove.join(","),
       supportsAllDrives: true,
     },
@@ -225,6 +245,10 @@ const send = Effect.fnUntraced(function* send(
   const now = yield* Clock.currentTimeMillis;
   return {
     ...detailed(made),
+    ...given({
+      lock_owner_only:
+        change.locked === undefined ? undefined : isOwnersLock(made),
+    }),
     before: beforeOf(was, change, move),
     restorable_until:
       change.trashed === true && was.trashed !== true && mayRestore(was)

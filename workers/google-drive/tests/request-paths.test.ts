@@ -99,6 +99,10 @@ const drive = (sent: Sent): Answer => {
 // The fields each kind of request asks Drive for, as they go out in the query.
 const DETAILS =
   "id%2Cname%2CmimeType%2CmodifiedTime%2CwebViewLink%2Cparents%2Cstarred%2Ctrashed%2Cdescription%2CdriveId%2CcreatedTime%2CviewedByMeTime%2Csize%2CownedByMe%2Cshared%2CfolderColorRgb%2CwritersCanShare%2CcopyRequiresWriterPermission%2CcontentRestrictions%28readOnly%29%2CshortcutDetails%28targetId%29";
+const WITH_LOCK = DETAILS.replace(
+  "%28readOnly%29",
+  "%28ownerRestricted%2CreadOnly%2Creason%29"
+);
 const COMMENT =
   "id%2Cauthor%2Ccontent%2CcreatedTime%2CmodifiedTime%2Cresolved%2Cdeleted%2CquotedFileContent%2Creplies%28id%2Cauthor%2Ccontent%2CcreatedTime%2CmodifiedTime%2Caction%2Cdeleted%29";
 const APPROVAL =
@@ -284,8 +288,8 @@ const cases: readonly Case[] = [
     "renaming a file",
     call(updateFile, { id: FILE, name: "Q3 plan/draft" }),
     [
-      `GET /drive/v3/files/1Fi_le-A?fields=${DETAILS.replace("%28readOnly%29", "%28ownerRestricted%2CreadOnly%2Creason%29")}%2Ccapabilities%28canTrash%2CcanUntrash%29%2CdownloadRestrictions%28itemDownloadRestriction%29&supportsAllDrives=true`,
-      `PATCH /drive/v3/files/1Fi_le-A?fields=${DETAILS}&supportsAllDrives=true`,
+      `GET /drive/v3/files/1Fi_le-A?fields=${WITH_LOCK}%2Ccapabilities%28canTrash%2CcanUntrash%29%2CdownloadRestrictions%28itemDownloadRestriction%29&supportsAllDrives=true`,
+      `PATCH /drive/v3/files/1Fi_le-A?fields=${WITH_LOCK}&supportsAllDrives=true`,
     ],
   ],
   [
