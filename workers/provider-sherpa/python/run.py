@@ -155,16 +155,38 @@ class Room:
     def __init__(self):
         self.changed = threading.Condition()
         self.held = 0
+        # How often each one that waits was passed by a later one, the first to come first.
+        self.passed = OrderedDict()
+
+    def _fits(self, ident, waiter, size):
+        if ident in cancelled or size == 0:
+            return True
+        # Whoever was passed often enough is next, or short recordings that keep coming would
+        # leave no room for a long one.
+        for other, times in self.passed.items():
+            if other is waiter:
+                break
+            if times >= PASSES:
+                return False
+        # What is too big for the room gets in once it is empty.
+        return self.held == 0 or self.held + size <= UNPACKED_BYTES
 
     @contextmanager
     def take(self, args, size):
-        # A sentence never waits here. What is too big for the room gets in once it is empty.
-        size = 0 if size <= LONGEST_SENTENCE_BYTES else size
+        # A sentence never waits here.
+        size, waiter = 0 if size <= LONGEST_SENTENCE_BYTES else size, object()
         with self.changed:
-            self.changed.wait_for(
-                lambda: args.get("id") in cancelled or size == 0 or self.held == 0 or self.held + size <= UNPACKED_BYTES
-            )
+            self.passed[waiter] = 0
+            self.changed.wait_for(lambda: self._fits(args.get("id"), waiter, size))
+            passes = size > 0 and args.get("id") not in cancelled
+            for other in self.passed:
+                if other is waiter:
+                    break
+                self.passed[other] += passes
+            del self.passed[waiter]
             self.held += size
+            # Those behind it may fit now.
+            self.changed.notify_all()
         try:
             still_wanted(args)
             yield
@@ -179,8 +201,8 @@ room = Room()
 
 def take_back(ident):
     """Nobody waits for `ident` any more: what it has not begun is not done."""
-    if ident in under_way:
-        with room.changed:
+    with room.changed:
+        if ident in under_way:
             cancelled.add(ident)
             room.changed.notify_all()
 
@@ -196,6 +218,7 @@ LONGEST_SENTENCE_BYTES = LIVE_PIECE_SECONDS * 48_000 * 2 * 2
 # About 50 minutes at 16,000 samples a second: a short recording is read beside a long one, whose
 # reading takes longer than whoever sent the short one waits.
 UNPACKED_BYTES = 100_000_000
+PASSES = 8
 
 
 def write(message):
@@ -464,8 +487,10 @@ def answer(request):
         print(f"provider-sherpa: {type(error).__name__}", file=sys.stderr, flush=True)
         write({"id": ident, "ok": False, "failure": {"kind": "engine", "message": type(error).__name__}})
     finally:
-        under_way.discard(ident)
-        cancelled.discard(ident)
+        # Together, or a `cancel` between the two would leave the id behind.
+        with room.changed:
+            under_way.discard(ident)
+            cancelled.discard(ident)
 
 
 def main():

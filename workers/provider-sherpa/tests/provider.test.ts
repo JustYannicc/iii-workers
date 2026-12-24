@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, waitFor } from "iii-effect";
 import { test } from "vitest";
@@ -10,15 +10,18 @@ import {
   modelsRemove,
   onRouterReady,
   refreshModels,
+  SherpaFailed,
   speak,
   voices,
 } from "../src/contracts.ts";
+import { Engine } from "../src/engine.ts";
 import { isInstalled } from "../src/store.ts";
 import type { EngineCall, RouterSeen } from "./harness.ts";
 import { eventOf, installKitten, KITTEN, modelFolder, run } from "./harness.ts";
 
 const Counted = Schema.Struct({ characters: Schema.Int });
 const Refused = Schema.Struct({ reason: Schema.String });
+const Said = Schema.Struct({ message: Schema.String });
 const Tokened = Schema.Struct({ token: Schema.String });
 const Reconciled = Schema.Struct({ models: Schema.Array(Schema.Unknown) });
 
@@ -102,6 +105,45 @@ test("speak refuses an unknown voice, a model not installed, one not in the cata
     "unknown_model"
   );
   assert.equal(await reasonOf({ text: "   " }), "no_text");
+});
+
+test("a failure router::speak passes on starts with iii's code where one fits", async ({
+  onTestFinished,
+}) => {
+  const folder = modelFolder(onTestFinished);
+  const saidOf = async (
+    input: { text: string; voice?: string; model?: string },
+    engine?: Layer.Layer<Engine>
+  ) => {
+    const options = engine === undefined ? { folder } : { engine, folder };
+    const result = await run(call(speak, input), options);
+    assert.ok(result._tag === "Failure");
+    return Schema.decodeUnknownSync(Said)(result.failure).message;
+  };
+  // Voice would ask for a key at provider/not_configured, and there is none to give.
+  assert.doesNotMatch(await saidOf({ text: "Hi." }), /provider\//u);
+  installKitten(folder);
+  assert.match(
+    await saidOf({ text: "Hi.", voice: "nobody" }),
+    /^provider\/voice_not_found: /u
+  );
+  assert.match(await saidOf({ text: " " }), /^provider\/invalid_input: /u);
+  assert.match(
+    await saidOf(
+      { text: "Hi." },
+      Layer.succeed(Engine, {
+        run: () =>
+          Effect.fail(
+            new SherpaFailed({
+              message: "the sherpa-onnx process stopped",
+              model: KITTEN.id,
+              reason: "engine_unavailable",
+            })
+          ),
+      })
+    ),
+    /^provider\/upstream_transient: the sherpa-onnx process stopped$/u
+  );
 });
 
 test("voices lists the installed models' speakers from their own files, filtered by language", async ({

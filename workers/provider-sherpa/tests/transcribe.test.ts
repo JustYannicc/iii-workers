@@ -2,12 +2,18 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, waitFor } from "iii-effect";
 import { beforeAll, test } from "vitest";
 
-import { onRouterReady, speak, transcribe } from "../src/contracts.ts";
+import {
+  onRouterReady,
+  SherpaFailed,
+  speak,
+  transcribe,
+} from "../src/contracts.ts";
+import { Engine } from "../src/engine.ts";
 import { machineOf, RUN } from "../src/machine.ts";
 import {
   eventOf,
@@ -53,6 +59,34 @@ test("a recording becomes text with timed segments, and its words stay out of th
   const event = JSON.stringify(eventOf(events, transcribe.id));
   assert.match(event, /"characters":13/u);
   assert.doesNotMatch(event, /Milch|kaufen|UklGRg/u);
+});
+
+test("a recording that is no WAV is refused with iii's code", async ({
+  onTestFinished,
+}) => {
+  const folder = modelFolder(onTestFinished);
+  installParakeet(folder);
+  const result = await run(call(transcribe, { audio_base64: "UklGRg==" }), {
+    catalog,
+    engine: Layer.succeed(Engine, {
+      run: () =>
+        Effect.fail(
+          new SherpaFailed({
+            message: "the audio is not a WAV file",
+            model: PARAKEET.id,
+            reason: "invalid_audio",
+          })
+        ),
+    }),
+    folder,
+  });
+  assert.ok(result._tag === "Failure");
+  assert.equal(
+    Schema.decodeUnknownSync(Schema.Struct({ message: Schema.String }))(
+      result.failure
+    ).message,
+    "provider/invalid_input: the audio is not a WAV file"
+  );
 });
 
 test("each kind of model refuses the other's work, and none installed says so", async ({
