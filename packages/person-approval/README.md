@@ -183,7 +183,7 @@ A function that runs without asking takes `input: takesOnly(Schema.Struct({ … 
 - a record that changes its names (`Schema.Record(Schema.Trim, …)`), since two could become one;
 - a struct without fields in a union, beside another member that takes an object.
 
-A transformation written by hand can still leave out a field by itself: no check sees that, so look at what it does with each. A text that holds JSON (`Schema.fromJsonString`) is one field, and what is in it is not looked at.
+A transformation written by hand can still leave out a field by itself: no check sees that, so look at what it does with each. A text that holds JSON (`Schema.fromJsonString` without a `reviver`) is followed like the rest, and a field too many in it is refused by its path (`x.zz`).
 
 Every field that changes what the call does is in the line. `unshownFields` goes through the contract's input field by field, those inside its lists and objects too, so a test fails on a field the line does not say, until it does or the test names what holds it instead (a fingerprint the handler compares, a name the id has to have). For each field there have to be two calls that differ in it alone. Fields are named by their path: `guests[].name` in a list, `labels.*.color` in a record, whatever the entry is called, and `labels.(name)` for what it is called, which takes two calls that differ in an entry's name alone. A schema that contains itself is gone into twice (`text` and `and[].text`), and a field that can say one thing only is left out. It also fails when the contract's input is not the one `asked` made with that line, since nothing then holds a call to what the person read:
 
