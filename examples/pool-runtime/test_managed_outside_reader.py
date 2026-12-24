@@ -1,0 +1,752 @@
+"""Run the outside reader on real private files, a fake clock and a loopback receiver."""
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+from types import SimpleNamespace
+import unittest
+import uuid
+from unittest.mock import patch
+
+from managed import front_history, host_control, host_signals, host_store, launch, outside_reader, release
+from managed import reader_rules as rules
+
+START = 1_800_000_000_000
+PROJECT = "managed-" + "c" * 24
+MARKER = "private-marker"
+
+
+class Receiver:
+    """Record what a webhook would see. Closing it refuses connections on the same port."""
+
+    def __init__(self, port=0, status=200):
+        self.posts, self.beats = [], 0
+        receiver = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def reply(self):
+                self.send_response(receiver.status)
+                self.send_header("Location", "http://127.0.0.1:1/elsewhere")
+                self.end_headers()
+
+            def do_POST(self):
+                receiver.posts.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.reply()
+
+            def do_GET(self):
+                receiver.beats += 1
+                self.reply()
+
+            def log_message(self, *_):
+                pass
+
+        self.status = status
+        self.server = HTTPServer(("127.0.0.1", port), Handler)
+        self.port = self.server.server_port
+        self.thread = Thread(target=self.server.serve_forever)
+        self.thread.start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
+class OutsideReader(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        me = os.geteuid()
+        stack.enter_context(patch.object(host_control, "ROOT", self.root / "control"))
+        stack.enter_context(patch.object(host_control, "ADMIN", me))
+        stack.enter_context(patch.object(host_control, "require_empty_host"))
+        stack.enter_context(patch.object(outside_reader, "ROOT", self.root / "reader"))
+        stack.enter_context(patch.dict(outside_reader.UID, pools=me, watch=me))
+        # A fake clock runs hours in seconds. Durable writes would dominate it.
+        stack.enter_context(patch.object(os, "fsync"))
+        self.now = START
+        for module in (host_signals, outside_reader):
+            stack.enter_context(patch.object(module, "time", SimpleNamespace(
+                time_ns=lambda: self.now * 1_000_000, monotonic=lambda: self.now / 1000,
+                strftime=outside_reader.time.strftime, gmtime=outside_reader.time.gmtime)))
+        self.console = stack.enter_context(redirect_stdout(StringIO()))
+        self.errors = stack.enter_context(redirect_stderr(StringIO()))
+        stack.callback(os.umask, os.umask(0o077))
+        self.boot = "boot-1"
+        self.task = self.root / "task"
+        self.sent = []
+        self.working = True
+        self.beats = 0
+        stack.enter_context(patch.object(outside_reader, "request", self.request))
+        outside_reader.private_root(create=True)
+        self.runs = ExitStack()
+        stack.callback(lambda: self.runs.close())
+        self.services = {}
+        self.gateway = None
+        self.observer = None
+        self.reader = self.fresh()
+
+    def request(self, target, body=None):
+        if body is None:
+            self.beats += 1
+            return True
+        if self.working:
+            self.sent.append(body["text"].split(" UTC ", 1)[1])
+        return self.working
+
+    def fresh(self):
+        return outside_reader.Reader({"webhook": "w", "heartbeat": "h"}, outside_reader.remembered())
+
+    def start(self, *, gateway=False, announce=True):
+        """A locked run with the real observer, without its thread."""
+        self.runs = ExitStack()
+        run = self.runs.enter_context(host_control.running(PROJECT))
+        self.run = run
+        self.observer = host_signals.Observer(run, SimpleNamespace(requested=False))
+        self.observer.record("stage", "checking", "preflight")
+        if announce:
+            launch.announce(run, SimpleNamespace(task=self.task, supervised_front=gateway))
+        for role in ("pools", "watch"):
+            (self.task / (role + "-health")).mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.publish()
+
+    def ready(self, generation=7):
+        self.observer.record("stage", "task_ready", "serving", generation=generation)
+        self.publish()
+
+    def publish(self, lifecycle="active"):
+        self.observer.publish(lifecycle)
+
+    def sample(self, role, leaf, **flags):
+        path = self.task / (role + "-health") / (leaf + ".json")
+        path.write_text(json.dumps({"checkedAt": self.now, **flags}))
+        path.chmod(0o600)
+
+    def healthy(self):
+        self.sample("watch", "watch", **{"healthy": True, "deliveryFailed": False, **self.services.get("watch", {})})
+        self.sample("pools", "audit", **{"healthy": True, **self.services.get("audit", {})})
+        self.sample("pools", "usage", **{"expiredPending": False, **self.services.get("usage", {})})
+
+    def pass_time(self, seconds, *, writing=("host", "health", "front")):
+        # Long stretches need fewer looks. Every hold is a multiple of either step.
+        step = 5 if seconds < 200 or seconds % 15 else 15
+        for _ in range(0, seconds, step):
+            self.now += step * 1000
+            if "host" in writing and self.observer:
+                self.publish()
+            if "health" in writing and self.observer:
+                self.healthy()
+            if "front" in writing and self.gateway:
+                self.gateway()
+            self.reader.look(self.boot)
+            self.reader.deliver()
+
+    def end(self, *, clean, failure=None):
+        if failure:
+            self.observer.record("failure", *failure)
+        self.observer.record("stage", "draining", "drain")
+        self.observer.record("terminal", "task_stopped" if clean else "task_blocked", "cleanup")
+        self.publish("stopped" if clean else "blocked")
+        self.observer = None
+        if clean:
+            self.run.stopped()
+        self.runs.close()
+
+    def crash_supervisor(self):
+        # Nothing records the end of a killed supervisor.
+        with patch.object(host_control, "write"):
+            self.runs.close()
+        self.observer = None
+
+    def expect(self, *names, service=None):
+        texts = [rules.SENTENCES[name] for name in names]
+        if service:
+            texts[-1] += f" First fault: {service}."
+        self.assertEqual(self.sent, texts)
+        self.sent.clear()
+
+    def test_nothing_was_ever_started(self):
+        self.pass_time(600)
+        self.expect()
+
+    def test_healthy_run_and_planned_stop_stay_quiet(self):
+        self.start()
+        self.pass_time(120)
+        self.ready()
+        self.pass_time(900)
+        self.observer.record("stage", "draining", "drain")
+        self.pass_time(240, writing=("host",))
+        self.end(clean=True)
+        self.pass_time(1200)
+        self.expect()
+
+    def test_dead_service_is_one_message_and_one_when_the_next_run_serves(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.end(clean=False, failure=("service_exited", "serving", "engine"))
+        self.pass_time(1200)
+        self.expect("blocked", service="engine")
+        host_control.acknowledge(PROJECT)
+        self.pass_time(300)
+        self.start()
+        self.pass_time(60)
+        self.ready(8)
+        self.pass_time(170)
+        self.expect()
+        self.pass_time(300)
+        self.expect("cleared")
+
+    def test_killed_supervisor_is_one_message(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.crash_supervisor()
+        self.pass_time(1200)
+        self.expect("silent")
+        host_control.acknowledge(PROJECT)
+        self.pass_time(600)
+        self.expect()
+
+    def test_reboot_is_named_whether_or_not_the_supervisor_stopped_in_time(self):
+        for clean in (True, False):
+            with self.subTest(clean=clean):
+                self.boot = "before"
+                self.start()
+                self.ready()
+                self.pass_time(300)
+                self.sent.clear()
+                self.end(clean=True) if clean else self.crash_supervisor()
+                self.boot = "after"
+                self.reader = self.fresh()
+                self.pass_time(600)
+                self.expect("rebooted")
+                self.reader = self.fresh()
+                self.pass_time(600)
+                self.expect()
+                if not clean:
+                    host_control.acknowledge(PROJECT)
+                    self.pass_time(600)
+                    self.expect()
+
+    def test_reboot_after_a_planned_stop_is_quiet(self):
+        self.start()
+        self.ready()
+        self.pass_time(60)
+        self.end(clean=True)
+        self.pass_time(10)
+        self.boot = "after"
+        self.reader = self.fresh()
+        self.pass_time(600)
+        self.expect()
+
+    def replace(self, seconds):
+        self.observer.record("stage", "draining", "drain")
+        self.pass_time(seconds, writing=("host",))
+        for path in self.task.glob("*/*.json"):
+            path.unlink()
+        self.run.replace("managed-" + "d" * 24, str(uuid.uuid4()), 7)
+        self.observer.record("stage", "checking", "preflight")
+        self.pass_time(30, writing=("host",))
+        self.run.recovered_once()
+        self.ready(8)
+
+    def test_replacement_is_one_message_even_when_the_reader_restarts_in_the_gap(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.replace(90)
+        self.reader = self.fresh()
+        self.pass_time(900)
+        self.expect("recovered")
+
+    def test_long_wait_is_reported_once_before_the_recovery(self):
+        self.start()
+        self.ready()
+        self.pass_time(60)
+        self.replace(600)
+        self.pass_time(900)
+        self.expect("waiting", "recovered")
+
+    def test_exhausted_replacements_are_distinct_from_a_block(self):
+        self.start()
+        self.ready()
+        self.observer.restart("restart_exhausted", "attempt_limit", "wait", elapsedMs=1, lastProbeCause=None)
+        self.end(clean=False)
+        self.pass_time(600)
+        self.expect("exhausted")
+
+    def test_each_problem_of_a_serving_pool_is_said_once_and_cleared_once(self):
+        for leaf, flags, name in (("watch", {"healthy": False}, "unhealthy"),
+                                  ("watch", {"deliveryFailed": True}, "undelivered"),
+                                  ("audit", {"healthy": False}, "audit"),
+                                  ("usage", {"expiredPending": True}, "usage")):
+            with self.subTest(name=name):
+                self.start()
+                self.ready()
+                self.pass_time(300)
+                self.services = {leaf: flags}
+                self.pass_time(600)
+                self.expect(name)
+                # Coming and going inside the settling time is one incident.
+                for services in ({}, {leaf: flags}, {}):
+                    self.services = services
+                    self.pass_time(100)
+                self.expect()
+                self.pass_time(300)
+                self.expect("cleared")
+                self.end(clean=True)
+
+    def test_short_failures_and_the_first_minutes_stay_quiet(self):
+        self.start()
+        self.ready()
+        self.services = {"watch": {"healthy": False}}
+        self.pass_time(115)
+        self.services = {}
+        self.pass_time(120)
+        self.services = {"audit": {"healthy": False}, "watch": {"deliveryFailed": True}}
+        self.pass_time(35)
+        self.services = {}
+        self.pass_time(600)
+        self.expect()
+
+    def test_stale_missing_malformed_and_future_files_are_silence(self):
+        def stale(_):
+            pass
+
+        def missing(path):
+            path.unlink(missing_ok=True)
+
+        def malformed(path):
+            path.write_text('{"checkedAt":' + MARKER)
+
+        def future(path):
+            path.write_text(json.dumps({"checkedAt": self.now + 10**9, "healthy": True, "deliveryFailed": False}))
+
+        for fault in (stale, missing, malformed, future):
+            with self.subTest(fault=fault.__name__):
+                self.start()
+                self.ready()
+                self.pass_time(300)
+                for _ in range(0, 110, 5):
+                    fault(self.task / "watch-health/watch.json")
+                    self.sample("pools", "audit", healthy=True)
+                    self.sample("pools", "usage", expiredPending=False)
+                    self.pass_time(5, writing=("host",))
+                self.expect()
+                for _ in range(0, 300, 5):
+                    fault(self.task / "watch-health/watch.json")
+                    self.sample("pools", "audit", healthy=True)
+                    self.sample("pools", "usage", expiredPending=False)
+                    self.pass_time(5, writing=("host",))
+                self.expect("watch_silent")
+                self.pass_time(300)
+                self.expect("cleared")
+                self.end(clean=True)
+        self.assertNotIn(MARKER, self.console.getvalue() + self.errors.getvalue())
+
+    def test_silent_writer_and_a_run_whose_folders_are_unknown(self):
+        self.start()
+        self.ready()
+        self.pass_time(100)
+        for _ in range(0, 300, 5):
+            self.sample("watch", "watch", healthy=True, deliveryFailed=False)
+            self.pass_time(5, writing=("host",))
+        self.expect("writer_silent")
+        self.end(clean=True)
+        self.start(announce=False)
+        self.ready()
+        self.pass_time(300)
+        self.expect("unfound")
+        self.end(clean=True)
+
+    def test_unreadable_records_are_reported_and_a_lost_record_is_too(self):
+        self.start()
+        self.ready()
+        self.pass_time(60)
+        path = host_control.ROOT / "control.json"
+        saved = path.read_bytes()
+        for fault in (lambda: path.write_text(MARKER), path.unlink):
+            fault()
+            self.pass_time(300)
+            self.expect("unreadable")
+            path.write_bytes(saved)
+            path.chmod(0o600)
+            self.pass_time(300)
+            self.expect("cleared")
+
+    def test_failed_publication_is_reported(self):
+        self.start()
+        self.ready()
+        self.observer.failed = True
+        self.pass_time(300)
+        self.expect("unrecorded")
+
+    def test_gateway_loss_and_a_configured_gateway(self):
+        written = []
+
+        def front(phase, reason=None):
+            history = front_history.History(
+                SimpleNamespace(run=1, ordinal=0, generation=7), 0, write=written.append)
+            history.record(phase, reason, observed=0, wall=self.now)
+            host_store._replace("front", written[-1])
+
+        self.start(gateway=True)
+        self.ready()
+        self.gateway = lambda: front("awaiting_configuration")
+        self.pass_time(300)
+        self.gateway = lambda: front("serving")
+        self.pass_time(300)
+        self.expect()
+        self.gateway = lambda: front("unavailable", "prolonged_unavailability")
+        self.pass_time(300)
+        self.expect("gateway")
+        self.gateway = lambda: front("serving", "prolonged_unavailability")
+        self.pass_time(300)
+        self.expect("cleared")
+        front("retired", "evidence_lost")
+        self.gateway = None
+        self.pass_time(300)
+        self.expect("gateway")
+
+    def test_unreachable_webhook_keeps_order_across_a_restart_and_ends_the_heartbeat(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.working = False
+        self.end(clean=False, failure=("service_exited", "serving", "proxy"))
+        self.pass_time(300)
+        self.reader = self.fresh()
+        host_control.acknowledge(PROJECT)
+        self.start()
+        self.ready(8)
+        self.pass_time(700)
+        beats = self.beats
+        self.pass_time(300)
+        self.assertEqual(self.beats, beats)
+        self.assertEqual(self.errors.getvalue().count("The webhook accepted no message."), 2)
+        self.working = True
+        self.pass_time(300)
+        self.assertEqual(self.sent, [rules.SENTENCES["blocked"] + " First fault: proxy.", rules.SENTENCES["cleared"]])
+        self.assertGreater(self.beats, beats)
+
+    def test_sleeping_host_does_not_look_dead(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.now += 3_600_000
+        self.pass_time(5, writing=())
+        self.pass_time(300)
+        self.expect()
+
+    def silence(self, seconds=120):
+        """Host records stop, everything else goes on."""
+        self.pass_time(seconds, writing=("health",))
+
+    def test_second_outage_of_a_run_is_reported_while_another_problem_stays_open(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.silence()
+        self.observer.failed = True
+        self.pass_time(600)
+        self.expect("silent", "unrecorded")
+        self.crash_supervisor()
+        self.pass_time(600)
+        self.expect("silent")
+
+    def test_open_problem_is_not_repeated_after_a_short_silence(self):
+        self.start()
+        self.ready()
+        self.services = {"watch": {"healthy": False}}
+        self.pass_time(300)
+        self.silence()
+        self.pass_time(600)
+        self.expect("unhealthy", "silent")
+        self.crash_supervisor()
+        self.pass_time(600)
+        self.expect("silent")
+
+    def test_records_unreadable_again_after_a_planned_stop_are_reported_again(self):
+        self.start()
+        self.ready()
+        self.pass_time(60)
+        self.end(clean=True)
+        path = host_control.ROOT / "control.json"
+        saved = path.read_bytes()
+        for _ in range(2):
+            path.write_text(MARKER)
+            self.pass_time(300)
+            self.expect("unreadable")
+            path.write_bytes(saved)
+            self.pass_time(300)
+        # The outage still ends with one message once the pool serves again.
+        self.start()
+        self.ready(8)
+        self.pass_time(600)
+        self.expect("cleared")
+
+    def test_nothing_is_cleared_before_watch_could_show_a_problem(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.end(clean=False)
+        self.pass_time(60)
+        host_control.acknowledge(PROJECT)
+        self.start()
+        self.ready(8)
+        self.expect("blocked")
+        self.services = {"watch": {"healthy": False}}
+        # Its checks fall 57 seconds past each minute of service and take eight to be written.
+        for elapsed in range(0, 600, 5):
+            if elapsed > 60 and elapsed % 60 == 5:
+                self.now -= 8_000
+                self.sample("watch", "watch", healthy=False, deliveryFailed=False)
+                self.now += 8_000
+            self.sample("pools", "audit", healthy=True)
+            self.sample("pools", "usage", expiredPending=False)
+            self.pass_time(5, writing=("host",))
+        self.expect("unhealthy")
+
+    def test_returning_problem_is_reported_although_watch_never_started(self):
+        def serve(seconds, healthy):
+            for _ in range(0, seconds, 5):
+                self.sample("pools", "audit", healthy=healthy)
+                self.sample("pools", "usage", expiredPending=False)
+                self.pass_time(5, writing=("host",))
+
+        self.start()
+        self.ready()
+        serve(300, True)
+        self.expect("watch_silent")
+        for _ in range(2):
+            serve(300, False)
+            self.expect("audit")
+            serve(300, True)
+        self.expect()
+
+    def test_outage_soon_after_a_recovery_is_reported(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.silence(80)
+        self.replace(60)
+        self.pass_time(60)
+        self.crash_supervisor()
+        self.pass_time(600)
+        self.expect("silent", "recovered", "silent")
+
+    def test_long_replacement_is_not_waiting_again_just_after_it_recovered(self):
+        self.start()
+        self.ready()
+        self.pass_time(60)
+        ready = self.ready
+        # Look between the recovery record and the ready record of the supervisor.
+        with patch.object(self, "ready", lambda generation: (self.pass_time(5, writing=("host",)), ready(generation))):
+            self.replace(600)
+        self.pass_time(600)
+        self.expect("waiting", "recovered")
+
+    def test_alternating_outages_are_each_said_once(self):
+        self.start()
+        self.ready()
+        self.pass_time(60)
+        self.end(clean=False)
+        path = host_control.ROOT / "control.json"
+        saved = path.read_bytes()
+        for _ in range(4):
+            self.pass_time(60)
+            path.write_text(MARKER)
+            self.pass_time(60)
+            path.write_bytes(saved)
+        self.expect("blocked", "unreadable")
+
+    def test_reboot_is_not_said_again_while_the_next_run_begins(self):
+        self.start()
+        self.ready()
+        self.pass_time(60)
+        self.crash_supervisor()
+        self.boot = "after"
+        self.reader = self.fresh()
+        self.pass_time(300)
+        self.expect("rebooted")
+        host_control.acknowledge(PROJECT)
+        self.pass_time(60)
+        # The control record of a new run appears before its first host record.
+        with patch.object(self, "publish"):
+            self.start()
+            self.pass_time(10, writing=())
+        self.expect()
+        self.ready(8)
+        self.pass_time(600)
+        self.expect("cleared")
+
+    def test_further_reboots_of_a_pool_that_is_still_down_are_one_outage(self):
+        self.start()
+        self.ready()
+        self.pass_time(60)
+        self.crash_supervisor()
+        for boot in ("second", "third", "fourth"):
+            self.boot = boot
+            self.reader = self.fresh()
+            self.pass_time(300)
+        self.expect("rebooted")
+
+    def test_supervisor_that_dies_after_a_long_wait_is_reported_again(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.silence()
+        self.observer.record("stage", "draining", "drain")
+        self.pass_time(600, writing=("host",))
+        self.expect("silent", "waiting")
+        self.crash_supervisor()
+        self.pass_time(600)
+        self.expect("silent")
+
+    def test_reboot_after_a_reported_block_is_not_a_second_outage(self):
+        self.start()
+        self.ready()
+        self.pass_time(60)
+        self.end(clean=False)
+        self.pass_time(60)
+        self.expect("blocked")
+        self.boot = "after"
+        self.reader = self.fresh()
+        self.pass_time(60)
+        host_control.acknowledge(PROJECT)
+        self.pass_time(600)
+        self.expect()
+
+    def test_clock_corrected_after_a_reboot_does_not_blame_the_next_planned_stop(self):
+        self.start()
+        self.ready()
+        self.pass_time(60)
+        # The host goes down with the pool and comes back with its clock an hour ahead.
+        self.end(clean=True)
+        self.boot = "after"
+        self.now += 3_600_000
+        self.reader = self.fresh()
+        self.pass_time(10)
+        self.now -= 3_600_000 - 20_000
+        self.start()
+        self.ready(8)
+        self.pass_time(300)
+        self.end(clean=True)
+        self.pass_time(600)
+        self.expect()
+
+    def test_pool_starts_even_if_neither_the_record_nor_the_warning_can_be_written(self):
+        broken = SimpleNamespace(write=lambda _: (_ for _ in ()).throw(BrokenPipeError()), flush=lambda: None)
+        with patch.object(host_store, "announce", side_effect=OSError), patch.object(sys, "stderr", broken):
+            launch.announce(SimpleNamespace(run_sequence=1), SimpleNamespace(task=self.task, supervised_front=False))
+
+    def test_unusable_own_record_is_replaced(self):
+        path = outside_reader.ROOT / "state.json"
+        for text in ("[]", "{", json.dumps({**rules.Rules().state, "down": [[MARKER, 1]]}), json.dumps({**rules.Rules().state, "down": None}),
+                     json.dumps({**rules.Rules().state, "queue": [1]})):
+            path.write_text(text)
+            path.chmod(0o600)
+            self.assertIsNone(outside_reader.remembered())
+        self.assertNotIn(MARKER, self.errors.getvalue())
+
+    def test_messages_and_files_hold_no_private_value(self):
+        self.start()
+        self.ready()
+        self.end(clean=False, failure=("service_exited", "serving", "engine"))
+        self.pass_time(60)
+        for text in (*self.sent, (outside_reader.ROOT / "state.json").read_text(), self.console.getvalue()):
+            self.assertNotIn(PROJECT, text)
+            self.assertNotIn(str(self.root), text)
+
+    def test_release_carries_the_reader(self):
+        for name in ("outside_reader.py", "reader_rules.py"):
+            self.assertIn(name, release.HOST_FILES)
+
+
+class Guide(unittest.TestCase):
+    def test_every_sentence_and_the_restart_steps_are_documented(self):
+        guide = (release.HERE / "outside-reader.md").read_text()
+        for name, sentence in rules.SENTENCES.items():
+            with self.subTest(name=name):
+                rows = [line.split("|")[1].strip() for line in guide.splitlines() if line.startswith("| The ")
+                        or line.startswith(("| Watch", "| Delivery", "| Some"))]
+                self.assertTrue(any(sentence.startswith(row) for row in rows))
+        self.assertIn("\n### Restart by hand after a crash\n", (release.HERE / "supervisor.md").read_text())
+        self.assertIn('"Restart by hand after a crash"', rules.GUIDE)
+
+    def test_restart_steps_stop_when_docker_cannot_list_what_is_left(self):
+        text = (release.HERE / "supervisor.md").read_text().split("### Restart by hand after a crash", 1)[1]
+        steps = [part.split("```")[0] for part in text.split("```sh\n")[1:]]
+        self.assertEqual(len(steps), 3)
+        with tempfile.TemporaryDirectory() as folder:
+            for name, code in (("docker", 1), ("python3", 0), ("sleep", 0)):
+                path = Path(folder) / name
+                path.write_text(f"#!/bin/sh\nexit {code}\n")
+                path.chmod(0o700)
+            environment = {"PATH": folder + os.pathsep + os.defpath, "PROJECT": PROJECT}
+            for name in ("flock", "pgrep"):
+                path = Path(folder) / name
+                path.write_text(f"#!/bin/sh\nexit {2 if name == 'pgrep' else 0}\n")
+                path.chmod(0o700)
+            for step, script in enumerate(steps, 1):
+                with self.subTest(step=step):
+                    self.assertNotEqual(subprocess.run(["bash", "-c", script], env=environment, timeout=10,
+                                                       capture_output=True).returncode, 0)
+
+
+class Delivery(unittest.TestCase):
+    def setUp(self):
+        self.receiver = Receiver()
+        self.addCleanup(lambda: self.receiver.close())
+        self.address = f"http://127.0.0.1:{self.receiver.port}/hook?key={MARKER}"
+
+    def test_post_heartbeat_refusal_redirect_and_silence(self):
+        self.assertTrue(outside_reader.request(self.address, {"text": "one"}))
+        self.assertTrue(outside_reader.request(self.address))
+        self.assertEqual((self.receiver.posts, self.receiver.beats), ([{"text": "one"}], 1))
+        for status in (302, 404, 500):
+            self.receiver.status = status
+            self.assertFalse(outside_reader.request(self.address, {"text": "two"}))
+        with patch.object(outside_reader, "SEND_SECONDS", 0.001):
+            self.assertFalse(outside_reader.request(self.address, {"text": "late"}))
+
+    def test_address_reaches_only_the_child_input(self):
+        with patch.object(subprocess, "run", side_effect=OSError(MARKER)) as run:
+            self.assertFalse(outside_reader.request(self.address, {"text": "x"}))
+        self.assertNotIn(MARKER, str(run.call_args.args) + str(run.call_args.kwargs["env"]))
+
+    def test_refused_addresses(self):
+        for text in ("", "ftp://example.org", "http://example.org/hook", "https://", "https://example.org/a b",
+                     "https://user@example.org", "https://example.org/#x", "https://example.org:0", "https://é.org"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                outside_reader.address(text)
+
+    def test_setup_saves_only_tested_addresses_and_prints_neither(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / "reader"
+            with patch.object(outside_reader, "ROOT", root), \
+                    patch.object(host_control, "ADMIN", os.geteuid()), redirect_stdout(StringIO()) as output:
+                self.receiver.status = 500
+                with patch.object(sys, "stdin", StringIO(self.address + "\n\n")), \
+                        self.assertRaises(SystemExit) as refused:
+                    outside_reader.setup()
+                self.assertFalse(root.exists())
+                self.receiver.status = 200
+                with patch.object(sys, "stdin", StringIO(self.address + "\n" + self.address + "\n")):
+                    outside_reader.setup()
+                path = root / "settings.json"
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(json.loads(path.read_bytes()), {"webhook": self.address, "heartbeat": self.address})
+            self.assertNotIn(MARKER, output.getvalue() + str(refused.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

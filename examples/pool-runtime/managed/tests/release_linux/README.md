@@ -73,6 +73,16 @@ Both modes start sampling and poll the notice queue. No receiver is installed. F
 
 The earlier revision must block with `shutdown_unverified` and zero launches. The later one must retire Watch with exit 0 in under nine seconds and replace all six original containers at the next generation. The exercise prints per-service Docker timings and the corresponding host decisions. The supervisor applies its ordinary checks throughout.
 
+## Check the outside reader and the manual restart
+
+Use one fresh hosted ARM64 VM per crash. Allow 45 minutes each.
+
+- `--build-outside-engine` replaces the writer once, restarts the reader during the gap, then kills the engine.
+- `--build-outside-proxy` closes the receiver, kills the proxy and restarts the pool by hand before the receiver returns.
+- `--build-outside-supervisor` kills the supervisor and leaves its containers running.
+
+Each run installs the [reader](../../outside-reader.md) as the systemd service from the packaged guide, with a webhook and heartbeat receiver on loopback. A snapshot-only run and a sampled run of more than four minutes must stay silent, and so must a planned stop. The crash must give exactly one message. The harness then takes the shell blocks of [Restart by hand after a crash](../../supervisor.md#restart-by-hand-after-a-crash) from the packaged guide and runs them unchanged. The next start needs a higher generation and must give exactly one message that the problems cleared. The journal must not contain the receiver's address. No external destination is involved.
+
 ## Check the supervised Gateway
 
 Use `--build-supervised-front` with a six-service predecessor and a candidate that declares `managedGateway`. Allow 45 minutes on a fresh hosted ARM64 runner. The harness boots the actual Gateway on the pool engine. It checks private readiness before provisioning, host loopback after provisioning, both private managers, administrator and member sign-in, one synthetic turn and the panel reads by an app caller.

@@ -380,6 +380,7 @@ HOST_MODES = {
     "--build-with-gateway": "--host-gateway",
     "--build-supervised-front": "--host-supervised-front",
     "--build-supervised-front-weeks": "--host-supervised-front-weeks",
+    **{f"--build-outside-{crash}": f"--host-outside-{crash}" for crash in ("engine", "proxy", "supervisor")},
     **{f"--build-watch-{phase}-{code}": f"--host-watch-{phase}-{code}"
        for phase in ("before", "after") for code in (81, 82)},
 }
@@ -393,6 +394,9 @@ def exercise_host(mode, work, host, tasks):
         phase, code = mode.split("-")[-2:]
         watch_stop.exercise(work, host, tasks, install, node_trust,
                             supervise, wait_ready, phase, int(code))
+    elif mode.startswith("--host-outside-"):
+        import outside
+        outside.exercise(work, host, tasks, install, node_trust, supervise, wait_ready, mode.split("-")[-1])
     elif mode in ("--host-supervised-front", "--host-supervised-front-weeks"):
         import inside
         inside.exercise(work, host, tasks, install, node_trust, supervise, wait_ready,

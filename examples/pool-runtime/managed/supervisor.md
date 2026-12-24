@@ -179,7 +179,7 @@ Use the recorded project on the private host. For each suffix above, run `docker
 
 ### Monitor the task and stop it
 
-Give an independent alarm service its own trusted Compose base with two readers named `pools-observer` and `watch-observer`. Use pinned images with their own alarm configuration, no other task mounts and no access to the engine. Use this task's project name as `PROJECT`. The generated observer overlay mounts only each reader's health directory read-only at `/health`, using the producer's UID in a separate container. Keep readers running independently of the supervisor.
+Give an independent alarm service its own trusted Compose base with two readers named `pools-observer` and `watch-observer`. Use pinned images with their own alarm configuration, no other task mounts and no access to the engine. Use this task's project name as `PROJECT`. The generated observer overlay mounts only each reader's health directory read-only at `/health`, using the producer's UID in a separate container. Keep readers running independently of the supervisor. The packaged [outside reader](outside-reader.md) covers the host record and these health files with one process and one webhook. Use your own readers for anything it does not report.
 
 ```sh
 docker compose -p "$PROJECT-observers" -f "$READERS" -f "$TASK/observers.json" up -d --no-build --pull never
@@ -271,7 +271,7 @@ Up to three replacements may start. Six uninterrupted hours of verified healthy 
 
 Monitor the private host record independently of the foreground process. Alert on every increase in `recovered`, including when a later failure is already visible. A `restart_waiting` event means the supervisor still holds the lock. A `restart_starting` event spends one launch. Confirm `restart_recovered` and a higher ready generation before restoring traffic. Both `restart_blocked` and `restart_exhausted` require a person. A failed replacement reports its startup failure even when the launch count is below the limit. Treat missing or stale host observations as an alarm.
 
-The [Linux ARM64 rehearsal](tests/release_linux/README.md) checks the host record. Delivery of recovery, blocked and exhausted alerts to a real destination has not been tested. Test your own alert route before relying on it.
+The [Linux ARM64 rehearsal](tests/release_linux/README.md) checks the host record. The [outside reader](outside-reader.md) reports recovery, blocked and exhausted runs to a webhook. Its rehearsal uses a receiver on the same machine. Test your own destination before relying on it.
 
 The default `--build` rehearsal covers install, upgrade and rollback without automatic replacement. Allow 20 minutes (measured 12 minutes 52 seconds). Use `--build-with-restarts` to exercise automatic replacement as well. Allow 45 minutes (measured 17 minutes 59 seconds).
 
@@ -294,3 +294,47 @@ python3 -IBS managed/host_control.py --acknowledge-stopped "$PROJECT"
 ```
 
 Expect `Manual reconciliation acknowledged. No task was started.` This takes the same lock, checks the recorded project and refuses remaining managed containers. The operator owns the checks on outstanding operations, stores, deliveries and lease expiry. Start explicitly with a fresh task directory. If the control files are missing, damaged or untrusted, keep the host isolated and restore trusted control state after fencing and reconciliation. Never substitute an empty record.
+
+### Restart by hand after a crash
+
+A crash of the engine, the proxy or the supervisor is never repaired automatically. After an engine or proxy crash the supervisor stops the other services, records `blocked` and exits. After a crash of the supervisor itself the containers keep running without supervision and the record stays `active`. These steps cover all three. Run them as root in one Bash session from the release root and stop at the first failure.
+
+1. Close external admission. Confirm that the old supervisor and its Docker commands are gone. The first command fails while a supervisor still holds the host. If the last one lists a Docker command, wait for it to end or close your own, then repeat. A killed supervisor leaves its `ready` file behind. It means nothing.
+
+```sh
+set -euo pipefail
+flock --nonblock /var/lib/managed-pool/host.lock true
+PROJECT=$(python3 -IBSc 'import json; print(json.load(open("/var/lib/managed-pool/control.json"))["project"])')
+RUNNING=$(pgrep -a '^docker(-compose)?$' || test $? = 1)
+if test -n "$RUNNING"; then echo "Still running: $RUNNING"; exit 1; fi
+```
+
+2. Stop what is left, in the supervisor's order, then remove the project's containers, socket volumes and network. The writer may need 96 seconds and the proxy 119. After an engine or proxy crash usually nothing is left. The last wait lets a lease expire that a killed writer could not release.
+
+```sh
+set -euo pipefail
+for SERVICE in gateway watch pools ledger access engine proxy
+do
+  docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
+    --filter "label=com.docker.compose.service=$SERVICE" | xargs -r docker stop -t 120
+done
+docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" | xargs -r docker rm
+docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" | xargs -r docker volume rm
+docker network ls -q --filter "label=com.docker.compose.project=$PROJECT" | xargs -r docker network rm
+sleep 30
+```
+
+3. Check that everything is down, then acknowledge the project. The list must be empty. If a volume could not be removed, find its holder as described under [socket volume warnings](#check-socket-volume-warnings). Never force it.
+
+```sh
+set -euo pipefail
+LEFT=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")
+test -z "$LEFT"
+python3 -IBS managed/host_control.py --acknowledge-stopped "$PROJECT"
+```
+
+4. Start again with the same command and options as before, but **a fresh `TASK` path**. Expect a higher generation. Do not repeat a start that refuses its engine files, vault or lease. Keep admission closed and find the cause first.
+5. Before restoring admission check for accounts held by an interrupted renewal with the held-slot query in the [team guide](../../../workers/gateway/TEAM.md#reconciling-a-held-slot). Requests that were in flight have an unknown outcome. Never replay them.
+6. Delete the old task directory and its `.restart-N` siblings once the new task serves. After a killed supervisor they still hold private input copies.
+
+After a reboot the containers are stopped and a tmpfs task directory is gone. If the control record says `stopped`, the supervisor finished in time and only step 4 is needed.

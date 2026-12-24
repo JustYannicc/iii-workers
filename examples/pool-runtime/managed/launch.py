@@ -289,6 +289,19 @@ def supervise(driver, stopping, drain_ms=90_000, *, front_factory=None):
     return 0 if success and clean else 1
 
 
+def announce(run, driver):
+    from managed import host_store
+
+    try:
+        host_store.announce(run.run_sequence, driver.task, driver.supervised_front)
+    except (OSError, ValueError):
+        # Never keep a pool down for its observer. The reader reports what it cannot see.
+        try:
+            print("The outside reader cannot find this task's health folders.", file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass
+
+
 def sampling_options(parser):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--snapshot-only", action="store_true",
@@ -331,6 +344,7 @@ def main(argv=None, *, backend=None, trace_policy=None, supervised_front=False):
             sys.exit("Keep the release, base, task and inputs separate from managed host control.")
         with host_control.running(driver.project, observe=lambda run: observing(run, driver, stopping)) as run:
             driver.supervision = run.attempt
+            announce(run, driver)
             print("Managed task project", driver.project, flush=True)
             runner = supervise
             if supervised_front:

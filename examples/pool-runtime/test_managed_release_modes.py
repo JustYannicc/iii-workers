@@ -12,6 +12,7 @@ from managed.tests.release_linux import check
 import gateway
 import installation
 import inside
+import outside
 import seeded_weeks
 import watch_stop
 
@@ -54,6 +55,8 @@ class ReleaseModes(unittest.TestCase):
         for code in (81, 82):
             modes[f"--host-watch-before-{code}"] = [1]
             modes[f"--host-watch-after-{code}"] = [2]
+        for crash in ("engine", "proxy", "supervisor"):
+            modes["--host-outside-" + crash] = [2]
         self.assertEqual(set(modes), {*check.HOST_MODES.values(), "--grace"})
         for mode, revisions in modes.items():
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
@@ -114,6 +117,8 @@ class ReleaseModes(unittest.TestCase):
         stub(check.grace, "writer_process", return_value=nullcontext(Mock()))
         stub(check.grace, "pause")
         watch = stub(watch_stop, "scenario")
+        reported = stub(outside, "scenario")
+        stub(outside, "installed", return_value=nullcontext(Mock()))
         runtime = stack.enter_context(patch.object(gateway, "runtime"))
         runtime.manager.return_value = nullcontext(("engine", Mock(), stack))
         stack.enter_context(patch.object(gateway, "gateway_cases"))
@@ -152,6 +157,10 @@ class ReleaseModes(unittest.TestCase):
             revision, = revisions
             self.assertEqual(watch.call_args.args[1:4], (host / "unpacked-1", images(revision), revision))
             self.assertEqual(watch.call_args.args[-1], int(mode[-2:]))
+        elif mode.startswith("--host-outside-"):
+            reported.assert_called_once()
+            self.assertEqual(reported.call_args.args[1], host / "unpacked-1")
+            self.assertEqual(reported.call_args.args[-1], mode.removeprefix("--host-outside-"))
         elif mode == "--host-supervised-front-weeks":
             seeded.assert_called_once()
             supervised.assert_not_called()
