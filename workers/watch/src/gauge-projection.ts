@@ -4,6 +4,7 @@ import { cycleStart } from "./calendar.ts";
 import { compactCapture } from "./capture-format.ts";
 import { currentCapacity } from "./projection.ts";
 import type {
+  BoundRun,
   ProjectionInput,
   ProjectionProvider,
   ProjectionReplay,
@@ -209,7 +210,7 @@ const projectedShare = (
 };
 
 const shareFor = (
-  { request, verify }: Snapshot,
+  { request, verify }: Pick<Snapshot, "request" | "verify">,
   source: ProjectionProvider,
   enrolled: number
 ) => {
@@ -218,6 +219,31 @@ const shareFor = (
   }
   const capacity = currentCapacity(source, enrolled, request.reserve, verify);
   return capacity && projectedShare(capacity, request.reserve);
+};
+
+// The strictest of the runs. A missing week can only have used more.
+const boundShare = (
+  request: ProjectionInput,
+  runs: readonly BoundRun[],
+  enrolled: number
+) => {
+  const shares = runs.flatMap(
+    ({ provider, replay }) =>
+      shareFor({ request, verify: replay }, provider, enrolled) ?? []
+  );
+  const [strictest] = shares.toSorted(
+    (a, b) => a.sparePercent - b.sparePercent || b.additional - a.additional
+  );
+  return (
+    strictest && {
+      ...strictest,
+      additional: Math.max(...shares.map((share) => share.additional)),
+      additionalAtZero: Math.max(
+        ...shares.map((share) => share.additionalAtZero)
+      ),
+      upperBound: true as const,
+    }
+  );
 };
 
 const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
@@ -235,7 +261,9 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
   if (source.unavailableReason !== undefined) {
     return { ...unavailable, reason: source.unavailableReason };
   }
-  const weeks = source.periods.filter((week) => week.complete).length;
+  const periods =
+    source.runs?.flatMap((run) => run.provider.periods) ?? source.periods;
+  const weeks = periods.filter((week) => week.complete).length;
   if (weeks < 2) {
     return { provider, state: "learning", observedAt };
   }
@@ -243,11 +271,13 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
     request.enrolled === null ||
     request.enrolled <= 0 ||
     source.metered === true ||
-    source.periods.length !== weeks
+    periods.length !== weeks
   ) {
     return unavailable;
   }
-  const share = shareFor(snapshot, source, request.enrolled);
+  const share = source.runs
+    ? boundShare(request, source.runs, request.enrolled)
+    : shareFor(snapshot, source, request.enrolled);
   if (!share) {
     return unavailable;
   }

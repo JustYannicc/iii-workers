@@ -19,7 +19,16 @@ export interface ProjectionInput {
   readonly providers: readonly ProjectionProvider[];
 }
 
+/** A bound from complete weeks beside an incomplete one. */
+export interface BoundRun {
+  readonly provider: ProjectionProvider;
+  readonly replay: ProjectionReplay;
+  readonly latest: boolean;
+}
+
 export interface ProjectionProvider {
+  /** Set while a week is missing. The runs prove a minimum, never a count. */
+  readonly runs?: readonly BoundRun[] | undefined;
   readonly minimumTemplate?: MinimumTemplate;
   readonly verifiedEnrollment?: true;
   readonly unavailableReason?: Refusal["reason"];
@@ -1247,6 +1256,63 @@ const withMinimum = (
   };
 };
 
+// One run asks for more accounts than are paid for, or it proves only that
+// its use needs one. The paid count itself is never a minimum.
+const provenAccounts = (
+  { provider, replay }: BoundRun,
+  headcount: number,
+  reserve: number,
+  minimumOnly: boolean
+) => {
+  const { plan } = makeProviderPlan(
+    provider,
+    headcount,
+    reserve,
+    provider.paid,
+    MAX_ADDITIONAL_ACCOUNTS,
+    replay,
+    minimumOnly
+  );
+  if (plan.required !== null && plan.required > provider.paid) {
+    return plan.required;
+  }
+  const { learningReason: reason, trend } = plan.forecast;
+  if (reason !== null && reason !== refusedWork) {
+    return;
+  }
+  const rate = reason === null ? trend.projectedRate : refusedRate(provider);
+  return weeklyMinimum(provider, rate, headcount, reserve);
+};
+
+const boundPlan = (
+  provider: ProjectionProvider,
+  runs: readonly BoundRun[],
+  headcount: number,
+  reserve: number,
+  mode: "only" | "exhausted" | undefined
+): ProviderPlan => {
+  const counts = mode
+    ? runs.flatMap(
+        (run) => provenAccounts(run, headcount, reserve, mode === "only") ?? []
+      )
+    : [];
+  const minimumAccounts = counts.length ? Math.max(...counts) : undefined;
+  return {
+    provider,
+    forecast: forecastFor({ ...provider, periods: [] }, headcount, reserve),
+    quality: minimumAccounts === undefined ? "learning" : "review",
+    reason: refusedWork,
+    required: null,
+    replay: null,
+    ...((mode === "only" || minimumAccounts !== undefined) && {
+      minimum: {
+        exactNotComputed: true as const,
+        ...(minimumAccounts !== undefined && { minimumAccounts }),
+      },
+    }),
+  };
+};
+
 /**
  * Converts complete aggregate weeks into an enrollment-adjusted expansion plan.
  * Only a successful replay supplies a required account count.
@@ -1280,6 +1346,18 @@ export const projectCapacity = (
           required: null,
           replay: null,
         });
+        continue;
+      }
+      if (provider.runs) {
+        plans.push(
+          boundPlan(
+            provider,
+            provider.runs,
+            headcount,
+            input.reserve,
+            minimumMode
+          )
+        );
         continue;
       }
       const planned = makeProviderPlan(
@@ -1350,6 +1428,17 @@ export const growthBreach = (
       missedReservePeriods: 0,
       breach: false,
     };
+  }
+  if (provider.runs) {
+    // Two busy weeks before a stop say nothing about the weeks after it.
+    const run = provider.runs.find((item) => item.latest);
+    return run
+      ? growthBreach(
+          { ...input, providers: [run.provider] },
+          providerId,
+          run.replay
+        )
+      : null;
   }
   if (learningReason(provider) !== null || provider.healthy < provider.paid) {
     const trend = growthRate(provider.periods).assessment;

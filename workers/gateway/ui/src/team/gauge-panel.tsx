@@ -8,7 +8,11 @@ import { GaugeCard } from "../pool/gauge.tsx";
 import type { Dial, GaugeDetail } from "../pool/gauge.tsx";
 import { formatMoment } from "../pool/moments.ts";
 import { plural } from "../pool/summary-format.ts";
-import { enrollmentMessage, learningMessage } from "./forecast-words.ts";
+import {
+  enrollmentMessage,
+  learningMessage,
+  missed,
+} from "./forecast-words.ts";
 import { gaugeSnapshot, expires } from "./gauge-state.ts";
 import { gauges, gaugeRetryText } from "./panels-state.ts";
 import type { PageGauge as Row } from "./panels-state.ts";
@@ -50,7 +54,7 @@ const status = (row: Estimate) => {
     return "Not enough";
   }
   if (row.upperBound) {
-    return "Weekly spare quota";
+    return row.window === "week" ? "Weekly spare quota" : "Spare quota";
   }
   if (row.relation === "at") {
     return "At reserve";
@@ -154,9 +158,8 @@ const speedDetail = (unavailable: boolean | undefined) =>
 const describePace = (row: Estimate, dial: Dial, details: GaugeDetail[]) => {
   if (row.upperBound) {
     details.unshift({
-      label: "Weekly limit",
-      value:
-        "Some requests were refused, so spare quota may be lower. Growth is excluded. The dial may jump when those weeks drop out and growth returns.",
+      label: row.window === "week" ? "Weekly limit" : "Upper limit",
+      value: `${missed}, so spare quota may be lower. Growth is excluded. The dial may jump when those weeks drop out and growth returns.`,
     });
   }
   if (row.speed !== undefined) {

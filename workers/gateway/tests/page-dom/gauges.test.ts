@@ -886,7 +886,7 @@ test("refused work qualifies spare quota, shortages and speed without a coverage
     );
     assert.match(
       card.querySelector("dl")?.textContent ?? "",
-      /requests were refused.*Growth is excluded.*drop out/u
+      /requests were refused or may be missing from the record.*Growth is excluded.*drop out/u
     );
     assert.doesNotMatch(card.textContent ?? "", /No extra accounts|Enough/u);
   }
@@ -963,13 +963,13 @@ test("the forecast distinguishes a current shortage from a covered minimum after
   );
   assert.equal(
     short.querySelector(".pool-quiet-body")?.textContent,
-    "Some requests were refused, so this is a minimum."
+    "Some requests were refused or may be missing from the record, so this is a minimum."
   );
   assert.match(later.textContent ?? "", /≥ 1.*≥ 2/u);
   assert.equal(later.querySelector(".pool-chip-muted")?.textContent, "Review");
   assert.match(
     later.querySelector(".pool-quiet-body")?.textContent ?? "",
-    /Some requests were refused, so this is a minimum/u
+    /refused or may be missing from the record, so this is a minimum/u
   );
   assert.doesNotMatch(later.textContent ?? "", /Not sized yet|Not enough/u);
 });

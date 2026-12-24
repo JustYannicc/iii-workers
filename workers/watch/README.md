@@ -320,6 +320,17 @@ The internal, read-only `watch::forecast` answers the gateway only, the same way
 - **Failures:** a failed read, an unexpected answer or a read past 20 seconds is `ForecastUnavailable` with fixed text. One read runs at a time: another request meanwhile gets `ForecastBusy`. Without `POOL_WATCH_CONFIG_FILE` every request is `ForecastUnavailable`.
 - **Wide event:** only `forecast`, set to `ok`, `refused`, `busy` or `unavailable`. Never the sizes asked, the answer or a failure's words.
 
+### After a stop
+
+Two readings two minutes or more apart, or a quarter hour without a sealed record, make their week incomplete. Every restart causes the second. An incomplete week proves nothing, so Watch plans each unbroken run of two or more complete weeks as if it were the whole history:
+
+- **Forecast:** the highest account count of the runs, shown as a minimum (**≥**). The exact count returns when the incomplete week leaves the last four.
+- **Gauge:** the strictest run, always marked as an upper bound.
+- **Warnings:** a new reserve warning comes only from a run that ends with the last calendar week, and only if the planner would send it for that run. Open reserve and budget warnings stay open.
+- **Fewer than three people, or a metered project:** no bound. Both stay in learning.
+
+A run compares only its use per week and per limit period with the limits, so a shortage that only the minute replay finds is missing from the minimum. Two incomplete weeks, or a stop across a week boundary, can leave no run of two weeks, and the forecast then stays in learning. The last week also counts as incomplete until its last quarters are sealed.
+
 ### Weekly minimum
 
 The administrator page also sends `minimumAccounts: true`. Watch returns `maxWithMinimum: 1000` for a single addition or the initial read. Above the exact limit, Watch checks the same inventory and history but skips placement for both current and proposed enrolment. Within the limit it can show a minimum alongside a review when the search actually ran out of attempts at 256 extra accounts. A blocked trial or a later stage inheriting an exhausted budget is insufficient. Older clients receive the previous fields and refusals.
@@ -436,7 +447,7 @@ Before the first observation, while no members are enrolled or when Access canno
 
 The gateway reads `watch::gauges` with `{}`. This internal read uses the current pool only. It uses the same [planning slot](#planning-resources), read-only grants and deadline as the forecast. A gauge read while the slot is taken gets `GaugeFailure` with reason `busy`. A different worker gets `refused`. A planning deadline gives `timeout`. Missing configuration and other errors give `unavailable`.
 
-Watch replays the most recent consecutive run of two to four complete comparable weeks at current enrolment against the existing inventory. A gap excludes that week and everything before it from the gauge. The separate capacity forecast still requires its entire history to be complete. The spare percentage is the largest whole share of each limit that replay can hold back while still serving the projected demand. The first failing point above it shows the constraint. At 100% no window binds. The marker also shows whole points. Watch tests the exact configured reserve even if a fractional miss is smaller than one point. A weekly miss takes precedence at a tie. A reset miss names the historical window start and a routing miss the historical minute. Neither predicts a future failure time. A weekly bound has no single timestamp. If demand cannot fit even with no reserve, the gauge reads zero. The two extra account counts come from sizing at the configured reserve and at zero. Unverified additions never count as a shortfall.
+Watch replays two to four complete comparable weeks at current enrolment against the existing inventory. While one of the last four weeks is incomplete, the gauge shows the strictest reading of the [unbroken runs](#after-a-stop) and marks it as an upper bound. The spare percentage is the largest whole share of each limit that replay can hold back while still serving the projected demand. The first failing point above it shows the constraint. At 100% no window binds. The marker also shows whole points. Watch tests the exact configured reserve even if a fractional miss is smaller than one point. A weekly miss takes precedence at a tie. A reset miss names the historical window start and a routing miss the historical minute. Neither predicts a future failure time. A weekly bound has no single timestamp. If demand cannot fit even with no reserve, the gauge reads zero. The two extra account counts come from sizing at the configured reserve and at zero. Unverified additions never count as a shortfall.
 
 Only scheduled captures advance the reading. `waiting` means no capture yet, `learning` too little complete history, and `unavailable` an incomplete inventory or a plan Watch cannot verify. Each figure expires at the first reset or when the oldest contributing route or window observation reaches 120 seconds. A stale reading has no figures. Two or three complete weeks give a limited estimate and four give the full history. These are quota projections. No output token rate is measured.
 
