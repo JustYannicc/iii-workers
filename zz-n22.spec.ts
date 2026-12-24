@@ -119,7 +119,14 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
     await step('1 a new chat works in its own worktree, from the remote, after its setup script', async () => {
       await write(stack.ready.message)
       await sendButton.click()
-      await expect(page.locator('[data-script-run="setup"]')).toBeVisible({ timeout: 60_000 })
+      // Nobody has typed or seen this command here: it asks, and the message waits.
+      const setup = page.locator('[data-script-run="setup"]')
+      await expect(setup).toHaveAttribute('data-state', 'asking', { timeout: 60_000 })
+      await expect(setup).toContainText('III_WORKTREE_DIR')
+      await picture('0-asks')
+      expect(existsSync(`${dir}/setup.txt`)).toBe(false)
+      await setup.getByRole('button', { name: 'Run', exact: true }).click()
+      await expect(setup).toHaveAttribute('data-state', 'running')
       await picture('1-setup')
       first = await newSession()
       say('session', first)
@@ -147,6 +154,12 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
       await expect(page.getByRole('menuitem', { name: 'Move to a new worktree' })).toBeVisible()
       await picture('3-menu')
       await page.getByRole('menuitem', { name: /Check/ }).click()
+      const bad = page.locator('[data-script-run="bad"]')
+      await bad.getByRole('button', { name: "Don't run" }).click()
+      await expect(bad).toHaveCount(0)
+      await page.getByRole('button', { name: `Folder ${root(first)}` }).click()
+      await page.getByRole('menuitem', { name: /Check/ }).click()
+      await bad.getByRole('button', { name: 'Run', exact: true }).click()
       await expect(page.locator('[data-script-run="bad"][data-state="failed"]')).toContainText('no lockfile', { timeout: 30_000 })
       await picture('4-script-failed')
     })
@@ -207,8 +220,18 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
       expect(readFileSync(path.join(shop, 'web/app.txt'), 'utf8')).toBe('the person is typing here\n')
     })
 
-    await step('6 archiving a chat runs the done script once, in its worktree', async () => {
+    await step('6 archiving a chat runs the done script once, and only after a yes', async () => {
+      const other = [...known].map((id) => id).at(-1) as string
+      say('archive without a yes', await call('session::archive', { session_id: other }))
+      await page.waitForTimeout(8_000)
       expect(existsSync(`${dir}/done.txt`)).toBe(false)
+      const list = (await call('harness::projects::list')).projects as { id: string; scripts?: Json[] }[]
+      say('confirmed', list.flatMap((p) => p.scripts ?? []).map((x) => [x.id, x.confirmed ?? false]))
+      // The person's yes, as the console sends it.
+      const done = scripts[1]
+      const said = await page.evaluate(() => sessionStorage.length)
+      say('held in the tab', said)
+      say('confirm', await call('harness::projects::confirm-scripts', { project_id: (made.project as { id: string }).id, scripts: [{ id: done.id, command: done.command }] }))
       say('archive', await call('session::archive', { session_id: first?.session_id as string }))
       await until('the script ran', () => existsSync(`${dir}/done.txt`))
       await page.waitForTimeout(3_000)
@@ -221,15 +244,17 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
         say(branch, got)
         return got.path as string
       }
-      const [old, edited, fresh] = [await make('old'), await make('edited'), await make('fresh')]
+      const [old, edited, secret, fresh] = [await make('old'), await make('edited'), await make('secret'), await make('fresh')]
+      writeFileSync(path.join(shop, '.git/info/exclude'), '.env\n')
       writeFileSync(path.join(edited, 'notes.txt'), 'only here')
-      for (const branch of ['old', 'edited']) {
+      writeFileSync(path.join(secret, '.env'), 'KEY=only-here')
+      for (const branch of ['old', 'edited', 'secret']) {
         const admin = git(path.join(dir, `shop.${branch}`), 'rev-parse', '--absolute-git-dir')
         execFileSync('sh', ['-c', 'find "$1" "$2" -exec touch -h -d "3 days ago" {} +', 'sh', admin, path.join(dir, `shop.${branch}`)])
       }
       say('sweep', await call('harness::sweep-pending'))
       await until('the old one is gone', () => !existsSync(old), 90_000)
-      expect(existsSync(path.join(edited, 'notes.txt')) && existsSync(fresh)).toBe(true)
+      expect([path.join(edited, 'notes.txt'), path.join(secret, '.env'), fresh].filter((x) => !existsSync(x))).toEqual([])
       expect(git(shop, 'branch', '--list', 'old')).toBe('')
       for (const s of await sessions()) if (root(s)) expect(existsSync(root(s) as string)).toBe(true)
       say('left', worktrees())
