@@ -20,6 +20,7 @@ import {
   DIRECTORY,
   Failure,
   MY_CUSTOMER,
+  Phone,
   reads,
 } from "./shared.ts";
 import { describing, takesAll } from "./takes.ts";
@@ -76,9 +77,7 @@ export const updateCustomer = defineFunction({
           description: "An ISO 639-2 code, such as en.",
         })
       ),
-      phoneNumber: Schema.optionalKey(
-        Schema.String.annotate({ description: "In E.164 form." })
-      ),
+      phoneNumber: Schema.optionalKey(Phone),
       postalAddress: Schema.optionalKey(
         PostalAddress.check(changesSomething((address) => address)).annotate({
           description:

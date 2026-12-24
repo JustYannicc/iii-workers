@@ -49,7 +49,7 @@ export const updateGroupLine = lineOf(
     },
     most
   ) =>
-    `Change ${groupCalled({ group, group_name_now })} for everyone in it: ${said({ email: exact("new address"), ...DETAILS }, changes, most)}`
+    `Change ${groupCalled({ group, group_name_now })} for everyone in it: ${said({ email: (address: string) => `new address ${whole(address)} (Google does not say if mail to the old one still arrives)`, ...DETAILS }, changes, most)}`
 );
 
 export const deleteGroupLine = lineOf(
@@ -57,7 +57,7 @@ export const deleteGroupLine = lineOf(
     direct_members_now,
     ...group
   }: OnGroup & { readonly direct_members_now: number }) =>
-    `DELETE ${groupCalled(group)} for good, direct members: ${direct_members_now}. It cannot be brought back, and its members lose whatever was shared with it`
+    `DELETE ${groupCalled(group)} for good, direct members: ${direct_members_now}. It cannot be brought back, mail to it is not delivered, and its members lose whatever was shared with it`
 );
 
 export const addGroupAliasLine = lineOf(
@@ -71,7 +71,7 @@ export const removeGroupAliasLine = lineOf(
 );
 
 const ROLE = {
-  MANAGER: "a MANAGER, who can add and remove people",
+  MANAGER: "a MANAGER, who can do all but name owners or delete it",
   MEMBER: "a member",
   OWNER: "an OWNER, who can do anything with it",
 } as const;

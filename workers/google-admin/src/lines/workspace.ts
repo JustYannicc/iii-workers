@@ -105,7 +105,7 @@ export const updateOrgUnitLine = lineOf(
 
 export const deleteOrgUnitLine = lineOf(
   ({ org_unit }: Account & { readonly org_unit: string }) =>
-    `DELETE the empty org unit ${whole(org_unit)} for good. Google does not say what becomes of the settings made for it`
+    `DELETE the empty org unit ${whole(org_unit)} for good. Google does not say what becomes of the settings made for it. If new shared drives are made there, nobody can make any then`
 );
 
 interface Field {

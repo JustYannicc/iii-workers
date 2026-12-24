@@ -51,7 +51,7 @@ const customSaid = (values: CustomValues) =>
 /** How each field is said; the short wording says the same. */
 const fieldsSaid = (isAmple: boolean) => ({
   orgUnitPath: (path: string) =>
-    `org unit ${whole(path)}${isAmple ? ", with its services and settings" : ""}`,
+    `org unit ${whole(path)}${isAmple ? ", with its services and settings" : " and its services"}`,
   changePasswordAtNextLogin: isAmple
     ? either(
         "must change their password at the next sign-in",
@@ -63,7 +63,12 @@ const fieldsSaid = (isAmple: boolean) => ({
     "shown in the directory",
     "hidden from the directory"
   ),
-  suspended: either("SUSPENDED, so they cannot sign in", "no longer suspended"),
+  suspended: either(
+    isAmple
+      ? "SUSPENDED: they cannot sign in and get no new mail or invitations, and the account costs the same as before"
+      : "SUSPENDED: no sign-in, no new mail, still costs",
+    "no longer suspended"
+  ),
 });
 
 const nameSaid = ({ familyName, givenName }: Name) =>
@@ -145,9 +150,12 @@ export const updateUserLine = lineOf(
     `Change the account of ${person(user, admin_now)}: ${said(
       {
         name: nameSaid,
-        primaryEmail: (address: string) =>
-          `new address ${whole(address)}, the old one stays an alias`,
         ...fieldsSaid(isAmple),
+        // https://knowledge.workspace.google.com/admin/users/impact-on-google-apps-when-changing-a-users-email-address
+        primaryEmail: (address: string) =>
+          isAmple
+            ? `new address ${whole(address)} to sign in with, the old one stays an alias; they LOSE their ChromeOS profile and what is in it, their Android work profile, some apps' data`
+            : `new sign-in address ${whole(address)}, the old one an alias; they LOSE their ChromeOS and Android work profiles, some apps' data`,
       },
       changes,
       most
@@ -173,14 +181,20 @@ export const setArchivedLine = lineOf(
         : `ARCHIVE ${whose}: no sign-in, no new mail. Takes an archive licence: on a flexible plan it COSTS MONEY every month`;
     }
     return isAmple
-      ? `Bring ${whose} back from the archive, as it was before, suspended if it was. It needs a free licence of their edition, or Google refuses, and ${COSTS}`
-      : `Unarchive ${whose}, as it was before. Needs a free licence of their edition; ${MAY_COST}`;
+      ? `Bring ${whose} back from the archive, as it was before, suspended if it was. It needs a free licence of their edition, then assigned by hand, which may cost money every month`
+      : `Unarchive ${whose}, as it was before. Needs a free licence of their edition, then assigned by hand; ${MAY_COST}`;
   }
 );
 
 export const deleteUserLine = lineOf(
-  ({ admin_now, ...user }: OnUser & { readonly admin_now: Admin }) =>
-    `DELETE the account of ${person(user, admin_now)}. It can be brought back for 20 days; then its mail, calendars and files not handed over are gone for good`
+  (
+    { admin_now, ...user }: OnUser & { readonly admin_now: Admin },
+    _most,
+    isAmple
+  ) =>
+    isAmple
+      ? `DELETE the account of ${person(user, admin_now)}: they lose it at once. It can be brought back for 20 days; then its mail, files and calendars, shared ones too, are gone for good unless handed over`
+      : `DELETE the account of ${person(user, admin_now)}. Back for 20 days only; then its mail, files and calendars, shared ones too, are GONE unless handed over`
 );
 
 export const undeleteUserLine = lineOf(
@@ -198,17 +212,17 @@ export const undeleteUserLine = lineOf(
     _most,
     isAmple
   ) => {
-    const who = `${person(user, admin_now ?? "no")}, no. ${ending(id)}, in ${org_unit === undefined ? "an org unit Google picks" : `the org unit ${whole(org_unit)}`}, with all its access`;
+    const which = `${person(user, admin_now ?? "no")}, no. ${ending(id)}, in ${org_unit === undefined ? "an org unit Google picks" : `the org unit ${whole(org_unit)}`}`;
     const isUntold = admin_now === null;
     return isAmple
-      ? `Bring back the deleted account of ${who}${isUntold ? "; Google does not say if they were an ADMIN" : ""}. It ${COSTS}`
-      : `Restore the deleted account of ${who}${isUntold ? "; if an ADMIN, Google does not say" : ""}; ${MAY_COST}`;
+      ? `Bring back the deleted account of ${which}, with its data and access, maybe suspended${isUntold ? "; if they were an ADMIN, Google does not say" : ""}. It needs a free licence, which may cost money every month`
+      : `Restore deleted ${which}, with data and access, maybe suspended${isUntold ? ", maybe an ADMIN" : ""}. Needs a free licence, may cost money monthly`;
   }
 );
 
 export const signOutLine = lineOf(
   (user: OnUser) =>
-    `Sign ${person(user)} out everywhere, in every browser and on every device`
+    `Sign ${person(user)} out of every browser and device. Google says apps such as Gmail and Drive for desktop can stay signed in`
 );
 
 export const createGuestLine = lineOf(
