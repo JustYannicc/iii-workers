@@ -64,11 +64,21 @@ const ways = (place: Place, depth = 0): readonly (typeof Node.Type)[] => {
   const next =
     node.$ref === undefined
       ? [...(node.anyOf ?? []), ...(node.oneOf ?? []), ...(node.allOf ?? [])]
-      : [referred(place.root, node.$ref) ?? true];
+      : [referred(place.root, node.$ref) ?? {}];
   const inner = next.flatMap((way) =>
     ways({ node: way, root: place.root }, depth + 1)
   );
   return next.length === 0 || saysMore(node) ? [node, ...inner] : inner;
+};
+
+/** A place that may be any of these; each once, or a schema that names itself doubles at every step. */
+const oneOf = (nodes: readonly Schema.Json[], root: Schema.Json): Place => {
+  const each = new Map(nodes.map((node) => [JSON.stringify(node), node]));
+  const [first = {}, ...more] = each.values();
+  return {
+    node: more.length === 0 ? first : { anyOf: [first, ...more] },
+    root,
+  };
 };
 
 const step = (place: Place, key: string): Found => {
@@ -97,9 +107,10 @@ const step = (place: Place, key: string): Found => {
     }
   }
   if (found.length > 0) {
+    // Where one way does not say, whatever is inside may be there.
     return {
       kind: "there",
-      place: { node: { anyOf: found }, root: place.root },
+      place: oneOf(silent ? [...found, {}] : found, place.root),
     };
   }
   return silent
@@ -121,6 +132,8 @@ export const follow = (place: Place, keys: readonly string[]): Found => {
 
 /** What each item of a list is, or none when the schema does not say. */
 export const itemOf = (place: Place): Place | undefined => {
-  const node = ways(place).find(({ items }) => items !== undefined)?.items;
-  return node === undefined ? undefined : { node, root: place.root };
+  const items = ways(place).flatMap((node) =>
+    node.items === undefined ? [] : [node.items]
+  );
+  return items.length === 0 ? undefined : oneOf(items, place.root);
 };

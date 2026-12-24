@@ -46,7 +46,10 @@ export const harnessSend = defineFunction({
 export const harnessStatus = defineFunction({
   description: "Where a conversation stands.",
   id: "harness::status",
-  input: Schema.Struct({ session_id: Schema.String }),
+  input: Schema.Struct({
+    session_id: Schema.String,
+    verbose: Schema.optionalKey(Schema.Boolean),
+  }),
   // null for a conversation there is none of.
   output: Schema.NullOr(
     Schema.Struct({
@@ -56,6 +59,10 @@ export const harnessStatus = defineFunction({
         )
       ),
       open_asks: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+      // Only when asked for with `verbose`.
+      pending_function_calls: Schema.optionalKey(
+        Schema.NullOr(Schema.Array(Schema.String))
+      ),
       status: Schema.String,
       turn_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
     })
@@ -74,9 +81,9 @@ export const harnessStop = defineFunction({
 });
 
 export const approvalsPending = defineFunction({
-  description: "The calls that wait for the person's yes.",
+  description: "The calls of a conversation that wait for the person's yes.",
   id: "approval::list-pending",
-  input: Schema.Struct({}),
+  input: Schema.Struct({ session_id: Schema.String }),
   output: Schema.Struct({
     pending: Schema.Array(Schema.Struct({ session_id: Schema.String })),
   }),

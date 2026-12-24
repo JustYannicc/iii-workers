@@ -63,6 +63,37 @@ const facts: Facts = new Map([
     },
   ],
   [
+    "tree::read",
+    {
+      gives: {
+        $defs: {
+          Node: {
+            properties: {
+              a: { $ref: "#/$defs/Node" },
+              b: { $ref: "#/$defs/Node" },
+            },
+            anyOf: ["x", "y", "z"].map((name) => ({
+              properties: { a: { $ref: "#/$defs/Node" }, [name]: {} },
+            })),
+          },
+        },
+        $ref: "#/$defs/Node",
+      },
+      needs: [],
+      private: false,
+    },
+  ],
+  [
+    "half::open",
+    {
+      gives: {
+        oneOf: [{ properties: { data: { properties: { x: {} } } } }, {}],
+      },
+      needs: [],
+      private: false,
+    },
+  ],
+  [
     "data::either",
     {
       gives: {
@@ -429,7 +460,7 @@ test("not even a function that reaches nobody opens an address a model gave", ()
     prompt: "{{event.id}}",
     title: "Draft",
   };
-  for (const name of ["url", "feedUrl", "host", "webhook", "site"]) {
+  for (const name of ["url", "feedUrl", "webAddress", "callback", "webhook"]) {
     assert.match(
       only([think, calls("own::contacts::add", { [name]: "{{draft.to}}" })]),
       /a model's answer/u,
@@ -487,6 +518,7 @@ test("an event with private content, or one that must be told what to watch, sta
     "gateway::turn",
     "github::on-called",
     "laptop/session::on-message-added",
+    "session::on/x::message",
     "judge-typesafe::on-anything",
     "mail::on-config-change",
     "mail::on_secret_changed",
@@ -539,4 +571,14 @@ test("a think step's own words are looked at too", () => {
     title: "Draft",
   };
   assert.match(only([think]), /nothing before it is called nobody/u);
+});
+
+test("a schema that names itself is read at once, and an open way leaves everything open", () => {
+  const started = performance.now();
+  assert.match(
+    uses("tree::read", `{{first.${"a.".repeat(40)}nope}}`).join(","),
+    /no nope there/u
+  );
+  assert.ok(performance.now() - started < 1000);
+  assert.deepEqual(uses("half::open", "{{first.data.y}}"), []);
 });

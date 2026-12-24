@@ -296,6 +296,17 @@ const tryAgain = (run: Run, code = "no reason given") =>
     }
   });
 
+/** It got on, or to a step that waits for the person: what goes wrong from here on is new. */
+const gotOn = (run: Run) =>
+  Effect.gen(function* forgetTroubles() {
+    const store = yield* Store;
+    if (run.waitsForNothing !== undefined) {
+      yield* store.keepWaiting(run, undefined);
+    } else if (run.retried !== undefined) {
+      yield* store.keepRetried(run, undefined);
+    }
+  });
+
 /** How long a call may take that nobody is asked about. */
 const LONGEST_CALL = 30 * MINUTE;
 const LOST =
@@ -308,23 +319,21 @@ const LOST =
 const looksLost = (run: Run) =>
   Effect.gen(function* lookForCard() {
     const store = yield* Store;
-    const { pending } = yield* call(approvalsPending, {});
+    const session_id = chatOf(run);
+    const { pending } = yield* call(approvalsPending, { session_id });
+    if (pending.some((held) => held.session_id === session_id)) {
+      yield* gotOn(run);
+      return;
+    }
+    const found = yield* call(harnessStatus, { session_id, verbose: true });
+    const calls = (found?.pending_function_calls ?? []).join(" ");
     const now = yield* Clock.currentTimeMillis;
-    if (pending.some(({ session_id }) => session_id === chatOf(run))) {
-      if (run.waitsForNothing !== undefined) {
-        yield* store.keepWaiting(run, undefined);
-      }
-    } else if (run.waitsForNothing === undefined) {
-      yield* store.keepWaiting(run, now);
-    } else if (now - run.waitsForNothing > LONGEST_CALL) {
+    const waits = run.waitsForNothing;
+    if (waits?.calls !== calls) {
+      yield* store.keepWaiting(run, { calls, since: now });
+    } else if (now - waits.since > LONGEST_CALL) {
       yield* stop(run, LOST);
     }
-  });
-
-/** It got to a step that waits for the person: failures from here on are new ones. */
-const gotOn = (run: Run) =>
-  Effect.gen(function* forgetRetries() {
-    yield* (yield* Store).keepRetried(run, undefined);
   });
 
 /**
@@ -345,12 +354,12 @@ export const lookAfter = (run: Run) =>
     } else if (found.status === "completed" && (found.open_asks ?? 0) === 0) {
       // Once per turn that ended, however often it is looked at.
       yield* send(run, GO_ON, `${chat}/${found.turn_id ?? ""}`);
+    } else if (found.status === "awaiting_functions") {
+      yield* looksLost(run);
     } else if (found.status !== "running") {
-      if (run.retried !== undefined) {
-        yield* gotOn(run);
-      } else if (found.status === "awaiting_functions") {
-        yield* looksLost(run);
-      }
+      yield* gotOn(run);
+    } else if (run.waitsForNothing !== undefined) {
+      yield* (yield* Store).keepWaiting(run, undefined);
     }
   });
 

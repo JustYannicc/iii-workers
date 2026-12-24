@@ -105,7 +105,11 @@ const Remove = ({
 };
 
 export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
-  const { id, name, needsEvent, on, stoppedBecause } = row;
+  const { id, name, needsEvent, on, startedBy, stoppedBecause } = row;
+  const whenOn =
+    startedBy === "by hand"
+      ? "On: starts when you or a chat run it"
+      : "On: starts by itself";
   const whenOff = needsEvent
     ? "Off: does not start"
     : "Off: starts only when you run it";
@@ -133,9 +137,7 @@ export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
                 turn({ id, to: isOn ? "on" : "off" });
               }}
             />
-            <Label htmlFor={label}>
-              {on ? "On: starts by itself" : whenOff}
-            </Label>
+            <Label htmlFor={label}>{on ? whenOn : whenOff}</Label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {needsEvent ? null : (
