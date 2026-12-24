@@ -1,5 +1,5 @@
-"""What becomes of the old backups when the bridge goes, a file cannot be removed or the backups are on
-another disk (run by tests/suites/backup-faults.ts). Prints one JSON object.
+"""What becomes of the old backups when the bridge goes, a second one comes, a file cannot be removed or
+the backups are on another disk (run by tests/suites/backup-faults.ts). Prints one JSON object.
 
 Each backup is made by a process of its own, split off from this one so that Anki's library is loaded
 once; nothing here opens a collection before that."""
@@ -26,14 +26,17 @@ import backup  # noqa: E402
 person = os.path.join(root, "person")
 backups = os.path.join(person, "backups")
 collection = os.path.join(person, "collection.anki2")
-scratch = os.path.join(root, "scratch")
+scratch = os.path.join(person, ".scratch", "backup-held")
+BRIDGE = [sys.executable, "-I", os.path.join(PYTHON, "run.py")]
+OPEN = json.dumps({"id": 1, "op": "configure", "args": {"folder": person}}) + "\n"
 os.makedirs(backups)
 MAKE = "import sys, anki.collection; anki.collection.Collection(sys.argv[1]).close()"
 subprocess.run([sys.executable, "-I", "-c", MAKE, collection], check=True)
 
-# Anki keeps every backup of today, so none of these may go.
-today = datetime.now().strftime("backup-%Y-%m-%d-")
-OLD = {f"{today}00.{at // 60:02}.{at % 60:02}.colpkg" for at in range(60)}
+# Anki keeps every backup of today, so none of these may go. Of an hour that is not now, so that no
+# backup made here has the name of one of them.
+now = datetime.now()
+OLD = {f"backup-{now:%Y-%m-%d}-{(now.hour + 12) % 24:02}.00.{at:02}.colpkg" for at in range(60)}
 
 
 def plant():
@@ -50,7 +53,7 @@ def plant():
 def split_off(prepare=None):
     """A process that makes a backup, the end of the pipe it watches, and its folder."""
     shutil.rmtree(scratch, ignore_errors=True)
-    os.mkdir(scratch)
+    os.makedirs(scratch)
     theirs, ours = os.pipe()
     pid = os.fork()
     if pid == 0:
@@ -156,6 +159,32 @@ pid, pipe = split_off(listed_half)
 os.close(pipe)
 found["listed_half"] = left(pid)
 
+
+# A second bridge opens the folder at the same moment, while the first one holds the collection.
+def second_bridge(_):
+    listdir = os.listdir
+    made = os.path.join(scratch, "backups")
+
+    def listing(folder):
+        if folder == made and is_written():
+            os.listdir = listdir
+            second = subprocess.run(BRIDGE, capture_output=True, check=True, input=OPEN, text=True)
+            assert not json.loads(second.stdout.splitlines()[1])["ok"], "the collection was open to a second bridge"
+        return listdir(folder)
+
+    os.listdir = listing
+
+
+plant()
+with subprocess.Popen(BRIDGE, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as first:
+    first.stdin.write(OPEN)
+    first.stdin.flush()
+    first.stdout.readline()
+    assert json.loads(first.stdout.readline())["ok"]
+    pid, pipe = split_off(second_bridge)
+    found["second_bridge"] = left(pid)
+    os.close(pipe)
+
 # Backups from years ago, of which Anki keeps the last one; one of the others cannot be removed, since
 # it is a folder.
 plant()
@@ -222,8 +251,6 @@ for name, prepare in CASES.items():
     os.close(pipe)
 
 # The bridge that opens the collection next removes what the killed one left, and nothing else.
-bridge = [sys.executable, "-I", os.path.join(PYTHON, "run.py")]
-request = json.dumps({"id": 1, "op": "configure", "args": {"folder": person}})
-subprocess.run(bridge, check=True, input=request + "\n", stdout=subprocess.DEVNULL, text=True)
+subprocess.run(BRIDGE, check=True, input=OPEN, stdout=subprocess.DEVNULL, text=True)
 found["opened_next"] = {"only_old": set(os.listdir(backups)) == OLD}
 print(json.dumps(found))

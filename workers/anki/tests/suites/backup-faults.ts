@@ -1,4 +1,4 @@
-// A backup never costs an old one that Anki keeps, whenever the bridge goes; an old one that cannot
+// A backup never costs an old one that Anki keeps, whenever the bridge goes or a second one comes; an old one that cannot
 // be removed stops nothing; and on another disk no half backup is seen. tests/backup_faults.py does
 // it, on Anki's own library and a collection made for it.
 import assert from "node:assert/strict";
@@ -24,6 +24,7 @@ const Found = Schema.Struct({
   another_disk: Schema.Struct({ copied: Left, full: Left, killed: Left }),
   kills: Schema.Record(Schema.String, Schema.Int),
   listed_half: Left,
+  second_bridge: Left,
   opened_next: Schema.Struct({ only_old: Schema.Boolean }),
   stuck: Schema.Struct({
     code: Schema.Int,
@@ -61,6 +62,16 @@ test("a bridge that goes while its folder is listed costs no old backup", () => 
     half: [],
     lost: 0,
     made: 0,
+    unfinished: 0,
+  });
+});
+
+test("a second bridge that opens the folder meanwhile costs neither the backup nor an old one", () => {
+  assert.deepEqual(found.second_bridge, {
+    code: 0,
+    half: [],
+    lost: 0,
+    made: 1,
     unfinished: 0,
   });
 });

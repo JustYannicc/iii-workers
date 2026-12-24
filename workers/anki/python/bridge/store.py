@@ -43,10 +43,11 @@ class Store:
             return self.describe()
         self.close()
         os.makedirs(os.path.join(folder, "backups"), exist_ok=True)
-        # Copies a dry run left when the process died in the middle of one; only the worker's own.
+        self.col = Collection(self.path_in(folder))
+        # Copies a dry run or a backup left when the process died in the middle of one; only the worker's
+        # own. After the collection is opened: until then another bridge may hold it, and be using them.
         shutil.rmtree(os.path.join(folder, ".scratch"), ignore_errors=True)
         backup.remove_unfinished(os.path.join(folder, "backups"))
-        self.col = Collection(self.path_in(folder))
         self.folder = folder
         self.sync_configured = sync_configured
         self.backed_up = False
