@@ -815,6 +815,7 @@ export const ingest = defineFunction({
     "Hands in records from a source that pushes, such as a phone client reading Health Connect or an Apple Health import. The provider is the calling worker, as the engine names it; a call from no worker is refused. Records are matched by key, so handing one in again updates it.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::ingest",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account: optional(
       AccountName,
@@ -893,6 +894,7 @@ export const sync = defineFunction({
     "Pulls every source now, from where each stopped, and keeps what changed: every worker on the engine that serves <provider>::health::pull. Runs on its own schedule too.",
   error: StoreUnavailable,
   id: "health::sync",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     providers: optional(
       Schema.Array(Provider).check(Schema.isMaxLength(50)),

@@ -1,5 +1,5 @@
 {
-  "backlog": [
-    "mcp-apps::mcp"
+  "exits": [
+    {"id":"mcp-apps::mcp","to":"nobody_else","why":"the door itself changes nothing and answers iii's http worker alone; each function it runs for an MCP host is put to the guard and the approval gate first"}
   ]
 }

@@ -134,6 +134,7 @@ export const watchJob = schedule(
     // A look by hand is offered (its description says so) and harmless: it runs early what the
     // schedule would run anyway.
     manual: "allow",
+    onBehalf: "nobody_else",
   },
   () =>
     Effect.gen(function* lookNow() {

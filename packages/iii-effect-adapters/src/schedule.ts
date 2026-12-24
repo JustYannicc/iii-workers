@@ -118,6 +118,12 @@ export interface ScheduleOptions<E> {
    */
   readonly manual?: "refuse" | "allow";
   /**
+   * The job's mark, as any contract's: it changes only the person's own things or the worker's own
+   * state, and reaches nobody. The one mark a job can carry, since no person is there at a tick to
+   * approve anything.
+   */
+  readonly onBehalf?: "nobody_else";
+  /**
    * For copies of the job in other namespaces, which each observe the same ticks: each fire is claimed
    * with `state::compare-and-set` in this slot, and only the winner runs.
    */
@@ -267,6 +273,7 @@ export const schedule = <E = never, R = never>(
     id: options.id,
     input: RunInput,
     output: RunOutput,
+    onBehalf: options.onBehalf,
     ...(options.error === undefined ? {} : { error: options.error }),
   });
   const once = missed === undefined || missed === "skip" ? undefined : missed;

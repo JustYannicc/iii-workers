@@ -125,7 +125,7 @@ The on-device stores (Health Connect on Android) have no server API: only an app
 
 ## Permissions
 
-Reads are open to agents. `health::ingest`, `health::sources::forget`, `health::everything::forget` and `health::sync` change the person's record or call their accounts, and need approval. Anything that can reach the engine can call iii's `database` functions on the `health` connection directly; deny `database::*` to agents and keep the engine where only trusted workers reach it.
+Reads and `health::sync`, which does early what the schedule does, are open to agents. `health::ingest` is for the worker of a source that pushes: agents may not call it. `health::sources::forget` and `health::everything::forget` delete the person's record and need approval. Anything that can reach the engine can call iii's `database` functions on the `health` connection directly; deny `database::*` to agents and keep the engine where only trusted workers reach it.
 
 ## Observability
 

@@ -1,7 +1,4 @@
 {
-  "backlog": [
-    "migros::watch::check"
-  ],
   "exits": [
     {"id":"migros::cart::add","to":"nobody_else","why":"Puts a product in the person's own cart; nothing is bought and nobody is told."},
     {"id":"migros::cart::remove","to":"nobody_else","why":"Takes a product out of the person's own cart; nothing is bought and nobody is told."},
@@ -12,6 +9,7 @@
     {"id":"migros::list::to-cart","to":"nobody_else","why":"Copies one of the person's own shopping lists into their cart; nothing is bought and nobody is told."},
     {"id":"migros::order::reorder","to":"nobody_else","why":"Copies a past order's products into the person's own cart; nothing is bought and nobody is told."},
     {"id":"migros::slot::unwatch","to":"nobody_else","why":"Ends a slot watch, the worker's own state; it reaches nobody."},
-    {"id":"migros::slot::watch","to":"nobody_else","why":"Starts a slot watch, the worker's own state; it reaches nobody."}
+    {"id":"migros::slot::watch","to":"nobody_else","why":"Starts a slot watch, the worker's own state; it reaches nobody."},
+    {"id":"migros::watch::check","to":"nobody_else","why":"looks at the person's own orders, cart and slot watches and raises the worker's own events; it orders nothing and changes nothing at the shop"}
   ]
 }
