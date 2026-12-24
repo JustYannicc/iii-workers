@@ -34,9 +34,13 @@ type Said =
 /**
  * What connect last showed of each account, by bridge, row and name, as far as this worker knows:
  * what it told, and when the bridge was asked for that, or what a sign-in it finished made connect
- * show (connected), and when. A change from that is told at once.
+ * show (connected), and when. A change from that is told at once. `said` is undefined once connect
+ * was answered on Check now: what it made of that is unknown, so the next look tells it afresh.
  */
-const told = new Map<string, { readonly said: Said; readonly at: number }>();
+const told = new Map<
+  string,
+  { readonly said: Said | undefined; readonly at: number }
+>();
 
 /**
  * Since when a bridge can say neither that an account works nor what it needs. Most of that passes
@@ -77,6 +81,19 @@ export const shownNothing = (
   Effect.sync(() => {
     const key = keyOf(bridge, service, account);
     told.delete(key);
+    unsaidSince.delete(key);
+  });
+
+/** Connect was answered how the account is, without a report: Check now, from what `seen` holds. */
+export const answeredConnect = (
+  { asked, bridge }: SeenLogins,
+  service: string,
+  account: string
+) =>
+  Effect.sync(() => {
+    const key = keyOf(bridge, service, account);
+    const at = Math.max(asked, told.get(key)?.at ?? asked);
+    told.set(key, { at, said: undefined });
     unsaidSince.delete(key);
   });
 

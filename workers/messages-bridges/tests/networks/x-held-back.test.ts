@@ -191,6 +191,21 @@ test("a sign-in that finishes as a held-back login is kept: ending it would only
   assert.ok(keeping.kept);
 });
 
+test("an account held back again after Check now said that it works is told at the next look", async () => {
+  const w = await onX();
+  const told = { ...row, kind: "held_by_service", ok: false } as const;
+  w.says(HELD);
+  await w.account();
+  w.says();
+  const works = await w.run(call(c.check, row), "connect");
+  assert.ok(works._tag === "Success", JSON.stringify(works));
+  assert.deepEqual(works.success, { works: true });
+  w.says(HELD);
+  await w.account();
+  await w.account();
+  assert.deepEqual(w.reports, [told, told]);
+});
+
 test("Check now tells connect each time that an account is held back, and answers that a signed-out one does not work", async () => {
   const w = await onX();
   const ask = async () => await w.run(call(c.check, row), "connect");
