@@ -13,8 +13,10 @@
 # google-contacts::photos::delete delete, or may, for good, and do not ask by themselves yet: keep
 # them in always_ask too. The writes Google's API does not offer (the trash, changes::undo,
 # other-contacts::delete, settings, delegates and file-as) refuse every call. Every other write
-# changes only the person's own address book and can be taken back; whether an agent's call of one
-# waits is up to the deployment's gate and its mode.
+# changes only the person's own address book. What people::update and ::update-many replace comes
+# back in their answer for them to put back, and what they could not put back they refuse to
+# replace; the others are undone by deleting what they made, naming it back or taking it out again.
+# Whether an agent's call of one waits is up to the deployment's gate and its mode.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

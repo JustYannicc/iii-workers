@@ -202,6 +202,8 @@ const cases: readonly Case[] = [
     call(modifyMembers, { add: [PERSON], group: GROUP, remove: [OTHER] }),
     [
       `GET /v1/contactGroups/Fr_1-a?${GROUP_FIELDS}&maxMembers=25000`,
+      `GET /v1/people/cAb_1-x?personFields=memberships&${CONTACT}`,
+      `GET /v1/people/c2?personFields=memberships&${CONTACT}`,
       "POST /v1/contactGroups/Fr_1-a/members:modify",
     ],
   ],

@@ -1,5 +1,6 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Google's Person, as the People API answers it, and how it becomes this worker's person.
+import { given } from "connect/service";
 import { Schema } from "effect";
 
 import type { Person, PersonDetails } from "./contracts/person.ts";
@@ -32,7 +33,10 @@ export const GooglePerson = Schema.Struct({
   addresses: Many({
     city: Text,
     country: Text,
+    countryCode: Text,
+    extendedAddress: Text,
     formattedValue: Text,
+    poBox: Text,
     postalCode: Text,
     region: Text,
     streetAddress: Text,
@@ -40,7 +44,7 @@ export const GooglePerson = Schema.Struct({
   }),
   biographies: Many({ contentType: Text, value: Text }),
   birthdays: Many({ date: GoogleDate, text: Text }),
-  emailAddresses: Many({ type: Text, value: Text }),
+  emailAddresses: Many({ displayName: Text, type: Text, value: Text }),
   events: Many({ date: GoogleDate, type: Text }),
   imClients: Many({ protocol: Text, type: Text, username: Text }),
   memberships: Many({
@@ -64,11 +68,30 @@ export const GooglePerson = Schema.Struct({
     honorificSuffix: Text,
     middleName: Text,
     phoneticFamilyName: Text,
+    phoneticFullName: Text,
     phoneticGivenName: Text,
+    phoneticHonorificPrefix: Text,
+    phoneticHonorificSuffix: Text,
     phoneticMiddleName: Text,
+    unstructuredName: Text,
   }),
   nicknames: Many({ value: Text }),
-  organizations: Many({ department: Text, name: Text, title: Text }),
+  organizations: Many({
+    costCenter: Text,
+    current: Schema.optionalKey(Schema.Boolean),
+    department: Text,
+    domain: Text,
+    endDate: GoogleDate,
+    fullTimeEquivalentMillipercent: Schema.optionalKey(Schema.Int),
+    jobDescription: Text,
+    location: Text,
+    name: Text,
+    phoneticName: Text,
+    startDate: GoogleDate,
+    symbol: Text,
+    title: Text,
+    type: Text,
+  }),
   phoneNumbers: Many({ type: Text, value: Text }),
   photos: Many({ default: Schema.optionalKey(Schema.Boolean), url: Text }),
   relations: Many({ person: Text, type: Text }),
@@ -143,17 +166,20 @@ const CONTENT_TYPES: Record<string, "text_plain" | "text_html"> = {
 
 const two = (value: number) => String(value).padStart(2, "0");
 
-/** A date as YYYY-MM-DD, --MM-DD without a year, or null without a month and day. */
+/** A date as YYYY-MM-DD, --MM-DD without a year, YYYY-MM or YYYY; null for none. Zero is unknown. */
 export const dateOf = (
   date: { year?: number; month?: number; day?: number } | undefined
 ) => {
-  if (date?.month === undefined || date.day === undefined) {
+  const { day = 0, month = 0, year = 0 } = date ?? {};
+  if (year === 0 && (month === 0 || day === 0)) {
     return null;
   }
-  const monthDay = `${two(date.month)}-${two(date.day)}`;
-  return date.year === undefined
-    ? `--${monthDay}`
-    : `${String(date.year).padStart(4, "0")}-${monthDay}`;
+  const parts = [
+    year === 0 ? "-" : String(year).padStart(4, "0"),
+    ...(month === 0 ? [] : [two(month)]),
+    ...(month === 0 || day === 0 ? [] : [two(day)]),
+  ];
+  return parts.join("-");
 };
 
 /** The etag of a saved contact's CONTACT source, which an update must match. */
@@ -174,6 +200,12 @@ const namePartsOf = (person: GooglePerson) => {
         phonetic_middle: name.phoneticMiddleName ?? null,
         prefix: name.honorificPrefix ?? null,
         suffix: name.honorificSuffix ?? null,
+        ...given({
+          phonetic_full: name.phoneticFullName,
+          phonetic_prefix: name.phoneticHonorificPrefix,
+          phonetic_suffix: name.phoneticHonorificSuffix,
+          unstructured: name.unstructuredName,
+        }),
       };
 };
 
@@ -187,6 +219,11 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
     region: each.region ?? null,
     street: each.streetAddress ?? null,
     type: each.type ?? null,
+    ...given({
+      country_code: each.countryCode,
+      extended: each.extendedAddress,
+      po_box: each.poBox,
+    }),
   })),
   biographies: primaryFirst(person.biographies).flatMap((each) =>
     each.value === undefined
@@ -214,7 +251,20 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
         ]
   ),
   custom_fields: primaryFirst(person.userDefined).flatMap((each) =>
-    each.key === undefined ? [] : [{ key: each.key, value: each.value ?? "" }]
+    each.key === undefined && each.value === undefined
+      ? []
+      : [{ key: each.key ?? "", value: each.value ?? "" }]
+  ),
+  emails: primaryFirst(person.emailAddresses).flatMap((each) =>
+    each.value === undefined
+      ? []
+      : [
+          {
+            type: each.type ?? null,
+            value: each.value,
+            ...given({ display_name: each.displayName }),
+          },
+        ]
   ),
   etag: etagOf(person),
   events: primaryFirst(person.events).map((each) => ({
@@ -228,6 +278,24 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
   }),
   name_parts: namePartsOf(person),
   nicknames: values(person.nicknames),
+  organizations: primaryFirst(person.organizations).map((each) => ({
+    department: each.department ?? null,
+    name: each.name ?? null,
+    title: each.title ?? null,
+    ...given({
+      cost_center: each.costCenter,
+      current: each.current,
+      domain: each.domain,
+      end_date: dateOf(each.endDate) ?? undefined,
+      full_time_millipercent: each.fullTimeEquivalentMillipercent,
+      job_description: each.jobDescription,
+      location: each.location,
+      phonetic_name: each.phoneticName,
+      start_date: dateOf(each.startDate) ?? undefined,
+      symbol: each.symbol,
+      type: each.type,
+    }),
+  })),
   relations: primaryFirst(person.relations).flatMap((each) =>
     each.person === undefined
       ? []

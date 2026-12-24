@@ -1,10 +1,11 @@
 // The handlers that change saved contacts. An update reads the contact first: Google wants the
 // contact's sources and etag sent back with the change (people.updateContact), and the read lets a
 // caller's etag refuse a change made since they looked.
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { bodyOf, hasMain, OURS } from "./body.ts";
+import { PartNotKept } from "./asks.ts";
+import { bodyOf, Entry, heldBy } from "./body.ts";
 import {
   Changed,
   createPeople,
@@ -15,7 +16,7 @@ import {
   updatePeople,
   updatePerson,
 } from "./contracts.ts";
-import type { ContactFields } from "./contracts.ts";
+import { ContactFields } from "./contracts/person.ts";
 import { letBackIn } from "./groups.ts";
 import { personAt } from "./people.ts";
 import {
@@ -52,42 +53,34 @@ export const changedSince =
       )
     );
 
-const Entry = Schema.Record(Schema.String, Schema.Json);
 const Entries = Schema.Array(Entry);
 
 /**
- * An entry as it is handed back: of what Google says about it, only that it is the main one, since
- * Google promises no order to tell that by.
+ * What the fields a change replaces hold now, as the change would give them. Fails with PartNotKept
+ * when a change could not put all of it back. Google leaves an empty field out; one it answers in
+ * another way fails, so that nothing unread is lost.
  */
-const handedBack = (
-  field: string,
-  { metadata, ...entry }: typeof Entry.Type
-): typeof Entry.Type =>
-  hasMain(field) &&
-  Predicate.hasProperty(metadata, "sourcePrimary") &&
-  metadata.sourcePrimary === true
-    ? { ...entry, metadata: { sourcePrimary: true } }
-    : entry;
-
-/**
- * What the fields a change replaces hold now, by the names the change gives them. Google leaves an
- * empty field out; one it answers in another way fails, so that nothing unread is lost.
- */
-const replacedIn = (raw: typeof Raw.Type, mask: readonly string[]) =>
-  Effect.all(
+const replacedIn = Effect.fnUntraced(function* replacedIn(
+  resourceName: string,
+  raw: typeof Raw.Type,
+  mask: readonly string[]
+) {
+  const held = yield* Effect.all(
     mask.map((field) =>
       Effect.succeed(raw[field] ?? []).pipe(
         service.as(Entries),
-        Effect.map(
-          (entries) =>
-            [
-              OURS.get(field) ?? field,
-              entries.map((entry) => handedBack(field, entry)),
-            ] as const
-        )
+        Effect.map((entries) => heldBy(field, entries))
       )
     )
-  ).pipe(Effect.map((fields) => Object.fromEntries(fields)));
+  );
+  const parts = held.flatMap(({ lost }) => lost);
+  if (parts.length > 0) {
+    return yield* new PartNotKept({ parts, resource_name: resourceName });
+  }
+  return yield* Effect.succeed(
+    Object.fromEntries(held.map(({ name, value }) => [name, value]))
+  ).pipe(service.as(ContactFields));
+});
 
 /** The groups a change takes the contact out of. */
 const leftBy = ({ labels }: Change, { memberships = [] }: GooglePerson) =>
@@ -124,7 +117,7 @@ const prepare = (account: string | undefined, change: Change) =>
     }
     const { body, mask } = bodyOf(change);
     return {
-      before: yield* replacedIn(raw, mask),
+      before: yield* replacedIn(change.resource_name, raw, mask),
       current,
       leaves: leftBy(change, current),
       mask,
@@ -212,6 +205,9 @@ export const updatePersonLive = implement(updatePerson, (input) =>
   })
 );
 
+/** Failures before the request went out. */
+const NOT_SENT = new Set(["AccountNotFound", "SignInRequired"]);
+
 /** Google's codes that leave open whether the change was made: its own errors and lost time. */
 const OPEN_CODES = new Set([1, 2, 4, 13, 14, 15]);
 
@@ -265,6 +261,7 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
     });
     if (changing.length === 0) {
       return {
+        batch_failure: null,
         before: [],
         people: unchanged.map((each) => detailsOf(each.current)),
         refused: [],
@@ -292,12 +289,30 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
             ),
           })
         ),
-        changedSince(changing.map((each) => each.name).join(", "))
+        Effect.map(({ updateResult = {} }) => ({
+          batch_failure: null,
+          updateResult,
+        })),
+        // Google does not say that a request it refuses as a whole wrote nothing, so the answer has
+        // to hand back what was there, which a failure could not.
+        Effect.catchIf(
+          (failure) => !NOT_SENT.has(failure._tag),
+          (failure) =>
+            Effect.succeed({
+              batch_failure: {
+                failure: failure._tag,
+                status:
+                  failure._tag === "ServiceRefused" ? failure.status : null,
+              },
+              updateResult: {},
+            })
+        )
       );
+    const updated = new Map(Object.entries(answer.updateResult));
     // In the order the contacts were given, whether they changed or not.
     const answered = new Map(
       [
-        ...Object.values(answer.updateResult ?? {}).flatMap((each) =>
+        ...[...updated.values()].flatMap((each) =>
           each.person === undefined ? [] : [detailsOf(each.person)]
         ),
         ...unchanged.map((each) => detailsOf(each.current)),
@@ -306,7 +321,7 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
     const results = changing.map(({ before, name }) => ({
       before: { fields: before, resource_name: name },
       name,
-      ...resultOf(answer.updateResult?.[name]),
+      ...resultOf(updated.get(name)),
     }));
     const refused = results.flatMap(({ code, name, result }) =>
       result === "refused" ? [{ code, resource_name: name }] : []
@@ -318,6 +333,7 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
       people: { refused: refused.length, unknown: unknown.length },
     });
     return {
+      batch_failure: answer.batch_failure,
       before: results.flatMap((each) =>
         each.result === "refused" ? [] : [each.before]
       ),

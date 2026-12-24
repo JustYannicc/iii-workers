@@ -53,11 +53,11 @@ test("the main number is the main one again, though Google turns the order round
   );
   assert.ok(changed._tag === "Success", JSON.stringify(changed));
   assert.deepEqual(changed.success.before, {
-    phones: [HOME, { ...WORK, ...MAIN }],
+    phones: [HOME, { ...WORK, main: true }],
   });
   await run(
     call(updatePerson, {
-      phones: [HOME, { ...WORK, main: true }],
+      ...changed.success.before,
       resource_name: "people/c7",
     })
   );

@@ -69,6 +69,22 @@ export class NoWayBack extends Schema.TaggedError<NoWayBack>()("NoWayBack", {
   }
 }
 
+/** A field to be replaced holds something no write could put back. Nothing was changed. */
+export class PartNotKept extends Schema.TaggedError<PartNotKept>()(
+  "PartNotKept",
+  {
+    parts: Schema.Array(Schema.String).annotate({
+      description:
+        "Each field to be replaced, and the part of it, as Google calls it, that this worker cannot write.",
+    }),
+    resource_name: Schema.String,
+  }
+) {
+  override get message() {
+    return `Nothing was changed: ${this.resource_name} holds something that could not be put back once it is replaced (${this.parts.join(", ")}). Leave that field out; the person can change it in Google Contacts.`;
+  }
+}
+
 /** What a write can fail with. */
 export const WriteFailure = Schema.Union([service.Failure, FieldNotTaken]);
 
