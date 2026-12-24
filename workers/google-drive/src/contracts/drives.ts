@@ -9,6 +9,7 @@ import {
   account,
   Deleted,
   Failure,
+  Fingerprint,
   Id,
   NextPage,
   PageInput,
@@ -156,12 +157,12 @@ const RULES = [
   [
     "domain_users_only",
     "nobody outside the organisation may have access",
-    "people outside the organisation may be given access",
+    "people outside the organisation may be given access, and whoever had it before gets it back",
   ],
   [
     "members_only",
     "only its members may open its files",
-    "people who are not members may be given its files",
+    "people who are not members may be given its files, and whoever had them before gets them back",
   ],
   [
     "sharing_folders_requires_organizer",
@@ -221,9 +222,10 @@ const withItsBin = (files: number | undefined) => {
   if (files === undefined) {
     return " and EVERY FILE in its bin";
   }
-  return files === 0
-    ? ", which is empty"
-    : ` and the ${files} files in its bin`;
+  if (files === 0) {
+    return ", which is empty";
+  }
+  return ` and the ${files === 1 ? "one file" : `${files} files`} in its bin`;
 };
 
 export const { contract: deleteDrive, describe: describeDeleteDrive } = asking({
@@ -233,6 +235,12 @@ export const { contract: deleteDrive, describe: describeDeleteDrive } = asking({
   id: "google-drive::drives::delete",
   input: Schema.Struct({
     ...named,
+    bin_fingerprint: Schema.optionalKey(
+      Fingerprint.annotate({
+        description:
+          "With files_in_bin: the fingerprint of the same answer. When other files are in the bin by then, nothing is deleted.",
+      })
+    ),
     files_in_bin: Schema.optionalKey(
       Schema.Int.annotate({
         description:
@@ -249,8 +257,10 @@ export const { contract: deleteDrive, describe: describeDeleteDrive } = asking({
     ),
     Schema.makeFilter(
       (input) =>
-        (input.files_in_bin === undefined) === (input.as_admin === true) ||
-        "files_in_bin is given unless as_admin is true"
+        ((input.files_in_bin === undefined) === (input.as_admin === true) &&
+          (input.bin_fingerprint === undefined) ===
+            (input.files_in_bin === undefined)) ||
+        "files_in_bin and bin_fingerprint are given unless as_admin is true"
     )
   ),
   line: (input) =>

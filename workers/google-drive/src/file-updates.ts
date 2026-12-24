@@ -6,7 +6,14 @@ import { heldTo } from "google-suite/asking";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { asNamed, othersHave, seenAt, theFolderNow } from "./as-read.ts";
+import {
+  asNamed,
+  driveName,
+  folderIds,
+  othersHave,
+  seenAt,
+  theFolderNow,
+} from "./as-read.ts";
 import { updateAnyFile, updateFile } from "./contracts.ts";
 import {
   ask,
@@ -33,10 +40,21 @@ const FileNow = Schema.Struct({
   contentRestrictions: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
+        ownerRestricted: Schema.optionalKey(Schema.Boolean),
         readOnly: Schema.optionalKey(Schema.Boolean),
         reason: Schema.optionalKey(Schema.String),
       })
     )
+  ),
+  downloadRestrictions: Schema.optionalKey(
+    Schema.Struct({
+      itemDownloadRestriction: Schema.optionalKey(
+        Schema.Struct({
+          restrictedForReaders: Schema.optionalKey(Schema.Boolean),
+          restrictedForWriters: Schema.optionalKey(Schema.Boolean),
+        })
+      ),
+    })
   ),
 });
 type Now = typeof FileNow.Type;
@@ -47,7 +65,7 @@ const nowAt = (account: Account, id: string) =>
     method: "GET",
     ...fileAt(id),
     query: {
-      fields: `${DETAIL_FIELDS.replace("contentRestrictions(readOnly)", "contentRestrictions(readOnly,reason)")},capabilities(canTrash,canUntrash)`,
+      fields: `${DETAIL_FIELDS.replace("contentRestrictions(readOnly)", "contentRestrictions(ownerRestricted,readOnly,reason)")},capabilities(canTrash,canUntrash),downloadRestrictions(itemDownloadRestriction)`,
       supportsAllDrives: true,
     },
   });
@@ -72,6 +90,24 @@ const mayRestore = ({ capabilities, driveId, ownedByMe, trashed }: Now) => {
     : capabilities?.canTrash === true;
 };
 
+/** The limits on downloads the file itself has, not those of its shared drive or its organisation. */
+const limitsOf = (was: Now) =>
+  was.downloadRestrictions?.itemDownloadRestriction ?? {};
+
+const allowed = <A>(limited: boolean | undefined, unsaid: A) =>
+  limited === undefined ? unsaid : !limited;
+
+/** Whether only the owner may take the file's lock off; null where Drive does not say. */
+const isOwnersLock = ({ contentRestrictions = [] }: Now) => {
+  if (contentRestrictions.some((each) => each.ownerRestricted === true)) {
+    return true;
+  }
+  const isUnsaid = contentRestrictions.some(
+    (each) => each.readOnly === true && each.ownerRestricted === undefined
+  );
+  return isUnsaid ? null : false;
+};
+
 interface Change {
   readonly description?: string | undefined;
   readonly editors_can_share?: boolean | undefined;
@@ -93,13 +129,16 @@ interface Move {
 const IN_BIN_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** The change in Drive's own fields. */
-const bodyOf = (change: Change) =>
+const bodyOf = (was: Now, change: Change) =>
   given({
     contentRestrictions:
       change.locked === undefined
         ? undefined
         : [
             given({
+              // A lock written anew replaces the old one: the owner's stays the owner's.
+              ownerRestricted:
+                change.locked && isOwnersLock(was) === true ? true : undefined,
               readOnly: change.locked,
               // Drive keeps a reason only on a lock.
               reason: change.locked ? change.lock_reason : undefined,
@@ -120,18 +159,25 @@ const bodyOf = (change: Change) =>
 /** What the change changed, as it was: the fields it gives, and no other. */
 const beforeOf = (was: Now, change: Change, move: Move | undefined) => {
   const before = detailed(was);
+  const { restrictedForReaders, restrictedForWriters } = limitsOf(was);
   const lock = (was.contentRestrictions ?? []).find(
     (each) => each.readOnly === true
   );
   return given({
     description:
       change.description === undefined ? undefined : before.description,
+    editors_can_copy:
+      change.viewers_can_copy === undefined
+        ? undefined
+        : allowed(restrictedForWriters, null),
     editors_can_share:
       change.editors_can_share === undefined
         ? undefined
         : before.editors_can_share,
     folder_color:
       change.folder_color === undefined ? undefined : before.folder_color,
+    lock_owner_only:
+      change.locked === undefined ? undefined : isOwnersLock(was),
     lock_reason:
       change.locked === undefined ? undefined : (lock?.reason ?? null),
     locked: change.locked === undefined ? undefined : before.locked,
@@ -142,7 +188,7 @@ const beforeOf = (was: Now, change: Change, move: Move | undefined) => {
     viewers_can_copy:
       change.viewers_can_copy === undefined
         ? undefined
-        : before.viewers_can_copy,
+        : allowed(restrictedForReaders, before.viewers_can_copy),
   });
 };
 
@@ -156,7 +202,7 @@ const send = Effect.fnUntraced(function* send(
   const remove = move?.remove ?? [];
   const made = yield* ask(DriveFileDetails, {
     account,
-    body: bodyOf(change),
+    body: bodyOf(was, change),
     method: "PATCH",
     ...fileAt(was.id),
     query: {
@@ -206,6 +252,22 @@ const onlyOwn = Effect.fnUntraced(function* onlyOwn(
       `others have the file, and this changes what they may do with it: ${ASKS}`
     );
   }
+  // Google's older field for downloads, the one sent, speaks of viewers and changes editors too.
+  if (
+    input.viewers_can_copy !== undefined &&
+    limitsOf(was).restrictedForWriters !== false
+  ) {
+    return yield* refuse(
+      403,
+      `its editors may not download it either, or Drive does not say, and that could not be set back: ${ASKS}`
+    );
+  }
+  if (input.locked !== undefined && isOwnersLock(was) !== false) {
+    return yield* refuse(
+      403,
+      `only its owner may take its lock off, or Drive does not say, and that could not be set back: ${ASKS}`
+    );
+  }
   // Out of the bin nobody loses anything.
   if (input.trashed === true && !mayRestore(was)) {
     return yield* refuse(
@@ -237,12 +299,12 @@ const onlyOwn = Effect.fnUntraced(function* onlyOwn(
 export const updateFileLive = implement(updateFile, (input) =>
   Effect.gen(function* update() {
     const was = yield* nowAt(input.account, input.id);
-    const [to] = input.add_parents ?? [];
+    const { account, add_parents = [], remove_parents = [] } = input;
+    const [to] = yield* folderIds(account, add_parents);
+    const removed = yield* folderIds(account, remove_parents);
     const parents = was.parents ?? [];
-    const leaves = to === undefined ? (input.remove_parents ?? []) : parents;
-    if (
-      (input.remove_parents ?? []).some((folder) => !parents.includes(folder))
-    ) {
+    const leaves = to === undefined ? removed : parents;
+    if (removed.some((folder) => !parents.includes(folder))) {
       return yield* refuse(
         409,
         "the file is not in the folder remove_parents names"
@@ -257,6 +319,9 @@ export const updateFileLive = implement(updateFile, (input) =>
     return yield* send(input.account, was, input, move);
   })
 );
+
+const nameOfDrive = (account: Account, id: string | undefined) =>
+  id === undefined ? Effect.succeed(id) : driveName(account, id);
 
 export const updateAnyFileLive = implement(updateAnyFile, (input) =>
   Effect.gen(function* updateAny() {
@@ -274,13 +339,19 @@ export const updateAnyFileLive = implement(updateAnyFile, (input) =>
       return yield* send(input.account, was, input, undefined);
     }
     const to = yield* theFolderNow(input.account, to_folder);
+    const isWithin = was.driveId === to.driveId;
+    const leaves = isWithin
+      ? undefined
+      : yield* nameOfDrive(input.account, was.driveId);
+    const gets = isWithin
+      ? undefined
+      : yield* nameOfDrive(input.account, to.driveId);
     yield* heldTo(
-      "whether it belongs to the organisation from then on",
-      input.to_organisation ===
-        (to.driveId !== undefined && was.driveId === undefined)
+      "whose it is then: the shared drive it leaves or goes to",
+      input.from_drive === leaves && input.to_drive === gets
     );
     const parents = was.parents ?? [];
-    if (parents.includes(to_folder.id)) {
+    if (parents.includes(to.id)) {
       return yield* refuse(409, "the file is in that folder already");
     }
     const [from] = parents;
@@ -288,7 +359,7 @@ export const updateAnyFileLive = implement(updateAnyFile, (input) =>
       from === undefined ? null : (yield* seenAt(input.account, from)).name;
     yield* heldTo("the folder it is in", name === input.from_folder);
     return yield* send(input.account, was, input, {
-      add: to_folder.id,
+      add: to.id,
       remove: parents,
     });
   })

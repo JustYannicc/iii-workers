@@ -6,10 +6,13 @@ import { whole } from "./words.ts";
 /**
  * Each sign that may be an address's, in another width too, with what stands right before it and
  * right after it. What stands after goes on to a space or a mark no domain has, so an address is
- * never taken for one that ends sooner. U+FEFF counts as a space in a pattern, but nobody sees it.
+ * never taken for one that ends sooner. Curly quotes and long dashes are such marks, an ellipsis is
+ * not: it may be read as dots. U+FEFF counts as a space in a pattern, but nobody sees it.
  */
 const SIGNS =
-  /(?<!\uFEFF|[^\s@＠﹫<>()[\]",;:])(?<before>(?:\uFEFF|[^\s@＠﹫<>()[\]",;:])*)(?<sign>[@＠﹫])(?=(?<after>(?:\uFEFF|[^\s!-,/:-@[-^`{-~])*))/gu;
+  /(?<!\uFEFF|[^\s@＠﹫<>()[\]",;:])(?<before>(?:\uFEFF|[^\s@＠﹫<>()[\]",;:])*)(?<sign>[@＠﹫])(?=(?<after>(?:\uFEFF|[^\s!-,/:-@[-^`{-~’‘“”„‚«»–—])*))/gu;
+/** A quote's opening mark, or a dash, right before an address: none of its name. */
+const OPENING = /^[’‘“”„‚«»–—]+/u;
 /** A domain in plain letters. A dot or a dash that a sentence puts behind it is none of it. */
 const DOMAIN =
   /^(?<domain>[A-Za-z0-9]+(?:-+[A-Za-z0-9]+)*(?:\.[A-Za-z0-9]+(?:-+[A-Za-z0-9]+)*)+)[.-]*$/u;
@@ -31,7 +34,7 @@ const addressesIn = (text: string): readonly string[] | undefined => {
     if (!SPACE.test(text.charAt(at - 1)) && !SPACE.test(text.charAt(at + 1))) {
       const domain = DOMAIN.exec(after)?.groups?.domain;
       // Of two addresses with only a mark between them, the second begins where the first ends.
-      const name = text.slice(Math.max(index, end), at);
+      const name = text.slice(Math.max(index, end), at).replace(OPENING, "");
       if (sign !== "@" || name === "" || domain === undefined) {
         return undefined;
       }
