@@ -1,7 +1,7 @@
 // The functions that change text: in a shape or a table cell, across the deck, its paragraphs,
 // and a slide's speaker notes.
 import { Schema } from "effect";
-import { change, closed } from "google-suite/asking";
+import { change, closed, IN_HISTORY } from "google-suite/asking";
 
 import {
   account,
@@ -45,6 +45,7 @@ export const deleteText = change({
     presentation_id: editedPresentationId,
     ...textRange,
   }),
+  keeps: IN_HISTORY,
   output: Changed,
 });
 
@@ -67,6 +68,7 @@ export const replaceText = change({
       })
     ),
   }),
+  keeps: IN_HISTORY,
   output: Schema.Struct({
     ...Changed.fields,
     occurrences_changed: Schema.Int,

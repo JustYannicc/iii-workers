@@ -1,7 +1,7 @@
 // The functions that change a presentation's slides and elements. Each is one
 // presentations.batchUpdate, which Google applies whole or not at all.
 import { Schema } from "effect";
-import { change } from "google-suite/asking";
+import { change, IN_HISTORY } from "google-suite/asking";
 
 import { GoogleRequest } from "./requests.ts";
 import {
@@ -126,6 +126,7 @@ export const deleteObject = change({
     presentation_id: editedPresentationId,
     required_revision_id: requiredRevisionId,
   }),
+  keeps: IN_HISTORY,
   output: Changed,
 });
 
