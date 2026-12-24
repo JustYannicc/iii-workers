@@ -54,8 +54,8 @@ Every function takes `account`, the name of a connected Miro account, and uses t
 | `miro::boards::read` | Everything on a board as text, frame by frame, with the items behind it; up to `max_items` (1000) |
 | `miro::items::list` | One page of a board's items, optionally of one type |
 | `miro::items::get` | One item |
-| `miro::sticky-notes::create` | Puts a sticky note on a board (writes) |
-| `miro::texts::create` | Puts text on a board (writes) |
+| `miro::sticky-notes::create` | Puts a sticky note on a board; asks the person |
+| `miro::texts::create` | Puts text on a board; asks the person |
 
 An item's `text` is what it says as plain text: Miro keeps a note's words as HTML, and the worker removes the markup. A card's text is its title and description, a frame's its title, an image's or document's its title; `url` is where an embed points; for an image or document it is the file in Miro's API, which opens only through the account, not in a browser. Reading a board takes one request per 50 items, so a big board takes a while.
 
@@ -74,11 +74,13 @@ pnpm call miro::boards::read '{"board_id":"uXjVOD6Lu8c="}'
 | `SignInRequired` | Miro ended the sign-in, or the app was removed from the team | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Miro or connect could not be reached | Try again later |
 | `ServiceRefused` | Miro answered with an error, such as a board the account cannot see | Read its `reason` |
+| `NeedsPersonApproval` | A note or text without the person's approval of exactly this call; nothing was sent | Ask in a way the person can approve |
+| `NotAsApproved` | The board is not called what the call says any more; nothing was put on it | Read it again with `miro::boards::get` and ask with its name now |
 | `UnexpectedAnswer` | Miro answered with something this worker cannot read | For a note or text, look at the board before sending it again: it may be there |
 
 ## Permissions
 
-The five reads change nothing, so agents may call them without approval. `miro::sticky-notes::create` and `miro::texts::create` write in the person's name where everyone on the board sees it, and need approval.
+The five reads change nothing, so agents may call them without approval. `miro::sticky-notes::create` and `miro::texts::create` write in the person's name where everyone on the board sees it, and this worker cannot take back what it put there: each runs only on the person's approval of exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). A call carries the board's name, so the person reads which board it is; one called otherwise by then is left alone (`NotAsApproved`). Put both in approval-gate's `always_ask`.
 
 ## What it leaves out
 
@@ -91,5 +93,5 @@ Miro's REST API has about 180 operations. This worker has the ones a person read
 | `src/service.ts` | How Miro signs people in, whose a token is, and the shape of an id |
 | `src/contracts.ts` | The functions' contracts and the shapes of a board and an item |
 | `src/answers.ts` | What Miro answers, and how it becomes a board, an item and a board's text |
-| `src/functions.ts` | The handlers |
+| `src/functions.ts`, `src/lines.ts` | The handlers, and the line the person approves |
 | `tests/` | The handlers against a stand-in for connect |

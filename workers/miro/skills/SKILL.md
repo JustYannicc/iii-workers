@@ -16,7 +16,7 @@ It needs `connect` running on the same engine and at least one connected Miro ac
 - A person names a board but not its link: find it with `miro::boards::list` and a `query`.
 - A person gives a board's link: the id is the part after `/board/`, such as `uXjVOD6Lu8c=`.
 - A person wants one kind of item, such as every sticky note: `miro::items::list` with `type`.
-- A person asks to put a note or a line of text on a board: `miro::sticky-notes::create` or `miro::texts::create`. Without `x` and `y` it lands at the board's centre; with `frame_id` it lands in that frame.
+- A person asks to put a note or a line of text on a board: `miro::sticky-notes::create` or `miro::texts::create`, with the board's name from `miro::boards::get`; the person approves each. Without `x` and `y` it lands at the board's centre; with `frame_id` it lands in that frame.
 - A function fails with `AccountNotFound` or `SignInRequired`: both carry a `sign_in_url`. Give that link to the person; nothing else fixes it.
 - A create fails with `UnexpectedAnswer` or times out: read the board before sending it again, because the note may be there.
 

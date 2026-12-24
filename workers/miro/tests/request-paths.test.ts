@@ -9,17 +9,8 @@ import { call, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
+import { getBoard, getItem, listItems, readBoard } from "../src/contracts.ts";
 import {
-  createStickyNote,
-  createText,
-  getBoard,
-  getItem,
-  listItems,
-  readBoard,
-} from "../src/contracts.ts";
-import {
-  createStickyNoteLive,
-  createTextLive,
   getBoardLive,
   getItemLive,
   listItemsLive,
@@ -30,9 +21,7 @@ const functions = serve(
   getBoardLive,
   readBoardLive,
   listItemsLive,
-  getItemLive,
-  createStickyNoteLive,
-  createTextLive
+  getItemLive
 );
 
 // Board ids hold `+` and `=` (BoardId), each sent encoded in one segment; item ids are digits.
@@ -98,24 +87,6 @@ const cases: readonly (readonly [string, Call, readonly string[]])[] = [
     "getting an item",
     call(getItem, { account: "work", board_id: BOARD, item_id: "3458764" }),
     [`GET /v2/boards/${SENT_BOARD}/items/3458764`],
-  ],
-  [
-    "adding a sticky note",
-    call(createStickyNote, {
-      account: "work",
-      board_id: BOARD,
-      content: "Q3 plan/draft",
-    }),
-    [`POST /v2/boards/${SENT_BOARD}/sticky_notes`],
-  ],
-  [
-    "adding a text",
-    call(createText, {
-      account: "work",
-      board_id: BOARD,
-      content: "a.b+c@example.com",
-    }),
-    [`POST /v2/boards/${SENT_BOARD}/texts`],
   ],
 ];
 

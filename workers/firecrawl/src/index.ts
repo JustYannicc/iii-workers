@@ -4,7 +4,12 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { cancelCrawlLive, getCrawlLive, startCrawlLive } from "./crawls.ts";
+import {
+  cancelCrawlLive,
+  describeCrawlLive,
+  getCrawlLive,
+  startCrawlLive,
+} from "./crawls.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { extractLive, getCreditsLive, mapLive, searchLive } from "./web.ts";
@@ -24,7 +29,7 @@ runMain(
     serve(searchLive, mapLive, startCrawlLive, getCrawlLive).pipe(
       Layer.provide(settings.layer)
     ),
-    serve(extractLive, getCreditsLive, cancelCrawlLive),
+    serve(extractLive, getCreditsLive, cancelCrawlLive, describeCrawlLive),
     service.registered
   ).pipe(Layer.provide(worker))
 );

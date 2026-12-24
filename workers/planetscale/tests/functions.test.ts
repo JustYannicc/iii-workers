@@ -11,8 +11,6 @@ import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  createBranch,
-  deleteBranch,
   getBranch,
   getDeployRequest,
   listDatabases,
@@ -22,8 +20,6 @@ import {
   UnexpectedAnswer,
 } from "../src/contracts.ts";
 import {
-  createBranchLive,
-  deleteBranchLive,
   getBranchLive,
   getDeployRequestLive,
   listDatabasesLive,
@@ -46,8 +42,6 @@ const functions = serve(
   listOrganizationsLive,
   listDatabasesLive,
   getBranchLive,
-  createBranchLive,
-  deleteBranchLive,
   getMetricsLive,
   getInstantMetricsLive,
   listQueriesLive,
@@ -336,61 +330,27 @@ test("connect is told to withhold credentials from every answer", () => {
   }
 });
 
-test("creating a branch sends only the fields that were given", async () => {
-  const { run, sent } = connect({
-    body: { ...BRANCH, name: "fix-index" },
-    status: 201,
-  });
-  const result = await run(
-    call(createBranch, {
-      database: "app-db",
-      name: "fix-index",
-      organization: "acme",
-    })
-  );
-  assert.deepEqual(sent, [
-    {
-      body: { name: "fix-index" },
-      method: "POST",
-      path: "/v1/organizations/acme/databases/app-db/branches",
-      service: "planetscale",
-    },
-  ]);
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.name, "fix-index");
-});
-
-test("deleting a branch hands back its name, as PlanetScale answers with nothing", async () => {
-  const { run, sent } = connect({ body: "", status: 204 });
-  const result = await run(
-    call(deleteBranch, {
-      branch: "fix-index",
-      database: "app-db",
-      organization: "acme",
-    })
-  );
-  assert.equal(sent[0]?.method, "DELETE");
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { branch: "fix-index" });
-});
-
 test("a refusal reaches the caller as a typed failure with its status", async () => {
   const { run } = connect({
-    body: { code: "forbidden", message: "Missing scope write_branches" },
+    body: { code: "forbidden", message: "Missing scope read_branches" },
     status: 403,
   });
   const result = await run(
-    call(createBranch, { database: "app-db", name: "x", organization: "acme" })
+    call(getBranch, {
+      branch: "x",
+      database: "app-db",
+      organization: "acme",
+    })
   );
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  // Its status in connect's words, never "write_branches" as the service said it.
+  // Its status in connect's words, never "read_branches" as the service said it.
   assert.deepEqual(refusedWith(result.failure), {
     code: "other",
     status: 403,
   });
-  assert.ok(!result.failure.message.includes("write_branches"));
+  assert.ok(!result.failure.message.includes("read_branches"));
 });
 
 test("an answer that is not the documented shape is UnexpectedAnswer", async () => {

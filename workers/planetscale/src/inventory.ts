@@ -4,10 +4,15 @@ import { given } from "connect/service";
 // is one request through connect, decoded with the contract's schema.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
+  newBranch,
+  branchDeletion,
   createBranch,
   deleteBranch,
+  describeCreateBranch,
+  describeDeleteBranch,
   getBranch,
   getChange,
   getDatabase,
@@ -22,6 +27,7 @@ import {
   listOrganizations,
   listParameters,
   listRoles,
+  NotAsApproved,
 } from "./contracts.ts";
 import {
   branches,
@@ -113,6 +119,7 @@ export const createBranchLive = implement(
   createBranch,
   ({ account, organization, database, ...fields }) =>
     Effect.gen(function* createBranchHandler() {
+      yield* requirePersonApproval(createBranch);
       yield* note({ branch: fields.name, database, organization });
       return yield* planetscale
         .send({
@@ -128,9 +135,17 @@ export const createBranchLive = implement(
 // PlanetScale answers a deletion with nothing; the branch's name is handed back.
 export const deleteBranchLive = implement(
   deleteBranch,
-  ({ account, ...where }) =>
+  ({ account, production, ...where }) =>
     Effect.gen(function* deleteBranchHandler() {
+      yield* requirePersonApproval(deleteBranch);
       yield* note(where);
+      const now = yield* readBranch({ account, at: branchOf(where), where });
+      if (now.production !== production) {
+        return yield* new NotAsApproved({
+          branch: where.branch,
+          production: now.production,
+        });
+      }
       yield* planetscale.send({
         account,
         method: "DELETE",
@@ -138,6 +153,15 @@ export const deleteBranchLive = implement(
       });
       return { branch: where.branch };
     })
+);
+
+export const describeCreateBranchLive = implementDescription(
+  describeCreateBranch,
+  newBranch.line
+);
+export const describeDeleteBranchLive = implementDescription(
+  describeDeleteBranch,
+  branchDeletion.line
 );
 
 export const listChangesLive = implement(

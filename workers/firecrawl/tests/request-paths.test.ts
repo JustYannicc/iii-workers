@@ -16,7 +16,6 @@ import { settings } from "../src/settings.ts";
 const functions = serve(getCrawlLive, cancelCrawlLive).pipe(
   Layer.provide(
     settings.of({
-      crawl_pages: 50,
       crawl_pages_most: 200,
       crawl_read_pages: 2,
       map_links: 500,
