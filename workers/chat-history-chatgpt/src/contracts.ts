@@ -16,7 +16,7 @@ export const { forgetExports } = chatgpt;
 
 export const onExportUploaded = defineFunction({
   description:
-    "Imports an export when one is uploaded under the prefix (the importOnUpload setting). It observes the storage worker's storage::on-object-created for the bucket.",
+    "Imports an export when one is uploaded under the prefix (the importOnUpload setting), and deletes its file once every conversation in it could be read (deleteAfterImport). It observes the storage worker's storage::on-object-created for the bucket.",
   id: "chat-history-chatgpt::on-export-uploaded",
   // The storage worker's own event, which holds more than this worker reads: open to other fields.
   input: ObjectCreated,

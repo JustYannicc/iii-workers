@@ -25,7 +25,7 @@ iii call chat-history::search query="sourdough starter smells like acetone"
 iii call chat-history::read conversationId=… fromMessage=…
 ```
 
-Each new export replaces what changed, adds what is new, and removes what you deleted in ChatGPT. An export uploaded before the one last imported is refused with `OlderExport`: it would put old text over newer. To bring it in anyway, upload it again.
+Each new export replaces what changed, adds what is new, and removes what you deleted in ChatGPT. An export uploaded before the one last imported, or before one being imported, is refused with `OlderExport`: it would put old text over newer. To bring it in anyway, upload it again.
 
 ## Configuration
 
@@ -51,7 +51,7 @@ Where the index lives is the host's business, read once at start: `CHAT_HISTORY_
 | `chat-history::search` | Conversations by words in titles and messages, and by meaning when on; source and dates narrow it | `InvalidDate`, `NoWords`, `MeaningUnavailable` |
 | `chat-history::read` | One conversation's messages, a page at a time, or from a hit's message | `NotFound` |
 | `chat-history::list` | Conversations, most recently active first | `InvalidDate` |
-| `chat-history::status` | Per source: running or not, how it is connected, the exports it holds; what the index holds and how fresh |  |
+| `chat-history::status` | Per source: running or not, how it is connected, the exports it holds; what the index holds and how fresh, and what the last import left out |  |
 | `chat-history::import` | Has a source bring in its conversations, from an export uploaded no earlier than the one last imported | `NoSource`, `ImportFailed`, `OlderExport` |
 | `chat-history::forget` | Removes one conversation from this index, off the disk; the assistant keeps it | `NotFound` |
 | `chat-history::forget-all` | Empties this index of a source (or every source), stops imports of it still running, and has the sources delete their stored exports; names any it could not reach |  |
@@ -105,17 +105,17 @@ Removing a conversation from this index and deleting it in the assistant are two
 - `chat-history::forget-all` empties the index of one source or of all of them, with their import records, stops any import of them still running, and has each source delete the exports it holds (ChatGPT's source: every export under its prefix in the storage bucket). A source it cannot reach is named in `notReached`, its exports still there.
 - Deleting in the assistant would be `chat-history::delete` and `delete-all`, which refuse for now.
 
-What is forgotten is gone from the disk, not only from the tables: SQLite's `secure_delete` overwrites freed pages, the full-text indexes use FTS5's `secure-delete` so a deleted row's words leave the index at once, and the write-ahead log is checkpointed and truncated after every forget. A test reads every table and the raw files after a forget and finds none of the conversation's words. ChatGPT's source also deletes the export file once all of it is imported (its setting `deleteAfterImport`, on by default), with the pictures and files in it, which the index does not keep; `chat-history::import` answers how many there were (`notKept`).
+What is forgotten is gone from the disk, not only from the tables: SQLite's `secure_delete` overwrites freed pages, the full-text indexes use FTS5's `secure-delete` so a deleted row's words leave the index at once, and the write-ahead log is checkpointed and truncated after every forget. A test reads every table and the raw files after a forget and finds none of the conversation's words. ChatGPT's source also deletes the export file once every conversation in it could be read (its setting `deleteAfterImport`, on by default). What the index does not keep goes with it: pictures and files, other versions of edited questions and answers, reasoning, and what went to and from tools. `chat-history::import` answers how much of the first two there was, and how much the assistant sent to a tool (`notKept`), and `chat-history::status` keeps it for the last import, an upload's too.
 
 ## Sources
 
 A source is a worker named `chat-history-<source>` that serves the contracts `sourceContracts("<source>")` from `chat-history/contracts` gives it:
 
 - `chat-history-<source>::describe`: how it reaches the assistant (`export` or `live`), and the exports it holds. The layer finds sources by this id in the engine's function list, as `judge` finds its providers.
-- `chat-history-<source>::import`: reads the assistant's conversations and hands them to the index through `chat-history::ingest::begin`, `ingest::add` in batches, and `ingest::finish`. It tells `ingest::begin` when the export was uploaded (`uploadedAt`), and fails with `OlderExport`, before reading anything, when that is before the `notBefore` it was given.
+- `chat-history-<source>::import`: reads the assistant's conversations and hands them to the index through `chat-history::ingest::begin`, `ingest::add` in batches, and `ingest::finish`. It tells `ingest::begin` when the export was uploaded (`uploadedAt`), and fails with `OlderExport`, before reading anything, when that is before the `notBefore` it was given, or when `ingest::begin` says so. A conversation of which it could not read a part it hands over as `incomplete` and counts in `skipped`; it keeps the export then.
 - `chat-history-<source>::forget-exports`: deletes the exports it holds.
 
-The index replaces a changed conversation whole, keeps an unchanged one, and on `finish` removes those a whole import no longer has (the source says when it is not whole). One import per source is open at a time: a new one replaces an older one still open, whose next call answers `ImportGone`, so an older import never removes what a newer one brought in. `chat-history::import` waits up to 30 minutes for the source.
+The index replaces a changed conversation whole, keeps an unchanged one, and on `finish` removes those a whole import no longer has (the source says when it is not whole). A copy that is `incomplete` goes in only where there is none, and an import with anything `skipped` removes nothing. One import per source is open at a time: a new one replaces one still open, whose next call answers `ImportGone`. `ingest::begin` refuses an export uploaded before the one last imported or before the one still open (`OlderExport`), so an older export never undoes a newer one, whichever is read first. A source that reads the assistant itself gives the time it began to read. `chat-history::import` waits up to 30 minutes for the source.
 
 ## Why its own SQLite file
 

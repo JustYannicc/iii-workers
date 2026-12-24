@@ -20,7 +20,7 @@ export const ImportInput = Schema.Struct({
   file: ExportFile,
   keepMissing: optional(
     Schema.Boolean,
-    "Keep conversations the export no longer has. Unless given: false for a whole export, true for one part of a split export or one with entries that could not be read."
+    "true keeps the conversations the export no longer has. They stay in any case for one part of a split export or one of which something could not be read."
   ),
   notBefore: optional(
     Count,

@@ -22,6 +22,7 @@ const CENTRAL_ENTRY = 46;
 /** The least a local entry header takes, before its name and extra field. */
 const LOCAL_HEADER = 30;
 
+/** Why, without the name of an entry: it can be the name of a file the person sent. */
 export class ZipUnreadableError extends Error {
   override readonly name = "ZipUnreadableError";
 }
@@ -129,7 +130,9 @@ const entriesOf = (directory: Buffer, count: number, size: number): Entry[] => {
       sizes.localOffset + LOCAL_HEADER > size ||
       sizes.compressedSize > size - sizes.localOffset
     ) {
-      throw new ZipUnreadableError(`${name} is stated larger than the archive`);
+      throw new ZipUnreadableError(
+        "an entry is stated larger than the archive"
+      );
     }
     entries.push({ method: directory.readUInt16LE(at + 10), name, ...sizes });
     at += CENTRAL_ENTRY + nameLength + extraLength + commentLength;
@@ -215,7 +218,7 @@ export const openZip = async (file: string) => {
     ): Promise<Buffer> => {
       if (entry.size > maxBytes) {
         throw new ZipUnreadableError(
-          `${entry.name} is too large to read in one piece`
+          "an entry is too large to read in one piece"
         );
       }
       const header = await read(entry.localOffset, 30);
@@ -228,14 +231,14 @@ export const openZip = async (file: string) => {
         header.readUInt16LE(26) +
         header.readUInt16LE(28);
       if (entry.method === 0 && entry.compressedSize !== entry.size) {
-        throw new ZipUnreadableError(`${entry.name} is not the size it states`);
+        throw new ZipUnreadableError("an entry is not the size it states");
       }
       if (
         entry.method === 8 &&
         entry.compressedSize > deflatedAtMost(entry.size)
       ) {
         throw new ZipUnreadableError(
-          `${entry.name} is stated larger compressed than it can be`
+          "an entry is stated larger compressed than it can be"
         );
       }
       const raw = await read(start, entry.compressedSize);
@@ -250,9 +253,7 @@ export const openZip = async (file: string) => {
             maxOutputLength: Math.max(1, Math.min(maxBytes, entry.size)),
           });
           if (inflated.length !== entry.size) {
-            throw new ZipUnreadableError(
-              `${entry.name} is not the size it states`
-            );
+            throw new ZipUnreadableError("an entry is not the size it states");
           }
           return inflated;
         } catch (error) {
@@ -260,7 +261,7 @@ export const openZip = async (file: string) => {
             throw error;
           }
           throw new ZipUnreadableError(
-            `${entry.name} inflates past the size it states`
+            "an entry inflates past the size it states"
           );
         }
       }
@@ -277,7 +278,7 @@ export const openZip = async (file: string) => {
       read: async (name: string, maxBytes: number) => {
         const entry = entries.find((candidate) => candidate.name === name);
         if (entry === undefined) {
-          throw new ZipUnreadableError(`no entry named ${name}`);
+          throw new ZipUnreadableError("it has no such entry");
         }
         return await contents(entry, maxBytes);
       },

@@ -104,7 +104,7 @@ export const statusLive = implement(status, () =>
           lastImport:
             row?.lastImport === null || row === undefined
               ? null
-              : { at: iso(row.lastImport.at), file: row.lastImport.file },
+              : { ...row.lastImport, at: iso(row.lastImport.at) },
           messages: row?.messages ?? 0,
           newest:
             row?.newest === null || row === undefined ? null : iso(row.newest),
@@ -136,15 +136,10 @@ export const importLive = implement(importConversations, (input) =>
     log.set({ import: { source } });
     const { store } = yield* Index;
     const notBefore = store.lastUpload(source);
+    const { source: _source, ...asked } = input;
     const result = yield* call(
       contractsOf(source).import,
-      {
-        ...(input.file === undefined ? {} : { file: input.file }),
-        ...(input.keepMissing === undefined
-          ? {}
-          : { keepMissing: input.keepMissing }),
-        ...(notBefore === null ? {} : { notBefore }),
-      },
+      notBefore === null ? asked : { ...asked, notBefore },
       // A real account's export takes minutes to read and hand over, past the engine's default.
       { timeout: IMPORT_TIMEOUT }
     ).pipe(

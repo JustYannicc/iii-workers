@@ -47,11 +47,43 @@ test("when the last export was uploaded is kept, also in an index made before it
   const store = openStore(location);
   // Not known then: when it was imported stands in for it.
   assert.equal(store.lastUpload("chatgpt"), 50);
-  store.recordImport("chatgpt", "b.zip", 90, 70);
+  const notKept = { files: 3, otherVersions: 2, toolTexts: 1 };
+  assert.equal(store.status(["chatgpt"])[0]?.lastImport?.notKept, null);
+  store.recordImport({
+    at: 90,
+    file: "b.zip",
+    notKept,
+    skipped: 4,
+    source: "chatgpt",
+    uploadedAt: 70,
+  });
   assert.equal(store.lastUpload("chatgpt"), 70);
   assert.equal(store.lastUpload("claude"), null);
   store.close();
   const again = openStore(location);
   assert.equal(again.lastUpload("chatgpt"), 70);
+  assert.deepEqual(again.status(["chatgpt"])[0]?.lastImport, {
+    at: 90,
+    file: "b.zip",
+    notKept,
+    skipped: 4,
+  });
   again.close();
+});
+
+test("a copy that could not be read whole goes in where there is none, and never replaces one", () => {
+  const store = openStore(":memory:");
+  const half = { ...chat("a", ""), incomplete: true, messages: [] };
+  assert.deepEqual(store.put([half], 1500).added, ["a"]);
+  // A whole copy replaces it, and stays when a later export cannot be read whole again.
+  assert.deepEqual(store.put([chat("a", "whole")], 1500).changed, ["a"]);
+  const later = store.put([half], 1500);
+  assert.deepEqual(
+    { changed: later.changed, unchanged: later.unchanged },
+    { changed: [], unchanged: 1 }
+  );
+  const kept = store.conversation("chatgpt", "a");
+  assert.ok(kept !== null);
+  assert.equal(store.messages(kept.key, 0, 10)[0]?.text, "whole");
+  store.close();
 });

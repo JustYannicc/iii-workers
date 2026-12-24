@@ -3,7 +3,7 @@
     "chat-history-chatgpt::forget-exports"
   ],
   "exits": [
-    {"id":"chat-history-chatgpt::import","to":"nobody_else","why":"reads the person's own export into chat-history's index and deletes the export file once all of it is in, with the pictures and files in it, which the index does not keep, a setting; chat-history says which exports it may take; denied to agents"},
-    {"id":"chat-history-chatgpt::on-export-uploaded","to":"nobody_else","why":"imports an export the person uploaded into chat-history's index; denied to agents"}
+    {"id":"chat-history-chatgpt::import","to":"nobody_else","why":"reads the person's own export into chat-history's index, which refuses one older than the last. Once every conversation in it could be read it deletes the export file, a setting, and what the index does not keep goes with it: pictures and files, other versions of edited questions and answers, reasoning, and what went to and from tools; denied to agents"},
+    {"id":"chat-history-chatgpt::on-export-uploaded","to":"nobody_else","why":"imports an export the person uploaded, as chat-history-chatgpt::import does: a whole one removes the conversations it no longer has from the index, and the export file is deleted once every conversation in it could be read, a setting, with what the index does not keep; denied to agents"}
   ]
 }

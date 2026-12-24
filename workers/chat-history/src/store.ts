@@ -7,6 +7,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import type { NotKept } from "./contracts/shapes.ts";
 import { asRole } from "./history.ts";
 import type { Conversation, Message, Source } from "./history.ts";
 import {
@@ -39,7 +40,24 @@ export interface SourceStatus {
   readonly conversations: number;
   readonly messages: number;
   readonly newest: number | null;
-  readonly lastImport: { readonly at: number; readonly file: string } | null;
+  readonly lastImport: {
+    readonly at: number;
+    readonly file: string;
+    readonly notKept: NotKept | null;
+    readonly skipped: number | null;
+  } | null;
+}
+
+/** One import, as the index records it: the last one of each source. */
+export interface Imported {
+  readonly source: Source;
+  readonly file: string;
+  /** Unix milliseconds. */
+  readonly at: number;
+  /** When its export was uploaded (Unix milliseconds), or null when the source did not say. */
+  readonly uploadedAt: number | null;
+  readonly notKept: NotKept;
+  readonly skipped: number;
 }
 
 const digestOf = (conversation: Conversation) =>
@@ -212,7 +230,8 @@ export const openStore = (location: string) => {
 
     /**
      * Puts conversations in: new ones added, changed ones replaced whole, the same ones left
-     * alone. One batch is one transaction.
+     * alone. One of which a part could not be read never replaces the copy that is there. One batch
+     * is one transaction.
      */
     put: (conversations: readonly Conversation[], passageSize: number): Batch =>
       transaction(db, () => {
@@ -228,7 +247,11 @@ export const openStore = (location: string) => {
           messages += conversation.messages.length;
           const digest = digestOf(conversation);
           const before = find.get(conversation.source, conversation.id);
-          if (before !== undefined && text(before, "digest") === digest) {
+          if (
+            before !== undefined &&
+            (conversation.incomplete === true ||
+              text(before, "digest") === digest)
+          ) {
             unchanged += 1;
             continue;
           }
@@ -302,16 +325,29 @@ export const openStore = (location: string) => {
         .all()
         .map((row) => text(row, "source")),
 
-    /** Records an import, with when its export was uploaded where the source said. */
-    recordImport: (
-      source: Source,
-      file: string,
-      at: number,
-      uploadedAt: number | null
-    ) => {
+    /** Records an import, in place of the one before it of the same source. */
+    recordImport: ({
+      at,
+      file,
+      notKept,
+      skipped,
+      source,
+      uploadedAt,
+    }: Imported) => {
       db.prepare(
-        "INSERT INTO imports (source, at, file, uploaded_at) VALUES (?, ?, ?, ?) ON CONFLICT (source) DO UPDATE SET at = excluded.at, file = excluded.file, uploaded_at = excluded.uploaded_at"
-      ).run(source, at, file, uploadedAt);
+        `INSERT OR REPLACE INTO imports
+           (source, at, file, uploaded_at, skipped, files_left, versions_left, tool_texts_left)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        source,
+        at,
+        file,
+        uploadedAt,
+        skipped,
+        notKept.files,
+        notKept.otherVersions,
+        notKept.toolTexts
+      );
     },
 
     /**
@@ -336,14 +372,26 @@ export const openStore = (location: string) => {
           )
           .get(source);
         const last = db
-          .prepare("SELECT at, file FROM imports WHERE source = ?")
+          .prepare("SELECT * FROM imports WHERE source = ?")
           .get(source);
         return {
           conversations: num(counts, "n"),
           lastImport:
             last === undefined
               ? null
-              : { at: num(last, "at"), file: text(last, "file") },
+              : {
+                  at: num(last, "at"),
+                  file: text(last, "file"),
+                  notKept:
+                    numOrNull(last, "files_left") === null
+                      ? null
+                      : {
+                          files: num(last, "files_left"),
+                          otherVersions: num(last, "versions_left"),
+                          toolTexts: num(last, "tool_texts_left"),
+                        },
+                  skipped: numOrNull(last, "skipped"),
+                },
           messages: num(counts, "m"),
           newest: numOrNull(counts, "newest"),
           source,

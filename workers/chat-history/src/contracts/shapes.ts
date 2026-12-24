@@ -77,6 +77,10 @@ export const Incoming = Schema.Struct({
   title: Schema.String,
   updatedAt: Count,
   url: Schema.NullOr(Schema.String),
+  incomplete: optional(
+    Schema.Boolean,
+    "Part of it could not be read: it goes in only where the index has no copy of it, and never replaces one."
+  ),
 });
 export type Incoming = typeof Incoming.Type;
 
@@ -125,6 +129,20 @@ export const SourceDescription = Schema.Struct({
 });
 export type SourceDescription = typeof SourceDescription.Type;
 
+/** What an export held that the index does not keep, although it was read. */
+export const NotKept = Schema.Struct({
+  files: Count.annotate({ description: "Pictures and other files." }),
+  otherVersions: Count.annotate({
+    description:
+      "Messages of versions the person did not last see: questions they edited, answers they had made again.",
+  }),
+  toolTexts: Count.annotate({
+    description:
+      "What the assistant sent to a tool: code it ran, searches, changes to a part of a canvas document. A document it wrote whole is kept.",
+  }),
+});
+export type NotKept = typeof NotKept.Type;
+
 export const ImportResult = Schema.Struct({
   conversations: Schema.Struct({
     added: Count,
@@ -138,12 +156,13 @@ export const ImportResult = Schema.Struct({
       "embedding: new passages are being embedded in the background.",
   }),
   messages: Count,
-  notKept: Count.annotate({
+  notKept: NotKept.annotate({
     description:
-      "Pictures and other files the export holds, which the index does not keep. The source may delete the export now that it is in: when this is not 0, tell the person before they throw their own copy away.",
+      "What the export held that the index does not keep. The source may have deleted the export now that it is in: when a count is not 0, tell the person before they throw their own copy away.",
   }),
   skipped: Count.annotate({
-    description: "Entries of the export that were not conversations.",
+    description:
+      "Entries that were not conversations, and conversations of which a part could not be read. When it is not 0, nothing was removed, no copy in the index was replaced by such a one, and the source keeps the export.",
   }),
   source: SourceName,
 });

@@ -37,6 +37,7 @@ export const listObjects = defineFunction({
     next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
     objects: Schema.Array(
       Schema.Struct({
+        etag: Schema.String,
         key: Schema.String,
         last_modified: Schema.String,
         size: Schema.Int,
@@ -64,6 +65,8 @@ export const isExport = (key: string) => /\.(?:zip|json)$/iu.test(key);
 export interface Stored {
   readonly key: string;
   readonly modified: number;
+  /** Which upload under the key it is: its etag, size and time. */
+  readonly upload: string;
 }
 
 /** The exports under `prefix`, newest first. */
@@ -83,6 +86,7 @@ export const exportsIn = (bucket: string, prefix: string) =>
           found.push({
             key: object.key,
             modified: Date.parse(object.last_modified) || 0,
+            upload: `${object.etag} ${object.size} ${object.last_modified}`,
           });
         }
       }
