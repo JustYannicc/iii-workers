@@ -276,6 +276,36 @@ export const pageScrollProblems = (
       ];
 };
 
+// A page's root, with its attributes; and what makes a read's last answer show on the next visit.
+const CONSOLE_PAGE = /<ConsolePage\b(?<attributes>[^>]*)>/gu;
+const FORGETS = /\bremember=\{false\}/u;
+const REMEMBERS = /\bquery\s*\(|\bremember\s*[:,}]/u;
+const FROM_KIT = /from\s+["']iii-effect-ui["']/u;
+const DATES = /<LastUpdate\b|\b(?:useStanding|standingOf)\s*\(/u;
+
+/**
+ * Whether a page says that what it shows is from an earlier visit. `query` keeps its last answer
+ * for the next one, so a page that reads with it dates that answer (`<LastUpdate>`, or its own words
+ * from `useStanding` or `standingOf`), or keeps nothing (`<ConsolePage remember={false}>`). Read
+ * from the text, comments left out: that the line is there, not where or for which read.
+ */
+export const lastDataProblems = (scripts: readonly string[]) => {
+  const code = scripts.map(uncommented);
+  const keeps = code.some((script) =>
+    [...script.matchAll(CONSOLE_PAGE)].some(
+      (match) => !FORGETS.test(match.groups?.attributes ?? "")
+    )
+  );
+  const reads = code.some(
+    (script) => FROM_KIT.test(script) && REMEMBERS.test(script)
+  );
+  return keeps && reads && !code.some((script) => DATES.test(script))
+    ? [
+        'its page shows what it read on an earlier visit as if it were live: a query\'s last answer is there at once when the person comes back. Fix: <LastUpdate onRetry={…} result={…} /> from "iii-effect-ui/react" first in <PageScroll>, as workers/greeter/ui/src/page.tsx does, or <ConsolePage remember={false}> to keep nothing',
+      ]
+    : [];
+};
+
 // Build output and installed packages, which are no page's own files.
 const NOT_OWN = /(?:^|[\\/])(?:dist|node_modules)(?:[\\/]|$)/u;
 // What the console draws: the page's own files, its fixtures (previews outside the console) left out.
@@ -324,6 +354,9 @@ export const uiProblems = async (dir: string) => {
     pageFiles(path.join(dir, "ui"), /\.tsx?$/u, NOT_DRAWN),
     pageFiles(path.join(dir, "ui"), /\.css$/u, NOT_DRAWN)
   );
+  const dated = lastDataProblems(
+    pageFiles(path.join(dir, "ui"), /\.tsx?$/u, NOT_DRAWN)
+  );
   // A stock layer's slot this worker serves (SLOTS) is its own function, under the layer's id.
   const foreign = foreignIds(text, worker).filter(
     (id) => SLOTS.get(id) !== worker
@@ -332,6 +365,7 @@ export const uiProblems = async (dir: string) => {
     ...imports,
     ...builds,
     ...scrolls,
+    ...dated,
     ...(foreign.length === 0
       ? []
       : [

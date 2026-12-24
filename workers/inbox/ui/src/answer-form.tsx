@@ -3,12 +3,12 @@ import { Field, FieldLabel } from "console-blocks/ui/field";
 import { Textarea } from "console-blocks/ui/textarea";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
-import { useAtom } from "iii-effect-ui/react";
+import { useAtom, useAtomValue, useStanding } from "iii-effect-ui/react";
 import { Check } from "lucide-react";
 
 import type { Item, Reply } from "../../src/contracts.ts";
 import { answerErrorMessage, choose, ready, write } from "./answer-draft.ts";
-import { answerItem, drafts } from "./state.ts";
+import { answerItem, drafts, queue } from "./state.ts";
 
 type Prompt = Item["prompts"][number];
 
@@ -78,6 +78,8 @@ const safeId = (id: string) => id.replaceAll(/[^a-zA-Z0-9_-]/gu, "-");
 export const AnswerForm = ({ item }: { readonly item: Item }) => {
   const [draftMap, setDraftMap] = useAtom(drafts);
   const [answerResult, submitAnswer] = useAtom(answerItem(item.id));
+  // An item from an earlier visit may be answered or expired by now.
+  const { kind } = useStanding(useAtomValue(queue));
   if (item.prompts.length === 0) {
     return null;
   }
@@ -87,7 +89,8 @@ export const AnswerForm = ({ item }: { readonly item: Item }) => {
   const currentError = AsyncResult.isFailure(answerResult)
     ? failureOf(answerResult)
     : undefined;
-  const disabled = answerResult.waiting;
+  const saving = answerResult.waiting;
+  const disabled = saving || kind !== "fresh";
   const canSubmit = ready(item.prompts, answers);
   const promptHasNoAnswerField = item.prompts.some(
     (prompt) => prompt.choices.length === 0 && !prompt.freeText
@@ -146,7 +149,7 @@ export const AnswerForm = ({ item }: { readonly item: Item }) => {
       {feedback}
       <div className="flex justify-end">
         <Button disabled={disabled || !canSubmit} type="submit">
-          {disabled ? "Saving…" : "Send answer"}
+          {saving ? "Saving…" : "Send answer"}
         </Button>
       </div>
     </form>

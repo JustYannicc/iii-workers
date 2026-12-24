@@ -1,17 +1,21 @@
 // The page reads the saved queue, including outcomes, and re-reads when either local or stock
 // waiting state changes. Draft answers stay local to this console page until the person submits.
 import * as Atom from "effect/reactivity/Atom";
-import { action, query } from "iii-effect-ui";
+import { action, noAnswer, query } from "iii-effect-ui";
 
-import { answer, list } from "../../src/contracts.ts";
+import { InboxError, answer, list } from "../../src/contracts.ts";
 import type { Reply } from "../../src/contracts.ts";
 
-export const queue = query(list, { scope: "all", includeClosed: true }, [
-  "inbox::on-raised",
-  "inbox::on-settled",
-  "inbox::refresh",
-  answer,
-]);
+export const queue = query(
+  list,
+  { scope: "all", includeClosed: true },
+  ["inbox::on-raised", "inbox::on-settled", "inbox::refresh", answer],
+  {
+    unavailable: (failure) =>
+      noAnswer(failure) ||
+      (failure instanceof InboxError && failure.reason === "unavailable"),
+  }
+);
 
 /** The answer draft for each item. It is sent only after the person submits that item. */
 export const drafts = Atom.make<Record<string, readonly Reply[]>>({});
