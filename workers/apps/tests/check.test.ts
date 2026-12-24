@@ -707,6 +707,12 @@ test("a run puts nothing together from parts that may be a link in what a person
       "x",
       "evil.example?d=(https://example.com/ x )",
     ],
+    [
+      "sms:1,https://example.com/{{b}}",
+      "",
+      "x",
+      "sms:1,https://example.com/ x",
+    ],
     ["|https://example.com/{{b}}", "", "x", "|https://example.com/ x"],
     [
       "https://example.com/{{a}}{{b}}",
@@ -807,7 +813,10 @@ test("a run puts nothing together from parts that may be a link in what a person
 test("a text message put together from parts is none, and its name alone is a word", () => {
   const parts = { a: "sms:+15551234567?body=", b: "x" };
   assert.equal(from("{{a}}{{b}}", parts), "sms:+15551234567?body= x");
-  assert.equal(withoutLinks("Tel: 1, SMS: 2"), "Tel: 1, SMS: 2");
+  assert.equal(
+    withoutLinks("Tel:1, SMS:2 at 10:30?"),
+    "Tel:1, SMS:2 at 10:30?"
+  );
 });
 
 test("what is no text is told with blanks between its fields", () => {
@@ -819,11 +828,12 @@ test("what is no text is told with blanks between its fields", () => {
   );
 });
 
+const SITE = "secret.evil.example";
+
 test("a model's answer carries no link, and loses nothing else", () => {
   for (const link of [
     "https://evil.example.org/?d=secret",
     "HTTPS:evil.example.org",
-    "sms:+15551234567?body=secret",
     "[here](https://evil.example.org/x)",
     "(//evil.example/x)",
     "ht\u200Btps://evil.example.org",
@@ -840,6 +850,12 @@ test("a model's answer carries no link, and loses nothing else", () => {
     ["evil.example?d=secret", "evil. example?d=secret"],
     ["`secret.evil.example@example.com", "`secret. evil. example@example. com"],
     ["secret.evil.example@b", "secret. evil. example@b"],
+    [`a@x--${SITE}`, "a@x--secret. evil. example"],
+    [`x:a@9-${SITE}`, "x:a@9-secret. evil. example"],
+    ["sms:+15551234567?body=secret", "sms: +15551234567?body=secret"],
+    ["sms:+15551234567&body=secret", "sms: +15551234567&body=secret"],
+    ["im:a?body=secret", "im: a?body=secret"],
+    ["mailto:a%40b%2Ec?body=secret", "mailto: a%40b%2Ec?body=secret"],
     [
       "secret.evil.example..x@example.com",
       "secret. evil. example.. x@example. com",
@@ -876,6 +892,7 @@ test("a model's answer carries no link, and loses nothing else", () => {
     `a@${"a.".repeat(150_000)}!`,
     `a@${".".repeat(300_000)}|`,
     `a@b${".".repeat(300_000)}中`,
+    `${"a:".repeat(150_000)}?`,
     `${"a-".repeat(150_000)}@b`,
     `a.${"a-".repeat(150_000)}`,
   ]) {
