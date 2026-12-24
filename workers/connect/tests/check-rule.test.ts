@@ -25,6 +25,7 @@ import { test } from "vitest";
 
 import { findAccount, services } from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
+import { sendAs } from "../src/api.ts";
 import { checkAll, checkNow, retryChecks } from "../src/check.ts";
 import { isOAuth } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
@@ -770,6 +771,226 @@ test("an account shown as an error is asked about every hour where that is free,
     })
   );
 });
+
+/** Routes' key, checked at `checked`, which it last went through at 30 hours ago, and at Routes 25. */
+const sharedWith = (
+  world: ReturnType<typeof stage>["world"],
+  checked: Service
+) =>
+  Effect.gen(function* shares() {
+    yield* TestClock.adjust(START);
+    yield* services.set(checked.id, checked);
+    yield* paste(routes);
+    const { account } = yield* row;
+    const origin = search.api.base_url;
+    world.changeAccount(suite.id, account, ({ last_error: _, ...stored }) => ({
+      ...stored,
+      key_worked_at: LONG_AGO,
+      on: { [checked.id]: origin, [routes.id]: origin },
+      proved_at: when(-25),
+      used_at: { [checked.id]: when(-30), [routes.id]: when(-25) },
+    }));
+    return account;
+  });
+
+const routeOf = (service: Service, path = "/v1/route") =>
+  requestLive.handler({ method: "GET", path, service: service.id });
+
+test("a request's 401 and a check's 403 in turn count from the first of them: refused at the second, and a 403 ends nothing", async () => {
+  const { answers, run, world } = stage();
+  await run(
+    Effect.gen(function* inTurn() {
+      yield* sharedWith(world, places);
+      answers.reply = ANSWERS["401"];
+      answers.checks = ANSWERS["403"];
+      yield* routeOf(routes).pipe(Effect.exit);
+      assert.equal(standsOf(yield* row), "quiet");
+      yield* TestClock.adjust("5 minutes");
+      yield* retryChecks("timer");
+      assert.equal(standsOf(yield* row), "red");
+      yield* TestClock.adjust("1 hour");
+      yield* retryChecks("timer");
+      assert.equal(standsOf(yield* row), "red");
+      // The second 401 ends it, whatever the check said in between.
+      yield* routeOf(routes).pipe(Effect.exit);
+      assert.equal(standsOf(yield* row), "signed out");
+    })
+  );
+});
+
+test("a check's 403 and a request's 401 in turn, each often, do not start each other over", async () => {
+  const { answers, run, world } = stage();
+  await run(
+    Effect.gen(function* inTurn() {
+      const account = yield* sharedWith(world, places);
+      answers.reply = ANSWERS["401"];
+      answers.checks = ANSWERS["403"];
+      const seen: Stands[] = [];
+      for (let minute = 0; minute <= 12; minute += 3) {
+        yield* checkNow(yield* findAccount(suite.id, account));
+        yield* TestClock.adjust("1 minute");
+        yield* routeOf(routes).pipe(Effect.exit);
+        seen.push(standsOf(yield* row));
+        yield* TestClock.adjust("2 minutes");
+      }
+      assert.deepEqual(seen, [
+        "quiet",
+        "quiet",
+        "signed out",
+        "signed out",
+        "signed out",
+      ]);
+    })
+  );
+});
+
+test("a key that never worked is not shown to work by a public address after a 401, which stays noted", async () => {
+  const { answers, run, world } = stage();
+  await run(
+    Effect.gen(function* publicAfter() {
+      yield* paste(ALONE);
+      const { account } = yield* row;
+      const events = world.events.length;
+      answers.reply = ANSWERS["401"];
+      yield* routeOf(ALONE, "/v1/other");
+      const { first_no: noted } = yield* findAccount(ALONE.id, account);
+      assert.equal(noted?.of, "credential");
+      yield* TestClock.adjust("1 minute");
+      answers.reply = {};
+      yield* routeOf(ALONE, "/v1/public");
+      const after = yield* row;
+      assert.equal(after.proof, "none");
+      assert.equal(after.key_unchecked, true);
+      assert.equal(world.events.length, events, "nobody is told it works");
+      assert.deepEqual((yield* findAccount(ALONE.id, account)).first_no, noted);
+      yield* routeOf(ALONE);
+      assert.equal((yield* row).proof, "proved");
+      assert.equal((yield* findAccount(ALONE.id, account)).first_no, undefined);
+    })
+  );
+});
+
+/** What became of a request sent when the account was still `read`, whose answer comes only now. */
+const answeredLate = (read: AccountRecord, path = "/v1/route") =>
+  sendAs(ALONE, read, { method: "GET", path }).pipe(Effect.exit);
+
+test("two first uses of a new key at once: the 401 that comes after the other worked is only a first no", async () => {
+  const { answers, run } = stage();
+  await run(
+    Effect.gen(function* atOnce() {
+      yield* paste(ALONE);
+      const read = yield* findAccount(ALONE.id, (yield* row).account);
+      yield* routeOf(ALONE);
+      assert.equal(standsOf(yield* row), "works");
+      answers.reply = ANSWERS["401"];
+      yield* answeredLate(read);
+      assert.equal(standsOf(yield* row), "works");
+    })
+  );
+});
+
+test.each(["/v1/route", "/v1/public"])(
+  "a request sent before a 401 and answered after it takes the 401 back: %s",
+  async (path) => {
+    const { answers, run } = stage();
+    await run(
+      Effect.gen(function* late() {
+        yield* paste(ALONE);
+        yield* routeOf(ALONE);
+        const read = yield* findAccount(ALONE.id, (yield* row).account);
+        answers.reply = ANSWERS["401"];
+        yield* routeOf(ALONE);
+        answers.reply = {};
+        yield* answeredLate(read, path);
+        yield* TestClock.adjust("5 minutes");
+        answers.reply = ANSWERS["401"];
+        yield* routeOf(ALONE).pipe(Effect.exit);
+        assert.equal((yield* row).status, "connected");
+        yield* TestClock.adjust("5 minutes");
+        yield* routeOf(ALONE).pipe(Effect.exit);
+        assert.equal(standsOf(yield* row), "signed out");
+      })
+    );
+  }
+);
+
+test("a request that works between the second 401 and the write that would end the key keeps it", async () => {
+  /** What another request does once the 401 was judged: before the account is read a second time. */
+  let works: (() => void) | undefined;
+  let reads = 0;
+  const { answers, asked, run, world } = stage(
+    ({ functionId, payload }, proceed) => {
+      if (
+        works !== undefined &&
+        asked.length > 0 &&
+        functionId === "state::get" &&
+        JSON.stringify(payload).includes('"connect.accounts"')
+      ) {
+        reads += 1;
+        if (reads === 2) {
+          works();
+        }
+      }
+      return proceed;
+    }
+  );
+  await run(
+    Effect.gen(function* between() {
+      yield* paste(ALONE);
+      yield* routeOf(ALONE);
+      const { account } = yield* row;
+      answers.reply = ANSWERS["401"];
+      yield* routeOf(ALONE);
+      yield* TestClock.adjust("5 minutes");
+      const read = yield* findAccount(ALONE.id, account);
+      asked.length = 0;
+      works = () => {
+        world.changeAccount(
+          ALONE.id,
+          account,
+          ({ first_no: _no, last_error: _error, ...stored }) => stored
+        );
+      };
+      const exit = yield* answeredLate(read);
+      works = undefined;
+      assert.ok(reads >= 2, "it worked in between");
+      assert.equal((yield* row).status, "connected");
+      assert.equal(exit._tag, "Success", "the caller gets the 401 itself");
+    })
+  );
+});
+
+const paid: Service = {
+  ...places,
+  api: { ...places.api, check: { ...CHECK, costs: "a tenth of a US cent" } },
+};
+test.each(["nothing", "only a check that costs something"] as const)(
+  "where %s can check a key, a first 401 is noted and its row says nothing of it, a month later neither",
+  async (checks) => {
+    const { answers, run, world } = stage();
+    await run(
+      Effect.gen(function* aMonth() {
+        const service = checks === "nothing" ? ALONE : routes;
+        if (service === ALONE) {
+          yield* paste(ALONE);
+          yield* routeOf(ALONE);
+        } else {
+          yield* sharedWith(world, paid);
+        }
+        answers.reply = ANSWERS["401"];
+        yield* routeOf(service);
+        for (const wait of ["0 minutes", "1 day", "29 days"] as const) {
+          yield* TestClock.adjust(wait);
+          yield* checkAll(false);
+          assert.equal(standsOf(yield* row), "works");
+          assert.equal((yield* row).last_error, undefined);
+        }
+        yield* routeOf(service).pipe(Effect.exit);
+        assert.equal(standsOf(yield* row), "signed out");
+      })
+    );
+  }
+);
 
 // One request answered 401 with a key that worked, and what its own check says when it is asked.
 test.each([
