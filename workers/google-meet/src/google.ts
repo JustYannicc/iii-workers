@@ -257,6 +257,7 @@ export const spaceOfMember = (member: typeof GoogleMember.Type) =>
 export const memberOf = (member: typeof GoogleMember.Type) => ({
   email: member.email ?? null,
   id: idOf(member.name),
-  role: member.role ?? null,
+  // The default role, which Google may answer or leave out: the same either way.
+  role: member.role === "ROLE_UNSPECIFIED" ? null : (member.role ?? null),
   user_id: idOrNull(member.user),
 });

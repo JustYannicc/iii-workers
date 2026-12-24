@@ -104,7 +104,7 @@ const meeting = {
 const bo = {
   email_now: "bo@example.com",
   member_id: "m1",
-  role_now: "ROLE_UNSPECIFIED" as const,
+  role_now: null,
 };
 const cy = {
   email_now: "cy@example.com",
@@ -210,7 +210,7 @@ const cases: readonly Case[] = [
       ],
       updateMask: "role",
     },
-    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST, take co-host from "cy@example.com". A co-host may mute and remove people and end the call, and may get its recordings. As account "work"'
+    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST, take co-host from "cy@example.com". Google names no role now for whom this makes co-host. A co-host may mute and remove people and end the call, and may get its recordings. As account "work"'
   ),
   asking(
     deleteMember,
@@ -495,19 +495,14 @@ test("a setting, a call or a member that is not as the person read it changes no
   );
   assert.equal(
     await held(
-      allowed(
-        deleteMember,
-        { ...meeting, ...cy, role_now: "ROLE_UNSPECIFIED" },
-        there()
-      )
+      allowed(deleteMember, { ...meeting, ...cy, role_now: null }, there())
     ),
     "other_role"
   );
 });
 
-test("what Google leaves out is refused, never read as off or as a plain member", async () => {
+test("a setting, a call or an address Google leaves out is refused, never read as off or none", async () => {
   const { email: _email, ...unnamed } = BO;
-  const { role: _role, ...roleless } = BO;
   const { meetingCode: _code, ...codeless } = SPACE;
   const change = { ...meeting, ...bo, role: "COHOST" as const };
   assert.deepEqual(
@@ -529,17 +524,59 @@ test("what Google leaves out is refused, never read as off or as a plain member"
         )
       ),
       held(allowed(updateMember, change, there({ member: () => unnamed }))),
-      held(allowed(updateMember, change, there({ member: () => roleless }))),
-      held(
-        allowed(
-          deleteMember,
-          { ...meeting, ...bo },
-          there({ member: () => roleless })
-        )
-      ),
     ]),
-    ["not_told", "not_told", "not_told", "not_told", "not_told", "not_told"]
+    ["not_told", "not_told", "not_told", "not_told"]
   );
+});
+
+test("a member Google names no role for can be made co-host and removed, until it names one", async () => {
+  const { role: _role, ...roleless } = BO;
+  const change = { ...meeting, ...bo, role: "COHOST" as const };
+  const gone = { ...meeting, ...bo };
+  // Left out, or said as the default: the same to the person.
+  for (const member of [roleless, BO]) {
+    const world = there({ member: () => member });
+    // oxlint-disable-next-line no-await-in-loop -- one approval at a time.
+    const changed = await allowed(updateMember, change, world);
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const removed = await allowed(deleteMember, gone, world);
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const read = await runs(
+      getMember,
+      { member_id: "m1", space_id: "s1" },
+      world
+    );
+    assert.deepEqual(
+      [...changed.changes, ...removed.changes].map(({ method }) => method),
+      ["PATCH", "DELETE"]
+    );
+    assert.ok(read.result._tag === "Success");
+    assert.equal(read.result.success.role, null);
+  }
+  // A role named since the person read it, and one this worker does not know.
+  for (const role of ["COHOST", "SOMETHING_NEW"]) {
+    const world = there({ member: () => ({ ...BO, role }) });
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const changed = await held(allowed(updateMember, change, world));
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const removed = await held(allowed(deleteMember, gone, world));
+    assert.deepEqual([changed, removed], ["other_role", "other_role"]);
+  }
+  assert.equal(
+    await lineOf(describeUpdateMember, change),
+    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST. Google names no role for them now. A co-host may mute and remove people and end the call, and may get its recordings. As account "work"'
+  );
+  assert.equal(
+    await lineOf(describeDeleteMember, gone),
+    'Take "bo@example.com" off the meeting abc-mnop-xyz: they have to knock from then on, unless its settings let them in. Google names no role for them now. As account "work"'
+  );
+  const same = await runs(
+    updateMember,
+    { ...change, role: "ROLE_UNSPECIFIED" },
+    there()
+  );
+  assert.ok(same.failure !== undefined && "code" in same.failure);
+  assert.equal(same.failure.code, "invalid_input");
 });
 
 test("turning host controls off says and checks the limits that resets", async () => {
@@ -628,7 +665,7 @@ test("more members than a line can name are refused, and the line says so", asyn
     email_now: `firstname.lastname${at}@example.com`,
     member_id: `m${at}`,
     role: "COHOST" as const,
-    role_now: "ROLE_UNSPECIFIED" as const,
+    role_now: null,
   }));
   assert.match(
     await lineOf(describeBatchUpdateMembers, { ...meeting, members }),

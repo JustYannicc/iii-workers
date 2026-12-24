@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { heldTo } from "./asks.ts";
+import { heldTo, NotWhatWasApproved } from "./asks.ts";
 import {
   batchUpdateMembers,
   createMember,
@@ -83,7 +83,11 @@ const isAsRead = Effect.fnUntraced(function* isAsRead(
     member.email?.toLowerCase(),
     said.email_now.toLowerCase()
   );
-  yield* heldTo("other_role", member.role, said.role_now);
+  // No role is what Google answers for a plain member, so it is compared as it is: once Google
+  // names one, or one this worker does not know, nothing is changed.
+  if (member.role !== said.role_now) {
+    return yield* new NotWhatWasApproved({ reason: "other_role" });
+  }
 });
 
 export const createMemberLive = implement(createMember, (input) =>

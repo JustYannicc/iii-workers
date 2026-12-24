@@ -103,7 +103,7 @@ const meeting = { meeting_code_now: "abc-mnop-xyz", space_id: "s1" };
 const member = {
   email_now: "bo@example.com",
   member_id: "m1",
-  role_now: "ROLE_UNSPECIFIED" as const,
+  role_now: null,
 };
 const LONG = `${"long.".repeat(12)}@example.com`;
 /** Every value of every setting. */

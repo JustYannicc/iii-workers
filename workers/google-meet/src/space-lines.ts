@@ -2,7 +2,7 @@
 // has no title in Meet, so it comes by its code, which its link ends with. Whom a call lets in,
 // takes off or makes co-host is named whole.
 import { BY_ITSELF, madeWith } from "./shared.ts";
-import type { Role, SpaceConfigInput } from "./shared.ts";
+import type { Role, RoleNow, SpaceConfigInput } from "./shared.ts";
 import { whole } from "./words.ts";
 import type { Line, Room } from "./words.ts";
 
@@ -230,16 +230,32 @@ export interface MemberChange {
   readonly email_now: string;
   readonly member_id: string;
   readonly role: AnyRole;
-  readonly role_now: AnyRole;
+  readonly role_now: RoleNow;
 }
 
+/** Whether a change leaves the member's role as it is. */
+export const isUnchanged = ({ role, role_now }: MemberChange) =>
+  (role_now ?? "ROLE_UNSPECIFIED") === role;
+
 /** Each member with what is done to them, in the order the call gives. */
-const changeOf = ({ email_now, role, role_now }: MemberChange) => {
+const changeOf = (member: MemberChange) => {
+  const { email_now, role } = member;
   const then =
     role === "COHOST"
       ? `make ${whole(email_now)} CO-HOST`
       : `take co-host from ${whole(email_now)}`;
-  return role === role_now ? `${then} (as now)` : then;
+  return isUnchanged(member) ? `${then} (as now)` : then;
+};
+
+/** That Google names no role for some of the members, or for all of them; empty for none. */
+const unnamed = (members: readonly Pick<MemberChange, "role_now">[]) => {
+  const count = members.filter(({ role_now }) => role_now === null).length;
+  if (count === 0) {
+    return "";
+  }
+  return count === members.length
+    ? ". Google names no role for them now"
+    : ". Google names no role now for whom this makes co-host";
 };
 
 export const updateMembersLine = (
@@ -249,7 +265,7 @@ export const updateMembersLine = (
   people: input.members.map(changeOf),
   says: ({ people }) => {
     const isGiven = input.members.some(({ role }) => role === "COHOST");
-    return `In the meeting ${input.meeting_code_now}: ${people}${isGiven ? `. A co-host ${COHOST}` : ""}`;
+    return `In the meeting ${input.meeting_code_now}: ${people}${unnamed(input.members)}${isGiven ? `. A co-host ${COHOST}` : ""}`;
   },
 });
 
@@ -265,5 +281,5 @@ export const deleteMemberLine = (
 ): Line => ({
   account: input.account,
   says: () =>
-    `Take ${whole(input.email_now)}, ${input.role_now === "COHOST" ? "CO-HOST" : "a plain member"}, off the meeting ${input.meeting_code_now}: they have to knock from then on, unless its settings let them in`,
+    `Take ${whole(input.email_now)}${input.role_now === null ? "" : ", CO-HOST,"} off the meeting ${input.meeting_code_now}: they have to knock from then on, unless its settings let them in${unnamed([input])}`,
 });

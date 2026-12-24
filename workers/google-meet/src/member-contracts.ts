@@ -16,15 +16,18 @@ import {
   NextPage,
   PageToken,
   Role,
+  RoleNow,
   SpaceId,
 } from "./shared.ts";
 import { onMeeting, READ } from "./space-contracts.ts";
 import {
   createMemberLine,
   deleteMemberLine,
+  isUnchanged,
   updateMemberLine,
   updateMembersLine,
 } from "./space-lines.ts";
+import type { MemberChange } from "./space-lines.ts";
 
 const MemberId = IdOf(
   "A member's id, as google-meet::members::list answers it."
@@ -82,14 +85,14 @@ const memberNow = {
     description: `The member's address, from google-meet::members::list. ${READ}`,
   }),
   member_id: MemberId,
-  role_now: Role.annotate({
-    description: `The member's role now, from google-meet::members::list. ${READ}`,
+  role_now: RoleNow.annotate({
+    description:
+      "The member's role now, as google-meet::members::list answers it: null when Google names none. The person reads it when approving, and nothing changes when it is otherwise.",
   }),
 };
 
-const changesRole = Schema.makeFilter(
-  ({ role, role_now }: { readonly role: string; readonly role_now: string }) =>
-    role === role_now ? "leave out a member whose role stays as it is" : true
+const changesRole = Schema.makeFilter((member: MemberChange) =>
+  isUnchanged(member) ? "leave out a member whose role stays as it is" : true
 );
 
 const UPDATE_MEMBER = { id: "google-meet::members::update" };
@@ -126,9 +129,9 @@ export const batchUpdateMembers = defineFunction({
   input: UpdateMembersInput.check(
     showsWhole(updateMembersLine),
     Schema.makeFilter(({ members }) =>
-      members.every(({ role, role_now }) => role !== role_now)
-        ? true
-        : "leave out a member whose role stays as it is"
+      members.some(isUnchanged)
+        ? "leave out a member whose role stays as it is"
+        : true
     ),
     Schema.makeFilter(({ members }) =>
       new Set(members.map(({ member_id }) => member_id)).size === members.length
