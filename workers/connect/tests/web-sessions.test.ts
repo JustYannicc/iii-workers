@@ -2367,6 +2367,89 @@ for (const [how, startsAgain] of [
   });
 }
 
+/** Sign in again on the page, whose own sign-in web-sessions then lists as `two`. */
+const signsInAgain = webSignInLive
+  .handler({ account: "me", again: true, service: "network" })
+  .pipe(
+    Effect.andThen(saysOpen({ active_sign_in: "two", active_tab: "tab-two" }))
+  );
+
+/** The account's session, saved by a sign-in that finished. */
+const connects = Effect.andThen(
+  sessionOf("me"),
+  applyWebState(state("me", "connected", { active_sign_in: null }))
+);
+
+const needsSignIn = applyWebState(
+  state("me", "needs_person", { active_sign_in: null, why: "signed_out" })
+);
+
+for (const [what, before] of [
+  ["whose first sign-in is only half done", Effect.void],
+  [
+    "whose first sign-in ended without a session",
+    applyWebState(
+      state("me", "needs_person", {
+        active_sign_in: null,
+        why: "sign_in_incomplete",
+      })
+    ),
+  ],
+  ["whose session expired", Effect.andThen(connects, needsSignIn)],
+  ["that still works", connects],
+  [
+    "that was signed in again before, half done too",
+    Effect.andThen(connects, Effect.andThen(needsSignIn, signsInAgain)),
+  ],
+] as const) {
+  test(`after Sign in again no Cancel removes an account ${what}, also once connect and the page start over`, async () => {
+    const forgotten: unknown[] = [];
+    const world = makeWorld();
+    const keeper = keeperAs("web-sessions", {
+      forgotten,
+      opened: () => ({ sign_in_id: "two", tab: "tab-two" }),
+    });
+    /** Cancel for each sign-in a page may still show, an old window's among them. */
+    const cancels = Effect.gen(function* everyCancel() {
+      const shown = yield* openFor("browser:tab");
+      const answers = [yield* cancel("two"), yield* cancel("one")];
+      const { accounts } = yield* listAccountsLive.handler({});
+      return {
+        answers,
+        first: shown?.first,
+        kept: accounts.map(({ account }) => account),
+      };
+    });
+    const untouched = {
+      answers: [{ cancelled: false }, { cancelled: false }],
+      first: undefined,
+      kept: ["me"],
+    };
+    const here = open(world);
+    const exit = await here.run(
+      Effect.gen(function* again() {
+        yield* firstSignIn;
+        yield* before;
+        yield* signsInAgain;
+        return yield* cancels;
+      }).pipe(Effect.provide(keeper))
+    );
+    await here.close();
+    const later = open(world);
+    const after = await later.run(cancels.pipe(Effect.provide(keeper)));
+    await later.close();
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.deepEqual(exit.value, untouched);
+    assert.ok(Exit.isSuccess(after), String(after));
+    assert.deepEqual(after.value, untouched);
+    assert.deepEqual(forgotten, []);
+    assert.equal(
+      world.events.some(({ status }) => status === "removed"),
+      false
+    );
+  });
+}
+
 test("Cancel leaves an account that connected before it arrived, with its session", async () => {
   const forgotten: unknown[] = [];
   const world = makeWorld();
