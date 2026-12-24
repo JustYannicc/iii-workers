@@ -19,7 +19,8 @@
     "google-suite": "workspace:*",
     "iii-effect": "workspace:*",
     "iii-effect-workflow": "workspace:*",
-    "linkedom": "0.18.15"
+    "linkedom": "0.18.15",
+    "person-approval": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

@@ -5,6 +5,7 @@ import type { ServiceCall } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { AsksFirst } from "./asks.ts";
 import { AT_ONCE, ME } from "./google.ts";
 import { labelsOf } from "./labels.ts";
 import {
@@ -14,6 +15,7 @@ import {
   modifyThreads,
 } from "./modify-contracts.ts";
 import { service } from "./service.ts";
+import { reportSpam } from "./spam-contracts.ts";
 
 type Category = "primary" | "social" | "promotions" | "updates" | "forums";
 
@@ -34,14 +36,16 @@ const tab = (category: Category | undefined) =>
         remove: Object.values(TABS).filter((each) => each !== TABS[category]),
       };
 
-// Reporting spam moves it to Spam and out of the inbox; not spam is the way back.
-const spam = (value: boolean | undefined) => {
+const SPAM = "SPAM";
+
+/** Reporting spam moves it to Spam and out of the inbox; not spam is the way back. */
+export const spam = (value: boolean | undefined) => {
   if (value === undefined) {
     return { add: [], remove: [] };
   }
   return value
-    ? { add: ["SPAM"], remove: ["INBOX"] }
-    : { add: ["INBOX"], remove: ["SPAM"] };
+    ? { add: [SPAM], remove: ["INBOX"] }
+    : { add: ["INBOX"], remove: [SPAM] };
 };
 
 interface Changes {
@@ -120,6 +124,38 @@ const post = (
     ...(body === undefined ? {} : { body }),
   });
 
+/** Adds and takes off labels, by id, on messages or on every message of conversations. */
+export const relabel = (
+  kind: "messages" | "threads",
+  account: string | undefined,
+  ids: readonly string[],
+  { add, remove }: { readonly add: string[]; readonly remove: string[] }
+) => {
+  if (ids.length === 0 || add.length + remove.length === 0) {
+    return Effect.void;
+  }
+  const body = { addLabelIds: add, removeLabelIds: remove };
+  if (kind === "messages") {
+    // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/batchModify
+    return post(
+      account,
+      { path: `${ME}/messages/batchModify` },
+      { ids, ...body }
+    ).pipe(Effect.asVoid);
+  }
+  // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/modify
+  return Effect.forEach(
+    ids,
+    (id) =>
+      post(
+        account,
+        { params: { id }, path: `${ME}/threads/{id}/modify` },
+        body
+      ),
+    { concurrency: AT_ONCE, discard: true }
+  );
+};
+
 const modify =
   (kind: "messages" | "threads") =>
   (
@@ -131,31 +167,14 @@ const modify =
     Effect.gen(function* change() {
       const log = yield* EvlogLogger;
       const { add, remove } = yield* labelChanges(input);
-      const changesLabels = add.length + remove.length > 0;
-      const body = { addLabelIds: add, removeLabelIds: remove };
-      if (changesLabels && kind === "messages") {
-        // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/batchModify
-        yield* post(
-          input.account,
-          { path: `${ME}/messages/batchModify` },
-          {
-            ids: input.ids,
-            ...body,
-          }
-        );
-      } else if (changesLabels) {
-        // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/modify
-        yield* Effect.forEach(
-          input.ids,
-          (id) =>
-            post(
-              input.account,
-              { params: { id }, path: `${ME}/threads/{id}/modify` },
-              body
-            ),
-          { concurrency: AT_ONCE, discard: true }
-        );
+      // By now a label named by its name, in any case, is its id.
+      if (add.includes(SPAM)) {
+        return yield* new AsksFirst({
+          function_id: reportSpam.id,
+          reason: "spam",
+        });
       }
+      yield* relabel(kind, input.account, input.ids, { add, remove });
       if (input.trash !== undefined) {
         const verb = input.trash ? "trash" : "untrash";
         yield* Effect.forEach(

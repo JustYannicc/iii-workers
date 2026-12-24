@@ -3,6 +3,7 @@
 // without it the default account is used, or, for a search and the labels, every connected one.
 // Each group of functions has a file of its own.
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { AsksFirst, FieldNotTaken, NotWhatWasApproved } from "./asks.ts";
 export {
   Compose,
   createDraft,
@@ -136,6 +137,7 @@ export {
   modifyMessages,
   modifyThreads,
 } from "./modify-contracts.ts";
+export { describeReportSpam, reportSpam } from "./spam-contracts.ts";
 
 export {
   Attachment,
