@@ -25,8 +25,8 @@ export interface Address {
   readonly url: string;
   readonly username?: string | undefined;
   readonly password?: string | undefined;
-  /** Where a private feed was read before it moved. */
-  readonly former?: readonly string[] | undefined;
+  /** Where a private feed was read before it moved, and with what sign-in. */
+  readonly former?: readonly Omit<Address, "former">[] | undefined;
 }
 
 /** What the host said a copy is, sent back so an unchanged feed is not sent again. */

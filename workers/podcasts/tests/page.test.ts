@@ -407,6 +407,23 @@ test("checking a podcast says what it found, and unfollowing says its episodes s
   );
 });
 
+test("a podcast that could not be followed again is not said to be", async () => {
+  const console = fakeConsole(() => ({
+    ...failing("same_address"),
+    followed: false,
+  }));
+  const registry = console.registry();
+  const change = changeFeed("a");
+  registry.mount(change);
+  registry.mount(said);
+  registry.set(change, "follow");
+  const words = await Effect.runPromise(
+    AtomRegistry.getResult(registry, change, { suspendOnWaiting: true })
+  );
+  assert.match(words, /leads to a feed you already follow/u);
+  assert.equal(registry.get(said), "");
+});
+
 test("a podcast is deleted with the title the person read, and the dialog closes", async () => {
   const console = fakeConsole(() => ({ id: "a" }));
   const registry = console.registry();

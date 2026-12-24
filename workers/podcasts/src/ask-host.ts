@@ -1,8 +1,8 @@
 // Asking a feed's host: from the address kept for the feed, for what changed since it was last
 // asked, and its answer read as a feed.
-import { Effect, Option, Redacted } from "effect";
+import { Data, Effect, Option, Redacted } from "effect";
 
-import { keptAddress, siteOf } from "./addresses.ts";
+import { holdsKey, keptAddress, siteOf } from "./addresses.ts";
 import { FeedRefused } from "./errors.ts";
 import type { FeedRow } from "./feed-store.ts";
 import { Fetcher } from "./fetch-feed.ts";
@@ -15,6 +15,11 @@ export const addressOf = (row: FeedRow) =>
   row.secret === null
     ? Effect.succeed(Redacted.make<Address>({ url: row.address ?? "" }))
     : keptAddress(row.secret);
+
+/** A feed asked for as a public one was sent on to an address that plainly holds a key. */
+export class HoldsKey extends Data.TaggedError("HoldsKey")<{
+  readonly asked: readonly string[];
+}> {}
 
 /** What a host sent, read: the feed, or that it has not changed. */
 export const askHost = (
@@ -33,6 +38,10 @@ export const askHost = (
     if (fetched.kind === "unchanged") {
       return Option.none();
     }
+    const { asked } = fetched;
+    if (!isPrivate && asked.some((url) => holdsKey(new URL(url)))) {
+      return yield* new HoldsKey({ asked });
+    }
     const host = siteOf(fetched.at);
     const feed = yield* Effect.try({
       // The parser's words can quote the feed, so only the fact is kept.
@@ -45,7 +54,7 @@ export const askHost = (
           isPrivate
             ? keysOf([
                 Redacted.value(address),
-                ...fetched.asked.map((url) => ({ url })),
+                ...asked.map((url) => ({ url })),
               ])
             : undefined
         ),
@@ -55,6 +64,22 @@ export const askHost = (
       ? yield* new FeedRefused({ host, reason: "nothing_to_play" })
       : Option.some({ ...fetched, feed });
   });
+
+/** What a host sent for an address not kept yet, and whether its feed is private after all. */
+export const askFirst = (
+  address: Redacted.Redacted<Address>,
+  isPrivate: boolean
+) =>
+  askHost(address, isPrivate).pipe(
+    Effect.map((answer) => ({ answer, isPrivate })),
+    Effect.catchTag("HoldsKey", () =>
+      askHost(address, true).pipe(
+        Effect.map((answer) => ({ answer, isPrivate: true })),
+        // Said of a public feed alone.
+        Effect.catchTag("HoldsKey", Effect.die)
+      )
+    )
+  );
 
 /** A date a host sent, in the one form it is sent back in: the text itself could be anything. */
 const dateOf = (value: string | undefined) => {

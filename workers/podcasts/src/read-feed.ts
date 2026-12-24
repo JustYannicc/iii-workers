@@ -4,7 +4,7 @@
 // opens a link, and everything a feed says is untrusted text.
 import { parseFeed } from "feedsmith";
 
-import { plain } from "./text.ts";
+import { plain, titled } from "./text.ts";
 
 /** One playable form of an episode: the recording itself, or another size or format of it. */
 export interface Medium {
@@ -455,17 +455,10 @@ const fromRdf = (feed: Of<"rdf">, reading: Reading): ReadFeed => ({
   title: plain(feed.title, MOST_TITLE, reading.keys),
 });
 
-/**
- * The feed's text as this worker keeps it. Throws when it is not a feed. `base` is its address, and
- * `keys` finds what could be the listener's key, for a private feed (keysOf).
- */
-export const readFeed = (
-  text: string,
-  base: string,
-  keys?: RegExp
-): ReadFeed => {
-  const reading: Reading = { base, keys };
-  const parsed = parseFeed(text);
+const readAs = (
+  parsed: ReturnType<typeof parseFeed<string>>,
+  reading: Reading
+) => {
   if (parsed.format === "rss") {
     return fromRss(parsed.feed, reading);
   }
@@ -475,4 +468,17 @@ export const readFeed = (
   return parsed.format === "json"
     ? fromJson(parsed.feed, reading)
     : fromRdf(parsed.feed, reading);
+};
+
+/**
+ * The feed's text as this worker keeps it. Throws when it is not a feed. `base` is its address, and
+ * `keys` finds what could be the listener's key, for a private feed (keysOf).
+ */
+export const readFeed = (
+  text: string,
+  base: string,
+  keys?: RegExp
+): ReadFeed => {
+  const read = readAs(parseFeed(text), { base, keys });
+  return { ...read, title: titled(read.title, base) };
 };

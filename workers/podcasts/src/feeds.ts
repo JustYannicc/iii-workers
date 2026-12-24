@@ -4,15 +4,9 @@ import { implement, raise } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 import { implementDescription } from "person-approval";
 
-import {
-  after,
-  dropAddress,
-  keptAddress,
-  ownName,
-  siteOf,
-} from "./addresses.ts";
+import { dropAddress, keptAddress, ownName, siteOf } from "./addresses.ts";
 import { feedOf } from "./answers.ts";
-import { addressOf, askHost } from "./ask-host.ts";
+import { addressOf, askFirst, askHost } from "./ask-host.ts";
 import {
   add,
   describeRemove,
@@ -30,6 +24,7 @@ import {
 import { NotThatFeed, PrivateAddress } from "./errors.ts";
 import * as store from "./feed-store.ts";
 import { alikesOf, knownMarks } from "./marks.ts";
+import { openUp, readFrom } from "./move.ts";
 import type { FeedsChange } from "./own.contracts.ts";
 import { refreshed } from "./read.ts";
 import { together } from "./tables.ts";
@@ -38,8 +33,6 @@ import {
   answered,
   note,
   isPrivateFeed,
-  openUp,
-  readFrom,
   takeUp,
   takeUpAgain,
   usable,
@@ -105,6 +98,13 @@ export const openFeedLive = implement(openFeed, ({ id }) =>
     if (isPrivateFeed(address, true)) {
       return yield* new PrivateAddress({ host: row.host });
     }
+    // Asked before anything changes; a host that is away now is judged at the next read.
+    yield* askHost(Redacted.make(address), false).pipe(
+      Effect.catchTag("HoldsKey", () =>
+        Effect.fail(new PrivateAddress({ host: row.host }))
+      ),
+      Effect.catchTag("FeedRefused", () => Effect.void)
+    );
     const opened = yield* openUp(row, address);
     // Read at once, so its links are there. What goes wrong is on the feed, and it is tried again.
     yield* Effect.result(refreshed(opened));
@@ -124,16 +124,13 @@ export const moveLive = implement(
       if (other !== undefined) {
         return yield* alreadyFollowed(other, true);
       }
-      const own = row.private === 1 || isPrivateFeed(given, open);
-      // One whose address is gone moves all the same: that is how it gets another.
-      const was = own ? yield* Effect.option(addressOf(row)) : Option.none();
-      const address = Option.match(was, {
-        onNone: () => given,
-        onSome: (kept) => after(Redacted.value(kept), given),
-      });
       // Read before anything changes: a wrong address leaves the feed as it was.
-      yield* askHost(Redacted.make(address), own);
-      yield* refreshed(yield* readFrom(row, address, own));
+      const { answer, isPrivate } = yield* askFirst(
+        Redacted.make(given),
+        row.private === 1 || isPrivateFeed(given, open)
+      );
+      const through = Option.isSome(answer) ? answer.value.asked : [];
+      yield* refreshed(yield* readFrom(row, given, isPrivate, { through }));
       yield* said("moved");
       return yield* answered(id);
     })

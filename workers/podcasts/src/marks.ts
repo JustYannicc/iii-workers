@@ -15,23 +15,29 @@ export type Mark = (...parts: readonly unknown[]) => string;
 export const digestOf: Mark = (...parts) =>
   createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
+const signed = (key: string) => (digest: string) =>
+  createHmac("sha256", key).update(digest).digest("hex");
+
+/** Of a digest, so what a feed was known by while public becomes what it is known by as private. */
 const keyed =
   (key: string): Mark =>
   (...parts) =>
-    createHmac("sha256", key).update(JSON.stringify(parts)).digest("hex");
+    signed(key)(digestOf(...parts));
 
-/** The mark a feed's things are known by; a private feed's makes the key when there is none. */
+/** The key of the private marks, made when there is none. */
+const marksKey = Effect.gen(function* keyOfMarks() {
+  const kept = yield* heldSecret(NAME);
+  return Option.isSome(kept)
+    ? kept.value
+    : yield* keepNew(NAME, randomBytes(32).toString("hex"));
+});
+
+/** Turns a public mark into the private one of the same thing. */
+export const keyedDigest = marksKey.pipe(Effect.map(signed));
+
+/** The mark a feed's things are known by. */
 export const markFor = (isPrivate: boolean) =>
-  isPrivate
-    ? Effect.gen(function* keyedMark() {
-        const kept = yield* heldSecret(NAME);
-        return keyed(
-          Option.isSome(kept)
-            ? kept.value
-            : yield* keepNew(NAME, randomBytes(32).toString("hex"))
-        );
-      })
-    : Effect.succeed(digestOf);
+  isPrivate ? marksKey.pipe(Effect.map(keyed)) : Effect.succeed(digestOf);
 
 /** The mark of an address, whatever its spelling. */
 export const alikeOf = (mark: Mark, address: string) => mark(sameness(address));

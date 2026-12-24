@@ -156,6 +156,8 @@ export const trimEpisodes = (feedId: string) =>
   });
 
 const Said = Schema.Struct({
+  guid: Schema.String,
+  recording: Schema.String,
   seq: Schema.Finite,
   summary: Schema.String,
   title: Schema.String,
@@ -163,25 +165,39 @@ const Said = Schema.Struct({
 
 /**
  * Takes the links off every episode of a feed that is private from now on, and what `hide` takes out
- * of their words. Those it still lists are written anew at its next read; the rest never are.
+ * of their words, and marks them as a private feed's. Those it still lists are written anew at its
+ * next read; the rest never are.
  */
-export const hideEpisodes = (feedId: string, hide: (text: string) => string) =>
+export const hideEpisodes = (
+  feedId: string,
+  hide: (text: string) => string,
+  signed: (mark: string) => string
+) =>
   Effect.gen(function* hiding() {
     const sql = yield* SqlClient.SqlClient;
     for (let after: number | undefined = 0; after !== undefined;) {
       const said: readonly (typeof Said.Type)[] = yield* read(
         Said,
-        sql`SELECT seq, title, summary FROM podcasts_episodes
+        sql`SELECT seq, guid, recording, title, summary FROM podcasts_episodes
             WHERE feed_id = ${feedId} AND seq > ${after} ORDER BY seq LIMIT ${BATCH}`
       );
-      for (const { seq, summary, title } of said) {
-        const shown = { summary: hide(summary), title: hide(title) };
-        if (shown.summary !== summary || shown.title !== title) {
-          yield* run(
-            sql`UPDATE podcasts_episodes SET ${sql.update(shown)} WHERE seq = ${seq}`
-          );
-        }
-      }
+      const now = said.map(({ guid, recording, seq, summary, title }) => ({
+        guid: signed(guid),
+        recording: signed(recording),
+        seq,
+        summary: hide(summary),
+        title: hide(title),
+      }));
+      // In one statement: a transaction has half a minute, and a feed ten thousand episodes.
+      yield* run(
+        sql`UPDATE podcasts_episodes SET
+              guid = json_extract(now.value, '$.guid'),
+              recording = json_extract(now.value, '$.recording'),
+              summary = json_extract(now.value, '$.summary'),
+              title = json_extract(now.value, '$.title')
+            FROM json_each(${JSON.stringify(now)}) AS now
+            WHERE podcasts_episodes.seq = json_extract(now.value, '$.seq')`
+      );
       after = said.at(-1)?.seq;
     }
     yield* run(
