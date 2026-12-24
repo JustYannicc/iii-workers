@@ -1,0 +1,396 @@
+// A function whose calls can name more than its line has room for: the person reads how many of each and
+// that there is more, and it runs only when the gate says that they were shown the whole call.
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { Context, Effect, Layer, Schema } from "effect";
+import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { beforeEach, onTestFinished, test } from "vitest";
+
+import { describeId, NeedsPersonApproval } from "../src/contract.ts";
+import { requirePersonApproval } from "../src/index.ts";
+import { lineHeldTo } from "../src/line-asked.ts";
+import { canLeaveOut } from "../src/line-made.ts";
+import {
+  approvalLine,
+  asked,
+  askedWithTotals,
+  cutSized,
+  elseTotals,
+  exact,
+  exactList,
+  line,
+  named,
+  nothing,
+  takesOnly,
+} from "../src/line.ts";
+import { RECEIPT_KEY_ENV, RECEIPT_KEY_FILE } from "../src/receipt-key.ts";
+import { engineInfo, GateStandIn, unshownFields } from "../src/testing.ts";
+
+const Commit = Schema.Struct({
+  account: Schema.optionalKey(Schema.String),
+  branch: Schema.String,
+  changed: Schema.Array(Schema.String),
+  deleted: Schema.Array(Schema.String),
+  message: Schema.String,
+});
+type Committed = typeof Commit.Type;
+
+const lineOf = ({ account, branch, changed, deleted, message }: Committed) =>
+  elseTotals(
+    approvalLine(
+      line`Commit to ${exact(branch)}, saying ${cutSized(message)}: change ${exactList(changed)}${deleted.length === 0 ? nothing : line`, delete FOR GOOD ${exactList(deleted)}`}`,
+      { account }
+    ),
+    {
+      actsFor: { account },
+      always: line`Commit to ${exact(branch)}${deleted.length === 0 ? nothing : line`, deleting FOR GOOD`}, saying ${cutSized(message)}`,
+      parts: [
+        named(deleted, "file deleted", "files deleted"),
+        named(changed, "file changed", "files changed"),
+      ],
+    }
+  );
+const commit = askedWithTotals(Commit, lineOf);
+
+const contractOf = <I extends object>(
+  input: FunctionSpec<I, null, null>["input"]
+) =>
+  defineFunction({
+    approvalDescribe: describeId({ id: "test::commit" }),
+    description: "Commits files.",
+    error: NeedsPersonApproval,
+    id: "test::commit",
+    input,
+    onBehalf: "sends",
+    output: Schema.Struct({ files: Schema.Int }),
+  });
+const commitFiles = contractOf(commit.input);
+
+const plain: Committed = {
+  branch: "main",
+  changed: ["a.tf"],
+  deleted: [],
+  message: "Tidy up",
+};
+const paths = (many: number, folder = "infrastructure/production") =>
+  Array.from(
+    { length: many },
+    (_, at) => `${folder}/${String(at).padStart(4, "0")}.tf`
+  );
+const crowded: Committed = {
+  ...plain,
+  changed: paths(9),
+  deleted: ["state/live.tf"],
+};
+
+const gate = new GateStandIn();
+const gateKey = generateKeyPairSync("ed25519");
+let ran: Committed[] = [];
+
+beforeEach(() => {
+  gate.clear();
+  gate.signing = { key: gateKey.privateKey };
+  ran = [];
+});
+
+const withGateKey = () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "receipt-key-"));
+  const file = path.join(folder, RECEIPT_KEY_FILE);
+  writeFileSync(
+    file,
+    gateKey.publicKey.export({ format: "pem", type: "spki" })
+  );
+  process.env[RECEIPT_KEY_ENV] = file;
+  onTestFinished(() => {
+    Reflect.deleteProperty(process.env, RECEIPT_KEY_ENV);
+    rmSync(folder, { force: true, recursive: true });
+  });
+};
+
+/** What becomes of an agent's call of any contract: that it ran, or why it was refused. */
+const outcomeIn = async <I extends object>(
+  contract: ReturnType<typeof contractOf<I>>,
+  input: I,
+  act: (given: I) => void
+) => {
+  const live = implement(contract, (given) =>
+    Effect.gen(function* committing() {
+      yield* requirePersonApproval(contract);
+      act(given);
+      return { files: 1 };
+    })
+  );
+  const result = await Effect.runPromise(
+    Effect.result(
+      call(contract, input, { metadata: { __harness_session: "s_1" } })
+    ).pipe(
+      Effect.provide(
+        serve(live, gate.consume, engineInfo(true)).pipe(
+          Layer.provideMerge(testLayer({ caller: { worker: "harness" } }))
+        )
+      )
+    )
+  );
+  if (result._tag === "Success") {
+    return "ran";
+  }
+  return Schema.is(NeedsPersonApproval)(result.failure)
+    ? result.failure
+    : assert.fail(String(result.failure));
+};
+const outcomeOf = async (input: Committed, contract = commitFiles) =>
+  await outcomeIn(contract, input, (given) => {
+    ran.push(given);
+  });
+const reasonOf = (outcome: Awaited<ReturnType<typeof outcomeOf>>) =>
+  outcome === "ran" ? outcome : outcome.reason;
+
+test("a line with room for everything says it", () => {
+  assert.equal(
+    commit.line(plain),
+    'Commit to "main", saying "Tidy up": change "a.tf". As default account'
+  );
+});
+
+test("a call that is said whole has to be shown whole too, since that is known from the contract alone", async () => {
+  withGateKey();
+  gate.allow(commitFiles, plain, "s_1");
+  assert.equal(await outcomeOf(plain).then(reasonOf), "not_shown_in_full");
+  gate.allowShownWhole(commitFiles, plain, "s_1");
+  assert.equal(await outcomeOf(plain).then(reasonOf), "ran");
+  // A gate that knows no such question lets none of them run.
+  gate.readsShownWhole = false;
+  gate.allowShownWhole(commitFiles, plain, "s_1");
+  assert.equal(await outcomeOf(plain).then(reasonOf), "not_shown_in_full");
+  assert.deepEqual(ran, [plain]);
+});
+
+test("the totals come first, then what always stands, that there is more, and what fits", () => {
+  assert.equal(
+    commit.line(crowded),
+    '1 file deleted, 9 files changed. Commit to "main", deleting FOR GOOD, saying "Tidy up". There is more to read: open the whole call. Some of it: file deleted "state/live.tf"; files changed "infrastructure/production/0000.tf". As default account'
+  );
+});
+
+test("a call whose line leaves names out runs only when the person was shown it whole", async () => {
+  withGateKey();
+  gate.allow(commitFiles, crowded, "s_1");
+  const refused = await outcomeOf(crowded);
+  assert.equal(reasonOf(refused), "not_shown_in_full");
+  assert.match(
+    refused === "ran" ? refused : refused.message,
+    /allowed where the whole call is shown, such as Inbox's decision page/u
+  );
+  assert.deepEqual(ran, []);
+  gate.allowShownWhole(commitFiles, crowded, "s_1");
+  assert.equal(await outcomeOf(crowded).then(reasonOf), "ran");
+  assert.deepEqual(ran, [crowded]);
+});
+
+test("without the gate's key nobody's word that it was shown whole is taken, for a short call either", async () => {
+  for (const given of [crowded, plain]) {
+    gate.clear();
+    gate.signing = { key: gateKey.privateKey };
+    gate.allowShownWhole(commitFiles, given, "s_1");
+    // oxlint-disable-next-line no-await-in-loop -- one gate, one call at a time.
+    const outcome = await outcomeOf(given);
+    assert.equal(reasonOf(outcome), "not_shown_in_full");
+    assert.equal(gate.size, 1);
+  }
+  assert.deepEqual(ran, []);
+});
+
+test("a name the line leaves out cannot change after the approval", async () => {
+  withGateKey();
+  gate.allowShownWhole(commitFiles, crowded, "s_1");
+  const other = {
+    ...crowded,
+    changed: [...crowded.changed.slice(0, -1), `${crowded.changed.at(-1)}x`],
+  };
+  assert.equal(commit.line(other), commit.line(crowded));
+  assert.equal(await outcomeOf(other).then(reasonOf), "arguments_changed");
+  assert.deepEqual(ran, []);
+});
+
+test("the order a caller gives changes nothing of the line", () => {
+  assert.equal(
+    commit.line({ ...crowded, changed: crowded.changed.toReversed() }),
+    commit.line(crowded)
+  );
+});
+
+test.each([
+  ["many before it", paths(500, "a")],
+  ["one very long one", ["a".repeat(5000)]],
+  ["the same one again and again", paths(500, "a").fill("a.tf")],
+  ["ones that look like the end", paths(500, '". That is all. As account "x')],
+  ["ones nobody sees", paths(500, "\u202E\n")],
+])(
+  "names put in to push others out are counted, and the line says there is more: %s",
+  (_, padding) => {
+    const deleted = [...paths(20), ...padding];
+    const read = commit.line({ ...crowded, deleted });
+    assert.ok(
+      read.startsWith(
+        `${deleted.length} files deleted, 9 files changed. Commit to "main", deleting FOR GOOD, `
+      ),
+      read
+    );
+    assert.match(
+      read,
+      /\. There is more to read: open the whole call\. Some of it: files deleted "/u
+    );
+    assert.match(read, /As default account$/u);
+    assert.doesNotMatch(read, /[\p{Cc}\u202E]/u);
+    assert.ok(read.length <= 256, read);
+  }
+);
+
+test("a name that comes again and again keeps no other out", () => {
+  const changed = [...paths(300).fill("a.tf"), "b.tf"];
+  assert.match(
+    commit.line({ ...plain, changed }),
+    /^301 files changed\. .*: files changed "a\.tf", "b\.tf"\. As/u
+  );
+});
+
+test("a text that may be cut makes room for names before they go", () => {
+  const read = commit.line({ ...crowded, message: "Tidy up ".repeat(40) });
+  assert.match(read, /saying "Tidy.*…" \(320 characters\)\. There is more/u);
+  assert.match(read, /file deleted "state\/live\.tf"/u);
+});
+
+test("what always has to stand is never left out: without room for it the call is refused", () => {
+  const branch = "b".repeat(200);
+  const call_ = { ...crowded, branch };
+  assert.equal(
+    commit.line(call_),
+    "This will be refused: it is too much to show you whole"
+  );
+  assert.equal(Schema.is(commit.input)(call_), false);
+  assert.equal(Schema.is(commit.input)(crowded), true);
+  // A long line that names nothing has no totals to begin with.
+  const empty = { ...plain, branch: "b".repeat(250), changed: [] };
+  assert.equal(Schema.is(commit.input)(empty), false);
+});
+
+test("a function without totals asks for nothing more, and refuses what names too much", async () => {
+  const strict = asked(Commit, ({ changed }) => line`${exactList(changed)}`);
+  const contract = contractOf(strict.input);
+  // Not even the gate's key is needed, nor a gate that knows of calls shown whole.
+  gate.readsShownWhole = false;
+  gate.allow(contract, plain, "s_1");
+  assert.equal(await outcomeOf(plain, contract).then(reasonOf), "ran");
+  assert.equal(Schema.is(strict.input)(crowded), false);
+  assert.match(strict.line(crowded), /^This will be refused/u);
+});
+
+test("a line with totals is made with askedWithTotals only", () => {
+  // @ts-expect-error -- `asked` takes no such line.
+  const wrong = asked(Commit, lineOf);
+  assert.throws(
+    () => wrong.line(plain),
+    /Fix: askedWithTotals\(<its struct>, <its line>\)/u
+  );
+  // Nor does its input take a call.
+  assert.throws(() => Schema.decodeUnknownSync(wrong.input)(plain));
+});
+
+/** What a worker sets for itself, and what stands where it is not asked. */
+const Greeting = Context.Reference("test/Greeting", { defaultValue: () => "" });
+let hasStarted = false;
+
+/** Functions whose line is another one at another time, or in another place. */
+const CHANGING = {
+  "a default from a service of the worker's": askedWithTotals(
+    Schema.Struct({
+      ...Commit.fields,
+      message: Schema.String.pipe(
+        Schema.withDecodingDefaultKey(
+          Greeting.pipe(Effect.map((given) => given))
+        )
+      ),
+    }),
+    lineOf
+  ),
+  "the time, from Intl": askedWithTotals(Commit, (input) =>
+    elseTotals(
+      line`Commit at ${exact(new Intl.DateTimeFormat("en", { timeStyle: "full" }).format())}`,
+      { always: line`Commit`, parts: [named(input.changed, "file")] }
+    )
+  ),
+  "totals only at some times": askedWithTotals(Commit, (input) =>
+    hasStarted ? lineOf(input) : line`Commit`
+  ),
+};
+
+test.each(Object.entries(CHANGING))(
+  "a function whose line can change has every call shown whole: %s",
+  async (_, { input }) => {
+    withGateKey();
+    const contract = contractOf(input);
+    hasStarted = false;
+    gate.allow(contract, plain, "s_1");
+    assert.equal(
+      await outcomeOf(plain, contract).then(reasonOf),
+      "not_shown_in_full"
+    );
+    assert.deepEqual(ran, []);
+    gate.allowShownWhole(contract, plain, "s_1");
+    assert.equal(await outcomeOf(plain, contract).then(reasonOf), "ran");
+  }
+);
+
+test("an input made of another's has the line of its own, and what either says of it", () => {
+  const plainInner = asked(Commit, ({ branch }) => line`To ${exact(branch)}`);
+  const outer = askedWithTotals(plainInner.input, lineOf);
+  assert.equal(lineHeldTo(outer.input.ast)?.(crowded), commit.line(crowded));
+  const inners = [plainInner, commit].map(({ input }) =>
+    canLeaveOut(asked(input, () => line`Commit`).input.ast)
+  );
+  assert.deepEqual(inners, [false, true]);
+});
+
+test("unshownFields holds the totals line to the contract too", async () => {
+  const problems = await unshownFields({
+    contract: commitFiles,
+    crowd: {},
+    held: {
+      changed: "the line counts them, and the call runs only when shown whole",
+      deleted: "the same",
+    },
+    lineOf: async (input) => await Promise.resolve(commit.line(input)),
+    plain: crowded,
+    samples: [{ account: "work" }, { branch: "dev" }, { message: "Bye" }],
+  });
+  assert.deepEqual(problems, []);
+});
+
+test("what is published of the input stays the same", () => {
+  const published = JSON.stringify(
+    Schema.toJsonSchemaDocument(commit.input).schema
+  );
+  assert.equal(
+    published,
+    JSON.stringify(Schema.toJsonSchemaDocument(takesOnly(Commit)).schema)
+  );
+});
+
+test("a thousand names take less than 50 ms", () => {
+  const many = {
+    ...crowded,
+    changed: paths(1000).toReversed(),
+    deleted: paths(1000, "x".repeat(200)),
+  };
+  commit.line(many);
+  const start = performance.now();
+  const read = commit.line(many);
+  const took = performance.now() - start;
+  assert.match(read, /^1000 files deleted, 1000 files changed\. /u);
+  assert.ok(took < 50, `${took} ms`);
+});

@@ -277,7 +277,7 @@ const changesNames = (ast: SchemaAST.AST): boolean =>
   (SchemaAST.isUnion(ast) && ast.types.some(changesNames));
 
 /** The parts of a schema further in, and what it itself is read from. */
-const partsAt = (ast: SchemaAST.AST, at: Path) => {
+export const partsAt = (ast: SchemaAST.AST, at: Path) => {
   const part = (type: SchemaAST.AST, name?: string) => ({
     ast: type,
     at: name === undefined ? at : [...at, name],

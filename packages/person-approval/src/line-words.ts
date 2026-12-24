@@ -54,7 +54,7 @@ export const started = (words: string, most: number) => {
 const SAYS: unique symbol = Symbol("a piece of the line a person approves");
 
 /** How much room a line has: how long each text that may be cut is, and whether the id is in it. */
-interface Room {
+export interface Room {
   readonly id: boolean;
   readonly most: number;
 }
@@ -65,7 +65,12 @@ export interface Said {
 }
 
 const said = (says: (room: Room) => string): Said => ({ [SAYS]: says });
-const always = (words: string): Said => said(() => words);
+
+/** Words as they are, for this module's own: a caller's would pass for the line's. */
+export const verbatim = (words: string): Said => said(() => words);
+
+/** What a piece says in the room there is. */
+export const saysIn = (piece: Said, room: Room) => piece[SAYS](room);
 
 /** Words that may be shortened, in quotes: a name the person knows by its start. */
 export const cut = (words: string): Said =>
@@ -85,7 +90,7 @@ export const cutSized = (words: string): Said =>
 /** What is never shortened, in quotes: an address, a file's name, a person, an account, a tag. */
 export const exact = (words: string): Said =>
   // One longer than the whole line has no room anywhere: it is not read to its end.
-  always(whole(words.length > SHOWN ? words.slice(0, SHOWN) : words));
+  verbatim(whole(words.length > SHOWN ? words.slice(0, SHOWN) : words));
 
 /**
  * A type that is some literals, never any text or a template with one in it: what the worker's
@@ -99,7 +104,7 @@ export type Literal<S extends string> = S extends unknown
 
 /** Words of the worker's own, without quotes: only what is a literal in its source. */
 export const own = <const S extends string>(words: S & Literal<S>): Said =>
-  always(words);
+  verbatim(words);
 
 /** A line, or a part of one: `` line`Delete ${cut(title)} for good` ``. */
 export const line = (
@@ -160,7 +165,7 @@ export const cutList = (names: readonly string[]): Said =>
   });
 
 /** A word whose plural is no plain `s` (entry, box, address), or may not be (day): it is given. */
-type AddsS<S extends string> =
+export type AddsS<S extends string> =
   S extends `${string}${"ch" | "s" | "sh" | "x" | "y" | "z"}` ? never : S;
 
 interface Count {
@@ -174,7 +179,7 @@ interface Count {
 
 /** How many of something: `1 note`, `3 notes`, `count(3, "entry", "entries")`. */
 export const count: Count = (many: number, one: string, others = `${one}s`) =>
-  always(`${many} ${many === 1 ? one : others}`);
+  verbatim(`${many} ${many === 1 ? one : others}`);
 
 const ISO =
   /^(?<year>\d{4})-(?<month>\d\d)-(?<day>\d\d)T(?<hour>\d\d):(?<minute>\d\d)(?::(?<second>[0-5]\d)(?:\.(?<part>\d+))?)?(?:Z|(?<sign>[+-])(?<ahead>[01]\d|2[0-3]):(?<past>[0-5]\d))$/u;
@@ -219,11 +224,11 @@ const inUtc = (instant: string): string | undefined => {
  */
 export const moment = (instant: string): Said => {
   const utc = inUtc(instant);
-  return utc === undefined ? exact(instant) : always(utc);
+  return utc === undefined ? exact(instant) : verbatim(utc);
 };
 
 /** How long each text that may be cut is, the longest that fits first. */
-const LENGTHS = [120, 90, 60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
+export const LENGTHS = [120, 90, 60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
 
 /** Whose account a call acts for, and the id it names. */
 export interface ActsFor {
