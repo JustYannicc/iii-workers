@@ -243,9 +243,9 @@ Every worker page in a console tab shares one engine connection under the browse
 
 ### Let a configuration entry name the workers that may write it
 
-Status: **filed** [iii-hq/iii#2784](https://github.com/iii-hq/iii/issues/2784), open.
+Status: **filed** [iii-hq/iii#2897](https://github.com/iii-hq/iii/pull/2897), open. Addresses [#2784](https://github.com/iii-hq/iii/issues/2784), also open.
 
-An optional `writers` list on a configuration entry; while it is set, `configuration::register`, `ensure`, `set` and `migrate` refuse other callers. Builds on the two issues above.
+The proposed `writers` list on a configuration entry names the workers that may change it. For an entry with a list, `configuration::register`, `ensure`, `set` and `migrate` refuse other workers. An empty list allows no worker writes, and a new entry without the field stays open. The pull request builds on [#2822](https://github.com/iii-hq/iii/pull/2822), which [binds worker names to authenticated sessions](#bind-worker-names-to-authenticated-rbac-sessions), and includes its commits until that merges.
 
 ### Find a log record by what it holds
 
@@ -681,7 +681,7 @@ Status: **pr** to iii-hq/workers (`secrets`), held for a private report first. _
 
 ### `secrets`: check an unchecked vault's key against a stored value
 
-Status: **filed** [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117), open.
+Status: **filed** [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117), merged as `49f8c16e8`.
 
 Review (11 December): the maintainer comment taken: rebuilt on `main`'s read-only `key_health` from #2134, so `status` writes nothing; every real check passes and CodeRabbit found nothing to act on.
 
@@ -691,7 +691,13 @@ A vault that held values but no key check pinned the first key that loaded, so a
 
 Status: **filed** [iii-hq/workers#2180](https://github.com/iii-hq/workers/pull/2180), merged as `4e4acd1f2`. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) before it was closed.
 
-The vault keeps values in its own encrypted file and `Store` is concrete (`store.rs:70`), so people who keep secrets in a password manager or a cloud secret manager copy them in and keep two copies current. The spec proposes backends behind the vault, registered as `llm-router`'s providers are, holding the values while names, references, consumer lists, caller checks and events stay in `secrets`. Same pattern as `storage`'s `provider: worker` (#2114).
+The vault kept every value in its own encrypted file, so people who keep secrets in a password manager or a cloud secret manager copied them in and kept two copies current. With `backend: {provider: worker, worker: <name>}`, another worker holds the values of new secrets, while names, references, consumer lists, caller checks and events stay in `secrets`. Same pattern as `storage`'s `provider: worker` (#2114).
+
+### `secrets`: let the backend list the references the vault holds for it
+
+Status: **filed** [iii-hq/workers#2615](https://github.com/iii-hq/workers/pull/2615), open. Follows [#2180](https://github.com/iii-hq/workers/pull/2180).
+
+A backend can finish writing an item after the call timed out, and a failed vault save can leave an item behind. The proposed `secrets::backend-references` gives the configured backend, and no other caller, the references the vault currently holds for it, so it can compare them with its inventory. The answer carries no secret names, values or consumer lists. It is a snapshot: a reference missing from it does not on its own make an item safe to delete.
 
 ### `approval-gate`: ask a policy function, and keep a floor no mode lifts
 
@@ -797,9 +803,9 @@ Opening a workspace pane leaves Settings open. A configuration form can call `pr
 
 ### `ade`: list worker settings without a registered form
 
-Status: **filed** [iii-hq/workers#2443](https://github.com/iii-hq/workers/pull/2443), open.
+Status: **filed** [iii-hq/workers#2443](https://github.com/iii-hq/workers/pull/2443), merged as `f3b283786`.
 
-Settings can hide a worker's configuration when the worker provides no form. The proposed change makes the entry searchable by name and description and explains why the editor is unavailable. Editing and field search still require a form.
+Settings lists a worker's configuration even when the worker provides no form. The entry can be found by name and description, and a notice explains why the editor is unavailable. Editing and field search still require a form.
 
 ### `ade`: tell a worker page when its pane is visible
 
@@ -815,9 +821,9 @@ After a reload, ADE waits for the saved layout, then gives the visible page up t
 
 ### `ade`: show deployment notes beside registry updates
 
-Status: **filed** [iii-hq/workers#2453](https://github.com/iii-hq/workers/pull/2453), open.
+Status: **filed** [iii-hq/workers#2453](https://github.com/iii-hq/workers/pull/2453), merged as `566232595`.
 
-An operator can explain why a deployment still uses an older version. The proposed Workers page shows a note from an optional `package-updates` worker when the container, running version and update target match a single report entry. The note leaves version selection and the Update action unchanged.
+An operator can explain why a deployment still uses an older version. The Workers page shows a note from an optional `package-updates` worker when the container, running version and update target match a single report entry. The note leaves version selection and the Update action unchanged.
 
 ### `ade`: a form from the schema
 
@@ -827,9 +833,21 @@ The console (now the `ade` worker) requires a registered form for every entry an
 
 ### `tailscale`: administer the tailnet through the admin API
 
-Status: **filed** [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176), merged as `e1fe0cd36`. It carries devices, with the API client and credentials; auth keys, the access policy, DNS/users/settings and `api::get`/`api::call` are on the fork's `tailscale/admin-api`.
+Status: **filed** [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176), merged as `e1fe0cd36`. It carries devices, with the API client and credentials; the access policy and `api::get`/`api::call` are on the fork's `tailscale/admin-api`.
 
-Stock `tailscale` drives one node's CLI and does not edit the tailnet policy file; nothing reached the admin API (every device, auth keys, the access policy, DNS, users, settings). The change adds `tailscale::devices::*`, `keys::*`, `policy::*`, `dns::config::*`, `users::*`, `tailnet::settings::*` and `api::get`/`api::call`, with the credential from `auth::get_token` or an OAuth client by `secret://` reference; no function returns a key (`keys::create` stores it and returns `secret://NAME`), and `policy::set` validates first, refuses a stale etag and keeps the replaced version for `policy::rollback`.
+Stock `tailscale` drove one node's CLI, and nothing reached the admin API. `tailscale::devices::*` manages the tailnet's devices through it, with the credential from `auth::get_token` or an OAuth client by `secret://` reference. [Auth keys and OAuth clients](#tailscale-create-auth-keys-and-oauth-clients-by-reference) and [DNS, users and settings](#tailscale-manage-the-tailnets-dns-users-and-settings) have their own pull requests. Still to file are `policy::*`, where `policy::set` validates first, refuses a stale etag and keeps the replaced version for `policy::rollback`, and `api::get`/`api::call`.
+
+### `tailscale`: create auth keys and OAuth clients by reference
+
+Status: **filed** [iii-hq/workers#2603](https://github.com/iii-hq/workers/pull/2603), open. Follows [#2176](https://github.com/iii-hq/workers/pull/2176).
+
+The proposed `tailscale::keys::list`, `get`, `create` and `delete` manage auth keys and OAuth clients. `keys::create` stores the new value in `secrets` and returns `secret://NAME`, never the value. It checks that `secrets` can take the value before it creates the key. When it cannot tell whether a key was created, the error says so and it does not retry.
+
+### `tailscale`: manage the tailnet's DNS, users and settings
+
+Status: **filed** [iii-hq/workers#2613](https://github.com/iii-hq/workers/pull/2613), open. Follows [#2176](https://github.com/iii-hq/workers/pull/2176).
+
+The proposed `tailscale::dns::config::*`, `users::*` and `tailnet::settings::*` read and change the DNS, users and settings of the whole tailnet. Setting the DNS configuration requires every field, since the API replaces all of it; a settings change sends only the fields it is given. When a change applied but reading it back failed, the call still succeeds and says so, so a caller repeats the read and not the change.
 
 ### `tailscale`: egress routes through an exit node
 
@@ -839,27 +857,39 @@ A program's traffic out through a chosen exit node, without the host's: a usersp
 
 ### `tailscale`: whois reports what the policy grants a caller
 
-Status: **pr** to iii-hq/workers (`tailscale`), on the fork's `tailscale/whois-capability`.
+Status: **filed** [iii-hq/workers#2599](https://github.com/iii-hq/workers/pull/2599), merged as `95e0b226d`.
 
-`tailscale::whois` takes an app capability name and returns the policy's grants of it to the calling machine, which the stock worker drops with the rest of the capability map. A service on the node can then decide what a caller may do from the tailnet policy alone.
+`tailscale::whois` takes an optional app capability name and returns the values the tailnet policy grants the calling machine under it, as `capability_grants`. A capability that is not granted is an empty list. A service on the node can then decide what a caller may do from the tailnet policy alone.
 
 ### `rbac-proxy`: run several proxies on one engine
 
-Status: **filed** [iii-hq/workers#2514](https://github.com/iii-hq/workers/pull/2514), open.
+Status: **filed** [iii-hq/workers#2514](https://github.com/iii-hq/workers/pull/2514), merged as `5794053f8`.
 
-The proposed `--instance <name>` option gives each proxy its own status and event handler IDs so it can apply changes to its own configuration. An unnamed proxy keeps the existing IDs.
+The `--instance <name>` option gives each proxy its own status and event handler IDs so it can apply changes to its own configuration. An unnamed proxy keeps the existing IDs.
+
+### `rbac-proxy`: stop a second proxy whose function IDs are in use
+
+Status: **filed** [iii-hq/workers#2606](https://github.com/iii-hq/workers/pull/2606), merged as `9d35138f4`. Follows [#2514](https://github.com/iii-hq/workers/pull/2514).
+
+A second proxy started without an instance name of its own stops at startup with an error that names `--instance`. Before, it reported ready but never applied changes to its own configuration. A proxy that loses its IDs or worker name over a reconnect logs the error and keeps its listener open.
 
 ### `rbac-proxy`: limit the lifetime of authenticated sessions
 
-Status: **filed** [iii-hq/workers#2515](https://github.com/iii-hq/workers/pull/2515), open.
+Status: **filed** [iii-hq/workers#2515](https://github.com/iii-hq/workers/pull/2515), merged as `7a0d2f12d`.
 
-The proposed `rbac.session_max_age_ms` setting closes worker and telemetry connections after a set time. Clients authenticate again when they reconnect, so changes to their grants take effect.
+The optional `rbac.session_max_age_ms` setting closes worker and telemetry connections after a set time. Clients authenticate again when they reconnect, so changes to their grants take effect.
+
+### `rbac-proxy`: say how long a worker is away after its session expires
+
+Status: **filed** [iii-hq/workers#2592](https://github.com/iii-hq/workers/pull/2592), merged as `8b2a3bcd7`. Follows [#2515](https://github.com/iii-hq/workers/pull/2515).
+
+Documentation only. A worker's functions are gone from the moment its session expires until its SDK reconnects. The README gives the default wait: about 1 second in the Node.js, browser, Python and Go SDKs and 2 seconds in the Rust SDK, plus the time to authenticate again. Sessions opened together also expire together.
 
 ### `rbac-proxy`: include the peer port in authentication requests
 
-Status: **filed** [iii-hq/workers#2516](https://github.com/iii-hq/workers/pull/2516), open.
+Status: **filed** [iii-hq/workers#2516](https://github.com/iii-hq/workers/pull/2516), merged as `468e3a177`.
 
-The proposed `peer_address` field gives the auth function the TCP peer's IP address and port. A local forwarder can use that pair to identify the connection. The existing `ip_address` field still contains just the IP address.
+The `peer_address` field gives the auth function the TCP peer's IP address and port. A local forwarder can use that pair to identify the connection. The existing `ip_address` field still contains just the IP address.
 
 ### `mesh`: a machine on the hub's tailnet joins without a code
 
@@ -969,15 +999,27 @@ Status: **filed** [iii-hq/workers#2383](https://github.com/iii-hq/workers/pull/2
 
 ### Choose which gateway tools `mcp-server` offers
 
-Status: **filed** [iii-hq/workers#2417](https://github.com/iii-hq/workers/pull/2417), open. Addresses [#2254](https://github.com/iii-hq/workers/issues/2254), also open.
+Status: **filed** [iii-hq/workers#2417](https://github.com/iii-hq/workers/pull/2417), merged as `c3a5b5946`. Closed [#2254](https://github.com/iii-hq/workers/issues/2254).
 
-The proposed `tools` setting selects the gateway tools a client can discover and call. Omitting it keeps all tools available. Setting `allow_void: false` disables fire-and-forget calls. The same settings apply to initialization instructions, discovery and dispatch.
+The `tools` setting selects the gateway tools a client can discover and call. Omitting it keeps all tools available. Setting `allow_void: false` disables fire-and-forget calls. The same settings apply to initialization instructions, discovery and dispatch.
 
 ### Limit `mcp-server` reads per client
 
 Status: **filed** [iii-hq/workers#2418](https://github.com/iii-hq/workers/pull/2418), merged as `ca94a06fd`.
 
 On Unix, the optional `--restricted` mode serves a read-only HTTP endpoint on loopback. Search, describe and call use the client's current grant to narrow the operator's list of readable functions. The default gateway is unchanged.
+
+### `mcp-server`: tell a restricted client why a read was refused
+
+Status: **filed** [iii-hq/workers#2512](https://github.com/iii-hq/workers/pull/2512), merged as `b124a30bf`. Follows [#2418](https://github.com/iii-hq/workers/pull/2418).
+
+When the operator's guard denies a read with a reason, such as a daily limit and when it resets, the client gets that reason as one line. Before, it got only a general refusal and could not tell a limit from a missing permission. The whole refusal is at most 500 characters.
+
+### `mcp-server`: say why a restricted search found little
+
+Status: **filed** [iii-hq/workers#2610](https://github.com/iii-hq/workers/pull/2610), open. Follows [#2418](https://github.com/iii-hq/workers/pull/2418).
+
+On the restricted endpoint, a search that failed or found nothing the client may read returns a short or empty list with no explanation, so an agent concludes that the function does not exist. The proposed `note` says what was missing and what to try next, and a failed search with no match by name is an error. The note never says whether functions outside the client's grant matched.
 
 ### `mcp-client`: keep MCP Apps views and typed results
 
@@ -995,15 +1037,15 @@ Review (11 December): the maintainer comment taken: the README says the callback
 
 ### `mcp-client`: request offline access during OAuth sign-in
 
-Status: **filed** [iii-hq/workers#2438](https://github.com/iii-hq/workers/pull/2438), open.
+Status: **filed** [iii-hq/workers#2438](https://github.com/iii-hq/workers/pull/2438), merged as `7f033200c`.
 
-Google requires `access_type=offline` to issue a refresh token. An OAuth scope alone cannot request it. The proposed `authorize_params` field accepts only `access_type` with `offline` and `prompt` with `consent`, `select_account` or both. The settings page preserves those options on save. A mock authorization server exercises token expiry with and without offline access.
+Google requires `access_type=offline` to issue a refresh token. An OAuth scope alone cannot request it. The `authorize_params` field accepts only `access_type` with `offline` and `prompt` with `consent`, `select_account` or both. The settings page preserves those options on save. A mock authorization server exercises token expiry with and without offline access.
 
 ### `mcp-client`: manage multiple OAuth accounts for one server
 
-Status: **filed** [iii-hq/workers#2446](https://github.com/iii-hq/workers/pull/2446), open.
+Status: **filed** [iii-hq/workers#2446](https://github.com/iii-hq/workers/pull/2446), merged as `0a63a4fcd`.
 
-The proposal lets a configured worker add and remove individual HTTP OAuth accounts without rewriting the console's server map. Each account keeps its own session and approval. A server template can limit the scopes requested at sign-in and renewal. Account management is off by default.
+A configured worker can add and remove individual HTTP OAuth accounts without rewriting the console's server map. Each account keeps its own session and approval. A server template can limit the scopes requested at sign-in and renewal. Account management is off by default.
 
 ### `mcp-client`: sign requests per call through a credential provider
 
@@ -1027,15 +1069,21 @@ When a harness turn requests JSON without a schema, the harness falls back to `s
 
 ### Word timings and voice settings in `provider-elevenlabs`
 
-Status: **filed** [iii-hq/workers#2412](https://github.com/iii-hq/workers/pull/2412), open.
+Status: **filed** [iii-hq/workers#2412](https://github.com/iii-hq/workers/pull/2412), merged as `d2ff45c18`.
 
-A reader can highlight each word as it plays. The change adds optional word timings and per-request voice settings to `provider::elevenlabs::speak`, reports audio duration and billed characters, lists available voices through `provider::elevenlabs::voices` and adds Eleven v4.
+A reader can highlight each word as it plays. `provider::elevenlabs::speak` takes per-request voice settings, returns word timings when asked with `words: true`, and reports the audio duration and billed characters when it can tell them.
 
 ### Distinguish documented model inputs from provider support
 
-Status: **filed** [iii-hq/workers#2444](https://github.com/iii-hq/workers/pull/2444), open.
+Status: **filed** [iii-hq/workers#2444](https://github.com/iii-hq/workers/pull/2444), merged as `139c5db33`.
 
-The proposed `inputs` field records what a model accepts by route, input kind and transport. A provider build separately advertises which combinations it maps to vendor requests in its stream function's `chat_inputs` metadata. Missing information leaves support unknown.
+The `inputs` field records what a model accepts by route, input kind and transport. A provider build separately advertises which combinations it maps to vendor requests in its stream function's `chat_inputs` metadata. Missing information leaves support unknown.
+
+### Reject unsupported audio, video and document blocks before dispatch
+
+Status: **filed** [iii-hq/workers#2611](https://github.com/iii-hq/workers/pull/2611), merged as `1b0b7e936`. Follows [#2444](https://github.com/iii-hq/workers/pull/2444).
+
+The chat schema defines `audio`, `video` and `document` blocks. No chat provider maps them yet, so the router refuses a request that holds one before it chooses a provider, and names the block by its path. Direct calls to a provider's stream and token count refuse them too.
 
 ### List voices and return speech timings through the router
 
@@ -1111,9 +1159,9 @@ To sign in, `web-sessions` types a password through `browser::act { action: "typ
 
 ### `validate_worker`: warn on skill docs and READMEs that depart from the guidelines
 
-Status: **filed** [iii-hq/workers#2178](https://github.com/iii-hq/workers/pull/2178), closed without merging.
+Status: **filed** [iii-hq/workers#2178](https://github.com/iii-hq/workers/pull/2178), merged as `9250c8557`.
 
-The proposed check would have warned about departures from the worker skill and README guidelines. [`pnpm check:worker`](iii-way.md) still checks worker documentation in this repository.
+`validate_worker.py` warns, without failing the job, when the structure of a worker's README or `skills/SKILL.md` departs from the guidelines. [`pnpm check:worker`](iii-way.md) still checks worker documentation in this repository.
 
 ### `sandbox-libkrun`: accept `repo` in a local worker's manifest
 
