@@ -71,7 +71,7 @@ export const trashAny = defineFunction({
   ...writes,
   ...TRASH,
   approvalDescribe: describeId(TRASH),
-  description: `Moves a Google Form to the bin in Drive, or out of it again, where google-forms::forms::trash refuses: a published one, or one that is not the account's own. After 30 days in the bin it is deleted for good, for its editors and those who answer it too. ${ASKS}`,
+  description: `Moves a Google Form to the bin in Drive, or out of it again, where google-forms::forms::trash refuses: a published one, or one that is not the account's own. After 30 days in the bin it is deleted for good, for everyone, with its answers; a spreadsheet they also went to stays. Until then others can still open it, Google says of any file, and does not say whether a published form there still takes answers: google-forms::forms::set-publish-settings stops them first. ${ASKS}`,
   error: SendFailure,
   input: on({
     name_now: formName,
