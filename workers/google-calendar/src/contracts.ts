@@ -135,6 +135,15 @@ export {
   watchEvents,
   watchSettings,
 } from "./watch-contracts.ts";
+export {
+  eventEvent,
+  EventState,
+  eventWatchStatus,
+  lookAtEvents,
+  unwatchEvent,
+  WatchedEvent,
+  watchEvent,
+} from "./event-watch-one-contracts.ts";
 // What callers read in the answers, from one import.
 export {
   AgendaEvent,
