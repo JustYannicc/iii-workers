@@ -47,7 +47,7 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 - `messages::chats::mark-read` — mark read, up to `message` if given
 - `messages::chats::mark-unread` — mark unread
 - `messages::list` — a chat's messages; `cursor` with `direction` older or newer
-- `messages::search` — messages by `query` words, `from` (me, others, a person), `after`, `before`, `media`; one `account` or `chat`
+- `messages::search` — messages by `query` words, `from` (me, others, a person), `after`, `before`, `media`; one `account` or `chat`. A page can be empty while `has_more` is true: read on with `cursor`
 - `messages::get` — one message, also a pending one
 - `messages::send` — `text`, an `attachment` (a `file` in storage with its etag, `file_name`, `mime_type`, `size_bytes`) with text as caption, `reply_to`
 - `messages::edit` — new `text` for the person's own message

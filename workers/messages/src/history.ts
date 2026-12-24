@@ -261,7 +261,8 @@ const MEDIA_LIKE = {
   video: "%,video,%",
 } as const;
 
-const timeOr = (at: string) =>
+/** A time a caller gave, in milliseconds; one that is no time is refused. */
+export const timeOr = (at: string) =>
   Effect.gen(function* parsing() {
     const parsed = Date.parse(at);
     if (Number.isNaN(parsed)) {
