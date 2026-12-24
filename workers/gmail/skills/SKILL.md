@@ -13,9 +13,10 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 ## When to Use
 
 - A person asks what is new, whether someone wrote, or about a subject: `gmail::messages::search` (`from:ada is:unread newer_than:7d`), then `gmail::messages::read` or `gmail::threads::read`.
-- A person wants mail tidied: `gmail::messages::modify` or `gmail::threads::modify` (archive, read, star, important, a tab, spam, trash, labels by name), `gmail::snoozed::create` to bring it back later.
+- A person wants mail tidied: `gmail::messages::modify` or `gmail::threads::modify` (archive, read, star, important, a tab, not spam, trash, labels by name), `gmail::snoozed::create` to bring it back later.
 - A person wants a reply, a forward or a new message written: `gmail::drafts::create` (`reply_to_message_id` with `reply_all`, or `forward_message_id`), then `gmail::drafts::send` once they agree.
 - Something must go out at a time, or with a chance to take it back: `gmail::scheduled::create`; `gmail::scheduled::cancel` stops it.
+- Mail is spam: `gmail::spam::report`, which asks the person, with `senders` for up to five.
 - A sender is unwanted: `gmail::senders::block`, or `gmail::messages::unsubscribe` for a list.
 - A setting: vacation, signature (`gmail::send-as::update`), IMAP, POP, language, filters, S/MIME.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
@@ -23,6 +24,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 
 ## Boundaries
 
+- `AsksFirst` means nothing was changed: call the function in `function_id`, which fails with `NeedsPersonApproval` until the person approves exactly that call. `NotWhatWasApproved`: read the mail again and ask with what it says now.
 - An S/MIME certificate never goes in a call: the person gives the .p12 file, and its password if it has one, on the Connections page under the account; `gmail::send-as::smime::insert` uploads them (`key_has_password` when there is one), and connect forgets them after. A `RequestRefused` saying one is not given: ask the person to give it there.
 - Mute, report phishing, templates, confidential mode, storage used, delegates, adding send-as or forwarding addresses, changing send-as addresses other than the account's own, turning forwarding on, display settings and permanent deletes refuse with `NotOffered`. Each already takes the input it will keep.
 - Scheduled sends and snoozes do not appear in Gmail's own Scheduled and Snoozed folders; list them here. Blocks appear under Gmail's filters.
@@ -38,7 +40,8 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - `gmail::messages::get`, `gmail::messages::read`, `gmail::messages::original` — a message's summary; its text and attachments; its raw source.
 - `gmail::threads::read` — a whole conversation as text, oldest first.
 - `gmail::attachments::get` — an attachment's bytes, and a text file's text.
-- `gmail::messages::modify`, `gmail::threads::modify` — archive, read, star, important, tab, spam, trash, labels.
+- `gmail::messages::modify`, `gmail::threads::modify` — archive, read, star, important, tab, not spam, trash, labels.
+- `gmail::spam::report` — report messages and conversations as spam; asks the person, since Google gets a copy.
 - `gmail::labels::list`, `gmail::labels::create`, `gmail::labels::update`, `gmail::labels::delete` — labels with counts; make, rename, colour, delete.
 - `gmail::drafts::create`, `gmail::drafts::update`, `gmail::drafts::get`, `gmail::drafts::list`, `gmail::drafts::send`, `gmail::drafts::delete` — drafts, replies and forwards; send one; `DraftNotFound` when it is gone.
 - `gmail::scheduled::create`, `gmail::scheduled::list`, `gmail::scheduled::cancel` — send a draft at a time; see sends; stop a waiting one or dismiss a failed one.

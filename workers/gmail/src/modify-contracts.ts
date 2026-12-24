@@ -5,7 +5,9 @@ import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
+import { AsksFirst } from "./asks.ts";
 import { service } from "./service.ts";
+import { reportSpam } from "./spam-contracts.ts";
 
 const { account, Failure } = service;
 
@@ -32,6 +34,8 @@ export class ConflictingChanges extends Schema.TaggedError<ConflictingChanges>()
     return "The changes asked for would both add and remove the same label (label_ids says which); nothing was changed.";
   }
 }
+
+const NOT_SPAM = `Spam, by spam: true or as a label, fails with AsksFirst, changing nothing: ${reportSpam.id} does that.`;
 
 const Labels = (what: string) =>
   Schema.optionalKey(
@@ -71,8 +75,7 @@ const changes = {
   remove_labels: Labels("remove"),
   spam: Schema.optionalKey(
     Schema.Boolean.annotate({
-      description:
-        "true reports it as spam and moves it to Spam; false reports it not spam and puts it back in the inbox.",
+      description: `false reports it not spam and puts it back in the inbox. true is not taken here: ${reportSpam.id} does that.`,
     })
   ),
   starred: Schema.optionalKey(Schema.Boolean),
@@ -95,14 +98,14 @@ const Changed = Schema.Struct({
 
 const ModifyFailure = Schema.Union([
   Failure,
+  AsksFirst,
   LabelNotFound,
   ConflictingChanges,
 ]);
 
 export const modifyMessages = defineFunction({
   ...writes,
-  description:
-    "Changes messages of a Gmail account: archive, mark read or unread, star, mark important, move to an inbox tab, report spam or not spam, move to or out of the trash, add or remove labels by id or name.",
+  description: `Changes messages of a Gmail account: archive, mark read or unread, star, mark important, move to an inbox tab, report not spam, move to or out of the trash, add or remove labels by id or name. ${NOT_SPAM}`,
   error: ModifyFailure,
   id: "gmail::messages::modify",
   input: Schema.Struct({
@@ -116,8 +119,7 @@ export const modifyMessages = defineFunction({
 
 export const modifyThreads = defineFunction({
   ...writes,
-  description:
-    "Changes whole conversations of a Gmail account, every message in them: archive, mark read or unread, star, mark important, move to an inbox tab, report spam or not spam, move to or out of the trash, add or remove labels by id or name.",
+  description: `Changes whole conversations of a Gmail account, every message in them: archive, mark read or unread, star, mark important, move to an inbox tab, report not spam, move to or out of the trash, add or remove labels by id or name. ${NOT_SPAM}`,
   error: ModifyFailure,
   id: "gmail::threads::modify",
   input: Schema.Struct({

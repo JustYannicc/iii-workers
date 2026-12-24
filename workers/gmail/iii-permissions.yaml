@@ -9,6 +9,10 @@
 # (<namespace>-agent-guard under Compose; workers/agent-guard/README.md, "Settings"), keeping its
 # defaults. Only cron and the worker's own clocks need to call it.
 #
+# gmail::spam::report refuses by itself without the person's approval of exactly that call (package
+# person-approval): Google gets a copy of the mail. Keep it in approval-gate's always_ask, where no
+# mode or grant lifts it. Its ::describe is the line the person reads there; it changes nothing.
+#
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
@@ -19,3 +23,4 @@ rules:
   # The durable-workflow sweep (iii-effect-workflow): the cron tick and the worker's own clocks
   # call it, never an agent.
   - "!gmail::workflow::sweep"
+  - gmail::spam::report::describe

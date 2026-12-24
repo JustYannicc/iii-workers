@@ -1739,6 +1739,9 @@ importers:
       linkedom:
         specifier: 0.18.15
         version: 0.18.15
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

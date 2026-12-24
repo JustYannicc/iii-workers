@@ -46,6 +46,7 @@ import {
   createSnoozedLive,
   listSnoozedLive,
 } from "./snooze.ts";
+import { describeReportSpamLive, reportSpamLive } from "./spam.ts";
 
 export const functions = serve(
   listMessagesLive,
@@ -57,6 +58,8 @@ export const functions = serve(
   getAttachmentLive,
   modifyMessagesLive,
   modifyThreadsLive,
+  reportSpamLive,
+  describeReportSpamLive,
   listLabelsLive,
   ...labelFunctions,
   createDraftLive,

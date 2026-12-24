@@ -106,7 +106,8 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Move to a tab | `… ::modify` (`category`) |  |  |
 | Label, move to a label | `… ::modify` (`add_labels`, `remove_labels`, by id or name) |  |  |
 | Delete, restore from trash | `… ::modify` (`trash`) |  |  |
-| Report spam, not spam | `… ::modify` (`spam`) |  |  |
+| Report spam | `gmail::spam::report` (asks the person) |  |  |
+| Not spam | `… ::modify` (`spam: false`) |  |  |
 | Select all that match and act | `gmail::messages::search` or `::list`, then `gmail::messages::modify` |  |  |
 | Delete forever, empty trash, empty spam |  | planned: `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` (not built yet) |  |
 | Report phishing |  | planned: `gmail::messages::report-phishing` (browser) |  |
@@ -191,7 +192,13 @@ When the time comes the run moves the row from `waiting` to `sending` (stamping 
 
 ### Changing messages
 
-`gmail::messages::modify` changes labels on up to 1000 messages in one request, then moves each to or out of the trash; `gmail::threads::modify` changes and trashes each conversation in turn. Archive, read, star, importance, tabs and spam are label changes (`INBOX`, `UNREAD`, `STARRED`, `IMPORTANT`, `CATEGORY_*`, `SPAM`). Label names are resolved first, so an unknown one changes nothing (`LabelNotFound`), and changes that would add and remove the same label (`archive: true` with `spam: false`) are refused (`ConflictingChanges`). A failure after that can leave some ids changed: call again, as each change is safe to repeat.
+`gmail::messages::modify` changes labels on up to 1000 messages in one request, then moves each to or out of the trash; `gmail::threads::modify` changes and trashes each conversation in turn. Archive, read, star, importance, tabs and not spam are label changes (`INBOX`, `UNREAD`, `STARRED`, `IMPORTANT`, `CATEGORY_*`, `SPAM`). Label names are resolved first, so an unknown one changes nothing (`LabelNotFound`), and changes that would add and remove the same label (`archive: true` with `spam: false`) are refused (`ConflictingChanges`). A failure after that can leave some ids changed: call again, as each change is safe to repeat.
+
+### Reporting spam
+
+[Google receives a copy](https://support.google.com/mail/answer/1366858) of mail that is reported as spam or moved to Spam, and may analyze it. So `gmail::messages::modify` and `gmail::threads::modify` refuse Spam, as `spam: true` or as a label by its id or name in any case, with `AsksFirst`, and change nothing. Google does not say whether adding the label through the API counts, so it is taken to.
+
+`gmail::spam::report` does it (`onBehalf: "sends"`), once the person approved exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)); otherwise it fails with `NeedsPersonApproval`. Put it in approval-gate's `always_ask`. It takes up to 1000 messages and 100 conversations. The person reads how many, and that Google gets a copy. For up to five together the call names every sender in `senders`, the line shows them whole, and the worker reads each mail's From and changes nothing when they are others (`NotWhatWasApproved`). For more, the line says that it does not name the senders. `spam: false` on the two functions above takes mail back out of Spam.
 
 ## Failures
 
@@ -206,6 +213,10 @@ When the time comes the run moves the row from `waiting` to `sending` (stamping 
 | `TooLarge` | A message is over the `maxMessageMegabytes` setting | Send a link instead, or raise the setting (Gmail takes up to 25 MB) |
 | `DraftNotFound` | The draft was sent or deleted | Nothing left to do |
 | `LabelNotFound` | A label named (in `label`) is not the account's; nothing was changed | `gmail::labels::list` |
+| `AsksFirst` | The change belongs to a function that asks; nothing was changed | Call the function in `function_id`, which asks the person |
+| `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was done | Ask again in a way the person can approve |
+| `NotWhatWasApproved` | The mail is from other senders than the call says; nothing was changed | Read it again and ask with what it says now |
+| `FieldNotTaken` | `gmail::spam::report` was given a field it does not take, by name in `fields`; nothing was changed | Leave it out |
 | `ConflictingChanges` | The changes would add and remove the same label (`label_ids`); nothing was changed | Ask for one or the other |
 | `InvalidTime` | A time without its offset, or not a time | Give an ISO 8601 time with its offset |
 | `ScheduleNotFound` | No scheduled send or snooze has that id | `gmail::scheduled::list`, `gmail::snoozed::list` |
@@ -215,7 +226,7 @@ Wide events carry ids, counts and account names, never subjects, text, addresses
 
 ## Permissions
 
-What the reads return is a person's mail and settings, and every other function sends, deletes or changes them, so none is open to agents without approval. `gmail::on-config-change` is denied: only the configuration worker runs it. The sweep that wakes scheduled sends and snoozes (the worker's name, then ::workflow::sweep) is registered by `iii-effect-workflow` rather than by a contract here, so `iii-permissions.yaml` cannot name it. Deny it with the [`agent-guard`](https://github.com/JustYannicc/iii-workers/tree/main/workers/agent-guard) worker on the engine: add the line gmail::workflow::sweep (as it is, without quotes) to the `deny` setting of its entry `agent-guard` (`<namespace>-agent-guard` under Compose; the worker's README, "Settings"), keeping the defaults already there. Only cron and the worker's own clocks need to call it.
+What the reads return is a person's mail and settings, and every other function sends, deletes or changes them, so none is open to agents without approval. `gmail::spam::report` refuses without it by itself; `gmail::spam::report::describe` is the line the person reads, and changes nothing. `gmail::on-config-change` is denied: only the configuration worker runs it. The sweep that wakes scheduled sends and snoozes (the worker's name, then ::workflow::sweep) is registered by `iii-effect-workflow` rather than by a contract here, so `iii-permissions.yaml` cannot name it. Deny it with the [`agent-guard`](https://github.com/JustYannicc/iii-workers/tree/main/workers/agent-guard) worker on the engine: add the line gmail::workflow::sweep (as it is, without quotes) to the `deny` setting of its entry `agent-guard` (`<namespace>-agent-guard` under Compose; the worker's README, "Settings"), keeping the defaults already there. Only cron and the worker's own clocks need to call it.
 
 ## Signalbox tools → where
 
@@ -231,6 +242,7 @@ Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's A
 | `src/body.ts`, `src/mime.ts`, `src/forward.ts` | A message's MIME tree read as text; a message built as RFC 5322; a forward |
 | `src/messages.ts`, `src/drafts.ts`, `src/compose.ts`, `src/modify.ts`, `src/labels.ts`, `src/filters.ts`, `src/mailbox.ts`, `src/senders.ts` | Mail, drafts, changes, labels, filters, the mailbox, senders |
 | `src/preferences.ts`, `src/send-as.ts`, `src/cse.ts`, `src/thin.ts` | Settings, send-as and S/MIME, client-side encryption: one Gmail method each |
+| `src/spam.ts`, `src/asks.ts`, `src/takes.ts`, `src/words.ts` | Reporting spam; how a function leaves something to one that asks and holds a call to what the person read; fields not taken; the line the person reads |
 | `src/scheduled.ts`, `src/snooze.ts`, `src/workflows.ts`, `src/rows.ts` | Scheduled sends and snoozes on the workflow engine, and their rows |
 | `src/refusals.ts` | What Google's API does not offer, refusing with its planned route |
 | `tests/` | Every function against stand-ins for connect and Google; the message builder and reader on their own; the workflows on the in-memory state worker |

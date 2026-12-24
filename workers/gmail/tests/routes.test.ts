@@ -34,7 +34,7 @@ const at = (value: unknown, ...keys: string[]): unknown => {
   return inner;
 };
 
-test("spam, importance and an inbox tab are label changes", async () => {
+test("not spam, importance and an inbox tab are label changes", async () => {
   const { run, sent } = gmail(() => ({ body: null, status: 204 }));
   await run(
     call(modifyMessages, {
@@ -54,12 +54,6 @@ test("spam, importance and an inbox tab are label changes", async () => {
       "CATEGORY_UPDATES",
       "SPAM",
     ],
-  });
-  await run(call(modifyMessages, { ids: ["m1"], spam: true }));
-  assert.deepEqual(sent[1]?.body, {
-    addLabelIds: ["SPAM"],
-    ids: ["m1"],
-    removeLabelIds: ["INBOX"],
   });
 });
 

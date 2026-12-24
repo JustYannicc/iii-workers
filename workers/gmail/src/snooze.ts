@@ -134,8 +134,9 @@ const put = (
     Effect.catchTag("CallFailed", (failure) =>
       Effect.fail(unanswered(failure))
     ),
-    // Archiving or putting back names no label and asks nothing that conflicts.
+    // Archiving or putting back names no label, reports no spam and asks nothing that conflicts.
     Effect.catchTags({
+      AsksFirst: Effect.die,
       ConflictingChanges: Effect.die,
       LabelNotFound: Effect.die,
     })

@@ -4,10 +4,9 @@ import assert from "node:assert/strict";
 
 import { wentTo, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
-import { Effect, Layer } from "effect";
-import { call, memoryState } from "iii-effect";
+import type { Effect } from "effect";
+import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { withJournalScopes } from "iii-effect-workflow/testing";
 import { test } from "vitest";
 
 import {
@@ -59,24 +58,7 @@ import {
   updateSendAs,
   updateVacation,
 } from "../src/contracts.ts";
-import { functions } from "../src/functions.ts";
-import { service } from "../src/service.ts";
-import { settings } from "../src/settings.ts";
-import { workflowLayer } from "../src/workflows.ts";
-
-const served = functions.pipe(
-  Layer.provide(
-    settings.of({
-      maxAttachmentMegabytes: 10,
-      maxBodyChars: 20_000,
-      maxMessageMegabytes: 25,
-      searchLimit: 20,
-    })
-  ),
-  Layer.provide(workflowLayer({ sweep: false, worker: "gmail" })),
-  // withConnect takes functions that cannot fail to start; the workflow engine's start dies instead.
-  Layer.orDie
-);
+import { served, standIn } from "./served.ts";
 
 const ME = "/gmail/v1/users/me";
 // An address with the characters an address may hold that a path must escape.
@@ -509,21 +491,14 @@ const cases: readonly Case[] = [
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const state = withJournalScopes(memoryState());
-    const { run, sent } = withConnect(served, gmail, {
-      service: service.service,
-      intercept: ({ functionId, payload }, proceed) => {
-        const answer = state(functionId, payload);
-        return answer === undefined ? proceed : Effect.succeed(answer.value);
-      },
-    });
+    const { run, sent } = withConnect(served, gmail, standIn());
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
   });
 }
 
 test("an S/MIME upload names only inputs connect has declared for its path", async () => {
-  const { run } = withConnect(served, gmail, { service: service.service });
+  const { run } = withConnect(served, gmail, standIn());
   const result = await run(
     call(insertSmime, {
       account: "work",
