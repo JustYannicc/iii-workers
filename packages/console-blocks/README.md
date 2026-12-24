@@ -33,7 +33,7 @@ await buildConsoleBlocksPage({ root, scope: "<worker>" });
 | --- | --- |
 | `console-blocks/blocks/<name>` | Dashboard Blocks' free blocks and their parts: `settings` (`ConnectionRow`, `SettingsRow`), `settings/settings-04` (Integrations), `forms` (`FormSheet`, `FormSection`, `SaveBar`, `InlineEditField`), `forms/forms-01` (settings sections), `forms/forms-02` (a form in a sheet), `states/states-03` (a filtered table with nothing in it), `block-state` (`BlockStateProvider`, `BlockStateRows`, `BlockMessage`: loading, empty and error in place), `page-header`, `page-header/page-header-01`, `table`, `tag`, `status-label` and what they import |
 | `console-blocks/ui/<name>` | shadcn's components (`base-nova`, on Base UI): avatar, badge, button, card, dropdown-menu, field, input, input-group, label, select, separator, sheet, switch, tabs, textarea |
-| `console-blocks/choice-input` | `ChoiceInput`: a text field with a list of known values (`{ label, value }`) to pick from or type in; a value the list lacks is taken as typed |
+| `console-blocks/choice-input` | `ChoiceInput`: a text field with a list of known values (`{ label, value }`, and `names` they are found by too) to pick from or type in; a value the list lacks is taken as typed |
 | `console-blocks/copy-button` | `CopyButton`: copies a text and says **Copied**. Use it instead of the one in `blocks/settings`, which does nothing on a console opened at a plain http address, where the browser has no `navigator.clipboard` |
 | `console-blocks/react` | `Blocks`: the element a page's blocks are drawn in, the only place the kit's rules reach (`display: contents`) |
 | `console-blocks/state` | `blockState(result, message)`: an Effect `AsyncResult` as a block's `status` and `errorMessage` |

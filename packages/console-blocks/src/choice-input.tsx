@@ -16,17 +16,42 @@ import type { ComponentProps } from "react";
 /** One known value: what the person reads, and what it stands for. */
 export interface Choice {
   readonly label: string;
+  /** What else it is known by, such as its country: found by these too, and not shown. */
+  readonly names?: readonly string[];
   readonly value: string;
 }
 
-/** What a typed text means: the value of the choice it names, else the text itself. */
-const valueOf = (options: readonly Choice[], text: string): string => {
-  const typed = text.trim().toLowerCase();
-  return (
-    options.find(
-      ({ label, value }) => value === typed || label.toLowerCase() === typed
-    )?.value ?? text
+/** A text as it is compared: without case, accents or space around it. */
+const plain = (text: string): string =>
+  text.normalize("NFD").replaceAll(/\p{M}/gu, "").trim().toLowerCase();
+
+/** Whether a choice is one of those a typed text looks for: it has every word of it somewhere. */
+export const isFoundBy = (
+  { label, names = [], value }: Choice,
+  text: string
+): boolean => {
+  const known = plain([label, value, ...names].join(" "));
+  return plain(text)
+    .split(/\s+/u)
+    .every((word) => known.includes(word));
+};
+
+/**
+ * What a typed text means: the value of the choice it is or names, else the text itself. Another
+ * name counts only where one choice alone has it.
+ */
+export const valueOf = (options: readonly Choice[], text: string): string => {
+  const typed = plain(text);
+  const exact = options.find(
+    ({ label, value }) => plain(value) === typed || plain(label) === typed
   );
+  if (exact !== undefined) {
+    return exact.value;
+  }
+  const [named, another] = options.filter(({ names = [] }) =>
+    names.some((name) => plain(name) === typed)
+  );
+  return named === undefined || another !== undefined ? text : named.value;
 };
 
 export const ChoiceInput = ({
@@ -46,6 +71,7 @@ export const ChoiceInput = ({
   const picked = options.find((each) => each.value === value) ?? null;
   return (
     <Combobox.Root
+      filter={isFoundBy}
       inputValue={typed ?? picked?.label ?? value}
       items={options}
       onInputValueChange={(text, { reason }) => {

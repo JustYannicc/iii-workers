@@ -439,7 +439,7 @@ export interface SuiteRow {
     readonly options?: ServiceEntry["site_options"];
     readonly region?: string;
     /** The regions there are, to pick from. */
-    readonly regions?: ServiceEntry["site_options"];
+    readonly regions?: typeof IDENTITY_CENTER_REGIONS;
   };
   /**
    * The OAuth app nobody can sign in without, while the instance has none: where the app sends

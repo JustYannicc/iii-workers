@@ -3,6 +3,7 @@
 // typed. The list itself opens only in a real browser.
 import assert from "node:assert/strict";
 
+import { isFoundBy, valueOf } from "console-blocks/choice-input";
 import type { Choice } from "console-blocks/choice-input";
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -64,13 +65,65 @@ const mount = (options?: readonly Choice[]) => {
 test("a choice, by its name, sends its value and shows its name", async () => {
   const { field, sent, type } = mount(IDENTITY_CENTER_REGIONS);
   assert.equal(field.getAttribute("role"), "combobox");
-  await type("switzerland (eu-central-2)");
-  assert.equal(sent.at(-1), "eu-central-2");
+  await type("europe (paris) eu-west-3");
+  assert.equal(sent.at(-1), "eu-west-3");
   await act(async () => {
     field.blur();
     await Promise.resolve();
   });
-  assert.equal(field.value, "Switzerland (eu-central-2)");
+  assert.equal(field.value, "Europe (Paris) eu-west-3");
+});
+
+test("every region is found by its place, its code and its country, however it is written", () => {
+  assert.ok(IDENTITY_CENTER_REGIONS.length > 30);
+  for (const region of IDENTITY_CENTER_REGIONS) {
+    const { label, names, value } = region;
+    const [place = "", country = ""] = names;
+    // As AWS writes it, with its code.
+    assert.match(label, /^[A-Z][\w ]+ \([^()]+\) [a-z]{2}-[a-z]+-\d$/u);
+    assert.ok(label.endsWith(`(${place}) ${value}`), label);
+    assert.ok(country.length > 2, label);
+    for (const text of [place, value, country, label]) {
+      const typed = [
+        text,
+        text.toUpperCase(),
+        ` ${text.toLowerCase()} `,
+        text.slice(0, 3),
+        text.normalize("NFD").replaceAll(/\p{M}/gu, ""),
+      ];
+      for (const each of typed) {
+        assert.ok(isFoundBy(region, each), `${label} by ${each}`);
+      }
+    }
+    assert.equal(isFoundBy(region, "nowhere"), false);
+  }
+});
+
+test("a place or a country typed whole is its region, where it is the only one", () => {
+  for (const { names, value } of IDENTITY_CENTER_REGIONS) {
+    for (const name of names) {
+      const same = IDENTITY_CENTER_REGIONS.filter((each) =>
+        each.names.includes(name)
+      );
+      assert.equal(
+        valueOf(IDENTITY_CENTER_REGIONS, name.toLowerCase()),
+        same.length === 1 ? value : name.toLowerCase(),
+        name
+      );
+    }
+  }
+});
+
+test("a country typed and left becomes its region in the field", async () => {
+  const { field, sent, type } = mount(IDENTITY_CENTER_REGIONS);
+  await type("sweden");
+  assert.equal(sent.at(-1), "eu-north-1");
+  assert.equal(field.value, "sweden");
+  await act(async () => {
+    field.blur();
+    await Promise.resolve();
+  });
+  assert.equal(field.value, "Europe (Stockholm) eu-north-1");
 });
 
 test("the region itself, typed, and one the list does not have are sent as they are", async () => {
