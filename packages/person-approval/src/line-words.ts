@@ -114,13 +114,21 @@ export const exact = (words: string): Said =>
 const ONE_NAME = /^[@#]?[A-Za-z0-9](?:[\w./:@+#-]*\w)?$/u;
 /** What makes it look like one: `now` alone would read as a word of the line. */
 const LIKE_A_NAME = /[./:@+#_-][A-Za-z0-9]/u;
+/**
+ * What could read as something else all the same: a word in capitals, as a short line has its own
+ * (`a.ts-NOTHING-DELETED`), and an address with another host's name before its own.
+ */
+const MISREAD = /[A-Z]{4}|:\/\/[^/]*@/u;
 
 /**
  * The same without quotes where it can only be read as a name: `team/engine`, `src/a.ts`, `@ada`, `#4`.
  * Anything else is in quotes, as `exact` has it: `"main"`, `"a.ts, delete b.ts"`.
  */
 export const bare = (words: string): Said =>
-  words.length <= SHOWN && ONE_NAME.test(words) && LIKE_A_NAME.test(words)
+  words.length <= SHOWN &&
+  ONE_NAME.test(words) &&
+  LIKE_A_NAME.test(words) &&
+  !MISREAD.test(words)
     ? verbatim(words)
     : exact(words);
 
@@ -159,8 +167,10 @@ export const line = (
 export const nothing = line``;
 
 /**
- * The same said in fewer words where a line has no room, then in fewer still. They stand side by side
- * so that each can be read against the first: whatever one leaves out is seen here.
+ * The same said in fewer words where a line has no room, then in fewer still. Nothing may be left out:
+ * the line does not say that anything is missing, and whom a call reaches or what it sets off stands
+ * nowhere else. They stand side by side so that each can be read against the first. What the call holds
+ * and may go is `mayGo`.
  */
 export const shorter = (
   plain: Said,
@@ -170,8 +180,8 @@ export const shorter = (
   said((room) => [plain, short, shortest][room.words]?.[SAYS](room) ?? "");
 
 /**
- * A part of a line that goes where even the shortest words have no room, in the first round or only in
- * the second, with what stands in its place then. Everything not marked so stands in every form of the
+ * A part of a line that goes where there is no room, in the first round, before the words of `shorter`
+ * get to their shortest, or only in the second, after that, with what stands in its place then. Everything not marked so stands in every form of the
  * line. Only what the call itself holds may go, since the person finds it there; what a call sets off
  * stands nowhere else. It goes only from a line with totals, which then says that there is more to
  * read: from any other it never does.
@@ -182,7 +192,7 @@ export const mayGo = (
   instead: Said = nothing
 ): Said => said((room) => (room.gone >= round ? instead : piece)[SAYS](room));
 
-/** Several ways to say the same, of which the shortest is taken. */
+/** Several ways to say the same, of which the shortest is taken. None may leave out what another says. */
 export const shortestOf = (first: Said, ...others: readonly Said[]): Said =>
   said((room) => {
     let shortest = first[SAYS](room);
@@ -312,13 +322,15 @@ const LENGTHS = [120, 90, 60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
 const ENOUGH = 20;
 
 /**
- * How a line is made to fit, one step after the other: its texts are cut, its words get fewer, and what
- * may go goes. A line without `shorter` and `mayGo` is only cut.
+ * How a line is made to fit, the first step that does: its texts are cut, its words get fewer, what may
+ * go in the first round goes, before the words get to their shortest, and last the second round. A line
+ * without `shorter` and `mayGo` is only cut.
  */
 export const STEPS = (
   [
     { gone: 0, words: 0 },
     { gone: 0, words: 1 },
+    { gone: 1, words: 1 },
     { gone: 0, words: 2 },
     { gone: 1, words: 2 },
     { gone: 2, words: 2 },
@@ -366,7 +378,7 @@ export const fitting = (says: Said, more?: string): string | undefined => {
   const all = more !== undefined;
   for (const room of STEPS.flat()) {
     if (room.gone > 0 && !all) {
-      return undefined;
+      continue;
     }
     for (const id of [true, false]) {
       const text = `${says[SAYS]({ ...room, all, id })}${room.gone > 0 ? `. ${more}` : ""}`;
