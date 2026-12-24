@@ -260,6 +260,13 @@ const madeBy = (path: string): Schema.Json => {
   return ENTRY.test(path) ? MADE : {};
 };
 
+/** What a read asks with, in one order. */
+const said = (query: NonNullable<Sent["query"]>) =>
+  Object.entries(query)
+    .toSorted(([one], [other]) => one.localeCompare(other))
+    .map(([name, value]) => `${name}=${value}`)
+    .join("&");
+
 /** One call as an agent makes it: whether the person allowed it, and what Jira holds meanwhile. */
 export interface Asked {
   readonly contract: FunctionSpec<Given, unknown, unknown>;
@@ -296,15 +303,21 @@ export const make = async (calls: readonly Asked[]) => {
   let there: Asked["there"] = {};
   let sent: string[] = [];
   let bodies: unknown[] = [];
+  let queries: string[] = [];
   let made: Asked["made"];
-  const answer = ({ body, method, path }: Sent) => {
+  const answer = ({ body, method, path, query }: Sent) => {
     const asked = path.replace(PREFIX, "");
     sent.push(`${method} ${asked}`);
     if (method !== "GET") {
       bodies.push(body);
       return { body: made ?? madeBy(asked), status: 200 };
     }
-    const held = there[asked];
+    if (query !== undefined) {
+      queries.push(`${asked}?${said(query)}`);
+    }
+    // A later page of a list is held under its own start.
+    const held =
+      there[`${asked}?startAt=${String(query?.startAt)}`] ?? there[asked];
     return held === undefined
       ? { body: { errorMessages: ["Not found"] }, status: 404 }
       : { body: held, status: 200 };
@@ -321,6 +334,7 @@ export const make = async (calls: readonly Asked[]) => {
           ({ made, there } = each);
           sent = [];
           bodies = [];
+          queries = [];
           gate.clear();
           if (each.allowed) {
             gate.allow(each.contract, each.input, "s_1");
@@ -328,7 +342,7 @@ export const make = async (calls: readonly Asked[]) => {
           const result = yield* Effect.result(
             call(each.contract, each.input, FROM_AGENT)
           );
-          return { bodies, result, sent };
+          return { bodies, queries, result, sent };
         })
       )
     )

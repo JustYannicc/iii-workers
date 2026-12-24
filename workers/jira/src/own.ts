@@ -90,6 +90,7 @@ export const createOwnFilterLive = implement(createOwnFilter, (input) =>
     const at = yield* siteOf(input);
     yield* privateByDefault(at, ASKS.createFilter);
     const made = yield* madePrivate(
+      at,
       "filter",
       at.send({
         body: given({
@@ -166,6 +167,7 @@ export const createOwnDashboardLive = implement(createOwnDashboard, (input) =>
     const at = yield* siteOf(input);
     yield* privateByDefault(at, ASKS.createDashboard);
     const made = yield* madePrivate(
+      at,
       "dashboard",
       at.send({
         body: given({
@@ -188,6 +190,7 @@ export const copyToOwnDashboardLive = implement(copyToOwnDashboard, (input) =>
     const at = yield* siteOf(input, { copied: input.id });
     yield* privateByDefault(at, ASKS.copyDashboard);
     const made = yield* madePrivate(
+      at,
       "dashboard",
       at.send({
         body: given({

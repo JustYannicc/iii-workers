@@ -43,13 +43,13 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
   }
 }
 
-/** It was made, and Jira's answer does not show that nobody else has it. */
+/** It was made, and Jira says that others have it all the same. */
 export class MadeNotPrivate extends Schema.TaggedError<MadeNotPrivate>()(
   "MadeNotPrivate",
   { id: Schema.String, what: Schema.Literals(["dashboard", "filter"]) }
 ) {
   override get message() {
-    return `The ${this.what} ${this.id} was made and exists now, but Jira's answer does not say that it is shared with nobody. Do not make it again: tell the person, who looks at its sharing in Jira.`;
+    return `The ${this.what} ${this.id} was made and exists now, but Jira says that others can see or edit it. Do not make it again: tell the person, who looks at its sharing in Jira.`;
   }
 }
 
