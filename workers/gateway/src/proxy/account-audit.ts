@@ -17,6 +17,7 @@ import { snapshotPerStatement } from "../routing/drain.ts";
 import { anyProvider } from "../routing/types.ts";
 import type { RouterOptions, Slot } from "../routing/types.ts";
 import { AccountBlocked } from "./account-blocked.ts";
+import { AccountBusy } from "./account-busy.ts";
 import { disconnectJournal, disconnectSchema } from "./account-disconnect.ts";
 import {
   abandonUnsent,
@@ -253,12 +254,20 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
           yield* checkProducer(journal);
           const rows = yield* sql<{
             phase: string;
-          }>`SELECT phase FROM ${journal.table}
+            open: boolean;
+          }>`SELECT phase, outcome IS NULL AS open FROM ${journal.table}
           WHERE pool=${token.pool} AND account=${account}
           AND (phase IN ('disconnecting','disconnected') OR outcome IS NULL
         OR (outcome='uncertain' AND reconciled_at IS NULL))`;
-          if (rows.some((row) => row.phase !== "disconnected")) {
-            return "blocked" as const;
+          const held = rows.filter((row) => row.phase !== "disconnected");
+          if (held.length > 0) {
+            // A sign-out, or a write nobody can vouch for, is final here. A
+            // change still under way is not.
+            return held.every(
+              (row) => row.open && row.phase !== "disconnecting"
+            )
+              ? ("busy" as const)
+              : ("blocked" as const);
           }
           return rows.length
             ? ("disconnected" as const)
@@ -267,15 +276,29 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
       );
 
     const isAvailable = (account: string) =>
-      access(account).pipe(Effect.map((state) => state !== "blocked"));
+      access(account).pipe(
+        Effect.map((state) => state !== "blocked" && state !== "busy")
+      );
     const available = (account: string) =>
       access(account).pipe(
-        Effect.flatMap((state) =>
-          state === "blocked"
-            ? blocked
-            : Effect.succeed(
-                state === "disconnected" ? ("disconnected" as const) : undefined
-              )
+        Effect.flatMap(
+          (
+            state
+          ): Effect.Effect<
+            "disconnected" | undefined,
+            AccountBlocked | AccountBusy
+          > => {
+            if (state === "blocked") {
+              return blocked;
+            }
+            return state === "busy"
+              ? Effect.fail(new AccountBusy())
+              : Effect.succeed(
+                  state === "disconnected"
+                    ? ("disconnected" as const)
+                    : undefined
+                );
+          }
         )
       );
 

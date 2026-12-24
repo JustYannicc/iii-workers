@@ -324,6 +324,7 @@ export const recover = (
           ttlMs: config.ttlMs,
           expectedBackend: config.expectedBackend,
           readiness: proxy.vaultReady,
+          onStore: signals?.secretStore,
           audit,
           commitProof: commits.prepare,
           matchesSlots: proxy.matchesSlots,

@@ -349,6 +349,31 @@ def _observation(directory, uid, snapshot, report, now, suffix, fields):
     return item, "unverified"
 
 
+SECRET_STORE_STATES = frozenset("ok limited read_only unreachable refused".split())
+
+
+def _secret_store(directory, uid, snapshot, report):
+    unknown = {"state": "unknown", "since": None}
+    if report["status"] != "fresh_snapshot":
+        return unknown
+    try:
+        data = _read_private(directory, "operator.json.secret-store", uid)
+        item = json.loads(data.decode("ascii"), object_pairs_hook=_unique_object,
+                          parse_constant=_reject_constant)
+    except (OSError, ValueError, RecursionError):
+        return unknown
+    binding = ("version", "runSequence", "launchOrdinal", "generation",
+               "startedAt", "sequence", "checkedAt")
+    # A reader between renames must never join different publications.
+    if (type(item) is not dict or item.keys() != {*binding, "state", "since"}
+            or any(type(item[k]) is not type(snapshot[k]) or item[k] != snapshot[k] for k in binding)
+            or type(item["state"]) is not str or item["state"] not in SECRET_STORE_STATES
+            or not _safe_integer(item["since"])
+            or not snapshot["startedAt"] <= item["since"] <= snapshot["checkedAt"]):
+        return unknown
+    return {"state": item["state"], "since": item["since"]}
+
+
 def _usage_shape(directory, uid, snapshot, report, now):
     unknown = {"checked": [], "codes": [], "counts": {}}
     item, _ = _observation(directory, uid, snapshot, report, now, "usage-shape", unknown)
@@ -409,6 +434,7 @@ def check_writer(
         snapshot["runSequence"] is None or marker["runSequence"] >= snapshot["runSequence"]
     )
     result["usageShape"] = _usage_shape(health_directory, expected_uid, snapshot, result, now_ms)
+    result["secretStore"] = _secret_store(health_directory, expected_uid, snapshot, result)
     result["teamAvailability"] = _team_availability(
         health_directory, expected_uid, snapshot, result, now_ms)
     return result, (0 if result["status"] == "fresh_snapshot" else 1)

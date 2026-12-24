@@ -9,7 +9,12 @@ interface Snapshot {
 export const signalPublisher = (
   file: string | undefined,
   snapshot: () =>
-    | { writer: Snapshot; availability?: string; usageCheck?: string }
+    | {
+        writer: Snapshot;
+        availability?: string;
+        secretStore?: string;
+        usageCheck?: string;
+      }
     | undefined,
   sequence: () => number,
   advanceSequence: () => void
@@ -41,6 +46,13 @@ export const signalPublisher = (
         await writeSignalFile(
           `${file}.availability`,
           current.availability,
+          signal
+        );
+      }
+      if (written && current.secretStore !== undefined && !signal.aborted) {
+        await writeSignalFile(
+          `${file}.secret-store`,
+          current.secretStore,
           signal
         );
       }

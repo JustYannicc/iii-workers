@@ -157,6 +157,22 @@ func (a *slot) say(reason string) {
 	}
 }
 
+// newest is the record of the live request admitted last, empty without one.
+func (f *flight) newest() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var last *held
+	for h := range f.live {
+		if last == nil || h.admitted.After(last.admitted) {
+			last = h
+		}
+	}
+	if last == nil {
+		return ""
+	}
+	return last.version
+}
+
 func (a *slot) liveCount() int {
 	a.flight.mu.Lock()
 	defer a.flight.mu.Unlock()
@@ -202,7 +218,9 @@ func (a *slot) watch() {
 				f.answered, f.current = now, now
 			}
 			f.mu.Unlock()
-			if l.err == nil && vacant(l.raw) {
+			if errors.Is(l.err, replaced) {
+				a.end("", "changed", l.started)
+			} else if l.err == nil && vacant(l.raw) {
 				a.end("", "empty", l.started)
 			} else if l.err == nil {
 				a.end(l.raw, "changed", l.started)
@@ -243,7 +261,7 @@ func (a *slot) watch() {
 func (a *slot) poll(watching context.Context, limit time.Duration, started time.Time, looks chan<- look) {
 	ctx, cancel := context.WithTimeout(watching, limit)
 	defer cancel()
-	raw, err := a.readRaw(ctx, "")
+	raw, err := a.readRaw(ctx, "", a.flight.newest())
 	select {
 	case looks <- look{started: started, raw: raw, err: err}:
 	case <-watching.Done():

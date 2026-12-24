@@ -201,6 +201,19 @@ Check `ageMs` on **Unknown**. Wait for a new sample after a missed or failed pro
 
 A private companion file, `operator.json.availability`, must match the writer's run, launch, generation, publication and observation. Keep both files together. Older readers ignore the companion. Older writers give no verdict. Allow one short separate database connection and one observer thread after an inventory. The writer requests termination after 900 ms and accepts no result after one second. No further observation starts until the thread exits. The check makes no extra provider call. To bound work on the writer, more than 512 routes, 4,096 windows and aliases combined or 262,144 characters of route text give **Unknown**. These limits apply only to the report.
 
+Read `secretStore` in the same private report. `state` is what the writer last learned of the store behind its records, and `since` is when that changed.
+
+| State | Meaning | What to do |
+| --- | --- | --- |
+| `ok` | The store answers. | Nothing. |
+| `limited` | Its request limit is reached. Accounts already read keep serving. No renewal or sign-in starts. | Don't restart the writer: a new one must read every record and isn't ready until the store answers. Find what else uses the limit. A 1Password hourly limit ends within 60 minutes, a daily one within 24 hours. |
+| `read_only` | It answers reads and refused the last write. Accounts keep serving until their credential expires. | A live answer is ended for a renewal at most once, if the store has not been seen to refuse a write for 15 minutes. Check its limit for writes and the token's right to create items. |
+| `unreachable` | It doesn't answer, or doesn't say why it refuses. Accounts keep serving for 60 minutes after their last read. | Restore the store or its worker. |
+| `refused` | It refuses the pool's access. | Check the store's token and its access to the vault. |
+| `unknown` | The writer is older, has not asked yet, or `operator.json.secret-store` does not match this report. | Read again. |
+
+This state never causes a restart. The pool is not ready while it is `refused`, and once accounts were last read more than 60 minutes ago while it is `unreachable`. [Requests to the secret store](../../../workers/gateway/TEAM.md#requests-to-the-secret-store) has the numbers.
+
 Read `usageShape` in the same private report. `checked` lists each provider whose inventory included a parsed usage response for every active subscription with an account. Empty or retired slots do not count. Require the provider in `checked` and no relevant warning in `codes` before relying on a clean check. Missing evidence, an older proxy or an unmatched `operator.json.usage-shape` file leaves the check unconfirmed. `counts` increases once per code until a complete check clears it. A writer restart resets the counts. These signals never control readiness or admission.
 
 | Code | What to check |

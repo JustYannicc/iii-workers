@@ -1,5 +1,6 @@
 import { writerConditions, writerFaults } from "gateway/managed";
 import type {
+  StoreState,
   TeamAvailability,
   UsageCheck,
   WriterCondition,
@@ -162,6 +163,7 @@ export const writerSignals = (
     };
   };
 
+  let store: { readonly state: StoreState; readonly since: number } | undefined;
   const usage = usageHistory();
   let observation = 0;
   let sample:
@@ -188,8 +190,12 @@ export const writerSignals = (
       observedAt: row?.observedAt,
     };
     const check = usage.snapshot();
+    const { observedAt: _observedAt, ...publicationId } = binding;
     const files = {
       writer,
+      ...(store && {
+        secretStore: JSON.stringify({ ...publicationId, ...store }),
+      }),
       ...(check &&
         row?.current === true && {
           usageCheck: JSON.stringify({ ...binding, ...check }),
@@ -302,6 +308,14 @@ export const writerSignals = (
           };
         },
       }),
+    secretStore(state: StoreState) {
+      // Told on every look. Only a change is news, and dates the state.
+      if (closePromise || store?.state === state) {
+        return;
+      }
+      store = { state, since: time() };
+      changed();
+    },
     record(code: WriterCondition, check?: UsageCheck) {
       const row = rows.get(code);
       if (closePromise || row === undefined) {

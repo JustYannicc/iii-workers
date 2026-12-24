@@ -106,6 +106,10 @@ export const directory = Effect.acquireRelease(
       rmSync(path, { recursive: true, force: true });
     })
 );
+const refused = (functionId: string) =>
+  Effect.fail(
+    new CallFailed({ functionId, code: "BACKEND_ERROR", message: "refused" })
+  );
 export const vaultFixture = Effect.gen(function* vaultFixture() {
   const entered = yield* Deferred.make<undefined>();
   const resume = yield* Deferred.make<undefined>();
@@ -117,6 +121,8 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
   let loseReply = false;
   let drift = false;
   let pause = false;
+  let limited = false;
+  let reason = "rate_limited";
   let metadataUntilPause = 0;
   const calls: string[] = [];
   const events: unknown[] = [];
@@ -148,6 +154,9 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
             direct_address: "192.0.2.2",
           });
         }
+        case "fixture::status": {
+          return Effect.succeed({ reason: limited ? reason : "ok" });
+        }
         case "secrets::status": {
           return Effect.succeed({ key: { ok: true } });
         }
@@ -177,6 +186,9 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
           return result;
         }
         case "secrets::resolve": {
+          if (limited) {
+            return refused(functionId);
+          }
           if (stall) {
             return Deferred.succeed(resolving, undefined).pipe(
               Effect.andThen(Effect.never),
@@ -188,6 +200,9 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
           return Effect.succeed({ name, value: current });
         }
         case "secrets::compare-and-set": {
+          if (limited) {
+            return refused(functionId);
+          }
           return Effect.gen(function* swap() {
             swaps += 1;
             if (pause) {
@@ -224,8 +239,13 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
     events,
     resolving,
     readInterrupted,
-    stallRead: () => {
-      stall = true;
+    stallRead: (now = true) => {
+      stall = now;
+    },
+    /** The store fails every read and write, and its status says why. */
+    limit: (now: boolean, why = "rate_limited") => {
+      limited = now;
+      reason = why;
     },
     entered,
     resume,

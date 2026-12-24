@@ -74,6 +74,14 @@ type store struct {
 	refused        atomic.Int32
 	counts         sync.Mutex
 	readsBy        map[string]int
+	// Records and keys sent in full, as the gateway sends them only after
+	// reading the store. A record named by its mark is answered unchanged,
+	// unless the gateway knows no marks. limited refuses a ticket's read.
+	sent, unchanged int
+	noMarks         bool
+	limited         bool
+	// Plain reads get no word on the record, and claims are not sent.
+	unsure, unsent, gone atomic.Bool
 }
 
 func (s *store) readsOf(account string) int {
@@ -112,12 +120,48 @@ func (s *store) plain(w http.ResponseWriter, r *http.Request, account string) bo
 			return true
 		}
 	}
+	if s.gone.Load() {
+		w.WriteHeader(http.StatusGone)
+		return true
+	}
+	if s.unsure.Load() {
+		w.Header().Set(unsureHeader, "1")
+		w.WriteHeader(403)
+		return true
+	}
 	if s.refuse.Load() {
 		s.refused.Add(1)
 		w.WriteHeader(403)
 		return true
 	}
 	return false
+}
+
+func (s *store) answer(w http.ResponseWriter, r *http.Request, value string) {
+	if s.limited && r.Header.Get("X-Pool-Probe") != "" {
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	key := &vault{marking: markingKey(strings.Repeat("a", 64))}
+	if known := r.Header.Get(knownHeader); !s.noMarks && known != "" && known == key.mark(value) {
+		s.unchanged++
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	s.sent++
+	io.WriteString(w, value)
+}
+
+func (s *store) writesNow() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writes
+}
+
+func (s *store) sentRecords() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sent
 }
 
 func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +182,7 @@ func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
 			return
 		}
-		io.WriteString(w, s.service)
+		s.answer(w, r, s.service)
 		return
 	}
 	account := in["account"]
@@ -147,7 +191,7 @@ func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		old = "empty"
 	}
 	if in["value"] == "" {
-		io.WriteString(w, old)
+		s.answer(w, r, old)
 		return
 	}
 	s.writes++
@@ -180,6 +224,11 @@ func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 		}
 		s.mu.Lock()
+	}
+	if s.unsent.Load() && r.Header.Get("X-Pool-Step") == "claim" {
+		w.WriteHeader(409)
+		io.WriteString(w, unsentRefusal)
+		return
 	}
 	if s.drain != "" && (s.drainStep == "" || s.drainStep == r.Header.Get("X-Pool-Step")) {
 		w.WriteHeader(409)

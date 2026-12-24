@@ -262,6 +262,7 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       { POOL_USAGE_HEALTH: operator },
       { POOL_USAGE_HEALTH: `${operator}.availability` },
       { POOL_USAGE_HEALTH: `${operator}.usage-shape` },
+      { POOL_AUDIT_HEALTH: `${operator}.secret-store` },
       { POOL_SUPERVISION_FILE: `${operator}.usage-shape` },
       { POOLS_SOCKET: `${operator}.usage-shape` },
       { POOL_AUDIT_HEALTH: `${operator}.AVAILABILITY` },

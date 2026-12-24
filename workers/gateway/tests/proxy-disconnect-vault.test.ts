@@ -10,6 +10,7 @@ import { SqlClient } from "effect/sql";
 import {
   acquire,
   createLeaseTable,
+  release,
   renew,
   withConfirmation,
 } from "iii-effect-adapters/generation";
@@ -17,7 +18,7 @@ import { test } from "vitest";
 
 import { accountAudit } from "../src/proxy/account-audit.ts";
 import { refreshContinuations } from "../src/proxy/refresh-continuation.ts";
-import { emptyMarker } from "../src/proxy/vault-disconnect.ts";
+import { emptyMarker } from "../src/proxy/vault-records.ts";
 import { serveVault } from "../src/proxy/vault.ts";
 import { createRouteState, postgres } from "./team-postgres.ts";
 import {
@@ -79,14 +80,33 @@ const setup = Effect.gen(function* setup() {
     forget: async () => await Promise.resolve(true),
   };
   const records: string[] = [];
-  const disconnect = (overrides: Partial<typeof peer> = {}, account = "one") =>
-    vault.disconnect(account, actor, { ...peer, ...overrides }, (who) =>
-      Effect.sync(() => {
-        records.push(who);
-      })
+  const disconnect = (
+    overrides: Partial<typeof peer> = {},
+    account = "one",
+    deadline?: number
+  ) =>
+    vault.disconnect(
+      account,
+      actor,
+      { ...peer, ...overrides },
+      (who) =>
+        Effect.sync(() => {
+          records.push(who);
+        }),
+      deadline
     );
   return {
     actor,
+    // The next owner of the pool reads the same journal after a restart.
+    restarted: Effect.gen(function* restart() {
+      yield* release(token);
+      const next = yield* acquire(config.pool, randomUUID(), 60_000);
+      return yield* accountAudit(next, {
+        accounts: config.accounts,
+        drainMs: 500,
+        liveHolds: () => Effect.succeed(0),
+      });
+    }),
     backend,
     config,
     cut,
@@ -334,3 +354,73 @@ test.each(["disconnect", "suspension"])(
     assert.equal(response.writableEnded, false);
   }
 );
+
+// The store can't confirm the clear, or even say what the slot holds. The
+// account still closes at once and stays closed for the next writer.
+test.each(["rate_limited", "auth_failed", "unreachable", "hanging"] as const)(
+  "a sign-out while the store says %s closes the account first and is finished later",
+  async (trouble) => {
+    await Effect.runPromise(
+      Effect.gen(function* closed() {
+        const { backend, config, cut, disconnect, records, restarted } =
+          yield* setup;
+        const sql = yield* SqlClient.SqlClient;
+        const rows = sql`SELECT phase FROM pool_account_audit WHERE pool=${config.pool}`;
+        assert.equal(yield* post(config), 200);
+        const original = backend.current();
+        const interrupt = (now: boolean) => {
+          if (trouble === "hanging") {
+            backend.stallRead(now);
+          } else {
+            backend.limit(now, trouble);
+          }
+        };
+        interrupt(true);
+        const deadline = performance.now() + 2500;
+        assert.equal(yield* disconnect({}, "one", deadline), "disconnecting");
+        assert.deepEqual(cut, ["one"]);
+        assert.deepEqual(yield* rows, [{ phase: "disconnecting" }]);
+        assert.deepEqual(records, []);
+        assert.ok(backend.current() === original);
+        assert.equal(yield* post(config), 403);
+        interrupt(false);
+        // The old record is readable again, and still opens nothing.
+        assert.equal(yield* post(config), 403);
+        assert.equal(yield* disconnect(), "disconnected");
+        assert.ok(emptyMarker(backend.current()));
+        assert.equal(records.length, 1);
+        const next = yield* restarted;
+        assert.equal(yield* next.available("one"), "disconnected");
+      }).pipe(Effect.scoped, Effect.provide(postgres))
+    );
+  }
+);
+
+test("an unfinished sign-out stays closed across a restart", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* survives() {
+      const { backend, disconnect, restarted } = yield* setup;
+      backend.limit(true);
+      assert.equal(yield* disconnect(), "disconnecting");
+      const next = yield* restarted;
+      assert.equal(yield* next.isAvailable("one"), false);
+      yield* Effect.flip(next.available("one"));
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+test("repeating a sign-out while the store is limited leaves the slot ready for its next sign-in", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* repeated() {
+      const { backend, config, disconnect } = yield* setup;
+      const sql = yield* SqlClient.SqlClient;
+      assert.equal(yield* disconnect(), "disconnected");
+      backend.limit(true);
+      assert.equal(yield* disconnect(), "disconnected");
+      assert.deepEqual(
+        yield* sql`SELECT phase FROM pool_account_audit WHERE pool=${config.pool}`,
+        [{ phase: "disconnected" }]
+      );
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});

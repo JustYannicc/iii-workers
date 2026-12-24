@@ -298,7 +298,7 @@ func TestSilenceAfterASlowSpellCutsInTime(t *testing.T) {
 	every := 100 * time.Millisecond
 	f := watchSetup(t, watchTimes{every: every, misses: 3, refusals: time.Hour})
 	a := f.slots["one"]
-	raw, _, err := a.readRecord(t.Context(), "")
+	raw, _, err := a.read(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestBusySlotStillSeesAChangedRecord(t *testing.T) {
 	every := 50 * time.Millisecond
 	f := watchSetup(t, watchTimes{every: every, misses: 3, refusals: time.Hour})
 	a := f.slots["one"]
-	raw, _, err := a.readRecord(t.Context(), "")
+	raw, _, err := a.read(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

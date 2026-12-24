@@ -45,7 +45,16 @@ type slot struct {
 	pending   atomic.Pointer[login]
 	vault     *vault
 	transport http.RoundTripper
-	reading   reading
+	// Its version is the only sealed record kept between reads. Guarded by
+	// the gate, like useless.
+	reading reading
+	useless useless
+	// When the gateway last answered for the record held here.
+	confirmed time.Time
+	found     atomic.Pointer[finding]
+	// This process has once found every slot's record good by itself. Before
+	// that, a store at its limit can't take a slot out quietly.
+	proven atomic.Bool
 	// Ordinary backoff after a refused drain, shortened for live requests.
 	claimAfter time.Time
 	// The record version whose refresh claim the gateway last refused to
@@ -132,7 +141,7 @@ func (a *slot) probe(ctx context.Context) reading {
 	}
 	version, c, err := a.current(ctx, true)
 	if err != nil {
-		a.reading = reading{empty: vacant(version), retired: retired(version), Windows: []window{}}
+		a.reading = reading{version: a.keeping(err), empty: vacant(version), retired: retired(version), Windows: []window{}}
 		if ctx.Err() == nil || a.reading.empty {
 			a.remember(a.reading)
 		}

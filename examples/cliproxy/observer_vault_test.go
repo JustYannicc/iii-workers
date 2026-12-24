@@ -30,7 +30,7 @@ func TestSnapshotUnchangedWatchAllowsRecovery(t *testing.T) {
 		time.Sleep(time.Minute)
 		go a.probe(t.Context())
 		synctest.Wait()
-		a.stopObservationUnless(first.version)
+		a.stopObservationUnless(a.vault.mark(first.version))
 		close(unblock)
 		synctest.Wait()
 		f.publishSnapshot()
