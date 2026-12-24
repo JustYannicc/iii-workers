@@ -33,29 +33,56 @@ import { serviceContract } from "./service-contract.ts";
 
 export type { Service } from "./contracts.ts";
 
+const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
+/** Whether an answer says neither that a write was done nor that it was refused: any 3xx. */
+const isUndecided = (status: number, method: ServiceCall["method"]) =>
+  method !== "GET" && status >= 300 && status < 400;
+
+/** Why an answer is no 2xx, in connect's words: by its status, and for a write by what that leaves open. */
+const meantFor = (status: number, method: ServiceCall["method"]) =>
+  isUndecided(status, method)
+    ? say("said.joined", {
+        first: say(REDIRECTS.has(status) ? "kit.redirected" : "kit.undecided"),
+        rest: say("kit.redirected-write"),
+      })
+    : meantBy(status);
+
 /**
  * What a status means, in connect's words (`has nothing there`): the reason the kit gives a
- * refusal, for a worker that builds a `ServiceRefused` from an answer it read itself.
+ * refusal, for a worker that builds a `ServiceRefused` from an answer it read itself. With the
+ * `method` of a request that changes something, a redirect says that nobody can tell whether it did.
  */
-export const statusMeant = (status: number): string => meantBy(status).text;
+export const statusMeant = (
+  status: number,
+  method: ServiceCall["method"] = "GET"
+): string => meantFor(status, method).text;
 
 /**
  * A refusal's machine code as the service's description declares it, and why it was refused: by the
  * status, or that the API is switched off for the app, which no sign-in changes.
  */
-const refusalIn = (service: Service, refusal: Refusal) => {
+const refusalIn = (
+  service: Service,
+  refusal: Refusal,
+  method: ServiceCall["method"] = "GET"
+) => {
   const code = codeIn(service, refusal);
   return {
     code,
     reason: saysApiOff(service, refusal.status, code)
       ? say("kit.api-off")
-      : meantBy(refusal.status),
+      : meantFor(refusal.status, method),
   };
 };
 
 /** The same for a worker that builds a `ServiceRefused` from an answer it read itself. */
-export const refusalMeant = (service: Service, refusal: Refusal) => {
-  const { code = "other", reason } = refusalIn(service, refusal);
+export const refusalMeant = (
+  service: Service,
+  refusal: Refusal,
+  method: ServiceCall["method"] = "GET"
+) => {
+  const { code = "other", reason } = refusalIn(service, refusal, method);
   return { code, reason: reason.text };
 };
 
@@ -161,8 +188,6 @@ export interface RedirectedTo {
   readonly path: string;
   readonly query: Readonly<Record<string, string>>;
 }
-
-const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
 /** Most redirects within a service one call follows. */
 const MOST_REDIRECTS = 5;
@@ -416,18 +441,14 @@ export const defineService = (service: Service) => {
     ) {
       return yield* unavailable(service.id, say("kit.redirect-unknown"));
     }
-    const isRedirect = REDIRECTS.has(response.status);
-    const isUndecided = response.status >= 300 && response.status < 400;
-    if (isRead ? !isRedirect : !isUndecided) {
+    const { status } = response;
+    if (!(isRead ? REDIRECTS.has(status) : isUndecided(status, method))) {
       return;
     }
-    const first = say(isRedirect ? "kit.redirected" : "kit.undecided");
     return yield* serviceRefused(
       service.name,
-      response.status,
-      isRead
-        ? first
-        : say("said.joined", { first, rest: say("kit.redirected-write") }),
+      status,
+      isRead ? say("kit.redirected") : meantFor(status, method),
       undefined,
       undefined,
       response.redirect_host ?? undefined

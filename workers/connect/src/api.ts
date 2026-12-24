@@ -937,6 +937,9 @@ const follow = Effect.fnUntraced(function* follow(
   // Once a redirect has left the service, nothing of the credential goes out again, even if a
   // later one points back: the foreign host could steer an authenticated request anywhere.
   let carried = true;
+  // A 301, 302 or 303 turns the request into a GET without a body, which it stays: only one that has
+  // met nothing but 307 and 308 is sent again as it was.
+  let same = true;
   for (
     let hop = 0;
     hop < MOST_HOPS && REDIRECTS.has(response.status);
@@ -967,8 +970,8 @@ const follow = Effect.fnUntraced(function* follow(
       break;
     }
     carried &&= next.origin === own;
-    // 307 and 308 repeat the request; the others turn it into a GET without a body.
-    const plain = HttpClientRequest.make(repeat ? request.method : "GET")(
+    same &&= repeat;
+    const plain = HttpClientRequest.make(same ? request.method : "GET")(
       next
     ).pipe(accepting(service, request));
     const withCredential = carried
@@ -977,7 +980,7 @@ const follow = Effect.fnUntraced(function* follow(
           credential(service, token)
         )
       : plain;
-    const again = repeat
+    const again = same
       ? yield* withBody(withCredential, request)
       : withCredential;
     // Where a redirect led is the service's answer: a failure there says only that it was one.
