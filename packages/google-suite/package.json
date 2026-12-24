@@ -17,6 +17,7 @@
     "./led-to": "./src/led-to.ts",
     "./link-places": "./src/link-places.ts",
     "./testing": "./src/testing.ts",
+    "./testing/tools": "./src/testing/tools.ts",
     "./words": "./src/words.ts"
   },
   "scripts": {
