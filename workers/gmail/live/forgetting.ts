@@ -169,6 +169,7 @@ const proof = Effect.gen(function* prove() {
 
   const { counts } = yield* call(accountRemovalCosts, {
     account_id: work.account_id,
+    connected_at: work.connected_at,
   });
   yield* check(
     "gmail tells connect, and it alone, what a removal would stop",

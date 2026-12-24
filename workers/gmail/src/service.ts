@@ -47,9 +47,8 @@ export const service = defineService({
     },
     {
       id: "not_put_back",
-      one: "1 snoozed conversation couldn't be put back and may still be archived in Gmail.",
-      several:
-        "{count} snoozed conversations couldn't be put back and may still be archived in Gmail.",
+      one: "1 snoozed conversation may still be archived in Gmail.",
+      several: "{count} snoozed conversations may still be archived in Gmail.",
     },
   ],
   api: {

@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
+import { services } from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import { accountRemovalCostsLive } from "../src/removal-asked.ts";
@@ -45,14 +47,21 @@ const told = async (
   counts: Readonly<Record<string, Effect.Effect<Counts>>>,
   on: readonly Service[] = [mail],
   /** The account as it is kept when the person opens Remove. */
-  then: (record: AccountRecord) => AccountRecord = (record) => record
+  then: (record: AccountRecord) => AccountRecord = (record) => record,
+  /** What else has happened by then. */
+  later: Effect.Effect<unknown, unknown, IIIWorker> = Effect.void
 ) => {
-  const asked: { readonly by: string; readonly id: string }[] = [];
+  const asked: {
+    readonly at: string;
+    readonly by: string;
+    readonly id: string;
+  }[] = [];
+  let connectedAt = "";
   const workers = serve(
     ...Object.entries(counts).map(([worker, count]) =>
-      implement(removalCosts(worker), ({ account_id }) =>
+      implement(removalCosts(worker), ({ account_id, connected_at }) =>
         Effect.gen(function* answered() {
-          asked.push({ by: worker, id: account_id });
+          asked.push({ at: connected_at, by: worker, id: account_id });
           return { counts: yield* count };
         })
       )
@@ -66,7 +75,11 @@ const told = async (
       for (const service of on) {
         yield* connect(provider, "work", service);
       }
-      w.changeAccount("office", "work", then);
+      w.changeAccount("office", "work", (record) => {
+        connectedAt = record.connected_at;
+        return then(record);
+      });
+      yield* later;
       return yield* accountRemovalCostsLive.handler({
         account: "work",
         service: mail.id,
@@ -81,11 +94,11 @@ const told = async (
     )
   );
   assert.ok(exit._tag === "Success", String(exit));
-  return { asked, said: exit.value };
+  return { asked, connectedAt, said: exit.value };
 };
 
-test("each kind there is any of is said in its description's words, asked by the account's own id", async () => {
-  const { asked, said } = await told({
+test("each kind there is any of is said in its description's words, asked by the account's own id and time", async () => {
+  const { asked, connectedAt, said } = await told({
     mail: Effect.succeed({ mails: 3, notes: 1 }),
   });
   assert.deepEqual(said, {
@@ -94,6 +107,7 @@ test("each kind there is any of is said in its description's words, asked by the
   });
   assert.equal(asked.length, 1);
   assert.match(asked[0]?.id ?? "", /^[\da-f-]{36}$/u);
+  assert.equal(asked[0]?.at, connectedAt);
 });
 
 test("nothing planned says nothing", async () => {
@@ -150,6 +164,25 @@ test("a service with nothing to count is not asked", async () => {
   const { asked, said } = await told({ mail: Effect.never }, [quiet]);
   assert.deepEqual(asked, []);
   assert.deepEqual(said, { complete: true, says: [] });
+});
+
+test("a service that is on and has moved to a suite of its own since is asked too", async () => {
+  const moved: Service = { ...files, suite: { id: "store", name: "Store" } };
+  const { asked, said } = await told(
+    {
+      files: Effect.succeed({ uploads: 2 }),
+      mail: Effect.succeed({ mails: 0, notes: 0 }),
+    },
+    [mail, files],
+    undefined,
+    services.set(moved.id, moved)
+  );
+  assert.deepEqual(asked.map(({ by }) => by).toSorted(), ["files", "mail"]);
+  assert.equal(new Set(asked.map(({ id }) => id)).size, 1);
+  assert.deepEqual(said, {
+    complete: true,
+    says: ["This also cancels 2 uploads."],
+  });
 });
 
 test("a service that is on and no longer described leaves the answer incomplete", async () => {
@@ -214,9 +247,9 @@ test("a worker's own answer is for connect alone", async () => {
   const { close, run } = open(makeWorld());
   onTestFinished(close);
   const refused = await run(
-    Effect.result(call(removalCosts("mail"), { account_id: "any" })).pipe(
-      Effect.provide(guarded)
-    )
+    Effect.result(
+      call(removalCosts("mail"), { account_id: "any", connected_at: "then" })
+    ).pipe(Effect.provide(guarded))
   );
   assert.ok(refused._tag === "Success" && refused.value._tag === "Failure");
   assert.equal(refused.value.failure._tag, "NotConnect");
