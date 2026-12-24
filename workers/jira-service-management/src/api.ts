@@ -4,11 +4,12 @@
 // /jsm/assets/workspace/{workspaceId}/v1) and the Operations API (`::ops::`, on-call, alerts and
 // incidents under api.atlassian.com/jsm/ops/api/<cloud id>/v1, the cloud id the chosen site's).
 // Each sends as the account the site was chosen for; a file answer is downloaded.
-import { apiFunctions } from "atlassian";
+import { apiFunctions, grantedLater, scopeRefusal } from "atlassian";
+import type { Refusal } from "atlassian";
 import { Schema } from "effect";
 
 import { Failure, NotOffered } from "./contracts/shared.ts";
-import { service, TABLES } from "./service.ts";
+import { MORE_SCOPES, service, TABLES } from "./service.ts";
 import { siteOf } from "./site.ts";
 
 const scopes =
@@ -37,17 +38,50 @@ export const KEEPS_A_CREDENTIAL = {
   },
 } as const;
 
+/**
+ * The writes only MORE_SCOPES let an account call. They change what a team, its customers or a
+ * status page's readers rely on, and none says yet what it does in a person's name, so each goes on
+ * being refused, unsent, until its line can be read. The reads those scopes open are served.
+ */
+const NOT_SAID_YET = Object.fromEntries(
+  TABLES.flatMap((table) =>
+    table.operations
+      .filter(
+        (operation) =>
+          operation.effect === "write" &&
+          operation.oauth &&
+          scopeRefusal(operation, scopes, table.worker) !== undefined
+      )
+      .map(({ name }) => [
+        `${table.segment}::${name}`,
+        {
+          reason:
+            "It changes what a team, its customers or a status page's readers rely on, and this worker does not say yet what it would do in the person's name.",
+          route:
+            "A line the person can approve: whom it reaches, and what is gone afterwards. Until then a person does it in Jira.",
+        },
+      ])
+  )
+);
+
+/** Everything refused whatever an account was granted, by `<segment>::<operation>`. */
+export const REFUSED = {
+  ...NOT_SAID_YET,
+  ...KEEPS_A_CREDENTIAL,
+} satisfies Readonly<Record<string, Refusal>>;
+
 /** The generated functions: their contracts (`.spec`) and handlers, one per operation. */
-// An operation whose scopes the service does not ask for, or that a sign-in cannot call at all,
-// fails with NotOffered, unsent: Atlassian would answer 401, and two of those make connect mark
-// the sign-in broken.
+// An operation a sign-in cannot call at all fails with NotOffered, and one whose account was not
+// granted what it needs with SignInRequired, both unsent: Atlassian would answer 401, and two of
+// those make connect mark the sign-in broken.
 export const api = TABLES.flatMap((table) =>
   apiFunctions({
     at: siteOf,
     failure: Schema.Union([Failure, NotOffered]),
+    later: { granted: grantedLater(service), scopes: MORE_SCOPES },
     refuse: (operation, { reason, route }) =>
       new NotOffered({ capability: operation.operationId, reason, route }),
-    refused: KEEPS_A_CREDENTIAL,
+    refused: REFUSED,
     scopes,
     table,
     withhold: service.service.api.withhold ?? [],

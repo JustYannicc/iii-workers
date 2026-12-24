@@ -5,29 +5,31 @@ import assert from "node:assert/strict";
 import { scopeRefusal } from "atlassian";
 import type { OperationTable } from "atlassian";
 import { tables } from "atlassian/tables";
+import { SignInRequired } from "connect/service";
 import { Schema } from "effect";
 import type { Effect } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { api } from "../src/api.ts";
+import { api, REFUSED } from "../src/api.ts";
 import {
   addAttachments,
   apiGetAssetsWorkspaces,
   assetsAqlFindObjects,
   assetsGenerateBearerToken,
   assetsObjectFind,
-  assetsSchemaCreate,
   apiGetAttachmentContent,
   opsAddAttachment,
   opsCreateJecChannel,
+  opsDeleteAlert,
   opsGet2,
   opsIntegrationsCreate,
   opsUpdate2,
   opsGetAttachment,
   opsGetJecChannel,
   opsGetOnCalls,
+  opsListStakeholderCommsStakeholders,
   addCustomers,
   apiAddRequestParticipants,
   apiAttachTemporaryFile,
@@ -56,8 +58,8 @@ import {
   updateRequestType,
   updateSlaGoals,
 } from "../src/contracts.ts";
-import { service, TABLES, WITHHELD } from "../src/service.ts";
-import { ok, worker } from "./worker.ts";
+import { MORE_SCOPES, service, TABLES, WITHHELD } from "../src/service.ts";
+import { GRANTED, ok, worker } from "./worker.ts";
 
 test("every operation of the three documents is served, under its own segment", () => {
   assert.equal(
@@ -162,36 +164,21 @@ test("what no route can do still has its function, which fails with NotPossible 
   assert.equal(sent.length, before);
 });
 
-const refusedIn = (table: OperationTable) => {
-  const { auth } = service.service;
-  const asked = auth.type === "oauth2" ? auth.scopes : [];
-  return table.operations.filter(
-    (each) => scopeRefusal(each, asked, "jira-service-management") !== undefined
+/** The operations of a table an account cannot call with what it was granted. */
+const beyond = (table: OperationTable, granted: readonly string[]) =>
+  table.operations.filter(
+    (each) =>
+      scopeRefusal(each, granted, "jira-service-management") !== undefined
   );
-};
 
-test("what a person does is in scope: no REST operation is refused, and only admin and status-page work in Assets and Operations", () => {
-  const { auth } = service.service;
-  assert.ok(auth.type === "oauth2" && auth.scopes.length < 50);
-  assert.deepEqual(refusedIn(tables.jiraServiceManagement), []);
+test("what a person does needs only what every account was granted; the later rights open the rest", () => {
+  assert.deepEqual(beyond(tables.jiraServiceManagement, GRANTED.before), []);
   // Assets: imports, icons, and changing schemas, object types, attributes and statuses are an
-  // administrator's; three operations take no sign-in at all.
-  const assets = refusedIn(tables.assets);
-  assert.equal(assets.length, 42);
-  assert.ok(
-    assets.every(
-      (each) =>
-        !each.oauth ||
-        each.scopes.every((set) =>
-          set.some((scope) =>
-            /^(?:import:|read:cmdb-icon|(?:write|delete):cmdb-(?:schema|type|attribute|config))/u.test(
-              scope
-            )
-          )
-        )
-    )
-  );
-  const names = new Set(assets.map((each) => each.name));
+  // administrator's. Operations: deleting, and stakeholder communications (status pages).
+  const assets = beyond(tables.assets, GRANTED.before);
+  const ops = beyond(tables.jiraServiceManagementOps, GRANTED.before);
+  assert.deepEqual([assets.length, ops.length], [42, 102]);
+  const names = new Set([...assets, ...ops].map((each) => each.name));
   for (const used of [
     "object-find",
     "object-create",
@@ -201,14 +188,6 @@ test("what a person does is in scope: no REST operation is refused, and only adm
     "object-find-attributes",
     "object-connected-tickets",
     "schema-list",
-  ]) {
-    assert.ok(!names.has(used), used);
-  }
-  // Operations: deleting, and stakeholder communications (status pages).
-  const ops = refusedIn(tables.jiraServiceManagementOps);
-  assert.equal(ops.length, 102);
-  const opsNames = new Set(ops.map((each) => each.name));
-  for (const used of [
     "list-schedules",
     "get-on-calls",
     "list-alerts",
@@ -216,15 +195,73 @@ test("what a person does is in scope: no REST operation is refused, and only adm
     "close-alert",
     "add-alert-note",
   ]) {
-    assert.ok(!opsNames.has(used), used);
+    assert.ok(!names.has(used), used);
   }
-  assert.ok(
-    ops.every((each) =>
-      each.scopes.every((set) =>
-        set.some((scope) => /^delete:ops-|stakeholder-comms/u.test(scope))
-      )
-    )
+  // With them only what Atlassian offers no sign-in at all is left.
+  assert.deepEqual(
+    TABLES.flatMap((table) => beyond(table, GRANTED.since)).map(
+      (each) => [each.name, each.oauth] as const
+    ),
+    [
+      ["aql-find-objects", false],
+      ["iql-find-objects", false],
+      ["object-navigator-list-deprecated", false],
+    ]
   );
+});
+
+test("an account from before the later rights stays on, and is asked to sign in again only for what needs them", async () => {
+  // Connect turns a service on, and leaves it on, by these; the later ones never decide it.
+  const { auth } = service.service;
+  assert.ok(auth.type === "oauth2");
+  assert.deepEqual(auth.more_scopes, MORE_SCOPES);
+  assert.equal(auth.scopes.length, 24);
+  assert.ok(MORE_SCOPES.every((scope) => !auth.scopes.includes(scope)));
+  const { run, sent } = worker();
+  ok(await run(call(opsGetOnCalls, { scheduleId: "sch-1" })));
+  const before = sent.length;
+  const result = await run(call(opsListStakeholderCommsStakeholders, {}));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof SignInRequired,
+    JSON.stringify(result)
+  );
+  assert.match(
+    result.failure.reason,
+    /did not grant read:stakeholder-comms\.stakeholder:jira-service-management/u
+  );
+  assert.match(result.failure.sign_in_url, /account=work/u);
+  // Never sent: Atlassian's 401 would count against the sign-in.
+  assert.equal(sent.length, before);
+});
+
+test("an account signed in since reads what the later rights open", async () => {
+  const { run, sent } = worker({ granted: "since" });
+  await run(call(opsListStakeholderCommsStakeholders, {}));
+  assert.equal(sent.at(-1)?.method, "GET");
+  assert.match(sent.at(-1)?.path ?? "", /stakeholder-comms/u);
+});
+
+test("a write only the later rights open goes on being refused, unsent, whatever the account was granted", async () => {
+  const writes = TABLES.flatMap((table) =>
+    beyond(table, GRANTED.before)
+      .filter((each) => each.oauth && each.effect === "write")
+      .map((each) => `${table.segment}::${each.name}`)
+  );
+  assert.equal(writes.length, 88);
+  assert.deepEqual(
+    writes.filter((key) => !(key in REFUSED)),
+    []
+  );
+  for (const granted of ["before", "since"] as const) {
+    const { run, sent } = worker({ granted });
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    const result = await run(call(opsDeleteAlert, { id: "al-1" }));
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotOffered
+    );
+    assert.match(result.failure.reason, /does not say yet/u);
+    assert.deepEqual(sent, []);
+  }
 });
 
 test("a generated read: a desk's queues and the requests in one, and a request's SLAs", async () => {
@@ -499,21 +536,6 @@ test("an Assets operation no sign-in may call is refused, unsent", async () => {
   );
   assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
   assert.match(result.failure.reason, /basic authentication/u);
-  assert.equal(sent.length, before);
-});
-
-test("an operation whose scope the service does not ask for is refused unsent, naming the scope", async () => {
-  const { run, sent } = worker();
-  const before = sent.length;
-  const result = await run(
-    call(assetsSchemaCreate, {
-      body: { name: "Laptops", objectSchemaKey: "LAP" },
-      workspaceId: "ws-1",
-    })
-  );
-  assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
-  assert.match(result.failure.reason, /write:cmdb-schema:jira/u);
-  assert.match(result.failure.route, /write:cmdb-schema:jira/u);
   assert.equal(sent.length, before);
 });
 

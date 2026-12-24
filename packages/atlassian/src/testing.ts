@@ -1,9 +1,14 @@
-import { AccountNotFound, listAccounts, request } from "connect/contracts";
+import {
+  AccountNotFound,
+  getAccount,
+  listAccounts,
+  request,
+} from "connect/contracts";
 import type { defineService } from "connect/service";
 import { asSent } from "connect/testing";
 // Testing a product's worker without an engine, connect or Atlassian (`atlassian/testing`): its
 // functions on a test worker, with stand-ins for connect::request (answered by the product's
-// fake, its withheld fields replaced as connect replaces them) and connect::accounts::list that
+// fake, its withheld fields replaced as connect replaces them) and connect::accounts::list and ::get that
 // keep accounts under the suite as connect does, for the public tenant_info, and every wide event
 // collected.
 import { Effect, Layer, Option } from "effect";
@@ -60,6 +65,8 @@ export const productTestWorker = (options: {
   readonly identifying?: readonly string[];
   /** Who calls: `{ worker: "harness" }` for calls an agent makes and a person approves. */
   readonly caller?: { readonly worker: string };
+  /** What the account was granted, as connect lists it; nothing said unless given. */
+  readonly scopes?: readonly string[];
 }) => {
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
@@ -67,6 +74,19 @@ export const productTestWorker = (options: {
   // Whether connect::accounts::list answers; a test turns it off.
   const connectAnswers = { down: false };
   const isDefault = options.noDefault !== true;
+  const row = {
+    account: "work",
+    connected_at: "2026-12-08T10:00:00.000Z",
+    default: isDefault,
+    identity: { id: "u-1", name: "ada@example.com" },
+    labels: [],
+    scopes: [...(options.scopes ?? [])],
+    service: "atlassian",
+    services: [options.service.id],
+    sign_in_url: `https://engine.example.com/connect/start?service=${options.service.id}&account=work`,
+    status: "connected" as const,
+    ...(options.token === true ? { secret: "secret://ATLASSIAN_TOKEN" } : {}),
+  };
   const connect = serve(
     implement(request, (asked) =>
       Effect.gen(function* answerRequest() {
@@ -100,26 +120,14 @@ export const productTestWorker = (options: {
       connectAnswers.down
         ? Effect.die("connect is away")
         : Effect.succeed({
-            accounts: (input.service === undefined ||
-            input.service === "atlassian"
-              ? ["work"]
-              : []
-            ).map((name) => ({
-              account: name,
-              connected_at: "2026-12-08T10:00:00.000Z",
-              default: isDefault,
-              identity: { id: "u-1", name: "ada@example.com" },
-              labels: [],
-              scopes: [],
-              service: "atlassian",
-              services: [options.service.id],
-              sign_in_url: `https://engine.example.com/connect/start?service=${options.service.id}&account=${name}`,
-              status: "connected" as const,
-              ...(options.token === true
-                ? { secret: "secret://ATLASSIAN_TOKEN" }
-                : {}),
-            })),
+            accounts:
+              input.service === undefined || input.service === "atlassian"
+                ? [row]
+                : [],
           })
+    ),
+    implement(getAccount, () =>
+      connectAnswers.down ? Effect.die("connect is away") : Effect.succeed(row)
     )
   );
   // One lookup across the test's calls, as one worker keeps it across invocations.
