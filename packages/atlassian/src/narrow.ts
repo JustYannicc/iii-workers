@@ -44,8 +44,14 @@ const resolved = (table: OperationTable, schema: InputSchema): InputSchema => {
     : schema;
 };
 
-const requiredOf = (schema: InputSchema): readonly string[] =>
-  Array.isArray(schema.required) ? schema.required.map(String) : [];
+/**
+ * The fields a schema needs. One it names and does not have is Atlassian's slip (a bulk move needs
+ * `targetToMultipleSourceMapping`, its field is `targetToSourcesMapping`), and nobody can give it.
+ */
+const requiredOf = ({ properties, required }: InputSchema) =>
+  (Array.isArray(required) ? required.map(String) : []).filter(
+    (name) => properties === undefined || properties[name] !== undefined
+  );
 
 /**
  * The field `name` of `schema`. An object Atlassian documents no fields of (an issue's `fields`, a
@@ -120,7 +126,8 @@ export const narrowed = (
     if (taken.below.size === 0) {
       return open(schema);
     }
-    const { properties: _all, ...rest } = resolved(table, schema);
+    const whole = resolved(table, schema);
+    const { properties: _all, ...rest } = whole;
     return {
       ...rest,
       // Open, so that a field nobody takes is still there for `strangersIn` to find.
@@ -131,7 +138,7 @@ export const narrowed = (
           return field === undefined ? [] : [[name, only(field, below)]];
         })
       ),
-      required: requiredOf(rest).filter((name) => taken.below.has(name)),
+      required: requiredOf(whole).filter((name) => taken.below.has(name)),
     };
   };
   return paths.length === 0
@@ -141,18 +148,25 @@ export const narrowed = (
 
 /**
  * A schema with every object of it open: decoding a closed one drops what it does not know without
- * a word. One of several closed forms becomes any of them, since open ones overlap.
+ * a word. One of several closed forms becomes any of them, since open ones overlap; where Atlassian
+ * gives an object fields of its own beside such forms, the fields say enough.
  */
 const open = (schema: InputSchema): InputSchema => {
   const { allOf, anyOf, items, oneOf, properties, ...rest } = schema;
   const forms = Array.isArray(oneOf) ? oneOf : anyOf;
+  if (Array.isArray(forms) && properties === undefined) {
+    const { description } = rest;
+    return {
+      anyOf: forms.map(open),
+      ...(description === undefined ? undefined : { description }),
+    };
+  }
   const isClosed = rest.additionalProperties === false;
   return Object.fromEntries(
     Object.entries({
       ...rest,
       additionalProperties: isClosed ? true : rest.additionalProperties,
       allOf: Array.isArray(allOf) ? allOf.map(open) : undefined,
-      anyOf: Array.isArray(forms) ? forms.map(open) : undefined,
       items: Predicate.isObject(items) ? open(items) : items,
       properties:
         properties &&
