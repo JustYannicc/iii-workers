@@ -110,6 +110,7 @@ const run = async <A, E>(
     ),
     Layer.provide(
       settings.of({
+        changesNeedGate: false,
         ownSessionReads: [],
         rateLimits: [],
         asks: [],

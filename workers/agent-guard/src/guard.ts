@@ -3,14 +3,8 @@
 // nobody classified for agents (src/decide.ts). It reads the function's id and namespaces, and of
 // the call's arguments only `session_id` and `attachment_id` (src/own-session.ts): the hook is
 // registered asking for those fields, so nothing else of a call's arguments reaches this worker.
-import { Clock, Effect, Layer, Ref, Schema } from "effect";
-import {
-  call,
-  defineFunction,
-  EvlogLogger,
-  implement,
-  observe,
-} from "iii-effect";
+import { Clock, Effect, Layer, Ref } from "effect";
+import { EvlogLogger, implement, observe } from "iii-effect";
 
 import type { ClassesRef } from "./classes.ts";
 import { preCall, status } from "./contracts.ts";
@@ -24,6 +18,7 @@ import type { CallArguments } from "./own-session.ts";
 import { admit } from "./rates.ts";
 import type { RegistryRef } from "./registry.ts";
 import { settings } from "./settings.ts";
+import { gateStanding, hooksNow } from "./standing.ts";
 
 /** What the guard knows now: its settings, the engine's functions and the person's choices. */
 export const knownNow = (registry: RegistryRef, classes: ClassesRef) =>
@@ -42,6 +37,9 @@ export const knownNow = (registry: RegistryRef, classes: ClassesRef) =>
 
 const FOR_THE_PERSON =
   "Ask the person to do it, or use a function made for it.";
+
+export const GATE_AWAY =
+  "The approval gate is away. Nothing ran. Try again in a minute.";
 
 /** What an agent is told for each reason a call is refused: the function, and whose it is. */
 const REFUSED: Readonly<
@@ -101,6 +99,25 @@ const sessionRefusal = (
     return refused;
   });
 
+/**
+ * Whether a call that would go on needs approval-gate while the gate is away (src/standing.ts): one
+ * that asks, and with `changesNeedGate` every change.
+ */
+const lacksGate = (verdict: Verdict) =>
+  Effect.gen(function* lacks() {
+    const { changesNeedGate } = yield* settings.get;
+    if (
+      verdict.decision === "deny" ||
+      !(verdict.asks || (changesNeedGate && verdict.changes))
+    ) {
+      return false;
+    }
+    const gate = yield* gateStanding;
+    const log = yield* EvlogLogger;
+    log.set({ guard: { gate } });
+    return gate !== "standing";
+  });
+
 const reasonOf = (functionId: string, verdict: Verdict): string =>
   verdict.decision === "continue"
     ? ""
@@ -137,6 +154,17 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
           },
         });
         return { decision: "deny" as const, reason: elsewhere };
+      }
+      if (yield* lacksGate(verdict)) {
+        log.set({
+          guard: {
+            basis: verdict.basis,
+            decision: "deny",
+            function: request.function_id,
+            mode: known.mode,
+          },
+        });
+        return { decision: "deny" as const, reason: GATE_AWAY };
       }
       // A function classified `asks` goes on only while the gate holds it for the person, or while
       // they approved it for this chat.
@@ -248,21 +276,6 @@ export const unclassifiedCount = (known: Known): number => {
   return count;
 };
 
-/** The engine's own list of observers, as `engine::functions::info` describes it on 0.27.1. */
-const listObservers = defineFunction({
-  description: "Observers, optionally of one function.",
-  id: "engine::observers::list",
-  input: Schema.Struct({ function_id: Schema.String }),
-  output: Schema.Struct({
-    observers: Schema.Array(
-      Schema.Struct({
-        state: Schema.String,
-        target: Schema.Struct({ function_id: Schema.String }),
-      })
-    ),
-  }),
-});
-
 /**
  * Whether the hook is in place, as the engine has it now: a flag set at start would still say
  * yes after the observer was disposed or refused. Reported falsy when the engine cannot say.
@@ -275,13 +288,15 @@ export const statusLive = (
   implement(status, () =>
     Effect.gen(function* report() {
       const known = yield* knownNow(registry, classes);
-      const { ownSessionReads, readOnlyOnly, trustedMcpServers } =
-        yield* settings.get;
-      const observers = yield* call(listObservers, {
-        function_id: "harness::hook::on-pre-call",
-      }).pipe(
+      const {
+        changesNeedGate,
+        ownSessionReads,
+        readOnlyOnly,
+        trustedMcpServers,
+      } = yield* settings.get;
+      const observers = yield* hooksNow.pipe(
         Effect.map(
-          ({ observers: all }) =>
+          (all) =>
             all.filter(
               (o) => o.state === "active" && o.target.function_id === preCall.id
             ).length
@@ -289,7 +304,9 @@ export const statusLive = (
         Effect.orElseSucceed(() => 0)
       );
       return {
+        changesNeedGate,
         deny: [...known.deny],
+        gate: yield* gateStanding,
         hooked: observers === 1 && (yield* Ref.get(registered)),
         mode: known.mode,
         observers,

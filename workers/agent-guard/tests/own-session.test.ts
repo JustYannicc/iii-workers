@@ -65,6 +65,7 @@ const asMine = async (
   ).pipe(
     Layer.provide(
       settings.of({
+        changesNeedGate: false,
         asks: [],
         deny: options.deny ?? [],
         mode: "list",
@@ -224,6 +225,7 @@ test("status reports the ownSessionReads the guard runs with, so verify compares
   ).pipe(
     Layer.provide(
       settings.of({
+        changesNeedGate: false,
         asks: [],
         deny: [],
         mode: "default_deny",

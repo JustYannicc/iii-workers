@@ -53,6 +53,14 @@ export const status = defineFunction({
     /** Session reads the guard keeps to the chat they are called from (ownSessionReads), as it runs now. */
     ownSessionReads: Schema.Array(Schema.String),
     mode: Mode,
+    /**
+     * Whether approval-gate's hook asks about every call: `standing`, `settling` for its first
+     * seconds, or `away`. Calls that need it are refused unless it is `standing`. A guard from before
+     * this check says nothing.
+     */
+    gate: Schema.optionalKey(Schema.Literals(["standing", "settling", "away"])),
+    /** Whether agents may only read while the gate is not standing, as it runs now. */
+    changesNeedGate: Schema.optionalKey(Schema.Boolean),
     /** Whether the guard has read the engine's functions; until then mode default_deny denies all. */
     registry_loaded: Schema.Boolean,
     /** Registered functions an agent cannot call until a person classifies them. */

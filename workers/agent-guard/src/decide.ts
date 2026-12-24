@@ -98,6 +98,8 @@ export type Verdict =
       readonly decision: "continue";
       readonly basis: Basis;
       readonly asks: boolean;
+      /** False only for what the person, the definition or a reviewed worker's mark calls a read. */
+      readonly changes: boolean;
     }
   | {
       readonly decision: "deny";
@@ -164,6 +166,7 @@ export const decideRegistered = (known: Known, fn: Registered): Verdict => {
       : {
           asks: classified.cls === "asks",
           basis: classified.basis,
+          changes: classified.cls !== "reads",
           decision: "continue",
         };
   }
@@ -176,6 +179,7 @@ export const decideRegistered = (known: Known, fn: Registered): Verdict => {
       return {
         asks: HELD_BY_GATE.has(mark),
         basis: "reviewed_mark",
+        changes: !fn.marks.readOnly,
         decision: "continue",
       };
     }
@@ -200,7 +204,7 @@ export const decide = (known: Known, call: Call): Verdict => {
     return { basis: "list", decision: "deny", matched };
   }
   if (known.mode === "list") {
-    return { asks: false, basis: "list", decision: "continue" };
+    return { asks: false, basis: "list", changes: true, decision: "continue" };
   }
   if (known.registry === undefined) {
     return { basis: "starting", decision: "deny" };
@@ -231,6 +235,7 @@ export const decide = (known: Known, call: Call): Verdict => {
   return {
     asks: verdicts.some((v) => v.decision === "continue" && v.asks),
     basis: verdicts[0]?.basis ?? "unclassified",
+    changes: verdicts.some((v) => v.decision === "continue" && v.changes),
     decision: "continue",
   };
 };
