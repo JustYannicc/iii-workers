@@ -10,6 +10,7 @@ import type {
   Definition,
   Step,
 } from "../src/automations/definition.ts";
+import { saysOpened } from "../src/automations/where.ts";
 
 const facts: Facts = new Map([
   [
@@ -581,4 +582,29 @@ test("a schema that names itself is read at once, and an open way leaves everyth
   );
   assert.ok(performance.now() - started < 1000);
   assert.deepEqual(uses("half::open", "{{first.data.y}}"), []);
+});
+
+test("every name the engine's functions use for an address they open is known as one", () => {
+  for (const name of [
+    "cdp_url",
+    "contentUrl",
+    "header_image_url",
+    "imageUrl",
+    "image_uri",
+    "image_url",
+    "link",
+    "proxies",
+    "proxy",
+    "source_url",
+    "start_urls",
+    "uri",
+    "url",
+    "urls",
+  ]) {
+    assert.equal(saysOpened(name), true, name);
+  }
+  // Which connected account or channel is meant, and no address.
+  for (const name of ["site", "channel", "account", "query"]) {
+    assert.equal(saysOpened(name), false, name);
+  }
 });
