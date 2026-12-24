@@ -24,6 +24,8 @@ import {
   given,
   makeAddress,
   problem,
+  question,
+  said,
 } from "../ui/src/state.ts";
 import type { Feed } from "../ui/src/state.ts";
 
@@ -122,10 +124,10 @@ test("the list says which feeds have an address, and never a token or its hash",
   assert.equal(answers[3]?.books[0]?.token_id, undefined);
   assert.equal(afterAgain[0], afterAgain[1]);
   assert.notEqual(afterAgain[0], ids[0]);
-  const said = JSON.stringify(answers);
+  const spoken = JSON.stringify(answers);
   for (const token of minted) {
-    assert.ok(!said.includes(token));
-    assert.ok(!said.includes(hashOf(token)));
+    assert.ok(!spoken.includes(token));
+    assert.ok(!spoken.includes(hashOf(token)));
   }
 });
 
@@ -420,16 +422,19 @@ test("a changed private address moves the addresses shown, each with its own key
   assert.equal(at.registry.get(given).get(ASIN)?.copy, "moved");
 });
 
-test("a close that worked without an answer takes its message back", async () => {
+test("a close that worked without an answer takes its message and question back, and is said", async () => {
   const at = page();
   await at.listed();
   await at.make(FEED, false);
   at.loseAnswers();
   await at.close(FEED);
   at.registry.set(problem, { about: "close", feed: FEED, text: "may work" });
+  at.registry.set(question, { about: "close", feed: FEED });
   await at.console.fire(revokeToken.id);
   await at.listed();
   assert.equal(at.registry.get(problem), undefined);
+  assert.equal(at.registry.get(question), undefined);
+  assert.equal(at.registry.get(said)?.text, `Address of ${FEED.title} closed.`);
 });
 
 test("while the console is disconnected nothing is sent, and the address shown stays", async () => {
