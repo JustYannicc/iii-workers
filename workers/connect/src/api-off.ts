@@ -17,17 +17,26 @@ export const saysApiOff = (
   api.switch?.off.includes(code) === true;
 
 /**
- * What an answer says of the service's API: off by the provider's own code alone, on by any answer
- * the API itself gave, one that finds nothing included. A 401, any other 403, a limit and trouble at
- * the service come before the API is reached, or may, so they say nothing.
+ * Whether an answer says that the service's API is switched off. Its body is read only where its
+ * status leaves that open: most answers are none, and may be large.
+ */
+export const isApiOff = (service: Switched, answer: Refusal): boolean =>
+  answer.status === 403 &&
+  saysApiOff(service, answer.status, codeIn(service, answer));
+
+/**
+ * What the read of a service's API says of it: `off` by the provider's own code alone, `on` by any
+ * answer the API itself gave, one that finds nothing included. `unknown` is a 403 for another cause:
+ * the account may not read there, which says no longer that the API is off, nor that it is on. A
+ * 401, a limit and trouble at the service may come before the API is reached, and say nothing.
  */
 export const apiStateIn = (
   service: Switched,
   answer: Refusal
-): "off" | "on" | undefined => {
+): "off" | "on" | "unknown" | undefined => {
   const { status } = answer;
-  if (saysApiOff(service, status, codeIn(service, answer))) {
-    return "off";
+  if (status === 403) {
+    return isApiOff(service, answer) ? "off" : "unknown";
   }
   const reached =
     (status >= 200 && status < 300) || status === 400 || status === 404;

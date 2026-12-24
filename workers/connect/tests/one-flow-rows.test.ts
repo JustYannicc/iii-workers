@@ -196,6 +196,19 @@ test("an account with a service whose API is switched off is no working one, and
     ],
   };
   assert.deepEqual([needsAttention(one), done(one)], [true, false]);
+  // Without its app's secret the sign-in itself ends soon: that is asked for first.
+  const [app] = google.clients ?? [];
+  assert.ok(app);
+  const lost = statusFrom(
+    { ...google, clients: [app] },
+    {
+      ...row,
+      apisOff: { names: ["Gmail"], url },
+      proof: "proved",
+      trouble: "app_secret_missing",
+    }
+  );
+  assert.deepEqual([lost.state, lost.fix?.does], ["error", "app"]);
   // What only the person can do for the account itself comes first.
   assert.equal(
     statusOf(["Gmail"], { needsPerson: true }).state,

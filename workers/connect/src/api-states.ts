@@ -3,7 +3,6 @@
 // and answers who it is all the same, so nothing else tells. It is no check of the account: whatever
 // a read is answered with, a 401 included, says nothing against its sign-in, nor that it works.
 import { Clock, Effect, Option } from "effect";
-import type { Types } from "effect";
 
 import {
   accountsOf,
@@ -16,17 +15,18 @@ import {
   storedAccount,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { apiStateIn } from "./api-off.ts";
+import { apiStateIn, isApiOff } from "./api-off.ts";
 import { send } from "./api.ts";
-import type { SentAnswer } from "./api.ts";
+import type { ApiRequest, SentAnswer } from "./api.ts";
 import { RED_AGAIN_MS } from "./check-retry.ts";
 import { readByOwner } from "./contracts.ts";
 import type { ApiSwitch, Service } from "./contracts.ts";
 import { credentialOf } from "./credential-parts.ts";
 import { Credentials } from "./credentials.ts";
+import { refusalBody } from "./error-code.ts";
 import { rereadPages } from "./pages-reread.ts";
 
-type State = "off" | "on";
+type State = NonNullable<ReturnType<typeof apiStateIn>>;
 type States = NonNullable<AccountRecord["api_states"]>;
 
 /** Somebody may switch it on at any time, and the read costs nothing. */
@@ -83,42 +83,82 @@ const isDue = (record: AccountRecord, name: string, at: number): boolean => {
   return last > at || at - last >= every;
 };
 
+/**
+ * What is known of an account is never worth what it stands beside: a state store that fails while it
+ * is kept loses it, and a request, a check or a round goes on.
+ */
+const orUnchanged = <R>(asking: Effect.Effect<boolean, never, R>) =>
+  asking.pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        "whether an account's APIs are switched on was not kept",
+        cause
+      ).pipe(Effect.as(false))
+    )
+  );
+
+type Known = States[string];
+
+/** What an API's entry becomes with an answer asked for `at`; undefined where it stays as it is. */
+const withAnswer = (
+  before: Known | undefined,
+  state: State,
+  { at, now }: { readonly at: string; readonly now: string }
+): Known | "none" | undefined => {
+  // An answer asked for earlier takes nothing back that a later one said. One said later than now
+  // was said before the clock was set back.
+  if (before !== undefined && before.at > at && before.at <= now) {
+    return undefined;
+  }
+  if (state === "unknown") {
+    return before?.off === true ? "none" : undefined;
+  }
+  return state === "off" ? { at, off: true } : { at };
+};
+
 /** Keeps what was found while it is still the account and the sign-in that was asked. */
-const keep = (
+const keep = Effect.fnUntraced(function* keep(
   record: AccountRecord,
   found: ReadonlyMap<string, State>,
-  at: string
-) =>
-  found.size === 0
-    ? Effect.succeed(false)
-    : modifyAccount(record, (current) => {
-        if (
-          current.status !== "connected" ||
-          !sameAccount(current, record) ||
-          !sameKey(current, record) ||
-          credentialOf(current) !== credentialOf(record)
-        ) {
-          return Option.none();
-        }
-        const states: Types.Mutable<States> = { ...current.api_states };
-        for (const [name, state] of found) {
-          const before = states[name];
-          // An answer asked for earlier takes nothing back that a later one said.
-          if (before === undefined || before.at <= at) {
-            states[name] = state === "off" ? { at, off: true } : { at };
-          }
-        }
-        return Option.some({ ...current, api_states: states });
-      }).pipe(
-        Effect.map(
-          Option.exists(({ after, before }) =>
-            [...found.keys()].some(
-              (name) =>
-                after.api_states?.[name]?.off !== before.api_states?.[name]?.off
-            )
-          )
-        )
-      );
+  askedAt: number
+) {
+  if (found.size === 0) {
+    return false;
+  }
+  const times = {
+    at: new Date(askedAt).toISOString(),
+    now: new Date(yield* Clock.currentTimeMillis).toISOString(),
+  };
+  const changed = yield* modifyAccount(record, (current) => {
+    if (
+      current.status !== "connected" ||
+      !sameAccount(current, record) ||
+      !sameKey(current, record) ||
+      credentialOf(current) !== credentialOf(record)
+    ) {
+      return Option.none();
+    }
+    const states = new Map(Object.entries(current.api_states ?? {}));
+    let differs = false;
+    for (const [name, state] of found) {
+      const next = withAnswer(states.get(name), state, times);
+      if (next === "none") {
+        states.delete(name);
+      } else if (next !== undefined) {
+        states.set(name, next);
+      }
+      differs ||= next !== undefined;
+    }
+    return differs
+      ? Option.some({ ...current, api_states: Object.fromEntries(states) })
+      : Option.none();
+  });
+  return Option.exists(changed, ({ after, before }) =>
+    [...found.keys()].some(
+      (name) => after.api_states?.[name]?.off !== before.api_states?.[name]?.off
+    )
+  );
+});
 
 /** One API's read. Sent as it is, not as the account (sendAs): there a 401 may end its sign-in. */
 const askOne = (record: AccountRecord, { api, service }: Asked) =>
@@ -161,10 +201,12 @@ const askApis = Effect.fn("connect.askApis")(function* askApis(
         Effect.tap((state) =>
           Effect.sync(() => {
             const { name } = asked.api;
-            if (state === undefined) {
-              unsaid.set(unsaidKey(record, name), millis);
-            } else {
+            if (state === "off" || state === "on") {
               unsaid.delete(unsaidKey(record, name));
+            } else {
+              unsaid.set(unsaidKey(record, name), millis);
+            }
+            if (state !== undefined) {
               found.set(name, state);
             }
           })
@@ -172,7 +214,7 @@ const askApis = Effect.fn("connect.askApis")(function* askApis(
       ),
     { concurrency: AT_ONCE, discard: true }
   );
-  return yield* keep(record, found, new Date(millis).toISOString());
+  return yield* keep(record, found, millis);
 });
 
 /** The same for an account by its name, as it is stored now: right after a sign-in or a check. */
@@ -188,7 +230,7 @@ export const askApisOf = (
     return Option.isSome(stored)
       ? yield* askApis(known, stored.value, which)
       : false;
-  });
+  }).pipe(orUnchanged);
 
 /** Asks what is due of every account. Whether anything a page shows changed. */
 export const askDueApis = Effect.gen(function* askDueApis() {
@@ -201,32 +243,38 @@ export const askDueApis = Effect.gen(function* askDueApis() {
     records.map((record) => askApis(known, record, "due"))
   );
   return changed.includes(true);
-});
+}).pipe(orUnchanged);
 
 /**
  * What a worker's own request was answered with says the same: off at once, and on again where it was
- * off, which an open page then shows.
+ * off, which an open page then shows. On only by a success: a path the service does not know is
+ * refused before it looks at the API.
  */
 export const heedApi = (
   service: Service,
   record: AccountRecord,
-  answer: Pick<SentAnswer, "body" | "status">
+  request: Pick<ApiRequest, "answer">,
+  { body, status }: Pick<SentAnswer, "body" | "status">
 ) => {
   const { switch: api } = service.api;
-  const state = api === undefined ? undefined : apiStateIn(service, answer);
-  const wasOff =
-    api !== undefined && record.api_states?.[api.name]?.off === true;
-  if (
-    api === undefined ||
-    state === undefined ||
-    (state === "off") === wasOff
-  ) {
+  if (api === undefined) {
+    return Effect.void;
+  }
+  const wasOff = record.api_states?.[api.name]?.off === true;
+  const refusal = {
+    body: status === 403 ? refusalBody(body, request.answer) : undefined,
+    status,
+  };
+  const isOff = isApiOff(service, refusal);
+  const works = status >= 200 && status < 300;
+  if (isOff ? wasOff : !(works && wasOff)) {
     return Effect.void;
   }
   return Clock.currentTimeMillis.pipe(
     Effect.flatMap((at) =>
-      keep(record, new Map([[api.name, state]]), new Date(at).toISOString())
+      keep(record, new Map([[api.name, isOff ? "off" : "on"]]), at)
     ),
+    orUnchanged,
     Effect.flatMap((changed) => (changed ? rereadPages : Effect.void))
   );
 };

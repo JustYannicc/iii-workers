@@ -196,6 +196,19 @@ test("a refusal is quota_exceeded by Google's reason code, not by its words", as
   assert.equal(worded.code, "refused");
 });
 
+test("a refusal by an API that is switched off says so, by either of Google's codes", async () => {
+  const refusals = await Promise.all(
+    ["accessNotConfigured", "SERVICE_DISABLED"].map(async (reason) => {
+      const { run } = standIn(refusal(reason, "Not used before."));
+      return failure(await run(call(watching.subscriptions, {})));
+    })
+  );
+  for (const refused of refusals) {
+    assert.ok(refused instanceof ServiceFailed);
+    assert.match(refused.reason, /API this needs switched off/u);
+  }
+});
+
 test("a Google account without a YouTube channel is refused before any read of its own things", async () => {
   const { checks, run, sent } = standIn(ok(page([])), {}, { channel: false });
   const refusals = [
