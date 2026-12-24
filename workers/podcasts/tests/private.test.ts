@@ -496,7 +496,11 @@ test("a show's name and other words in its address are not taken for its key", (
     cleaned("https://a.example.com/f?auth=trains", "trains, constrains"),
     "…, constrains"
   );
-  for (const part of ["hgfdsaqwertz", "hgfdsaqwertz.xml"]) {
+  for (const part of [
+    "hgfdsaqwertz",
+    "hgfdsaqwertz.xml",
+    "feed;token=hgfdsaqwertz",
+  ]) {
     assert.equal(
       cleaned(`https://a.example.com/rss/${part}`, "Yours: hgfdsaqwertz."),
       "Yours: ….",
