@@ -465,10 +465,10 @@ test("the person approving a call reads the project, the account, the title and 
   assert.deepEqual(
     lines.map((line) => line._tag === "Success" && line.success.summary),
     [
-      `${place}, account "work": complete the task "Water the plants"`,
-      `${place}, default account: reopen the task "Water the plants"`,
-      `${place}, default account: comment on the task "Water the plants": "Done"`,
-      `${place}, default account: comment on the project: "Done"`,
+      `${place}, account "work": complete the task "Water the plants" and all below it; a repeating one moves on. Whoever made, assigned or has them may be told`,
+      `${place}, default account: reopen the task "Water the plants", with those above it and its section if archived. Whoever made, assigned or has them may be told`,
+      `${place}, default account: comment on the task "Water the plants": "Done". Everyone in it can read it and may be told`,
+      `${place}, default account: comment on the project: "Done". Everyone in it can read it and may be told`,
     ]
   );
 });
@@ -502,10 +502,32 @@ test.each([
     assert.match(
       summary.slice(0, SHOWN),
       new RegExp(
-        `^In the shared Todoist project ${quotes}, account "work": comment on the task ${quotes}: "Done"$`,
+        `^In the shared Todoist project ${quotes}, account "work": comment on the task ${quotes}: "Done"\\. Everyone in it can read it and may be told$`,
         "u"
       )
     );
     assert.doesNotMatch(summary, /[\p{Cc}\u200B\u202E]/u);
   }
 );
+
+test("the fullest lines keep whom they reach, beside the longest account name", async () => {
+  const { run } = worker();
+  const long = "Road trip ".repeat(30);
+  const full = { account: "a".repeat(32), project_name: long, title: long };
+  const input = { ...full, id: "6XGgmFVcrG5RRjVr" };
+  const lines = [
+    await run(call(describeCloseShared, { arguments: input })),
+    await run(call(describeReopenShared, { arguments: input })),
+    await run(
+      call(describeCommentShared, {
+        arguments: { ...full, content: long, task_id: input.id },
+      })
+    ),
+  ];
+  for (const line of lines) {
+    assert.ok(line._tag === "Success", JSON.stringify(line));
+    const { summary } = line.success;
+    assert.ok(summary.length <= SHOWN, `${summary.length}: ${summary}`);
+    assert.match(summary, / may be told$/u);
+  }
+});

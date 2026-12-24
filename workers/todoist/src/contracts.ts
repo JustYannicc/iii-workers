@@ -424,7 +424,7 @@ export const reopenSharedTask = defineFunction({
   ...REOPEN_SHARED,
   approvalDescribe: describeId(REOPEN_SHARED),
   description:
-    "Reopens a completed task in a shared project of a Todoist account, with the tasks above it, where Todoist may tell whoever made, assigned or has them. It runs only after the person approves exactly this call.",
+    "Reopens a completed task in a shared project of a Todoist account, with the tasks above it and its section when that is archived, where Todoist may tell whoever made, assigned or has them. It runs only after the person approves exactly this call.",
   error: Shared,
   input: SharedById,
   onBehalf: "sends",
@@ -437,7 +437,7 @@ export const createSharedComment = defineFunction({
   ...COMMENT_SHARED,
   approvalDescribe: describeId(COMMENT_SHARED),
   description:
-    "Adds a comment to a shared project of a Todoist account or to a task in one, where others see it. Give exactly one of task_id and project_id. It runs only after the person approves exactly this call.",
+    "Adds a comment to a shared project of a Todoist account or to a task in one, where others see it and Todoist may tell everyone in it. Give exactly one of task_id and project_id. It runs only after the person approves exactly this call.",
   error: Shared,
   input: Schema.Struct({
     ...newComment,
