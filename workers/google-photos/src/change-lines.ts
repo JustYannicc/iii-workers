@@ -29,54 +29,62 @@ interface Place {
   readonly name: string;
 }
 
-const SEEN = own("If the album is shared, its members see it");
-/** A title up to this long is never shortened: file names are left out first. */
-const TITLE = 60;
+const SEEN = own("Whoever the album is shared with sees it");
+/** The line with the album's whole title, or, where that does not fit, with the title cut. */
+const titled = (title: string, lineWith: (title: Said) => Said): Said => {
+  const whole = lineWith(exact(title));
+  return shown(whole) === undefined ? lineWith(cut(title)) : whole;
+};
 
-const albumOf = ({ album_title }: OfAlbum) =>
-  line`the Google Photos album ${album_title.length > TITLE ? cut(album_title) : exact(album_title)}`;
+/** The line of a change to an album, named by its title. */
+const ofAlbum = (
+  { account, album_title, id }: OfAlbum,
+  what: (album: Said) => Said
+) =>
+  titled(album_title, (title) =>
+    approvalLine(what(line`the Google Photos album ${title}`), { account, id })
+  );
 
 const nameOf = ({ filename }: Named) =>
   filename === "" ? own("one without a name") : exact(filename);
 
-/**
- * The line with how many items there are and as many of their names as it takes, each whole. Their
- * ids are in the call. With one name it may still not fit: then the call is refused.
- */
-const withItems = (
-  items: readonly Named[],
-  lineWith: (items: Said) => Said
-): Said => {
-  const names = items.map(nameOf);
-  const naming = (many: number) => {
-    const more = names.length - many;
-    return lineWith(
-      line`${count(items.length, "item")} (${joined(names.slice(0, many))}${more === 0 ? nothing : line` and ${more} more`})`
-    );
-  };
-  let many = names.length;
-  while (many > 1 && shown(naming(many)) === undefined) {
-    many -= 1;
-  }
-  return naming(many);
-};
-
 type OfItems = OfAlbum & { readonly items: readonly Named[] };
 
-export const addItemsLine = (input: OfItems) =>
-  withItems(input.items, (items) =>
-    approvalLine(line`Put ${items} into ${albumOf(input)}. ${SEEN}`, {
+/**
+ * The line with how many items there are and as many of their names as it takes, each whole. Their
+ * ids are in the call. File names are left out before the title is cut; with one name and a cut
+ * title it may still not fit: then the call is refused.
+ */
+const withItems = (
+  input: OfItems,
+  what: (items: Said, album: Said) => Said
+): Said => {
+  const names = input.items.map(nameOf);
+  const naming = (title: Said, many: number) => {
+    const more = names.length - many;
+    const items = line`${count(names.length, "item")} (${joined(names.slice(0, many))}${more === 0 ? nothing : line` and ${more} more`})`;
+    return approvalLine(what(items, line`the Google Photos album ${title}`), {
       account: input.account,
       id: input.id,
-    })
-  );
+    });
+  };
+  return titled(input.album_title, (title) => {
+    let many = names.length;
+    while (many > 1 && shown(naming(title, many)) === undefined) {
+      many -= 1;
+    }
+    return naming(title, many);
+  });
+};
+
+export const addItemsLine = (input: OfItems) =>
+  withItems(input, (items, album) => line`Put ${items} into ${album}. ${SEEN}`);
 
 export const removeItemsLine = (input: OfItems) =>
-  withItems(input.items, (items) =>
-    approvalLine(
-      line`Take ${items} out of ${albumOf(input)}; they stay in the library. If the album is shared, its members lose them`,
-      { account: input.account, id: input.id }
-    )
+  withItems(
+    input,
+    (items, album) =>
+      line`Take ${items} out of ${album}; they stay in the library. Whoever the album is shared with loses them`
   );
 
 export const updateAlbumLine = (
@@ -97,9 +105,9 @@ export const updateAlbumLine = (
     input.title === undefined || input.cover === undefined
       ? nothing
       : own(" and ");
-  return approvalLine(
-    line`Change ${albumOf(input)}: ${title}${and}${cover}. ${SEEN}`,
-    { account: input.account, id: input.id }
+  return ofAlbum(
+    input,
+    (album) => line`Change ${album}: ${title}${and}${cover}. ${SEEN}`
   );
 };
 
@@ -150,9 +158,10 @@ const positionOf = (input: Position) => {
 export const addEnrichmentLine = (
   input: OfAlbum & Position & { readonly enrichment: Enrichment }
 ) =>
-  approvalLine(
-    line`Add ${enrichmentOf(input.enrichment)} to ${albumOf(input)}, ${positionOf(input)}. ${SEEN}`,
-    { account: input.account, id: input.id }
+  ofAlbum(
+    input,
+    (album) =>
+      line`Add ${enrichmentOf(input.enrichment)} to ${album}, ${positionOf(input)}. ${SEEN}`
   );
 
 export const updateItemLine = (input: {

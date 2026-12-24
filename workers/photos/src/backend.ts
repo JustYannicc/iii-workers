@@ -57,7 +57,8 @@ const read = {
   internal: true,
   readOnly: true,
 } as const;
-// Adding a photo and making an album change the person's own library: they reach nobody else.
+// Adding a photo and making an album change the person's own library: they name nobody. What the
+// person's own settings at the service share by themselves still applies.
 const write = {
   guard: { facts: () => ({ effect: "write" as const }) },
   internal: true,

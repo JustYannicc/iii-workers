@@ -11,7 +11,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Photos read at once",
         description:
-          "How many photos and videos are read from Google at the same time when a call asks for several.",
+          "How many photos and videos are read from Google at the same time when a call asks for several or changes an album.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
     exportBucket: Schema.NonEmptyString.annotate({
