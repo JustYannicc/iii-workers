@@ -55,6 +55,9 @@ export const claudeCode = (
   },
 });
 
+// The sidecar reuses an account's reading until it reaches this age.
+export const reuseMs = 45_000;
+
 export const pool = async (size: number, maxStreams = 4) => {
   let now = start;
   const accounts = Array.from({ length: size }, (_, i) => `account-${i}`);
@@ -67,18 +70,28 @@ export const pool = async (size: number, maxStreams = 4) => {
   let gate:
     | { left: number; arrived: () => void; released: Promise<undefined> }
     | undefined;
+  const observed = new Map<string, { at: number; spent: number }>();
+  const observe = (account: string) => {
+    const last = observed.get(account);
+    if (last && now - last.at < reuseMs) {
+      return last;
+    }
+    const next = { at: now, spent: spent.get(account) ?? 0 };
+    observed.set(account, next);
+    return next;
+  };
   const reading = (row: Route): Route => ({
     ...row,
     aliases: [],
     connected: !off.has(row.account),
     healthy: !off.has(row.account),
-    observedAt: now,
+    observedAt: observe(row.account).at,
     maxStreams,
     windows: row.windows.map((w) => ({
       ...w,
       limit,
-      remaining: Math.max(0, limit - (spent.get(row.account) ?? 0)),
-      observedAt: now,
+      remaining: Math.max(0, limit - observe(row.account).spent),
+      observedAt: observe(row.account).at,
       resetAt: start + 60 * minute,
     })),
   });
@@ -130,7 +143,10 @@ export const pool = async (size: number, maxStreams = 4) => {
       restored: Effect.succeed(true),
       check: Effect.void,
       router: routerWithStore(options, store),
-      outbox: { begin: () => Effect.void, finish: () => Effect.void },
+      outbox: {
+        begin: () => Effect.succeed(undefined),
+        finish: () => Effect.succeed(undefined),
+      },
       proxy: {
         dispatch: async ({ account }, _path, body) => {
           const text = Buffer.from(body).toString();

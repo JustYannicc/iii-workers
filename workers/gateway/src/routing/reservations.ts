@@ -549,7 +549,13 @@ export const finish = (
   }
   // A newer completion already superseded this hold if its pin is gone.
   // Preserve newer provisional bindings, discard only older fallbacks.
+  // A failed answer renews nothing, so an account that keeps failing loses
+  // the session once its last good turn is older than the pin.
+  const failed = outcome.kind === "interrupted" && outcome.failed === true;
   const pins = state.pins.flatMap((p, i) => {
+    if (failed) {
+      return p.pending === hold.id ? [] : [p];
+    }
     if (index === -1 || i < index || p.key !== pin) {
       return [p];
     }
