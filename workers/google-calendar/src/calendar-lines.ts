@@ -141,6 +141,23 @@ export const deleteCalendarLine = (input: OneOfMany): Line => ({
     `Delete ${oneOf(input)}${input.called_so_now === undefined ? "" : ","} FOR GOOD, with every event in it, for everyone who has it`,
 });
 
+/**
+ * Google's help says of one the person unsubscribed from that they "won't be able to find it again"
+ * unless it is shared with them anew (https://support.google.com/calendar/answer/37188). A calendar
+ * everyone may see can be added again, but nobody can tell from the call.
+ */
+export const removeFromListLine = (
+  input: Omit<OnCalendar, "calendar_name"> & { readonly name_now: string }
+): Line => ({
+  account: input.account,
+  says: ({ isAmple }) => {
+    const which = calendar({ ...input, calendar_name: input.name_now });
+    return isAmple
+      ? `Take ${which} off the account's list, maybe FOR GOOD: the account may not find it again unless its owner shares it anew. Hiding it can be undone`
+      : `Take ${which} off the list, maybe FOR GOOD: its owner may have to share it anew`;
+  },
+});
+
 export const clearLine = (
   input: OnCalendar & { readonly address_now: string }
 ): Line => ({

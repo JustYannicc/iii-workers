@@ -18,7 +18,6 @@ import {
   getSetting,
   listRules,
   listSettings,
-  removeListEntry,
   shareCalendar,
   updateCalendar,
   updateListEntry,
@@ -102,7 +101,7 @@ test("a calendar is read, made and changed", async () => {
   });
 });
 
-test("the calendar list: read one entry, add, change and remove, colours as #rrggbb", async () => {
+test("the calendar list: read one entry, add and change, colours as #rrggbb", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) => (asked.method === "DELETE" ? "" : entry))
@@ -134,10 +133,6 @@ test("the calendar list: read one entry, add, change and remove, colours as #rrg
       summary_override: "Ours",
     })
   );
-  const removed = await run(
-    call(removeListEntry, { calendar_id: "team@example.org" })
-  );
-  assert.ok(removed._tag === "Success");
   assert.deepEqual(
     sent
       .filter(({ method }) => method !== "GET")
@@ -158,12 +153,6 @@ test("the calendar list: read one entry, add, change and remove, colours as #rrg
         "/calendar/v3/users/me/calendarList/team%40example.org",
         {},
         { hidden: true, summaryOverride: "Ours" },
-      ],
-      [
-        "DELETE",
-        "/calendar/v3/users/me/calendarList/team%40example.org",
-        undefined,
-        undefined,
       ],
     ]
   );

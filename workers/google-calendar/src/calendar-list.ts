@@ -3,19 +3,26 @@ import { given } from "connect/service";
 // and what Google emails about it.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { heldTo } from "./asks.ts";
+import { removeFromListLine } from "./calendar-lines.ts";
+import { OnOwnersList } from "./common.ts";
 import { CalendarEntry, entryOf } from "./google-resources.ts";
 import { PRIMARY, V3 } from "./google.ts";
 import type { At } from "./google.ts";
 import {
   addListEntry,
+  describeRemoveListEntry,
   getListEntry,
   removeListEntry,
   updateListEntry,
 } from "./list-contracts.ts";
 import { service } from "./service.ts";
-import { takesAll } from "./takes.ts";
+import { readCalendar } from "./sharing.ts";
+import { describing, takesAll } from "./takes.ts";
 import { when } from "./when.ts";
+import { isMade } from "./whose.ts";
 
 const entryAt = (id: string): At => ({
   params: { id },
@@ -70,6 +77,23 @@ export const getListEntryLive = implement(getListEntry, (input) =>
     Effect.map(entryOf)
   )
 );
+
+/** How the list shows it, in the fields that set it; no name of the account's own when it has none. */
+const lookNow = (now: CalendarEntry) => {
+  const { default_reminders, email_notifications, hidden, selected } =
+    entryOf(now);
+  return {
+    ...given({
+      color: now.backgroundColor,
+      summary_override: now.summaryOverride,
+      text_color: now.foregroundColor,
+    }),
+    default_reminders,
+    email_notifications,
+    hidden,
+    selected,
+  };
+};
 
 /** What the change replaces of the entry; nothing for a field it does not give. */
 const replaced = (
@@ -137,16 +161,44 @@ export const updateListEntryLive = implement(updateListEntry, (input) =>
   })
 );
 
+/** Whether the calendar is the account's own, as far as Google says. */
+const isOwn = Effect.fnUntraced(function* isOwn(
+  account: string | undefined,
+  { accessRole, dataOwner, id, primary }: CalendarEntry
+) {
+  if (primary === true) {
+    return true;
+  }
+  // The one owner of its data always has the role of an owner, which others can have as well
+  // (https://developers.google.com/workspace/calendar/docs/release-notes).
+  if (accessRole !== "owner") {
+    return false;
+  }
+  if (dataOwner === undefined) {
+    // One somebody made always has an owner; a primary one is of whoever has its address.
+    return isMade(id);
+  }
+  const { id: address } = yield* readCalendar(account, PRIMARY);
+  return address.toLowerCase() === dataOwner.toLowerCase();
+});
+
 export const removeListEntryLive = implement(removeListEntry, (input) =>
-  takesAll(removeListEntry, input).pipe(
-    Effect.andThen(logged("list-remove")),
-    Effect.andThen(
-      service.send({
-        account: input.account,
-        method: "DELETE",
-        ...entryAt(input.calendar_id),
-      })
-    ),
-    Effect.as({ calendar_id: input.calendar_id })
-  )
+  Effect.gen(function* removing() {
+    yield* requirePersonApproval(removeListEntry);
+    yield* takesAll(removeListEntry, input);
+    yield* logged("list-remove");
+    const { account, calendar_id, name_now } = input;
+    const now = yield* readEntry(account, calendar_id);
+    yield* heldTo("calendar", "other_name", entryOf(now).summary === name_now);
+    if (yield* isOwn(account, now)) {
+      return yield* new OnOwnersList({ function_id: updateListEntry.id });
+    }
+    yield* service.send({ account, method: "DELETE", ...entryAt(calendar_id) });
+    return { before: lookNow(now), calendar_id };
+  })
+);
+
+export const describeRemoveListEntryLive = describing(
+  describeRemoveListEntry,
+  removeFromListLine
 );

@@ -21,6 +21,7 @@ import {
 
 export {
   AlreadyThere,
+  OnOwnersList,
   BadTimes,
   CannotTellUid,
   CannotTellVersion,
@@ -69,6 +70,7 @@ export { AsksFirst, NotWhatWasApproved } from "./asks.ts";
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
   addListEntry,
+  describeRemoveListEntry,
   getListEntry,
   removeListEntry,
   updateListEntry,

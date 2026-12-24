@@ -61,7 +61,7 @@ Every function takes `account`, the name of a connected Google account. `google-
 
 ### What asks the person first
 
-A change that reaches someone, shows others what they could not see, takes something from them or gives or takes rights is a send (`onBehalf: "sends"`, marked **asks** below). It runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Put these functions in approval-gate's `always_ask`.
+A change that reaches someone, shows others what they could not see, takes something from them or gives or takes rights is a send (`onBehalf: "sends"`, marked **asks** below). So is `google-calendar::calendar-list::remove` marked, which may take a calendar from the person for good (`onBehalf: "deletes_for_good"`). They run only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fail with `NeedsPersonApproval` and change nothing. Put these functions in approval-gate's `always_ask`.
 
 Every other write runs without asking. Where one function would sometimes do the one and sometimes the other there are two: the one that runs looks first and fails with `AsksFirst`, naming the one that asks, before anything is changed.
 
@@ -134,7 +134,7 @@ A call that asks carries what the person knows the thing by: `calendar_name`, an
 | `google-calendar::calendar-list::get` | One calendar as the account's list has it |
 | `google-calendar::calendar-list::add` | Adds a calendar the account may see already to its list; it asks nobody for access |
 | `google-calendar::calendar-list::update` | Shows, hides, recolours or renames a calendar for the account; its default reminders and what Google emails about it |
-| `google-calendar::calendar-list::remove` | Takes someone else's calendar off the account's list. The account may not find it again unless its owner [shares it anew](https://support.google.com/calendar/answer/37188): `google-calendar::calendar-list::update` with `hidden` can be undone |
+| `google-calendar::calendar-list::remove` | Takes someone else's calendar off the account's list, by the name the list has for it (`name_now`) (**asks**). The account may not find it again unless its owner [shares it anew](https://support.google.com/calendar/answer/37188): `google-calendar::calendar-list::update` with `hidden` can be undone. `before` has how the list showed it, for `google-calendar::calendar-list::add`, which works only while the account may still see the calendar |
 | `google-calendar::acl::list` | Who a calendar is shared with, and how |
 | `google-calendar::acl::get` | One sharing rule |
 | `google-calendar::acl::create` | Shares a calendar with a person, a group, a domain or everyone (**asks**) |
@@ -227,6 +227,7 @@ What a subscriber may rely on:
 | `AlreadyThere` | The calendar, or its bin, has an event with the UID to import | Change that one, or have the person restore it |
 | `CannotTellUid` | Google did not say whether the calendar has the UID to import, which would then be replaced | Try again later, or make a new event |
 | `SomebodyElsesPrimary` | An import or a birthday for somebody else's primary calendar | `google-calendar::events::create-any`, which asks the person |
+| `OnOwnersList` | `google-calendar::calendar-list::remove` on the account's own calendar, or one Google does not say the owner of; [Google takes none off its owner's list](https://developers.google.com/workspace/calendar/api/concepts/events-calendars) | Hide it with the function in `function_id` |
 | `FieldNotTaken` | The call names a field the function does not take; nothing was changed. `fields` says which | Leave it out, or use the function that takes it |
 | `NotInvited` | `google-calendar::events::respond` on an event the account is not a guest of | Nothing to answer |
 | `ChangedMeanwhile` | The event is another version than the call names, or than it was at the first look, or something changed in the last instant; nothing was done | Read the event again, then ask again |
