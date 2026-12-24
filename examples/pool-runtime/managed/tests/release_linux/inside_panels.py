@@ -50,11 +50,24 @@ def history(host, release, task, cluster):
     print("Watch published after the second regular capture")
 
 
-def reads(project, mode="young"):
+def closing_capture(cluster):
+    """Tell whether Watch has the one usable capture of the last closed quarter."""
+    return cluster.admin("""
+        WITH quarter AS (SELECT floor(extract(epoch FROM clock_timestamp()) / 900)::bigint * 900000 AS close)
+        SELECT count(*) = 1 AND bool_and(payload::jsonb->>'unavailable' IS DISTINCT FROM 'true')
+        FROM public.watch_readings, quarter
+        WHERE at_ms > close - 60000 AND at_ms <= close AND payload::jsonb->>'regular' = 'true';
+    """, db="managed").strip() == b"t"
+
+
+def reads(project, cluster, mode="young"):
     assert mode in ("young", "complete", "damaged")
     names = panel_names()
+    captured = closing_capture(cluster)
     result = subprocess.run([*command(project), mode], stdin=subprocess.DEVNULL, capture_output=True,
                             timeout=15 + 25 * len(names))
+    # The reads may cross into a new quarter. Either close can explain a wait.
+    captured = closing_capture(cluster) and captured
     records = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
         match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|waiting|ready [0-9]{1,3}(?: [0-9]{1,3})?|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
@@ -65,8 +78,8 @@ def reads(project, mode="young"):
         print("SDK WorkerRegistered debug")
     figures = {"gauges": "ready 40", "forecast": "ready 2 3"} if mode == "complete" else {
         "gauges": "learning", "forecast": "learning"}
-    # Balances wait for a quarter-hour close that this pool has captured.
-    if ("live-limits", "waiting") in records:
+    # Balances may wait only until this pool has captured a quarter-hour close.
+    if not captured and ("live-limits", "waiting") in records:
         figures["live-limits"] = "waiting"
     expected = [(name, figures.get(name, "ok")) for name in names]
     print("Panel client exit", result.returncode, "reports", len(records))
