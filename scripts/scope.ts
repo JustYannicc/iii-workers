@@ -1,7 +1,7 @@
 // What `pnpm check`, `pnpm typecheck` and `pnpm test` run on. On a branch, only what the change
 // can affect against origin/main: the packages it touches, everything that depends on them, and
 // scripts/ when it imports one of those. A change outside `workers/*/` and `packages/*/` selects
-// everything, as scripts/affected.ts decides for CI. Everything runs on `main`, on CI (`CI` set),
+// everything (scripts/affected.ts selects less for a pull request on CI). Everything runs on `main`, on CI (`CI` set),
 // inside pnpm land (III_FULL_RUN=1) and with `--all`. The change is what differs from the merge
 // base with origin/main, committed or not, untracked files included.
 //   node scripts/scope.ts check [--all]   ultracite check, then the lint counts, on the scope
