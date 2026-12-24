@@ -3,7 +3,16 @@
 // event's own payload is never used: whoever calls the refresh target can only make the guard read
 // the engine's list again, never tell it what is registered.
 import type { Semaphore } from "effect";
-import { Effect, Layer, Ref, Schema, Stream } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Layer,
+  Ref,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import {
   call,
   defineFunction,
@@ -121,9 +130,11 @@ export type RegistryRef = Ref.Ref<Registry | undefined>;
 const load = (
   ref: RegistryRef,
   classes: ClassesRef,
-  lock: Semaphore.Semaphore
+  lock: Semaphore.Semaphore,
+  started: Effect.Effect<void> = Effect.void
 ) =>
   Effect.gen(function* loadBoth() {
+    yield* started;
     const chosen = yield* readClasses;
     const registry = yield* readRegistry;
     yield* Ref.set(classes, chosen);
@@ -131,15 +142,68 @@ const load = (
     return registry.size;
   }).pipe(lock.withPermits(1));
 
+/** How long after the last read started the read of a new change waits; a failed one's next try too. */
+const PAUSE_MS = 1000;
+
+/**
+ * One read for the changes of a burst. A change after a quiet moment is read at once, so what it
+ * takes away from agents holds as soon as it can. Those that follow within a second share the next
+ * read, a second after the last; one that arrives once that read has started may be missing from
+ * it, so it starts the next. Reads never overlap: each waits for the lock. A read that fails would
+ * leave all its changes unseen until the next one, so it is tried twice more.
+ */
+const loadOncePerBurst = (
+  ref: RegistryRef,
+  classes: ClassesRef,
+  lock: Semaphore.Semaphore
+) => {
+  let next: Deferred.Deferred<number, unknown> | undefined;
+  let lastRead = Number.NEGATIVE_INFINITY;
+  return Effect.suspend(() => {
+    if (next !== undefined) {
+      return Deferred.await(next);
+    }
+    const mine = Deferred.makeUnsafe<number, unknown>();
+    next = mine;
+    // Also when the pause itself is interrupted: the next change then starts its own.
+    const taken = Effect.sync(() => {
+      if (next === mine) {
+        next = undefined;
+      }
+    });
+    const started = Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) => {
+        lastRead = now;
+        return taken;
+      })
+    );
+    return Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) =>
+        // Never longer than the pause, also when the clock was set back meanwhile.
+        Effect.sleep(Math.min(PAUSE_MS, Math.max(0, lastRead + PAUSE_MS - now)))
+      ),
+      Effect.andThen(
+        load(ref, classes, lock, started).pipe(
+          Effect.retry({ schedule: Schedule.spaced(PAUSE_MS), times: 2 })
+        )
+      ),
+      Effect.onExit((exit) =>
+        taken.pipe(Effect.andThen(Deferred.done(mine, exit)))
+      )
+    );
+  });
+};
+
 export const refreshLive = (
   ref: RegistryRef,
   classes: ClassesRef,
   lock: Semaphore.Semaphore
-) =>
-  implement(refresh, () =>
+) => {
+  const read = loadOncePerBurst(ref, classes, lock);
+  return implement(refresh, () =>
     Effect.gen(function* reread() {
       const log = yield* EvlogLogger;
-      const size = yield* load(ref, classes, lock).pipe(
+      const size = yield* read.pipe(
         Effect.mapError(
           (cause) => new Error(`engine::functions::list: ${String(cause)}`)
         ),
@@ -149,6 +213,7 @@ export const refreshLive = (
       return { functions: size };
     })
   );
+};
 
 /**
  * Reads the list now and whenever the engine says it changed, or the connection comes back. Until
@@ -161,9 +226,13 @@ export const following = (
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* follow() {
-      yield* observe({ function_id: "engine::on-functions-changed" }, refresh, {
-        id: "agent-guard-functions-changed",
-      });
+      yield* observe(
+        // Only that something changed: the event holds every function, and the engine would send
+        // it whole, twice, for the guard to throw away.
+        { capture: [], function_id: "engine::on-functions-changed" },
+        refresh,
+        { id: "agent-guard-functions-changed" }
+      );
       yield* load(ref, classes, lock).pipe(
         saidOnce("agent-guard reading the engine's functions")
       );
