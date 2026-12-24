@@ -1,3 +1,5 @@
+import type { Sent } from "connect/testing";
+
 // Answers in the shapes Spotify's Web API documents, cut down to what the tests read, with a few
 // of the extra fields Spotify sends that the worker drops.
 export const artist = {
@@ -68,6 +70,19 @@ export const playlistAnswer = (
       : { tracks: { href: "https://api.spotify.com/x", total: count.tracks } }),
   };
 };
+
+/** What Spotify calls each thing it is asked about at once, in that order: null for one it does not have. */
+export const calledSo = (
+  sent: Sent,
+  nameOf: (id: string) => string | null
+) => ({
+  [sent.path.slice(sent.path.lastIndexOf("/") + 1)]: String(sent.query?.ids)
+    .split(",")
+    .map((id) => {
+      const name = nameOf(id);
+      return name === null ? null : { ...track(id), name };
+    }),
+});
 
 export const page = <T>(
   items: readonly T[],

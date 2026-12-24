@@ -1,6 +1,7 @@
 // Who can open a playlist and who can change it: letting others in shows them something new, and
 // shutting them out takes something from them. Either runs only on the person's approval of exactly
-// that call (`onBehalf: "sends"`).
+// that call (`onBehalf: "sends"`). So does taking somebody else's playlist out of the library, which
+// Spotify does not promise to give back (`onBehalf: "deletes_for_good"`).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -8,9 +9,16 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { approvalLine, asked, cutSized, line, own } from "person-approval/line";
+import {
+  approvalLine,
+  asked,
+  cutSized,
+  exact,
+  line,
+  own,
+} from "person-approval/line";
 
-import { Access, SET_ACCESS } from "./access.ts";
+import { Access, REMOVE_FOLLOWED, SET_ACCESS } from "./access.ts";
 import { OtherAccess } from "./other-access.ts";
 import { service } from "./service.ts";
 import { Playlist, SpotifyId } from "./shapes.ts";
@@ -32,8 +40,8 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   override get message() {
     const how =
       this.what === "playlist"
-        ? "is called otherwise, holds other items, or is open to others than this call says"
-        : "is called otherwise than this call says";
+        ? "is called otherwise, holds other items, is open to others or belongs to somebody else than this call says"
+        : "is called otherwise than this call says, or Spotify no longer has it";
     return `The ${this.what} ${this.id} ${how}, which is what the person reads: nothing was changed. Read it again and ask with what it is now.`;
   }
 }
@@ -98,7 +106,44 @@ export const setPlaylistAccess = defineFunction({
   output: Schema.Struct({ access: Access, id: Playlist.fields.id }),
 });
 
-/** What the person approving it reads; approval-gate calls it. It changes nothing. */
+/** The input of the change, held to the line the person reads. */
+export const followedRemoval = asked(
+  Schema.Struct({
+    account,
+    id: SpotifyId.annotate({ description: "The playlist's id." }),
+    name_now: Schema.NullOr(Schema.String).annotate({
+      description:
+        "The playlist's name as it is now; null when neither spotify::playlists::get nor spotify::playlists::list says one, as for some Spotify makes itself. The person reads it when approving, and nothing changes when Spotify says otherwise by then, or it is one of the person's own.",
+    }),
+  }),
+  ({ account: named, id, name_now }) =>
+    name_now === null
+      ? approvalLine(
+          line`Take a Spotify playlist out of your library that Spotify won't name to apps: ${exact(`open.spotify.com/playlist/${id}`)}. It may not come back`,
+          { account: named }
+        )
+      : approvalLine(
+          line`Take the Spotify playlist ${cutSized(name_now)} out of your library. It is somebody else's: Spotify does not give it back, and a private one may not open for you again`,
+          { account: named, id }
+        )
+);
+
+export const removeFollowedPlaylist = defineFunction({
+  approvalDescribe: describeId({ id: REMOVE_FOLLOWED }),
+  description:
+    "Takes a playlist that belongs to somebody else out of a Spotify account's library, or one Spotify does not name to apps, such as some it makes itself. Spotify gives back only the person's own, and one that is private may not open for them again, so it runs only after the person approves exactly this call.",
+  error: Schema.Union([Failure, NeedsPersonApproval, NotWhatWasApproved]),
+  id: REMOVE_FOLLOWED,
+  input: followedRemoval.input,
+  onBehalf: "deletes_for_good",
+  output: Schema.Struct({ id: SpotifyId }),
+});
+
+/** What the person approving each reads; approval-gate calls them. They change nothing. */
+export const describeRemoveFollowedPlaylist = describeContract({
+  ...removeFollowedPlaylist,
+  input: followedRemoval.described,
+});
 export const describeSetPlaylistAccess = describeContract({
   ...setPlaylistAccess,
   input: accessChange.described,

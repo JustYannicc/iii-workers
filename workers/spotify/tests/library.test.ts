@@ -10,6 +10,7 @@ import { test } from "vitest";
 
 import {
   addPlaylistItems,
+  AsksFirst,
   createPlaylist,
   describeReplacePlaylistItems,
   getPlaylist,
@@ -17,6 +18,7 @@ import {
   listPlaylists,
   NotWhatWasApproved,
   OtherAccess,
+  removeFollowedPlaylist,
   removePlaylist,
   removePlaylistItems,
   reorderPlaylistItems,
@@ -94,6 +96,42 @@ test("listing playlists gives where the next page starts and counts items under 
     [3, 7]
   );
   assert.equal(listed.playlists[0]?.owner.display_name, null);
+});
+
+test("an empty entry in the list is left out, and the next page still starts behind it", async () => {
+  const { run } = withConnect(functions, {
+    body: page([playlistAnswer("p1"), null, playlistAnswer("p2")], {
+      next: "the second page",
+      total: 30,
+    }),
+    status: 200,
+  });
+  const listed = success(await run(call(listPlaylists, {})));
+  assert.deepEqual(
+    listed.playlists.map(({ id }) => id),
+    ["p1", "p2"]
+  );
+  assert.equal(listed.next_offset, 3);
+  assert.equal(listed.left_out, 1);
+});
+
+test("an empty page that says more follow is passed by, up to where the list ends", async () => {
+  const { run, sent } = withConnect(functions, ({ query }) => {
+    const offset = Number(query?.offset ?? 0);
+    const items = offset === 20 ? [playlistAnswer("p1")] : [];
+    return {
+      body: page(items, { next: "another page", offset, total: 45 }),
+      status: 200,
+    };
+  });
+  const startsFrom = async (offset: number): Promise<(number | null)[]> => {
+    assert.ok(sent.length < 10, "the list has no end");
+    const listed = success(await run(call(listPlaylists, { offset })));
+    const next = listed.next_offset;
+    return next === null ? [null] : [next, ...(await startsFrom(next))];
+  };
+  assert.deepEqual(await startsFrom(0), [20, 21, 41, null]);
+  assert.equal(sent.length, 4);
 });
 
 test("the last page of playlists has no next offset", async () => {
@@ -278,16 +316,58 @@ test("a new playlist whose closing is not answered is looked at again, not said 
   assert.deepEqual(sent.map(wentTo), CLOSED);
 });
 
-test("removing a playlist removes it from the library", async () => {
-  const { run, sent } = withConnect(functions, { body: null, status: 200 });
+/** Spotify with a playlist called "Focus" of this person; the account's own is "me". */
+const focusOf = (owner: string) =>
+  withConnect(
+    functions,
+    ({ method }) => ({
+      body:
+        method === "GET"
+          ? {
+              ...playlistAnswer("p1"),
+              name: "Focus",
+              owner: { display_name: null, id: owner },
+            }
+          : null,
+      status: 200,
+    }),
+    { account: { identity: { id: "me", name: "Me" } } }
+  );
+
+test("removing the person's own playlist looks whose it is, then takes it out of the library", async () => {
+  const { run, sent } = focusOf("me");
   const removed = success(await run(call(removePlaylist, { id: "p1" })));
-  assert.deepEqual(sent[0], {
-    method: "DELETE",
-    path: "/v1/me/library",
-    query: { uris: "spotify:playlist:p1" },
-    service: "spotify",
-  });
+  assert.deepEqual(sent.map(wentTo), [
+    "GET /v1/playlists/p1",
+    "DELETE /v1/me/library?uris=spotify%3Aplaylist%3Ap1",
+  ]);
   assert.deepEqual(removed, { id: "p1" });
+});
+
+test("somebody else's playlist is left to the function that asks", async () => {
+  const { run, sent } = focusOf("somebody");
+  const result = await run(call(removePlaylist, { id: "p1" }));
+  assert.ok(result._tag === "Failure" && result.failure instanceof AsksFirst);
+  const { function_id, message, reason } = result.failure;
+  assert.equal(reason, "not_theirs");
+  assert.equal(function_id, removeFollowedPlaylist.id);
+  assert.ok(message.includes(function_id));
+  // A failure ends up in traces: neither the playlist's words nor whose it is.
+  assert.doesNotMatch(JSON.stringify(result.failure), /Focus|somebody"/u);
+  assert.deepEqual(sent.map(wentTo), ["GET /v1/playlists/p1"]);
+});
+
+test("a playlist Spotify does not name is left to the function that asks too", async () => {
+  const { run, sent } = withConnect(functions, ({ path }) =>
+    path === "/v1/me/playlists"
+      ? { body: page([]), status: 200 }
+      : { body: null, status: 404 }
+  );
+  const result = await run(call(removePlaylist, { id: "p1" }));
+  assert.ok(result._tag === "Failure" && result.failure instanceof AsksFirst);
+  assert.equal(result.failure.reason, "not_named");
+  assert.equal(result.failure.function_id, removeFollowedPlaylist.id);
+  assert.ok(sent.every(({ method }) => method === "GET"));
 });
 
 test("adding items takes links or URIs and sends URIs", async () => {

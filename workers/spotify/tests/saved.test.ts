@@ -30,7 +30,15 @@ import {
 import { functions as served } from "../src/functions.ts";
 import { spotify } from "../src/service.ts";
 import { approvedCall, fromSession, gate, standIn } from "./change.ts";
-import { album, artist, episode, page, show, track } from "./fixtures.ts";
+import {
+  album,
+  artist,
+  calledSo,
+  episode,
+  page,
+  show,
+  track,
+} from "./fixtures.ts";
 
 /** Every right a sign-in from today is granted. */
 const GRANTED = [...spotify.auth.scopes, ...spotify.auth.more_scopes];
@@ -99,8 +107,8 @@ test("saving takes links and URIs, and sends them on Spotify's one path for the 
 });
 
 /** Spotify calling everything "Karma Police", and taking a removal. */
-const karma = ({ method }: Sent) => ({
-  body: method === "GET" ? track("t1", "Karma Police") : null,
+const karma = (sent: Sent) => ({
+  body: sent.method === "GET" ? calledSo(sent, () => "Karma Police") : null,
   status: 200,
 });
 
@@ -117,7 +125,12 @@ test("removing looks what each is called first, then sends one deletion", async 
     })
   );
   assert.deepEqual(sent, [
-    { method: "GET", path: "/v1/tracks/t1", service: "spotify" },
+    {
+      method: "GET",
+      path: "/v1/tracks",
+      query: { ids: "t1" },
+      service: "spotify",
+    },
     {
       method: "DELETE",
       path: "/v1/me/library",
@@ -163,7 +176,49 @@ test("nothing is removed when one of them is called otherwise, or cannot be read
   );
 });
 
-const lineOf = async (names: readonly string[], account = "work") => {
+test("several of a kind are read at once, as many as Spotify takes, and one it does not have stops it", async () => {
+  const items = Array.from({ length: 40 }, (_, at) => ({
+    name_now: `Name a${at}`,
+    uri: `spotify:album:a${at}`,
+  }));
+  const all = standIn((sent) => ({
+    body: sent.method === "GET" ? calledSo(sent, (one) => `Name ${one}`) : null,
+    status: 200,
+  }));
+  const removed = await all.run(approvedCall(removeFromLibrary, { items }));
+  assert.ok(removed._tag === "Success", JSON.stringify(removed));
+  assert.deepEqual(
+    all.sent.map(({ method, path, query }) => [
+      method,
+      path,
+      String(query?.ids ?? query?.uris).split(",").length,
+    ]),
+    [
+      ["GET", "/v1/albums", 20],
+      ["GET", "/v1/albums", 20],
+      ["DELETE", "/v1/me/library", 40],
+    ]
+  );
+  const gone = standIn((sent) => ({
+    body: calledSo(sent, (one) => (one === "a30" ? null : `Name ${one}`)),
+    status: 200,
+  }));
+  const kept = await gone.run(approvedCall(removeFromLibrary, { items }));
+  assert.ok(
+    kept._tag === "Failure" && kept.failure instanceof NotWhatWasApproved
+  );
+  assert.deepEqual([kept.failure.what, kept.failure.id], ["album", "a30"]);
+  assert.ok(gone.sent.every(({ method }) => method === "GET"));
+});
+
+interface LineOptions {
+  readonly account?: string;
+  readonly kinds?: readonly string[];
+}
+const lineOf = async (
+  names: readonly string[],
+  { account = "work", kinds = ["track"] }: LineOptions = {}
+) => {
   const { run } = withConnect(functions, { body: null, status: 200 });
   const line = await run(
     call(describeRemoveFromLibrary, {
@@ -171,7 +226,7 @@ const lineOf = async (names: readonly string[], account = "work") => {
         account,
         items: names.map((name_now, at) => ({
           name_now,
-          uri: `spotify:track:t${at}`,
+          uri: `spotify:${kinds[at % kinds.length]}:t${at}`,
         })),
       },
     })
@@ -183,11 +238,17 @@ const lineOf = async (names: readonly string[], account = "work") => {
 test("the line of a removal names what goes, how many, and that the dates are lost", async () => {
   assert.equal(
     await lineOf(["Karma Police"]),
-    'Take "Karma Police" out of your Spotify library. When it was saved is lost: saving it again gives it a new date. As account "work"'
+    'Take 1 song out of your Spotify library: "Karma Police". When it was saved is lost: saving it again gives it a new date. As account "work"'
   );
   assert.equal(
     await lineOf(["Karma Police", "Airbag"]),
-    'Take 2 things out of your Spotify library: "Karma Police", "Airbag". When they were saved is lost: saving them again gives them a new date. As account "work"'
+    'Take 2 songs out of your Spotify library: "Karma Police", "Airbag". When they were saved is lost: saving them again gives them a new date. As account "work"'
+  );
+  assert.match(
+    await lineOf(["Hits", "Airbag", "Karma Police"], {
+      kinds: ["album", "track", "track"],
+    }),
+    /^Take 2 songs, 1 album out of your Spotify library: "Hits", "Airbag", "Karma Police"\./u
   );
 });
 
@@ -199,12 +260,12 @@ for (const [kind, long] of [
   test(`the line of forty removals fits what the gate shows: ${kind}`, async () => {
     const line = await lineOf(
       Array.from({ length: 40 }, () => long),
-      "a".repeat(32)
+      { account: "a".repeat(32), kinds: ["track", "album", "show", "episode"] }
     );
     assert.ok(line.length <= 256, `${line.length}: ${line}`);
     assert.match(
       line,
-      /^Take 40 things .* and \d+ more\. .* As account "a{32}"$/u
+      /^Take 10 songs, 10 albums, 10 shows, 10 episodes out .* and \d+ more\. .* As account "a{32}"$/u
     );
     assert.doesNotMatch(line, /[\p{Cc}\u202E]/u);
   });

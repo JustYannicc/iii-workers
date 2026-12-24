@@ -1,17 +1,26 @@
-// Who can open and change a playlist. It waits for the person's approval, then checks that the
-// playlist is the one they read about and open to whom they read; then acts, and looks whether it held.
+// Who can open and change a playlist, and taking somebody else's out of the library. Each waits for
+// the person's approval, then checks that the playlist is the one they read about; the first acts
+// and looks whether it held.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { accessOf, fieldsOf } from "./access.ts";
-import { accessChange } from "./approved.contracts.ts";
+import { accessChange, followedRemoval } from "./approved.contracts.ts";
 import {
+  describeRemoveFollowedPlaylist,
   describeSetPlaylistAccess,
   NotWhatWasApproved,
+  removeFollowedPlaylist,
   setPlaylistAccess,
 } from "./contracts.ts";
-import { accessAfter, readPlaylist, sendPlaylistChange } from "./library.ts";
+import {
+  accessAfter,
+  readPlaylist,
+  sendPlaylistChange,
+  sendPlaylistRemoval,
+  whosePlaylist,
+} from "./library.ts";
 import { OtherAccess } from "./other-access.ts";
 
 export const setPlaylistAccessLive = implement(
@@ -62,7 +71,27 @@ export const describeSetPlaylistAccessLive = implementDescription(
   accessChange.line
 );
 
+export const removeFollowedPlaylistLive = implement(
+  removeFollowedPlaylist,
+  ({ id, name_now, ...input }) =>
+    Effect.gen(function* removing() {
+      yield* requirePersonApproval(removeFollowedPlaylist);
+      const found = yield* whosePlaylist(input.account, id);
+      if (found.whose === "theirs" || found.name !== name_now) {
+        return yield* new NotWhatWasApproved({ id, what: "playlist" });
+      }
+      return yield* sendPlaylistRemoval(found.account, id);
+    })
+);
+
+export const describeRemoveFollowedPlaylistLive = implementDescription(
+  describeRemoveFollowedPlaylist,
+  followedRemoval.line
+);
+
 export const approvedLive = [
   setPlaylistAccessLive,
+  removeFollowedPlaylistLive,
   describeSetPlaylistAccessLive,
+  describeRemoveFollowedPlaylistLive,
 ] as const;
