@@ -2,6 +2,7 @@
 // A revoked one is found here before something needs it; an unreachable service changes nothing.
 import { Clock, Effect, Option, Semaphore, Struct } from "effect";
 import type { Types } from "effect";
+import { sayingChanges } from "iii-effect";
 
 import {
   accountsOf,
@@ -1157,6 +1158,7 @@ const sweep = Effect.fnUntraced(function* sweep(round: Round) {
             takesForced(members, record) &&
             // Not knowing who forced it leaves that account to its own time, not the round undone.
             (yield* mayUseKeyOf(members).pipe(
+              sayingChanges("telling who forced a check", { say: "kind" }),
               Effect.catchCause(() => Effect.succeed(false))
             )))
         )
