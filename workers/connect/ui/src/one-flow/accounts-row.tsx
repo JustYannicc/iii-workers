@@ -14,6 +14,7 @@ import { serviceFrom } from "./from-rows.ts";
 import { OpenBeside } from "./open-beside.tsx";
 import { ServiceRow } from "./service-row.tsx";
 import type { Account } from "./service.ts";
+import { SwitchWatch } from "./switch-watch.tsx";
 import { accountsThrough, problemLeft } from "./ways.ts";
 import type { Asking } from "./ways.ts";
 
@@ -78,6 +79,10 @@ export const AccountsRow = ({
     readonly account: string;
     readonly way: string;
   }>();
+  /** When the page that switches a way's APIs on was last opened from here. */
+  const [switching, setSwitching] = useState<Readonly<Record<string, number>>>(
+    {}
+  );
   const [main] = entrances;
   /** What this page last asked of an account of this way, and what came of it. */
   const askingAt = ({ problem, suite }: Entrance): Asking | undefined =>
@@ -107,10 +112,19 @@ export const AccountsRow = ({
       onAdd={onAdd}
       onFix={(account) => {
         const at = entranceOf(account.through?.id);
+        const { fix } = account.status;
+        // Each opens a page of its own; only what is switched on there is asked about from here.
+        if (fix?.does === "allow") {
+          return;
+        }
+        if (fix?.does === "switch-on") {
+          setSwitching({ ...switching, [at.suite.id]: Date.now() });
+          return;
+        }
         const row = at.suite.accounts.find(
           (each) => each.account === account.id
         );
-        if (account.status.fix?.does === "confirm" && row !== undefined) {
+        if (fix?.does === "confirm" && row !== undefined) {
           checkAgain(at.suite, row);
           return;
         }
@@ -138,6 +152,7 @@ export const AccountsRow = ({
             inDialog={saidIn === at.suite.id}
             problem={problemLeft(at.suite, at.problem, askingAt(at))}
           />
+          <SwitchWatch openedAt={switching[at.suite.id]} suite={at.suite} />
           {at !== main && <NoteOf suite={at.suite} />}
         </Fragment>
       ))}

@@ -102,19 +102,19 @@ const listed = (names: readonly string[]): string => {
  * An account that is signed in, with services that cannot work: their APIs are switched off at the
  * provider, which only who owns the project of the app iii signs in with can change.
  */
-const switchedOff = (
-  suite: SuiteRow,
-  { names, url }: NonNullable<AccountRow["apisOff"]>
-): Status => {
+const switchedOff = ({
+  names,
+  url,
+}: NonNullable<AccountRow["apisOff"]>): Pick<Status, "fix" | "said"> => {
   const one = names.length === 1;
-  const off = `${listed(names)} can't work yet: ${one ? "its API is" : "their APIs are"} switched off in the ${suite.name} project of the app iii signs in with.`;
+  const off = `${listed(names)} can't work yet: ${one ? "its API is" : "their APIs are"} switched off in the project of the app iii signs in with.`;
   const it = one ? "it" : "them";
   return url === undefined
-    ? errorOf(`${off} Whoever owns that project can switch ${it} on there.`)
-    : errorOf(
-        `${off} Switch ${it} on with the account that owns that project. It can take a few minutes.`,
-        { does: "switch-on", url }
-      );
+    ? { said: `${off} Whoever owns that project can switch ${it} on there.` }
+    : {
+        fix: { does: "switch-on", url },
+        said: `${off} Switch ${it} on with the account that owns that project. It can take a few minutes.`,
+      };
 };
 
 /** What a real request to the service last showed. */
@@ -134,8 +134,8 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
   if (failsUntilFixed(row)) {
     return { ...status, state: "error" };
   }
-  if (row.apisOff !== undefined) {
-    return switchedOff(suite, row.apisOff);
+  if (row.apisOff?.all === true) {
+    return { ...switchedOff(row.apisOff), state: "error" };
   }
   if (proven(row)) {
     status.state = "connected";
@@ -145,7 +145,10 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
     } else if (row.proof === "unreachable") {
       status.unanswered = true;
     }
-    return status;
+    // Its other services work.
+    return row.apisOff === undefined || fix !== undefined
+      ? status
+      : { ...status, ...switchedOff(row.apisOff) };
   }
   if (row.proof === "checking") {
     return { state: "checking" };

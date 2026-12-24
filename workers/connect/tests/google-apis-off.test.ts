@@ -17,7 +17,11 @@ import { askApisOf, askDueApis } from "../src/api-states.ts";
 import { signsIn } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { nextFirstCheck } from "../src/first-checks.ts";
-import { checkAccountLive, requestLive } from "../src/functions.ts";
+import {
+  checkAccountLive,
+  listAccountsLive,
+  requestLive,
+} from "../src/functions.ts";
 import { googleErrors, suites } from "../src/kit.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { sayingOf } from "../src/said.ts";
@@ -68,16 +72,18 @@ const NOT_ALLOWED: Reply = {
   body: { error: { code: 403, status: "PERMISSION_DENIED" } },
   status: 403,
 };
-const WHO: Reply = { body: { email: "ada@example.com", sub: "user-1" } };
+const who = (name: string): Reply => ({
+  body: { email: `${name}@example.com`, sub: name },
+});
 const FOUND: Reply = { body: {} };
 
 const google = (api: (url: URL) => Reply = () => DISABLED) => {
   const world = stage();
   // Google's own ID token would name Google: who signed in is asked of userinfo.
   world.answers.idToken = false;
-  const say = (next: (url: URL) => Reply) => {
+  const say = (next: (url: URL) => Reply, person = "ada") => {
     world.answers.at = (url) =>
-      url.pathname === "/v1/userinfo" ? WHO : next(url);
+      url.pathname === "/v1/userinfo" ? who(person) : next(url);
   };
   say(api);
   return { ...world, say };
@@ -86,7 +92,8 @@ const google = (api: (url: URL) => Reply = () => DISABLED) => {
 /** Signs in for these services, and asks what a sign-in's end has asked. */
 const signIn = (
   wanted: readonly Service[] = GOOGLE,
-  clientId = `${PROJECT}-made-up.apps.googleusercontent.com`
+  clientId = `${PROJECT}-made-up.apps.googleusercontent.com`,
+  account = "main"
 ) =>
   Effect.gen(function* signsInTo() {
     yield* Effect.all(
@@ -98,7 +105,7 @@ const signIn = (
     const sign = yield* SignIns;
     const url = yield* sign.begin(
       first,
-      "main",
+      account,
       wanted.map(({ id }) => id)
     );
     const state = new URL(url).searchParams.get("state") ?? "";
@@ -182,6 +189,26 @@ test.for<readonly [string, Reply]>([
     );
   }
 );
+
+test("the page switches on what every account of the app lacks, whichever row it is opened from", async () => {
+  const { run, say } = google();
+  await run(
+    Effect.gen(function* twoAccounts() {
+      yield* signIn([gmail.service.service]);
+      say(() => DISABLED, "grace");
+      yield* signIn([drive.service.service], undefined, "work");
+      const { accounts } = yield* listAccountsLive.handler({});
+      const url = pageFor(["gmail", "google-drive"]);
+      assert.deepEqual(
+        accounts.map((each) => "apis_off" in each && each.apis_off),
+        [
+          { services: ["gmail"], url },
+          { services: ["google-drive"], url },
+        ]
+      );
+    })
+  );
+});
 
 test("a worker's own request that finds the API off says so at once, and one that goes through takes it back", async () => {
   const { run, say } = google(() => FOUND);

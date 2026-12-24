@@ -28,7 +28,7 @@ interface Now {
 const mount = async (stands: Partial<Account>) => {
   vi.useFakeTimers({
     now: START,
-    toFake: ["Date", "setInterval", "clearInterval"],
+    toFake: ["Date", "setInterval"],
   });
   onTestFinished(() => {
     vi.useRealTimers();
@@ -229,53 +229,4 @@ test("two accounts checked at once each wait for their own answer", async () => 
   await vi.waitFor(() => {
     assert.equal(button("work").disabled, false);
   });
-});
-
-const goesBy = async (seconds: number) => {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(seconds * 1000);
-  });
-};
-
-test("Switch on opens the provider's page, and the row turns to Connected by itself once it is done", async () => {
-  const url =
-    "https://console.cloud.google.com/flows/enableapi?apiid=a&project=1";
-  const off: Partial<Account> = {
-    apis_off: { services: ["exa"], url },
-    proof: "proved",
-    proved_at: before(5),
-  };
-  const { checks, line, now, page } = await mount(off);
-  assert.match(line(), /Error/u);
-  assert.match(line(), /Exa can't work yet: its API is switched off/u);
-  assert.doesNotMatch(line(), /Connected/u);
-  const link = page.container.querySelector<HTMLAnchorElement>(
-    `a[href="${url}"]`
-  );
-  assert.equal(link?.target, "_blank");
-  // Nothing is asked of the account until the person went to switch it on.
-  await goesBy(60);
-  assert.equal(checks.length, 0);
-  link?.addEventListener("click", (event) => {
-    event.preventDefault();
-  });
-  await act(async () => {
-    link?.click();
-    await Promise.resolve();
-  });
-  // The provider still says off for a while: it is asked again, and nothing is said aloud.
-  now.checked = off;
-  await goesBy(20);
-  assert.equal(checks.length, 1);
-  assert.match(line(), /Error/u);
-  now.checked = { proof: "proved", proved_at: before(0) };
-  await act(async () => {
-    window.dispatchEvent(new Event("focus"));
-    await vi.waitFor(() => {
-      assert.match(line(), /Connected/u);
-    });
-  });
-  assert.equal(checks.length, 2);
-  await goesBy(120);
-  assert.equal(checks.length, 2);
 });

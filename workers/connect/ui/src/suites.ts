@@ -209,6 +209,8 @@ export interface AccountRow {
   };
   /** Its services whose API is switched off at the provider, by name, and the page that switches them on. */
   readonly apisOff?: {
+    /** Whether that is all of them: nothing of the account works. */
+    readonly all: boolean;
     readonly names: readonly string[];
     readonly url?: string;
   };
@@ -741,7 +743,8 @@ const accountRow = (
     const names = off.map(
       (id) => members.find((member) => member.id === id)?.name ?? id
     );
-    row.apisOff = url === undefined ? { names } : { names, url };
+    const all = account.services.every((id) => off.includes(id));
+    row.apisOff = url === undefined ? { all, names } : { all, names, url };
   }
   if (account.trouble !== undefined) {
     row.trouble = account.trouble;
