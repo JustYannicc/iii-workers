@@ -88,6 +88,7 @@ export const SHARING: readonly Route[] = [
             createTime: NOW,
             fileId: f,
             proposalId: id,
+            recipientEmailAddress: "grace@example.com",
             requesterEmailAddress: "grace@example.com",
             rolesAndViews: [{ role: "reader" }],
           })

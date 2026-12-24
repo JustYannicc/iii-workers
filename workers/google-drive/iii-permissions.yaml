@@ -1,8 +1,21 @@
 # Agent permissions for the google-drive worker. First match wins.
 #
-# The reads show a person's files, their names, the people they are shared with and their
-# comments; the writes change, share and delete them, some for good. Until a rule decides what an
-# agent may do unattended, no function is listed here, so each call needs approval, as for gmail.
+# The reads show a person's files, their names, the people they are shared with and their comments.
+# Until a rule decides what an agent may read unattended, none is listed here, so each call needs
+# approval, as for gmail. No write is listed either: whether an agent's call of one waits for the
+# person is then up to the deployment's gate and its mode.
+#
+# The worker itself holds these to the person's approval of exactly that call (package
+# person-approval), and refuses without it, since they reach others, take something from them or
+# delete for good: permissions::create, ::update and ::delete, access-proposals::resolve,
+# approvals::start, ::approve, ::decline, ::cancel, ::comment and ::reassign, comments:: and
+# replies::create, ::update and ::delete, labels::modify, files::create-any, ::update-any,
+# ::copy-any, ::replace, ::delete and ::empty-trash, revisions::update-any, ::restore and ::delete,
+# drives::update-any and ::delete. Keep them in approval-gate's always_ask, where no mode or grant
+# lifts it. The ::describe functions are what the person reads there; they change nothing.
+#
+# Every other write changes only the person's own things, or answers what it changed so that it can
+# be set back, and refuses where others are concerned, naming the function that asks.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -16,3 +29,36 @@ rules:
   - "!google-drive::on-file-changed::poll"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!google-drive::on-account-removed"
+  - google-drive::access-proposals::resolve::describe
+  - google-drive::access::request::describe
+  - google-drive::approvals::approve::describe
+  - google-drive::approvals::cancel::describe
+  - google-drive::approvals::comment::describe
+  - google-drive::approvals::decline::describe
+  - google-drive::approvals::reassign::describe
+  - google-drive::approvals::start::describe
+  - google-drive::apps::install::describe
+  - google-drive::comments::create::describe
+  - google-drive::comments::delete::describe
+  - google-drive::comments::update::describe
+  - google-drive::drives::delete::describe
+  - google-drive::drives::update-any::describe
+  - google-drive::files::copy-any::describe
+  - google-drive::files::create-any::describe
+  - google-drive::files::delete::describe
+  - google-drive::files::empty-trash::describe
+  - google-drive::files::replace::describe
+  - google-drive::files::report::describe
+  - google-drive::files::update-any::describe
+  - google-drive::labels::modify::describe
+  - google-drive::permissions::create::describe
+  - google-drive::permissions::delete::describe
+  - google-drive::permissions::update::describe
+  - google-drive::replies::create::describe
+  - google-drive::replies::delete::describe
+  - google-drive::replies::update::describe
+  - google-drive::revisions::delete::describe
+  - google-drive::revisions::restore::describe
+  - google-drive::revisions::update-any::describe
+  - google-drive::signatures::request::describe
+  - google-drive::users::block::describe

@@ -1,9 +1,13 @@
 // The handlers of a form as a file in Drive: each checks the file is a Google Form, then calls
 // the google-drive worker's function and answers in this worker's words.
 import { Effect } from "effect";
-import { copyFile, createPermission, updateFile } from "google-drive/contracts";
+import { copyFile, updateFile } from "google-drive/contracts";
 import { implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import {
+  implementDescription,
+  refusing,
+  requirePersonApproval,
+} from "person-approval";
 
 import { isPublished, readForm, stateOf } from "./api.ts";
 import { ASKING, heldTo, leftTo } from "./asks.ts";
@@ -13,6 +17,7 @@ import {
   describeTrashAny,
   NeedsAnotherRoute,
   renameForm,
+  describeShareForm,
   shareForm,
   trashAny,
   trashForm,
@@ -127,28 +132,28 @@ export const renameFormLive = implement(renameForm, (input) =>
   })
 );
 
-export const shareFormLive = implement(shareForm, (input) =>
-  Effect.gen(function* share() {
-    const { file } = yield* theForm(input);
-    if (input.role === "responder") {
-      return yield* new NeedsAnotherRoute({
-        capability: "letting people respond to a form",
-        route:
-          "google-drive::permissions::create, once it sets view: published, the permission Drive gives a form's responders",
-      });
-    }
-    const permission = yield* drive(createPermission, {
-      account: file.account,
-      file_id: file.id,
-      role: "writer",
-      type: input.type,
-      ...(input.email === undefined ? {} : { email: input.email }),
-      ...(input.domain === undefined ? {} : { domain: input.domain }),
-      ...(input.message === undefined ? {} : { message: input.message }),
-      ...(input.notify === undefined ? {} : { notify: input.notify }),
-    });
-    return { permission_id: permission.id };
-  })
+export const shareFormLive = implement(
+  shareForm,
+  refusing(
+    shareForm,
+    (input) =>
+      new NeedsAnotherRoute(
+        input.role === "responder"
+          ? {
+              capability: "letting people respond to a form",
+              route:
+                "google-drive::permissions::create, once it sets view: published, the permission Drive gives a form's responders",
+            }
+          : {
+              capability: "sharing a form",
+              route: "google-drive::permissions::create, which asks the person",
+            }
+      )
+  )
+);
+export const describeShareFormLive = implementDescription(
+  describeShareForm,
+  describeShareForm.line
 );
 
 export const fileHandlers = [
@@ -157,5 +162,6 @@ export const fileHandlers = [
   trashAnyLive,
   renameFormLive,
   shareFormLive,
+  describeShareFormLive,
   describing(describeTrashAny, trashLine),
 ] as const;

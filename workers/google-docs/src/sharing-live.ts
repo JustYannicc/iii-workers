@@ -1,18 +1,11 @@
-import { ServiceRefused } from "connect/service";
 // The handlers of a Google Doc's versions, sharing, approvals and downloads: each calls the
 // google-drive worker's function and answers in this worker's words.
 import { Effect } from "effect";
-import {
-  createPermission,
-  downloadFile,
-  listRevisions,
-  readFile,
-  startApproval,
-  updateRevision,
-} from "google-drive/contracts";
+import { downloadFile, listRevisions, readFile } from "google-drive/contracts";
 import { implement } from "iii-effect";
+import { refusing } from "person-approval";
 
-import { accountOf, drive, notADoc, theDocument } from "./drive.ts";
+import { drive, notADoc, theDocument } from "./drive.ts";
 import { NotOffered } from "./fields.ts";
 import {
   exportDocument,
@@ -23,29 +16,11 @@ import {
 } from "./files.ts";
 import { settings } from "./settings.ts";
 
-/** Every version of a document, page after page, oldest first. */
-const allRevisions = (account: string | undefined, documentId: string) =>
-  Effect.gen(function* all() {
-    const found: { readonly id: string; readonly published: boolean | null }[] =
-      [];
-    let token: string | undefined;
-    do {
-      const page = yield* drive(listRevisions, {
-        ...accountOf({ account }),
-        ...(token === undefined ? {} : { page_token: token }),
-        file_id: documentId,
-      });
-      found.push(...page.revisions);
-      token = page.next_page_token ?? undefined;
-    } while (token !== undefined);
-    return found;
-  });
-
 export const listVersionsLive = implement(listVersions, (input) =>
   Effect.gen(function* versions() {
-    yield* theDocument(input);
+    const { file } = yield* theDocument(input);
     const page = yield* drive(listRevisions, {
-      ...accountOf(input),
+      account: file.account,
       ...(input.page_token === undefined
         ? {}
         : { page_token: input.page_token }),
@@ -63,78 +38,36 @@ export const listVersionsLive = implement(listVersions, (input) =>
     };
   })
 );
-export const publishDocumentLive = implement(publishDocument, (input) =>
-  Effect.gen(function* publish() {
-    yield* theDocument(input);
-    const revisions = yield* allRevisions(input.account, input.document_id);
-    const latest = revisions.at(-1);
-    if (latest === undefined) {
-      return yield* new ServiceRefused({
-        reason: "Drive lists no version of the document to publish",
-        service: "Google Drive",
-        status: 404,
-      });
-    }
-    const update = (id: string, published: boolean) =>
-      drive(updateRevision, {
-        ...accountOf(input),
-        file_id: input.document_id,
-        id,
-        // As Publish to web does: later edits are published too.
-        ...(published ? { publish_auto: true } : {}),
-        published,
-      });
-    if (input.published) {
-      yield* update(latest.id, true);
-    } else {
-      // Stopping means every version that is published, not only the latest.
-      for (const revision of revisions.filter(
-        (each) => each.published === true
-      )) {
-        yield* update(revision.id, false);
-      }
-    }
-    return {
-      published: input.published,
-      web_link: input.published
-        ? `https://docs.google.com/document/d/${encodeURIComponent(input.document_id)}/pub`
-        : null,
-    };
-  })
+
+/** Why Docs leaves it to Drive, and which of its functions does it. */
+const inDrive = (capability: string, id: string) =>
+  new NotOffered({
+    capability,
+    planned_route: id,
+    reason: `${id} does it, and asks the person once for exactly that call.`,
+  });
+
+export const publishDocumentLive = implement(
+  publishDocument,
+  refusing(publishDocument, () =>
+    inDrive("Publish to web", "google-drive::revisions::update-any")
+  )
 );
 
-export const shareDocumentLive = implement(shareDocument, (input) =>
-  Effect.gen(function* share() {
-    yield* theDocument(input);
-    const permission = yield* drive(createPermission, {
-      ...accountOf(input),
-      ...(input.domain === undefined ? {} : { domain: input.domain }),
-      ...(input.email === undefined ? {} : { email: input.email }),
-      ...(input.message === undefined ? {} : { message: input.message }),
-      ...(input.notify === undefined ? {} : { notify: input.notify }),
-      ...(input.transfer_ownership === undefined
-        ? {}
-        : { transfer_ownership: input.transfer_ownership }),
-      file_id: input.document_id,
-      role: input.role,
-      type: input.type ?? "user",
-    });
-    return { permission_id: permission.id };
-  })
+export const shareDocumentLive = implement(
+  shareDocument,
+  refusing(shareDocument, () =>
+    inDrive("Share", "google-drive::permissions::create")
+  )
 );
-export const requestApprovalLive = implement(requestApproval, (input) =>
-  Effect.gen(function* request() {
-    yield* theDocument(input);
-    const approval = yield* drive(startApproval, {
-      ...accountOf(input),
-      ...(input.due_at === undefined ? {} : { due_at: input.due_at }),
-      ...(input.message === undefined ? {} : { message: input.message }),
-      file_id: input.document_id,
-      reviewers: input.reviewers,
-    });
-    return { approval_id: approval.id };
-  })
+
+export const requestApprovalLive = implement(
+  requestApproval,
+  refusing(requestApproval, () =>
+    inDrive("File > Approvals", "google-drive::approvals::start")
+  )
 );
+
 const CONTENT_TYPES = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   pdf: "application/pdf",

@@ -7,7 +7,6 @@ import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
 import {
   copyFile,
-  createPermission,
   getFile,
   listPermissions,
   updateFile,
@@ -78,7 +77,6 @@ export const ANYONE_NOW = { anyone: true, domains: [], named: 0 };
 
 type Asked =
   | typeof copyFile.input.Type
-  | typeof createPermission.input.Type
   | typeof getFile.input.Type
   | typeof listPermissions.input.Type
   | typeof updateFile.input.Type;
@@ -98,8 +96,11 @@ const drive = (there: There, asked: { id: string; input: Asked }[]) => {
       did(updateFile.id, input, {
         ...FILE,
         ...there.file,
+        before: {},
         id: input.id,
         name: input.name ?? there.file?.name ?? FILE.name,
+        restorable_until:
+          input.trashed === true ? "2027-01-23T09:00:00.000Z" : null,
         trashed: input.trashed ?? false,
       })
     ),
@@ -110,10 +111,6 @@ const drive = (there: There, asked: { id: string; input: Asked }[]) => {
         web_link: null,
       })
     ),
-    implement(createPermission, (input) => {
-      const { view: _none, ...made } = permission(input.type, { id: "perm1" });
-      return did(createPermission.id, input, made);
-    }),
     ...(pages === undefined
       ? []
       : [

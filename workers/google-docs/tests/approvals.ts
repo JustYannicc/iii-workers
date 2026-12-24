@@ -1,13 +1,9 @@
-// The worker behind stand-ins for connect and approval-gate, for the functions that ask: a call the
-// person allowed, one they said no to, and the line they read.
-import assert from "node:assert/strict";
-
+// The worker behind stand-ins for connect and approval-gate, for the functions that ask.
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
-import { Effect, Layer, Schema } from "effect";
-import { call, serve } from "iii-effect";
-import { defineFunction } from "iii-effect/contract";
-import type { FunctionSpec } from "iii-effect/contract";
+import { Layer, Schema } from "effect";
+import { askingOf } from "google-suite/testing";
+import { serve } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 
 import { DOCUMENT, edited, functions } from "./fixture.ts";
@@ -54,78 +50,28 @@ export const THERE = {
 };
 
 /** A document as Google answers it. */
-type There = Readonly<Record<string, Schema.Json>>;
 const thereOf = Schema.decodeUnknownSync(
   Schema.Record(Schema.String, Schema.Json)
 );
 
-/** Google answering every read with this document, and every edit with these replies. */
-const google =
-  (there: There, replies: unknown[]) =>
+/** What Google has, and what it answers an edit. */
+interface Google {
+  readonly document?: Parameters<typeof thereOf>[0];
+  readonly replies?: readonly unknown[];
+}
+const answering =
+  ({ document = THERE, replies = [{}] }: Google) =>
   ({ method }: Sent): Answer =>
-    method === "GET" ? { body: there, status: 200 } : edited(replies);
+    method === "GET"
+      ? { body: thereOf(document), status: 200 }
+      : edited([...replies]);
 
-const SESSION = "s_1";
 const gate = new GateStandIn();
-const worker = (there: There, replies: unknown[]) =>
+export const asking = askingOf(gate, (google: Google = {}) =>
   withConnect(
     Layer.mergeAll(functions(), serve(gate.consume)),
-    google(there, replies),
+    answering(google),
     { caller: { worker: "harness" } }
-  );
-const fromSession = { metadata: { __harness_session: SESSION } };
-
-/** A contract as a caller without its types sees it: whatever fields it names arrive. */
-export const untyped = ({ id }: { readonly id: string }) =>
-  defineFunction({
-    description: "As the engine passes it on.",
-    id,
-    input: Schema.Unknown,
-    output: Schema.Unknown,
-  });
-
-/** What was sent to change something, and how the call the person allowed, or refused, ended. */
-export const asked = async <I, O, E>(
-  contract: FunctionSpec<I, O, E>,
-  input: I,
-  options: {
-    readonly allowed?: boolean;
-    readonly replies?: unknown[];
-    readonly there?: Parameters<typeof thereOf>[0];
-  } = {}
-) => {
-  gate.clear();
-  if (options.allowed !== false) {
-    gate.allowShownWhole(contract, input, SESSION);
-  }
-  const { run, sent } = worker(
-    thereOf(options.there ?? THERE),
-    options.replies ?? [{}]
-  );
-  const result = await run(call(contract, input, fromSession));
-  return {
-    changes: sent.filter(({ method }) => method !== "GET"),
-    failure: result._tag === "Failure" ? result.failure : undefined,
-    result,
-    sent,
-  };
-};
-
-type Describe<I> = FunctionSpec<
-  { readonly arguments: I },
-  { readonly summary: string },
-  never
->;
-
-/** The lines the person would read for these calls. */
-export const linesOf = async <I>(
-  describe: Describe<I>,
-  inputs: readonly I[]
-): Promise<readonly string[]> => {
-  const { run } = worker(thereOf(THERE), []);
-  const result = await run(
-    Effect.all(inputs.map((input) => call(describe, { arguments: input })))
-  );
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  return result.success.map(({ summary }) => summary);
-};
+  )
+);
+export const { asked, linesOf } = asking;

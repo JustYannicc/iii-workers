@@ -1,8 +1,11 @@
 // A file's earlier versions.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { asking, change } from "google-suite/asking";
+import { fitted } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
+import { fileOf, Moment, onFile } from "./asks.ts";
 import {
   account,
   Deleted,
@@ -13,6 +16,8 @@ import {
   PageInput,
   Person,
 } from "./common.ts";
+import { FileDetails } from "./files.ts";
+import { NotOffered } from "./planned.ts";
 
 export const Revision = Schema.Struct({
   id: Schema.String,
@@ -54,34 +59,120 @@ export const getRevision = defineFunction({
   output: Revision,
 });
 
-export const updateRevision = defineFunction({
-  ...writes,
+export const updateRevision = change({
   description:
-    "Keeps a version of a file forever, or publishes a version of a Google Doc, Sheet or Slides to the web, or stops either.",
+    "Keeps a version of a file with bytes for good, where Drive would delete it 30 days after a newer one. Letting it go again, and publishing a Google Doc, Sheet or Slides or stopping that, is google-drive::revisions::update-any, which asks the person.",
   error: Failure,
   id: "google-drive::revisions::update",
   input: Schema.Struct({
     account,
     file_id: FileId,
     id: Id,
-    keep_forever: Schema.optionalKey(Schema.Boolean),
+    keep_forever: Schema.Literal(true),
+  }),
+  output: Revision,
+});
+
+/** The version a call names: by when it was made, since its id says nothing to a person. */
+const onVersion = {
+  ...onFile,
+  id: Id,
+  modified_at: Moment.annotate({
+    description:
+      "When the version was made, as google-drive::revisions::list gives it, for the person approving the call. Another time is refused.",
+  }),
+};
+const version = (input: { readonly modified_at: string }) =>
+  `the version of ${input.modified_at}`;
+
+/** Who reads a published version; without a word about it, Google does not say. */
+const readers = (outside: boolean | undefined) =>
+  outside === false
+    ? "everyone in the organisation"
+    : "ANYONE on the internet who has its address";
+
+export const {
+  contract: updateAnyRevision,
+  describe: describeUpdateAnyRevision,
+} = asking({
+  description:
+    "Publishes a version of a Google Doc, Sheet or Slides to the web, or stops publishing it; or no longer keeps a version of a file with bytes, which Drive may then delete for good. Publishing says with publish_auto whether later edits are published too (Slides always are).",
+  error: Failure,
+  id: "google-drive::revisions::update-any",
+  input: Schema.Struct({
+    ...onVersion,
+    keep_forever: Schema.optionalKey(Schema.Literal(false)),
     publish_auto: Schema.optionalKey(
       Schema.Boolean.annotate({
         description: "Later versions are published too.",
       })
     ),
     published: Schema.optionalKey(Schema.Boolean),
-    published_outside_domain: Schema.optionalKey(Schema.Boolean),
-  }),
+    published_outside_domain: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "false keeps it to the organisation, for a Workspace account.",
+      })
+    ),
+  }).check(
+    Schema.makeFilter((input) => {
+      if (
+        (input.keep_forever === undefined) ===
+        (input.published === undefined)
+      ) {
+        return "give published, for a Google Doc, Sheet or Slides, or keep_forever, for a file with bytes";
+      }
+      if (input.published === true && input.publish_auto === undefined) {
+        return "say with publish_auto whether later versions are published too";
+      }
+      return input.published === true ||
+        (input.publish_auto === undefined &&
+          input.published_outside_domain === undefined)
+        ? true
+        : "publish_auto and published_outside_domain go with published true";
+    })
+  ),
+  line: (input) =>
+    fitted(() => {
+      const of = `${version(input)} of ${fileOf(input)}`;
+      if (input.published === undefined) {
+        return `No longer keep ${of}: Drive may then DELETE it for good`;
+      }
+      return input.published
+        ? `PUBLISH ${of}, ${input.publish_auto === true ? "and every later edit" : "but no later edit"}: ${readers(input.published_outside_domain)} can read it`
+        : `Stop publishing ${of}`;
+    }, input.account),
   output: Revision,
 });
 
-export const deleteRevision = defineFunction({
-  ...writes,
-  description:
-    "Deletes a version of a file for good. Only versions of files with bytes (not Google Docs, Sheets or Slides), and never the last one.",
-  error: Failure,
-  id: "google-drive::revisions::delete",
-  input: Schema.Struct({ account, file_id: FileId, id: Id }),
-  output: Deleted,
-});
+export const { contract: restoreRevision, describe: describeRestoreRevision } =
+  asking({
+    description:
+      "Makes an earlier version of a file with bytes the current one, by uploading it again as a new version, for everyone who can open the file. Drive keeps the version before for 30 days, or until there are 100 newer ones. A Google Doc, Sheet or Slides fails with NotOffered: Google's API cannot restore their versions.",
+    error: Schema.Union([Failure, NotOffered]),
+    id: "google-drive::revisions::restore",
+    input: Schema.Struct(onVersion),
+    line: (input) =>
+      fitted(
+        () =>
+          `Put ${version(input)} back as the newest of ${fileOf(input)}, for everyone who can open it. Drive keeps the one before for 30 days`,
+        input.account
+      ),
+    output: FileDetails,
+  });
+
+export const { contract: deleteRevision, describe: describeDeleteRevision } =
+  asking({
+    description:
+      "Deletes a version of a file for good. Only versions of files with bytes (not Google Docs, Sheets or Slides), and never the last one.",
+    error: Failure,
+    id: "google-drive::revisions::delete",
+    input: Schema.Struct(onVersion),
+    line: (input) =>
+      fitted(
+        () =>
+          `DELETE FOR GOOD ${version(input)} of ${fileOf(input)}, for everyone who can open it`,
+        input.account
+      ),
+    output: Deleted,
+  });

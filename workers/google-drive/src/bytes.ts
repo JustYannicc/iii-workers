@@ -6,7 +6,9 @@ import { randomUUID } from "node:crypto";
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { callerIs, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { theFileNow } from "./as-read.ts";
 import {
   downloadFile,
   downloadRevision,
@@ -20,6 +22,7 @@ import {
   ask,
   below,
   CONVERT,
+  COPY_THERE,
   DETAIL_FIELDS,
   detailed,
   DriveFile,
@@ -34,6 +37,7 @@ import {
 } from "./drive.ts";
 import { fileIdOf } from "./links.ts";
 import { partOf, rangeHeader } from "./parts.ts";
+import { theVersionNow } from "./revisions.ts";
 import { service } from "./service.ts";
 import { isPlainTable } from "./table-text.ts";
 import { EXCEL, plainWorkbook } from "./workbook.ts";
@@ -229,7 +233,7 @@ const onlyNewAndOwn = (input: typeof uploadFile.input.Type) =>
       );
     }
     if (input.parent_id !== undefined) {
-      yield* notShared(input.account, input.parent_id);
+      yield* notShared(input.account, input.parent_id, COPY_THERE);
     }
     return plain ?? input;
   });
@@ -327,7 +331,9 @@ export const downloadRevisionLive = implement(downloadRevision, (input) =>
 // Uploading an old version's bytes as the newest: Drive keeps the versions in between.
 export const restoreRevisionLive = implement(restoreRevision, (input) =>
   Effect.gen(function* restore() {
-    const file = yield* metadata(input.account, input.file_id);
+    yield* requirePersonApproval(restoreRevision);
+    const file = yield* theFileNow(input);
+    yield* theVersionNow(input);
     if (file.mimeType.startsWith(GOOGLE)) {
       return yield* new NotOffered({
         capability: `Restoring a version of ${file.mimeType}`,

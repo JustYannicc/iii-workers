@@ -7,14 +7,11 @@ import { Effect, Layer } from "effect";
 import {
   copyFile,
   createFile,
-  createPermission,
   downloadFile,
   getFile,
   listRevisions,
   readFile,
-  startApproval,
   updateFile,
-  updateRevision,
 } from "google-drive/contracts";
 import { call, CallFailed, implement, serve } from "iii-effect";
 import { test } from "vitest";
@@ -26,9 +23,7 @@ import {
   listVersions,
   moveDocument,
   NotOffered,
-  publishDocument,
   renameDocument,
-  requestApproval,
   shareDocument,
   trashDocument,
 } from "../src/contracts.ts";
@@ -69,6 +64,9 @@ const revision = (id: string, published = false) => ({
   size: null,
 });
 
+/** What google-drive::files::update answers beside the file. */
+const CHANGED = { before: {}, restorable_until: null };
+
 /** Every google-drive function these call, standing in, with what each was asked. */
 const drive = () => {
   const asked: { id: string; input: unknown }[] = [];
@@ -81,7 +79,14 @@ const drive = () => {
       Effect.sync(() => answer(getFile.id, input, DETAILS))
     ),
     implement(updateFile, (input) =>
-      Effect.sync(() => answer(updateFile.id, input, DETAILS))
+      Effect.sync(() =>
+        answer(updateFile.id, input, {
+          ...DETAILS,
+          ...CHANGED,
+          restorable_until:
+            input.trashed === true ? "2027-01-23T09:00:00.000Z" : null,
+        })
+      )
     ),
     implement(createFile, (input) =>
       Effect.sync(() => answer(createFile.id, input, DETAILS))
@@ -97,44 +102,6 @@ const drive = () => {
         return input.page_token === undefined
           ? { next_page_token: "p2", revisions: [revision("1")] }
           : { next_page_token: null, revisions: [revision("2", true)] };
-      })
-    ),
-    implement(updateRevision, (input) =>
-      Effect.sync(() =>
-        answer(updateRevision.id, input, revision(input.id, input.published))
-      )
-    ),
-    implement(createPermission, (input) =>
-      Effect.sync(() => {
-        answer(createPermission.id, input, undefined);
-        return {
-          allow_discovery: null,
-          display_name: null,
-          domain: null,
-          email: input.email ?? null,
-          expires_at: null,
-          id: "perm1",
-          pending_owner: false,
-          role: input.role,
-          type: input.type,
-        };
-      })
-    ),
-    implement(startApproval, (input) =>
-      Effect.sync(() => {
-        answer(startApproval.id, input, undefined);
-        return {
-          approved_revision_id: null,
-          completed_at: null,
-          created_at: null,
-          due_at: null,
-          file_id: input.file_id,
-          id: "appr1",
-          initiator: null,
-          modified_at: null,
-          reviewers: [],
-          status: "IN_PROGRESS",
-        };
       })
     ),
     implement(readFile, (input) =>
@@ -185,22 +152,42 @@ test("copy, rename and trash go to Drive's copy and update with the document's i
   assert.ok(copied._tag === "Success");
   assert.deepEqual(copied.success, { document_id: "doc2", web_link: null });
   await run(call(renameDocument, { document_id: "doc1", title: "Plans" }));
-  await run(call(trashDocument, { document_id: "doc1" }));
+  const trashed = await run(call(trashDocument, { document_id: "doc1" }));
+  assert.ok(trashed._tag === "Success");
+  assert.equal(trashed.success.restorable_until, "2027-01-23T09:00:00.000Z");
   await run(call(trashDocument, { document_id: "doc1", restore: true }));
   assert.deepEqual(changes(), [
     {
       id: copyFile.id,
-      input: { id: "doc1", name: "Plans 2", parent_id: "folderB" },
+      input: {
+        account: "work",
+        id: "doc1",
+        name: "Plans 2",
+        parent_id: "folderB",
+      },
     },
-    { id: updateFile.id, input: { id: "doc1", name: "Plans" } },
-    { id: updateFile.id, input: { id: "doc1", trashed: true } },
-    { id: updateFile.id, input: { id: "doc1", trashed: false } },
+    {
+      id: updateFile.id,
+      input: { account: "work", id: "doc1", name: "Plans" },
+    },
+    {
+      id: updateFile.id,
+      input: { account: "work", id: "doc1", trashed: true },
+    },
+    {
+      id: updateFile.id,
+      input: { account: "work", id: "doc1", trashed: false },
+    },
   ]);
 });
 
 test("moving takes the document out of its folders into the new one; a shortcut leaves it where it is", async () => {
   const { asked, run } = drive();
-  await run(call(moveDocument, { document_id: "doc1", folder_id: "folderB" }));
+  const moved = await run(
+    call(moveDocument, { document_id: "doc1", folder_id: "folderB" })
+  );
+  assert.ok(moved._tag === "Success");
+  assert.deepEqual(moved.success.before, { folder_ids: ["folderA"] });
   await run(
     call(moveDocument, {
       document_id: "doc1",
@@ -209,19 +196,16 @@ test("moving takes the document out of its folders into the new one; a shortcut 
     })
   );
   assert.deepEqual(asked, [
-    { id: getFile.id, input: { id: "doc1" } },
+    { id: getFile.id, input: { account: "work", id: "doc1" } },
     {
       id: updateFile.id,
-      input: {
-        add_parents: ["folderB"],
-        id: "doc1",
-        remove_parents: ["folderA"],
-      },
+      input: { account: "work", add_parents: ["folderB"], id: "doc1" },
     },
-    { id: getFile.id, input: { id: "doc1" } },
+    { id: getFile.id, input: { account: "work", id: "doc1" } },
     {
       id: createFile.id,
       input: {
+        account: "work",
         name: "Garden plans",
         parent_id: "folderC",
         target_id: "doc1",
@@ -261,103 +245,24 @@ test("details and versions come from Drive in this worker's words", async () => 
   });
 });
 
-test("publishing updates the latest version, read across every page of versions", async () => {
+test("sharing refuses what Drive would not take", async () => {
   const { asked, run } = drive();
-  const result = await run(
-    call(publishDocument, { document_id: "doc1", published: true })
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
-    published: true,
-    web_link: "https://docs.google.com/document/d/doc1/pub",
-  });
-  assert.deepEqual(asked.at(-1), {
-    id: updateRevision.id,
-    input: { file_id: "doc1", id: "2", publish_auto: true, published: true },
-  });
-  const stop = await run(
-    call(publishDocument, { document_id: "doc1", published: false })
-  );
-  assert.ok(stop._tag === "Success");
-  // Version 2 is the published one: stopping unpublishes it, not only the latest.
-  assert.deepEqual(
-    asked.findLast((each) => each.id === updateRevision.id),
-    {
-      id: updateRevision.id,
-      input: { file_id: "doc1", id: "2", published: false },
-    }
-  );
-});
-
-test("sharing and approvals pass what Drive takes, and refuse what it would not", async () => {
-  const { changes, run } = drive();
-  const shared = await run(
-    call(shareDocument, {
-      document_id: "doc1",
-      email: "bo@example.com",
-      role: "commenter",
-    })
-  );
-  assert.ok(shared._tag === "Success");
-  assert.equal(shared.success.permission_id, "perm1");
-  const approval = await run(
-    call(requestApproval, {
-      document_id: "doc1",
-      reviewers: ["bo@example.com"],
-    })
-  );
-  assert.ok(approval._tag === "Success");
-  assert.equal(approval.success.approval_id, "appr1");
-  assert.deepEqual(changes(), [
-    {
-      id: createPermission.id,
-      input: {
-        email: "bo@example.com",
-        file_id: "doc1",
-        role: "commenter",
-        type: "user",
-      },
-    },
-    {
-      id: startApproval.id,
-      input: { file_id: "doc1", reviewers: ["bo@example.com"] },
-    },
-  ]);
-  const noEmail = await run(
-    call(shareDocument, { document_id: "doc1", role: "reader" })
-  );
-  const ownerless = await run(
-    call(shareDocument, {
-      document_id: "doc1",
-      email: "bo@example.com",
-      role: "owner",
-    })
-  );
-  const groupOwner = await run(
-    call(shareDocument, {
-      document_id: "doc1",
-      email: "team@example.com",
-      role: "owner",
-      transfer_ownership: true,
-      type: "group",
-    })
-  );
-  const mailedLink = await run(
-    call(shareDocument, {
-      document_id: "doc1",
-      notify: true,
-      role: "reader",
-      type: "anyone",
-    })
-  );
-  for (const refused of [noEmail, ownerless, groupOwner, mailedLink]) {
+  const share = { document_id: "doc1", email: "bo@example.com" };
+  for (const input of [
+    { document_id: "doc1", role: "reader" },
+    { ...share, role: "owner" },
+    { ...share, role: "owner", transfer_ownership: true, type: "group" },
+    { document_id: "doc1", notify: true, role: "reader", type: "anyone" },
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one stand-in, in order.
+    const refused = await run(call(shareDocument, input));
     assert.ok(
       refused._tag === "Failure" &&
         refused.failure._tag === "CallFailed" &&
         refused.failure.code === "invalid_input"
     );
   }
-  assert.equal(changes().length, 2);
+  assert.deepEqual(asked, []);
 });
 
 test("export gives Markdown as text, PDF and Word as bytes, and names what Drive cannot export yet", async () => {
@@ -381,9 +286,9 @@ test("export gives Markdown as text, PDF and Word as bytes, and names what Drive
   assert.deepEqual(
     changes().map((each) => each.input),
     [
-      { id: "doc1", max_chars: 100_000 },
-      { as: "pdf", id: "doc1" },
-      { as: "office", id: "doc1" },
+      { account: "work", id: "doc1", max_chars: 100_000 },
+      { account: "work", as: "pdf", id: "doc1" },
+      { account: "work", as: "office", id: "doc1" },
     ]
   );
   const epub = await run(
@@ -409,7 +314,7 @@ test("a change Drive did not answer in time may have happened, and says so", asy
       serve(
         implement(getFile, () => Effect.succeed(DETAILS)),
         implement(updateFile, () =>
-          Effect.succeed({ ...DETAILS, name: "Another" })
+          Effect.succeed({ ...DETAILS, ...CHANGED, name: "Another" })
         )
       )
     ),
@@ -478,7 +383,7 @@ test("a file function refuses anything that is not a Google Doc before changing 
         implement(updateFile, () =>
           Effect.sync(() => {
             asked.push("update");
-            return folder;
+            return { ...folder, ...CHANGED };
           })
         )
       )

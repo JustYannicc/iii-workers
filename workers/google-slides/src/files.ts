@@ -4,18 +4,19 @@ import { ServiceRefused } from "connect/service";
 import { Effect } from "effect";
 import {
   copyFile,
-  createPermission,
   downloadFile,
   readFile,
   updateFile,
 } from "google-drive/contracts";
 import { implement } from "iii-effect";
+import { implementDescription, refusing } from "person-approval";
 
 import {
   copyPresentation,
   exportPresentation,
   NeedsAnotherRoute,
   renamePresentation,
+  describeSharePresentation,
   sharePresentation,
   trashPresentation,
 } from "./contracts.ts";
@@ -64,27 +65,20 @@ export const trashPresentationLive = implement(trashPresentation, (input) =>
   })
 );
 
-const ROLES = {
-  commenter: "commenter",
-  editor: "writer",
-  viewer: "reader",
-} as const;
-
-export const sharePresentationLive = implement(sharePresentation, (input) =>
-  Effect.gen(function* share() {
-    const { file } = yield* thePresentation(input);
-    const permission = yield* drive(createPermission, {
-      account: file.account,
-      file_id: file.id,
-      role: ROLES[input.role],
-      type: input.type,
-      ...(input.email === undefined ? {} : { email: input.email }),
-      ...(input.domain === undefined ? {} : { domain: input.domain }),
-      ...(input.message === undefined ? {} : { message: input.message }),
-      ...(input.notify === undefined ? {} : { notify: input.notify }),
-    });
-    return { permission_id: permission.id };
-  })
+export const sharePresentationLive = implement(
+  sharePresentation,
+  refusing(
+    sharePresentation,
+    () =>
+      new NeedsAnotherRoute({
+        capability: "sharing",
+        route: "google-drive::permissions::create, which asks the person",
+      })
+  )
+);
+export const describeSharePresentationLive = implementDescription(
+  describeSharePresentation,
+  describeSharePresentation.line
 );
 
 // The most a plain-text export holds: google-drive::files::read's own ceiling.
@@ -164,5 +158,6 @@ export const fileHandlers = [
   copyPresentationLive,
   trashPresentationLive,
   sharePresentationLive,
+  describeSharePresentationLive,
   exportPresentationLive,
 ] as const;

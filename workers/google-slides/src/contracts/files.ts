@@ -3,6 +3,8 @@
 // function after checking the file is a Google Slides presentation.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
+import { refused } from "google-suite/asking";
+import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import {
@@ -75,11 +77,13 @@ export const trashPresentation = defineFunction({
   }),
 });
 
-export const sharePresentation = defineFunction({
-  ...writes,
+export const {
+  contract: sharePresentation,
+  describe: describeSharePresentation,
+} = refused({
   description:
-    "Shares a presentation with a person, group, domain or anyone with the link, as viewer, commenter or editor, through the google-drive worker. Drive emails people and groups unless notify is false.",
-  error: Failure,
+    "Shares a presentation with a person, group, domain or anyone with the link, as viewer, commenter or editor. Not done here: google-drive::permissions::create does it, so that the person is asked in one place. Fails with NeedsAnotherRoute, naming it.",
+  error: Schema.Union([Failure, NeedsAnotherRoute]),
   id: "google-slides::presentations::share",
   input: on({
     domain: optional(Schema.String),
@@ -99,7 +103,15 @@ export const sharePresentation = defineFunction({
         : "domain goes with type domain, and only with it";
     })
   ),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Share the Google Slides with the id ${whole(input.presentation_id)} with ${whole(input.email ?? input.domain ?? "anyone with the link")} (${input.type}) as ${input.role}${input.notify === false ? ", without an email" : ""}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
+      input.account
+    ),
+  onBehalf: "sends",
   output: Schema.Struct({ permission_id: Schema.String }),
+  refuses: "google-drive::permissions::create does it and asks the person.",
 });
 
 export const exportPresentation = defineFunction({

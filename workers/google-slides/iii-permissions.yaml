@@ -11,3 +11,5 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!google-slides::on-config-change"
+  # What a person would read before a call of ::share, which always refuses. It changes nothing.
+  - google-slides::presentations::share::describe

@@ -45,6 +45,16 @@ export const EXPORTS: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
+/** My Drive itself, which every account has and nobody else can open. */
+export const ROOT: Stored = {
+  content: "",
+  id: "root",
+  mimeType: "application/vnd.google-apps.folder",
+  modifiedTime: "2026-01-01T00:00:00.000Z",
+  name: "My Drive",
+  parents: [],
+};
+
 export const DRIVES: Record<string, Stored[]> = {
   personal: [
     {
@@ -115,6 +125,8 @@ export const DRIVES: Record<string, Stored[]> = {
 export const resource = (file: Stored) => {
   const { content, target, ...fields } = file;
   return {
+    // What the account may take out of the bin again, its own files among them.
+    capabilities: { canUntrash: true },
     createdTime: "2026-01-01T00:00:00.000Z",
     kind: "drive#file",
     ownedByMe: true,
@@ -143,7 +155,9 @@ const matches = (file: Stored, q: string) => {
     .map((match) => unquoted(match.groups?.v ?? "").toLowerCase());
   const haystack = `${file.name}\n${file.content}`.toLowerCase();
   const mime = /mimeType = '(?<v>[^']+)'/u.exec(q)?.groups?.v;
+  const binned = /trashed = (?<v>true|false)/u.exec(q)?.groups?.v;
   return (
+    (binned === undefined || (file.trashed === true) === (binned === "true")) &&
     (words.length === 0 || words.some((word) => haystack.includes(word))) &&
     (mime === undefined || file.mimeType === mime)
   );

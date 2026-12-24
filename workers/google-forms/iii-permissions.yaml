@@ -8,10 +8,9 @@
 # person-approval), and refuses without it, since they show people something, give or take rights,
 # or take something away for good: google-forms::forms::batch-update-any, ::set-publish-settings
 # and ::trash-any, and google-forms::items::delete. Keep them in approval-gate's always_ask, where
-# no mode or grant lifts it. google-forms::forms::share gives rights and does not ask by itself
-# yet: keep it there too. Those that wait for a route and would do such a thing
-# refuse every call: they need no place there until they are built. The ::describe functions are what
-# the person reads; they change nothing.
+# no mode or grant lifts it. google-forms::forms::share, which google-drive::permissions::create
+# does and asks for, and those that wait for a route and would do such a thing refuse every call:
+# they need no place there. The ::describe functions are what the person reads; they change nothing.
 #
 # Every other write can be taken back and reaches nobody, so it runs without asking; whether an
 # agent's call of one waits is up to the deployment's gate and its mode.
@@ -27,6 +26,7 @@ rules:
   - google-forms::forms::set-publish-settings::describe
   - google-forms::forms::set-response-options::describe
   - google-forms::forms::set-theme::describe
+  - google-forms::forms::share::describe
   - google-forms::forms::trash-any::describe
   - google-forms::items::delete::describe
   - google-forms::questions::create-file-upload::describe

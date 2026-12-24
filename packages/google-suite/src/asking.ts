@@ -83,6 +83,8 @@ export const IN_TRASH =
 /** A change of the person's own things, or one that can be taken back: it runs without asking. */
 export const change = <I extends object, O, E>(
   spec: Spec<I, O, E> & {
+    /** That it acts on who calls it, and why (`callerBound`). */
+    readonly callerBound?: FunctionSpec<I, O, E>["callerBound"];
     /** Why nothing is lost for good, for one that sounds like a deletion. */
     readonly keeps?: string;
     /** Why it cannot act yet, for one that would run once it is built. */

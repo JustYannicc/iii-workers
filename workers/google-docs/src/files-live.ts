@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { copyFile, createFile, updateFile } from "google-drive/contracts";
 import { implement } from "iii-effect";
 
-import { accountOf, DONE, drive, theDocument } from "./drive.ts";
+import { DONE, drive, theDocument } from "./drive.ts";
 import {
   copyDocument,
   documentDetails,
@@ -47,8 +47,11 @@ export const starDocumentLive = implement(starDocument, (input) =>
 export const trashDocumentLive = implement(trashDocument, (input) =>
   Effect.gen(function* trash() {
     const { file } = yield* theDocument(input);
-    yield* drive(updateFile, { ...file, trashed: input.restore !== true });
-    return DONE;
+    const { restorable_until } = yield* drive(updateFile, {
+      ...file,
+      trashed: input.restore !== true,
+    });
+    return { ...DONE, restorable_until };
   })
 );
 
@@ -57,20 +60,16 @@ export const moveDocumentLive = implement(moveDocument, (input) =>
     const { details: now, file } = yield* theDocument(input);
     if (input.shortcut === true) {
       yield* drive(createFile, {
-        ...accountOf(input),
+        account: file.account,
         name: now.name,
         parent_id: input.folder_id,
         target_id: input.document_id,
         type: "shortcut",
       });
-      return DONE;
+      return { ...DONE, before: { folder_ids: now.parents } };
     }
-    yield* drive(updateFile, {
-      ...file,
-      add_parents: [input.folder_id],
-      remove_parents: now.parents.filter((each) => each !== input.folder_id),
-    });
-    return DONE;
+    yield* drive(updateFile, { ...file, add_parents: [input.folder_id] });
+    return { ...DONE, before: { folder_ids: now.parents } };
   })
 );
 

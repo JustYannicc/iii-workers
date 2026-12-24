@@ -1,5 +1,6 @@
 // Where each function whose path is a template sends its requests, as connect fills the template:
-// the exact method, path and query of each, through connect's stand-in.
+// the exact method, path and query of each, through connect's stand-in. Those that ask first are in
+// asks.test.ts.
 import assert from "node:assert/strict";
 
 import { wentTo, withConnect } from "connect/testing";
@@ -10,26 +11,12 @@ import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  approveApproval,
-  cancelApproval,
-  commentApproval,
   copyFile,
-  createComment,
   createDrive,
   createFile,
-  createPermission,
-  createReply,
   cseKeyService,
-  declineApproval,
-  deleteComment,
-  deleteDrive,
-  deleteFile,
-  deletePermission,
-  deleteReply,
-  deleteRevision,
   downloadFile,
   downloadRevision,
-  emptyTrash,
   generateIds,
   getAbout,
   getAccessProposal,
@@ -53,19 +40,11 @@ import {
   listPermissions,
   listReplies,
   listRevisions,
-  modifyLabels,
   readFile,
-  reassignApproval,
-  resolveAccessProposal,
-  restoreRevision,
-  startApproval,
   startChanges,
   unhideDrive,
-  updateComment,
   updateDrive,
   updateFile,
-  updatePermission,
-  updateReply,
   updateRevision,
   uploadFile,
 } from "../src/contracts.ts";
@@ -78,7 +57,6 @@ const DOC = "1Do_c-B";
 const SHORTCUT = "1Sh_ort-C";
 const TEXT = "1Te_xt-D";
 const ID = "Ab_1-z";
-const EMAIL = "a.b+c@example.com";
 
 /** A file's metadata as Drive answers it: an image unless its id says otherwise. */
 const fileOf = (id: string) => ({
@@ -103,6 +81,9 @@ const drive = (sent: Sent): Answer => {
   }
   if (sent.query?.alt === "media" || sent.path.endsWith("/export")) {
     return { body: "Hi", status: 200 };
+  }
+  if (/\/drives\/[\w-]+$/u.test(sent.path)) {
+    return { body: { id: ID, name: "Q3 plan/draft" }, status: 200 };
   }
   if (sent.query?.fields === "id,mimeType") {
     return { body: { id: ID, mimeType: "image/png" }, status: 200 };
@@ -189,46 +170,6 @@ const cases: readonly Case[] = [
     [`GET /drive/v3/files/1Fi_le-A/approvals/Ab_1-z?fields=${APPROVAL}`],
   ],
   [
-    "starting an approval",
-    call(startApproval, { file_id: FILE, reviewers: [EMAIL] }),
-    [`POST /drive/v3/files/1Fi_le-A/approvals:start?fields=${APPROVAL}`],
-  ],
-  [
-    "approving",
-    call(approveApproval, onFile),
-    [
-      `POST /drive/v3/files/1Fi_le-A/approvals/Ab_1-z:approve?fields=${APPROVAL}`,
-    ],
-  ],
-  [
-    "declining",
-    call(declineApproval, onFile),
-    [
-      `POST /drive/v3/files/1Fi_le-A/approvals/Ab_1-z:decline?fields=${APPROVAL}`,
-    ],
-  ],
-  [
-    "cancelling an approval",
-    call(cancelApproval, onFile),
-    [
-      `POST /drive/v3/files/1Fi_le-A/approvals/Ab_1-z:cancel?fields=${APPROVAL}`,
-    ],
-  ],
-  [
-    "commenting on an approval",
-    call(commentApproval, { ...onFile, message: "Q3 plan/draft" }),
-    [
-      `POST /drive/v3/files/1Fi_le-A/approvals/Ab_1-z:comment?fields=${APPROVAL}`,
-    ],
-  ],
-  [
-    "reassigning an approval",
-    call(reassignApproval, { ...onFile, add: [EMAIL] }),
-    [
-      `POST /drive/v3/files/1Fi_le-A/approvals/Ab_1-z:reassign?fields=${APPROVAL}`,
-    ],
-  ],
-  [
     "downloading a file",
     call(downloadFile, { id: FILE }),
     [
@@ -274,16 +215,6 @@ const cases: readonly Case[] = [
     ],
   ],
   [
-    "restoring a version",
-    call(restoreRevision, onFile),
-    [
-      `GET /drive/v3/files/1Fi_le-A?fields=${META}&supportsAllDrives=true`,
-      "GET /drive/v3/files/1Fi_le-A/revisions/Ab_1-z?fields=id%2CmimeType",
-      "GET /drive/v3/files/1Fi_le-A/revisions/Ab_1-z?alt=media",
-      `PATCH /upload/drive/v3/files/1Fi_le-A?fields=${DETAILS}&supportsAllDrives=true&uploadType=media`,
-    ],
-  ],
-  [
     "listing comments",
     call(listComments, { file_id: FILE }),
     [
@@ -294,21 +225,6 @@ const cases: readonly Case[] = [
     "getting a comment",
     call(getComment, onFile),
     [`GET /drive/v3/files/1Fi_le-A/comments/Ab_1-z?fields=${COMMENT}`],
-  ],
-  [
-    "commenting",
-    call(createComment, { content: `+${EMAIL} see`, file_id: FILE }),
-    [`POST /drive/v3/files/1Fi_le-A/comments?fields=${COMMENT}`],
-  ],
-  [
-    "editing a comment",
-    call(updateComment, { ...onFile, content: "Q3 plan/draft" }),
-    [`PATCH /drive/v3/files/1Fi_le-A/comments/Ab_1-z?fields=${COMMENT}`],
-  ],
-  [
-    "deleting a comment",
-    call(deleteComment, onFile),
-    ["DELETE /drive/v3/files/1Fi_le-A/comments/Ab_1-z"],
   ],
   [
     "listing replies",
@@ -323,27 +239,6 @@ const cases: readonly Case[] = [
     [
       `GET /drive/v3/files/1Fi_le-A/comments/Co_1-y/replies/Ab_1-z?fields=${REPLY}`,
     ],
-  ],
-  [
-    "replying",
-    call(createReply, {
-      action: "resolve",
-      comment_id: "Co_1-y",
-      file_id: FILE,
-    }),
-    [`POST /drive/v3/files/1Fi_le-A/comments/Co_1-y/replies?fields=${REPLY}`],
-  ],
-  [
-    "editing a reply",
-    call(updateReply, { ...onReply, content: "Q3 plan/draft" }),
-    [
-      `PATCH /drive/v3/files/1Fi_le-A/comments/Co_1-y/replies/Ab_1-z?fields=${REPLY}`,
-    ],
-  ],
-  [
-    "deleting a reply",
-    call(deleteReply, onReply),
-    ["DELETE /drive/v3/files/1Fi_le-A/comments/Co_1-y/replies/Ab_1-z"],
   ],
   [
     "listing shared drives",
@@ -363,12 +258,10 @@ const cases: readonly Case[] = [
   [
     "renaming a shared drive",
     call(updateDrive, { id: ID, name: "Q3 plan/draft" }),
-    [`PATCH /drive/v3/drives/Ab_1-z?fields=${DRIVE}`],
-  ],
-  [
-    "deleting a shared drive",
-    call(deleteDrive, { id: ID }),
-    ["DELETE /drive/v3/drives/Ab_1-z"],
+    [
+      `GET /drive/v3/drives/Ab_1-z?fields=${DRIVE}`,
+      `PATCH /drive/v3/drives/Ab_1-z?fields=${DRIVE}`,
+    ],
   ],
   [
     "hiding a shared drive",
@@ -390,7 +283,10 @@ const cases: readonly Case[] = [
   [
     "renaming a file",
     call(updateFile, { id: FILE, name: "Q3 plan/draft" }),
-    [`PATCH /drive/v3/files/1Fi_le-A?fields=${DETAILS}&supportsAllDrives=true`],
+    [
+      `GET /drive/v3/files/1Fi_le-A?fields=${DETAILS.replace("%28readOnly%29", "%28readOnly%2Creason%29")}%2Ccapabilities%28canUntrash%29&supportsAllDrives=true`,
+      `PATCH /drive/v3/files/1Fi_le-A?fields=${DETAILS}&supportsAllDrives=true`,
+    ],
   ],
   [
     "copying a file",
@@ -400,16 +296,6 @@ const cases: readonly Case[] = [
       "GET /drive/v3/files/root?fields=driveId%2CmimeType%2Cshared&supportsAllDrives=true",
       `POST /drive/v3/files/1Fi_le-A/copy?fields=${DETAILS}&ignoreDefaultVisibility=true&supportsAllDrives=true`,
     ],
-  ],
-  [
-    "deleting a file",
-    call(deleteFile, { id: FILE }),
-    ["DELETE /drive/v3/files/1Fi_le-A?supportsAllDrives=true"],
-  ],
-  [
-    "emptying the trash",
-    call(emptyTrash, {}),
-    ["DELETE /drive/v3/files/trash"],
   ],
   [
     "generating ids",
@@ -425,11 +311,6 @@ const cases: readonly Case[] = [
     "listing labels",
     call(listLabels, { file_id: FILE }),
     ["GET /drive/v3/files/1Fi_le-A/listLabels"],
-  ],
-  [
-    "changing labels",
-    call(modifyLabels, { changes: [{ label_id: "l1" }], file_id: FILE }),
-    ["POST /drive/v3/files/1Fi_le-A/modifyLabels"],
   ],
   [
     "getting a file",
@@ -483,32 +364,6 @@ const cases: readonly Case[] = [
     ],
   ],
   [
-    "sharing a file",
-    call(createPermission, {
-      email: EMAIL,
-      file_id: FILE,
-      role: "reader",
-      type: "user",
-    }),
-    [
-      `POST /drive/v3/files/1Fi_le-A/permissions?fields=${PERMISSION}&supportsAllDrives=true`,
-    ],
-  ],
-  [
-    "changing a permission",
-    call(updatePermission, { ...onFile, role: "writer" }),
-    [
-      `PATCH /drive/v3/files/1Fi_le-A/permissions/Ab_1-z?fields=${PERMISSION}&supportsAllDrives=true`,
-    ],
-  ],
-  [
-    "removing a permission",
-    call(deletePermission, onFile),
-    [
-      "DELETE /drive/v3/files/1Fi_le-A/permissions/Ab_1-z?supportsAllDrives=true",
-    ],
-  ],
-  [
     "listing access requests",
     call(listAccessProposals, { file_id: FILE }),
     ["GET /drive/v3/files/1Fi_le-A/accessproposals"],
@@ -517,11 +372,6 @@ const cases: readonly Case[] = [
     "getting an access request",
     call(getAccessProposal, onFile),
     ["GET /drive/v3/files/1Fi_le-A/accessproposals/Ab_1-z"],
-  ],
-  [
-    "answering an access request",
-    call(resolveAccessProposal, { ...onFile, action: "deny" }),
-    ["POST /drive/v3/files/1Fi_le-A/accessproposals/Ab_1-z:resolve"],
   ],
   [
     "listing versions",
@@ -539,11 +389,6 @@ const cases: readonly Case[] = [
     "keeping a version",
     call(updateRevision, { ...onFile, keep_forever: true }),
     [`PATCH /drive/v3/files/1Fi_le-A/revisions/Ab_1-z?fields=${REVISION}`],
-  ],
-  [
-    "deleting a version",
-    call(deleteRevision, onFile),
-    ["DELETE /drive/v3/files/1Fi_le-A/revisions/Ab_1-z"],
   ],
 ];
 

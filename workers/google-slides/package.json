@@ -18,7 +18,8 @@
     "evlog": "2.39.0",
     "google-drive": "workspace:*",
     "google-suite": "workspace:*",
-    "iii-effect": "workspace:*"
+    "iii-effect": "workspace:*",
+    "person-approval": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

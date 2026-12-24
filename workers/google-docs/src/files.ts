@@ -4,8 +4,9 @@ import { Id } from "connect/service";
 // Google's Drive API does these, not the Docs API, so each calls a function of the google-drive
 // worker, which must run on the same engine with Drive turned on for the account.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
-import { change, IN_TRASH } from "google-suite/asking";
+import { reads } from "google-suite";
+import { change, IN_TRASH, refused } from "google-suite/asking";
+import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import { account, documentId, Failure, NotOffered } from "./fields.ts";
@@ -50,9 +51,8 @@ export const renameDocument = change({
   }),
 });
 
-export const moveDocument = defineFunction({
-  ...writes,
-  description: `Moves a Google Doc to a folder, as File > Move does, or with shortcut adds a shortcut to it there, as File > Add shortcut to Drive does.${calls("files::update and google-drive::files::create")}`,
+export const moveDocument = change({
+  description: `Moves a Google Doc to a folder, as File > Move does, or with shortcut adds a shortcut to it there, as File > Add shortcut to Drive does. It moves the account's own document between folders nobody else has, and answers the folders it was in; the rest is refused, naming the google-drive function that asks the person.${calls("files::update and google-drive::files::create")}`,
   error: Failure,
   id: "google-docs::documents::move",
   input: Schema.Struct({
@@ -64,7 +64,10 @@ export const moveDocument = defineFunction({
       })
     ),
   }),
-  output: Done,
+  output: Schema.Struct({
+    before: Schema.Struct({ folder_ids: Schema.Array(Schema.String) }),
+    done: Schema.Boolean,
+  }),
 });
 
 export const starDocument = change({
@@ -76,7 +79,7 @@ export const starDocument = change({
 });
 
 export const trashDocument = change({
-  description: `Moves a Google Doc to the trash, as File > Move to trash does, or with restore takes it out again.${calls("files::update")}`,
+  description: `Moves a Google Doc to the trash, as File > Move to trash does, or with restore takes it out again. Drive keeps it there for 30 days; where the account may not take it out again, google-drive::files::update-any asks the person.${calls("files::update")}`,
   error: Failure,
   id: "google-docs::documents::trash",
   input: Schema.Struct({
@@ -88,7 +91,12 @@ export const trashDocument = change({
     ),
   }),
   keeps: IN_TRASH,
-  output: Done,
+  output: Schema.Struct({
+    done: Schema.Boolean,
+    restorable_until: Schema.NullOr(Schema.String).annotate({
+      description: "Until when it can be taken out of the bin again.",
+    }),
+  }),
 });
 
 export const documentDetails = defineFunction({
@@ -134,99 +142,129 @@ export const listVersions = defineFunction({
   }),
 });
 
-export const shareDocument = defineFunction({
-  ...writes,
-  description: `Shares a Google Doc, as Share does: with a person or group by email, a domain, or anyone with the link. Making someone owner needs transfer_ownership true.${calls("permissions::create")}`,
-  error: Failure,
-  id: "google-docs::documents::share",
-  input: Schema.Struct({
-    ...doc,
-    domain: Schema.optionalKey(Schema.String),
-    email: Schema.optionalKey(email),
-    message: Schema.optionalKey(Schema.String),
-    notify: Schema.optionalKey(Schema.Boolean),
-    role: Schema.Literals(["reader", "commenter", "writer", "owner"]),
-    transfer_ownership: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Needed, as true, with role owner.",
-      })
+export const { contract: shareDocument, describe: describeShareDocument } =
+  refused({
+    description:
+      "Shares a Google Doc, as Share does: with a person or group by email, a domain, or anyone with the link. Not done here: google-drive::permissions::create does it, so that the person is asked in one place. Fails with NotOffered, naming it.",
+    error: Schema.Union([Failure, NotOffered]),
+    id: "google-docs::documents::share",
+    input: Schema.Struct({
+      ...doc,
+      domain: Schema.optionalKey(Schema.String),
+      email: Schema.optionalKey(email),
+      message: Schema.optionalKey(Schema.String),
+      notify: Schema.optionalKey(Schema.Boolean),
+      role: Schema.Literals(["reader", "commenter", "writer", "owner"]),
+      transfer_ownership: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description: "Needed, as true, with role owner.",
+        })
+      ),
+      type: Schema.optionalKey(
+        Schema.Literals(["user", "group", "domain", "anyone"]).annotate({
+          description: "user unless given.",
+        })
+      ),
+    }).check(
+      Schema.makeFilter(
+        (input: {
+          readonly type?: string;
+          readonly email?: string;
+          readonly domain?: string;
+          readonly role: string;
+          readonly transfer_ownership?: boolean;
+          readonly notify?: boolean;
+          readonly message?: string;
+        }) => {
+          const type = input.type ?? "user";
+          if (
+            (type === "user" || type === "group") !==
+            (input.email !== undefined)
+          ) {
+            return "email goes with type user or group, and only with them";
+          }
+          if ((type === "domain") !== (input.domain !== undefined)) {
+            return "domain goes with type domain, and only with it";
+          }
+          if (
+            (input.role === "owner") !==
+            (input.transfer_ownership === true)
+          ) {
+            return "role owner needs transfer_ownership true, and only it";
+          }
+          if (input.role === "owner" && type !== "user") {
+            return "only a person, type user, can be made owner";
+          }
+          if (
+            (input.notify !== undefined || input.message !== undefined) &&
+            type !== "user" &&
+            type !== "group"
+          ) {
+            return "notify and message go with type user or group: a domain or anyone is not emailed";
+          }
+          return (
+            !(input.transfer_ownership === true && input.notify === false) ||
+            "Drive always emails the new owner, so notify false cannot go with transfer_ownership"
+          );
+        }
+      )
     ),
-    type: Schema.optionalKey(
-      Schema.Literals(["user", "group", "domain", "anyone"]).annotate({
-        description: "user unless given.",
-      })
-    ),
-  }).check(
-    Schema.makeFilter(
-      (input: {
-        readonly type?: string;
-        readonly email?: string;
-        readonly domain?: string;
-        readonly role: string;
-        readonly transfer_ownership?: boolean;
-        readonly notify?: boolean;
-        readonly message?: string;
-      }) => {
-        const type = input.type ?? "user";
-        if (
-          (type === "user" || type === "group") !==
-          (input.email !== undefined)
-        ) {
-          return "email goes with type user or group, and only with them";
-        }
-        if ((type === "domain") !== (input.domain !== undefined)) {
-          return "domain goes with type domain, and only with it";
-        }
-        if ((input.role === "owner") !== (input.transfer_ownership === true)) {
-          return "role owner needs transfer_ownership true, and only it";
-        }
-        if (input.role === "owner" && type !== "user") {
-          return "only a person, type user, can be made owner";
-        }
-        if (
-          (input.notify !== undefined || input.message !== undefined) &&
-          type !== "user" &&
-          type !== "group"
-        ) {
-          return "notify and message go with type user or group: a domain or anyone is not emailed";
-        }
-        return (
-          !(input.transfer_ownership === true && input.notify === false) ||
-          "Drive always emails the new owner, so notify false cannot go with transfer_ownership"
-        );
-      }
-    )
-  ),
-  output: Schema.Struct({ permission_id: Schema.String }),
-});
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Share the Google Doc with the id ${whole(input.document_id)} with ${whole(input.email ?? input.domain ?? "anyone with the link")} (${input.type ?? "user"}) as ${input.role}${input.transfer_ownership === true ? ", giving it away" : ""}${input.notify === false ? ", without an email" : ""}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
+        input.account
+      ),
+    onBehalf: "sends",
+    output: Schema.Struct({ permission_id: Schema.String }),
+    refuses: "google-drive::permissions::create does it and asks the person.",
+  });
 
-export const publishDocument = defineFunction({
-  ...writes,
-  description: `Publishes a Google Doc to the web, as File > Share > Publish to web does, or stops publishing it.${calls("revisions::list and google-drive::revisions::update")}`,
-  error: Failure,
-  id: "google-docs::documents::publish",
-  input: Schema.Struct({ ...doc, published: Schema.Boolean }),
-  output: Schema.Struct({
-    published: Schema.Boolean,
-    web_link: Schema.NullOr(Schema.String).annotate({
-      description: "The published page, while it is published.",
+export const { contract: publishDocument, describe: describePublishDocument } =
+  refused({
+    description:
+      "Publishes a Google Doc to the web, as File > Share > Publish to web does, or stops publishing it. Not done here: google-drive::revisions::update-any does it, so that the person is asked in one place. Fails with NotOffered, naming it.",
+    error: Schema.Union([Failure, NotOffered]),
+    id: "google-docs::documents::publish",
+    input: Schema.Struct({ ...doc, published: Schema.Boolean }),
+    line: (input) =>
+      fitted(
+        () =>
+          `${input.published ? "Publish" : "Stop publishing"} the Google Doc with the id ${whole(input.document_id)}`,
+        input.account
+      ),
+    onBehalf: "sends",
+    output: Schema.Struct({
+      published: Schema.Boolean,
+      web_link: Schema.NullOr(Schema.String).annotate({
+        description: "The published page, while it is published.",
+      }),
     }),
-  }),
-});
+    refuses: "google-drive::revisions::update-any does it and asks the person.",
+  });
 
-export const requestApproval = defineFunction({
-  ...writes,
-  description: `Asks people to approve a Google Doc, as File > Approvals does; Drive emails them.${calls("approvals::start")}`,
-  error: Failure,
-  id: "google-docs::approvals::request",
-  input: Schema.Struct({
-    ...doc,
-    due_at: Schema.optionalKey(Schema.String),
-    message: Schema.optionalKey(Schema.String),
-    reviewers: Schema.Array(email).check(Schema.isMinLength(1)),
-  }),
-  output: Schema.Struct({ approval_id: Schema.String }),
-});
+export const { contract: requestApproval, describe: describeRequestApproval } =
+  refused({
+    description:
+      "Asks people to approve a Google Doc, as File > Approvals does; Drive emails them. Not done here: google-drive::approvals::start does it, so that the person is asked in one place. Fails with NotOffered, naming it.",
+    error: Schema.Union([Failure, NotOffered]),
+    id: "google-docs::approvals::request",
+    input: Schema.Struct({
+      ...doc,
+      due_at: Schema.optionalKey(Schema.String),
+      message: Schema.optionalKey(Schema.String),
+      reviewers: Schema.Array(email).check(Schema.isMinLength(1)),
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Ask ${input.reviewers.map(whole).join(", ")} to approve the Google Doc with the id ${whole(input.document_id)}${input.due_at === undefined ? "" : ` by ${whole(input.due_at)}`}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
+        input.account
+      ),
+    onBehalf: "sends",
+    output: Schema.Struct({ approval_id: Schema.String }),
+    refuses: "google-drive::approvals::start does it and asks the person.",
+  });
 
 export const ExportFormat = Schema.Literals([
   "md",

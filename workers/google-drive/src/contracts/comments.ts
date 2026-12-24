@@ -1,8 +1,11 @@
 // Comments on a file and the replies under them.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { asking } from "google-suite/asking";
+import { fitted, quoted } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
+import { fileOf, naming, onFile, start, Who, who } from "./asks.ts";
 import {
   account,
   Deleted,
@@ -84,48 +87,79 @@ export const getComment = defineFunction({
   output: Comment,
 });
 
-export const createComment = defineFunction({
-  ...writes,
-  description:
-    "Comments on a file of a Google Drive account. People it mentions as +email are notified by Drive.",
-  error: Failure,
-  id: "google-drive::comments::create",
-  input: Schema.Struct({
-    account,
-    content: Schema.NonEmptyString,
-    file_id: FileId,
-    quoted: Schema.optionalKey(
-      Schema.String.annotate({
+/** Google mails each person as they set it for the file's comments. */
+const TOLD = "People in the file may get an email";
+
+export const { contract: createComment, describe: describeCreateComment } =
+  asking({
+    description:
+      "Comments on a file of a Google Drive account, for everyone who can open it. People it mentions as +email are notified by Drive.",
+    error: Failure,
+    id: "google-drive::comments::create",
+    input: Schema.Struct({
+      ...onFile,
+      content: Schema.NonEmptyString,
+      quoted: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Text of the file the comment is about; Drive shows it with the comment but does not anchor it.",
+        })
+      ),
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Comment ${quoted(input.content, most)}${naming(input.content)} on ${input.quoted === undefined ? "" : `${quoted(input.quoted, most)} in `}${fileOf(input)}. ${TOLD}`,
+        input.account
+      ),
+    output: Comment,
+  });
+
+const contentNow = start("What it says now");
+
+export const { contract: updateComment, describe: describeUpdateComment } =
+  asking({
+    description: "Changes the words of a comment on a file, as its author.",
+    error: Failure,
+    id: "google-drive::comments::update",
+    input: Schema.Struct({
+      ...onFile,
+      content: Schema.NonEmptyString,
+      content_now: contentNow,
+      id: Id,
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Change the account's own comment ${quoted(input.content_now, most)} on ${fileOf(input)} to say ${quoted(input.content, most)}${naming(input.content)}. ${TOLD}`,
+        input.account
+      ),
+    output: Comment,
+  });
+
+export const { contract: deleteComment, describe: describeDeleteComment } =
+  asking({
+    description:
+      "Deletes a comment on a file for good, with everyone's replies to it; only its author may.",
+    error: Failure,
+    id: "google-drive::comments::delete",
+    input: Schema.Struct({
+      ...onFile,
+      content_now: contentNow,
+      id: Id,
+      replies_now: Schema.Int.annotate({
         description:
-          "Text of the file the comment is about; Drive shows it with the comment but does not anchor it.",
-      })
-    ),
-  }),
-  output: Comment,
-});
-
-export const updateComment = defineFunction({
-  ...writes,
-  description: "Changes the words of a comment on a file.",
-  error: Failure,
-  id: "google-drive::comments::update",
-  input: Schema.Struct({
-    account,
-    content: Schema.NonEmptyString,
-    file_id: FileId,
-    id: Id,
-  }),
-  output: Comment,
-});
-
-export const deleteComment = defineFunction({
-  ...writes,
-  description: "Deletes a comment on a file, with its replies.",
-  error: Failure,
-  id: "google-drive::comments::delete",
-  input: Schema.Struct({ account, file_id: FileId, id: Id }),
-  output: Deleted,
-});
+          "How many replies go with it, as google-drive::comments::get lists them, for the person approving the call. Another number is refused.",
+      }),
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Delete for good, for everyone, the account's own comment ${quoted(input.content_now, most)}${input.replies_now === 0 ? "" : ` and the ${input.replies_now === 1 ? "reply" : `${input.replies_now} replies`} to it, other people's too,`} on ${fileOf(input)}`,
+        input.account
+      ),
+    output: Deleted,
+  });
 
 const OnComment = { account, comment_id: Id, file_id: FileId };
 
@@ -158,14 +192,26 @@ export const getReply = defineFunction({
   output: Reply,
 });
 
-export const createReply = defineFunction({
-  ...writes,
+/** The comment a reply is to, as the person reads it. */
+const toComment = {
+  ...onFile,
+  comment_by: Who,
+  comment_id: Id,
+  comment_text: start("The comment's own words"),
+};
+const comment = (
+  input: { readonly comment_by: string | null; readonly comment_text: string },
+  most: number
+) =>
+  `the comment by ${who(input.comment_by)}, ${quoted(input.comment_text, most)},`;
+
+export const { contract: createReply, describe: describeCreateReply } = asking({
   description:
     "Replies to a comment on a file, and can resolve or reopen it. Needs content, action or both.",
   error: Failure,
   id: "google-drive::replies::create",
   input: Schema.Struct({
-    ...OnComment,
+    ...toComment,
     action: Schema.optionalKey(Action),
     content: Schema.optionalKey(Schema.NonEmptyString),
   }).check(
@@ -175,27 +221,53 @@ export const createReply = defineFunction({
         : undefined
     )
   ),
+  line: (input) =>
+    fitted((most) => {
+      const file = fileOf(input);
+      const on = `${comment(input, most)} on ${file}`;
+      if (input.content === undefined) {
+        return `${input.action === "reopen" ? "Reopen" : "Resolve"} ${on}. ${TOLD}`;
+      }
+      return `Reply ${quoted(input.content, most)}${naming(input.content)} to ${input.action === undefined ? "" : `and ${input.action} `}${on}. ${TOLD}`;
+    }, input.account),
   output: Reply,
 });
 
-export const updateReply = defineFunction({
-  ...writes,
-  description: "Changes the words of a reply to a comment.",
+export const { contract: updateReply, describe: describeUpdateReply } = asking({
+  description: "Changes the words of a reply to a comment, as its author.",
   error: Failure,
   id: "google-drive::replies::update",
   input: Schema.Struct({
-    ...OnComment,
+    ...onFile,
+    comment_id: Id,
     content: Schema.NonEmptyString,
+    content_now: contentNow,
     id: Id,
   }),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Change the account's own reply ${quoted(input.content_now, most)} on ${fileOf(input)} to say ${quoted(input.content, most)}${naming(input.content)}. ${TOLD}`,
+      input.account
+    ),
   output: Reply,
 });
 
-export const deleteReply = defineFunction({
-  ...writes,
-  description: "Deletes a reply to a comment.",
+export const { contract: deleteReply, describe: describeDeleteReply } = asking({
+  description: "Deletes a reply to a comment for good; only its author may.",
   error: Failure,
   id: "google-drive::replies::delete",
-  input: Schema.Struct({ ...OnComment, id: Id }),
+  input: Schema.Struct({
+    ...onFile,
+    comment_id: Id,
+    content_now: contentNow,
+    id: Id,
+  }),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Delete for good, for everyone, the account's own reply ${quoted(input.content_now, most)} on ${fileOf(input)}`,
+      input.account
+    ),
   output: Deleted,
 });

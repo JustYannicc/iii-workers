@@ -1,21 +1,10 @@
-// Approvals, comments, replies and versions: what each function asks Drive, and what it makes of
-// Drive's documented answers.
+// Approvals, comments, replies and versions: what each function that runs asks Drive, and what it
+// makes of Drive's documented answers. Those that ask first are in asks.test.ts.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
-import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  approveApproval,
-  cancelApproval,
-  commentApproval,
-  createComment,
-  createReply,
-  declineApproval,
-  deleteComment,
-  deleteReply,
-  deleteRevision,
   getApproval,
   getComment,
   getReply,
@@ -24,14 +13,9 @@ import {
   listComments,
   listReplies,
   listRevisions,
-  reassignApproval,
-  startApproval,
-  updateComment,
-  updateReply,
   updateRevision,
 } from "../src/contracts.ts";
-import { service } from "../src/service.ts";
-import { ADA, expectCall, served, USER } from "./harness.ts";
+import { ADA, expectCall, USER } from "./harness.ts";
 
 // Approvals answer only the fields asked for.
 const APPROVAL_FIELDS =
@@ -58,30 +42,18 @@ const APPROVAL = {
   targetFileId: "file1",
 };
 
-test("approvals: start with reviewers, then list, get, answer and reassign", async () => {
-  const started = await expectCall(
-    startApproval,
-    {
-      due_at: "2026-12-24T17:00:00Z",
-      file_id: "file1",
-      lock_file: true,
-      on_change: "reset",
-      reviewers: ["grace@example.com"],
-    },
+test("approvals: get and list", async () => {
+  const got = await expectCall(
+    getApproval,
+    { file_id: "file1", id: "ap1" },
     APPROVAL,
     {
-      body: {
-        dueTime: "2026-12-24T17:00:00Z",
-        fileContentChangeBehavior: "RESET_APPROVAL",
-        lockFile: true,
-        reviewerEmails: ["grace@example.com"],
-      },
-      method: "POST",
-      path: "/drive/v3/files/file1/approvals:start",
+      method: "GET",
+      path: "/drive/v3/files/file1/approvals/ap1",
       query: { fields: APPROVAL_FIELDS },
     }
   );
-  assert.deepEqual(started, {
+  assert.deepEqual(got, {
     approved_revision_id: null,
     completed_at: null,
     created_at: "2026-12-07T09:00:00Z",
@@ -112,60 +84,6 @@ test("approvals: start with reviewers, then list, get, answer and reassign", asy
     }
   );
   assert.equal(listed.approvals.length, 1);
-  await expectCall(getApproval, { file_id: "file1", id: "ap1" }, APPROVAL, {
-    method: "GET",
-    path: "/drive/v3/files/file1/approvals/ap1",
-  });
-  for (const [spec, verb] of [
-    [approveApproval, "approve"],
-    [declineApproval, "decline"],
-    [cancelApproval, "cancel"],
-  ] as const) {
-    // oxlint-disable-next-line no-await-in-loop -- one stand-in at a time, in order.
-    await expectCall(
-      spec,
-      { file_id: "file1", id: "ap1", message: "ok" },
-      APPROVAL,
-      {
-        body: { message: "ok" },
-        method: "POST",
-        path: `/drive/v3/files/file1/approvals/ap1:${verb}`,
-      }
-    );
-  }
-  await expectCall(
-    commentApproval,
-    { file_id: "file1", id: "ap1", message: "Looks right" },
-    APPROVAL,
-    {
-      body: { message: "Looks right" },
-      method: "POST",
-      path: "/drive/v3/files/file1/approvals/ap1:comment",
-    }
-  );
-  await expectCall(
-    reassignApproval,
-    {
-      add: ["alan@example.com"],
-      file_id: "file1",
-      id: "ap1",
-      replace: [{ from: "grace@example.com", to: "edsger@example.com" }],
-    },
-    APPROVAL,
-    {
-      body: {
-        addReviewers: [{ addedReviewerEmail: "alan@example.com" }],
-        replaceReviewers: [
-          {
-            addedReviewerEmail: "edsger@example.com",
-            removedReviewerEmail: "grace@example.com",
-          },
-        ],
-      },
-      method: "POST",
-      path: "/drive/v3/files/file1/approvals/ap1:reassign",
-    }
-  );
 });
 
 const REPLY_FIELDS =
@@ -192,7 +110,7 @@ const COMMENT = {
   resolved: true,
 };
 
-test("comments: list, get, create with a quote, update and delete, always naming fields", async () => {
+test("comments: list and get, always naming fields", async () => {
   const listed = await expectCall(
     listComments,
     { file_id: "file1", since: "2026-12-01T00:00:00Z" },
@@ -232,37 +150,9 @@ test("comments: list, get, create with a quote, update and delete, always naming
     path: "/drive/v3/files/file1/comments/c1",
     query: { fields: COMMENT_FIELDS },
   });
-  await expectCall(
-    createComment,
-    { content: "Check the totals", file_id: "file1", quoted: "Total: 1200" },
-    COMMENT,
-    {
-      body: {
-        content: "Check the totals",
-        quotedFileContent: { mimeType: "text/plain", value: "Total: 1200" },
-      },
-      method: "POST",
-      path: "/drive/v3/files/file1/comments",
-      query: { fields: COMMENT_FIELDS },
-    }
-  );
-  await expectCall(
-    updateComment,
-    { content: "Check the sums", file_id: "file1", id: "c1" },
-    COMMENT,
-    {
-      body: { content: "Check the sums" },
-      method: "PATCH",
-      path: "/drive/v3/files/file1/comments/c1",
-    }
-  );
-  await expectCall(deleteComment, { file_id: "file1", id: "c1" }, null, {
-    method: "DELETE",
-    path: "/drive/v3/files/file1/comments/c1",
-  });
 });
 
-test("replies: list, get, resolve a comment, update and delete", async () => {
+test("replies: list and get", async () => {
   const on = { comment_id: "c1", file_id: "file1" };
   const listed = await expectCall(
     listReplies,
@@ -279,26 +169,6 @@ test("replies: list, get, resolve a comment, update and delete", async () => {
     method: "GET",
     path: "/drive/v3/files/file1/comments/c1/replies/r1",
   });
-  await expectCall(
-    createReply,
-    { ...on, action: "resolve", content: "Done." },
-    REPLY,
-    {
-      body: { action: "resolve", content: "Done." },
-      method: "POST",
-      path: "/drive/v3/files/file1/comments/c1/replies",
-      query: { fields: REPLY_FIELDS },
-    }
-  );
-  await expectCall(updateReply, { ...on, content: "Fixed.", id: "r1" }, REPLY, {
-    body: { content: "Fixed." },
-    method: "PATCH",
-    path: "/drive/v3/files/file1/comments/c1/replies/r1",
-  });
-  await expectCall(deleteReply, { ...on, id: "r1" }, null, {
-    method: "DELETE",
-    path: "/drive/v3/files/file1/comments/c1/replies/r1",
-  });
 });
 
 const REVISION = {
@@ -312,7 +182,7 @@ const REVISION = {
   size: "27",
 };
 
-test("revisions: list, get, keep forever, delete", async () => {
+test("revisions: list, get, keep forever", async () => {
   const listed = await expectCall(
     listRevisions,
     { file_id: "file1", limit: 500 },
@@ -352,21 +222,4 @@ test("revisions: list, get, keep forever, delete", async () => {
     }
   );
   assert.equal(kept.keep_forever, true);
-  await expectCall(deleteRevision, { file_id: "file1", id: "v1" }, null, {
-    method: "DELETE",
-    path: "/drive/v3/files/file1/revisions/v1",
-  });
-});
-
-test("a reply needs words, an action or both", async () => {
-  const { run, sent } = withConnect(
-    served,
-    { body: {}, status: 200 },
-    { service: service.service }
-  );
-  const result = await run(
-    call(createReply, { comment_id: "c1", file_id: "file1" })
-  );
-  assert.equal(result._tag, "Failure");
-  assert.equal(sent.length, 0);
 });

@@ -18,6 +18,7 @@ export {
   copyPresentation,
   exportPresentation,
   renamePresentation,
+  describeSharePresentation,
   sharePresentation,
   trashPresentation,
 } from "./contracts/files.ts";
