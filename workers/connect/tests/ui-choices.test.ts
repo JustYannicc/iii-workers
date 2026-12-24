@@ -127,6 +127,25 @@ test("what was left out is not missing, and can still be ticked", () => {
   assert.deepEqual(missingFrom(finished, rowOf(finished)), []);
 });
 
+test("a service that is on is never sent as left out, listed now or not", () => {
+  const listed = SERVICES.filter(({ id }) => id !== "google-photos");
+  const suite = google(
+    [
+      account({
+        left_out: ["google-drive", "google-photos"],
+        services: ["gmail", "google-drive", "google-photos"],
+      }),
+    ],
+    listed
+  );
+  const row = rowOf(suite);
+  assert.deepEqual(leftOutOf(suite, new Set(), row), ["google-admin"]);
+  assert.deepEqual(
+    chosenInput(suite, new Set(["google-admin"]), {}, row)?.left_out,
+    []
+  );
+});
+
 test("a service that is not in the list now stays left out", () => {
   const suite = google([account({ left_out: ["google-admin", "stopped"] })]);
   const row = rowOf(suite);
