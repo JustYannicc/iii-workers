@@ -92,12 +92,14 @@ const passUnobserved = (observed: Set<string>, duration: Duration.Input) =>
 const setup = (observed: Set<string>) => {
   const service = accounts();
   const state = memoryState();
+  // The accounts there are; a test adds one that is connected later.
+  const keys = ["work", "home"];
   const raised: { readonly event: string; readonly id: string }[] = [];
   const { layer, reset, spec } = changes({
     also: [onLive],
     event: onUpload,
     every: Effect.succeed("30 seconds"),
-    keys: Effect.succeed(["work", "home"]),
+    keys: Effect.sync(() => [...keys]),
     poll: service.poll,
     route: (video) => (video.kind === "live" ? onLive : onUpload),
   });
@@ -127,7 +129,7 @@ const setup = (observed: Set<string>) => {
         )
       )
     );
-  return { raised, reset, run, service, spec };
+  return { keys, raised, reset, run, service, spec };
 };
 
 test("each key keeps its own record, and one key failing holds no other", async () => {
@@ -329,6 +331,34 @@ test("a reset has the clock look at once, though every key was told to wait an h
   assert.ok(waited <= 5000, `looked after ${waited} ms`);
   // The one reset, and not the other, which still waits.
   assert.deepEqual(service.asked, ["work", "home", "home"]);
+});
+
+test("an account connected while every other waits is looked at within a tick", async () => {
+  const { keys, run, service } = setup(new Set([onUpload.id]));
+  const looked = await run(
+    Effect.gen(function* connecting() {
+      for (const key of ["work", "home"]) {
+        service.refusing.add(key);
+        service.asks.set(key, 3600);
+      }
+      yield* advanceUntil(
+        "both asked",
+        () => service.asked.length >= 2,
+        "1 second"
+      );
+      const from = yield* Clock.currentTimeMillis;
+      keys.push("new");
+      yield* advanceUntil(
+        "the new one asked",
+        () => service.asked.includes("new"),
+        "1 second"
+      );
+      return (yield* Clock.currentTimeMillis) - from;
+    })
+  );
+  assert.ok(looked <= 35_000, `looked after ${looked} ms`);
+  // The two others still wait.
+  assert.deepEqual(service.asked, ["work", "home", "new"]);
 });
 
 test("a look that asked nothing leaves a key's wait as it was", async () => {

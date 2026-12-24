@@ -368,7 +368,12 @@ export const changes = <C extends Change, R = never, RE = never>(
           if (error._tag === "PollFailed") {
             // The service said no: back off, doubling, never sooner than it asked.
             failures += 1;
-            wait = waitAfter(every, failures, error);
+            // With keys, each waits by itself and the clock goes on ticking: an account connected
+            // meanwhile, or asked again by hand, is not held up by the others.
+            wait =
+              options.keys === undefined
+                ? waitAfter(every, failures, error)
+                : every;
           }
           // Otherwise the call itself failed (the engine away, an answer refused): said once
           // while it repeats, then tried again at the next tick.
