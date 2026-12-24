@@ -125,10 +125,20 @@ export const updateCalendarLine = (
   tooLong: "Too many changes to show at once",
 });
 
-export const deleteCalendarLine = (input: OnCalendar): Line => ({
+interface OneOfMany extends OnCalendar {
+  readonly called_so_now?: number;
+}
+
+/** The calendar, and that others in the list are called the same: its id tells it from them. */
+const oneOf = (input: OneOfMany) =>
+  input.called_so_now === undefined
+    ? calendar(input)
+    : `${calendar(input)}, one of ${input.called_so_now} called that`;
+
+export const deleteCalendarLine = (input: OneOfMany): Line => ({
   account: input.account,
   says: () =>
-    `Delete ${calendar(input)} FOR GOOD, with every event in it, for everyone who has it`,
+    `Delete ${oneOf(input)}${input.called_so_now === undefined ? "" : ","} FOR GOOD, with every event in it, for everyone who has it`,
 });
 
 export const clearLine = (
@@ -140,11 +150,11 @@ export const clearLine = (
 });
 
 export const transferLine = (
-  input: OnCalendar & { readonly new_owner: string; readonly owner_now: string }
+  input: OneOfMany & { readonly new_owner: string; readonly owner_now: string }
 ): Line => ({
   account: input.account,
   says: () =>
-    `Give ${calendar(input)}, owned by ${whole(input.owner_now)}, to ${whole(input.new_owner)}, who then owns it`,
+    `Give ${oneOf(input)}, owned by ${whole(input.owner_now)}, to ${whole(input.new_owner)}, who then owns it`,
 });
 
 type ScopeType = "default" | "domain" | "group" | "user";
