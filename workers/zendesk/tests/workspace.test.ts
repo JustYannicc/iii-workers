@@ -328,6 +328,7 @@ test("credentials in Zendesk's answers are blanked, where Zendesk uses each fiel
 test("a macro's comment inside the ticket is read too, and a list of macros says whether it is whole", async () => {
   const { run } = zendesk({
     "GET /api/v2/macros/3.json": ok({ macro: { id: 3, title: "Assign" } }),
+    "GET /api/v2/macros/3/attachments.json": ok({ macro_attachments: [] }),
     "GET /api/v2/macros/active.json": ok({
       macros: [{ description: "", id: 3, title: "Assign" }],
       next_page: null,
@@ -352,7 +353,7 @@ test("a macro's comment inside the ticket is read too, and a list of macros says
     await run(call(previewMacro, { id: 3, ticket_id: 7 }))
   );
   assert.deepEqual(preview.comment, {
-    files: 0,
+    files: [],
     formatted: false,
     public: false,
     text: "Assigned to you.",
@@ -391,7 +392,7 @@ test("zendesk::api::write takes only the writes whose effect is known, each in i
     assert.ok(result._tag === "Failure", JSON.stringify(writes[at]));
     assert.match(
       JSON.stringify(result.failure),
-      /knows the effect of|use zendesk::|give now|takes no field/u
+      /knows the effect of|use zendesk::|give now|takes no field|without \.json/u
     );
   }
   assert.equal(sent.length, 0);
@@ -414,6 +415,7 @@ test("what a macro sets by number is named in the preview: brand, form, status, 
   const { run } = zendesk({
     ...named,
     "GET /api/v2/macros/3.json": ok({ macro: { id: 3, title: "Repair" } }),
+    "GET /api/v2/macros/3/attachments.json": ok({ macro_attachments: [] }),
     "GET /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
     "GET /api/v2/tickets/7/macros/3/apply.json": ok({
       result: {

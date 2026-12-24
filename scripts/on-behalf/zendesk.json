@@ -1,8 +1,4 @@
 {
-  "backlog": [
-    "zendesk::api-tokens::delete",
-    "zendesk::oauth-clients::delete"
-  ],
   "exits": [
     {"id":"zendesk::webhooks::signing-secret","to":"nobody_else","why":"refuses every call for now; it would only copy a webhook's signing secret into the person's own secret store, changing nothing at Zendesk"}
   ]

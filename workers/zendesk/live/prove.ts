@@ -285,18 +285,16 @@ const everyFunction = async () => {
       !JSON.stringify(signIns).includes("never-shown"),
     signIns
   );
-  // Zendesk answers a delete with 204 and no body, which connect cannot read yet: shown as a gap.
   const dropped = await attempt("zendesk::api-tokens::delete", {
     ...deskA,
+    description_now: "Reporting",
     id: 4,
   });
-  if ("error" in dropped && dropped.error.includes("EmptyBody")) {
-    say(
-      "gap  api-tokens::delete: connect cannot read Zendesk's 204 with no body (Needs from Connect)"
-    );
-  } else {
-    check("api-tokens::delete", has(dropped.ok, "removed", true), dropped);
-  }
+  check(
+    "api-tokens::delete refuses without the person's approval",
+    "error" in dropped && dropped.error.includes("NeedsPersonApproval"),
+    dropped
+  );
   const refused = await attempt("zendesk::reports::get", {
     ...deskA,
     dashboard: "Support",

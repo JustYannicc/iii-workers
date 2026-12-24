@@ -58,6 +58,7 @@ const CHANGEABLE = [
   "collaborator_ids",
   "custom_fields",
   "custom_status_id",
+  "due_at",
   // Who the macro copies in (CCs).
   "email_cc_ids",
   // Zendesk's other name for custom_fields, which its examples of applied macros use.
@@ -71,6 +72,18 @@ const CHANGEABLE = [
   "ticket_form_id",
   "type",
 ] as const;
+
+/** What Zendesk works out itself: a difference there is no change of the macro's. */
+const DERIVED: ReadonlySet<string> = new Set([
+  "comment",
+  "encoded_id",
+  "generated_timestamp",
+  "is_public",
+  "raw_subject",
+  "updated_at",
+  "url",
+  "via",
+]);
 
 const isText = Schema.is(Schema.String);
 const Fields = Schema.Record(Schema.String, Schema.Json);
@@ -94,19 +107,22 @@ const orNull = (text: string | null | undefined) =>
   text === undefined || text === "" ? null : text;
 
 /** A macro's comment: as the person reads it, and in the form Zendesk takes it back. */
-const commentOf = (raw: typeof MacroComment.Type | null | undefined) => {
+const commentOf = (
+  raw: typeof MacroComment.Type | null | undefined,
+  files: readonly { readonly id: number; readonly name: string }[]
+) => {
   const html = orNull(raw?.html_body);
   const plain = orNull(raw?.body);
   const uploads = raw?.uploads ?? [];
-  // A macro that attaches files without any words is not carried: what Zendesk takes for a
-  // comment with no body is unverified.
+  // Files without any words, or that Zendesk hands no upload for, are not carried: what it takes for
+  // a comment with no body is unverified.
   if (html === null && plain === null) {
-    return { left_out: uploads.length, read: null, sent: undefined };
+    return { left_out: files.length, read: null, sent: undefined };
   }
   return {
-    left_out: 0,
+    left_out: uploads.length === 0 ? files.length : 0,
     read: {
-      files: uploads.length,
+      files: uploads.length === 0 ? [] : files,
       formatted: html !== null,
       public: raw?.public ?? null,
       text: html ?? plain ?? "",
@@ -120,11 +136,32 @@ const commentOf = (raw: typeof MacroComment.Type | null | undefined) => {
   };
 };
 
+type Value = typeof Schema.Json.Type | undefined;
+const isIds = Schema.is(Schema.Array(Schema.Int));
+
+const MacroFiles = Schema.Struct({
+  macro_attachments: Schema.Array(
+    Schema.Struct({ filename: Schema.String, id: Schema.Int })
+  ),
+});
+
+/** Who is added to a list of people and who is taken off it, as Zendesk takes them. */
+const movesOf = (now: Value, then: Value) => {
+  const had = isIds(now) ? now : [];
+  const has = isIds(then) ? then : [];
+  return [
+    ...has
+      .filter((id) => !had.includes(id))
+      .map((user_id) => ({ action: "put", user_id })),
+    ...had
+      .filter((id) => !has.includes(id))
+      .map((user_id) => ({ action: "delete", user_id })),
+  ];
+};
+
 const MacroName = Schema.Struct({
   macro: Schema.Struct({ title: Schema.String }),
 });
-
-type Value = typeof Schema.Json.Type | undefined;
 
 /** A value as a person reads it; one that is no plain value whole, as JSON. */
 const shown = (value: Value): string => {
@@ -135,7 +172,6 @@ const shown = (value: Value): string => {
 };
 
 const isId = Schema.is(Schema.Int);
-const isIds = Schema.is(Schema.Array(Schema.Int));
 const isValues = Schema.is(
   Schema.Array(Schema.Struct({ id: Schema.Int, value: Schema.Json }))
 );
@@ -287,43 +323,75 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
       path: `/api/v2/tickets/{ticket_id}/macros/{id}/apply.json`,
     })
     .pipe(service.as(Applied));
-  const now = before.ticket;
-  // Zendesk hands the whole ticket back; only what differs from it now is a change.
-  const changes = Object.fromEntries(
-    CHANGEABLE.filter(
-      (key) =>
-        key in result.ticket &&
-        differs(
-          key === "fields" ? (now.fields ?? now.custom_fields) : now[key],
-          result.ticket[key]
-        )
-    ).map((key) => [key, result.ticket[key]])
+  const { macro_attachments: attached } = yield* service
+    .send({
+      account,
+      method: "GET",
+      params: { id: input.id },
+      path: "/api/v2/macros/{id}/attachments.json",
+    })
+    .pipe(service.as(MacroFiles));
+  // Zendesk's examples put the macro's comment beside the ticket; some answers put it inside.
+  const raw = result.comment ?? result.ticket.comment;
+  const uploads = raw?.uploads ?? [];
+  if (uploads.length > 0 && uploads.length !== attached.length) {
+    // What it would attach is not what the macro has: nobody can say what a customer would get.
+    return yield* notFound("macro");
+  }
+  const comment = commentOf(
+    raw,
+    attached.map(({ filename, id }) => ({ id, name: filename }))
+  );
+  const isNote = comment.read?.public === false;
+  const now: typeof before.ticket = {
+    ...before.ticket,
+    fields: before.ticket.fields ?? before.ticket.custom_fields ?? null,
+  };
+  const { ticket: then } = result;
+  const changed = Object.keys(then).filter(
+    (key) => !DERIVED.has(key) && differs(now[key], then[key])
+  );
+  // Collaborators are the CCs and followers under their older name: they go as one or the other.
+  const isOlder = !("email_cc_ids" in then || "follower_ids" in then);
+  const changes = CHANGEABLE.filter(
+    (key) => changed.includes(key) && (key !== "collaborator_ids" || isOlder)
   );
   const words = yield* Effect.all(
-    Object.entries(changes).map(([key, then]) =>
-      wordsOf(
-        account,
-        key,
-        key === "fields" ? (now.fields ?? now.custom_fields) : now[key],
-        then
-      )
+    changes.map((key) =>
+      key === "email_cc_ids" && isNote
+        ? Effect.succeed([
+            "leave the CCs as they are, as Zendesk does with a note",
+          ])
+        : wordsOf(account, key, now[key], then[key])
     )
   );
-  // Zendesk's examples put the macro's comment beside the ticket; some answers put it inside.
-  const comment = commentOf(result.comment ?? result.ticket.comment);
+  const left = changed.filter((key) => !CHANGEABLE.some((one) => one === key));
+  const {
+    email_cc_ids: _cc,
+    follower_ids: _followers,
+    ...plain
+  } = Object.fromEntries(changes.map((key) => [key, then[key]]));
   return {
-    changes,
+    changes: given({
+      ...plain,
+      email_ccs:
+        changes.includes("email_cc_ids") && !isNote
+          ? movesOf(now.email_cc_ids, then.email_cc_ids)
+          : undefined,
+      followers: changes.includes("follower_ids")
+        ? movesOf(now.follower_ids, then.follower_ids)
+        : undefined,
+    }),
     comment,
     macro_name: macro.title,
     stamp,
     words: [
       // custom_fields and fields are two names of the same values.
       ...new Set(words.flat()),
+      ...left.map((key) => `leave out ${key.replaceAll("_", " ")}`),
       ...(comment.left_out === 0
         ? []
-        : [
-            `leave out its ${comment.left_out} files, which come without words`,
-          ]),
+        : [`leave out its ${comment.left_out} files`]),
     ],
   };
 });
@@ -346,6 +414,10 @@ export const previewMacroLive = implement(previewMacro, (input) =>
   })
 );
 
+/** A comment's files, each always written the same way. */
+const filesIn = (comment: typeof applyMacro.input.Type.comment) =>
+  comment?.files.map(({ id, name }) => [id, name]) ?? null;
+
 export const applyMacroLive = implement(applyMacro, (input) =>
   Effect.gen(function* applyMacroHandler() {
     yield* requirePersonApproval(applyMacro);
@@ -361,7 +433,7 @@ export const applyMacroLive = implement(applyMacro, (input) =>
         plan.comment.read?.text === input.comment?.text &&
         plan.comment.read?.formatted === input.comment?.formatted &&
         plan.comment.read?.public === input.comment?.public &&
-        plan.comment.read?.files === input.comment?.files
+        !differs(filesIn(plan.comment.read), filesIn(input.comment))
     );
     const { ticket } = yield* service
       .send({

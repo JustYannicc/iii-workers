@@ -80,6 +80,10 @@ export const updateTicketLive = implement(updateTicket, (input) =>
     const log = yield* EvlogLogger;
     log.set({ zendesk: { ticket: input.id } });
     const before = yield* isTicket(input.id, input);
+    yield* heldTo(
+      "ticket",
+      input.updated_at === undefined || input.updated_at === before.updated_at
+    );
     yield* areNamed(input);
     const { ticket } = yield* service
       .send({
@@ -98,7 +102,7 @@ export const updateTicketLive = implement(updateTicket, (input) =>
             status: input.status,
             subject: input.subject,
             type: input.type,
-            updated_stamp: input.updated_at ?? before.updated_at,
+            updated_stamp: before.updated_at,
           }),
         },
         method: "PUT",

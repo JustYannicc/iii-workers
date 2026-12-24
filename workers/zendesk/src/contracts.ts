@@ -55,6 +55,8 @@ export { createUpload, describeCreateUpload } from "./upload-contracts.ts";
 export {
   deleteApiToken,
   deleteOAuthClient,
+  describeDeleteApiToken,
+  describeDeleteOAuthClient,
   describeRevokeOAuthToken,
   describeUpdateApiToken,
   describeUpdateOAuthClient,
