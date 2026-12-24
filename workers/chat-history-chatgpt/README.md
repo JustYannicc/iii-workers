@@ -9,7 +9,7 @@ iii call compose::add worker=chat-history
 iii call compose::add worker=chat-history-chatgpt
 ```
 
-It needs `storage` with a bucket for the exports, `chat-history` unless the settings name another: add it to `storage`'s configuration (a `local` bucket keeps the files on the engine's host).
+It needs `state`, and `storage` with a bucket for the exports, `chat-history` unless the settings name another: add it to `storage`'s configuration (a `local` bucket keeps the files on the engine's host).
 
 ## Quickstart
 
@@ -17,12 +17,12 @@ In ChatGPT, open Settings → Data controls → Export data. The export arrives 
 
 ```sh
 iii call chat-history::status
-# { "sources": [ { "source": "chatgpt", "conversations": 812, "lastImport": { "file": "….zip", … }, "running": { "route": "export", "waiting": ["….zip"], … } } ], … }
+# { "sources": [ { "source": "chatgpt", "conversations": 812, "lastImport": { "file": "….zip", … }, "running": { "route": "export", "exports": [ { "name": "….zip", "size": 48210334, "uploadedAt": "…" } ], … } } ], … }
 
 iii call chat-history::search query="sourdough starter"
 ```
 
-`iii call chat-history::import` imports the newest export by hand, or `file=<name>` one of those it lists under `waiting`, unless it was uploaded before the one last imported. The zip holds a split export whole, so upload it as it came. If you put its parts in the bucket one by one, upload each only once the one before it is in: a part uploaded earlier is refused after a later one, and a later one ends the import of an earlier one still running.
+`iii call chat-history::import` imports the newest export by hand, or `file=<name>` one of those it lists under `exports`, unless it was uploaded before the one last imported. The zip holds a split export whole, so upload it as it came. If you put its parts in the bucket one by one, upload each only once the one before it is in: a part uploaded earlier is refused after a later one, and a later one ends the import of an earlier one still running.
 
 ## Configuration
 
@@ -33,7 +33,6 @@ Entry `default-chat-history-chatgpt` in the default Compose namespace (`chat-his
 | `bucket` | `chat-history` | The storage worker's bucket the exports are uploaded to |
 | `prefix` | `chatgpt/` | Where in the bucket ChatGPT's exports go. Keep nothing else there: every `.zip` and `.json` under it counts as an export, and forgetting all chat history deletes them all. Empty means the whole bucket |
 | `importOnUpload` | `true` | Import an export as soon as it is uploaded under the prefix; a whole export also removes from the index what ChatGPT no longer has ([The export](#the-export)) |
-| `deleteAfterImport` | `true` | Delete an export once a newer whole one was imported. The newest always stays, and the older ones stay too while the newest could not be read whole, or would have taken something good out of the index ([below](#which-exports-stay)) |
 | `batchSize` | `50` | Conversations per `chat-history::ingest::add` call |
 
 ## Functions
@@ -49,7 +48,7 @@ All four are internal: people and agents use chat-history's functions, which cal
 
 ## The export
 
-A zip of `conversations.json`, or in larger exports `conversations-000.json`, `conversations-001.json` and on, and of `group_chats.json`, read one after another; one of these files taken out of the zip is read too, as a part of an export. Each conversation is a tree of messages (an edited message or a regenerated answer starts a branch). A whole export removes from the index what ChatGPT no longer has, within what chat-history's `removeAtMostPercent` allows; a part of one, or an export with something this worker cannot read, removes nothing.
+A zip of `conversations.json`, or in larger exports `conversations-000.json`, `conversations-001.json` and on, and of `group_chats.json`, read one after another; one of these files taken out of the zip is read too, as a part of an export. Each conversation is a tree of messages (an edited message or a regenerated answer starts a branch). A whole export removes from the index what ChatGPT no longer has, within what chat-history's `removeAtMostPercent` allows, and only when the index holds nothing newer; a part of one, or an export with something this worker cannot read, removes nothing.
 
 **What is kept** in the index is the text of the branch last seen: what the person and ChatGPT wrote, an image as `[image]`, a voice message as its transcript, and a canvas document ChatGPT wrote whole, new or rewritten, as `[document: <name>]` and its text. Group chats are conversations of their own; `user` is anybody of the group there.
 
@@ -61,14 +60,16 @@ A zip of `conversations.json`, or in larger exports `conversations-000.json`, `c
 
 Not counted: system and tool messages, hidden context (custom instructions, memory), reasoning, browsing results, and ChatGPT's other data files, such as `message_feedback.json`.
 
-**What this worker does not know.** OpenAI does not document the export, so there can always be something in one that this worker misses. What it notices makes a conversation incomplete: a content or part of a type it does not know, a message by somebody it does not know, a tree in pieces. It counts in `skipped`, and the incomplete copy goes in only where the index has none. What it does not notice is why the newest export stays, and why a copy with fewer messages than the stored one does not replace it unless the export's other versions say why (`kept`).
+**What this worker does not know.** OpenAI does not document the export, so there can always be something in one that this worker misses. What it notices makes a conversation incomplete: a content or part of a type it does not know, a message by somebody it does not know, a tree in pieces. It counts in `skipped`, and the incomplete copy goes in only where the index has none. What it does not notice is why an import deletes no export, and why a copy that is older or has fewer messages than the stored one does not replace it unless the export's other versions say why (`kept`). Once this worker reads more of an export, `chat-history::import` reads it again.
 
-### Which exports stay
+### The exports stay
 
-- **The newest always.** An import never deletes the export it has just read. Once this worker reads more of it, `chat-history::import` reads it again.
-- **An older one** goes once a newer whole one was imported: a zip in which nothing was unreadable, no copy was worse than the stored one, and no more was missing than one import may remove. Until then they all stay, one more with each upload.
-- **One whose upload time says nothing,** because storage gave none or one still to come, stays.
-- The person deletes them all with `iii call chat-history-chatgpt::forget-exports`, or one of them in storage. With `deleteAfterImport` off, nothing else does.
+**An import deletes no export.** Each upload stays in the bucket and takes up room there, until the person deletes it. `chat-history::status` lists them with their name, upload time and size (`exports`), or says null when storage did not answer.
+
+- All of them, the newest too: `iii call chat-history-chatgpt::forget-exports`. `chat-history::forget-all` does it as well, and empties the index.
+- One of them: `iii call storage::deleteObject bucket=chat-history key=chatgpt/<name>`.
+
+An upload storage dates ahead, since a clock was wrong, counts from when this worker first saw it. It keeps that in iii's `state` (scope `chat-history-chatgpt`).
 
 **Why an export.** ChatGPT's own apps search chats through chatgpt.com's undocumented endpoints, signed in as the person. OpenAI offers no API, connector or MCP server for another program, and its terms of use forbid "automatically or programmatically extracting data". The export is the route OpenAI provides. So this source cannot rename, archive, delete or share a conversation in ChatGPT; a live source acting in the person's own session would be another worker behind the same layer, and a choice about their account.
 

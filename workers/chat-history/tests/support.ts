@@ -156,6 +156,20 @@ let offered: Incoming[] = chats();
 let offeredFile = "export-1.zip";
 let offeredAt = 0;
 let refuse: string | null = null;
+let canList = true;
+let whileDeleting: Effect.Effect<unknown, never, IIIWorker> = Effect.void;
+
+/** Whether the stand-in source can list the exports it stores. */
+export const listing = (can: boolean) => {
+  canList = can;
+};
+
+/** What happens while the stand-in source deletes its exports, once. */
+export const duringDelete = (
+  step: Effect.Effect<unknown, never, IIIWorker>
+) => {
+  whileDeleting = step;
+};
 
 /**
  * What the stand-in source hands over on its next import: an export uploaded at `uploadedAt`,
@@ -201,7 +215,15 @@ const standinLive = [
     Effect.succeed({
       name: "Stand-in",
       route: "export" as const,
-      waiting: [offeredFile],
+      exports: canList
+        ? [
+            {
+              name: offeredFile,
+              size: 1000,
+              uploadedAt: new Date(offeredAt).toISOString(),
+            },
+          ]
+        : null,
     })
   ),
   implement(standin.import, ({ keepMissing, notBefore }) =>
@@ -234,7 +256,14 @@ const standinLive = [
       }).pipe(Effect.orDie);
     })
   ),
-  implement(standin.forgetExports, () => Effect.succeed({ deleted: 2 })),
+  implement(standin.forgetExports, () =>
+    Effect.gen(function* deleting() {
+      const step = whileDeleting;
+      whileDeleting = Effect.void;
+      yield* step;
+      return { deleted: 2 };
+    })
+  ),
 ];
 
 // --- A stand-in for llm-router's router::embed: words of one topic share a dimension. ----------

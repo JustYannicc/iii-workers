@@ -3,7 +3,7 @@
     "chat-history-chatgpt::forget-exports"
   ],
   "exits": [
-    {"id":"chat-history-chatgpt::import","to":"nobody_else","why":"reads the person's own export into chat-history's index; an older one than the last is refused; it may delete exports older than the one it read, a setting; denied to agents"},
+    {"id":"chat-history-chatgpt::import","to":"nobody_else","why":"reads the person's own export into chat-history's index; an older one than the last is refused; denied to agents"},
     {"id":"chat-history-chatgpt::on-export-uploaded","to":"nobody_else","why":"imports an export the person uploaded, as chat-history-chatgpt::import does; denied to agents"}
   ]
 }

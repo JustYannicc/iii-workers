@@ -19,8 +19,8 @@ It keeps the branch of each conversation the person last saw, and only what they
 
 - As fresh as the last export: a conversation newer than it is not there until the person exports again.
 - It cannot rename, archive, delete or share in ChatGPT: chat-history's functions for those fail with `NeedsAnotherRoute`: a live source in the person's signed-in session, which OpenAI's terms forbid and is the account holder's choice.
-- An export upload under the bucket's prefix is imported on its own (setting `importOnUpload`), and it stays in the bucket until a newer whole one was imported (setting `deleteAfterImport`): the newest export always stays. `chat-history::import` and `chat-history::status` say how much of it the index does not keep (`notKept`): pictures and files, other versions of edited questions and answers, and what ChatGPT sent to tools.
-- A whole export removes from the index what ChatGPT no longer has; a file taken out of the zip, or an export of which it cannot read everything, removes nothing, and no older export is deleted for it.
+- An export upload under the bucket's prefix is imported on its own (setting `importOnUpload`). An import deletes no export: they stay in the bucket until the person deletes them. `chat-history::import` and `chat-history::status` say how much of it the index does not keep (`notKept`): pictures and files, other versions of edited questions and answers, and what ChatGPT sent to tools.
+- A whole export removes from the index what ChatGPT no longer has; a file taken out of the zip, or an export of which it cannot read everything, removes nothing.
 
 ## Functions
 

@@ -449,7 +449,7 @@
   },
   {
     "glob": "chat-history-chatgpt::import",
-    "why": "Only chat-history and an upload start it: it changes the person's index and may delete exports older than the one it reads."
+    "why": "Only chat-history and an upload start it: it reads a stored export into the person's index."
   },
   {
     "glob": "chat-history-chatgpt::forget-exports",

@@ -148,7 +148,7 @@ export const status = defineFunction({
             file: Schema.String,
             kept: Schema.NullOr(Count).annotate({
               description:
-                "Stored copies that stayed because the export's was worse. When this, notRemoved or skipped is not 0, the source keeps the exports before that one.",
+                "Stored copies that stayed because the export's was worse.",
             }),
             notKept: Schema.NullOr(NotKept).annotate({
               description:
@@ -156,7 +156,7 @@ export const status = defineFunction({
             }),
             notRemoved: Schema.NullOr(Count).annotate({
               description:
-                "Conversations that export no longer has that stayed, being more than removeAtMostPercent lets one import remove. To let them go, raise the setting and import the export again.",
+                "Conversations of the source that export does not hold that stayed, as chat-history::import says. To let more go at once than removeAtMostPercent, raise it and import the export again.",
             }),
             skipped: Schema.NullOr(Count).annotate({
               description: "What of it could not be read, or not whole.",

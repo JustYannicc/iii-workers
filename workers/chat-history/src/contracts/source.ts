@@ -13,7 +13,7 @@ import { Count, ImportResult, optional, SourceDescription } from "./shapes.ts";
 
 export const ExportFile = optional(
   Schema.NonEmptyString,
-  "Which export the source imports, by the name it lists in `waiting`. The newest unless given."
+  "Which export the source imports, by the name it lists in `exports`. The newest unless given."
 );
 
 export const ImportInput = Schema.Struct({
