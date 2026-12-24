@@ -375,3 +375,59 @@ test("asking for a code just after the phone confirmed signs that session out fi
   assert.equal(asked(await switching).kind, "phone");
   await nothingLeft(bridge);
 });
+
+test("Cancel and a new sign-in of the same phone at once: the first session is signed out, the second is kept", async () => {
+  const { advance, bridge, start, w } = await setup();
+  const sign = await start("home");
+  await advance(sign);
+  bridge.confirm(first);
+  await stop(w, sign, async () => {
+    const again = advance({ account: "home" });
+    // The first login lands once the second has begun at the bridge, if it gets there before it.
+    await vi
+      .waitFor(
+        () => {
+          assert.equal(bridge.started.length, 2);
+        },
+        { timeout: 500 }
+      )
+      .catch(() => {});
+    bridge.release(first);
+    const shown = await again;
+    assert.ok("show" in shown && shown.show === "qr", JSON.stringify(shown));
+    assert.deepEqual(bridge.ended, [first.id]);
+    await nothingLeft(bridge);
+    bridge.next.push(first);
+    assert.ok(
+      "done" in
+        (await advance({ account: "home", sign_in_id: shown.sign_in_id }))
+    );
+  });
+  assert.deepEqual(bridge.ended, [first.id]);
+  assert.deepEqual([...bridge.logins.keys()], [first.id]);
+  const kept = await keptNow(w);
+  assert.deepEqual(
+    kept.map((each) => each.kept.login),
+    [first.id]
+  );
+});
+
+test("Cancel with nothing confirmed and a new sign-in at once does not wait for the old code to run out", async () => {
+  const { advance, bridge, start, w } = await setup();
+  const sign = await start("home");
+  await advance(sign);
+  await stop(w, sign, async () => {
+    const before = Date.now();
+    const shown = await advance({ account: "home" });
+    assert.ok("show" in shown && shown.show === "qr", JSON.stringify(shown));
+    assert.ok(Date.now() - before < 10_000);
+    assert.equal(bridge.cancelled.length, 1);
+    bridge.next.push(first);
+    assert.ok(
+      "done" in
+        (await advance({ account: "home", sign_in_id: shown.sign_in_id }))
+    );
+  });
+  assert.deepEqual(bridge.ended, []);
+  assert.deepEqual([...bridge.logins.keys()], [first.id]);
+});

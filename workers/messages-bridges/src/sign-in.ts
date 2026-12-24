@@ -56,6 +56,8 @@ import {
   answersFirst,
   keepFinished,
   letGo,
+  lettingGoFirst,
+  MOMENT_SECONDS,
   prune,
   remember,
   settleOwn,
@@ -85,8 +87,6 @@ import {
 const WAIT_SECONDS = 120;
 /** How long submitting answers waits for the bridge's next step. */
 const SUBMIT_SECONDS = 45;
-/** How long a person who asks for a code in place of the QR waits for a scan on its way. */
-const SWITCH_SECONDS = 2;
 const ENDED = ENDS.ended();
 /** What the bridge answers a login that timed out or was stopped. */
 const GONE = 410;
@@ -629,6 +629,7 @@ const started = (
     if (bridge === undefined) {
       return refused(ENDS.noNetwork());
     }
+    yield* lettingGoFirst(bridge);
     // A live login is never replaced: refused before any login starts at the bridge or anything
     // is written.
     const network = networkOf(bridge.network);
@@ -690,7 +691,7 @@ export const stepLive = implement(step, (input) =>
     if (wantsCode || current === undefined) {
       // A code in place of the QR: the QR's login stops (one scanned meanwhile is ended), and one
       // by phone number starts. The wait is let go of first, so a step still waiting on it sees so.
-      yield* letGo(sign, SWITCH_SECONDS);
+      yield* letGo(sign, MOMENT_SECONDS);
       return yield* begin(id, sign, bridge, true);
     }
     if (current.type === "user_input") {

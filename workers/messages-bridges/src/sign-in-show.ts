@@ -5,7 +5,7 @@
 // does sign in there hands its cookies step over in sign-in-browser.ts. Pure: the sign-in remembers what is shown and asked, and sign-in.ts
 // talks to the bridge.
 import type { StepAnswer } from "connect/worker-steps";
-import type { Fiber, Option } from "effect";
+import type { Deferred, Fiber, Option } from "effect";
 import type { BackendUnavailable, Refused } from "messages/backend";
 
 import type { Step } from "./bridges.ts";
@@ -48,6 +48,10 @@ export interface SignIn {
   /** Whether the network signs in with a code typed on the phone too, offered beside a QR code. */
   offersCode?: boolean;
   waiting: Fiber.Fiber<Step, Failed> | undefined;
+  /** While it is let go of: asks it to wait no longer than a moment for what is on its way. */
+  hurry?: Deferred.Deferred<undefined>;
+  /** Done once the flow that abandons or finishes it has settled. */
+  settled?: Deferred.Deferred<undefined>;
   /** The sign-in from the person's own browser this one used, by its mark, deleted once done. */
   own?: { readonly mark: string | undefined };
   /** The browser sign-in web-sessions holds for the bridge's cookies step, by its id, while it waits. */
