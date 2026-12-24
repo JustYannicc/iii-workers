@@ -16,7 +16,7 @@ const say = (text: string) => ({
   version: 1,
 });
 const FIELDS = {
-  assignee: { accountId: "u-1" },
+  assignee: { accountId: "5b10ac8d82e05b22cc7d4ef5" },
   customfield_10023: { value: "Red" },
   description: say("It drips"),
   labels: ["roof"],
@@ -45,7 +45,7 @@ const SHARES = {
   editPermissions: [{ group: { name: "editors" }, type: "group" }],
   sharePermissions: [
     { project: { id: "10000" }, type: "project" },
-    { type: "user", user: { accountId: "u-1" } },
+    { type: "user", user: { accountId: "5b10ac8d82e05b22cc7d4ef5" } },
   ],
 };
 const sharedNames = { people: ADA, projects: ["Website"] };
@@ -99,7 +99,7 @@ const SPRINT = {
 const VERSION = {
   archived: false,
   description: "The big one",
-  driver: "u-1",
+  driver: "5b10ac8d82e05b22cc7d4ef5",
   name: "2.0",
   releaseDate: "2027-02-01",
   released: true,
@@ -254,7 +254,7 @@ export const examples = {
   },
   "api::add-actor-users": {
     call: {
-      body: { group: ["roofers"], user: ["u-1"] },
+      body: { group: ["roofers"], user: ["5b10ac8d82e05b22cc7d4ef5"] },
       id: 10_002,
       names: { ...inRole, people: ADA },
       projectIdOrKey: "WEB",
@@ -289,7 +289,11 @@ export const examples = {
     },
   })),
   "api::add-share-permission": [
-    ["user", { accountId: "u-1" }, { people: ADA }] as const,
+    [
+      "user",
+      { accountId: "5b10ac8d82e05b22cc7d4ef5" },
+      { people: ADA },
+    ] as const,
     ["group", { groupname: "roofers" }, {}] as const,
     ["project", { projectId: "10000" }, project] as const,
     [
@@ -315,7 +319,7 @@ export const examples = {
   "api::add-vote": { call: { issueIdOrKey: ISSUE, names: issue } },
   "api::add-watcher": {
     call: {
-      body: "u-1",
+      body: "5b10ac8d82e05b22cc7d4ef5",
       issueIdOrKey: ISSUE,
       names: { ...issue, people: ADA },
     },
@@ -347,7 +351,7 @@ export const examples = {
   },
   "api::assign-issue": {
     call: {
-      body: { accountId: "u-1" },
+      body: { accountId: "5b10ac8d82e05b22cc7d4ef5" },
       issueIdOrKey: ISSUE,
       names: { ...issue, people: ADA },
     },
@@ -398,7 +402,10 @@ export const examples = {
       call: {
         body: {
           action: "changeOwner",
-          changeOwnerDetails: { autofixName: true, newOwner: "u-1" },
+          changeOwnerDetails: {
+            autofixName: true,
+            newOwner: "5b10ac8d82e05b22cc7d4ef5",
+          },
           entityIds: [10_000],
         },
         names: { ...theDashboard, owner: "Bentley Cook", people: ADA },
@@ -433,7 +440,7 @@ export const examples = {
   },
   "api::change-filter-owner": {
     call: {
-      body: { accountId: "u-1" },
+      body: { accountId: "5b10ac8d82e05b22cc7d4ef5" },
       id: 10_001,
       names: { filter: "All of it", owner: "Bentley Cook", people: ADA },
     },
@@ -448,7 +455,7 @@ export const examples = {
       body: {
         assigneeType: "PROJECT_LEAD",
         description: "All tiles",
-        leadAccountId: "u-1",
+        leadAccountId: "5b10ac8d82e05b22cc7d4ef5",
         name: "Tiles",
         project: "WEB",
       },
@@ -479,7 +486,7 @@ export const examples = {
           issuetype: { name: "Task" },
           parent: { key: "PROJ-5" },
           project: { key: "WEB" },
-          reporter: { accountId: "u-1" },
+          reporter: { accountId: "5b10ac8d82e05b22cc7d4ef5" },
           summary: "Tiles",
         },
         update: { labels: [{ add: "roof" }] },
@@ -527,7 +534,7 @@ export const examples = {
           { type: "Board", value: 7 },
           { type: "Project", value: 10_000 },
         ],
-        leadAccountId: "u-1",
+        leadAccountId: "5b10ac8d82e05b22cc7d4ef5",
         name: "2027",
         scheduling: {
           dependencies: "Sequential",
@@ -549,7 +556,7 @@ export const examples = {
     call: {
       body: {
         capacity: 200,
-        memberAccountIds: ["u-1"],
+        memberAccountIds: ["5b10ac8d82e05b22cc7d4ef5"],
         name: "Roofers",
         planningStyle: "Scrum",
         sprintLength: 2,
@@ -567,7 +574,7 @@ export const examples = {
           categoryId: 10_000,
           description: "The site",
           key: "WEB",
-          leadAccountId: "u-1",
+          leadAccountId: "5b10ac8d82e05b22cc7d4ef5",
           name: "Website",
           url: "https://example.com",
         },
@@ -579,7 +586,7 @@ export const examples = {
       call: {
         body: {
           key: "WEB",
-          leadAccountId: "u-1",
+          leadAccountId: "5b10ac8d82e05b22cc7d4ef5",
           name: "Website",
           projectTemplateKey:
             "com.pyxis.greenhopper.jira:gh-simplified-agility-kanban",
@@ -620,7 +627,7 @@ export const examples = {
       id: 10_002,
       names: { ...inRole, people: ADA },
       projectIdOrKey: "WEB",
-      user: "u-1",
+      user: "5b10ac8d82e05b22cc7d4ef5",
     },
   },
   "api::delete-and-replace-version": {
@@ -771,7 +778,17 @@ export const examples = {
   "api::duplicate-plan": {
     call: { body: { name: "2028" }, names: { plan: "2027" }, planId: 3 },
   },
-  "api::edit-issue": { call: { ...edited.call, notifyUsers: true } },
+  "api::edit-issue": [
+    edited,
+    {
+      call: {
+        body: { fields: { summary: "Tiles" } },
+        issueIdOrKey: ISSUE,
+        names: issue,
+        notifyUsers: true,
+      },
+    },
+  ],
   "api::link-issues": {
     call: {
       body: {
@@ -804,7 +821,7 @@ export const examples = {
           assignee: true,
           groups: [{ name: "roofers" }],
           reporter: false,
-          users: [{ accountId: "u-1" }],
+          users: [{ accountId: "5b10ac8d82e05b22cc7d4ef5" }],
           voters: false,
           watchers: true,
         },
@@ -851,7 +868,7 @@ export const examples = {
   "api::remove-vote": { call: { issueIdOrKey: ISSUE, names: issue } },
   "api::remove-watcher": {
     call: {
-      accountId: "u-1",
+      accountId: "5b10ac8d82e05b22cc7d4ef5",
       issueIdOrKey: ISSUE,
       names: { ...issue, people: ADA },
     },
@@ -865,7 +882,7 @@ export const examples = {
       body: {
         categorisedActors: {
           "atlassian-group-role-actor": ["roofers"],
-          "atlassian-user-role-actor": ["u-1"],
+          "atlassian-user-role-actor": ["5b10ac8d82e05b22cc7d4ef5"],
         },
       },
       id: 10_002,
@@ -980,7 +997,7 @@ export const examples = {
       body: {
         assigneeType: "PROJECT_LEAD",
         description: "All tiles",
-        leadAccountId: "u-1",
+        leadAccountId: "5b10ac8d82e05b22cc7d4ef5",
         name: "Slates",
       },
       id: "10020",
@@ -1033,7 +1050,7 @@ export const examples = {
         categoryId: 10_000,
         description: "The site",
         key: "SITE",
-        leadAccountId: "u-1",
+        leadAccountId: "5b10ac8d82e05b22cc7d4ef5",
         name: "Site",
         url: "https://example.com",
       },
@@ -1114,9 +1131,9 @@ export const byHand = {
     call: {
       key: ISSUE,
       names: { ...issue, ...readBy, people: ADA },
-      text: "Done [~accountid:u-1]",
+      text: "Done [~accountid:5b10ac8d82e05b22cc7d4ef5]",
     },
-    others: { text: "Gone [~accountid:u-1]" },
+    others: { text: "Gone [~accountid:5b10ac8d82e05b22cc7d4ef5]" },
   },
   "comments::delete": {
     call: {
@@ -1140,7 +1157,7 @@ export const byHand = {
   },
   "issues::create": {
     call: {
-      assignee_id: "u-1",
+      assignee_id: "5b10ac8d82e05b22cc7d4ef5",
       description: "It drips",
       due_date: "2027-01-15",
       fields: { customfield_10023: { value: "Red" } },
@@ -1176,7 +1193,7 @@ export const byHand = {
   },
   "issues::update": {
     call: {
-      assignee_id: "u-1",
+      assignee_id: "5b10ac8d82e05b22cc7d4ef5",
       description: "It drips",
       due_date: "2027-01-15",
       fields: { customfield_10023: { value: "Red" } },

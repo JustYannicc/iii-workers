@@ -31,6 +31,7 @@ import {
   listSitesLive,
   searchUsersLive,
 } from "./meta.ts";
+import { ownThings } from "./own.ts";
 import { routes } from "./routes.ts";
 import { service } from "./service.ts";
 import { addWorklogLive, listWorklogsLive } from "./worklogs.ts";
@@ -56,6 +57,7 @@ export const implementations = [
   listWorklogsLive,
   addWorklogLive,
   downloadAttachmentLive,
+  ...ownThings,
   ...routes,
   ...Object.values(BY_HAND).map(({ asked }) => asked.describe),
   ...generated.served,

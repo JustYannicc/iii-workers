@@ -70,16 +70,14 @@ export const either =
     return Predicate.isBoolean(value) ? said : undefined;
   };
 
-/** Somebody, by their name; nobody for null. */
+/** Somebody who is given something, by their name and the end of their id; nobody for null. */
 export const someone =
   (label: string): Show =>
-  (value, { person }) => {
+  (value, { holder }) => {
     if (value === null || value === "") {
       return `${label} nobody`;
     }
-    return Predicate.isString(value)
-      ? `${label} ${whole(person(value))}`
-      : undefined;
+    return Predicate.isString(value) ? `${label} ${holder(value)}` : undefined;
   };
 
 /** The name the call carries under `key` for the id in this field. */

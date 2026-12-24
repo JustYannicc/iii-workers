@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import type { Given } from "atlassian";
 import { NotWhatWasApproved } from "atlassian";
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
@@ -526,7 +526,7 @@ test("a field that has an input of its own is not taken in `fields`", () => {
     byHand("issues::update", {
       ...update,
       assignee_id: null,
-      fields: { assignee: { accountId: "u-1" } },
+      fields: { assignee: { accountId: "5b10ac8d82e05b22cc7d4ef5" } },
       names: { ...issue, people },
     }),
     /refused: fields\.assignee is not taken: assignee_id is the input for it/u
@@ -561,6 +561,135 @@ test("a field that has an input of its own is not taken in `fields`", () => {
       to: "Done",
     }),
     /refused: fields\.comment is not taken/u
+  );
+});
+
+test("a move takes no comment among its fields, however the word is written", () => {
+  for (const name of ["Comment", "COMMENT"]) {
+    assert.match(
+      byHand("issues::transition", {
+        fields: { [name]: "Hello" },
+        key: "PROJ-1",
+        names: { ...issue, status: "Done", transition: "Finish" },
+        to: "Done",
+      }),
+      /refused: a comment goes through jira::comments::create/u
+    );
+  }
+});
+
+test("a custom field's long name is cut where it can be seen, its id never", () => {
+  const change = {
+    body: { fields: { customfield_10023: "Red" } },
+    issueIdOrKey: "PROJ-1",
+    names: { ...issue, fields: ["Colour of the tiles ".repeat(12)] },
+  };
+  assert.match(
+    lineOf("api::edit-issue", change),
+    /"Colour of the tiles [^"]*…" \(id 10023\) "Red"/u
+  );
+  assert.match(
+    lineOf("api::set-columns", {
+      body: { columns: ["customfield_10023"] },
+      id: 10_001,
+      names: { fields: change.names.fields, filter: "Ours" },
+    }),
+    /"Colour of the tiles [^"]*…" \(customfield_10023\)/u
+  );
+});
+
+test("whoever is given something has the end of their account id beside the name", () => {
+  const id = "712020:0c9e1f3a-5b7d-4e21-9f00-3d5a7c1e9b42";
+  const who = '"Ada Lovelace" (id …1e9b42)';
+  const people = ["Ada Lovelace"];
+  const role = { id: 10_002, projectIdOrKey: "WEB" };
+  const inRole = { people, project: "Website", role: "Developers" };
+  const given: readonly (readonly [string, Given, string])[] = [
+    [
+      "api::assign-issue",
+      {
+        body: { accountId: id },
+        issueIdOrKey: "PROJ-1",
+        names: { ...issue, people },
+      },
+      ` to ${who}`,
+    ],
+    [
+      "api::edit-issue",
+      {
+        body: { fields: { reporter: { accountId: id } } },
+        issueIdOrKey: "PROJ-1",
+        names: { ...issue, people },
+      },
+      `reporter ${who}`,
+    ],
+    [
+      "api::change-filter-owner",
+      {
+        body: { accountId: id },
+        id: 10_001,
+        names: { filter: "Ours", owner: "Ada Lovelace", people },
+      },
+      ` of "Ada Lovelace" to ${who}`,
+    ],
+    [
+      "api::add-actor-users",
+      { ...role, body: { user: [id] }, names: inRole },
+      `Let ${who} into`,
+    ],
+    [
+      "api::delete-actor",
+      { ...role, names: inRole, user: id },
+      `Take ${who} out of`,
+    ],
+    [
+      "api::set-actors",
+      {
+        ...role,
+        body: { categorisedActors: { "atlassian-user-role-actor": [id] } },
+        names: { ...inRole, now: ["Ada Lovelace"] },
+      },
+      `out "Ada Lovelace", in ${who}`,
+    ],
+    [
+      "api::update-project",
+      {
+        body: { leadAccountId: id },
+        names: { people, project: "Website" },
+        projectIdOrKey: "WEB",
+      },
+      `led by ${who}`,
+    ],
+    [
+      "api::update-dashboard",
+      {
+        body: {
+          editPermissions: [],
+          name: "Roof",
+          sharePermissions: [{ type: "user", user: { accountId: id } }],
+        },
+        id: "10000",
+        names: { dashboard: "Roof", editedBy: [], people, seenBy: [] },
+      },
+      `seen by ${who}`,
+    ],
+  ];
+  for (const [key, call, says] of given) {
+    const line = lineOf(key, call);
+    assert.ok(line.includes(says), line);
+  }
+  const line = byHand("issues::update", {
+    assignee_id: id,
+    key: "PROJ-1",
+    names: { ...issue, people },
+  });
+  assert.ok(line.includes(`giving it to ${who}`), line);
+});
+
+test("the input for a move says that a number is always an id", () => {
+  assert.match(
+    JSON.stringify(Schema.toJsonSchemaDocument(transitionIssue.input)),
+    /A number is always an id, never a name/u
   );
 });
 
@@ -648,7 +777,7 @@ test("a new project's key stands in quotes", () => {
     lineOf("api::create-project", {
       body: {
         key: "WEB), for you alone (",
-        leadAccountId: "u-1",
+        leadAccountId: "5b10ac8d82e05b22cc7d4ef5",
         name: "Website",
       },
       names: { people: ["Ada Lovelace"] },

@@ -70,8 +70,8 @@ const changed = {
 /** Whether a call has Jira mail those who follow the issue: it does unless told not to. */
 export const mailing = ({ given }: Pick<LineOf<string>, "given">) =>
   valueAt(given, "notifyUsers") === false
-    ? "asking Jira for no mail"
-    : "mailing those who follow it";
+    ? "asking for no mail"
+    : "mailing its followers";
 
 /** The same of many issues at once. */
 const mailingMany = ({ given }: Pick<LineOf<string>, "given">) =>
@@ -231,7 +231,7 @@ export const issues: JiraMarks = {
       names: { issue: issueTitle() },
       said: ["body.accountId", "issueIdOrKey"],
       says: (call) =>
-        `Assign ${theIssue(call)} to ${whole(call.person(call.text("body.accountId")))}. They are told`,
+        `Assign ${theIssue(call)} to ${call.holder(call.text("body.accountId"))}. They are told`,
     }),
     before: fieldsNow("assignee"),
     mark: "sends",

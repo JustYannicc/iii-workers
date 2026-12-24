@@ -1,6 +1,6 @@
 // How an issue's fields show in the line a person reads: each by its name and its value, a custom
 // field by the name the call carries for it. What has no words refuses the call.
-import { cut, listAt, richText, valueAt, whole } from "atlassian";
+import { cut, listAt, quoted, richText, valueAt, whole } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
@@ -63,7 +63,7 @@ const fieldValue = (
     return undefined;
   }
   if (name === "accountId") {
-    return whole(call.person(held));
+    return call.holder(held);
   }
   return WORDS.has(name) ? whole(held) : undefined;
 };
@@ -76,7 +76,7 @@ type NamesOf = (call: LineOf<string>) => readonly string[];
  */
 const fieldsOf = (
   record: Schema.JsonObject,
-  names: readonly string[],
+  { most, names }: { readonly most: number; readonly names: readonly string[] },
   from: number,
   say: (held: Schema.Json) => string | undefined
 ) => {
@@ -88,7 +88,7 @@ const fieldsOf = (
         return name === undefined
           ? undefined
           : after(
-              `${whole(name)} (${field.replace(CUSTOM_ID, "id ")}) `,
+              `${quoted(name, most)} (${field.replace(CUSTOM_ID, "id ")}) `,
               say(held)
             );
       }
@@ -103,7 +103,9 @@ export const issueFields =
   (names: NamesOf): Show =>
   (value, call) =>
     isRecord(value)
-      ? fieldsOf(value, names(call), 0, (held) => fieldValue(held, call))
+      ? fieldsOf(value, { most: call.most, names: names(call) }, 0, (held) =>
+          fieldValue(held, call)
+        )
       : undefined;
 
 const OPERATIONS = new Set(["add", "remove", "set"]);
@@ -123,8 +125,11 @@ export const issueUpdates =
   (names: NamesOf, before: (given: Given) => number = () => 0): Show =>
   (value, call) =>
     isRecord(value)
-      ? fieldsOf(value, names(call), before(call.given), (changes) =>
-          eachOf(changes, (one) => change(one, call))?.join(", ")
+      ? fieldsOf(
+          value,
+          { most: call.most, names: names(call) },
+          before(call.given),
+          (changes) => eachOf(changes, (one) => change(one, call))?.join(", ")
         )
       : undefined;
 
@@ -139,8 +144,11 @@ export const manyIssues: Show = (value, call) => {
     return isRecord(issue) && hasOnly(issue, ["fields"]) && isRecord(fields)
       ? after(
           `${at + 1}. `,
-          fieldsOf(fields, call.names("fields"), before(at), (held) =>
-            fieldValue(held, call)
+          fieldsOf(
+            fields,
+            { most: call.most, names: call.names("fields") },
+            before(at),
+            (held) => fieldValue(held, call)
           )
         )
       : undefined;
@@ -153,7 +161,7 @@ export const customColumns = (given: Given) =>
   );
 
 /** The columns of a filter, custom ones by the names in the call. */
-export const columns: Show = (value, { names }) => {
+export const columns: Show = (value, { most, names }) => {
   const custom = customColumns({ body: { columns: value ?? null } });
   const said = eachOf(value, (column) => {
     if (!Predicate.isString(column)) {
@@ -161,7 +169,9 @@ export const columns: Show = (value, { names }) => {
     }
     const name = names("fields")[custom.indexOf(column)];
     if (isCustom(column)) {
-      return name === undefined ? undefined : `${whole(name)} (${column})`;
+      return name === undefined
+        ? undefined
+        : `${quoted(name, most)} (${column})`;
     }
     return whole(column);
   });
