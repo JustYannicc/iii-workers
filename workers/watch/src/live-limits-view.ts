@@ -35,7 +35,8 @@ const valid = (
   provider: Provider,
   name: Name,
   w: WindowReading,
-  observedAt: number
+  observedAt: number,
+  at: number
 ) =>
   w.kind === "quota" &&
   w.cadence === "fixed" &&
@@ -43,19 +44,26 @@ const valid = (
   w.unit === "basis_points" &&
   w.limit === limit &&
   w.periodMs === (name === "Session" ? session : week) &&
-  w.observedAt === observedAt &&
+  // Keys sharing a subscription are read apart. Each carries the oldest time.
+  (w.shared ? w.observedAt <= observedAt : w.observedAt === observedAt) &&
   // Claude gives no reset time until a limit is first used.
   (w.resetAt === null
     ? provider === "claude"
-    : w.resetAt <= observedAt + w.periodMs);
+    : w.resetAt <= at + w.periodMs + minute);
+
+// A provider's clock may run up to a minute ahead of ours. Only a window
+// that has just started shows it, so it must not hide the row.
+const withinPeriod = (w: WindowReading) =>
+  w.resetAt === null || w.periodMs === null
+    ? w
+    : { ...w, resetAt: Math.min(w.resetAt, w.observedAt + w.periodMs) };
 
 // Shared keys may repeat a balance, but must agree on all its terms.
 // Resolve aliases before pooling. Never rely on model or route order.
 const collect = (
   provider: Provider,
   routes: readonly RouteReading[],
-  at: number,
-  asOf: number
+  at: number
 ) => {
   const all = routes.filter(
     (r) => r.provider === provider && !withdrawnByAdmin(r)
@@ -68,7 +76,7 @@ const collect = (
   const rows = new Map<Name, WindowReading[]>();
   const buckets = new Map<string, WindowReading>();
   for (const models of accounts.values()) {
-    const first = consistentAccount(models, at, asOf);
+    const first = consistentAccount(models, at, at);
     if (!first || first.billing !== "quota") {
       continue;
     }
@@ -81,7 +89,7 @@ const collect = (
       const prior = buckets.get(w.bucket);
       if (
         seen.has(name) ||
-        !valid(provider, name, w, first.observedAt) ||
+        !valid(provider, name, w, first.observedAt, at) ||
         (prior && !sameCounter(prior, w))
       ) {
         return;
@@ -89,7 +97,7 @@ const collect = (
       seen.add(name);
       buckets.set(w.bucket, w);
       const members = rows.get(name) ?? [];
-      members.push(w);
+      members.push(withinPeriod(w));
       rows.set(name, members);
     }
     // Shared keys hold the same counters, so they are one subscription.
@@ -131,19 +139,15 @@ interface Pool {
   readonly buckets: ReadonlySet<string>;
 }
 
-const pools = (reading: Reading | undefined, through: number): Pool[] => {
-  if (
-    !reading ||
-    reading.regular !== true ||
-    reading.unavailable === true ||
-    reading.at > through ||
-    through - reading.at >= DEFAULT_MAX_SAMPLE_GAP_MS
-  ) {
+// Judge a capture at its own time. A reset in the seconds before the
+// boundary would otherwise remove a band and show itself.
+const pools = (reading: Reading | undefined): Pool[] => {
+  if (!reading || reading.regular !== true || reading.unavailable === true) {
     return [];
   }
   const result: Pool[] = [];
   for (const provider of ["claude", "codex"] as const) {
-    const group = collect(provider, reading.routes, reading.at, through);
+    const group = collect(provider, reading.routes, reading.at);
     if (!group) {
       continue;
     }
@@ -217,9 +221,9 @@ export const limitReport = ({
   ) {
     return;
   }
-  const current = pools(latest, latest?.at ?? now);
+  const current = pools(latest);
   const rows: LimitRow[] = [];
-  for (const prior of pools(closing, close)) {
+  for (const prior of pools(closing)) {
     if (since === undefined || !rolledOver(prior, since)) {
       rows.push({
         ...counts(prior),

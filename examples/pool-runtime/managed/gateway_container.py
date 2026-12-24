@@ -20,7 +20,7 @@ PROJECT = "com.docker.compose.project"
 SERVICE = "com.docker.compose.service"
 PUBLISH = {"8317/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18317"}]}
 PANELS = {"gateway::team::" + name for name in (
-    "pool", "health", "gauges", "claude-weeks", "tools", "usage", "forecast", "planning-status")}
+    "pool", "health", "gauges", "live-limits", "claude-weeks", "tools", "usage", "forecast", "planning-status")}
 ID = re.compile("[0-9a-f]{64}")
 
 

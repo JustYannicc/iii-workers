@@ -57,7 +57,7 @@ def reads(project, mode="young"):
                             timeout=15 + 25 * len(names))
     records = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
-        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|ready [0-9]{1,3}(?: [0-9]{1,3})?|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
+        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|waiting|ready [0-9]{1,3}(?: [0-9]{1,3})?|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
         if match and match[1] in names:
             print(line)
             records.append(match.groups())
@@ -65,6 +65,9 @@ def reads(project, mode="young"):
         print("SDK WorkerRegistered debug")
     figures = {"gauges": "ready 40", "forecast": "ready 2 3"} if mode == "complete" else {
         "gauges": "learning", "forecast": "learning"}
+    # Balances wait for a quarter-hour close that this pool has captured.
+    if ("live-limits", "waiting") in records:
+        figures["live-limits"] = "waiting"
     expected = [(name, figures.get(name, "ok")) for name in names]
     print("Panel client exit", result.returncode, "reports", len(records))
     assert result.returncode == 0 and records == expected

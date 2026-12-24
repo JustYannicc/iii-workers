@@ -133,3 +133,56 @@ test("an unused limit needs a full period of verified enrollment before live fig
   assert.deepEqual(cadences(start - hours), ["live", "quarter"]);
   assert.deepEqual(cadences(start - 7 * 24 * 60 * minute), ["live", "live"]);
 });
+
+test("a reset, a shared key or a provider clock just ahead never removes a band", () => {
+  const taken = start - 59_000;
+  const at = (resetAt: number) => {
+    const a = route(taken, [5500, 3500]);
+    const closing = sample(taken, [
+      {
+        ...a,
+        windows: a.windows.map((w, i) => (i ? w : { ...w, resetAt })),
+      },
+    ]);
+    return limitReport({
+      closing,
+      latest: undefined,
+      close: start,
+      now: start,
+      since: undefined,
+      reserve: 0.2,
+    });
+  };
+  const after = at(start + 1000);
+  assert.equal(after?.rows.length, 2);
+  assert.deepEqual(at(start), after);
+  assert.deepEqual(at(start - 1000), after);
+
+  const early = route(start - 3000, [1000, 1000]);
+  const windows = early.windows.map((w) => ({ ...w, shared: true }));
+  const first = { ...early, windows };
+  const second = { ...first, account: "second key", observedAt: start };
+  const other = route(start, [1000, 1000], "other");
+  assert.deepEqual(
+    snapshot([first, second, other]).rows.map((r) => [r.measured, r.total]),
+    [
+      [2, 2],
+      [2, 2],
+    ]
+  );
+
+  const plain = route(start, [0, 0]);
+  const ahead = (ms: number) =>
+    snapshot([
+      {
+        ...plain,
+        windows: plain.windows.map((w) => ({
+          ...w,
+          resetAt: start + (w.periodMs ?? 0) + ms,
+        })),
+      },
+    ]).rows;
+  assert.equal(ahead(0).length, 2);
+  assert.deepEqual(ahead(minute), ahead(0));
+  assert.deepEqual(ahead(minute + 1), []);
+});
