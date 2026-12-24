@@ -104,6 +104,7 @@ import {
   signsInAlike,
 } from "./suite-replaced.ts";
 import { keyName, TokenStore } from "./token-store.ts";
+import { whyNotTools } from "./tool-rules.ts";
 import { isWebSession } from "./web-accounts.ts";
 import { withingsProfile } from "./withings-oauth.ts";
 
@@ -759,6 +760,7 @@ const whyNotParts = (service: Service): Said | undefined =>
   whyNotRenewalRefused(service) ??
   whyNotCheck(service) ??
   whyNotSwitch(service) ??
+  whyNotTools(service) ??
   whyNotWords(service);
 
 /** Why a service's description cannot be taken, if it cannot. */

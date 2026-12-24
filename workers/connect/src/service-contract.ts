@@ -7,6 +7,7 @@
 // `AccountNotFound`, `AnswerTooLarge`, `ServiceUnavailable`, `SignInRequired`).
 import * as Schema from "effect/Schema";
 
+import { MayHaveRun } from "./may-have-run.ts";
 import { SaidReason, SaidSpec } from "./said-spec.ts";
 
 /** A lowercase name of letters, digits and dashes, at most 32 long. */
@@ -79,12 +80,16 @@ export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()(
   "ServiceUnavailable",
   {
+    may_have_run: MayHaveRun,
     reason: SaidReason,
     said: Schema.optionalKey(SaidSpec),
     service: Schema.String,
   }
 ) {
   override get message() {
+    if (this.may_have_run === true) {
+      return `${this.service} gave no clear answer, so it may have been done all the same: ${this.reason} Look before trying again.`;
+    }
     return `${this.service} could not be reached, and the saved sign-in was kept: ${this.reason}`;
   }
 }
@@ -122,6 +127,7 @@ export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
     // The service's machine code, when its description declares it among its errors; other
     // when it is not one of them. What a worker branches on, never the service's words.
     code: Schema.optionalKey(Schema.String),
+    may_have_run: MayHaveRun,
     reason: SaidReason,
     // Beside the reason, which holds connect's own words alone.
     redirected_to: Schema.optionalKey(
@@ -149,7 +155,11 @@ export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
       this.redirected_to === undefined
         ? ""
         : ` It leads to ${this.redirected_to}.`;
-    return `${this.service} answered HTTP ${this.status}${code}: ${this.reason}${to}`;
+    const happened =
+      this.may_have_run === true
+        ? ". It may have been done all the same: look before trying again."
+        : "";
+    return `${this.service} answered HTTP ${this.status}${code}: ${this.reason}${to}${happened}`;
   }
 }
 

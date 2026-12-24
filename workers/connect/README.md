@@ -259,6 +259,7 @@ A refusal, and a limit with no more left than the setting `limit_warning_percent
 | `connect::request` | One HTTP request to a service's API as an account; for an Amazon device sign-in, `site` picks one of the description's stores. Only the service's own worker may ask, or one listed beside it in `CONNECT_SENDERS` (`NotOwner` for any other, before any account is read); a service only its own worker reads (`auth.read_by: "owner"`) takes no list. With `redirects: "away"` a redirect within the service is not followed but named in the answer's `redirect`, for a worker whose rules for a path hold for that one too. A request that changes something follows none out of the service, unless it says `redirects: "result"` |
 | `connect::request-exact` | One `GET` as one account named by its id, to one named host, following no redirect, or `ExactAccountRefused` (see **One exact account** below), asked by the same workers as `connect::request`; for service workers through the kit, not for agents |
 | `connect::request-secret` | `connect::request` for the answers that hold key material, at the paths the description names in `api.secret_answers` (an Audible download's voucher): the same input and answer, and it refuses every other path, as `connect::request` refuses those. It answers only the worker that registered the service (`NotOwner` for any other, or a call that names no worker, before any account or token is read), as `connect::accounts::device` does. It registers unobservable, so the engine gives no observer its input or answer, and it is denied to agents in connect's permissions and agent-guard's defaults: the key material is for the service worker's own SDK. The kit (`send`, `download`) picks it by the path a worker declares |
+| `connect::call-tool` | One call of a tool of a service's own MCP server as an account (see [Tools of the service's own](#tools-of-the-services-own)), asked by the same workers as `connect::request` and refused to any other before any account is read. It answers `{ structured?, content }`, registers unobservable, and is denied to agents. No account has the sign-in it needs yet, so today every call ends in `SignInRequired` and nothing is sent |
 | `connect::services::register` | A service worker declaring its service. Its id belongs to one worker for good (see Who owns a service); another worker's registration is refused |
 | `connect::services::remove` | Forget the description of a service no worker serves, for connect itself, a `browser:` caller (connect's page, and any other console page or client that names itself `browser:`, as the gap under Services whoever runs the engine declares says) and the service's own worker alone (`NotOwner` for any other caller, a call that names no worker included). Its owner and accounts stay; what it delivered is taken back |
 | `connect::accounts::replace-consent` | The Connections page's alone (`callers: "app"`, denied to agents): a consent to replace the key someone else keeps where one declared copy goes, for the service and the account, usable once within five minutes by the paste or sign-in in iii's browser that presents it, for that copy's name alone. Answers only its id |
@@ -1383,6 +1384,56 @@ Every address in a description must be HTTPS, or `localhost`.
 
 Not supported yet, and worth a line under "Needs from Connect" in a service's pull request when it needs one: a second origin that takes the same token (Slack's `files.slack.com`), turning PKCE off for a provider that refuses it, and request signing other than AWS's (HMAC, Amazon's ADP).
 
+### Tools of the service's own
+
+Some services want an agent to go through the service's own MCP server instead of its API, because the server asks the person before it sends or deletes. `api.tools` names that server and the tools the service's worker calls there; the worker keeps its functions, their inputs and their answers.
+
+```ts
+api: {
+  base_url: "https://api.notes.example.com",
+  tools: {
+    url: "https://tools.notes.example.com/mcp/v1",
+    names: ["search", "send"],
+    day: { time_zone: "America/Los_Angeles", most: 5000, counts: { search: 10 } },
+    errors: { … },
+  },
+},
+```
+
+```ts
+const tools = defineTools(service.service, { search: "reads", send: "once" }); // connect/tools
+tools.callTool("send", { account, arguments: { id } }); // { structured?, content }
+```
+
+- **Where it goes.** Stateless MCP over HTTP (protocol 2026-07-28), one request a call, to `url` alone: an HTTPS address without a query. No redirect is followed, within the service either, which is stricter than `connect::request`. A tool `names` does not hold is refused before any account is read.
+- **As whom.** A sign-in for tools of its own, beside the account's (`src/tool-sign-in.ts`), since such a server may take only an app marked for agents. Connect cannot make one yet, so no account has it and nothing is sent. The account's ordinary sign-in is never used instead.
+- **What a failure says.** Each says whether anything can have been done. `may_have_run: true` means that it went out and may have been done: look before trying again. Connect never sends such a call again, and neither does the kit.
+
+| What happened | Failure | `may_have_run` |
+| --- | --- | --- |
+| No sign-in for tools, or it ended | `SignInRequired` |  |
+| The service wants to ask the person first | `ToolRefused`, `by: "question"`: connect tells the service that it can show no form, so the service refuses. Once questions can be shown it is `QuestionOpen` with the question's number |  |
+| The person said no, or an administrator blocks it | `ToolRefused`, `by: "person"` or `"administrator"` |  |
+| The server no longer lists the tool | `ToolRefused`, `by: "gone"` |  |
+| Connect's own count says that the day's calls are spent | `ToolRefused`, `by: "limit"`, with `renews_at` |  |
+| The service says that a limit is reached (HTTP 429, or a code `errors.limit` names) | `ToolRefused`, `by: "limit"`, `renews_at` when it says it | yes |
+| Any other refusal with a 4xx | `ServiceRefused` with its `status` and declared `code` |  |
+| A refusal nobody can classify, a redirect | `ServiceRefused` | yes |
+| No clear answer: the connection broke, a 5xx, the deadline | `ServiceUnavailable` | yes |
+| No connection was made | `ServiceUnavailable` |  |
+
+A tool that only `reads` changes nothing, so the kit leaves `may_have_run` off its failures.
+
+- **A 401** says that nothing was done, so the sign-in is renewed and the call sent once more, only as the very sign-in it began with: if another one took its place meanwhile the call fails and nothing is sent. One deadline of 22 seconds holds everything a call does, shorter than its caller waits.
+- **Never the API instead.** No failure leads there. `byRoute({ api, tools })` chooses a function's way before anything is asked. It is the API everywhere, and nothing but a test changes that.
+- **How a refusal is read.** `errors.at` names where a failed result holds the server's machine code, `errors.codes` which count, `errors.person`, `administrator` and `limit` which of them mean what, `errors.status_at` the HTTP status it stands for. For a server that may leave its code out, `texts` holds its whole English sentence, compared exactly. None of its words are passed on.
+- **Counting.** Calls are counted per service, account (by id) and tool, for the day of `day.time_zone`, a tool in `day.counts` as so many, and kept in iii's state worker under `connect.tool-calls`. Past `day.most`, all accounts together, nothing more is sent. The count is connect's own: it does not know what the same app was used for elsewhere.
+- **What a description may not say.** Tools are for a service people sign in to with OAuth. A field `api.withhold` removes from every answer cannot be found in the text a tool answers, so such a service declares no tools; `withhold` entries for a path do not reach tool answers.
+
+**A function may run twice.** A service can ask the person in the middle of a function, and the function then runs again from its start. So each tool is marked by what doing it again means: `reads`, `repeatable` (a second time changes nothing more, such as setting a label) or `once` (sending, creating). Within one invocation nothing is sent after a `once` tool went out, unless its failure says that nothing was done, and a `once` tool never runs beside another call. Anything else is a fault of the worker: it is said in its log and dies before it is sent.
+
+**Testing it.** `toolStandIn({ tools, published, answer })` from `connect/testing` serves `connect::call-tool` with connect's own code against a stand-in of the server, which holds every call to the service's published schemas and its headers; assert that `faults` is empty. `toolReply` has its answers: a result, an event stream, a question, a refusal, a broken connection. `await askedAtEveryStep(contract, input, { answer, published, tools, world })` runs the function once for each of its tool calls with the service asking before that call, runs it again, and throws when a `once` tool is done twice. `pnpm check:worker` wants it for every function that calls tools. The schemas are a snapshot of what the server lists without a sign-in: `pnpm tool-schemas` writes it, `pnpm tool-schemas --check` says where the live list differs. `workers/gmail/tests/tools.test.ts` shows all of it.
+
 ## A person's secret in a request, and an answer's secret kept
 
 Some requests must carry a secret the person holds, and some answers hand one back: gmail's `send-as::smime::insert` uploads a PKCS#12 file and its password, google-admin's `users::create` sends a password, gitlab's token creation gets back a token that should go straight to the secret store. connect carries these as inputs, built so that no caller can name a secret at all: what went wrong in `link` (a caller naming any secret connect can read, sent wherever the caller pointed) cannot happen here.
@@ -1416,6 +1467,8 @@ A request goes out as an account only for the service's own worker, or one liste
 | `src/oauth.ts` | Discovery, client registration, the code exchange and renewal, on `oauth4webapi` |
 | `src/grant.ts`, `src/credentials.ts` | The sign-in as it is stored, keys, and the one place a credential is handed out and renewed |
 | `src/api.ts`, `src/request-headers.ts` | Requests as an account, pinned to the service's origin, and the protocol headers a service declares |
+| `src/tool-call.ts`, `src/tool-wire.ts`, `src/tool-answer.ts`, `src/tool-sign-in.ts`, `src/tool-counts.ts`, `src/tool-questions.ts` | Calling a service's own tools: the door, one exchange, what an answer means, the sign-in for tools and the day's count, and the seam for a service's questions, which nothing fills yet |
+| `src/tool-kit.ts`, `src/tool-failures.ts`, `src/service-tools.ts`, `src/tool-rules.ts`, `src/testing/tools.ts`, `src/testing/tool-server.ts` | What a worker calls tools with (`connect/tools`, `connect/tool-contract`), what `api.tools` holds and must be, and the stand-ins |
 | `src/code-sign-in.ts`, `src/saving-sign-in.ts` | A sign-in by code started on its row on Connections, and saving one the person approved |
 | `src/github-cli.ts`, `src/github-sign-in.ts`, `src/github-tokens.ts` | Signing in to GitHub with `gh`: running it for a code and a token, saving the account, and ending a token nobody uses at GitHub |
 | `src/pin-sign-in.ts`, `src/pin-route.ts`, `src/json-pointer.ts` | A sign-in by code (`auth.type: "pin"`): the code, the asks for the token and the saved account, its page, and reading an answer by JSON pointer |

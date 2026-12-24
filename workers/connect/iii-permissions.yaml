@@ -66,6 +66,9 @@ rules:
   # A read as one exact account, which another worker chose and checked. An agent uses the service
   # worker's own functions, as with connect::request.
   - "!connect::request-exact"
+  # A service's own tools, called for its worker, which asks the person before one that sends. An
+  # agent uses the service worker's functions.
+  - "!connect::call-tool"
   # The pages a browser opens through iii's http worker. Called as a function, the caller sets
   # every header itself, so a page also refuses any caller but the http worker.
   - "!connect::pages::*"

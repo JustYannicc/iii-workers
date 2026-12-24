@@ -13,10 +13,12 @@ import {
   AccountNotFound,
   AnswerTooLarge,
   RedirectHost,
+  ServiceRefused,
   ServiceUnavailable,
   SignInRequired,
   slug,
 } from "./service-contract.ts";
+import { ServiceTools } from "./service-tools.ts";
 import {
   Answers,
   AskedField,
@@ -31,6 +33,7 @@ import {
   TabId,
   Text,
 } from "./step-shapes.ts";
+import { QuestionOpen, ToolRefused } from "./tool-failures.ts";
 import { ToolInUse } from "./tool-shapes.ts";
 
 export {
@@ -1315,6 +1318,7 @@ export const Service = Schema.Struct({
           "Paths whose answers hold key material only the service's own worker uses, such as a download's voucher: connect::request refuses them and connect::request-secret, which no observer sees, sends only them. Each names its endpoints as a withhold entry's path does (every path that starts with its segments, * for any one segment), starts with / and holds no .., // or %.",
       })
     ),
+    tools: Schema.optionalKey(ServiceTools),
   }),
   auth: Schema.Union([
     OAuth2,
@@ -5630,6 +5634,47 @@ export const requestSecret = defineFunction({
   output: request.output,
   returnsCredential:
     "the service worker that asked, for key material only its own SDK uses, such as an Audible voucher; never an agent",
+});
+
+/**
+ * `connect::call-tool`: `connect::request` for a service whose worker calls the tools of the
+ * service's own MCP server. The engine lets no observer see its input or output: arguments and
+ * answers are what the person wrote and reads. It never falls back to the service's API. Not for
+ * agents.
+ */
+export const callTool = defineFunction({
+  description:
+    "Calls one tool of a service's own MCP server as one of its accounts, for the service's own worker. The sign-in for tools is added here and goes to the one address the description names (api.tools). A failure says whether anything can have been done (may_have_run), and connect never sends a call again after one that may have. Only the workers that may ask connect::request for the service may ask this (NotOwner for any other, before any account is read); its kit (connect/tools) calls it. Never for agents.",
+  error: Schema.Union([
+    ...RequestFailure.members,
+    NotOwner,
+    ServiceRefused,
+    ToolRefused,
+    QuestionOpen,
+  ]),
+  id: "connect::call-tool",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    arguments: Schema.Record(Schema.String, Schema.Unknown).annotate({
+      description: "The tool's arguments, as its input schema has them.",
+    }),
+    service: ServiceId,
+    tool: Schema.String.annotate({
+      description:
+        "One of the names the service's api.tools lists. Any other is refused before anything is sent.",
+    }),
+  }),
+  observable: false,
+  output: Schema.Struct({
+    content: Schema.Array(Schema.Unknown).annotate({
+      description: "The answer's content blocks, as the service wrote them.",
+    }),
+    structured: Schema.optionalKey(
+      Schema.Unknown.annotate({
+        description: "The answer as data, when the tool gives it.",
+      })
+    ),
+  }),
 });
 
 /** A request's body as iii's http worker hands it over: a stream connect reads once, as text. */

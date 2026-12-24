@@ -64,6 +64,11 @@
         ],
         "overrides": [
           {
+            // connect: an MCP server may answer a tool call as an event stream.
+            "include": ["workers/connect/src/tool-answer.ts"],
+            "options": { "allowedUnstableApis": ["effect/encoding/Sse"] }
+          },
+          {
             // Bound a job on the single PostgreSQL session it opened.
             "include": ["packages/iii-effect-adapters/src/managed-postgres.ts"],
             "options": {
