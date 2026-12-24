@@ -1,90 +1,31 @@
 // The socket the service that runs GitHub's jobs asks for a runner's registration on
 // (src/github-runner-socket.ts): only for a private repository that is switched on, and never the
-// login. The socket itself is tested in github-socket.test.ts.
+// login. The socket itself is tested in guarded-socket.test.ts, whose login it is in
+// github-login.test.ts.
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import { IncomingMessage, request } from "node:http";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { existsSync } from "node:fs";
 
-import { Effect, Fiber, Schema } from "effect";
-import { waitFor } from "iii-effect";
-import { onTestFinished, test } from "vitest";
+import { Effect, Fiber } from "effect";
+import { test } from "vitest";
 
 import { accountsOf } from "../src/accounts.ts";
+import { Declared } from "../src/declared-entries.ts";
 import { removeAccountLive } from "../src/functions.ts";
 import { listenForRunners } from "../src/github-runner-socket.ts";
-import { listenForLogin } from "../src/github-socket.ts";
 import { registrationOf } from "./github-cli-stand-in.ts";
-import { FIRST, world } from "./github-sign-in-world.ts";
+import { FIRST } from "./github-sign-in-world.ts";
 import { recordingTracer } from "./listed-world.ts";
-
-const JOBS = "Ada/jobs";
-const NUMBER = 4711;
-const LIST = JSON.stringify({ [JOBS]: NUMBER });
-const LOOK = `GET /repos/${JOBS}`;
-const REGISTER = `POST /repos/${JOBS}/actions/runners/registration-token`;
-
-const readAnswer = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
-);
-
-const ask = (
-  at: string,
-  body = JSON.stringify({ repository: JOBS }),
-  url = "/runner-registration",
-  method = "POST"
-) =>
-  Effect.promise(async () => {
-    const asked = request({ method, path: url, socketPath: at });
-    asked.end(body);
-    const [answer] = Schema.decodeUnknownSync(
-      Schema.Tuple([Schema.instanceOf(IncomingMessage)])
-    )(await once(asked, "response"));
-    let text = "";
-    for await (const chunk of answer.setEncoding("utf-8")) {
-      text += String(chunk);
-    }
-    return { body: readAnswer(text), status: answer.statusCode };
-  });
-
-/** Waits until the socket is there with its mode. */
-const ready = (at: string) =>
-  waitFor(
-    "the socket",
-    Effect.sync(() => existsSync(at) && statSync(at).mode % 0o1000 === 0o660)
-  );
-
-const refusal = (error: string, status: number) => ({
-  body: { error },
-  status,
-});
-
-const opened = async (connected = true) => {
-  const made = await world();
-  made.github.repositories.set(NUMBER, { full_name: JOBS, private: true });
-  if (connected) {
-    await made.connect();
-  }
-  const folder = mkdtempSync(path.join(tmpdir(), "ghr-"));
-  onTestFinished(() => {
-    rmSync(folder, { force: true, recursive: true });
-  });
-  const at = path.join(folder, "runner.sock");
-  /** Runs `then` while connect listens there. */
-  const during = async <A>(then: Effect.Effect<A>, list = LIST) =>
-    await made.run(
-      Effect.scoped(
-        Effect.gen(function* listening() {
-          yield* listenForRunners(at, list).pipe(Effect.forkScoped);
-          yield* ready(at);
-          return yield* then;
-        })
-      )
-    );
-  return { ...made, at, during };
-};
+import {
+  ask,
+  JOBS,
+  LIST,
+  LOOK,
+  NUMBER,
+  opened,
+  ready,
+  refusal,
+  REGISTER,
+} from "./runner-socket-world.ts";
 
 test("it gives what registers a runner at a private repository that is switched on, and logs neither that nor the login", async () => {
   const { at, during, github, lines } = await opened();
@@ -207,65 +148,6 @@ test("a login GitHub ended is said, and marks its account so the page asks for a
   assert.ok(lines.some((line) => line.includes("no longer takes the login")));
 });
 
-test("it opens no socket in the folder where the login is handed out, and leaves that one alone", async () => {
-  const { at, lines, run } = await opened();
-  const loginAt = path.join(path.dirname(at), "github.sock");
-  const answered = await run(
-    Effect.scoped(
-      Effect.gen(function* both() {
-        yield* Effect.all([
-          listenForLogin(loginAt).pipe(Effect.forkScoped),
-          listenForRunners(at, LIST, loginAt).pipe(Effect.forkScoped),
-        ]);
-        yield* waitFor(
-          "the refusal",
-          Effect.sync(() =>
-            lines.some((line) => line.includes("another socket's"))
-          )
-        );
-        yield* ready(loginAt);
-        return yield* ask(loginAt, JSON.stringify({ right: "read" }), "/token");
-      })
-    )
-  );
-  assert.deepEqual(answered, { body: { token: FIRST }, status: 200 });
-  assert.equal(existsSync(at), false);
-});
-
-test("in folders of their own both sockets answer, each only its own question", async () => {
-  const one = await opened();
-  const folder = mkdtempSync(path.join(tmpdir(), "ghl-"));
-  onTestFinished(() => {
-    rmSync(folder, { force: true, recursive: true });
-  });
-  const loginAt = path.join(folder, "github.sock");
-  const right = JSON.stringify({ right: "read" });
-  const answers = await one.run(
-    Effect.scoped(
-      Effect.gen(function* both() {
-        yield* Effect.all([
-          listenForLogin(loginAt).pipe(Effect.forkScoped),
-          listenForRunners(one.at, LIST, loginAt).pipe(Effect.forkScoped),
-        ]);
-        yield* ready(loginAt);
-        yield* ready(one.at);
-        return yield* Effect.all([
-          ask(one.at),
-          ask(loginAt, right, "/token"),
-          ask(one.at, right, "/token"),
-          ask(loginAt),
-        ]);
-      })
-    )
-  );
-  assert.deepEqual(answers, [
-    { body: registrationOf(JOBS), status: 200 },
-    { body: { token: FIRST }, status: 200 },
-    refusal("bad-request", 400),
-    refusal("bad-request", 400),
-  ]);
-});
-
 test("whatever else GitHub answers is said as GitHub's, once in the log, without what it answered", async () => {
   const { at, during, github, lines } = await opened();
   const secret = registrationOf(JOBS).token;
@@ -288,6 +170,44 @@ test("whatever else GitHub answers is said as GitHub's, once in the log, without
   }
   assert.ok(!lines.some((line) => line.includes(secret)));
   assert.ok(!lines.some((line) => line.includes(FIRST)));
+});
+
+test("why connect cannot say whose login it is is logged once, however often it is asked, and that it works again", async () => {
+  const { at, during, lines } = await opened();
+  await during(
+    Effect.gen(function* often() {
+      const { outcomes } = yield* Declared;
+      const kept = [...outcomes];
+      outcomes.clear();
+      for (let asked = 0; asked < 5; asked += 1) {
+        assert.deepEqual(yield* ask(at), refusal("github", 502));
+      }
+      for (const [index, outcome] of kept) {
+        outcomes.set(index, outcome);
+      }
+      assert.equal((yield* ask(at)).status, 200);
+    })
+  );
+  const said = (words: string) =>
+    lines.filter((line) => line.includes(words)).length;
+  assert.equal(said("not taken yet"), 1);
+  assert.equal(said("at ada/jobs works again"), 1);
+});
+
+test("with the state worker away it says that there is no registration now", async () => {
+  let away = false;
+  const { at, during } = await opened(
+    true,
+    {},
+    {
+      intercept: (asked, proceed) =>
+        away && asked.functionId.startsWith("state::")
+          ? Effect.die(new Error("state away"))
+          : proceed,
+    }
+  );
+  away = true;
+  assert.deepEqual(await during(ask(at)), refusal("github", 502));
 });
 
 test("the log says of each repository by itself what changed, and nothing while nobody is connected", async () => {

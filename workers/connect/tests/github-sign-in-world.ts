@@ -17,7 +17,7 @@ import { startGitHub } from "./github-cli-stand-in.ts";
 import { makeWorld, open } from "./harness.ts";
 import type { Intercept, World, WorldOptions } from "./harness.ts";
 
-type InWorld = Layer.Success<World["layer"]>;
+export type InWorld = Layer.Success<World["layer"]>;
 
 export const SCOPES = ["repo", "workflow", "admin:org", "notifications"];
 /** A made-up token of the kind gh gets. */
