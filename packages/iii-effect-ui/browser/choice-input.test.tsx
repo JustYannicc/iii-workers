@@ -1,6 +1,6 @@
-import { useState } from "react";
 // console-blocks' text field with a list, in Chrome: what the opened list shows, which a DOM without
 // layout never opens.
+import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
