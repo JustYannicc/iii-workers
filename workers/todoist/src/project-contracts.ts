@@ -93,8 +93,11 @@ export const updateProject = defineFunction({
   output: Schema.Struct({
     ...Project.fields,
     before: replaced({
+      color: Schema.optionalKey(Schema.String),
       description: Schema.optionalKey(Schema.String),
+      is_favorite: Schema.optionalKey(Schema.Boolean),
       name: Schema.optionalKey(Schema.String),
+      view_style: Schema.optionalKey(Schema.String),
     }),
   }),
 });
@@ -112,7 +115,7 @@ const UNARCHIVE = "todoist::projects::unarchive";
 const UNARCHIVE_SHARED = "todoist::projects::unarchive-shared";
 
 export const archiveProject = defineFunction({
-  description: `Archives one personal project of a Todoist account that has no project below it and is below none, for the person alone: others it is shared with keep it, and ${UNARCHIVE} brings it back. A workspace's, which would go away for others too, and one Todoist does not say it of, fail with AsksFirst, changing nothing: ${ARCHIVE_SHARED} does that. So does one with projects below it, or that is below another and would lose its place: ${ARCHIVE_WHOLE} does that. When Todoist's list does not tell what is below it, nothing is changed either.`,
+  description: `Archives one personal project of a Todoist account that has no project below it and is below none, for the person alone: others it is shared with keep it, and ${UNARCHIVE} brings it back. A workspace's, which would go away for others too, and one Todoist does not say it of, fail with AsksFirst, changing nothing: ${ARCHIVE_SHARED} does that. So does one with projects below it, or that is below another and would lose its place: ${ARCHIVE_WHOLE} does that. When Todoist's list does not tell what is below it, or others are below one it does not say whose it is, nothing is changed either.`,
   error: Schema.Union([Failure, AsksFirst]),
   id: ARCHIVE,
   input: ById,
@@ -121,7 +124,7 @@ export const archiveProject = defineFunction({
 });
 
 /** The longest name, in quotes, that a line saying who loses the project has room for. */
-const NAME_SHOWN = 116;
+const NAME_SHOWN = 108;
 
 export const archiveSharedProject = defineFunction({
   approvalDescribe: describeId({ id: ARCHIVE_SHARED }),
@@ -154,7 +157,7 @@ export const archiveWholeProject = defineFunction({
 });
 
 export const unarchiveProject = defineFunction({
-  description: `Brings one archived personal project of a Todoist account back, for the person alone and without what was below it: it becomes a project below no other, and the projects archived with it stay archived. A workspace's, which others would see again, and one Todoist does not say it of, fail with AsksFirst, changing nothing: ${UNARCHIVE_SHARED} does that.`,
+  description: `Brings one archived personal project of a Todoist account back, for the person alone and without what was below it: it becomes a project below no other, and the projects archived with it stay archived. One that is not archived is refused. A workspace's, which others would see again, and one Todoist does not say it of, fail with AsksFirst, changing nothing: ${UNARCHIVE_SHARED} does that.`,
   error: Schema.Union([Failure, AsksFirst]),
   id: UNARCHIVE,
   input: ById,

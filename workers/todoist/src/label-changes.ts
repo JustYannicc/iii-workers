@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { isLabel, wordsBefore } from "./approved.ts";
+import { isLabel, was } from "./approved.ts";
 import {
   createLabel,
   deleteLabel,
@@ -53,7 +53,7 @@ export const updateLabelLive = implement(
   updateLabel,
   ({ account, id, ...fields }) =>
     Effect.gen(function* updating() {
-      const before = yield* wordsBefore(fields, ["name"], labelAt(account, id));
+      const now = yield* labelAt(account, id);
       const changed = yield* todoist
         .send({
           account,
@@ -63,7 +63,14 @@ export const updateLabelLive = implement(
           path: "/api/v1/labels/{label}",
         })
         .pipe(todoist.as(Label));
-      return { ...changed, ...before };
+      return {
+        ...changed,
+        before: given({
+          color: was(fields, "color", now.color),
+          is_favorite: was(fields, "is_favorite", now.is_favorite),
+          name: was(fields, "name", now.name),
+        }),
+      };
     })
 );
 

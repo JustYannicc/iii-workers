@@ -146,15 +146,55 @@ test("changing a task's labels or its date hands the whole list and the old date
   assert.deepEqual(moved.success.before, { due: TASK.due });
 });
 
-test("changing nothing a task says reads nothing first", async () => {
+test("changing a task's priority hands the old one back, and nothing that stayed", async () => {
   const { run, sent } = withConnect({ body: TASK, status: 200 });
   const result = await run(call(updateTask, { id: "t1", priority: 4 }));
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.equal(result.success.before, undefined);
+  assert.deepEqual(result.success.before, { priority: 1 });
   assert.deepEqual(
     sent.map(({ body, method }) => [method, body]),
-    [["POST", { priority: 4 }]]
+    [
+      ["GET", undefined],
+      ["POST", { priority: 4 }],
+    ]
   );
+});
+
+test.each([
+  ["2026-12-24", { due_date: "2026-12-24" }],
+  ["2026-12-24T09:00:00", { due_datetime: "2026-12-24T09:00:00" }],
+  // As Todoist writes a time in its own answers, which is what a caller gives back.
+  [
+    "2016-12-06T13:00:00.000000Z",
+    { due_datetime: "2016-12-06T13:00:00.000000Z" },
+  ],
+])(
+  "the date %s goes out in the field Todoist has for it",
+  async (due_date, body) => {
+    const { run, sent } = withConnect({ body: TASK, status: 200 });
+    await run(call(updateTask, { due_date, id: "t1" }));
+    await run(call(createTask, { content: "Water them", due_date }));
+    assert.deepEqual(
+      sent.filter(({ method }) => method === "POST").map((one) => one.body),
+      [body, { content: "Water them", ...body }]
+    );
+  }
+);
+
+test("a task that was not due says so, and is made so again with no date", async () => {
+  const { run, sent } = withConnect({
+    body: { ...TASK, due: null },
+    status: 200,
+  });
+  const result = await run(
+    call(updateTask, { due_string: "tomorrow", id: "t1" })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, { due: null });
+  const back = await run(call(updateTask, { due_string: "no date", id: "t1" }));
+  assert.ok(back._tag === "Success", JSON.stringify(back));
+  assert.equal(back.success.due, null);
+  assert.deepEqual(sent.at(-1)?.body, { due_string: "no date" });
 });
 
 test("an answer Todoist refuses reaches the caller as a typed failure with its status", async () => {
@@ -215,16 +255,30 @@ test.each([
   ["got it with this change", null, "u-jane"],
   ["took it from somebody else", "u-ben", "u-jane"],
 ])("a changed task whose holder %s", async (_, before, given_to) => {
-  const { run } = withConnect(({ method }) => ({
-    body: {
-      ...TASK,
-      responsible_uid: method === "GET" ? before : "u-jane",
-    },
-    status: 200,
-  }));
+  const events: string[] = [];
+  const { run } = withConnect(
+    ({ method }) => ({
+      body: {
+        ...TASK,
+        responsible_uid: method === "GET" ? before : "u-jane",
+      },
+      status: 200,
+    }),
+    {
+      onEvent: (event) => {
+        events.push(JSON.stringify(event));
+      },
+    }
+  );
   const result = await run(
     call(updateTask, { content: "Call +Jane", id: "t1" })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.given_to, given_to);
+  assert.ok(events.length > 0);
+  assert.equal(
+    events.some((event) => event.includes("given_to_someone")),
+    given_to !== undefined
+  );
+  assert.doesNotMatch(events.join("\n"), /u-jane|u-ben/u);
 });

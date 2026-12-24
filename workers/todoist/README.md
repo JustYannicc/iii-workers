@@ -57,13 +57,23 @@ The `-shared` function beside each of those three does it there, once per call t
 
 What reaches a person, lets others see something, or takes something others share away for good, is a send (`onBehalf: "sends"`, marked **asks** below): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and sends nothing. An id says nothing to a person, so each of those calls also carries what the thing is called now: `name_now`, `task_now`, the names of every project below one (`sub_projects`), how many open tasks are below one (`sub_tasks`) or in a section (`open_tasks`), who sees a project, or will (`visibility_now`), or how a comment begins, how much follows and the file attached to it (`starts_with`, `more_characters` and `file_name`, as `todoist::comments::get` gives them). The person reads it, and the worker checks it against Todoist before it changes anything. The gate shows 256 characters of a line, so a long text is shortened there, with what the call does first; the name and email of who gets a task are never shortened, and `todoist::tasks::assign` refuses the few that are too long to show. Put these functions in approval-gate's `always_ask`.
 
-Every other write can be taken back and runs without asking, though others in a shared project may notice it. An update that replaces a name, a text, notes, a task's labels (all of them) or its date hands the old one back as `before`, empty where there was none: give it back to undo the change. An answer that is lost loses them too, so read the thing first when its old words matter. Todoist documents the empty text as clearing a filter's notes and `null` as clearing a section's, which this worker sends for an empty text; for the notes of a project or a task it does not say, so look at the `description` in the answer. A comment cannot be made empty.
+Every other write can be taken back and runs without asking, though others in a shared project may notice it. An update hands back what it replaced as `before`, a text empty where there was none: give it back to undo the change. An answer that is lost loses it too, so read the thing first when that matters, and look whether the change happened before making it again.
+
+An old date takes some care, since `before.due` has Todoist's own words, and "tomorrow" is another day by the time they are given back:
+
+- One that does not repeat goes back as `due_date`, with the `date` it had. One with a time in a zone of its own keeps its moment and takes the person's zone.
+- One that repeats goes back as `due_string`, its `string` with the day it was due: `every friday starting 25 Dec 2026`. The `date` alone would end the repeating. Look at the `due` in the answer: `starting` is English, and Todoist does not say what it makes of it beside words in another language, or of a day that has passed already.
+- A task that was not due (`null`) goes back as `due_string: "no date"`, which [Todoist's own SDK](https://github.com/Doist/todoist-sdk-typescript) documents for clearing a date. Leaving the date out leaves it as it is.
+
+Completing a task that repeats moves it to its next date, which reopening does not undo, so `todoist::tasks::close` hands the old date back the same way.
+
+Todoist documents the empty text as clearing a filter's notes and `null` as clearing a section's, which this worker sends for an empty text; for the notes of a project or a task it does not say, so look at the `description` in the answer. A comment cannot be made empty.
 
 Three functions look first, and fail with `AsksFirst` before anything is changed, naming the one that asks:
 
-- `todoist::projects::archive`, for a workspace's project, which goes away for everyone who sees it, and when Todoist does not say whose it is: `todoist::projects::archive-shared`. A personal project goes away for the person alone, and [others it is shared with keep it](https://developer.todoist.com/api/v1/), so it runs; when projects are below it, or it is below another and would lose its place, that is `todoist::projects::archive-whole`, which takes personal projects only. When Todoist's list does not have the project, or does not say what one in it is below, nothing is done (`ServiceRefused`, 409).
-- `todoist::projects::unarchive`, for a workspace's project, which others see again, and when Todoist does not say whose it is: `todoist::projects::unarchive-shared`. A personal project comes back for the person alone.
-- `todoist::sections::archive`, when the section has open tasks and is not in a project only the person sees: `todoist::sections::archive-whole`. Archiving a section completes its open tasks, and [they stay completed when it comes back](https://www.todoist.com/help/articles/introduction-to-sections-rOrK0aEn). The answer names them as `completed_tasks`, so that they can be reopened.
+- `todoist::projects::archive`, for a workspace's project, which goes away for everyone who sees it, and when Todoist does not say whose it is: `todoist::projects::archive-shared`. A personal project goes away for the person alone, and [others it is shared with keep it](https://developer.todoist.com/api/v1/), so it runs; when projects are below it, or it is below another and would lose its place, that is `todoist::projects::archive-whole`, which takes personal projects only. When Todoist's list does not have the project, or does not say what one in it is below, nothing is done (`ServiceRefused`, 409); nor when others are below a project Todoist does not say whose it is: archive those first.
+- `todoist::projects::unarchive`, for a workspace's project, which others see again, and when Todoist does not say whose it is: `todoist::projects::unarchive-shared`. A personal project comes back for the person alone. Either refuses a project that is not archived (`ServiceRefused`, 409).
+- `todoist::sections::archive`, when the section has open tasks: `todoist::sections::archive-whole`. Archiving a section completes its open tasks, and [they stay completed when it comes back](https://www.todoist.com/help/articles/introduction-to-sections-rOrK0aEn). Its answer names them as `completed_tasks`, so that they can be reopened.
 
 `todoist::reminders::delete` and `todoist::filters::delete` reach nobody else but delete for good, so they carry a line for the gate to ask with, and check the words in it the same way: put them in `always_ask` too.
 
@@ -90,8 +100,8 @@ Three functions look first, and fail with `AsksFirst` before anything is changed
 | `todoist::collaborators::list` | Who a project is shared with |
 | `todoist::sections::list`, `todoist::sections::get`, `todoist::sections::list-archived` | Sections, of one project or all, and a project's archived ones |
 | `todoist::sections::create`, `todoist::sections::update` | Add a section to a project, or change its name or notes |
-| `todoist::sections::archive` | Put a section away, completing its open tasks |
-| `todoist::sections::archive-whole` | The same with open tasks where others may see it (**asks**) |
+| `todoist::sections::archive` | Put away a section without open tasks |
+| `todoist::sections::archive-whole` | Put away a section with open tasks, which completes them (**asks**) |
 | `todoist::sections::unarchive` | Bring a section back; its tasks stay completed |
 | `todoist::sections::delete` | Remove a section for good, with its tasks (**asks**) |
 | `todoist::labels::list`, `todoist::labels::get` | Personal labels |

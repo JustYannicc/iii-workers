@@ -24,7 +24,8 @@ import { fromSession, NOTHING, standIn } from "./fixtures.ts";
 
 /** Where the gate cuts a line. */
 const SHOWN = 256;
-const account = "a".repeat(24);
+/** The longest name connect takes. */
+const account = "a".repeat(32);
 const id = "6XGgmFVcrG5RRjVr";
 
 const TEXTS = [
@@ -38,7 +39,7 @@ const TEXTS = [
 const isShown = (line: string) => {
   assert.ok(line.length <= SHOWN, `${line.length}: ${line}`);
   // Only the id, which says nothing to a person, may be left out.
-  assert.match(line, /\. As account "a{24}"(?: \(\w+\))?$/u);
+  assert.match(line, /\. As account "a{32}"(?: \(\w+\))?$/u);
   assert.doesNotMatch(line, /[\p{Cc}\u202E]/u);
 };
 
@@ -124,7 +125,7 @@ test("the longest name and email that are taken are shown whole", async () => {
   assert.ok(line.includes(`to "${name}", "${email}"`), line);
 });
 
-test("someone whose name and email the line has no room for is refused before anyone is asked", async () => {
+test("someone whose name and email the line has no room for is refused, and the line says so", async () => {
   const { run, sent } = standIn(NOTHING);
   const input = {
     assignee: {
@@ -138,7 +139,11 @@ test("someone whose name and email the line has no room for is refused before an
   const asked = await run(call(assignTask, input, fromSession));
   const said = await run(call(describeAssignTask, { arguments: input }));
   assert.equal(asked._tag, "Failure");
-  assert.equal(said._tag, "Failure");
+  assert.ok(said._tag === "Success", JSON.stringify(said));
+  assert.equal(
+    said.success.summary,
+    "Too long a name and email to show: this will be refused"
+  );
   assert.deepEqual(sent, []);
 });
 
@@ -179,8 +184,8 @@ const LOSERS = [
 
 for (const [visibility_now, says] of LOSERS) {
   test(`archiving a workspace's project says who loses it, and its longest name whole: ${visibility_now}`, async () => {
-    // 116 characters with its quotes.
-    const name_now = "L".repeat(114);
+    // 108 characters with its quotes.
+    const name_now = "L".repeat(106);
     const input = { account, id, name_now, visibility_now };
     const line = await lineOf(describeArchiveSharedProject, input);
     isShown(line);
@@ -195,7 +200,7 @@ test("a workspace's project whose name the line has no room for is refused befor
   const { run, sent } = standIn(NOTHING);
   const input = {
     id,
-    name_now: "L".repeat(115),
+    name_now: "L".repeat(107),
     visibility_now: "team",
   } as const;
   const asked = await run(call(archiveSharedProject, input, fromSession));

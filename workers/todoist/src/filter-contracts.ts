@@ -86,7 +86,9 @@ export const updateFilter = defineFunction({
   output: Schema.Struct({
     ...Done.fields,
     before: replaced({
+      color: Schema.optionalKey(Schema.String),
       description: Schema.optionalKey(Schema.String),
+      is_favorite: Schema.optionalKey(Schema.Boolean),
       name: Schema.optionalKey(Schema.String),
       query: Schema.optionalKey(Schema.String),
     }),

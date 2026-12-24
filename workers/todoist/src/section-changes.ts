@@ -27,7 +27,6 @@ import {
   unarchiveSection,
   updateSection,
 } from "./contracts.ts";
-import { onlyMine, placeAt } from "./places.ts";
 import { todoist } from "./service.ts";
 import { fitted, quoted } from "./words.ts";
 
@@ -120,13 +119,7 @@ const openInSection = (
     })
   );
 
-type Open = Effect.Success<ReturnType<typeof openInSection>>;
-
-const sendArchive = (
-  account: string | undefined,
-  id: string,
-  completed_tasks: Open
-) =>
+const sendArchive = (account: string | undefined, id: string) =>
   todoist
     .send({
       account,
@@ -134,10 +127,7 @@ const sendArchive = (
       params: { section: id },
       path: "/api/v1/sections/{section}/archive",
     })
-    .pipe(
-      todoist.as(Section),
-      Effect.map((section) => ({ ...section, completed_tasks }))
-    );
+    .pipe(todoist.as(Section));
 
 // Todoist's help says of an unarchived section that "tasks saved to it will remain completed":
 // https://www.todoist.com/help/articles/introduction-to-sections-rOrK0aEn
@@ -145,17 +135,14 @@ export const archiveSectionLive = implement(archiveSection, ({ account, id }) =>
   Effect.gen(function* archiving() {
     const section = yield* sectionAt(account, id);
     const open = yield* openInSection(account, section);
-    if (
-      open.length > 0 &&
-      !onlyMine(yield* placeAt(account, section.project_id))
-    ) {
+    if (open.length > 0) {
       return yield* new AsksFirst({
         function_id: archiveWholeSection.id,
         id,
         reason: "tasks_open",
       });
     }
-    return yield* sendArchive(account, id, open);
+    return yield* sendArchive(account, id);
   })
 );
 
@@ -172,7 +159,8 @@ export const archiveWholeSectionLive = implement(
         open.length === open_tasks,
         "open_tasks_differ"
       );
-      return yield* sendArchive(account, id, open);
+      const archived = yield* sendArchive(account, id);
+      return { ...archived, completed_tasks: open };
     })
 );
 
