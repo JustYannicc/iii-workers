@@ -322,6 +322,10 @@ export const transitionIssueLive = implement(transitionIssue, (input) =>
     }
     yield* transitionIssueAsked.heldTo(input, at);
     log.set({ jira: { transition: transition.id } });
+    const before = yield* fieldsBefore(at, input.key, [
+      "status",
+      ...Object.keys(input.fields ?? {}),
+    ]);
     yield* at.send({
       body: given({
         fields: input.fields,
@@ -334,6 +338,6 @@ export const transitionIssueLive = implement(transitionIssue, (input) =>
       method: "POST",
       ...below(at.issue(input.key), "/transitions"),
     });
-    return { key: input.key, transition };
+    return { before, key: input.key, transition };
   })
 );

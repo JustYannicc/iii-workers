@@ -185,7 +185,14 @@ export const transitionIssueAsked = askedByHand(
       }),
       names: namesField(transitionIssueMark),
     }),
-    output: Schema.Struct({ key: Schema.String, transition: Transition }),
+    output: Schema.Struct({
+      before: Schema.Record(Schema.String, Schema.Json).annotate({
+        description:
+          "Its status and the fields it changed as they were, in Jira's own shape.",
+      }),
+      key: Schema.String,
+      transition: Transition,
+    }),
   },
   transitionIssueMark
 );
@@ -215,7 +222,8 @@ export const describeCreateComment = createCommentAsked.line;
 
 export const updateCommentAsked = askedByHand(
   {
-    description: "Replaces the text of a comment on a Jira issue.",
+    description:
+      "Replaces the text of a comment on a Jira issue. Who may read it stays as it is.",
     error: Failure,
     id: "jira::comments::update",
     input: openInput({

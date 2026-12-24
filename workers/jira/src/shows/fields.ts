@@ -8,6 +8,7 @@ import type { Schema } from "effect";
 import { after, eachOf, every, hasOnly, isList, isRecord } from "./parts.ts";
 
 const CUSTOM = /^customfield_\d+$/u;
+const FIELD = /^[A-Za-z][\w-]*$/u;
 const isCustom = (field: string) => CUSTOM.test(field);
 
 /** The custom fields in the records of `fields` at each of `paths`, in the order they stand. */
@@ -81,7 +82,8 @@ const fieldsOf = (
   return every(
     Object.entries(record).map(([field, held]) => {
       const name = names[from + custom.indexOf(field)];
-      const called = isCustom(field) ? name : field;
+      // Jira has no field with a space or a comma in its id; such words are not one's name.
+      const called = isCustom(field) || !FIELD.test(field) ? name : field;
       return called === undefined
         ? undefined
         : after(`${isCustom(field) ? whole(called) : field} `, say(held));

@@ -14,17 +14,20 @@ import {
 import type { Given, LineOf, Show } from "atlassian";
 import { Effect, Predicate, Schema } from "effect";
 
+import { fieldsNow, issuesNow } from "../before.ts";
+import { changesNothing, lacks } from "../lacks.ts";
 import {
   fieldNames,
   issueTitle,
   issueTitles,
   newStatus,
-  statusAfter,
+  transitionsOf,
   subtasks,
+  subtasksOfAll,
   titlesOf,
 } from "../names/issues.ts";
 import { projectName } from "../names/places.ts";
-import { asks } from "../names/reads.ts";
+import { all, asks } from "../names/reads.ts";
 import type { Fails, Needs, Site } from "../names/reads.ts";
 import { service } from "../service.ts";
 import {
@@ -63,27 +66,6 @@ const changed = {
   "body.update": issueUpdates(customOf, inFields),
 };
 
-/** The fields a call replaces, as they are now. */
-export const fieldsNow = (given: Given, at: Site) => {
-  const fields = valueAt(given, "body", "fields");
-  const names = Predicate.isObject(fields) ? Object.keys(fields) : [];
-  return names.length === 0
-    ? Effect.succeed(null)
-    : at
-        .send({
-          method: "GET",
-          params: { issue: textAt(given, "issueIdOrKey") },
-          path: `${API}/issue/{issue}`,
-          query: { fields: names.join(",") },
-        })
-        .pipe(
-          service.as(
-            Schema.Struct({ fields: Schema.Record(Schema.String, Schema.Json) })
-          ),
-          Effect.map((issue) => issue.fields)
-        );
-};
-
 /** Whether a call has Jira mail those who follow the issue: it does unless told not to. */
 export const mailing = ({ given }: Pick<LineOf<string>, "given">) =>
   valueAt(given, "notifyUsers") === false
@@ -110,6 +92,24 @@ const steps = (given: Given) => listAt(given, "body", "bulkTransitionInputs");
 const moved = (given: Given) =>
   steps(given).flatMap((step) => textsAt(step, "selectedIssueIdsOrKeys"));
 
+/** The subtasks many issues take along, by key. */
+const andSubtasks = (keys: readonly string[]) =>
+  keys.length === 0 ? "" : `, and their subtasks ${keys.join(", ")}`;
+
+/** The one status a transition moves all of a step's issues to; undefined when they differ. */
+const statusOfAll = (at: Site, step: Schema.Json) => {
+  const id = textAt(step, "transitionId");
+  return Effect.forEach(textsAt(step, "selectedIssueIdsOrKeys"), (issue) =>
+    transitionsOf(at, issue).pipe(
+      Effect.map((offered) => offered.find((each) => each.id === id)?.to)
+    )
+  ).pipe(
+    Effect.map(([first, ...others]) =>
+      others.every((status) => status === first) ? first : undefined
+    )
+  );
+};
+
 /** Many issues to their new statuses. */
 const transitions: Show = (_value, { given, most, names }) => {
   let from = 0;
@@ -121,6 +121,7 @@ const transitions: Show = (_value, { given, most, names }) => {
       Predicate.isObject(step) &&
       Object.keys(step).length === 2 &&
       textAt(step, "transitionId") !== undefined &&
+      keys.length > 0 &&
       keys.length === listAt(step, "selectedIssueIdsOrKeys").length;
     return isWhole
       ? `${theIssues(keys, titles, most)} to ${whole(names("statuses")[at] ?? "")}`
@@ -161,6 +162,16 @@ const targetName = one<Site, Fails, Needs>({
       ),
 });
 
+/** Whether a mail has anybody to go to. */
+const tellsSomebody = (given: Given) => {
+  const to = valueAt(given, "body", "to");
+  return (
+    Predicate.isObject(to) &&
+    (listAt(to, "users").length + listAt(to, "groups").length > 0 ||
+      Object.values(to).includes(true))
+  );
+};
+
 const NOT_HERE = "nobody asked would see what it does";
 
 export const issues: JiraMarks = {
@@ -169,9 +180,10 @@ export const issues: JiraMarks = {
       names: { issues: issueTitles("body.issueIdsOrKeys") },
       said: ["body.issueIdsOrKeys"],
       says: ({ given, most, names }) =>
-        `Archive, for everyone: ${theIssues(textsAt(given, "body", "issueIdsOrKeys"), names("issues"), most)}. An admin can bring them back`,
+        `Archive, for everyone: ${theIssues(textsAt(given, "body", "issueIdsOrKeys"), names("issues"), most)}, each with its subtasks. An admin can bring them back`,
     }),
     mark: "sends",
+    refusedFor: lacks("body.issueIdsOrKeys", "has to name the issues"),
     why: "Takes issues off everybody's boards and lists.",
   },
   "api::archive-issues-async": {
@@ -188,6 +200,7 @@ export const issues: JiraMarks = {
       says: (call) =>
         `Assign ${theIssue(call)} to ${whole(call.person(call.text("body.accountId")))}. They are told`,
     }),
+    before: fieldsNow("assignee"),
     mark: "sends",
     refusedFor: (given) =>
       ["", "-1"].includes(textAt(given, "body", "accountId") ?? "")
@@ -248,11 +261,12 @@ export const issues: JiraMarks = {
     }),
     mark: "sends",
     refusedFor: (given) =>
-      listAt(given, "body", "issueUpdates").some(
+      lacks("body.issueUpdates", "has to hold an issue")(given) ??
+      (listAt(given, "body", "issueUpdates").some(
         (issue) => textAt(issue, "fields", "project", "key") === undefined
       )
         ? "each issue has to name its project by its key"
-        : undefined,
+        : undefined),
     why: "New issues on a shared tracker; those the project tells are mailed.",
   },
   "api::delete-issue": {
@@ -286,6 +300,7 @@ export const issues: JiraMarks = {
       says: (call) =>
         `Move ${theIssue(call)} to ${whole(call.name("status"))}, mailing its watchers`,
     }),
+    before: fieldsNow("status"),
     mark: "sends",
     refusedFor: (given) =>
       textAt(given, "body", "transition", "id") === undefined
@@ -296,9 +311,7 @@ export const issues: JiraMarks = {
   },
   "api::edit-issue": {
     asks: asks({
-      also: {
-        ...changed,
-      },
+      also: changed,
       names: {
         fields: fieldNames(customIn),
         issue: issueTitle(),
@@ -314,13 +327,9 @@ export const issues: JiraMarks = {
         return `Change ${theIssue(call)}, ${mails}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}`;
       },
     }),
-    before: fieldsNow,
+    before: fieldsNow(),
     mark: "sends",
-    refusedFor: (given) =>
-      valueAt(given, "body", "fields") === undefined &&
-      valueAt(given, "body", "update") === undefined
-        ? "body.fields or body.update has to say what changes"
-        : undefined,
+    refusedFor: changesNothing(changed),
     why: "Its watchers are mailed.",
     without: {
       "body.historyMetadata": NOT_HERE,
@@ -341,9 +350,7 @@ export const issues: JiraMarks = {
     }),
     mark: "sends",
     refusedFor: (given) =>
-      valueAt(given, "body", "to") === undefined
-        ? "body.to has to say who gets it"
-        : undefined,
+      tellsSomebody(given) ? undefined : "body.to has to say who gets it",
     why: "It is a mail.",
     without: {
       "body.htmlBody": "the person would read markup; use body.textBody",
@@ -352,12 +359,16 @@ export const issues: JiraMarks = {
   },
   "api::submit-bulk-delete": {
     asks: asks({
-      names: { issues: issueTitles(SELECTED) },
+      names: {
+        issues: issueTitles(SELECTED),
+        subtasks: subtasksOfAll(SELECTED),
+      },
       said: [SELECTED, MANY],
       says: ({ given, most, names }) =>
-        `Delete for good, for everyone, with any subtasks, ${mailingMany({ given })}: ${theIssues(textsAt(given, "body", "selectedIssueIdsOrKeys"), names("issues"), most)}`,
+        `Delete for good, for everyone, ${mailingMany({ given })}: ${theIssues(textsAt(given, "body", "selectedIssueIdsOrKeys"), names("issues"), most)}${andSubtasks(names("subtasks"))}`,
     }),
     mark: "sends",
+    refusedFor: lacks(SELECTED, "has to name the issues"),
     why: "Takes them from everyone, with no bin.",
   },
   "api::submit-bulk-edit": {
@@ -381,10 +392,14 @@ export const issues: JiraMarks = {
       said: [MANY],
       says: ({ given }) => `Move, ${mailingMany({ given })}`,
     }),
+    before: issuesNow(
+      (given) => moveOf(given)?.issues ?? [],
+      ["project", "issuetype", "parent", "status"]
+    ),
     mark: "sends",
     refusedFor: (given) =>
-      moveOf(given) === undefined
-        ? "it takes one target, as PROJECT,<issue type id> or PROJECT,<issue type id>,<parent key>"
+      (moveOf(given)?.issues ?? []).length === 0
+        ? "it takes one target, as PROJECT,<issue type id> or PROJECT,<issue type id>,<parent key>, and the issues that go there"
         : undefined,
     why: "Shows issues to another project's people, and takes them from the old one's.",
   },
@@ -398,27 +413,20 @@ export const issues: JiraMarks = {
         statuses: several<Site, Fails, Needs>({
           count: (given) => steps(given).length,
           description:
-            "The status each transition of the call moves its issues to, in order.",
+            "The status each transition of the call moves its issues to, in order. A transition that leads its issues to different statuses is refused: give each status a step of its own.",
           of: ["body.bulkTransitionInputs.transitionId"],
           read: (given, at) =>
-            Effect.forEach(steps(given), (step) =>
-              statusAfter(
-                at,
-                textsAt(step, "selectedIssueIdsOrKeys")[0] ?? "",
-                textAt(step, "transitionId") ?? ""
-              )
-            ).pipe(
-              Effect.map((found) => {
-                const there = found.filter((status) => status !== undefined);
-                return there.length === found.length ? there : undefined;
-              })
+            Effect.forEach(steps(given), (step) => statusOfAll(at, step)).pipe(
+              Effect.map(all)
             ),
         }),
       },
       said: [MANY],
       says: ({ given }) => `Move, ${mailingMany({ given })}`,
     }),
+    before: issuesNow(moved, ["status"]),
     mark: "sends",
+    refusedFor: lacks("body.bulkTransitionInputs", "has to name the issues"),
     why: "Their watchers are mailed, and workflows can act by themselves.",
   },
   "api::unarchive-issues": {
@@ -426,9 +434,10 @@ export const issues: JiraMarks = {
       names: { issues: issueTitles("body.issueIdsOrKeys") },
       said: ["body.issueIdsOrKeys"],
       says: ({ given, most, names }) =>
-        `Bring back out of the archive, for everyone: ${theIssues(textsAt(given, "body", "issueIdsOrKeys"), names("issues"), most)}`,
+        `Bring back out of the archive, for everyone: ${theIssues(textsAt(given, "body", "issueIdsOrKeys"), names("issues"), most)}, each with its subtasks`,
     }),
     mark: "sends",
+    refusedFor: lacks("body.issueIdsOrKeys", "has to name the issues"),
     why: "Shows issues again to everyone in their projects.",
   },
 };

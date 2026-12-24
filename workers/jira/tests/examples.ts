@@ -50,6 +50,13 @@ const SHARES = {
 };
 const sharedNames = { people: ADA, projects: ["Website"] };
 
+const theDashboard = {
+  dashboard: "Roof",
+  editedBy: ["the group editors"],
+  seenBy: ["the project Website"],
+};
+const restricted = { seenBy: "the role Developers" };
+
 /** Several objects as one, a later one's fields over an earlier one's. */
 export const joined = (...parts: readonly Schema.JsonObject[]): Given =>
   Object.fromEntries(parts.flatMap((part) => Object.entries(part)));
@@ -270,32 +277,40 @@ export const examples = {
     },
     others: kinds,
   },
-  "api::add-gadget": {
+  "api::add-gadget": [
+    { moduleKey: "com.atlassian.jira.gadgets:filter-results-gadget" },
+    { uri: "rest/gadgets/1.0/g/filter.xml" },
+  ].map((kind) => ({
     call: {
-      body: {
-        color: "blue",
-        moduleKey: "com.atlassian.jira.gadgets:filter-results-gadget",
-        title: "Open ones",
-        uri: "rest/gadgets/1.0/g/filter.xml",
-      },
+      body: { ...kind, color: "blue", title: "Open ones" },
       dashboardId: 10_000,
       names: { dashboard: "Roof" },
     },
-  },
-  "api::add-share-permission": {
+  })),
+  "api::add-share-permission": [
+    ["user", { accountId: "u-1" }, { people: ADA }] as const,
+    ["group", { groupname: "roofers" }, {}] as const,
+    ["project", { projectId: "10000" }, project] as const,
+    [
+      "projectRole",
+      { projectId: "10000", projectRoleId: "10002" },
+      inRole,
+    ] as const,
+    ["global", {}, { seenBy: ["the project Website"] }] as const,
+  ].map(([type, who, names]) => ({
     call: {
-      body: {
-        accountId: "u-1",
-        groupname: "roofers",
-        projectId: "10000",
-        projectRoleId: "10002",
-        type: "project",
-      },
+      body: { ...who, type },
       id: 10_001,
-      names: { ...inRole, filter: "All of it", people: ADA },
+      names: { filter: "All of it", ...names },
     },
-    others: { "body.type": "global" },
-  },
+    instead: {
+      "body.type": {
+        body: { type: type === "global" ? "authenticated" : "global" },
+        id: 10_001,
+        names: { filter: "All of it", seenBy: [] },
+      },
+    },
+  })),
   "api::add-vote": { call: { issueIdOrKey: ISSUE, names: issue } },
   "api::add-watcher": {
     call: {
@@ -356,7 +371,7 @@ export const examples = {
           entityIds: [10_000],
           permissionDetails: SHARES,
         },
-        names: { ...sharedNames, dashboards: ["Roof"] },
+        names: { ...sharedNames, ...theDashboard },
       },
       instead: Object.fromEntries(
         [
@@ -371,11 +386,11 @@ export const examples = {
               entityIds: [10_000],
               permissionDetails: NOBODY,
             },
-            names: { dashboards: ["Roof"] },
+            names: theDashboard,
           },
         ])
       ),
-      others: { "body.action": "addPermission" },
+      others: { "body.action": "removePermission" },
     },
     {
       call: {
@@ -384,9 +399,18 @@ export const examples = {
           changeOwnerDetails: { autofixName: true, newOwner: "u-1" },
           entityIds: [10_000],
         },
-        names: { dashboards: ["Roof"], people: ADA },
+        names: { ...theDashboard, owner: "Bentley Cook", people: ADA },
       },
-      others: { "body.action": "addPermission" },
+      instead: {
+        "body.action": {
+          body: {
+            action: "addPermission",
+            entityIds: [10_000],
+            permissionDetails: NOBODY,
+          },
+          names: theDashboard,
+        },
+      },
     },
   ],
   "api::bulk-move-worklogs": {
@@ -619,7 +643,10 @@ export const examples = {
     },
   },
   "api::delete-dashboard": {
-    call: { id: "10000", names: { dashboard: "Roof", seenBy: ["Website"] } },
+    call: {
+      id: "10000",
+      names: { dashboard: "Roof", seenBy: ["the project Website"] },
+    },
   },
   "api::delete-filter": {
     call: {
@@ -627,7 +654,7 @@ export const examples = {
       names: {
         filter: "All of it",
         owner: "Bentley Cook",
-        seenBy: ["Website"],
+        seenBy: ["the project Website"],
       },
     },
   },
@@ -698,7 +725,7 @@ export const examples = {
   "api::delete-share-permission": {
     call: {
       id: 10_001,
-      names: { filter: "All of it", share: "roofers" },
+      names: { filter: "All of it", share: "the group roofers" },
       permissionId: 5,
     },
   },
@@ -840,7 +867,11 @@ export const examples = {
         },
       },
       id: 10_002,
-      names: { ...inRole, now: ["Bentley Cook"], people: ADA },
+      names: {
+        ...inRole,
+        now: ["Bentley Cook", "the group editors"],
+        people: ADA,
+      },
       projectIdOrKey: "WEB",
     },
   },
@@ -869,8 +900,11 @@ export const examples = {
   },
   "api::submit-bulk-delete": {
     call: {
-      body: { selectedIssueIdsOrKeys: TWO, sendBulkNotification: true },
-      names: issues,
+      body: {
+        selectedIssueIdsOrKeys: [ISSUE, "PROJ-4"],
+        sendBulkNotification: true,
+      },
+      names: { issues: [TITLE, "Big one"], subtasks: ["PROJ-3"] },
     },
   },
   "api::submit-bulk-move": {
@@ -920,7 +954,7 @@ export const examples = {
       body: { body: say("Done"), visibility },
       id: "100",
       issueIdOrKey: ISSUE,
-      names: { ...issue, author: "Bentley Cook" },
+      names: { ...issue, author: "Bentley Cook", ...restricted },
       notifyUsers: true,
     },
     others: kinds,
@@ -940,13 +974,21 @@ export const examples = {
   },
   "api::update-dashboard": sharing(
     { description: "For us", name: "Roof 2" },
-    { dashboard: "Roof", editedBy: ["editors"], seenBy: ["Website"] },
+    {
+      dashboard: "Roof",
+      editedBy: ["the group editors"],
+      seenBy: ["the project Website"],
+    },
     { id: "10000" }
   ),
   "api::update-filter": [
     ...sharing(
       { name: "Ours" },
-      { editedBy: ["editors"], filter: "All of it", seenBy: ["Website"] },
+      {
+        editedBy: ["the group editors"],
+        filter: "All of it",
+        seenBy: ["the project Website"],
+      },
       { id: 10_001 }
     ),
     {
@@ -1028,7 +1070,7 @@ export const examples = {
         body: { comment: say("Tiles"), timeSpent: "1h", visibility },
         id: "100",
         issueIdOrKey: ISSUE,
-        names: { ...issue, work: "1h by Ada Lovelace" },
+        names: { ...issue, ...restricted, work: "1h by Ada Lovelace" },
         newEstimate: "2d",
       },
       others: { ...kinds, adjustEstimate: "leave" },
@@ -1038,12 +1080,14 @@ export const examples = {
         body: {
           started: "2027-01-01T09:00:00.000+0000",
           timeSpentSeconds: 3600,
+          visibility,
         },
         id: "100",
         issueIdOrKey: ISSUE,
-        names: { ...issue, work: "1h by Ada Lovelace" },
+        names: { ...issue, ...restricted, work: "1h by Ada Lovelace" },
         notifyUsers: true,
       },
+      others: kinds,
     },
   ],
 } satisfies Readonly<Record<string, Example | readonly Example[]>>;
@@ -1069,7 +1113,7 @@ export const byHand = {
     call: {
       id: "100",
       key: ISSUE,
-      names: { ...issue, author: "Bentley Cook" },
+      names: { ...issue, author: "Bentley Cook", ...restricted },
       text: "Done",
     },
   },

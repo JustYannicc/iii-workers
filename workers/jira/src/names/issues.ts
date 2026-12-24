@@ -6,6 +6,7 @@ import { Effect, Schema } from "effect";
 
 import { service } from "../service.ts";
 import { API } from "../site.ts";
+import { EVERYONE, readBy, Visibility } from "../visibility.ts";
 import {
   Named,
   Whose,
@@ -63,37 +64,59 @@ export const issueTitles = (field = "body.issues"): Reads => ({
   of: [field],
 });
 
+const subtasksOf = (at: Site, issue: string) =>
+  at
+    .send({
+      method: "GET",
+      params: { issue },
+      path: `${API}/issue/{issue}`,
+      query: { fields: "subtasks" },
+    })
+    .pipe(
+      service.as(
+        Schema.Struct({
+          fields: Schema.optionalKey(
+            Schema.Struct({
+              subtasks: Schema.optionalKey(
+                Schema.NullOr(Schema.Array(Schema.Struct({ key: text })))
+              ),
+            })
+          ),
+        })
+      ),
+      Effect.map(({ fields }) => {
+        const found = fields?.subtasks ?? undefined;
+        return found && all(found.map(({ key }) => known(key)));
+      })
+    );
+
 /** The keys of an issue's subtasks now, for a call that deletes them with it. */
 export const subtasks: Reads = several({
   description:
     "The keys of its subtasks, which are deleted too; an empty list when it has none.",
   of: [],
-  read: (given, at) =>
-    at
-      .send({
-        method: "GET",
-        params: { issue: issueOf(given) },
-        path: `${API}/issue/{issue}`,
-        query: { fields: "subtasks" },
-      })
-      .pipe(
-        service.as(
-          Schema.Struct({
-            fields: Schema.optionalKey(
-              Schema.Struct({
-                subtasks: Schema.optionalKey(
-                  Schema.NullOr(Schema.Array(Schema.Struct({ key: text })))
-                ),
-              })
-            ),
-          })
-        ),
-        Effect.map(({ fields }) => {
-          const found = fields?.subtasks ?? undefined;
-          return found && all(found.map(({ key }) => known(key)));
-        })
-      ),
+  read: (given, at) => subtasksOf(at, issueOf(given)),
 });
+
+/** The same of all the issues in `field`, but for those the call names itself. */
+export const subtasksOfAll = (field: string): Reads =>
+  several({
+    description:
+      "The keys of all their subtasks, which go with them, but for those the call lists itself; left out when they have none.",
+    of: [],
+    read: (given, at) => {
+      const issues = textsAt(given, ...path(field));
+      return Effect.all(issues.map((issue) => subtasksOf(at, issue))).pipe(
+        Effect.map((found) =>
+          found.some((each) => each === undefined)
+            ? undefined
+            : found
+                .flatMap((each) => each ?? [])
+                .filter((key) => !issues.includes(key))
+        )
+      );
+    },
+  });
 
 /** The names of the custom fields in `ids`, in that order. */
 export const fieldNames = (ids: (given: Given) => readonly string[]): Reads =>
@@ -130,6 +153,7 @@ const readComment = (given: Given, at: Site) =>
         Schema.Struct({
           author: Whose,
           body: Schema.optionalKey(Schema.Unknown),
+          visibility: Visibility,
         })
       )
     );
@@ -152,7 +176,22 @@ export const commentText: Reads = one({
     readComment(given, at).pipe(Effect.map(({ body }) => known(fromAdf(body)))),
 });
 
-const Work = Schema.Struct({ author: Whose, timeSpent: text });
+/** Who may read a comment or a logged time now. */
+const SEEN_BY = `Who may read it now: ${EVERYONE}; or, when its visibility says so, the role or the group, as in: the role Developers.`;
+export const commentSeenBy: Reads = one({
+  description: SEEN_BY,
+  of: [],
+  read: (given, at) =>
+    readComment(given, at).pipe(
+      Effect.map(({ visibility }) => readBy(visibility))
+    ),
+});
+
+const Work = Schema.Struct({
+  author: Whose,
+  timeSpent: text,
+  visibility: Visibility,
+});
 
 const said = ({ author, timeSpent }: typeof Work.Type) => {
   const who = known(author?.displayName);
@@ -162,14 +201,24 @@ const said = ({ author, timeSpent }: typeof Work.Type) => {
     : `${long} by ${who}`;
 };
 
-const readWork = (given: Given, at: Site, worklog: string) =>
+const askWork = (given: Given, at: Site, worklog: string) =>
   at
     .send({
       method: "GET",
       params: { issue: issueOf(given), worklog },
       path: `${API}/issue/{issue}/worklog/{worklog}`,
     })
-    .pipe(service.as(Work), Effect.map(said));
+    .pipe(service.as(Work));
+const readWork = (given: Given, at: Site, worklog: string) =>
+  askWork(given, at, worklog).pipe(Effect.map(said));
+export const workSeenBy: Reads = one({
+  description: SEEN_BY,
+  of: [],
+  read: (given, at) =>
+    askWork(given, at, idAt(given, "id")).pipe(
+      Effect.map(({ visibility }) => readBy(visibility))
+    ),
+});
 
 /** A logged time as it is now: `1h 30m by Ada Lovelace`. */
 export const workNow: Reads = one({

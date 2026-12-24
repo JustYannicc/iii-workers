@@ -15,7 +15,13 @@ const listOf = (hook: Schema.JsonObject, name: string, label: string) => {
   const { [name]: held } = hook;
   return held === undefined
     ? ""
-    : after(label, eachOf(held, (each) => textAt({ each }, "each"))?.join(" "));
+    : after(
+        label,
+        eachOf(held, (each) => {
+          const said = textAt({ each }, "each");
+          return said === undefined ? undefined : whole(said);
+        })?.join(" ")
+      );
 };
 
 const hookSaid = (hook: Schema.Json) => {
@@ -52,8 +58,9 @@ const INFERS = [
   ["inferClassificationDefaults", "no default classification"],
   ["inferFieldDefaults", "no default for fields"],
   ["inferStatusDefaults", "no default status"],
-  ["inferSubtaskTypeDefault", "no default subtask type"],
 ] as const;
+/** Whether an issue's subtasks go with it. */
+const SUBTASKS = "inferSubtaskTypeDefault";
 
 /** The one target of a bulk move: `PROJ,10001` or `PROJ,10001,PROJ-1`, and what goes there. */
 export const moveOf = (given: Given) => {
@@ -81,8 +88,14 @@ export const moves: Show = (_value, { given, name, names }) => {
   const move = moveOf(given);
   if (
     move === undefined ||
-    !hasOnly(move.sources, ["issueIdsOrKeys", ...INFERS.map(([key]) => key)]) ||
-    !INFERS.every(([key]) => Predicate.isBoolean(move.sources[key]))
+    !hasOnly(move.sources, [
+      "issueIdsOrKeys",
+      SUBTASKS,
+      ...INFERS.map(([key]) => key),
+    ]) ||
+    ![SUBTASKS, ...INFERS.map(([key]) => key)].every((key) =>
+      Predicate.isBoolean(move.sources[key])
+    )
   ) {
     return;
   }
@@ -95,7 +108,8 @@ export const moves: Show = (_value, { given, name, names }) => {
     .join(", ");
   const under = move.parent === undefined ? "" : ` under ${move.parent}`;
   const fitting = ["Jira's defaults for what does not fit", ...without];
-  return `${what} to the project ${whole(name("project"))} as ${whole(name("type"))}${under}, with ${fitting.join(", ")}`;
+  const below = move.sources[SUBTASKS] === true ? "with" : "WITHOUT";
+  return `${what}, ${below} their subtasks, to the project ${whole(name("project"))} as ${whole(name("type"))}${under}, with ${fitting.join(", ")}`;
 };
 
 /** Enough of a file's fingerprint to tell it from another of the same name and size. */
@@ -115,7 +129,7 @@ const fileSaid = (file: Schema.Json) => {
     return;
   }
   const mark = createHash("sha256").update(base64).digest("hex");
-  return `${whole(name)} (${type}, ${Buffer.byteLength(base64, "base64")} bytes, content ${mark.slice(0, MARK_OF_A_FILE)})`;
+  return `${whole(name)} (${whole(type)}, ${Buffer.byteLength(base64, "base64")} bytes, content ${mark.slice(0, MARK_OF_A_FILE)})`;
 };
 
 /** The files of an upload: name, type, size, and a mark of what is in them, which no line can say. */

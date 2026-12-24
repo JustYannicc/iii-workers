@@ -11,21 +11,26 @@ import {
   words,
 } from "atlassian";
 import type { Given, Show } from "atlassian";
+import { Effect } from "effect";
 
-import { idOf, kept } from "../before.ts";
+import { idOf, kept, orNone } from "../before.ts";
+import { changesNothing, lacks } from "../lacks.ts";
 import {
   commentAuthor,
+  commentSeenBy,
   commentText,
   fileName,
   issueLink,
   issueTitle,
   webLink,
   workNow,
+  workSeenBy,
   worksNow,
 } from "../names/issues.ts";
 import { asks } from "../names/reads.ts";
 import { files } from "../shows/things.ts";
 import { API } from "../site.ts";
+import { halfVisible, opensUp } from "../visibility.ts";
 import { mailing, theIssue } from "./issues.ts";
 import type { JiraMarks } from "./refusing.ts";
 
@@ -96,6 +101,31 @@ const link = {
   "body.object.url": exact("to"),
   "body.relationship": exact("which"),
 } satisfies Readonly<Record<string, Show>>;
+const LINK = ["application", "globalId", "object", "relationship"];
+
+/** A web link as it is, to put back; null for a new one. */
+const linkNow = kept(
+  (at, given) =>
+    at.send({
+      method: "GET",
+      params: {
+        issue: idOf(given, "issueIdOrKey"),
+        link: idOf(given, "linkId"),
+      },
+      path: `${API}/issue/{issue}/remotelink/{link}`,
+    }),
+  LINK
+);
+const sameLink = kept(
+  (at, given) =>
+    at.send({
+      method: "GET",
+      params: { issue: idOf(given, "issueIdOrKey") },
+      path: `${API}/issue/{issue}/remotelink`,
+      query: { globalId: textAt(given, "body", "globalId") },
+    }),
+  LINK
+);
 const LINK_WITHOUT = {
   "body.application": UNSHOWN,
   "body.object.icon": "a line cannot show a picture",
@@ -112,6 +142,7 @@ export const talk: JiraMarks = {
         `Attach to ${theIssue(call)}, for everyone who sees it, unseen here`,
     }),
     mark: "sends",
+    refusedFor: lacks("files", "has to hold a file"),
     why: "Others can open the file, and they are mailed.",
   },
   "api::add-comment": {
@@ -122,6 +153,8 @@ export const talk: JiraMarks = {
       says: (call) => `Comment on ${theIssue(call)}, mailing its watchers`,
     }),
     mark: "sends",
+    refusedFor: (given) =>
+      lacks("body.body", "has to be the text")(given) ?? halfVisible()(given),
     why: "Its watchers are mailed.",
     without: {
       ...NO_PROPERTIES,
@@ -157,6 +190,10 @@ export const talk: JiraMarks = {
       says: (call) => `Log time on ${theIssue(call)}, ${mailing(call)}`,
     }),
     mark: "sends",
+    refusedFor: (given) =>
+      oneOf(given, "body.timeSpent", "body.timeSpentSeconds") === undefined
+        ? "body.timeSpent has to say how long"
+        : halfVisible()(given),
     why: "Others see it, and its watchers are mailed.",
     without: {
       ...NO_PROPERTIES,
@@ -173,6 +210,7 @@ export const talk: JiraMarks = {
         `Delete logged time from ${theIssue(call)} for good, telling nobody: ${works(call)}`,
     }),
     mark: "sends",
+    refusedFor: lacks("body.ids", "has to name what is deleted"),
     why: "Takes records from those who logged them, and Jira tells nobody.",
     without: { overrideEditableFlag: "it is for apps" },
   },
@@ -204,7 +242,12 @@ export const talk: JiraMarks = {
       says: (call) =>
         `Put a web link on ${theIssue(call)}, replacing one with the same globalId`,
     }),
+    before: (given, at) =>
+      textAt(given, "body", "globalId") === undefined
+        ? Effect.succeed(null)
+        : orNone(sameLink(given, at)),
     mark: "sends",
+    refusedFor: lacks("body.object.url", "has to say where it leads"),
     why: "Everyone who sees the issue sees the link.",
     without: LINK_WITHOUT,
   },
@@ -280,12 +323,14 @@ export const talk: JiraMarks = {
     }),
     mark: "sends",
     refusedFor: (given) => {
-      const lacks = [
+      const missing = [
         "body.inwardIssue.key",
         "body.outwardIssue.key",
         "body.type.name",
       ].find((path) => oneOf(given, path) === undefined);
-      return lacks === undefined ? undefined : `${lacks} has to name it`;
+      return missing === undefined
+        ? halfVisible("body.comment.visibility")(given)
+        : `${missing} has to name it`;
     },
     why: "Others read both issues, and automation can start from it.",
   },
@@ -329,17 +374,21 @@ export const talk: JiraMarks = {
         ...visibility,
         "body.body": richText("to say"),
       },
-      names: { author: commentAuthor, issue: issueTitle() },
+      names: {
+        author: commentAuthor,
+        issue: issueTitle(),
+        seenBy: commentSeenBy,
+      },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `Change the comment by ${whole(call.name("author"))} on ${theIssue(call)}, ${mailing(call)}`,
+        `Change the comment by ${whole(call.name("author"))}, read by ${whole(call.name("seenBy"))}, on ${theIssue(call)}, ${mailing(call)}`,
     }),
     before: commentNow,
     mark: "sends",
     refusedFor: (given) =>
       valueAt(given, "body", "body") === undefined
         ? "body.body has to be the whole new text"
-        : undefined,
+        : opensUp(given),
     why: "Everyone who sees the issue reads it, and they are mailed.",
     without: {
       ...NO_PROPERTIES,
@@ -355,20 +404,23 @@ export const talk: JiraMarks = {
       says: (call) =>
         `Replace the web link ${call.names("link").map(whole).join(", ")} on ${theIssue(call)}, emptying what is left out`,
     }),
+    before: linkNow,
     mark: "sends",
+    refusedFor: changesNothing(link),
     why: "Everyone who sees the issue sees the link.",
     without: LINK_WITHOUT,
   },
   "api::update-worklog": {
     asks: asks({
       also: work,
-      names: { issue: issueTitle(), work: workNow },
+      names: { issue: issueTitle(), seenBy: workSeenBy, work: workNow },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `Change the logged time ${whole(call.name("work"))} on ${theIssue(call)}, ${mailing(call)}`,
+        `Change the logged time ${whole(call.name("work"))}, read by ${whole(call.name("seenBy"))}, on ${theIssue(call)}, ${mailing(call)}`,
     }),
     before: worklogNow,
     mark: "sends",
+    refusedFor: (given) => changesNothing(work)(given) ?? opensUp(given),
     why: "Others see it, and its watchers are mailed.",
     without: {
       ...NO_PROPERTIES,

@@ -129,7 +129,9 @@ Once the person approved, the worker reads each name from Jira again. If one is 
 - A field a function does not take is refused by its name, never dropped. Most bodies Atlassian documents for writing are the ones it answers with, so a contract lists the fields that count.
 - A line holds 256 characters. People, projects, addresses and accounts stand whole; titles and texts may be cut, visibly, with their length. What does not fit is refused: send less at once.
 - `<function>::describe` answers the line a call would show, without calling anything.
-- A change that replaces something answers `{ answer, before }`; those written by hand put `before` beside their usual answer. `before` is what the fields held, so it can be put back. A deletion's `before` is not a bin.
+- A change that puts a new value in place of an old one answers `{ answer, before }`; those written by hand put `before` beside their usual answer. `before` holds the fields it changed as they were, so they can be put back; for several issues, by issue. It is null only when Jira had nothing there, and a change whose old value cannot be read is not made. There is none for what is added, taken away or deleted (the call and its line name it), nor for a new place in an order (`rank-issues`, `rank-epics`, `move-version`, `swap-sprint`), which Jira does not say.
+- A changed comment or logged time keeps who may read it. `jira::comments::update` hands Jira the restriction it finds. The generated ones take it in `body.visibility`, as it is or another, and refuse a restricted one without it: Jira is said to open it to everyone otherwise.
+- A bulk transition is refused when its transition leads the issues to different statuses, a bulk delete until it names the subtasks that go along, and `bulk-edit-dashboards` for more than one dashboard at a time.
 - `notifyUsers: false` still asks: others see the change.
 
 **What always refuses**, unsent, with `NotOffered` naming another way:
@@ -357,7 +359,8 @@ Where an operator does want one, the route is an app credential through connect 
 | `AnswerTooLarge` | An attachment is larger than connect passes on | Open it in Jira |
 | `NeedsPersonApproval` | The person has not approved exactly this call; nothing was sent | Ask, and call again with the same input once they did |
 | `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`. Nothing was changed | Read it again and ask anew |
-| `NotOffered` | Atlassian's OAuth API does not offer this yet, a person's sign-in does not hold its scope, a call names a field it does not take, or the function always refuses; it names why and the route, and nothing was sent | Tell the person; see [What asks](#what-asks-what-runs-what-refuses), [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
+| `invalid_input` | The call does not fit: a field the function does not take, a name it lacks, nothing to change, or a line too long for the person to read. Nothing was sent | Its message names the field; correct the call |
+| `NotOffered` | Atlassian's OAuth API does not offer this yet, a person's sign-in does not hold its scope, or the function always refuses; it names why and the route, and nothing was sent | Tell the person; see [What asks](#what-asks-what-runs-what-refuses), [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
 
 A generated function's input is checked against Atlassian's documented parameters before anything is sent; one that does not match fails the call without reaching Jira.
 
@@ -401,6 +404,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `src/rich-text.ts` | Plain text to Atlassian Document Format, with mentions |
 | `src/marks.ts`, `src/marks/` | What each generated write does in the person's name, its line and why; `by-hand.ts` for those written by hand |
 | `src/names/`, `src/before.ts` | What the things a call names are called now; what a change replaces |
+| `src/visibility.ts`, `src/lacks.ts` | Who may read a comment or a logged time; why a call that says too little is refused |
 | `src/shows/` | How Jira's shapes show in a line: an issue's fields, whom something is shared with, a bulk move, a webhook |
 | `src/api.ts`, `src/generated-handlers.ts` | The generated functions of both documents, on the site lookup; the handlers of those that ask or refuse, written by `pnpm --filter jira handlers` |
 | `src/routes.ts` | The handlers that refuse with `NotOffered` and a route |
@@ -409,6 +413,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `tests/fake-jira.ts`, `tests/fake-jira-more.ts` | A stand-in for Jira's REST APIs, from Atlassian's published shapes |
 | `tests/worker.ts` | The functions on a test worker with connect standing in |
 | `tests/examples.ts`, `tests/lines.test.ts` | A full call of every function that asks; each field of it has to change its line |
+| `tests/left-out.test.ts` | Who loses something, who gains it and what goes along: a call that would hide it is refused |
 | `tests/jira-answers.ts`, `tests/approved.test.ts`, `tests/own.test.ts` | Each of them made against a Jira that holds what it names: approved, not approved, renamed meanwhile; and those that run |
 | `tests/*.test.ts` | The handlers, the generated functions, the routes and the permissions file |
 | `tests/stand-in.ts` | The fake Jira and an OAuth server over HTTP, for a proof on an engine |

@@ -34,6 +34,7 @@ const titled = (
   id: "10001",
   key,
 });
+const planned = { fields: { epic: null, sprint: { id: 7, name: "Sprint 7" } } };
 const ADA = { accountId: "u-1", displayName: "Ada Lovelace" };
 const BENTLEY = { accountId: "u-2", displayName: "Bentley Cook" };
 const VERSION = { id: "10010", name: "2.0", projectId: 10_000 };
@@ -52,15 +53,41 @@ const WEB_LINK = {
   object: { title: "Roof", url: "https://example.com/roof" },
 };
 
+const RESTRICTED = {
+  identifier: "Developers",
+  type: "role",
+  value: "Developers",
+};
+
 /** What Jira answers a GET of each path with. */
 export const THERE = {
   [`${AGILE}/board/7`]: { id: 7, name: "Roof", type: "scrum" },
+  [`${AGILE}/board/7/features`]: {
+    features: [
+      {
+        boardFeature: "SPRINTS",
+        featureId: "jsw.agility.sprints",
+        state: "ENABLED",
+      },
+      {
+        boardFeature: "BACKLOG",
+        featureId: "jsw.agility.backlog",
+        state: "DISABLED",
+      },
+    ],
+  },
   [`${AGILE}/epic/PROJ-5`]: {
     done: false,
     id: 5,
     name: "Roof",
     summary: "The roof",
   },
+  [`${AGILE}/issue/PROJ-1`]: planned,
+  [`${AGILE}/issue/PROJ-1/estimation`]: {
+    fieldId: "customfield_1",
+    value: "5.0",
+  },
+  [`${AGILE}/issue/PROJ-2`]: planned,
   [`${AGILE}/sprint/8`]: {
     goal: "Dry",
     id: 8,
@@ -80,7 +107,12 @@ export const THERE = {
     name: "Gutters",
     projectId: 10_000,
   },
-  [`${API}/dashboard/10000`]: { ...SHARED, id: "10000", name: "Roof" },
+  [`${API}/dashboard/10000`]: {
+    ...SHARED,
+    id: "10000",
+    name: "Roof",
+    owner: BENTLEY,
+  },
   [`${API}/dashboard/10000/gadget`]: {
     gadgets: [{ id: 6, title: "Open ones" }],
   },
@@ -115,6 +147,7 @@ export const THERE = {
     created: "2026-12-08",
     id: "100",
     updated: "2026-12-08",
+    visibility: RESTRICTED,
   },
   [`${API}/issue/PROJ-1/remotelink`]: WEB_LINK,
   [`${API}/issue/PROJ-1/remotelink/10040`]: WEB_LINK,
@@ -134,6 +167,7 @@ export const THERE = {
     author: ADA,
     id: "100",
     timeSpent: "1h",
+    visibility: RESTRICTED,
   },
   [`${API}/issue/PROJ-2`]: titled("PROJ-2", "Paint the door"),
   [`${API}/issue/PROJ-2/transitions`]: {
@@ -157,12 +191,23 @@ export const THERE = {
   [`${API}/project/WEB/role/10002`]: {
     actors: [
       { displayName: "Bentley Cook", type: "atlassian-user-role-actor" },
+      {
+        actorGroup: { displayName: "editors", name: "editors" },
+        displayName: "editors",
+        type: "atlassian-group-role-actor",
+      },
     ],
     id: 10_002,
     name: "Developers",
   },
   [`${API}/project/search?status=archived&status=deleted`]: {
     values: [PROJECT],
+  },
+  [`${API}/project/WEB/features`]: {
+    features: [
+      { feature: "jsw.classic.backlog", state: "ENABLED" },
+      { feature: "jsw.classic.roadmap", state: "DISABLED" },
+    ],
   },
   [`${API}/projectCategory/10000`]: { id: "10000", name: "Internal" },
   [`${API}/role/10002`]: { id: 10_002, name: "Developers" },
@@ -235,17 +280,19 @@ const sites = Layer.mergeAll(
 );
 
 /**
- * Makes each call in turn on one worker, and gives what came of it and what was sent. A path Jira
+ * Makes each call in turn on one worker, and gives what came of it, what was sent and the bodies of the changes. A path Jira
  * does not hold is its 404.
  */
 export const make = async (calls: readonly Asked[]) => {
   const gate = new GateStandIn();
   let there: Asked["there"] = {};
   let sent: string[] = [];
-  const answer = ({ method, path }: Sent) => {
+  let bodies: unknown[] = [];
+  const answer = ({ body, method, path }: Sent) => {
     const asked = path.replace(PREFIX, "");
     sent.push(`${method} ${asked}`);
     if (method !== "GET") {
+      bodies.push(body);
       return { body: madeBy(asked), status: 200 };
     }
     const held = there[asked];
@@ -264,6 +311,7 @@ export const make = async (calls: readonly Asked[]) => {
         Effect.gen(function* makes() {
           ({ there } = each);
           sent = [];
+          bodies = [];
           gate.clear();
           if (each.allowed) {
             gate.allow(each.contract, each.input, "s_1");
@@ -271,7 +319,7 @@ export const make = async (calls: readonly Asked[]) => {
           const result = yield* Effect.result(
             call(each.contract, each.input, FROM_AGENT)
           );
-          return { result, sent };
+          return { bodies, result, sent };
         })
       )
     )

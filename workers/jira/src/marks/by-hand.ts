@@ -17,6 +17,7 @@ import { Effect } from "effect";
 
 import {
   commentAuthor,
+  commentSeenBy,
   commentText,
   fieldNames,
   issueTitle,
@@ -167,10 +168,14 @@ export const createCommentMark: JiraAsks = {
 export const updateCommentMark: JiraAsks = {
   asks: asks({
     also: { text: richText("to say") },
-    names: { author: commentAuthor, issue: issueTitle("key") },
+    names: {
+      author: commentAuthor,
+      issue: issueTitle("key"),
+      seenBy: commentSeenBy,
+    },
     said: ["id", "key"],
     says: (call) =>
-      `Change the comment by ${whole(call.name("author"))} on ${theIssue(call)}, mailing its watchers`,
+      `Change the comment by ${whole(call.name("author"))}, still read by ${whole(call.name("seenBy"))}, on ${theIssue(call)}, mailing its watchers`,
   }),
   mark: "sends",
   why: "Everyone who sees the issue reads it, and they are mailed.",

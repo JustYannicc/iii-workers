@@ -1,21 +1,32 @@
 // Filters and dashboards: private at first, but each of these can open one to others, change what
 // others already use, or take it from them. What is only the person's has functions of its own.
-import { calledAs, either, exact, valueAt, whole, words } from "atlassian";
+import {
+  either,
+  exact,
+  textAt,
+  textsAt,
+  valueAt,
+  whole,
+  words,
+} from "atlassian";
 import type { Given } from "atlassian";
 
-import { idOf, kept, whatItIs } from "../before.ts";
+import { idOf, kept, keptOf, whatItIs } from "../before.ts";
+import { changesNothing } from "../lacks.ts";
 import { fieldNames } from "../names/issues.ts";
 import {
   dashboardName,
-  dashboardNames,
   filterName,
   gadgetTitle,
   projectName,
   roleName,
+  theDashboard,
+  theDashboardName,
 } from "../names/places.ts";
 import { asks } from "../names/reads.ts";
 import {
   dashboardEditedBy,
+  dashboardOwner,
   dashboardSharedWith,
   filterEditedBy,
   filterOwner,
@@ -25,19 +36,19 @@ import {
   shareScope,
 } from "../names/sharing.ts";
 import { columns, customColumns } from "../shows/fields.ts";
-import { sharedProjectsAt, shares } from "../shows/people.ts";
+import { sharedProjectsAt, shares, theGroup } from "../shows/people.ts";
 import { API } from "../site.ts";
 import type { JiraMarks } from "./refusing.ts";
 
 const SHARED = ["body.sharePermissions", "body.editPermissions"] as const;
 const projects = projectNames(SHARED);
-const seen = {
+const seen = (label = "") => ({
   "body.editPermissions": shares(
-    "who can change it",
+    `${label}changed by`,
     (given) => sharedProjectsAt(SHARED[0])(given).length
   ),
-  "body.sharePermissions": shares("who can see it"),
-};
+  "body.sharePermissions": shares(`${label}seen by`),
+});
 const has =
   (field: string) =>
   (given: Given): boolean =>
@@ -59,6 +70,66 @@ const filterNow = kept(
     }),
   ["jql", ...SHARES]
 );
+
+const sharedNow = kept(
+  (at, given) =>
+    at.send({
+      method: "GET",
+      params: { filter: idOf(given) },
+      path: `${API}/filter/{filter}`,
+    }),
+  ["sharePermissions"]
+);
+
+/** What each kind of share says of whom it is for, by Atlassian's own fields. */
+const SHARE_FIELDS = new Map<string, readonly string[]>([
+  ["authenticated", []],
+  ["global", []],
+  ["group", ["groupname"]],
+  ["project", ["projectId"]],
+  ["projectRole", ["projectId", "projectRoleId"]],
+  ["user", ["accountId"]],
+]);
+/** Why a share is refused: a field its kind does not use would read as if it narrowed it. */
+const wrongShare = (given: Given) => {
+  const type = textAt(given, "body", "type") ?? "";
+  const wanted = SHARE_FIELDS.get(type) ?? [];
+  const wrong = ["accountId", "groupname", "projectId", "projectRoleId"].find(
+    (field) => has(field)(given) !== wanted.includes(field)
+  );
+  if (wrong === undefined) {
+    return;
+  }
+  return wanted.includes(wrong)
+    ? `a share of the type ${type} needs body.${wrong}`
+    : `body.${wrong} is not taken for a share of the type ${type}, which would not keep to it`;
+};
+/** A share with everyone takes the place of all the others. */
+const replacesAll = (given: Given) =>
+  ["authenticated", "global"].includes(textAt(given, "body", "type") ?? "");
+
+/** What a change of a dashboard's shares does to those the call lists. */
+const BULK = new Map([
+  ["addPermission", "ALSO"],
+  ["changePermission", "then ONLY"],
+  ["removePermission", "NO LONGER"],
+]);
+const actionOf = (given: Given) => textAt(given, "body", "action") ?? "";
+const wrongBulk = (given: Given) => {
+  if (textsAt(given, "body", "entityIds").length !== 1) {
+    return "it takes one dashboard at a time, so that the person reads who has it now";
+  }
+  const [wanted, other] =
+    actionOf(given) === "changeOwner"
+      ? ["changeOwnerDetails", "permissionDetails"]
+      : ["permissionDetails", "changeOwnerDetails"];
+  if (!has(wanted)(given)) {
+    return `this action needs body.${wanted}`;
+  }
+  return has(other)(given)
+    ? `body.${other} is not taken for this action`
+    : undefined;
+};
 
 /** A dashboard as it is, to put back. */
 const dashboardNow = kept(
@@ -103,6 +174,10 @@ export const sharedViews: JiraMarks = {
         `Add a gadget to the dashboard ${whole(name("dashboard"))}, for everyone who sees it`,
     }),
     mark: "sends",
+    refusedFor: (given) =>
+      has("moduleKey")(given) === has("uri")(given)
+        ? "body.moduleKey or body.uri has to say which gadget, one of the two"
+        : undefined,
     why: "Changes a dashboard others may have.",
     without: {
       "body.ignoreUriAndModuleKeyValidation": "it adds one Jira does not know",
@@ -111,27 +186,39 @@ export const sharedViews: JiraMarks = {
   },
   "api::add-share-permission": {
     asks: asks({
-      also: {
-        "body.groupname": exact("the group"),
-        "body.projectId": calledAs("everyone in the project", "project"),
-        "body.projectRoleId": calledAs("in the role", "role"),
-      },
       names: {
         filter: filterName("id"),
         project: projectName("body.projectId"),
         role: roleName("body.projectRoleId"),
+        seenBy: filterSharedWith(replacesAll),
       },
-      said: ["body.accountId", "body.type", "id"],
+      said: [
+        "body.accountId",
+        "body.groupname",
+        "body.projectId",
+        "body.projectRoleId",
+        "body.type",
+        "id",
+      ],
       says: (call) => {
-        const type = call.text("body.type");
-        const who = call.text("body.accountId");
-        const all = ["authenticated", "global"].includes(type)
-          ? `EVERYONE (${type}), replacing its other shares`
-          : `a ${type}`;
-        return `Show the filter ${whole(call.name("filter"))} to ${all}${who === "" ? "" : ` ${whole(call.person(who))}`}`;
+        const project = `the project ${whole(call.name("project"))}`;
+        const who = new Map([
+          ["authenticated", "EVERYONE who signs in"],
+          ["global", "EVERYONE, signed in or not"],
+          ["group", theGroup(call.text("body.groupname"))],
+          ["project", `everyone in ${project}`],
+          ["projectRole", `the role ${whole(call.name("role"))} of ${project}`],
+          ["user", whole(call.person(call.text("body.accountId")))],
+        ]);
+        const instead = replacesAll(call.given)
+          ? `, instead of ${nobody(call.names("seenBy"))}`
+          : "";
+        return `Show the filter ${whole(call.name("filter"))} to ${who.get(call.text("body.type")) ?? ""}${instead}`;
       },
     }),
+    before: sharedNow,
     mark: "sends",
+    refusedFor: wrongShare,
     why: "Shows others what they could not see.",
     without: {
       "body.groupId": "name the group by body.groupname",
@@ -142,23 +229,28 @@ export const sharedViews: JiraMarks = {
     asks: asks({
       also: {
         "body.changeOwnerDetails.autofixName": either(
-          "renaming where the name is taken",
+          "renaming it where the name is taken",
           "failing where the name is taken"
         ),
+        "body.permissionDetails.sharePermissions": shares(
+          (given) => `${BULK.get(actionOf(given)) ?? ""} seen by`
+        ),
         "body.permissionDetails.editPermissions": shares(
-          "who can change it",
+          (given) => `${BULK.get(actionOf(given)) ?? ""} changed by`,
           (given) =>
             sharedProjectsAt("body.permissionDetails.sharePermissions")(given)
               .length
         ),
-        "body.permissionDetails.sharePermissions": shares("who can see it"),
       },
       names: {
-        dashboards: dashboardNames,
+        dashboard: theDashboardName,
+        editedBy: dashboardEditedBy(() => true, theDashboard),
+        owner: dashboardOwner,
         projects: projectNames([
           "body.permissionDetails.sharePermissions",
           "body.permissionDetails.editPermissions",
         ]),
+        seenBy: dashboardSharedWith(() => true, theDashboard),
       },
       people: ["body.changeOwnerDetails.newOwner"],
       said: [
@@ -168,12 +260,25 @@ export const sharedViews: JiraMarks = {
       ],
       says: (call) => {
         const owner = call.text("body.changeOwnerDetails.newOwner");
-        const to = owner === "" ? "" : ` to ${whole(call.person(owner))}`;
-        return `${whole(call.text("body.action"))}${to} on the dashboards ${call.names("dashboards").map(whole).join(", ")}`;
+        const what = `the dashboard ${whole(call.name("dashboard"))}`;
+        const now = `now seen by ${nobody(call.names("seenBy"))}, changed by ${nobody(call.names("editedBy"))}`;
+        return owner === ""
+          ? `Share ${what} otherwise, ${now}`
+          : `Give ${what} of ${whole(call.name("owner"))} to ${whole(call.person(owner))}, ${now}`;
       },
     }),
+    before: kept(
+      (at, given) =>
+        at.send({
+          method: "GET",
+          params: { dashboard: theDashboard(given) },
+          path: `${API}/dashboard/{dashboard}`,
+        }),
+      ["editPermissions", "owner", "sharePermissions"]
+    ),
     mark: "sends",
-    why: "Changes who sees them, or gives them away.",
+    refusedFor: wrongBulk,
+    why: "Changes who sees it, or gives it away.",
     without: { "body.extendAdminPermissions": ADMINS },
   },
   "api::change-filter-owner": {
@@ -183,12 +288,21 @@ export const sharedViews: JiraMarks = {
       says: (call) =>
         `Give the filter ${whole(call.name("filter"))} of ${whole(call.name("owner"))} to ${whole(call.person(call.text("body.accountId")))}. Only they or an admin can give it back`,
     }),
+    before: kept(
+      (at, given) =>
+        at.send({
+          method: "GET",
+          params: { filter: idOf(given) },
+          path: `${API}/filter/{filter}`,
+        }),
+      ["owner"]
+    ),
     mark: "sends",
     why: "Gives it away.",
   },
   "api::copy-dashboard": {
     asks: asks({
-      also: { "body.description": words("about"), ...seen },
+      also: { "body.description": words("about"), ...seen() },
       names: { dashboard: dashboardName("id"), projects },
       said: ["body.name", "id"],
       says: ({ name, text }) =>
@@ -200,7 +314,7 @@ export const sharedViews: JiraMarks = {
   },
   "api::create-dashboard": {
     asks: asks({
-      also: { "body.description": words("about"), ...seen },
+      also: { "body.description": words("about"), ...seen() },
       names: { projects },
       said: ["body.name"],
       says: ({ text }) => `Make the Jira dashboard ${whole(text("body.name"))}`,
@@ -215,7 +329,7 @@ export const sharedViews: JiraMarks = {
         "body.description": words("about"),
         "body.favourite": either("starred", "not starred"),
         "body.jql": exact("finding"),
-        ...seen,
+        ...seen(),
       },
       names: { projects, scope: shareScope },
       said: ["body.name"],
@@ -316,12 +430,17 @@ export const sharedViews: JiraMarks = {
         return `Show every new filter and dashboard of the person to ${who} (${scope}), now ${name("scope")}`;
       },
     }),
+    before: kept(
+      (at) =>
+        at.send({ method: "GET", path: `${API}/filter/defaultShareScope` }),
+      ["scope"]
+    ),
     mark: "sends",
     why: "Decides who sees what the person makes later.",
   },
   "api::update-dashboard": {
     asks: asks({
-      also: { "body.description": words("about"), ...seen },
+      also: { "body.description": words("about"), ...seen("then ") },
       names: {
         dashboard: dashboardName("id"),
         editedBy: dashboardEditedBy(),
@@ -342,7 +461,7 @@ export const sharedViews: JiraMarks = {
       also: {
         "body.description": words("about"),
         "body.jql": exact("finding"),
-        ...seen,
+        ...seen("then "),
       },
       names: {
         editedBy: filterEditedBy(has("editPermissions")),
@@ -356,7 +475,7 @@ export const sharedViews: JiraMarks = {
           has("sharePermissions")(given) &&
             `now seen by ${nobody(names("seenBy"))}`,
           has("editPermissions")(given) &&
-            `now changed by ${nobody(names("editedBy"))}`,
+            `changed by ${nobody(names("editedBy"))}`,
         ].filter((part) => part !== false);
         return [
           `Change the filter ${whole(name("filter"))} for all who use it, naming it ${whole(text("body.name"))}`,
@@ -383,7 +502,19 @@ export const sharedViews: JiraMarks = {
       says: ({ name }) =>
         `Change the gadget ${whole(name("gadget"))} on the dashboard ${whole(name("dashboard"))}, for everyone who sees it`,
     }),
+    before: keptOf(
+      (at, given) =>
+        at.send({
+          method: "GET",
+          params: { dashboard: idOf(given, "dashboardId") },
+          path: `${API}/dashboard/{dashboard}/gadget`,
+        }),
+      "gadgets",
+      (gadget, given) => textAt(gadget, "id") === idOf(given, "gadgetId"),
+      ["color", "title"]
+    ),
     mark: "sends",
+    refusedFor: changesNothing(GADGET),
     why: "Changes a dashboard others may have.",
     without: { "body.position": NO_PLACE },
   },

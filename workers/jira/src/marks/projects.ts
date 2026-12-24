@@ -17,7 +17,8 @@ import {
 import type { Given, LineOf, Show } from "atlassian";
 import { Effect, Schema } from "effect";
 
-import { idOf, kept } from "../before.ts";
+import { idOf, kept, keptOf } from "../before.ts";
+import { changesNothing, lacks } from "../lacks.ts";
 import {
   categoryName,
   issueCount,
@@ -34,7 +35,12 @@ import type { Fails, Needs, Site } from "../names/reads.ts";
 import { inRole, webhooksNow } from "../names/sharing.ts";
 import { service } from "../service.ts";
 import { meaning } from "../shows/parts.ts";
-import { actors, GROUPS_OF_A_ROLE, PEOPLE_OF_A_ROLE } from "../shows/people.ts";
+import {
+  actors,
+  GROUPS_OF_A_ROLE,
+  PEOPLE_OF_A_ROLE,
+  theGroup,
+} from "../shows/people.ts";
 import { hooks, sources } from "../shows/things.ts";
 import { API } from "../site.ts";
 import type { JiraMarks } from "./refusing.ts";
@@ -91,7 +97,23 @@ const putAway = one<Site, Fails, Needs>({
   },
 });
 
+const PROJECT_CHANGES = {
+  ...PROJECT,
+  "body.key": exact("with the key"),
+  "body.name": words("named"),
+} satisfies Readonly<Record<string, Show>>;
+const roleNow = kept(
+  (at, given) =>
+    at.send({
+      method: "GET",
+      params: { project: idOf(given, "projectIdOrKey"), role: idOf(given) },
+      path: `${API}/project/{project}/role/{role}`,
+    }),
+  ["actors"]
+);
+
 const CATEGORY = { "body.description": words("about") };
+const CATEGORY_CHANGES = { ...CATEGORY, "body.name": words("named") };
 const TEAM = {
   "body.capacity": exact("capacity"),
   "body.memberAccountIds": (value, { given, person }) =>
@@ -107,10 +129,10 @@ const bannerNow = kept(
   ["isDismissible", "isEnabled", "message", "visibility"]
 );
 const allSaid = (given: Given, ...fields: readonly string[]) => {
-  const lacks = fields.find(
+  const missing = fields.find(
     (field) => valueAt(given, ...field.split(".")) === undefined
   );
-  return lacks === undefined ? undefined : `${lacks} has to be said`;
+  return missing === undefined ? undefined : `${missing} has to be said`;
 };
 
 export const projects: JiraMarks = {
@@ -121,10 +143,12 @@ export const projects: JiraMarks = {
       said: ["body.group", "body.user", "id", "projectIdOrKey"],
       says: (call) => {
         const who = [
-          ...textsAt(call.given, "body", "user").map(call.person),
-          ...textsAt(call.given, "body", "group"),
+          ...textsAt(call.given, "body", "user").map((id) =>
+            whole(call.person(id))
+          ),
+          ...textsAt(call.given, "body", "group").map(theGroup),
         ];
-        return `Let ${wholeList(who)} into ${theRole(call)}`;
+        return `Let ${who.join(", ")} into ${theRole(call)}`;
       },
     }),
     mark: "sends",
@@ -252,7 +276,7 @@ export const projects: JiraMarks = {
         const group = call.text("group");
         const who = [
           ...(user === "" ? [] : [whole(call.person(user))]),
-          ...(group === "" ? [] : [`the group ${whole(group)}`]),
+          ...(group === "" ? [] : [theGroup(group)]),
         ];
         return `Take ${who.join(" and ")} out of ${theRole(call)}`;
       },
@@ -305,6 +329,7 @@ export const projects: JiraMarks = {
         `Stop sending Jira's events to ${wholeList(names("webhooks"))}`,
     }),
     mark: "sends",
+    refusedFor: lacks("body.webhookIds", "has to name them"),
     why: "Something that depends on them stops.",
   },
   "api::duplicate-plan": {
@@ -325,6 +350,7 @@ export const projects: JiraMarks = {
         `Go on sending Jira's events for 30 more days to ${wholeList(names("webhooks"))}`,
     }),
     mark: "sends",
+    refusedFor: lacks("body.webhookIds", "has to name them"),
     why: "Sends what happens in Jira to an outside address.",
   },
   "api::register-dynamic-webhooks": {
@@ -335,6 +361,7 @@ export const projects: JiraMarks = {
         `Send Jira's events for 30 days to the outside address ${whole(text("body.url"))}`,
     }),
     mark: "sends",
+    refusedFor: lacks("body.webhooks", "has to say which events"),
     why: "Sends what happens in Jira to an outside address.",
   },
   "api::remove-project-category": {
@@ -372,7 +399,12 @@ export const projects: JiraMarks = {
         return `Replace everyone in ${theRole(call)}: out ${now.length === 0 ? "nobody" : wholeList(now)}, in ${actors(call)}`;
       },
     }),
+    before: roleNow,
     mark: "sends",
+    refusedFor: lacks(
+      "body.categorisedActors",
+      "has to say who is in the role from now on"
+    ),
     why: "Gives and takes access.",
   },
   "api::set-banner": {
@@ -405,6 +437,17 @@ export const projects: JiraMarks = {
       says: (call) =>
         `Set the feature ${whole(call.text("featureKey"))} of ${theProject(call)} to ${whole(call.text("body.state"))} for everyone`,
     }),
+    before: keptOf(
+      (at, given) =>
+        at.send({
+          method: "GET",
+          params: { project: idOf(given, "projectIdOrKey") },
+          path: `${API}/project/{project}/features`,
+        }),
+      "features",
+      ({ feature }, given) => feature === idOf(given, "featureKey"),
+      ["state"]
+    ),
     mark: "sends",
     refusedFor: (given) => allSaid(given, "body.state"),
     why: "Changes what everyone in the project can use.",
@@ -421,11 +464,7 @@ export const projects: JiraMarks = {
   },
   "api::update-project": {
     asks: asks({
-      also: {
-        ...PROJECT,
-        "body.key": exact("with the key"),
-        "body.name": words("named"),
-      },
+      also: PROJECT_CHANGES,
       names: { category: categoryName("body.categoryId"), project },
       people: ["body.leadAccountId"],
       said: ["projectIdOrKey"],
@@ -449,6 +488,7 @@ export const projects: JiraMarks = {
       ]
     ),
     mark: "sends",
+    refusedFor: changesNothing(PROJECT_CHANGES),
     why: "Everyone in the project sees it, and a new lead can get its issues.",
     without: {
       ...PROJECT_WITHOUT,
@@ -457,7 +497,7 @@ export const projects: JiraMarks = {
   },
   "api::update-project-category": {
     asks: asks({
-      also: { ...CATEGORY, "body.name": words("named") },
+      also: CATEGORY_CHANGES,
       names: { category: categoryName("id") },
       said: ["id"],
       says: ({ name }) =>
@@ -473,6 +513,7 @@ export const projects: JiraMarks = {
       ["description", "name"]
     ),
     mark: "sends",
+    refusedFor: changesNothing(CATEGORY_CHANGES),
     why: "Everyone sees it.",
   },
   "api::update-project-email": {
@@ -484,6 +525,15 @@ export const projects: JiraMarks = {
         return `Send the mails of the project ${whole(name("project"))} from ${next === "" ? "Jira's default address" : whole(next)} instead of ${whole(name("now"))}; answers go there too`;
       },
     }),
+    before: kept(
+      (at, given) =>
+        at.send({
+          method: "GET",
+          params: { project: idOf(given, "projectId") },
+          path: `${API}/project/{project}/email`,
+        }),
+      ["emailAddress"]
+    ),
     mark: "sends",
     refusedFor: (given) => allSaid(given, "body.emailAddress"),
     why: "Changes where answers from others go.",

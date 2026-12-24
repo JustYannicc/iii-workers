@@ -220,10 +220,12 @@ test("a transition is found by the status it moves to, and carries its comment",
       to: "done",
     })
   );
-  assert.deepEqual(moved, {
+  const { before, ...rest } = moved;
+  assert.deepEqual(rest, {
     key: "PROJ-1",
     transition: { id: "21", name: "Finish", to: "Done" },
   });
+  assert.match(JSON.stringify(before), /"status":\{"name":"To Do"/u);
   assert.deepEqual(sent.at(-1)?.body, {
     transition: { id: "21" },
     update: {
@@ -292,7 +294,11 @@ test("comments are added, listed newest first, changed and deleted", async () =>
   assert.equal(listed.next_start_at, 1);
   const changed = ok(
     await approved(updateComment, {
-      names: { author: "Ada Example", issue: "Fix the roof" },
+      names: {
+        author: "Ada Example",
+        issue: "Fix the roof",
+        seenBy: "everyone who sees the issue",
+      },
       id: first.id,
       key: "PROJ-1",
       text: "First, fixed",

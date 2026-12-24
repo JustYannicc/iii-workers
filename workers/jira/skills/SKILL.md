@@ -28,7 +28,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 
 - Reads run, and so do the person's own stars, preferences, columns and watching. Every other write asks the person before it does anything, or always refuses; its description says which.
 - A call that asks carries `names`: what each thing it names by id is called now (`names: { issue: "Fix the roof", people: ["Ada Lovelace"] }`), as its `request_format` lists. Read them first. `NotWhatWasApproved` means one is called otherwise by now, `what` says which: read it and ask again. A field a function does not take is refused by name; a call too long for the person's line is refused, so send less at once.
-- A change answers what it replaced as `before`; keep it to put things back. An issue, a comment or a bulk delete has no bin.
+- A new value in place of an old one answers the old one as `before`; keep it to put things back. What is added, deleted or put in another order has none, and an issue, a comment or a bulk delete has no bin. Changing a restricted comment or logged time by `jira::api::*` needs its `body.visibility` too.
 - Users, groups, permissions, schemes, shared fields, screens, workflows and site settings always refuse with `NotOffered`: a Jira admin does those in Jira. So do hidden properties, pictures, `jira::api::submit-bulk-edit` (use `jira::api::edit-issue` per issue) and changing a plan.
 - JQL must be bounded: Jira refuses a query without a restriction such as `project = X` or `assignee = currentUser()`.
 - Hand-written text is plain both ways; Jira's formatting is not kept. For rich text, call the generated function with an Atlassian Document Format body.

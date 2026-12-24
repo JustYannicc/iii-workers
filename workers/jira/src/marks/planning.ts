@@ -8,13 +8,13 @@ import {
   someone,
   textAt,
   textsAt,
-  valueAt,
   whole,
   words,
 } from "atlassian";
-import type { Given, LineOf, Show } from "atlassian";
+import type { LineOf, Show } from "atlassian";
 
-import { idOf, kept } from "../before.ts";
+import { idOf, kept, keptOf, plannedNow } from "../before.ts";
+import { changesNothing, lacks } from "../lacks.ts";
 import { issueTitle, issueTitles } from "../names/issues.ts";
 import {
   boardName,
@@ -45,13 +45,7 @@ const RANK_FIELD = {
 const theirs = ({ given, most, names }: LineOf<"issues">) =>
   theIssues(textsAt(given, "body", "issues"), names("issues"), most);
 
-const needs =
-  (field: string, why: string) =>
-  (given: Given): string | undefined =>
-    valueAt(given, ...field.split(".")) === undefined
-      ? `${field} ${why}`
-      : undefined;
-const NO_ISSUES = needs("body.issues", "has to name the issues");
+const NO_ISSUES = lacks("body.issues", "has to name the issues");
 
 const sprintNow = kept(
   (at, given) =>
@@ -73,6 +67,20 @@ const state = meaning({
   closed: "COMPLETING it, which cannot be undone",
   future: "not started",
 });
+
+const SPRINT_CHANGES = { ...SPRINT, "body.state": state };
+
+const EPIC = {
+  "body.color.key": exact("colour"),
+  "body.done": either("done", "not done"),
+  "body.name": words("named"),
+  "body.summary": words("titled"),
+} satisfies Readonly<Record<string, Show>>;
+/** The sprint and the epic each issue is in, to put it back. */
+const placesNow = plannedNow(
+  (given) => textsAt(given, "body", "issues"),
+  ["sprint", "epic", "status"]
+);
 
 const VERSION = {
   "body.archived": either("archived", "not archived"),
@@ -108,6 +116,8 @@ const theVersion = ({ name }: Pick<LineOf<"project" | "version">, "name">) =>
   `the version ${whole(name("version"))} of the project ${whole(name("project"))}`;
 const version = { project: versionProject, version: versionName("id") };
 
+const VERSION_CHANGES = { ...VERSION, "body.name": words("named") };
+
 const COMPONENT = {
   "body.assigneeType": exact("new issues go to"),
   "body.description": words("about"),
@@ -127,6 +137,8 @@ const theComponent = ({
 }: Pick<LineOf<"component" | "project">, "name">) =>
   `the component ${whole(name("component"))} of the project ${whole(name("project"))}`;
 const component = { component: componentName("id"), project: componentProject };
+
+const COMPONENT_CHANGES = { ...COMPONENT, "body.name": words("named") };
 
 const RELATED = {
   "body.category": exact("as"),
@@ -152,7 +164,7 @@ export const planning: JiraMarks = {
         `Make the Jira board ${whole(text("body.name"))} on the filter ${whole(name("filter"))}: whoever sees the filter sees the board`,
     }),
     mark: "sends",
-    refusedFor: needs("body.filterId", "has to name the filter"),
+    refusedFor: lacks("body.filterId", "has to name the filter"),
     why: "Others who see its filter see it.",
   },
   "agile::create-sprint": {
@@ -168,7 +180,7 @@ export const planning: JiraMarks = {
         `Make the sprint ${whole(text("body.name"))} on the board ${whole(name("board"))}`,
     }),
     mark: "sends",
-    refusedFor: needs("body.originBoardId", "has to name the board"),
+    refusedFor: lacks("body.originBoardId", "has to name the board"),
     why: PLANNED,
   },
   "agile::delete-board": {
@@ -198,10 +210,20 @@ export const planning: JiraMarks = {
       says: (call) =>
         `Estimate ${theIssue(call)} at ${whole(call.text("body.value"))}, in the field the board ${whole(call.name("board"))} uses`,
     }),
+    before: kept(
+      (at, given) =>
+        at.send({
+          method: "GET",
+          params: { issue: idOf(given, "issueIdOrKey") },
+          path: `${AGILE}/issue/{issue}/estimation`,
+          query: { boardId: textAt(given, "boardId") },
+        }),
+      ["value"]
+    ),
     mark: "sends",
     refusedFor: (given) =>
-      needs("boardId", "decides which field")(given) ??
-      needs("body.value", "has to say how much")(given),
+      lacks("boardId", "decides which field")(given) ??
+      lacks("body.value", "has to say how much")(given),
     why: "Its watchers are mailed.",
   },
   "agile::move-issues-to-backlog": {
@@ -211,6 +233,7 @@ export const planning: JiraMarks = {
       says: (call) =>
         `Take out of their sprints, to the backlog: ${theirs(call)}`,
     }),
+    before: placesNow,
     mark: "sends",
     refusedFor: NO_ISSUES,
     why: PLANNED,
@@ -223,6 +246,7 @@ export const planning: JiraMarks = {
       says: (call) =>
         `Move to the backlog of the board ${whole(call.name("board"))}: ${theirs(call)}`,
     }),
+    before: placesNow,
     mark: "sends",
     refusedFor: NO_ISSUES,
     why: PLANNED,
@@ -236,6 +260,7 @@ export const planning: JiraMarks = {
       says: (call) =>
         `Move from the backlog onto the board ${whole(call.name("board"))}, which can change their status: ${theirs(call)}`,
     }),
+    before: placesNow,
     mark: "sends",
     refusedFor: NO_ISSUES,
     why: "Can change their status, which is mailed.",
@@ -248,6 +273,7 @@ export const planning: JiraMarks = {
       says: (call) =>
         `Put into the epic ${call.text("epicIdOrKey")} ${quoted(call.name("epic"), call.most)}, out of any other: ${theirs(call)}`,
     }),
+    before: placesNow,
     mark: "sends",
     refusedFor: NO_ISSUES,
     why: "Their watchers are mailed.",
@@ -260,6 +286,7 @@ export const planning: JiraMarks = {
       says: (call) =>
         `Put into the sprint ${whole(call.name("sprint"))}: ${theirs(call)}`,
     }),
+    before: placesNow,
     mark: "sends",
     refusedFor: NO_ISSUES,
     why: PLANNED,
@@ -267,12 +294,7 @@ export const planning: JiraMarks = {
   },
   "agile::partially-update-epic": {
     asks: asks({
-      also: {
-        "body.color.key": exact("colour"),
-        "body.done": either("done", "not done"),
-        "body.name": words("named"),
-        "body.summary": words("titled"),
-      },
+      also: EPIC,
       names: { epic: issueTitle("epicIdOrKey") },
       said: ["epicIdOrKey"],
       says: ({ most, name, text }) =>
@@ -288,11 +310,12 @@ export const planning: JiraMarks = {
       ["color", "done", "name", "summary"]
     ),
     mark: "sends",
+    refusedFor: changesNothing(EPIC),
     why: "Its watchers are mailed.",
   },
   "agile::partially-update-sprint": {
     asks: asks({
-      also: { ...SPRINT, "body.state": state },
+      also: SPRINT_CHANGES,
       names: { sprint: sprintName("sprintId") },
       said: ["sprintId"],
       says: ({ name }) =>
@@ -300,6 +323,7 @@ export const planning: JiraMarks = {
     }),
     before: sprintNow,
     mark: "sends",
+    refusedFor: changesNothing(SPRINT_CHANGES),
     why: "Starting or completing it starts automation, and completing cannot be undone.",
   },
   "agile::rank-epics": {
@@ -335,6 +359,7 @@ export const planning: JiraMarks = {
       said: ["body.issues"],
       says: (call) => `Take out of their epics: ${theirs(call)}`,
     }),
+    before: placesNow,
     mark: "sends",
     refusedFor: NO_ISSUES,
     why: "Their watchers are mailed.",
@@ -350,7 +375,7 @@ export const planning: JiraMarks = {
         `Swap the places of the sprints ${whole(name("sprint"))} and ${whole(name("other"))}`,
     }),
     mark: "sends",
-    refusedFor: needs("body.sprintToSwapWith", "has to name the other one"),
+    refusedFor: lacks("body.sprintToSwapWith", "has to name the other one"),
     why: PLANNED,
   },
   "agile::toggle-features": {
@@ -361,15 +386,29 @@ export const planning: JiraMarks = {
       says: ({ name, text }) =>
         `Change the feature ${whole(text("body.feature"))} of the board ${whole(name("board"))} for everyone`,
     }),
+    before: keptOf(
+      (at, given) =>
+        at.send({
+          method: "GET",
+          params: { board: idOf(given, "boardId") },
+          path: `${AGILE}/board/{board}/features`,
+        }),
+      "features",
+      ({ boardFeature, featureId }, given) =>
+        [boardFeature, featureId].includes(
+          textAt(given, "body", "feature") ?? ""
+        ),
+      ["state"]
+    ),
     mark: "sends",
     refusedFor: (given) =>
-      needs("body.feature", "has to name it")(given) ??
-      needs("body.enabling", "has to say on or off")(given),
+      lacks("body.feature", "has to name it")(given) ??
+      lacks("body.enabling", "has to say on or off")(given),
     why: PLANNED,
   },
   "agile::update-sprint": {
     asks: asks({
-      also: { ...SPRINT, "body.state": state },
+      also: SPRINT_CHANGES,
       names: { sprint: sprintName("sprintId") },
       said: ["sprintId"],
       says: ({ name }) =>
@@ -377,6 +416,7 @@ export const planning: JiraMarks = {
     }),
     before: sprintNow,
     mark: "sends",
+    refusedFor: changesNothing(SPRINT_CHANGES),
     why: "Starting or completing it starts automation, and what is left out is lost.",
   },
   "api::create-component": {
@@ -390,8 +430,8 @@ export const planning: JiraMarks = {
     }),
     mark: "sends",
     refusedFor: (given) =>
-      needs("body.project", "has to name the project by its key")(given) ??
-      needs("body.name", "has to name it")(given),
+      lacks("body.project", "has to name the project by its key")(given) ??
+      lacks("body.name", "has to name it")(given),
     why: "Can give new issues to its lead.",
   },
   "api::create-related-work": {
@@ -402,6 +442,7 @@ export const planning: JiraMarks = {
       says: (call) => `Put a link on ${theVersion(call)}`,
     }),
     mark: "sends",
+    refusedFor: changesNothing(RELATED),
     why: "Everyone in the project sees it.",
   },
   "api::create-version": {
@@ -415,8 +456,8 @@ export const planning: JiraMarks = {
     }),
     mark: "sends",
     refusedFor: (given) =>
-      needs("body.projectId", "has to name the project")(given) ??
-      needs("body.name", "has to name it")(given),
+      lacks("body.projectId", "has to name the project")(given) ??
+      lacks("body.name", "has to name it")(given),
     why: "Starts automation, and everyone in the project sees it.",
     without: VERSION_WITHOUT,
   },
@@ -506,13 +547,13 @@ export const planning: JiraMarks = {
         `Move ${theVersion(call)} in everyone's list: ${whole(call.text("body.position"))}`,
     }),
     mark: "sends",
-    refusedFor: needs("body.position", "has to say where"),
+    refusedFor: lacks("body.position", "has to say where"),
     why: "Everyone in the project sees the order.",
     without: { "body.after": "it names a version by its address" },
   },
   "api::update-component": {
     asks: asks({
-      also: { ...COMPONENT, "body.name": words("named") },
+      also: COMPONENT_CHANGES,
       names: component,
       people: ["body.leadAccountId"],
       said: ["id"],
@@ -520,6 +561,7 @@ export const planning: JiraMarks = {
     }),
     before: componentNow,
     mark: "sends",
+    refusedFor: changesNothing(COMPONENT_CHANGES),
     why: "Can change who gets new issues.",
   },
   "api::update-related-work": {
@@ -530,13 +572,27 @@ export const planning: JiraMarks = {
       says: (call) =>
         `Change the link ${whole(call.name("work"))} on ${theVersion(call)}`,
     }),
+    before: keptOf(
+      (at, given) =>
+        at.send({
+          method: "GET",
+          params: { version: idOf(given) },
+          path: `${API}/version/{version}/relatedwork`,
+        }),
+      undefined,
+      ({ relatedWorkId }, given) =>
+        relatedWorkId === textAt(given, "body", "relatedWorkId"),
+      ["category", "title", "url"]
+    ),
     mark: "sends",
-    refusedFor: needs("body.relatedWorkId", "has to say which"),
+    refusedFor: (given) =>
+      lacks("body.relatedWorkId", "has to say which")(given) ??
+      changesNothing(RELATED)(given),
     why: "Everyone in the project sees it.",
   },
   "api::update-version": {
     asks: asks({
-      also: { ...VERSION, "body.name": words("named") },
+      also: VERSION_CHANGES,
       names: version,
       people: ["body.driver"],
       said: ["id"],
@@ -547,7 +603,7 @@ export const planning: JiraMarks = {
     refusedFor: (given) =>
       textAt(given, "body", "name") === ""
         ? "body.name may not be empty"
-        : undefined,
+        : changesNothing(VERSION_CHANGES)(given),
     why: "Releasing it starts automation.",
     without: VERSION_WITHOUT,
   },

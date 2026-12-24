@@ -1,6 +1,7 @@
 // What the places around issues are called at Jira now: projects, versions, components, boards,
 // sprints, filters, dashboards, plans, and what is in them.
 import { listAt, one, several, textAt, textsAt } from "atlassian";
+import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
 import { service } from "../service.ts";
@@ -192,24 +193,23 @@ export const relatedTitle = (field: string): Reads =>
         ),
   });
 
-/** The names of the dashboards a call changes, in its order. */
-export const dashboardNames: Reads = several({
-  count: (given) => textsAt(given, "body", "entityIds").length,
-  description: "The dashboards' names, in the order of the call.",
+/** The one dashboard `bulk-edit-dashboards` takes at a time. */
+export const theDashboard = (given: Given) =>
+  textsAt(given, "body", "entityIds")[0] ?? "";
+export const theDashboardName: Reads = one({
+  description: "The dashboard's name.",
   of: ["body.entityIds"],
   read: (given, at) =>
-    Effect.forEach(textsAt(given, "body", "entityIds"), (dashboard) =>
-      at
-        .send({
-          method: "GET",
-          params: { dashboard },
-          path: `${API}/dashboard/{dashboard}`,
-        })
-        .pipe(
-          service.as(Named),
-          Effect.map(({ name }) => known(name))
-        )
-    ).pipe(Effect.map(all)),
+    at
+      .send({
+        method: "GET",
+        params: { dashboard: theDashboard(given) },
+        path: `${API}/dashboard/{dashboard}`,
+      })
+      .pipe(
+        service.as(Named),
+        Effect.map(({ name }) => known(name))
+      ),
 });
 
 /** What the boards, projects and filters a plan draws on are called, in the order of the call. */

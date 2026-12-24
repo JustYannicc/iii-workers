@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 
 import { service } from "../service.ts";
 import { API } from "../site.ts";
-import { readProject } from "./places.ts";
+import { readProject, theDashboard } from "./places.ts";
 import { Named, Whose, all, idAt, known, path, text } from "./reads.ts";
 import type { Fails, Needs, Reads, Site } from "./reads.ts";
 
@@ -18,7 +18,7 @@ const Actor = Schema.Struct({
 /** Everyone in a role of a project now, groups by their name. */
 export const inRole: Reads = several({
   description:
-    "Everyone in the role now, people and groups by their names; an empty list for nobody.",
+    "Everyone in the role now: people by their names, groups as in: the group editors; an empty list for nobody.",
   of: [],
   read: (given, at) =>
     at
@@ -42,7 +42,9 @@ export const inRole: Reads = several({
             found &&
             all(
               found.map(({ actorGroup, displayName }) =>
-                known(actorGroup?.name ?? displayName)
+                actorGroup?.name === undefined || actorGroup.name === null
+                  ? known(displayName)
+                  : `the group ${actorGroup.name}`
               )
             )
           );
@@ -98,10 +100,35 @@ export const webhooksNow: Reads = several({
       ),
 });
 
+const Share = Schema.Struct({
+  group: Schema.optionalKey(Schema.NullOr(Named)),
+  project: Schema.optionalKey(Schema.NullOr(Named)),
+  role: Schema.optionalKey(Schema.NullOr(Named)),
+  type: text,
+  user: Whose,
+});
+const EACH =
+  "the group editors; the project Website; the role Admins of the project Website; a person's name; or, for everyone, the share's type (global, loggedin)";
+
+/** Whom one share is for, in words; undefined when Jira does not say. */
+const sharedNow = ({ group, project, role, type, user }: typeof Share.Type) => {
+  const where = known(project?.name);
+  const as = known(role?.name);
+  const theGroup = known(group?.name);
+  if (theGroup !== undefined) {
+    return `the group ${theGroup}`;
+  }
+  if (where !== undefined) {
+    return as === undefined
+      ? `the project ${where}`
+      : `the role ${as} of the project ${where}`;
+  }
+  return known(user?.displayName) ?? known(type);
+};
+
 /** What a share of a filter opens it to now. */
 export const shareNow: Reads = one({
-  description:
-    "Whom the share is for now: the group's, the project's or the person's name, or the kind of share (global, loggedin).",
+  description: `Whom the share is for now, as in: ${EACH}.`,
   of: ["permissionId"],
   read: (given, at) =>
     at
@@ -113,19 +140,7 @@ export const shareNow: Reads = one({
         },
         path: `${API}/filter/{filter}/permission/{share}`,
       })
-      .pipe(
-        service.as(
-          Schema.Struct({
-            group: Schema.optionalKey(Schema.NullOr(Named)),
-            project: Schema.optionalKey(Schema.NullOr(Named)),
-            type: text,
-            user: Whose,
-          })
-        ),
-        Effect.map(({ group, project, type, user }) =>
-          known(group?.name ?? project?.name ?? user?.displayName ?? type)
-        )
-      ),
+      .pipe(service.as(Share), Effect.map(sharedNow)),
 });
 
 /** The names of the projects a call shares something with, in the lists at `paths`. */
@@ -151,19 +166,7 @@ export const projectNames = (paths: readonly string[]): Reads => {
   });
 };
 
-const Shares = Schema.optionalKey(
-  Schema.NullOr(
-    Schema.Array(
-      Schema.Struct({
-        group: Schema.optionalKey(Schema.NullOr(Named)),
-        project: Schema.optionalKey(Schema.NullOr(Named)),
-        role: Schema.optionalKey(Schema.NullOr(Named)),
-        type: text,
-        user: Whose,
-      })
-    )
-  )
-);
+const Shares = Schema.optionalKey(Schema.NullOr(Schema.Array(Share)));
 
 /** Whom a filter or a dashboard is opened to now: what a call that replaces the list takes away. */
 const openedTo =
@@ -171,15 +174,18 @@ const openedTo =
     kind: "dashboard" | "filter",
     field: "editPermissions" | "sharePermissions"
   ) =>
-  (when: (given: Given) => boolean = () => true): Reads => {
+  (
+    when: (given: Given) => boolean = () => true,
+    idIn: (given: Given) => string = (given) => idAt(given, "id")
+  ): Reads => {
     const needs = several<Site, Fails, Needs>({
-      description: `Whom ${field} of jira::api::get-${kind} names now, each by the name of the group, the project (then its role) or the person, or else by its type; left out when the call leaves the list alone.`,
+      description: `Whom ${field} of jira::api::get-${kind} names now, each as in: ${EACH}; left out when the call leaves the list alone.`,
       of: [],
       read: (given, at) =>
         at
           .send({
             method: "GET",
-            params: { thing: idAt(given, "id") },
+            params: { thing: idIn(given) },
             path:
               kind === "filter"
                 ? `${API}/filter/{thing}`
@@ -194,25 +200,7 @@ const openedTo =
             ),
             Effect.map((found) => {
               const shares = found[field] ?? undefined;
-              return (
-                shares &&
-                all(
-                  shares.map(({ group, project, role, type, user }) => {
-                    const where = known(project?.name);
-                    const as = known(role?.name);
-                    const both =
-                      where === undefined || as === undefined
-                        ? where
-                        : `${where}, ${as}`;
-                    return (
-                      known(group?.name) ??
-                      both ??
-                      known(user?.displayName) ??
-                      known(type)
-                    );
-                  })
-                )
-              );
+              return shares && all(shares.map(sharedNow));
             })
           ),
     });
@@ -227,21 +215,41 @@ export const dashboardSharedWith = openedTo("dashboard", "sharePermissions");
 
 export const dashboardEditedBy = openedTo("dashboard", "editPermissions");
 
-export const filterOwner: Reads = one({
-  description: "Who owns the filter now, by their name at Jira.",
-  of: [],
-  read: (given, at) =>
-    at
-      .send({
-        method: "GET",
-        params: { filter: idAt(given, "id") },
-        path: `${API}/filter/{filter}`,
-      })
-      .pipe(
+/** Who owns the filter or the dashboard a call names, by their name at Jira. */
+const ownerOf = (
+  what: "dashboard" | "filter",
+  read: (at: Site, given: Given) => ReturnType<Site["send"]>,
+  when: (given: Given) => boolean = () => true
+): Reads =>
+  one({
+    description: `Who owns the ${what} now, by their name at Jira.`,
+    of: [],
+    read: (given, at) =>
+      read(at, given).pipe(
         service.as(Schema.Struct({ owner: Whose })),
         Effect.map(({ owner }) => known(owner?.displayName))
       ),
-});
+    when,
+  });
+
+export const filterOwner = ownerOf("filter", (at, given) =>
+  at.send({
+    method: "GET",
+    params: { filter: idAt(given, "id") },
+    path: `${API}/filter/{filter}`,
+  })
+);
+
+export const dashboardOwner = ownerOf(
+  "dashboard",
+  (at, given) =>
+    at.send({
+      method: "GET",
+      params: { dashboard: theDashboard(given) },
+      path: `${API}/dashboard/{dashboard}`,
+    }),
+  (given) => textAt(given, "body", "action") === "changeOwner"
+);
 
 export const shareScope: Reads = one({
   description:

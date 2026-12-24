@@ -1,6 +1,6 @@
 // Whom a call reaches, as the line a person reads says it: whom a filter or a dashboard is opened
 // to, who gets a mail, who is in a role. A kind of recipient it does not know refuses the call.
-import { listAt, textAt, textsAt, whole, wholeList } from "atlassian";
+import { listAt, textAt, textsAt, whole } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
@@ -61,7 +61,10 @@ const sharedWith = (
 
 /** Whom a filter or a dashboard is opened to. `from` is how many projects the call names before. */
 export const shares =
-  (label: string, from: (given: Given) => number = () => 0): Show =>
+  (
+    label: string | ((given: Given) => string),
+    from: (given: Given) => number = () => 0
+  ): Show =>
   (value, call) => {
     const list = Array.isArray(value) ? value : [];
     const before = (at: number) =>
@@ -70,7 +73,8 @@ export const shares =
     const said = eachOf(value, (share, at) =>
       sharedWith(share, call, call.names("projects")[before(at)])
     );
-    return after(`${label} `, said?.length === 0 ? "nobody" : said?.join(", "));
+    const ahead = Predicate.isString(label) ? label : label(call.given);
+    return after(`${ahead} `, said?.length === 0 ? "nobody" : said?.join(", "));
   };
 
 const ROLES = ["assignee", "reporter", "voters", "watchers"] as const;
@@ -108,6 +112,8 @@ export const recipients: Show = (value, { person }) => {
   return after("to ", said?.filter((part) => part !== "").join(", "));
 };
 
+export const theGroup = (name: string) => `the group ${whole(name)}`;
+
 /** People and groups of a role, by the two lists Jira takes. */
 export const PEOPLE_OF_A_ROLE = "atlassian-user-role-actor";
 export const GROUPS_OF_A_ROLE = "atlassian-group-role-actor";
@@ -118,8 +124,8 @@ export const actors = ({
   const held = (kind: string) =>
     textsAt(given, "body", "categorisedActors", kind);
   const everyone = [
-    ...held(PEOPLE_OF_A_ROLE).map(person),
-    ...held(GROUPS_OF_A_ROLE),
+    ...held(PEOPLE_OF_A_ROLE).map((id) => whole(person(id))),
+    ...held(GROUPS_OF_A_ROLE).map(theGroup),
   ];
-  return everyone.length === 0 ? "nobody" : wholeList(everyone);
+  return everyone.length === 0 ? "nobody" : everyone.join(", ");
 };

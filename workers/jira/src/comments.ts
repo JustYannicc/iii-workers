@@ -1,5 +1,6 @@
 // Comments on an issue: list, add, change, delete. Their text never goes on the wide event.
 import { fromAdf } from "atlassian";
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
@@ -27,6 +28,11 @@ const RawComment = Schema.Struct({
   created: Schema.String,
   id: Schema.String,
   updated: Schema.String,
+});
+/** Who may read it, as Jira gives it, to hand it back unchanged. */
+const Restricted = Schema.Struct({
+  body: Schema.optionalKey(Schema.Unknown),
+  visibility: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 });
 
 const commentOf = (raw: typeof RawComment.Type): Comment => ({
@@ -93,15 +99,18 @@ export const updateCommentLive = implement(updateComment, (input) =>
     yield* requirePersonApproval(updateComment);
     const at = yield* siteOf(input, { comment: input.id, issue: input.key });
     yield* updateCommentAsked.heldTo(input, at);
-    const { body } = yield* at
+    const { body, visibility } = yield* at
       .send({
         method: "GET",
         ...below(at.issue(input.key), "/comment/{id}", { id: input.id }),
       })
-      .pipe(service.as(RawComment));
+      .pipe(service.as(Restricted));
     const changed = yield* at
       .send({
-        body: { body: textToAdf(input.text) },
+        body: given({
+          body: textToAdf(input.text),
+          visibility: visibility ?? undefined,
+        }),
         method: "PUT",
         ...below(at.issue(input.key), "/comment/{id}", { id: input.id }),
       })

@@ -6,7 +6,8 @@ import type { Given } from "atlassian";
 import { NotWhatWasApproved, textAt, textsAt } from "atlassian";
 import { tables } from "atlassian/tables";
 import type { Example } from "atlassian/testing";
-import { Predicate, Schema } from "effect";
+import type { Schema } from "effect";
+import { Predicate } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { NeedsPersonApproval } from "person-approval";
 import { test } from "vitest";
@@ -25,18 +26,9 @@ import {
 } from "../src/contracts.ts";
 import { byHand, examples, joined } from "./examples.ts";
 import { make, THERE } from "./jira-answers.ts";
+import { taking } from "./taking.ts";
 
 type Contract = FunctionSpec<Given, unknown, unknown>;
-
-/** A contract taking any JSON, for calls whose inputs stand in one list; the worker still checks. */
-const taking = <I, O, E>({
-  guarding: _guarding,
-  ...contract
-}: FunctionSpec<I, O, E>): Contract => ({
-  ...contract,
-  input: Schema.JsonObject,
-  json: { ...contract.json, input: Schema.JsonObject },
-});
 
 const isRecord = (value: Schema.Json): value is Schema.JsonObject =>
   Predicate.isObject(value);
