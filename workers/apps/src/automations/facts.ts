@@ -45,7 +45,10 @@ const factsOf = (
     gives,
     needs: takesThese?.required ?? [],
     private: isPrivate,
-    onlyReads: fn.metadata?.read_only === true,
+    // A read that says it does something in the person's name as well is no read.
+    onlyReads:
+      fn.metadata?.read_only === true &&
+      (fn.metadata.on_behalf ?? undefined) === undefined,
     staysWithPerson: fn.metadata?.on_behalf === "nobody_else",
     tellsPerson: fn.metadata?.on_behalf === "sends_to_person",
     watchedWith:

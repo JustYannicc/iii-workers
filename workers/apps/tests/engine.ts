@@ -80,6 +80,8 @@ export interface World {
   guardSays: Schema.Json | undefined;
   /** Whether automations may only read and tell the person. */
   onlyReads: boolean;
+  /** Functions whose worker is away. */
+  readonly gone: string[];
   /** The marks `mail::read` has. */
   marks: Readonly<Record<string, Schema.Json>>;
 }
@@ -88,6 +90,7 @@ export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   away: 0,
   caller: "llm-router",
   guardSays: undefined,
+  gone: [],
   marks: {},
   onlyReads: false,
   held: [],
@@ -145,7 +148,9 @@ const standIns = (world: World) =>
     implement(functionsInfo, ({ function_ids }) =>
       Effect.succeed({
         functions: function_ids.map((function_id) => {
-          const known = FUNCTIONS.get(function_id);
+          const known = world.gone.includes(function_id)
+            ? undefined
+            : FUNCTIONS.get(function_id);
           return known === undefined
             ? { error: "not_found", function_id }
             : { function_id, metadata: world.marks, ...known };

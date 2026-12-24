@@ -41,8 +41,8 @@ export class NoAnswer extends Schema.TaggedError<NoAnswer>()("NoAnswer", {
 
 /** What an agent sees beside the input's schema: a whole automation, to write its own after. */
 export const EXAMPLE = {
-  description: "Turns each invoice that arrives into a task.",
-  name: "Invoices to tasks",
+  description: "Tells you about each invoice that arrives.",
+  name: "Invoices",
   steps: [
     {
       function: "gmail::messages::read",
@@ -58,11 +58,11 @@ export const EXAMPLE = {
       when: { contains: "invoice", value: "{{mail.subject}}" },
       yes: [
         {
-          function: "todoist::tasks::create",
-          id: "task",
+          function: "notify::send",
+          id: "tell",
           kind: "call",
-          title: "Add a task",
-          with: { content: "Pay: {{mail.subject}}" },
+          title: "Tell me",
+          with: { body: "{{mail.subject}}", title: "An invoice arrived" },
         },
       ],
     },
@@ -76,7 +76,7 @@ export const EXAMPLE = {
 
 export const saveAutomation = defineFunction({
   description:
-    "Saves an automation the person described: what starts it and the steps it takes. The person may be asked to confirm it first. Then it works at once, with no deployment, and stays after a restart. A call in it that sends, spends, deletes for good or changes something at home waits for the person's yes on every run, as an agent's own call does. Give an id to change one that exists.",
+    "Saves an automation the person described: what starts it and the steps it takes. The person may be asked to confirm it first. Then it works at once, with no deployment, and stays after a restart. Unless this worker's settings allow more, its steps only read, and tell the person with notify::send; a call that sends, spends, deletes for good or changes something at home, where allowed, waits for the person's yes on every run. Give an id to change one that exists.",
   error: Schema.Union([
     NotSaved,
     NoSuchAutomation,

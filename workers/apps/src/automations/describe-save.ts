@@ -8,6 +8,7 @@ import type * as Schema from "effect/Schema";
 
 import { everyStep } from "./definition.ts";
 import type { Definition, Step } from "./definition.ts";
+import { LINK } from "./links.ts";
 import { functionOf } from "./next.ts";
 import { isList, isObject } from "./values.ts";
 import { saysWhere } from "./where.ts";
@@ -35,8 +36,6 @@ const cutEnd = (text: string, most: number) => {
   return line.length > most ? `${line.slice(0, most - 1)}…` : line;
 };
 
-/** What a browser or a fetch takes for a link, `https:/host` and `https:\\\\host` among it. */
-const LINK = /^(?:https?:|\/\/|[a-z][a-z0-9+.-]*:\/\/)/iu;
 const SHORT = 24;
 const PLACEHOLDER = /\{\{[^{}]*\}\}/gu;
 
@@ -72,7 +71,7 @@ const masked = (text: string) => {
 
 /** A link's scheme, the host it really leads to and what follows, read as whatever opens it does. */
 const partsOf = (link: string) => {
-  const whole = link.startsWith("//") ? `https:${link}` : link;
+  const whole = /^[/\\]{2}/u.test(link) ? `https:${link}` : link;
   if (URL.canParse(whole)) {
     const { hash, host, pathname, protocol, search } = new URL(whole);
     return { host, path: `${pathname}${search}${hash}`, scheme: protocol };

@@ -16,7 +16,7 @@ import type { CallFailed } from "iii-effect/contract";
 
 import { MODEL, PROVIDER } from "./harness.ts";
 import { nextOf } from "./next.ts";
-import { refusedNow } from "./only-reads.ts";
+import { judgeCall } from "./only-reads.ts";
 import { onRouterReady, stream } from "./provider-contracts.ts";
 import type { Frame } from "./provider-contracts.ts";
 import { finish, messagesOf, runOfChat, wasStopped } from "./runs.ts";
@@ -115,10 +115,17 @@ const stepOf = (run: Run, chat: string) =>
       } satisfies Said;
     }
     const next = nextOf(run.steps, run.event, results);
-    // Before the first call and every later one: a function may say something else of itself by now.
-    const [refused] = next.kind === "call" ? yield* refusedNow(run.steps) : [];
-    if (refused !== undefined) {
-      yield* finish(run, refused);
+    const verdict =
+      next.kind === "call" ? yield* judgeCall(run.steps, next) : undefined;
+    if (verdict?.kind === "unknown") {
+      return {
+        again: true,
+        kind: "error",
+        text: "A step's function is not on this engine now.",
+      } satisfies Said;
+    }
+    if (verdict?.kind === "refused") {
+      yield* finish(run, verdict.why);
       return {
         again: false,
         kind: "error",
