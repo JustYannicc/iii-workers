@@ -4,24 +4,52 @@
 // history is on: list, get and search answer from the store (history.ts), and listings record the
 // accounts and chats they saw so the backfill pages their history in. Off, they all go to the
 // backends and nothing is recorded.
+//
+// Each asks first whether the caller may read what it names (networks.ts): a network closed to
+// agents is refused to every caller but the console, and a listing leaves it out and names it.
 import { Effect } from "effect";
-import type { Schema, Types } from "effect";
+import type { Schema } from "effect";
 import type { SqlError } from "effect/sql";
 import { implement } from "iii-effect";
 
+import { mayRead, reader } from "./agents.ts";
 import { ask, gather } from "./backends.ts";
 import * as c from "./contracts.ts";
 import { directoryEntry } from "./display.ts";
-import { attachmentsBucket, fileIn, keep, mostBytes } from "./files.ts";
+import {
+  attachmentsBucket,
+  fileIn,
+  keep,
+  mayReadFile,
+  mostBytes,
+} from "./files.ts";
 import { listHistory } from "./history-away.ts";
 import { availability, historyIsOn, stored } from "./history-state.ts";
-import { getFromStore, searchStore, timeOr } from "./history.ts";
-import { tag } from "./ids.ts";
-import type { Chat, Message } from "./model.ts";
+import { getFromStore, searchStore } from "./history.ts";
+import { splitSame, tag } from "./ids.ts";
+import type { Chat } from "./model.ts";
+import {
+  learnAccounts,
+  learnChats,
+  learnMessages,
+  mayReadAccount,
+  mayReadAttachment,
+  mayReadChat,
+} from "./networks.ts";
 import { namedNow } from "./own-chat.ts";
 import { isOwn, OwnChats } from "./own.ts";
 import { recipientsOf } from "./recipients.ts";
-import { newestFirst, note, pageAcross, plan, via, viaChat } from "./route.ts";
+import {
+  askEach,
+  leftOutOf,
+  newestFirst,
+  note,
+  pageAcross,
+  plan,
+  via,
+  viaChat,
+} from "./route.ts";
+import { searchBackends } from "./search.ts";
 import { fromOf } from "./shown.ts";
 import { recordAccounts, recordChats } from "./store.ts";
 
@@ -75,6 +103,7 @@ export const accountsListLive = implement(c.accountsList, () =>
     const accounts = gathered.answers.flatMap(({ answer, backend }) =>
       answer.accounts.map(tag(backend).account)
     );
+    yield* learnAccounts(accounts);
     yield* remember(recordAccounts(accounts));
     yield* note({
       accounts: accounts.length,
@@ -84,86 +113,76 @@ export const accountsListLive = implement(c.accountsList, () =>
   })
 );
 
+/** The chats the caller may read, newest activity first; the networks of the others are noted. */
+const readable = (chats: readonly Chat[], leftOut: Set<string>) =>
+  Effect.gen(function* choosing() {
+    yield* learnChats(chats);
+    const { closed } = yield* reader;
+    return chats
+      .filter(({ network }) => {
+        // Only a network its backend did not list among its accounts gets this far.
+        const shut = closed(network);
+        if (shut) {
+          leftOut.add(network);
+        }
+        return !shut;
+      })
+      .toSorted((a, b) => newestFirst(a.last_activity, b.last_activity));
+  });
+
 export const chatsListLive = implement(c.chatsList, (input) =>
   Effect.gen(function* listing() {
-    const { backends, natives, own, rest } = yield* plan(input, [
-      input.account,
-    ]);
-    const [account] = natives;
-    const gathered = yield* gather((backend) => {
-      const asked = { ...rest, ...own(backend) };
+    if (input.account !== undefined) {
+      yield* mayReadAccount(input.account);
+    }
+    const planned = yield* plan(input, [input.account]);
+    const { leftOut, natives, own, rest } = planned;
+    const gathered = yield* askEach(planned, (asked) => {
+      const account = asked.account ?? natives[0];
+      const page = { ...rest, ...own(asked.key) };
       return ask(
-        backend,
+        asked.backend,
         (b) => b.chats,
-        account === undefined ? asked : { ...asked, account }
+        account === undefined ? page : { ...page, account }
       );
-    }, backends);
-    const chats: Chat[] = gathered.answers
-      .flatMap(({ answer, backend }) => answer.chats.map(tag(backend).chat))
-      .toSorted((a, b) => newestFirst(a.last_activity, b.last_activity));
-    yield* remember(recordChats(chats));
-    yield* note({ backends: backends.length, chats: chats.length });
-    return { chats, ...pageAcross(gathered, own) };
+    });
+    const every = gathered.answers.flatMap(({ answer, asked }) =>
+      answer.chats.map(tag(asked.backend).chat)
+    );
+    yield* remember(recordChats(every));
+    const chats = yield* readable(every, leftOut);
+    yield* note({ backends: planned.asks.length, chats: chats.length });
+    return { chats, ...pageAcross(gathered, planned), ...leftOutOf(leftOut) };
   })
 );
-
-/** A time as a backend compares it with `sent_at`, as text: ISO 8601 in UTC, to the millisecond. */
-const inUtc = (at: string) =>
-  timeOr(at).pipe(Effect.map((ms) => new Date(ms).toISOString()));
-
-/** messages::search through the backends' own search, newest first across them. */
-const searchBackends = (input: typeof c.search.input.Type) =>
-  Effect.gen(function* searching() {
-    const { backends, natives, own, rest } = yield* plan(input, [
-      input.chat,
-      input.account,
-    ]);
-    // The chat's id first when both are named; an account alone otherwise.
-    const [chat, account] =
-      input.chat === undefined ? [undefined, natives[0]] : natives;
-    const times: Types.Mutable<Pick<typeof input, "after" | "before">> = {};
-    if (input.after !== undefined) {
-      times.after = yield* inUtc(input.after);
-    }
-    if (input.before !== undefined) {
-      times.before = yield* inUtc(input.before);
-    }
-    const gathered = yield* gather((backend) => {
-      const asked = { ...rest, ...times, ...own(backend) };
-      const inAccount = account === undefined ? asked : { ...asked, account };
-      return ask(
-        backend,
-        (b) => b.search,
-        chat === undefined ? inAccount : { ...inAccount, chat }
-      );
-    }, backends);
-    const messages: Message[] = gathered.answers
-      .flatMap(({ answer, backend }) =>
-        answer.messages.map(tag(backend).message)
-      )
-      .toSorted((a, b) => newestFirst(a.sent_at, b.sent_at));
-    yield* note({
-      backends: backends.length,
-      found: messages.length,
-      history_off: true,
-      words: input.query !== undefined,
-    });
-    return { messages, ...pageAcross(gathered, own) };
-  });
 
 // Searches the store while the history is on: what backends delivered, reads went through for and
 // the backfill paged in. Off, each backend searches its own.
 export const searchLive = implement(c.search, (input) =>
   Effect.gen(function* searching() {
-    return (yield* historyIsOn)
+    // Ids of two backends are refused before either is asked.
+    yield* splitSame(
+      [input.chat, input.account].filter((each) => each !== undefined)
+    );
+    if (input.chat !== undefined) {
+      yield* mayReadChat(input.chat);
+    } else if (input.account !== undefined) {
+      yield* mayReadAccount(input.account);
+    }
+    const page = (yield* historyIsOn)
       ? yield* searchStore(input)
       : yield* searchBackends(input);
+    yield* learnMessages(page.messages);
+    return page;
   })
 );
 
 export const chatsGetLive = implement(c.chatsGet, (input) =>
   Effect.gen(function* reading() {
+    yield* mayReadChat(input.chat);
     const { answer, backend } = yield* viaChat(input, (b) => b.chat);
+    // As the backend says it now, whatever was known of the chat before.
+    yield* mayRead(answer.chat.network);
     // Which of the person's accounts a write here is sent from, as its approval names it: its
     // number or handle beside the hub's id. The accounts list only adds the name, so when it does
     // not answer the chat is still read, its account named by its id alone, which a write takes.
@@ -172,6 +191,7 @@ export const chatsGetLive = implement(c.chatsGet, (input) =>
       Effect.orElseSucceed(() => [])
     );
     const chat = tag(backend).chat(answer.chat);
+    yield* learnChats([chat]);
     return {
       chat,
       shown: {
@@ -187,9 +207,23 @@ export const chatsGetLive = implement(c.chatsGet, (input) =>
   })
 );
 
-export const listLive = implement(c.list, (input) => listHistory(input));
+export const listLive = implement(c.list, (input) =>
+  Effect.gen(function* listing() {
+    yield* mayReadChat(input.chat);
+    const page = yield* listHistory(input);
+    yield* learnMessages(page.messages);
+    return page;
+  })
+);
 
-export const getLive = implement(c.get, (input) => getFromStore(input));
+export const getLive = implement(c.get, (input) =>
+  Effect.gen(function* getting() {
+    yield* mayReadChat(input.chat);
+    const found = yield* getFromStore(input);
+    yield* learnMessages([found.message]);
+    return found;
+  })
+);
 
 // The backend hands over the bytes; the hub puts them into storage and says where, so no file
 // crosses a caller's answer.
@@ -197,6 +231,7 @@ export const attachmentsGetLive = implement(c.attachmentsGet, (input) =>
   Effect.gen(function* fetching() {
     // Nowhere to put it: refused before the backend is asked for the bytes.
     const bucket = yield* attachmentsBucket;
+    const network = yield* mayReadAttachment(input.attachment);
     const most = Math.min(
       input.most_bytes ?? Number.POSITIVE_INFINITY,
       yield* mostBytes
@@ -207,7 +242,7 @@ export const attachmentsGetLive = implement(c.attachmentsGet, (input) =>
       (b) => b.attachment
     );
     yield* note({ bytes: answer.size_bytes, mime_type: answer.mime_type });
-    const put = yield* keep(bucket, input.attachment, answer);
+    const put = yield* keep(bucket, input.attachment, answer, network);
     const { base64: _bytes, ...about } = answer;
     return { ...about, ...put, attachment: input.attachment };
   })
@@ -215,6 +250,7 @@ export const attachmentsGetLive = implement(c.attachmentsGet, (input) =>
 
 export const filesGetLive = implement(c.filesGet, (input) =>
   Effect.gen(function* looking() {
+    yield* mayReadFile(input);
     const found = yield* fileIn(input);
     yield* note({ file_bytes: found.size_bytes, file_type: found.mime_type });
     return found;
@@ -223,6 +259,7 @@ export const filesGetLive = implement(c.filesGet, (input) =>
 
 export const peopleSearchLive = implement(c.peopleSearch, (input) =>
   Effect.gen(function* searching() {
+    yield* mayReadAccount(input.account);
     const { answer } = yield* via("account", input, (b) => b.people);
     yield* note({ found: answer.people.length });
     return {
@@ -234,47 +271,70 @@ export const peopleSearchLive = implement(c.peopleSearch, (input) =>
   })
 );
 
+/**
+ * A named chat that cannot be read now, or whose network cannot be told, is listed as such:
+ * nothing reaches it, and nothing is said of it but the id the hub's environment names.
+ */
+const unreadable = (chat: string) => ({
+  alone: false,
+  chat,
+  network: "",
+  title: "",
+});
+
 export const chatsOwnLive = implement(c.chatsOwn, () =>
   Effect.gen(function* listing() {
     const named = yield* OwnChats;
+    const { closed } = yield* reader;
     const chats = yield* Effect.all(
       named.map((id) =>
         namedNow(id).pipe(
-          Effect.map(({ alone, network, title }) => ({
-            alone,
-            chat: id,
-            network,
-            title,
-          })),
-          // A named chat that cannot be read now is listed as such; nothing reaches it.
-          Effect.catch(() =>
-            Effect.succeed({ alone: false, chat: id, network: "", title: "" })
-          )
+          Effect.map(({ alone, network, title }) =>
+            network.trim() === "" && closed(network)
+              ? unreadable(id)
+              : { alone, chat: id, network, title }
+          ),
+          Effect.catch(() => Effect.succeed(unreadable(id)))
         )
       ),
       { concurrency: "unbounded" }
     );
-    yield* note({ named: chats.length });
-    return { chats };
+    const shut = chats.filter(
+      ({ network }) => network !== "" && closed(network)
+    );
+    yield* note({ named: chats.length, networks_left_out: shut.length });
+    return {
+      chats: chats.filter((each) => !shut.includes(each)),
+      ...leftOutOf(shut.map(({ network }) => network)),
+    };
   })
 );
 
 export const chatsOwnCandidatesLive = implement(c.chatsOwnCandidates, () =>
   Effect.gen(function* proposing() {
-    const gathered = yield* gather((backend) =>
-      ask(backend, (b) => b.chats, { kind: "direct", limit: 100 })
+    const asking: typeof c.chatsList.input.Type = {
+      kind: "direct",
+      limit: 100,
+    };
+    const planned = yield* plan(asking, []);
+    const gathered = yield* askEach(planned, ({ account, backend }) =>
+      ask(
+        backend,
+        (b) => b.chats,
+        account === undefined ? planned.rest : { ...planned.rest, account }
+      )
     );
-    const chats = gathered.answers.flatMap(({ answer, backend }) =>
-      answer.chats
-        .map(tag(backend).chat)
-        .filter(isOwn)
-        .map((each) => ({
-          chat: each.id,
-          network: each.network,
-          title: each.title,
-        }))
+    const every = gathered.answers.flatMap(({ answer, asked }) =>
+      answer.chats.map(tag(asked.backend).chat)
     );
+    const own = yield* readable(every.filter(isOwn), planned.leftOut);
+    const chats = own.map(({ id, network, title }) => ({
+      chat: id,
+      network,
+      title,
+    }));
     yield* note({ candidates: chats.length });
-    return { chats, unanswered: gathered.unanswered };
+    const { unanswered } = pageAcross(gathered, planned);
+    return { chats, unanswered, ...leftOutOf(planned.leftOut) };
   })
 );

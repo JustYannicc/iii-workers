@@ -20,6 +20,7 @@ import { deliverLive, onMessageLive } from "../src/events.ts";
 import { historyLayer, historyReady } from "../src/history-state.ts";
 import { BackendUnavailable, BadId } from "../src/model.ts";
 import type { Message } from "../src/model.ts";
+import { knownLayer } from "../src/networks.ts";
 import {
   accountsListLive,
   chatsListLive,
@@ -30,6 +31,7 @@ import {
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { keepMessages, migrate, moveHistory } from "../src/store.ts";
+import { chatOnWhatsApp } from "./support/chat.ts";
 import { postgresInMemory } from "./support/postgres.ts";
 
 const b = backendContracts("alpha");
@@ -54,6 +56,13 @@ const said = (
 });
 
 const defaults: Settings = {
+  agentsMayRead: {
+    otherNetworks: false,
+    signal: true,
+    telegram: false,
+    whatsapp: true,
+    x: true,
+  },
   attachmentHours: 24,
   backendSeconds: 5,
   backfillDays: 36_500,
@@ -114,6 +123,7 @@ const setup = (
         has_more: false,
       });
     }),
+    chatOnWhatsApp(b),
     implement(b.list, (input) => {
       seen(b.list.id, input);
       const all = (chats[input.chat] ?? []).toReversed();
@@ -159,6 +169,7 @@ const setup = (
     backfill.layer
   ).pipe(
     Layer.provideMerge(historyLayer("messages", fillGapsNow)),
+    Layer.provideMerge(knownLayer),
     Layer.provideMerge(sqlClient({ dialect: "postgres" })),
     Layer.provideMerge(database.layer),
     Layer.provide(settings.of(chosen)),
@@ -481,7 +492,14 @@ test("history drops generated sender names but keeps real names and handles", as
   await run(migrate);
   const db = await database.pg;
   const sender = { id: "@signal_ghost:example.org", phone: "+15550123" };
-  // Seed pre-filter rows without passing through the current write path.
+  // Seed pre-filter rows without passing through the current write path, beside the account and
+  // chat every stored message has.
+  await db.query(
+    "INSERT INTO accounts (id, backend, seen_ms) VALUES ('alpha:acc', 'alpha', 1)"
+  );
+  await db.query(
+    "INSERT INTO chats (id, account, backend, seen_ms) VALUES ('alpha:room', 'alpha:acc', 'alpha', 1)"
+  );
   await Promise.all(
     ["a Signal contact", "a contact", "A Contact"].map(async (name, index) => {
       const body = {

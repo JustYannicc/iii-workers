@@ -41,6 +41,7 @@ import {
 } from "../src/history-state.ts";
 import { BackendUnavailable } from "../src/model.ts";
 import type { Message } from "../src/model.ts";
+import { knownLayer } from "../src/networks.ts";
 import {
   backendsListLive,
   getLive,
@@ -49,6 +50,7 @@ import {
 } from "../src/reads.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import { chatOnWhatsApp } from "./support/chat.ts";
 import { postgresInMemory } from "./support/postgres.ts";
 
 const b = backendContracts("alpha");
@@ -76,6 +78,13 @@ const said = (chat: string, id: string, minute: number): Message => ({
 });
 
 const defaults: Settings = {
+  agentsMayRead: {
+    otherNetworks: false,
+    signal: true,
+    telegram: false,
+    whatsapp: true,
+    x: true,
+  },
   attachmentHours: 24,
   backendSeconds: 5,
   backfillDays: 36_500,
@@ -137,6 +146,7 @@ const setup = (
       })
     ),
     implement(b.chats, () => Effect.succeed({ chats: [], has_more: false })),
+    chatOnWhatsApp(b),
     implement(b.list, (input) => {
       asked.push(b.list.id);
       const all = (chats[input.chat] ?? []).toReversed();
@@ -176,6 +186,7 @@ const setup = (
     backfill.layer
   ).pipe(
     Layer.provideMerge(historyLayer("messages", fillGapsNow)),
+    Layer.provideMerge(knownLayer),
     Layer.provideMerge(sqlClient({ dialect: "postgres" })),
     Layer.provideMerge(database.layer),
     Layer.provide(settings.of({ ...defaults, ...chosen })),

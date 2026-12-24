@@ -15,6 +15,7 @@ import { backfill, fillGapsNow } from "./backfill.ts";
 import { bucketsFromEnvironment, databaseConnection } from "./environment.ts";
 import { functions } from "./functions.ts";
 import { historyLayer, historyOff, historyOffLayer } from "./history-state.ts";
+import { knownLayer } from "./networks.ts";
 import { ownChatsFromEnvironment } from "./own.ts";
 import { sweep } from "./sweep.ts";
 
@@ -65,6 +66,7 @@ export const historyFromEnvironment = Layer.unwrap(
 // backfill.ts).
 export const hub = Layer.mergeAll(serve(...functions), sweep.layer).pipe(
   Layer.provide(historyFromEnvironment),
+  Layer.provide(knownLayer),
   Layer.provide(pace),
   Layer.provide(ownChatsFromEnvironment),
   Layer.provide(bucketsFromEnvironment)

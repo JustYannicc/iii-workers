@@ -1,11 +1,13 @@
 // What a write shows the person approving it, checked against the network before anything is
 // done: the chat's title, network and who it reaches, which of the person's accounts sends it, the
-// account's network, and each person's name under the id the call names. A mismatch is refused with NotWhatWasShown. Each check only
-// reads.
+// account's network, and each person's name under the id the call names. A mismatch is refused with
+// NotWhatWasShown, which says what the network has only to a caller that may read it (agents.ts).
+// Each check only reads.
 import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Predicate } from "effect";
 
+import { hidingFrom } from "./agents.ts";
 import { ask } from "./backends.ts";
 import type { NamedContact } from "./contracts.ts";
 import { directoryEntry, titleOf } from "./display.ts";
@@ -147,24 +149,26 @@ export const checkedChat = (input: {
   Effect.gen(function* checking() {
     const { backend, native } = yield* split(input.chat);
     const { chat } = yield* ask(backend, (b) => b.chat, { chat: native });
-    yield* differs(input.chat, "network", input.network, chat.network);
-    yield* differs(input.chat, "to", input.to, titleOf(chat));
-    // Which of the person's accounts sends it, as the approval named it: the chat's own account.
-    yield* checkedFrom(input.chat, input.from, backend, chat.account);
     // Named by its exact id in the hub's environment, and holding nobody else as the backend
     // reports it now: both, at each write. It spares only saying who receives it, never the
     // approval, which the handler asked for before any of this.
     const named = (yield* OwnChats).includes(input.chat);
     const alone = named && isOwn(chat);
-    // Who receives it may go unsaid only where nobody but the person does.
-    if (input.recipients !== undefined || !alone) {
-      yield* differs(
-        input.chat,
-        "recipients",
-        input.recipients ?? "",
-        recipientsOf(chat)
-      );
-    }
+    yield* Effect.gen(function* comparing() {
+      yield* differs(input.chat, "network", input.network, chat.network);
+      yield* differs(input.chat, "to", input.to, titleOf(chat));
+      // Which of the person's accounts sends it, as the approval named it: the chat's own account.
+      yield* checkedFrom(input.chat, input.from, backend, chat.account);
+      // Who receives it may go unsaid only where nobody but the person does.
+      if (input.recipients !== undefined || !alone) {
+        yield* differs(
+          input.chat,
+          "recipients",
+          input.recipients ?? "",
+          recipientsOf(chat)
+        );
+      }
+    }).pipe(hidingFrom(chat.network));
     yield* note({ alone, backend, named, network: chat.network });
     return {
       account: chat.account,
@@ -190,8 +194,12 @@ export const checkedAccount = (input: {
         reason: "no such account: messages::accounts::list has them",
       });
     }
-    yield* differs(input.account, "network", input.network, found.network);
-    yield* checkedFrom(input.account, input.from, backend, native, accounts);
+    yield* differs(input.account, "network", input.network, found.network).pipe(
+      Effect.andThen(
+        checkedFrom(input.account, input.from, backend, native, accounts)
+      ),
+      hidingFrom(found.network)
+    );
     yield* note({ backend, network: found.network });
     return { backend, native, network: found.network };
   });

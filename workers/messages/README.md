@@ -2,7 +2,7 @@
 
 One door to a person's own chats on every network: accounts, chats, messages, people, attachments, read state, sending, reacting, editing and deleting, and every new message as an iii event. Each network sits behind it as a backend, a worker named `messages-<backend>`, the way providers sit behind iii's `llm-router` and `judge`: a caller uses `messages::*` and never learns which backend answered. It acts as the person, on their own accounts, not as a bot.
 
-**Reads are open to agents by default: an agent sees what the person sees,** every chat, message, person and file on every account. Writes are not: everything another person would see runs only on the person's approval of exactly that call ([Writes show what they do](#writes-show-what-they-do)). Leave the hub out of an agent's reach (agent-guard, approval-gate's `never`) where it should not read the person's chats.
+**Which networks agents may read is a switch per network** ([Networks agents may read](#networks-agents-may-read)). By default an agent sees what the person sees on WhatsApp, X and Signal, every chat, message, person and file, and nothing on Telegram or any other network. Writes are not open: everything another person would see runs only on the person's approval of exactly that call ([Writes show what they do](#writes-show-what-they-do)). Leave the hub out of an agent's reach (agent-guard, approval-gate's `never`) where it should not read the person's chats.
 
 [`messages-bridges`](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages-bridges) connects WhatsApp, Signal and X accounts through local mautrix bridges. Follow its installation and sign-in instructions for each network.
 
@@ -63,6 +63,7 @@ Entry `default-messages` in the default Compose namespace (`messages` when start
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `agentsMayRead` | WhatsApp, X and Signal on; Telegram and every other network off | Which networks agents may read ([below](#networks-agents-may-read)) |
 | `attachmentHours` | `24` | How long a file `messages::attachments::get` put into storage stays there; the hourly sweep deletes it after that |
 | `backfillDays` | `90` | How far back the backfill pages a chat's history into the store; a reader paging `messages::list` further back still reads older pages through the backend. Nothing stored is deleted for being older, and raising it does not reach further back in chats the backfill already read that far |
 | `backfillPages` | `10` | How many backend pages (of an account's chats or a chat's history) one backfill run asks for, every 10 minutes; `0` turns the backfill off |
@@ -75,6 +76,37 @@ Entry `default-messages` in the default Compose namespace (`messages` when start
 | `mostFileMegabytes` | `10` | The largest file, in MiB, the hub moves between storage and a backend either way; storage takes at most 10 MiB through the engine |
 | `sendsPerMinute` | `6` | The most writes to people per account in a minute, whoever calls |
 | `sendsPerHour` | `60` | The same, per hour |
+
+## Networks agents may read
+
+The setting `agentsMayRead` holds one switch per network. A network whose switch is off is **closed**: the hub gives its chats, messages, people and files only to a console page, and refuses everyone else, other workers and the command line (`iii call`) included, because an agent can come through them and the engine names only the last caller. A console page whose call carries an agent's session is refused too. For a network that is on, nothing changes for anyone.
+
+| Switch | Default | Decides for |
+| --- | --- | --- |
+| `agentsMayRead.whatsapp` | on | WhatsApp |
+| `agentsMayRead.x` | on | X (Twitter) |
+| `agentsMayRead.signal` | on | Signal |
+| `agentsMayRead.telegram` | off | Telegram |
+| `agentsMayRead.otherNetworks` | off | Every network without a switch of its own |
+
+It is a setting, so it changes while the hub runs, from the next call on. Whoever may call `configuration::set` can change it: keep that from agents, as agent-guard does by default. Until the hub has read its stored settings once after a start, every network is closed.
+
+What each function does for a closed network, when the caller is not the console:
+
+| Function | For a closed network |
+| --- | --- |
+| `messages::chats::get`, `messages::list`, `messages::get`, `messages::people::search`, and `messages::chats::list` or `messages::search` naming an account or chat | Fails with `Refused` (`status: 403`), naming the network and this setting |
+| `messages::chats::list`, `messages::search`, `messages::chats::own`, `messages::chats::own-candidates` | Leaves it out and names it in `networks_left_out` |
+| `messages::attachments::get` | Refused the same way. An attachment's id does not say which chat it is in: the hub knows from the read that handed it out, or from the history |
+| `messages::files::get` | Refused for a file `messages::attachments::get` put into storage from a closed network |
+| Every write | Goes on as before, on the person's approval. When what it shows is not what the network has, `NotWhatWasShown` names the field and does not say what the network has instead |
+| `messages::accounts::list`, `messages::backends::list`, `messages::on-message` | As before: which accounts exist, and ids |
+
+**When the hub cannot tell** which network something is on, because its backend does not answer or does not list the account, it treats it as closed and says that it could not check: a read fails with `Refused`, a listing names the backend under `unanswered`. This is so for an attachment too, when the hub has not read its message since it started and the history does not hold it: read the message with `messages::get`, then ask for the file again.
+
+**Paging.** What is left out is left out before a page is cut, so no page is short, repeated or ended early by it. A backend with both open and closed networks is asked for each open account alone, so `limit` counts per account there. A `messages::chats::list` or `messages::search` cursor that pages everything a backend has is refused with `BadId` once one of its networks is closed: start again without it. With the history off, a search looks on for up to ten more backend pages to fill its own; past that, a page can be short and say there is more.
+
+The history goes on storing a closed network's messages, and `messages::on-message` goes on being raised for them, with ids only. The switch is held here, in the hub. It does not reach what an agent read before the network was switched off, a message the person allowed to be forwarded into an open chat, or a worker that reads the `database` or `storage` worker directly.
 
 ## Functions
 
@@ -98,13 +130,13 @@ Use `messages::backends::list` to see which networks are connected. Each backend
 | `messages::on-message` | Event: a message arrived, was edited or deleted, ids only, delivered at least once (deduplicate on `event_id`). Private: only messages calls it, others observe it |
 | `messages::backends::deliver` | How a backend hands over one event; the hub raises it through the engine. Internal |
 
-**Files.** A file goes through iii's `storage` worker, never through a call: `messages::attachments::get` puts what someone sent into the bucket `MESSAGES_ATTACHMENTS_BUCKET` names (under `attachments/`, keyed by the attachment, so fetching it again replaces it) and answers with `file: { bucket, key, etag }`, its name, type and size as storage has them. A write that sends a file (`send`'s `attachment`, `stories::post`, `profile::update`'s `photo`) names it by that `file`, etag included, with `file_name`, `mime_type` and `size_bytes` beside it; for a file another worker put there, `messages::files::get` gives the `file`, `mime_type` and `size_bytes` to pass, refusing a file no write may send (a bucket not named, or larger than `mostFileMegabytes`). The etag pins the file: it is among the arguments the person approves, so an approval is of one object, not of whatever later sits under its key. At the send the hub reads the object's metadata (`storage::headObject`) and refuses with `NotWhatWasShown`, naming the field, when its etag, type or size is not what the call carries; then it reads the bytes and refuses the same way when storage gives them under another etag (the object was replaced in between) or at another size. It reads only from a bucket `MESSAGES_FILE_BUCKETS` names and only up to `mostFileMegabytes`, then hands the bytes to the backend; nothing is sent on a refusal. The approval card shows the call's name, type and size, which are what storage has once the checks pass. Agents cannot write to storage (agent-guard denies `storage::*`), so an agent sends a file some worker put there: one `messages::attachments::get` or `media::download` gave.
+**Files.** A file goes through iii's `storage` worker, never through a call: `messages::attachments::get` puts what someone sent into the bucket `MESSAGES_ATTACHMENTS_BUCKET` names (under `attachments/` and its network's folder, keyed by the attachment, so fetching it again replaces it) and answers with `file: { bucket, key, etag }`, its name, type and size as storage has them. A write that sends a file (`send`'s `attachment`, `stories::post`, `profile::update`'s `photo`) names it by that `file`, etag included, with `file_name`, `mime_type` and `size_bytes` beside it; for a file another worker put there, `messages::files::get` gives the `file`, `mime_type` and `size_bytes` to pass, refusing a file no write may send (a bucket not named, or larger than `mostFileMegabytes`). The etag pins the file: it is among the arguments the person approves, so an approval is of one object, not of whatever later sits under its key. At the send the hub reads the object's metadata (`storage::headObject`) and refuses with `NotWhatWasShown`, naming the field, when its etag, type or size is not what the call carries; then it reads the bytes and refuses the same way when storage gives them under another etag (the object was replaced in between) or at another size. It reads only from a bucket `MESSAGES_FILE_BUCKETS` names and only up to `mostFileMegabytes`, then hands the bytes to the backend; nothing is sent on a refusal. The approval card shows the call's name, type and size, which are what storage has once the checks pass. Agents cannot write to storage (agent-guard denies `storage::*`), so an agent sends a file some worker put there: one `messages::attachments::get` or `media::download` gave.
 
 **The sweep.** Every hour, on iii's `cron`, the hub deletes the objects under `attachments/` in the `MESSAGES_ATTACHMENTS_BUCKET` bucket last written more than `attachmentHours` ago, and nothing else in any bucket; `messages::attachments::sweep` with `{}` runs it now. A file fetched again is written again, and its time starts over. It lists a page at a time and deletes that page's files before the next; a page it cannot list fails the run, which the next hour runs again, and a single file it cannot delete is counted on the run's wide event while the rest go on. Copy a file elsewhere to keep it.
 
 **Ids.** Accounts, chats and attachments carry their backend: `bridges:whatsapp:15550199`, `bridges:!abc:example.org`. Messages are named with their chat and people with their account, so theirs are the network's own. A call that names no account asks every backend at once; one that cannot answer is listed under `unanswered` with why, and with the cursor that asks it again where it was. `has_more` speaks only for those that answered.
 
-**Paging.** `older` pages back until no backend that answered has anything more; a chat's history also gives `newer`, and its `has_more` is about the direction paged. A cursor of `messages::chats::list` holds each asked backend's own cursor; one that holds no page of the backend a call names is refused with `BadId`. There `limit` counts per backend asked, and order by time holds within a page. With the history on, `messages::list` and `messages::search` page the store instead: their cursors name a place in it (a time and a row), `limit` counts in all, and the order by time holds across pages.
+**Paging.** `older` pages back until no backend that answered has anything more; a chat's history also gives `newer`, and its `has_more` is about the direction paged. A cursor of `messages::chats::list` holds each asked backend's own cursor; one that holds no page of the backend a call names is refused with `BadId`. There `limit` counts per backend asked, and order by time holds within a page. With the history on, `messages::list` and `messages::search` page the store instead: their cursors name a place in it (a time and a message), `limit` counts in all, and the order by time holds across pages.
 
 ## Message history
 
@@ -130,9 +162,9 @@ With `MESSAGES_DATABASE` set, the hub keeps the history of every chat in its own
 
 What the store holds: the accounts and chats seen (ids as `<backend>:<network id>`, network, latest activity, how far each history was read and the backend's cursor to read on), and each message (its chat and id, account, sender's id and name, text, kind, when it was sent, edited and deleted, reactions, the attachments' ids and metadata, and the whole message as the backend gave it). Search runs on a `tsvector` of the text (PostgreSQL's `simple` configuration, accents taken off first) under a GIN index: every word given must be in the message, matched by whole word, case and accents aside; `from`, `after`, `before`, `media` and one account or chat filter beside it. `media: "link"` means text with an `http` address in it.
 
-What that means for a caller: **search finds only what the store has**, the messages that arrived while the hub ran and the history the backfill or a reader paged in, not the network's whole history. A message changes in the store only when its backend hands over its edit or deletion, and `unanswered` is always empty for `messages::search`.
+What that means for a caller: **search finds only what the store has**, the messages that arrived while the hub ran and the history the backfill or a reader paged in, not the network's whole history. A message changes in the store only when its backend hands over its edit or deletion, and `unanswered` is empty for `messages::search` but for a backend that did not say [which network an account is on](#networks-agents-may-read).
 
-**This is other people's messages, kept in plain text.** The store holds other people's message text, names, handles and phone numbers as their messages carry them, unencrypted, in the PostgreSQL database the deployment names, on the machine that runs it and in its backups wherever they reach. Give the connection's role that database alone. When PostgreSQL refuses a write, its error can quote the row, text included: the hub's failures name only the kind of refusal, but the `database` worker logs the error it got. The `database` worker can read all of it, and so can any worker that can call `database::query` on the `messages` connection, beside this layer; reads through this layer stay open to agents as before ([Permissions](#permissions)). Nothing is ever removed from the store but the content of a deleted message: to forget it all, stop the hub and drop its tables (`accounts`, `chats`, `messages`, `messages_migrations`).
+**This is other people's messages, kept in plain text.** The store holds other people's message text, names, handles and phone numbers as their messages carry them, unencrypted, in the PostgreSQL database the deployment names, on the machine that runs it and in its backups wherever they reach. Give the connection's role that database alone. When PostgreSQL refuses a write, its error can quote the row, text included: the hub's failures name only the kind of refusal, but the `database` worker logs the error it got. The `database` worker can read all of it, and so can any worker that can call `database::query` on the `messages` connection, beside this layer; reads through this layer are open to agents for the [networks agents may read](#networks-agents-may-read). Nothing is ever removed from the store but the content of a deleted message: to forget it all, stop the hub and drop its tables (`accounts`, `chats`, `messages`, `messages_migrations`).
 
 ### When the history is unavailable
 
@@ -193,7 +225,7 @@ A backend not written in TypeScript (a phone app serving SMS) implements [`backe
 
 ## Permissions
 
-Reads (with `attachments::get`, which writes only into its storage bucket, and `files::get`, which reads only an object's metadata), the describe functions, the two refusals the hub answers itself (`accounts::link`, `backups::create`) and `messages::notes::send` are open to agents. `messages::notes::send` reaches only the person, in their own chat checked at the send, and keeps the pace of other sends, so an agent may tell the person something without asking. Keep every other write out of the agent's allowed functions; their guard facts say `write`. What then happens to a write depends on approval-gate:
+Reads (with `attachments::get`, which writes only into its storage bucket, and `files::get`, which reads only an object's metadata), the describe functions, the two refusals the hub answers itself (`accounts::link`, `backups::create`) and `messages::notes::send` are open to agents. The hub itself refuses a read of a network [agents may not read](#networks-agents-may-read), whatever the permissions allow. `messages::notes::send` reaches only the person, in their own chat checked at the send, and keeps the pace of other sends, so an agent may tell the person something without asking. Keep every other write out of the agent's allowed functions; their guard facts say `write`. What then happens to a write depends on approval-gate:
 
 | approval-gate | A write another person sees, or a `messages::send` to the person's own chat | `chats::arrange`, `chats::mark-unread` |
 | --- | --- | --- |

@@ -30,6 +30,7 @@ import {
 import { tag } from "./ids.ts";
 import { BACKEND_NAME, NotRaised, NotSupported, Refused } from "./model.ts";
 import type { MessageEvent } from "./model.ts";
+import { learnChat } from "./networks.ts";
 import { note } from "./route.ts";
 import { forget, keepMessages } from "./store.ts";
 
@@ -155,6 +156,9 @@ export const deliverLive = implement(c.deliver, ({ event }) =>
     const backend = yield* callingBackend;
     const tagged = tag(backend).event(event);
     yield* note({ backend, kind: tagged.kind, network: tagged.network });
+    if (tagged.network !== undefined) {
+      yield* learnChat(tagged.chat, tagged.network);
+    }
     const kept = (yield* historyIsOn)
       ? yield* keep(backend, event, tagged).pipe(
           Effect.tapError((failed) => note({ not_raised: failed.code }))

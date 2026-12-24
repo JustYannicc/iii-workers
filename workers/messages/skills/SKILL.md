@@ -19,6 +19,7 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 ## Boundaries
 
 - Email is iii's `email` layer, not this one.
+- Whoever runs the engine decides per network whether agents may read it (Telegram and networks without a switch of their own are off by default). Naming a chat or account of one that is off fails with `Refused`, `status` 403, whose `reason` names the network; `chats::list` and `search` leave it out and name it in `networks_left_out`. Tell the person that, and that it is changed in the Messages settings; do not look for another way in. A `reason` saying the hub could not check the network is refused the same way.
 - Every write but `notes::send` acts in the person's name and needs approval. A write in a chat names `to`, `network`, `from` (which of the person's accounts sends it) and `recipients` beside the chat's id: take all four from `messages::chats::get`'s `shown` and pass them as they are. A write as an account names `from` too: the account's number or handle from `messages::accounts::list` (`self`) with its id in brackets (`+15550199 (bridges:whatsapp:15550199)`), or the id alone. `from` is checked on the id, so two accounts of one name are told apart; it is not search's `from` (who sent a message) nor forward's `from_chat`. `recipients` is who receives it (a name with a handle or number, or a group's size and first members), which tells two people of one name apart.
 - When writing by person id, copy `id`, `name` and any `name_lookup` unchanged from `messages::people::search`. A generated name such as “a Signal contact” without its lookup fails with `invalid_input` before approval is spent. Search again and use the result instead of a chat title or recipient label. Starting a chat by phone, email or username alone needs no lookup.
 - After approval the hub checks the chat and directory. A mismatch or missing `recipients` outside the person's own chat fails with `NotWhatWasShown`. That approval is spent. Refresh the chat or contact and ask the person again.
@@ -53,7 +54,7 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 - `messages::edit` — new plain `text` for the person's own message (formatting is not kept; a message that is not plain text, such as a picture, may be refused with `NotSupported`)
 - `messages::delete` — unsend for everyone, or `for_everyone: false` for their copy only
 - `messages::react` — an emoji `reaction`, or `remove: true`
-- `messages::attachments::get` — puts an attachment into storage and answers where (`file`), refused above `most_bytes`
+- `messages::attachments::get` — puts an attachment into storage and answers where (`file`), refused above `most_bytes`; read its message first (`messages::get`), or the hub may not know its network
 - `messages::files::get` — a stored file's `file` (with its etag), `mime_type` and `size_bytes`, to pass to a write that sends it
 - `messages::people::search` — people one `account` can message
 - `messages::chats::own` — the chats named as the person's own and whether each holds only them now; a write to one still needs approval

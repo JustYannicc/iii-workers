@@ -129,8 +129,18 @@ const Unanswered = Schema.Array(
   })
 ).annotate({
   description:
-    "Backends that could not answer, and why; the rest is what the others said. has_more says nothing about these.",
+    "Backends that could not answer, or did not say which network something is on, and why; the rest is what the others said. has_more says nothing about these.",
 });
+
+/** The networks a listing left out because agents may not read them. */
+const leftOut = {
+  networks_left_out: optional(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "Networks whose chats are missing here because agents are not allowed to read them. Tell the person that when something seems missing; whoever runs the engine changes it in the Messages settings (agentsMayRead).",
+    })
+  ),
+};
 
 export const backendsList = defineFunction({
   ...read,
@@ -177,12 +187,13 @@ export const accountsList = defineFunction({
 export const chatsList = defineFunction({
   ...read,
   description:
-    "The person's chats, newest activity first: every account's unless one is named. Filters by inbox, unread, kind and words in the title or participants.",
+    "The person's chats, newest activity first: every account's unless one is named. Filters by inbox, unread, kind and words in the title or participants. Networks agents may not read are left out and named in networks_left_out.",
   error: Failure,
   id: "messages::chats::list",
   input: op.ChatsListInput,
   output: Schema.Struct({
     ...op.ChatsListOutput.fields,
+    ...leftOut,
     unanswered: Unanswered,
   }),
 });
@@ -223,7 +234,7 @@ export const chatsOwn = defineFunction({
   error: Failure,
   id: "messages::chats::own",
   input: Schema.Struct({}),
-  output: Schema.Struct({ chats: Schema.Array(OwnChat) }),
+  output: Schema.Struct({ chats: Schema.Array(OwnChat), ...leftOut }),
 });
 
 export const chatsOwnCandidates = defineFunction({
@@ -235,6 +246,7 @@ export const chatsOwnCandidates = defineFunction({
   input: Schema.Struct({}),
   output: Schema.Struct({
     chats: Schema.Array(OwnChat),
+    ...leftOut,
     unanswered: Unanswered,
   }),
 });
@@ -344,11 +356,15 @@ export const list = defineFunction({
 export const search = defineFunction({
   ...read,
   description:
-    "Searches messages on every account, or one account or chat: by words, sender, time and media.",
+    "Searches messages on every account, or one account or chat: by words, sender, time and media. Networks agents may not read are left out and named in networks_left_out.",
   error: Failure,
   id: "messages::search",
   input: op.SearchInput,
-  output: Schema.Struct({ ...op.SearchPage.fields, unanswered: Unanswered }),
+  output: Schema.Struct({
+    ...op.SearchPage.fields,
+    ...leftOut,
+    unanswered: Unanswered,
+  }),
 });
 
 export const get = defineFunction({
@@ -408,7 +424,7 @@ export const react = defineFunction({
 // read-only, and nobody else's.
 export const attachmentsGet = defineFunction({
   description:
-    "Puts a photo, voice note or file someone sent into iii's storage worker (MESSAGES_ATTACHMENTS_BUCKET in the hub's environment) and says where, with its etag, type, name and size. It stays there for the attachmentHours setting.",
+    "Puts a photo, voice note or file someone sent into iii's storage worker (MESSAGES_ATTACHMENTS_BUCKET in the hub's environment) and says where, with its etag, type, name and size. It stays there for the attachmentHours setting. Read the message it came in first: the hub tells by it whether agents may read its network.",
   error: Failure,
   id: "messages::attachments::get",
   input: op.AttachmentInput,

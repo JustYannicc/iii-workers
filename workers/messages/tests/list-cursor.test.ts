@@ -21,6 +21,14 @@ const BACKENDS = ["alpha", "beta"] as const;
 type Backend = (typeof BACKENDS)[number];
 
 const defaults: Settings = {
+  // Nothing is closed to anyone, so a page is asked for and nothing else.
+  agentsMayRead: {
+    otherNetworks: true,
+    signal: true,
+    telegram: true,
+    whatsapp: true,
+    x: true,
+  },
   attachmentHours: 24,
   backendSeconds: 5,
   backfillDays: 36_500,

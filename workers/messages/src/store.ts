@@ -284,3 +284,64 @@ export const moveAccount = (
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE accounts SET chats = ${to.done ? "complete" : "paging"}::text, chats_cursor = ${to.cursor ?? null}::text WHERE id = ${account}`;
   });
+
+const Named = Schema.Struct({ network: Schema.NullOr(Schema.String) });
+const decodeNetworks = Schema.decodeUnknownEffect(Schema.Array(Named));
+
+/** A chat's network as the store has it, its own or its account's; none when neither is known. */
+export const chatNetwork = (chat: string) =>
+  Effect.gen(function* finding() {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* decodeNetworks(
+      yield* sql`SELECT COALESCE(chats.network, accounts.network) AS network FROM chats LEFT JOIN accounts ON accounts.id = chats.account WHERE chats.id = ${chat}`
+    );
+    return row?.network ?? undefined;
+  });
+
+/** An account's network as the store has it; none when it does not know. */
+export const accountNetwork = (account: string) =>
+  Effect.gen(function* finding() {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* decodeNetworks(
+      yield* sql`SELECT network FROM accounts WHERE id = ${account}`
+    );
+    return row?.network ?? undefined;
+  });
+
+/** The chat of a stored message that holds an attachment; none when no message does. */
+export const attachmentChat = (attachment: string) =>
+  Effect.gen(function* finding() {
+    const { backend } = yield* split(attachment).pipe(Effect.orDie);
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{
+      readonly chat: string;
+    }>`SELECT chat FROM messages WHERE backend = ${backend} AND media != '' AND attachments @> ${JSON.stringify([{ id: attachment }])}::text::jsonb LIMIT 1`;
+    return row?.chat;
+  });
+
+/** Every network the store has chats of. */
+export const networksHeld = Effect.gen(function* listing() {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* decodeNetworks(
+    yield* sql`SELECT DISTINCT COALESCE(chats.network, accounts.network) AS network FROM chats LEFT JOIN accounts ON accounts.id = chats.account`
+  );
+  return rows.flatMap(({ network }) => (network === null ? [] : [network]));
+});
+
+/** The backends with a stored account whose network is not known yet: a message came first. */
+export const backendsUnnamed = Effect.gen(function* listing() {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    readonly backend: string;
+  }>`SELECT DISTINCT backend FROM accounts WHERE network IS NULL ORDER BY backend`;
+  return rows.map(({ backend }) => backend);
+});
+
+/** Only messages of chats on these networks; a chat whose network is not known is left out. */
+export const onNetworks = (networks: readonly string[]) =>
+  Effect.gen(function* filtering() {
+    const sql = yield* SqlClient.SqlClient;
+    return networks.length === 0
+      ? sql`FALSE`
+      : sql`chat IN (SELECT chats.id FROM chats LEFT JOIN accounts ON accounts.id = chats.account WHERE COALESCE(chats.network, accounts.network) IN ${sql.in(networks)})`;
+  });

@@ -3,25 +3,33 @@
 // to the backends. A chat whose history the store has never read goes through its backend once,
 // and what came back is kept; paging back past what the store holds reads the backend's next page
 // from the chat's cursor and keeps it too. Cursors given out here name a place in the store (a
-// time and a row), never a backend's.
+// time and a message), never a backend's, and never a row number: rows are counted across every
+// chat, so two of them would say how much was stored in between, in chats left out too.
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import type { Statement } from "effect/sql";
 
+import { reader, uncheckedReason } from "./agents.ts";
 import { ask } from "./backends.ts";
 import type * as c from "./contracts.ts";
 import { historyIsOn, isHistoryAway, stored } from "./history-state.ts";
 import { split, splitSame, tag } from "./ids.ts";
 import { BadId } from "./model.ts";
 import type { Message } from "./model.ts";
-import { note } from "./route.ts";
+import { accountsSeen } from "./networks.ts";
+import { leftOutOf, note } from "./route.ts";
 import { settings } from "./settings.ts";
 import {
+  backendsUnnamed,
   decodeBody,
   Exact,
   foldWords,
   historyOf,
   keepMessages,
   moveHistory,
+  networksHeld,
+  onNetworks,
+  recordAccounts,
   storedMessage,
 } from "./store.ts";
 import type { History } from "./store.ts";
@@ -29,8 +37,15 @@ import type { History } from "./store.ts";
 /** Backend pages one list call reads at most to fill a page the store runs short of. */
 const READ_THROUGH_PAGES = 3;
 
-/** A place in the store: a message's time and row. */
-const StorePlace = Schema.Struct({ at: Schema.Int, n: Schema.Int });
+/** A place in the store: a message, and the time it was sent. */
+const MessagePlace = Schema.Struct({
+  at: Schema.Int,
+  chat: Schema.String,
+  id: Schema.String,
+});
+/** The same by its row, as cursors named it before; they still page. */
+const RowPlace = Schema.Struct({ at: Schema.Int, n: Schema.Int });
+const StorePlace = Schema.Union([MessagePlace, RowPlace]);
 type Place = typeof StorePlace.Type;
 const PlaceJson = Schema.fromJsonString(Schema.Struct({ history: StorePlace }));
 const encodePlace = Schema.encodeSync(PlaceJson);
@@ -53,17 +68,43 @@ const placeOf = (cursor: string) =>
     }
   );
 
-/** A stored message as reads select it: its place (BIGINTs, as decimal strings) and its body. */
+/** A stored message as reads select it: its place (a BIGINT, as a decimal string) and its body. */
 const PageRow = Schema.Struct({
   body: Schema.Unknown,
-  n: Exact,
+  chat: Schema.String,
+  id: Schema.String,
   sent_ms: Exact,
 });
 type Row = typeof PageRow.Type;
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(PageRow));
 const bodies = (rows: readonly Row[]) =>
   Effect.all(rows.map((row) => decodeBody(row.body)));
-const placeOfRow = (row: Row): Place => ({ at: row.sent_ms, n: row.n });
+const placeOfRow = ({ chat, id, sent_ms }: Row): Place => ({
+  at: sent_ms,
+  chat,
+  id,
+});
+
+/**
+ * The messages on one side of a place, among those `within`, which also bounds what the place may
+ * name: a message outside it is as unknown as one that is not there, and the page then starts at
+ * its time, so none is skipped and nothing says whether it exists.
+ */
+const beside = (
+  place: Place,
+  direction: "newer" | "older",
+  within: Statement.Fragment
+) =>
+  Effect.gen(function* placing() {
+    const sql = yield* SqlClient.SqlClient;
+    const row = (unknown: Statement.Fragment) =>
+      "n" in place
+        ? sql`${place.n}`
+        : sql`COALESCE((SELECT n FROM messages WHERE chat = ${place.chat} AND id = ${place.id} AND ${within}), ${unknown})`;
+    return direction === "older"
+      ? sql`(sent_ms, n) < (${place.at}, ${row(sql`9223372036854775807`)})`
+      : sql`(sent_ms, n) > (${place.at}, ${row(sql`0`)})`;
+  });
 
 /**
  * A backend's page of a chat, kept, and the chat's history moved on from `from`. The first page
@@ -122,22 +163,17 @@ const pageQuery = (
 ) =>
   Effect.gen(function* querying() {
     const sql = yield* SqlClient.SqlClient;
+    const inChat = sql`chat = ${chat}`;
+    const from =
+      place === undefined ? sql`TRUE` : yield* beside(place, direction, inChat);
     if (direction === "newer") {
-      const after =
-        place === undefined
-          ? sql`TRUE`
-          : sql`(sent_ms, n) > (${place.at}, ${place.n})`;
       const rows = yield* decodeRows(
-        yield* sql`SELECT n, sent_ms, body FROM messages WHERE chat = ${chat} AND ${after} ORDER BY sent_ms ASC, n ASC LIMIT ${size + 1}`
+        yield* sql`SELECT chat, id, sent_ms, body FROM messages WHERE ${inChat} AND ${from} ORDER BY sent_ms ASC, n ASC LIMIT ${size + 1}`
       );
       return [...rows.slice(0, size).toReversed(), ...rows.slice(size)];
     }
-    const before =
-      place === undefined
-        ? sql`TRUE`
-        : sql`(sent_ms, n) < (${place.at}, ${place.n})`;
     return yield* decodeRows(
-      yield* sql`SELECT n, sent_ms, body FROM messages WHERE chat = ${chat} AND ${before} ORDER BY sent_ms DESC, n DESC LIMIT ${size + 1}`
+      yield* sql`SELECT chat, id, sent_ms, body FROM messages WHERE ${inChat} AND ${from} ORDER BY sent_ms DESC, n DESC LIMIT ${size + 1}`
     );
   });
 
@@ -271,6 +307,35 @@ export const timeOr = (at: string) =>
     return parsed;
   });
 
+/**
+ * What a search across networks may answer from. Nothing is asked for a caller nothing is closed
+ * to. For the others: the networks the store has that are open, and by name those that are not;
+ * an account whose network the store does not know yet is asked of its backend first, and one
+ * that cannot say is told as unanswered, its messages left out.
+ */
+const searchable = Effect.gen(function* deciding() {
+  const { all, closed } = yield* reader;
+  if (all) {
+    return { closed: [], open: undefined, unanswered: [] };
+  }
+  const listed = yield* accountsSeen(yield* stored(backendsUnnamed));
+  yield* stored(recordAccounts(listed.answers.flatMap(({ answer }) => answer)));
+  // A backend that answered may still not list an account it once had.
+  const still = new Set(yield* stored(backendsUnnamed));
+  const missing = listed.answers
+    .filter(({ backend }) => still.has(backend))
+    .map(({ backend }) => ({
+      backend,
+      reason: uncheckedReason("it no longer lists an account it had"),
+    }));
+  const networks = yield* stored(networksHeld);
+  return {
+    closed: networks.filter(closed),
+    open: networks.filter((network) => !closed(network)),
+    unanswered: [...listed.unanswered, ...missing],
+  };
+});
+
 /** messages::search over the store: every account's history unless an account or chat is named. */
 export const searchStore = (input: typeof c.search.input.Type) =>
   Effect.gen(function* searching() {
@@ -288,16 +353,26 @@ export const searchStore = (input: typeof c.search.input.Type) =>
       input.before === undefined ? undefined : yield* timeOr(input.before);
     const words = wordsOf(input.query ?? "");
     const limit = input.limit ?? 20;
+    // An account or chat named was checked before (reads.ts): it is on one network, which is open.
+    const across = input.chat === undefined && input.account === undefined;
+    const may = across
+      ? yield* searchable
+      : { closed: [], open: undefined, unanswered: [] };
     const rows = yield* stored(
       Effect.gen(function* querying() {
         const sql = yield* SqlClient.SqlClient;
-        const where = [sql`NOT deleted`];
+        // Filtered here, never after the page was cut: a page is full, and its cursor and
+        // has_more speak only of what the caller may read.
+        const allowed =
+          may.open === undefined ? sql`TRUE` : yield* onNetworks(may.open);
+        const within = [allowed];
         if (input.chat !== undefined) {
-          where.push(sql`chat = ${input.chat}`);
+          within.push(sql`chat = ${input.chat}`);
         }
         if (input.account !== undefined) {
-          where.push(sql`account = ${input.account}`);
+          within.push(sql`account = ${input.account}`);
         }
+        const where = [sql`NOT deleted`, ...within];
         if (after !== undefined) {
           where.push(sql`sent_ms > ${after}`);
         }
@@ -320,10 +395,10 @@ export const searchStore = (input: typeof c.search.input.Type) =>
           where.push(sql`search @@ plainto_tsquery('simple', ${words}::text)`);
         }
         if (place !== undefined) {
-          where.push(sql`(sent_ms, n) < (${place.at}, ${place.n})`);
+          where.push(yield* beside(place, "older", sql.and(within)));
         }
         return yield* decodeRows(
-          yield* sql`SELECT n, sent_ms, body FROM messages WHERE ${sql.and(where)} ORDER BY sent_ms DESC, n DESC LIMIT ${limit + 1}`
+          yield* sql`SELECT chat, id, sent_ms, body FROM messages WHERE ${sql.and(where)} ORDER BY sent_ms DESC, n DESC LIMIT ${limit + 1}`
         );
       })
     );
@@ -331,7 +406,12 @@ export const searchStore = (input: typeof c.search.input.Type) =>
     const messages: Message[] = yield* stored(bodies(page));
     const oldest = page.at(-1);
     yield* note({ found: messages.length, words: words !== "" });
-    const found = { has_more: rows.length > limit, messages, unanswered: [] };
+    const found = {
+      has_more: rows.length > limit,
+      messages,
+      unanswered: may.unanswered,
+      ...leftOutOf(may.closed),
+    };
     return rows.length > limit && oldest !== undefined
       ? { ...found, older: cursorAt(placeOfRow(oldest)) }
       : found;
