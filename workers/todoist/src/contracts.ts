@@ -22,6 +22,8 @@ import {
   limit,
   optional,
   replaced,
+  SendFailure,
+  visibilityNow,
 } from "./fields.ts";
 import {
   Comment,
@@ -282,7 +284,7 @@ export const closeTask = defineFunction({
 
 export const reopenTask = defineFunction({
   description:
-    "Reopens a completed task of a Todoist account. In a shared project it refuses a task somebody else made, assigned or has, and a sub-task, since Todoist may tell them: todoist::tasks::reopen-shared is for those.",
+    "Reopens a completed task of a Todoist account. In a shared project it refuses a task somebody else made, assigned or has, and a sub-task, since Todoist may tell them: todoist::tasks::reopen-shared is for those. The tasks above it come back too, and its section when that is archived: in a shared project for everyone.",
   error: Failure,
   id: "todoist::tasks::reopen",
   input: ById,
@@ -410,7 +412,7 @@ export const closeSharedTask = defineFunction({
   ...CLOSE_SHARED,
   approvalDescribe: describeId(CLOSE_SHARED),
   description:
-    "Completes one task in a shared project of a Todoist account, with its sub-tasks, where Todoist may tell whoever made, assigned or has them. A recurring task moves to its next date instead, and its old one comes back as before. It runs only after the person approves exactly this call.",
+    "Completes one task in a shared project of a Todoist account, with its sub-tasks, where Todoist may tell whoever made, assigned or has them. A recurring task moves to its next date instead, leaving those below it as they are, and its old one comes back as before. It runs only after the person approves exactly this call.",
   error: Shared,
   input: SharedById,
   onBehalf: "sends",
@@ -436,8 +438,8 @@ export const createSharedComment = defineFunction({
   ...COMMENT_SHARED,
   approvalDescribe: describeId(COMMENT_SHARED),
   description:
-    "Adds a comment to a shared project of a Todoist account or to a task in one, where others see it and Todoist may tell everyone in it. Give exactly one of task_id and project_id. It runs only after the person approves exactly this call.",
-  error: Shared,
+    "Adds a comment to a shared project of a Todoist account or to a task in one, where everyone who sees the project can read it, in a public one maybe anyone with its link, and Todoist may tell everyone in it. Give exactly one of task_id and project_id. It runs only after the person approves exactly this call.",
+  error: SendFailure,
   input: Schema.Struct({
     ...newComment,
     project_name: projectName,
@@ -445,6 +447,7 @@ export const createSharedComment = defineFunction({
       Schema.NonEmptyString,
       "With task_id: the task's title as todoist::tasks::get gives it, for the person approving the call. Another title is refused."
     ),
+    visibility_now: visibilityNow("now"),
   }).check(
     oneOfBoth,
     Schema.makeFilter(

@@ -17,7 +17,7 @@ import {
 import { taskAt } from "./places.ts";
 import { todoist } from "./service.ts";
 import { isReadable } from "./task-contracts.ts";
-import { fitted, quoted, whole } from "./words.ts";
+import { firstShown, fitted, quoted, whole } from "./words.ts";
 
 export const assignTaskLive = implement(
   assignTask,
@@ -97,19 +97,37 @@ export const describeDeleteTaskLive = implementDescription(
     )
 );
 
+/** What the person reads of a task that goes to somebody or nobody, the clearest words first. */
+const givenLines = (
+  task_now: string,
+  assignee: (typeof assignTask.input.Type)["assignee"]
+): readonly ((most: number) => string)[] => {
+  if (assignee === null) {
+    return [
+      (most) =>
+        `Take the Todoist task ${quoted(task_now, most)} from whoever has it. Todoist may tell whoever has or made it`,
+    ];
+  }
+  const who = `${whole(assignee.name)}, ${whole(assignee.email)}`;
+  return [
+    (most) =>
+      `Take the Todoist task ${quoted(task_now, most)} from whoever has it and assign it to ${who}. Todoist tells them, and maybe whoever had or made it`,
+    (most) =>
+      `Give the Todoist task ${quoted(task_now, most)} to ${who} instead. Told: them, maybe whoever had or made it`,
+  ];
+};
+
 // Whom it goes to is shown whole. The contract refuses a name and email the line has no room for, but
-// only once the person was asked, so their line says that it will.
+// only once the person was asked, so their line says that it will. Whoever has the task loses it, which
+// the shorter words say by "instead".
 export const describeAssignTaskLive = implementDescription(
   describeAssignTask,
   ({ account, assignee, id, task_now }: typeof assignTask.input.Type) =>
     isReadable(assignee)
-      ? fitted(
-          (most) =>
-            assignee === null
-              ? `Take the Todoist task ${quoted(task_now, most)} from whoever has it. Todoist may tell whoever has or made it`
-              : `Assign the Todoist task ${quoted(task_now, most)} to ${whole(assignee.name)}, ${whole(assignee.email)}. Todoist tells them, and maybe whoever made it`,
-          account,
-          id
+      ? firstShown(
+          givenLines(task_now, assignee).map((says) =>
+            fitted(says, account, id)
+          )
         )
       : "Too long a name and email to show: this will be refused"
 );
