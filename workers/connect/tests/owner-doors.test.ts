@@ -14,8 +14,12 @@ import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
-import { configurationGet, configurationList } from "../src/callees.ts";
-import { CallingWorker } from "../src/calling-worker.ts";
+import {
+  configurationGet,
+  configurationList,
+  workersList,
+} from "../src/callees.ts";
+import { CallingWorker, callingWorkerLayer } from "../src/calling-worker.ts";
 import type { Service } from "../src/contracts.ts";
 import { confirmDelivery, deliverAll } from "../src/deliver.ts";
 import { requestExactLive } from "../src/exact-account.ts";
@@ -26,7 +30,7 @@ import {
 } from "../src/functions.ts";
 import { link } from "../src/keys.ts";
 import { sendersBeside } from "../src/owner-only.ts";
-import { claim } from "../src/service-owners.ts";
+import { claim, ownerOf, PinnedOwners } from "../src/service-owners.ts";
 import { listServicesLive } from "../src/services.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -305,6 +309,81 @@ test("a request whose caller the engine cannot name now fails as one to try agai
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value, "ServiceUnavailable");
   assert.equal(provider.apiCalls.length, before);
+});
+
+test("a service whose pin was taken away is sent for by the worker named like it, before it registers again", async () => {
+  const { run } = await world(shared);
+  const exit = await run(
+    Effect.gen(function* unpinned() {
+      // The pinned worker's registration keeps no owner of its own.
+      yield* claim("home").pipe(
+        as(callers.owner),
+        Effect.provideService(PinnedOwners, { home: "home" })
+      );
+      const owner = yield* ownerOf("home");
+      return { owner, plain: yield* byCaller(plain) };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.owner, Option.none());
+  assert.deepEqual(exit.value.plain, OWNER_AND_CONNECT);
+});
+
+test("a door for a service's own worker fails as a call when the engine does not say who calls", async () => {
+  const { run } = await world(home);
+  const exit = await run(
+    check().pipe(
+      as(callers.owner),
+      Effect.provideService(CallingWorker, {
+        now: Effect.succeed({ _tag: "unknown" } as const),
+      })
+    )
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /did not say which worker is calling/u);
+  assert.doesNotMatch(String(exit), /NotOwner/u);
+});
+
+/** The same request over a connection the engine stamped, under the name it gives the call. */
+const through = (id: string, name: string) =>
+  outcome(plain()).pipe(
+    Effect.provideService(CurrentInvocation, {
+      caller: { function: undefined, invocation: undefined, worker: name },
+      functionId: "connect::request",
+      invocationId: "test",
+      payload: { _caller_worker_id: id },
+      within: undefined,
+    })
+  );
+
+test("the request goes by the connection the engine stamped, whatever name the call has", async () => {
+  const { run } = await world(shared);
+  const connected = serve(
+    implement(workersList, () =>
+      Effect.succeed({
+        workers: [
+          { id: "c1", name: "home", namespace: "default", status: "connected" },
+          { id: "c2", name: "home", namespace: "other", status: "connected" },
+          { id: "c3", name: "gateway", status: "connected" },
+        ],
+      })
+    )
+  );
+  const exit = await run(
+    Effect.all([
+      through("c1", "home"),
+      through("c2", "home"),
+      through("c3", "gateway"),
+      through("c3", "home"),
+    ]).pipe(Effect.provide(callingWorkerLayer), Effect.provide(connected))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, [
+    "ok",
+    "NotOwner",
+    "NotOwner",
+    "ServiceUnavailable",
+  ]);
 });
 
 const TARGET = {

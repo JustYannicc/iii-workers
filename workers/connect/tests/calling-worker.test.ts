@@ -34,7 +34,8 @@ const stamped = (id: string) => ({ _caller_worker_id: id });
 const asked = async (
   rows: () => readonly Row[],
   calls: readonly ReturnType<typeof from>[],
-  env: Record<string, string> = {}
+  env: Record<string, string> = {},
+  together = false
 ) => {
   let lists = 0;
   const engine = serve(
@@ -51,7 +52,8 @@ const asked = async (
         CallingWorker.use((calling) => calling.now).pipe(
           Effect.provideService(CurrentInvocation, call)
         )
-      )
+      ),
+      { concurrency: together ? "unbounded" : 1 }
     ).pipe(
       Effect.provide(
         Layer.mergeAll(callingWorkerLayer, engine).pipe(
@@ -65,6 +67,7 @@ const asked = async (
 };
 
 const NOBODY = { _tag: "nobody" };
+const UNKNOWN = { _tag: "unknown" };
 const worker = (name: string) => ({ _tag: "worker", name });
 
 test("a call comes from the worker its connection is, asked once per connection", async () => {
@@ -103,17 +106,33 @@ test("a call right after connecting, which the engine names nobody for, is known
   assert.deepEqual(seen, [worker("gmail")]);
 });
 
-test("a call with no connection, an unlisted one or an unnamed one is nobody's", async () => {
-  const { seen } = await asked(
-    () => [row("c3", null)],
-    [
-      from({}, "gmail"),
-      from(null),
-      from(stamped("c9"), "gmail"),
-      from(stamped("c3")),
-    ]
+test("a call from no connection is nobody's", async () => {
+  const { lists, seen } = await asked(
+    () => [],
+    [from({}, "gmail"), from(null)]
   );
-  assert.deepEqual(seen, [NOBODY, NOBODY, NOBODY, NOBODY]);
+  assert.deepEqual(seen, [NOBODY, NOBODY]);
+  assert.equal(lists, 0);
+});
+
+test("a connection the engine does not list under a name yet is unknown, and known once it does", async () => {
+  const names = [null, "gmail"];
+  const { seen } = await asked(
+    () => [row("c3", names.shift() ?? null)],
+    [from(stamped("c3")), from(stamped("c3")), from(stamped("c9"), "gmail")]
+  );
+  assert.deepEqual(seen, [UNKNOWN, worker("gmail"), UNKNOWN]);
+});
+
+test("many calls at once from new connections share the engine's answer", async () => {
+  const calls = Array.from({ length: 50 }, () => from(stamped("c1"), "gmail"));
+  const known = await asked(() => [row("c1", "gmail")], calls, {}, true);
+  assert.equal(known.lists, 1);
+  assert.ok(known.seen.every(({ _tag }) => _tag === "worker"));
+  const unlisted = await asked(() => [], calls, {}, true);
+  // The first asked before the others came, so they ask once more, together.
+  assert.equal(unlisted.lists, 2);
+  assert.ok(unlisted.seen.every(({ _tag }) => _tag === "unknown"));
 });
 
 test("a connection that took another name counts by the one it has now", async () => {

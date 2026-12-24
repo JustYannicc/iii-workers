@@ -1740,13 +1740,14 @@ export class UnknownService extends Schema.TaggedError<UnknownService>()(
 
 /**
  * A call that only a service's own worker may make, from another or from a caller the engine names
- * no worker for: key material, and every use of a key only its owner reads (auth.read_by: owner).
+ * no worker for: a request as one of its accounts (from one not listed in CONNECT_SENDERS either),
+ * key material, and every use of a key only its owner reads (auth.read_by: owner).
  */
 export class NotOwner extends Schema.TaggedError<NotOwner>()("NotOwner", {
   service: ServiceId,
 }) {
   override get message() {
-    return `Only the worker that registered ${this.service} may ask this of its accounts.`;
+    return `Only the worker that registered ${this.service} may ask this of its accounts, or, for a request, one whoever runs the engine lists beside it.`;
   }
 }
 

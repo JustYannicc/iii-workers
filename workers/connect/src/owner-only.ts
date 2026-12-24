@@ -41,11 +41,20 @@ export const keyOwnerOf = Effect.fnUntraced(function* keyOwnerOf(id: string) {
 
 const callingNow = CallingWorker.use((worker) => worker.now);
 
-/** Whether the calling worker owns the service. A call that names no worker is nobody's. */
+/**
+ * Whether the calling worker owns the service. A call from no worker connect can name is nobody's;
+ * one the engine did not say the caller of fails as a call.
+ */
 export const callerOwns = Effect.fnUntraced(function* callerOwns(
   service: string
 ) {
   const calling = yield* callingNow;
+  // Not knowing is no answer: the call fails, as one that got none, and may be made again.
+  if (calling._tag === "unknown") {
+    return yield* Effect.die(
+      new Error("the engine did not say which worker is calling")
+    );
+  }
   if (calling._tag !== "worker") {
     return false;
   }
@@ -111,7 +120,13 @@ export const senderOnly = Effect.fnUntraced(function* senderOnly(
   log.set({ connect: { caller: saidOf(calling), service: service.id } });
   if (calling._tag === "worker") {
     const { name } = calling;
-    if (name === WORKER || Option.contains(yield* ownerOf(service.id), name)) {
+    // An id nobody owns now (its pin was taken away) is still sent for by the worker named exactly
+    // like it, the one whose registration would own it (service-owners.ts).
+    const owner = Option.getOrElse(
+      yield* ownerOf(service.id),
+      () => service.id
+    );
+    if (name === WORKER || name === owner) {
       return;
     }
     if ((yield* sendersBeside(service)).includes(name)) {
