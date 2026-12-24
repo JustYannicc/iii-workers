@@ -237,6 +237,18 @@ export const reactionsTo = (roomId: string, eventId: string) =>
     Relations
   );
 
+/** The edits of one event, newest first. */
+export const editsOf = (roomId: string, eventId: string) =>
+  ask(
+    {
+      method: "GET",
+      path: `/_matrix/client/v1/rooms/${part(roomId)}/relations/${part(eventId)}/m.replace`,
+      query: { limit: 10 },
+      seconds: SECONDS,
+    },
+    Relations
+  );
+
 /** Sends an event into a room; its id. A new transaction each time: a retry is a new send. */
 export const sendEvent = (
   roomId: string,

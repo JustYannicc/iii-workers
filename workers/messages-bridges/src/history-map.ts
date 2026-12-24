@@ -270,7 +270,8 @@ const applied = (target: Message, each: RoomEvent): Message | undefined => {
 
 /**
  * A page of events as messages, newest first: edits applied to what they replace, reactions put
- * on what they react to, both left out as messages of their own.
+ * on what they react to, both left out as messages of their own. A deleted message gets nothing
+ * back, since the homeserver may still keep its edits, and nobody else's edit changes a message.
  */
 export const pageOf = (seen: Seen, events: readonly RoomEvent[]): Message[] => {
   const shown = events.filter(
@@ -281,11 +282,19 @@ export const pageOf = (seen: Seen, events: readonly RoomEvent[]): Message[] => {
   const messages = new Map(
     shown.map((each) => [each.event_id, messageOf(seen, each)])
   );
+  const authors = new Map(shown.map((each) => [each.event_id, each.sender]));
+  // An edit by the person's account counts for any message: what they wrote on their phone can come
+  // from a ghost not known as theirs (WhatsApp names one by an id of its own, not the number).
+  const mayEdit = (author: string | undefined, sender: string) =>
+    author === sender || seen.self(sender);
   for (const each of events) {
     const { target } = relation(each);
     const found = target === undefined ? undefined : messages.get(target);
     const changed =
-      found === undefined || each.unsigned?.redacted_because !== undefined
+      found === undefined ||
+      found.deleted === true ||
+      each.unsigned?.redacted_because !== undefined ||
+      (isEdit(each) && !mayEdit(authors.get(found.id), each.sender))
         ? undefined
         : applied(found, each);
     if (changed !== undefined) {
