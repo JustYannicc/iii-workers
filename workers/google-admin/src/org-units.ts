@@ -1,8 +1,26 @@
 // Organizational units: the tree users and devices sit in, which policies follow.
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/orgunits
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing, requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import {
+  administers,
+  asks,
+  Before,
+  changesSomething,
+  HANDS_BACK,
+  never,
+  showsWhole,
+} from "./asks.ts";
+import { refusedLine } from "./lines/said.ts";
+import {
+  createOrgUnitLine,
+  deleteOrgUnitLine,
+  updateOrgUnitLine,
+} from "./lines/workspace.ts";
 import {
   account,
   act,
@@ -12,9 +30,10 @@ import {
   Done,
   Failure,
   reads,
-  writes,
 } from "./shared.ts";
 import type { Where } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import { asRead, replaced } from "./there.ts";
 
 export const OrgUnit = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
@@ -33,6 +52,11 @@ export const OrgUnitRef = Schema.String.check(
 ).annotate({
   description:
     "An org unit's full path, such as /Sales/EMEA, or its id as id:<orgUnitId>.",
+});
+
+/** The path alone, for what a person approves: an id says nothing to them. */
+export const OrgUnitPath = OrgUnitRef.check(Schema.isPattern(/^\//u)).annotate({
+  description: "An org unit's full path, such as /Sales/EMEA. Not its id.",
 });
 
 const Parent = Schema.String.annotate({
@@ -68,44 +92,61 @@ export const getOrgUnit = defineFunction({
 });
 
 export const createOrgUnit = defineFunction({
-  ...writes,
-  description: "Creates an org unit under a parent.",
-  error: Failure,
-  id: "google-admin::org-units::create",
+  ...asks(
+    "google-admin::org-units::create",
+    "Creates an org unit under a parent, empty at first."
+  ),
   input: Schema.Struct({
     account,
     description: Schema.optionalKey(Schema.String),
     name: Schema.String,
     parent: Parent,
-  }),
+  }).check(showsWhole(createOrgUnitLine)),
   output: OrgUnit,
 });
+export const describeCreateOrgUnit = describeContract(createOrgUnit);
 
 export const updateOrgUnit = defineFunction({
-  ...writes,
-  description:
-    "Renames an org unit, changes its description, or moves it under another parent.",
-  error: Failure,
-  id: "google-admin::org-units::update",
+  ...asks(
+    "google-admin::org-units::update",
+    `Renames an org unit or changes its description. ${HANDS_BACK} Moving it is not among them: google-admin::org-units::move says why.`
+  ),
   input: Schema.Struct({
     account,
     description: Schema.optionalKey(Schema.String),
     name: Schema.optionalKey(Schema.String),
-    org_unit: OrgUnitRef,
-    parent: Schema.optionalKey(Parent),
-  }),
-  output: OrgUnit,
+    org_unit: OrgUnitPath,
+  }).check(
+    showsWhole(updateOrgUnitLine),
+    changesSomething(({ description, name }) => ({ description, name }))
+  ),
+  output: Schema.Struct({ ...OrgUnit.fields, before: Before }),
 });
+export const describeUpdateOrgUnit = describeContract(updateOrgUnit);
 
-export const deleteOrgUnit = defineFunction({
-  ...writes,
-  description:
-    "Deletes an empty org unit. Google refuses while users or devices are in it.",
-  error: Failure,
-  id: "google-admin::org-units::delete",
-  input: Schema.Struct({ account, org_unit: OrgUnitRef }),
+export const moveOrgUnit = defineFunction({
+  ...administers("google-admin::org-units::move", {
+    capability:
+      "moving an org unit, which changes the services and settings of everybody and every device in it",
+    does: "Moves an org unit under another parent.",
+    instead: "Directory > Organizational units",
+  }),
+  input: Schema.Struct({ account, org_unit: OrgUnitPath, parent: Parent }),
   output: Done,
 });
+export const describeMoveOrgUnit = describeContract(moveOrgUnit);
+
+export const deleteOrgUnit = defineFunction({
+  ...asks(
+    "google-admin::org-units::delete",
+    "Deletes an empty org unit for good. Google refuses while users or devices are in it, and does not say what becomes of the settings made for it."
+  ),
+  input: Schema.Struct({ account, org_unit: OrgUnitPath }).check(
+    showsWhole(deleteOrgUnitLine)
+  ),
+  output: Done,
+});
+export const describeDeleteOrgUnit = describeContract(deleteOrgUnit);
 
 const BASE = `${CUSTOMER}/orgunits`;
 
@@ -115,17 +156,21 @@ const of = (ref: string): Where =>
     ? { params: { id: ref.slice("id:".length) }, path: `${BASE}/id:{id}` }
     : { params: { unit: ref.slice(1) }, path: `${BASE}/{unit*}` };
 
-const fields = (input: {
-  readonly description?: string;
-  readonly name?: string;
-  readonly parent?: string;
-}) => ({
-  ...(input.description === undefined
-    ? {}
-    : { description: input.description }),
-  ...(input.name === undefined ? {} : { name: input.name }),
-  ...(input.parent === undefined ? {} : { parentOrgUnitPath: input.parent }),
-});
+/** The org unit at the path a call names, and by its own id from then on. */
+export const theOrgUnit = ({
+  account: who,
+  org_unit,
+}: {
+  readonly account?: string | undefined;
+  readonly org_unit: string;
+}) =>
+  asRead(
+    "org unit",
+    { account: who, ...of(org_unit) },
+    OrgUnit,
+    ({ orgUnitId, orgUnitPath }) =>
+      orgUnitPath === org_unit && orgUnitId.startsWith("id:")
+  );
 
 export const orgUnits = serve(
   implement(listOrgUnits, (input) =>
@@ -146,28 +191,66 @@ export const orgUnits = serve(
     ask({ account: input.account, ...of(input.org_unit) }, OrgUnit)
   ),
   implement(createOrgUnit, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: fields(input),
-        method: "POST",
-        path: BASE,
-      },
-      OrgUnit
-    )
+    Effect.gen(function* create() {
+      yield* requirePersonApproval(createOrgUnit);
+      yield* takesAll(createOrgUnit, input);
+      return yield* ask(
+        {
+          account: input.account,
+          body: given({
+            description: input.description,
+            name: input.name,
+            parentOrgUnitPath: input.parent,
+          }),
+          method: "POST",
+          path: BASE,
+        },
+        OrgUnit
+      );
+    })
   ),
   implement(updateOrgUnit, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: fields(input),
-        method: "PATCH",
-        ...of(input.org_unit),
-      },
-      OrgUnit
-    )
+    Effect.gen(function* update() {
+      yield* requirePersonApproval(updateOrgUnit);
+      yield* takesAll(updateOrgUnit, input);
+      const { found, raw } = yield* theOrgUnit(input);
+      const changes = given({
+        description: input.description,
+        name: input.name,
+      });
+      const updated = yield* ask(
+        {
+          account: input.account,
+          body: changes,
+          method: "PATCH",
+          ...of(found.orgUnitId),
+        },
+        OrgUnit
+      );
+      return { ...updated, before: replaced(raw, Object.keys(changes)) };
+    })
+  ),
+  implement(
+    moveOrgUnit,
+    refusing(moveOrgUnit, () => never(moveOrgUnit))
   ),
   implement(deleteOrgUnit, (input) =>
-    act({ account: input.account, method: "DELETE", ...of(input.org_unit) })
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(deleteOrgUnit);
+      yield* takesAll(deleteOrgUnit, input);
+      const { found } = yield* theOrgUnit(input);
+      return yield* act({
+        account: input.account,
+        method: "DELETE",
+        ...of(found.orgUnitId),
+      });
+    })
+  ),
+  describing(describeCreateOrgUnit, createOrgUnitLine),
+  describing(describeUpdateOrgUnit, updateOrgUnitLine),
+  describing(describeDeleteOrgUnit, deleteOrgUnitLine),
+  describing(
+    describeMoveOrgUnit,
+    refusedLine("Move an org unit, with everybody in it")
   )
 );

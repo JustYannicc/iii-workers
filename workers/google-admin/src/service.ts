@@ -53,28 +53,23 @@ export const service = defineService({
   api: {
     ...google.api,
     // A user's password: the person gives it on the Connections page under the account, and
-    // connect puts it in the one request that creates or changes the user, then forgets it. No
+    // connect puts it in the one request that creates the user, then forgets it. No
     // caller, and no function input, sees it.
     inputs: [
       {
         kind: "text",
-        label: "A password for the user you create or change next",
+        label: "A first password for the user you create next",
         name: "user-password",
         needed: "on_demand",
         once: true,
         purpose:
-          "Only for Workspace administrators, when iii creates a user or gives one a new password. 8 to 100 characters.",
+          "Only for Workspace administrators, when iii creates a user. 8 to 100 characters.",
         // Only the body's top-level password: a marker in a caller's customSchemas or any other
         // field is refused unsent by connect.
         fills: [
           {
             doing: "create a user in Google Admin",
             path: "/admin/directory/v1/users",
-            pointers: ["/password"],
-          },
-          {
-            doing: "give a user a new password in Google Admin",
-            path: "/admin/directory/v1/users/{key}",
             pointers: ["/password"],
           },
         ],

@@ -6,9 +6,18 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { refusing } from "person-approval";
 
+import { never } from "./asks.ts";
+import { refusedLine } from "./lines/said.ts";
 import {
   createSupportCase,
+  describeCreateSupportCase,
+  describeStartDataExport,
+  describeStartDataMigration,
+  describeUpdateGroupSettings,
+  describeUpdateRecovery,
+  describeVerifyDomain,
   listLicenses,
   listSubscriptions,
   startDataExport,
@@ -18,12 +27,15 @@ import {
   verifyDomain,
 } from "./planned/account.ts";
 import {
+  describeUpdateChromePolicies,
   listChromeBrowsers,
   listEndpointDevices,
   updateChromePolicies,
 } from "./planned/devices.ts";
 import { NotOffered } from "./planned/refusal.ts";
 import {
+  describeUpdateAppAccess,
+  describeUpdateSettings,
   listAccessLevels,
   listAlerts,
   listSamlApps,
@@ -33,6 +45,7 @@ import {
   updateAppAccess,
   updateSettings,
 } from "./planned/security.ts";
+import { describing } from "./takes.ts";
 
 export { NotOffered } from "./planned/refusal.ts";
 
@@ -53,42 +66,50 @@ const refuse = <I, O, E>(
   route,
 });
 
+/** The same for a write: `refusing` holds it to its refusal, and it asks nobody. */
+const NOT_BUILT = {
+  createSupportCase: {
+    capability: "opening a support case with Google",
+    route:
+      "iii's browser worker on admin.google.com, signed in to the administrator's account in its profile",
+  },
+  updateGroupSettings: {
+    capability:
+      "a group's access settings: who can join, post and see members, and moderation",
+    route:
+      "Google's Groups Settings API (www.googleapis.com/groups/v1, scope apps.groups.settings), as a service of its own in connect",
+  },
+} as const;
+const notBuilt = (which: keyof typeof NOT_BUILT) =>
+  new NotOffered({ ...NOT_BUILT[which], why: "not_in_api" });
+
 const plans = [
   refuse(
     listLicenses,
     "seeing which Workspace licences each user holds",
     "Google's Enterprise License Manager API (licensing.googleapis.com, scope apps.licensing), as a service of its own in connect"
   ),
-  refuse(
-    updateGroupSettings,
-    "a group's access settings: who can join, post and see members, and moderation",
-    "Google's Groups Settings API (www.googleapis.com/groups/v1, scope apps.groups.settings), as a service of its own in connect"
-  ),
-  refuse(
-    verifyDomain,
-    "verifying that the Workspace owns a domain",
-    "Google's Site Verification API (www.googleapis.com/siteVerification/v1, scope siteverification), as a service of its own in connect"
-  ),
+  {
+    ...NOT_BUILT.updateGroupSettings,
+    contract: updateGroupSettings,
+    handler: implement(
+      updateGroupSettings,
+      refusing(updateGroupSettings, () => notBuilt("updateGroupSettings"))
+    ),
+  },
   refuse(
     listSubscriptions,
     "the Workspace's subscriptions and billing (the Reseller API serves resellers only)",
     "iii's browser worker on admin.google.com, signed in to the administrator's account in its profile"
   ),
-  refuse(
-    updateRecovery,
-    "super admin account recovery settings",
-    "iii's browser worker on admin.google.com, signed in to the administrator's account in its profile"
-  ),
-  refuse(
-    createSupportCase,
-    "opening a support case with Google",
-    "iii's browser worker on admin.google.com, signed in to the administrator's account in its profile"
-  ),
-  refuse(
-    updateChromePolicies,
-    "Chrome policies for users, browsers and devices in an org unit",
-    "Google's Chrome Policy API (chromepolicy.googleapis.com, scope chrome.management.policy), as a service of its own in connect"
-  ),
+  {
+    ...NOT_BUILT.createSupportCase,
+    contract: createSupportCase,
+    handler: implement(
+      createSupportCase,
+      refusing(createSupportCase, () => notBuilt("createSupportCase"))
+    ),
+  },
   refuse(
     listChromeBrowsers,
     "the Chrome browsers the Workspace manages, which only the Directory API's v1.1beta1 has",
@@ -105,16 +126,6 @@ const plans = [
     "Google's Alert Center API (alertcenter.googleapis.com, scope apps.alerts), as a service of its own in connect"
   ),
   refuse(
-    startDataExport,
-    "exporting the whole organization's data",
-    "iii's browser worker on admin.google.com, signed in to the administrator's account in its profile"
-  ),
-  refuse(
-    startDataMigration,
-    "migrating mail, calendars and contacts in from another provider",
-    "iii's browser worker on admin.google.com, signed in to the administrator's account in its profile"
-  ),
-  refuse(
     listVaultMatters,
     "Vault matters, holds and exports",
     "Google's Vault API (vault.googleapis.com, scope ediscovery.readonly), as a service of its own in connect"
@@ -125,19 +136,9 @@ const plans = [
     "Google's Cloud Identity Policy API (cloudidentity.googleapis.com, scope cloud-identity.policies.readonly), as a service of its own in connect"
   ),
   refuse(
-    updateSettings,
-    "changing security and app settings, and Gmail routing, compliance and spam settings",
-    "Google's Cloud Identity Policy API (cloudidentity.googleapis.com, scope cloud-identity.policies), as a service of its own in connect for the settings Google marks mutable (Drive and Docs sharing defaults, Meet, Chat, passkeys, DLP rules and more); iii's browser worker on admin.google.com, signed in to the administrator's account in its profile for the rest (Gmail, passwords, two-step verification, API controls)"
-  ),
-  refuse(
     listSsoProfiles,
     "single sign-on profiles and which org units or groups use them",
     "Google's Cloud Identity Inbound SSO API (cloudidentity.googleapis.com, scope cloud-identity.inboundsso.readonly), as a service of its own in connect"
-  ),
-  refuse(
-    updateAppAccess,
-    "controlling which third-party apps may reach the Workspace's data through OAuth",
-    "iii's browser worker on admin.google.com, signed in to the administrator's account in its profile"
   ),
   refuse(
     listSamlApps,
@@ -162,5 +163,68 @@ export const plannedRoutes = plans.map(({ capability, contract, route }) => ({
   route,
 }));
 
-/** Every planned function, refusing with its route. Nothing reaches connect. */
-export const planned = serve(...plans.map(({ handler }) => handler));
+/** Every planned function, refusing with its route, and what no approval of one call bounds. Nothing reaches connect. */
+export const planned = serve(
+  ...plans.map(({ handler }) => handler),
+  implement(
+    verifyDomain,
+    refusing(verifyDomain, () => never(verifyDomain))
+  ),
+  implement(
+    updateRecovery,
+    refusing(updateRecovery, () => never(updateRecovery))
+  ),
+  implement(
+    startDataExport,
+    refusing(startDataExport, () => never(startDataExport))
+  ),
+  implement(
+    startDataMigration,
+    refusing(startDataMigration, () => never(startDataMigration))
+  ),
+  implement(
+    updateChromePolicies,
+    refusing(updateChromePolicies, () => never(updateChromePolicies))
+  ),
+  implement(
+    updateSettings,
+    refusing(updateSettings, () => never(updateSettings))
+  ),
+  implement(
+    updateAppAccess,
+    refusing(updateAppAccess, () => never(updateAppAccess))
+  ),
+  describing(
+    describeCreateSupportCase,
+    refusedLine("Open a support case with Google")
+  ),
+  describing(
+    describeUpdateGroupSettings,
+    refusedLine("Change who can join, read and write in a group")
+  ),
+  describing(
+    describeVerifyDomain,
+    refusedLine("Prove to Google that a domain is the organization's")
+  ),
+  describing(
+    describeUpdateRecovery,
+    refusedLine("Change how super administrators get back into their accounts")
+  ),
+  describing(describeStartDataExport, refusedLine("Copy out everybody's data")),
+  describing(
+    describeStartDataMigration,
+    refusedLine("Write another provider's data into people's accounts")
+  ),
+  describing(
+    describeUpdateChromePolicies,
+    refusedLine("Change Chrome policies for an org unit")
+  ),
+  describing(
+    describeUpdateSettings,
+    refusedLine("Change a setting of the Workspace")
+  ),
+  describing(
+    describeUpdateAppAccess,
+    refusedLine("Change what an app may reach of everybody's data")
+  )
+);

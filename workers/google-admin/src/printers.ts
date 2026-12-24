@@ -2,7 +2,20 @@
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/customers.chrome.printers
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import {
+  asks,
+  Before,
+  changesSomething,
+  HANDS_BACK,
+  now,
+  showsWhole,
+} from "./asks.ts";
+import { printerLines } from "./lines/devices.ts";
+import { lineOf } from "./lines/said.ts";
+import { OrgUnitPath, theOrgUnit } from "./org-units.ts";
 import {
   account,
   act,
@@ -21,8 +34,10 @@ import {
   PageToken,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
+import type { Where } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import { asRead, replaced } from "./there.ts";
 
 const editable = {
   description: optional,
@@ -51,10 +66,10 @@ export const Printer = Schema.Struct({
 const NewPrinter = Schema.Struct({
   ...editable,
   displayName: Schema.String,
-  orgUnitId: Schema.optionalKey(
-    Schema.String.annotate({
+  org_unit: Schema.optionalKey(
+    OrgUnitPath.annotate({
       description:
-        "The id of the org unit that owns it, without id: (only settable now).",
+        "The org unit that owns it, by its path, such as /Sales (only settable now).",
     })
   ),
   uri: Schema.String,
@@ -75,6 +90,10 @@ const Search = Schema.optionalKey(
       "A filter in Google's syntax (https://developers.google.com/workspace/admin/directory/reference/rest/v1/customers.chrome.printers/list).",
   })
 );
+
+const Changes = Schema.Struct(editable);
+const NameNow = now("Its name: displayName in google-admin::printers::get,");
+const There = Schema.Struct({ id: PrinterId, name_now: NameNow });
 
 export const listPrinters = defineFunction({
   ...reads,
@@ -105,69 +124,164 @@ export const getPrinter = defineFunction({
   output: Printer,
 });
 
+const createLine = lineOf(
+  (
+    {
+      printer,
+    }: {
+      readonly account?: string | undefined;
+      readonly printer: typeof NewPrinter.Type;
+    },
+    most
+  ) => printerLines.create([printer], most)
+);
 export const createPrinter = defineFunction({
-  ...writes,
-  description: "Adds a printer for ChromeOS devices and users.",
-  error: Failure,
-  id: "google-admin::printers::create",
-  input: Schema.Struct({ account, printer: NewPrinter }),
+  ...asks(
+    "google-admin::printers::create",
+    "Adds a printer for ChromeOS devices and users: their documents go to its address."
+  ),
+  input: Schema.Struct({ account, printer: NewPrinter }).check(
+    showsWhole(createLine)
+  ),
   output: Printer,
 });
+export const describeCreatePrinter = describeContract(createPrinter);
 
+const changeLine = lineOf(
+  (
+    {
+      changes,
+      name_now,
+      printer: id,
+    }: {
+      readonly account?: string | undefined;
+      readonly changes: typeof Changes.Type;
+      readonly name_now: string | null;
+      readonly printer: string;
+    },
+    most
+  ) => printerLines.change(id, name_now, changes, most)
+);
 export const updatePrinter = defineFunction({
-  ...writes,
-  description:
-    "Changes a printer's name, description, address or model. Fields left out stay as they are.",
-  error: Failure,
-  id: "google-admin::printers::update",
+  ...asks(
+    "google-admin::printers::update",
+    `Changes a printer's name, description, address or model, for everyone who prints to it. Fields left out stay as they are. ${HANDS_BACK}`
+  ),
   input: Schema.Struct({
     account,
-    changes: Schema.Struct(editable),
+    changes: Changes,
+    name_now: NameNow,
     printer: PrinterId,
-  }),
-  output: Printer,
+  }).check(
+    showsWhole(changeLine),
+    changesSomething(({ changes }) => changes)
+  ),
+  output: Schema.Struct({ ...Printer.fields, before: Before }),
 });
+export const describeUpdatePrinter = describeContract(updatePrinter);
 
+const deleteLine = lineOf(
+  ({
+    name_now,
+    printer: id,
+  }: {
+    readonly account?: string | undefined;
+    readonly name_now: string | null;
+    readonly printer: string;
+  }) => printerLines.delete([{ id, name_now }])
+);
 export const deletePrinter = defineFunction({
-  ...writes,
-  description: "Removes a printer.",
-  error: Failure,
-  id: "google-admin::printers::delete",
-  input: Schema.Struct({ account, printer: PrinterId }),
+  ...asks(
+    "google-admin::printers::delete",
+    "Removes a printer for good, for everyone who prints to it."
+  ),
+  input: Schema.Struct({
+    account,
+    name_now: NameNow,
+    printer: PrinterId,
+  }).check(showsWhole(deleteLine)),
   output: Done,
 });
+export const describeDeletePrinter = describeContract(deletePrinter);
 
+const createManyLine = lineOf(
+  (
+    {
+      printers,
+    }: {
+      readonly account?: string | undefined;
+      readonly printers: readonly (typeof NewPrinter.Type)[];
+    },
+    most
+  ) => printerLines.create(printers, most)
+);
 export const createPrinters = defineFunction({
-  ...writes,
-  description:
-    "Adds up to 50 printers at once; each that fails is listed with why.",
-  error: Failure,
-  id: "google-admin::printers::create-many",
+  ...asks(
+    "google-admin::printers::create-many",
+    "Adds several printers at once; each that fails is listed with why. The person reads all of each, so as many go in one call as fit in their line."
+  ),
   input: Schema.Struct({
     account,
     printers: Schema.Array(NewPrinter).check(Schema.isBetweenLength(1, 50)),
-  }),
+  }).check(showsWhole(createManyLine)),
   output: Schema.Struct({
     failures: Schema.Array(Failed),
     printers: Schema.Array(Printer),
   }),
 });
+export const describeCreatePrinters = describeContract(createPrinters);
 
+const deleteManyLine = lineOf(
+  ({
+    printers,
+  }: {
+    readonly account?: string | undefined;
+    readonly printers: readonly (typeof There.Type)[];
+  }) => printerLines.delete(printers)
+);
 export const deletePrinters = defineFunction({
-  ...writes,
-  description:
-    "Removes up to 100 printers at once; each that fails is listed with why.",
-  error: Failure,
-  id: "google-admin::printers::delete-many",
+  ...asks(
+    "google-admin::printers::delete-many",
+    "Removes several printers at once, for good; each that fails is listed with why. The person reads the name of each, so as many go in one call as fit in their line."
+  ),
   input: Schema.Struct({
     account,
-    printers: Schema.Array(PrinterId).check(Schema.isBetweenLength(1, 100)),
-  }),
+    printers: Schema.Array(There).check(Schema.isBetweenLength(1, 100)),
+  }).check(showsWhole(deleteManyLine)),
   output: Schema.Struct({
     deleted: Schema.Array(Schema.String),
     failures: Schema.Array(Failed),
   }),
 });
+export const describeDeletePrinters = describeContract(deletePrinters);
+
+/** One as Google takes it: its org unit by id, which a person cannot read, so the call names its path. */
+const asGoogles = Effect.fnUntraced(function* asGoogles(
+  who: string | undefined,
+  { org_unit, ...rest }: typeof NewPrinter.Type
+) {
+  if (org_unit === undefined) {
+    return rest;
+  }
+  const { found } = yield* theOrgUnit({ account: who, org_unit });
+  return { ...rest, orgUnitId: bareId(found.orgUnitId) };
+});
+
+const one = ({ params, path }: Where, printer: string) =>
+  below({ params, path }, "/{printer}", { printer });
+
+/** The one a call names, by the name the person read. */
+const thePrinter = (
+  who: string | undefined,
+  at: Where,
+  { id, name_now }: typeof There.Type
+) =>
+  asRead(
+    "printer",
+    { account: who, ...one(at, id) },
+    Printer,
+    (found) => found.id === id && (found.displayName ?? null) === name_now
+  );
 
 export const printing = serve(
   implement(listPrinters, (input) =>
@@ -211,84 +325,132 @@ export const printing = serve(
     )
   ),
   implement(createPrinter, (input) =>
-    chrome(input.account, "printers", ({ params, path }) =>
-      ask(
-        {
-          account: input.account,
-          body: input.printer,
-          method: "POST",
-          params,
-          path,
-        },
-        Printer
-      )
-    )
+    Effect.gen(function* create() {
+      yield* requirePersonApproval(createPrinter);
+      yield* takesAll(createPrinter, input);
+      const body = yield* asGoogles(input.account, input.printer);
+      return yield* chrome(input.account, "printers", ({ params, path }) =>
+        ask(
+          { account: input.account, body, method: "POST", params, path },
+          Printer
+        )
+      );
+    })
   ),
   implement(updatePrinter, (input) =>
-    chrome(input.account, "printers", ({ params, path }) =>
-      ask(
-        {
-          account: input.account,
-          body: input.changes,
-          method: "PATCH",
-          ...below({ params, path }, "/{printer}", { printer: input.printer }),
-          query: { updateMask: maskOf(input.changes) },
-        },
-        Printer
-      )
-    )
+    Effect.gen(function* update() {
+      yield* requirePersonApproval(updatePrinter);
+      yield* takesAll(updatePrinter, input);
+      return yield* chrome(input.account, "printers", (at) =>
+        Effect.gen(function* change() {
+          const id = input.printer;
+          const { raw } = yield* thePrinter(input.account, at, {
+            id,
+            name_now: input.name_now,
+          });
+          const updated = yield* ask(
+            {
+              account: input.account,
+              body: input.changes,
+              method: "PATCH",
+              ...one(at, id),
+              query: { updateMask: maskOf(input.changes) },
+            },
+            Printer
+          );
+          return {
+            ...updated,
+            before: replaced(raw, Object.keys(input.changes)),
+          };
+        })
+      );
+    })
   ),
   implement(deletePrinter, (input) =>
-    chrome(input.account, "printers", ({ params, path }) =>
-      act({
-        account: input.account,
-        method: "DELETE",
-        ...below({ params, path }, "/{printer}", { printer: input.printer }),
-      })
-    )
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(deletePrinter);
+      yield* takesAll(deletePrinter, input);
+      return yield* chrome(input.account, "printers", (at) =>
+        Effect.gen(function* removing() {
+          const id = input.printer;
+          yield* thePrinter(input.account, at, {
+            id,
+            name_now: input.name_now,
+          });
+          return yield* act({
+            account: input.account,
+            method: "DELETE",
+            ...one(at, id),
+          });
+        })
+      );
+    })
   ),
   implement(createPrinters, (input) =>
-    chrome(input.account, "printers", ({ params, parent, path }) =>
-      ask(
-        {
-          account: input.account,
-          body: {
-            requests: input.printers.map((printer) => ({ parent, printer })),
-          },
-          method: "POST",
-          ...below({ params, path }, ":batchCreatePrinters"),
-        },
-        Schema.Struct({
-          failures: Schema.optionalKey(Schema.Array(Failed)),
-          printers: Schema.optionalKey(Schema.Array(Printer)),
-        })
-      )
-    ).pipe(
-      Effect.map((answer) => ({
+    Effect.gen(function* createAll() {
+      yield* requirePersonApproval(createPrinters);
+      yield* takesAll(createPrinters, input);
+      const all: Effect.Success<ReturnType<typeof asGoogles>>[] = [];
+      for (const each of input.printers) {
+        all.push(yield* asGoogles(input.account, each));
+      }
+      const answer = yield* chrome(
+        input.account,
+        "printers",
+        ({ params, parent, path }) =>
+          ask(
+            {
+              account: input.account,
+              body: {
+                requests: all.map((printer) => ({ parent, printer })),
+              },
+              method: "POST",
+              ...below({ params, path }, ":batchCreatePrinters"),
+            },
+            Schema.Struct({
+              failures: Schema.optionalKey(Schema.Array(Failed)),
+              printers: Schema.optionalKey(Schema.Array(Printer)),
+            })
+          )
+      );
+      return {
         failures: answer.failures ?? [],
         printers: answer.printers ?? [],
-      }))
-    )
+      };
+    })
   ),
   implement(deletePrinters, (input) =>
-    chrome(input.account, "printers", ({ params, path }) =>
-      ask(
-        {
-          account: input.account,
-          body: { printerIds: input.printers },
-          method: "POST",
-          ...below({ params, path }, ":batchDeletePrinters"),
-        },
-        Schema.Struct({
-          failedPrinters: Schema.optionalKey(Schema.Array(Failed)),
-          printerIds: Schema.optionalKey(Schema.Array(Schema.String)),
+    Effect.gen(function* removeAll() {
+      yield* requirePersonApproval(deletePrinters);
+      yield* takesAll(deletePrinters, input);
+      const answer = yield* chrome(input.account, "printers", (at) =>
+        Effect.gen(function* removing() {
+          for (const each of input.printers) {
+            yield* thePrinter(input.account, at, each);
+          }
+          return yield* ask(
+            {
+              account: input.account,
+              body: { printerIds: input.printers.map(({ id }) => id) },
+              method: "POST",
+              ...below(at, ":batchDeletePrinters"),
+            },
+            Schema.Struct({
+              failedPrinters: Schema.optionalKey(Schema.Array(Failed)),
+              printerIds: Schema.optionalKey(Schema.Array(Schema.String)),
+            })
+          );
         })
-      )
-    ).pipe(
-      Effect.map((answer) => ({
+      );
+      return {
         deleted: answer.printerIds ?? [],
         failures: answer.failedPrinters ?? [],
-      }))
-    )
-  )
+      };
+    })
+  ),
+  describing(describeCreatePrinter, createLine),
+  describing(describeUpdatePrinter, changeLine),
+  describing(describeDeletePrinter, deleteLine),
+  describing(describeCreatePrinters, createManyLine),
+  describing(describeDeletePrinters, deleteManyLine)
 );

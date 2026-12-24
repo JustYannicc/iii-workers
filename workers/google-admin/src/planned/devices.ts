@@ -1,24 +1,19 @@
 // Not built yet, about devices: Chrome policies, managed Chrome browsers, endpoint devices.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract } from "person-approval/contract";
 
-import {
-  account,
-  Done,
-  Json,
-  optional,
-  OrgUnitId,
-  reads,
-  writes,
-} from "../shared.ts";
+import { administers } from "../asks.ts";
+import { account, Done, Json, optional, OrgUnitId, reads } from "../shared.ts";
 import { NextPage, paging, refusing } from "./refusal.ts";
 
 export const updateChromePolicies = defineFunction({
-  ...writes,
-  ...refusing(
-    "Sets Chrome policies for the users, browsers or devices of one org unit."
-  ),
-  id: "google-admin::chrome-policies::update",
+  ...administers("google-admin::chrome-policies::update", {
+    capability:
+      "changing Chrome policies for everybody and every device in an org unit",
+    does: "Sets Chrome policies for the users, browsers or devices of one org unit.",
+    instead: "Devices > Chrome > Settings",
+  }),
   input: Schema.Struct({
     account,
     org_unit_id: OrgUnitId,
@@ -42,6 +37,8 @@ export const updateChromePolicies = defineFunction({
   }),
   output: Done,
 });
+export const describeUpdateChromePolicies =
+  describeContract(updateChromePolicies);
 
 export const ChromeBrowser = Schema.Struct({
   annotatedAssetId: optional,

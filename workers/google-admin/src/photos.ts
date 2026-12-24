@@ -1,8 +1,13 @@
 // A user's photo. Google carries it as base64 text inside JSON, so it travels through connect as
 // any other answer. https://developers.google.com/workspace/admin/directory/reference/rest/v1/users.photos
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import { asks, showsWhole } from "./asks.ts";
+import { deletePhotoLine, setPhotoLine } from "./lines/people.ts";
 import {
   account,
   act,
@@ -12,9 +17,10 @@ import {
   Failure,
   Key,
   reads,
-  writes,
 } from "./shared.ts";
 import type { Where } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import { onUser, theUser } from "./there.ts";
 
 const GooglePhoto = Schema.Struct({
   height: Schema.optionalKey(Schema.Int),
@@ -43,11 +49,10 @@ export const getPhoto = defineFunction({
 });
 
 export const setPhoto = defineFunction({
-  ...writes,
-  description:
-    "Sets a user's photo from a JPEG, PNG, GIF, BMP or TIFF image given as base64.",
-  error: Failure,
-  id: "google-admin::users::photos::set",
+  ...asks(
+    "google-admin::users::photos::set",
+    "Sets a user's photo from a JPEG, PNG, GIF, BMP or TIFF image given as base64. The one they had is gone unless google-admin::users::photos::get kept it."
+  ),
   input: Schema.Struct({
     account,
     data: Schema.String.check(
@@ -57,19 +62,23 @@ export const setPhoto = defineFunction({
     mime_type: Schema.optionalKey(
       Schema.Literals(["JPEG", "PNG", "GIF", "BMP", "TIFF"])
     ),
-    user: Key,
-  }),
+    ...onUser,
+  }).check(showsWhole(setPhotoLine)),
   output: Photo,
 });
+export const describeSetPhoto = describeContract(setPhoto);
 
 export const deletePhoto = defineFunction({
-  ...writes,
-  description: "Removes a user's photo.",
-  error: Failure,
-  id: "google-admin::users::photos::delete",
-  input: Schema.Struct({ account, user: Key }),
+  ...asks(
+    "google-admin::users::photos::delete",
+    "Removes a user's photo for good, unless google-admin::users::photos::get kept it."
+  ),
+  input: Schema.Struct({ account, ...onUser }).check(
+    showsWhole(deletePhotoLine)
+  ),
   output: Done,
 });
+export const describeDeletePhoto = describeContract(deletePhoto);
 
 const photoAt = (user: string): Where => ({
   params: { user },
@@ -98,22 +107,36 @@ export const photos = serve(
     )
   ),
   implement(setPhoto, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: {
-          photoData: webSafe(input.data),
-          ...(input.mime_type === undefined
-            ? {}
-            : { mimeType: input.mime_type }),
+    Effect.gen(function* set() {
+      yield* requirePersonApproval(setPhoto);
+      yield* takesAll(setPhoto, input);
+      const { found } = yield* theUser(input);
+      return yield* ask(
+        {
+          account: input.account,
+          body: given({
+            mimeType: input.mime_type,
+            photoData: webSafe(input.data),
+          }),
+          method: "PATCH",
+          ...photoAt(found.id),
         },
-        method: "PATCH",
-        ...photoAt(input.user),
-      },
-      GooglePhoto
-    ).pipe(Effect.map(photo))
+        GooglePhoto
+      ).pipe(Effect.map(photo));
+    })
   ),
   implement(deletePhoto, (input) =>
-    act({ account: input.account, method: "DELETE", ...photoAt(input.user) })
-  )
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(deletePhoto);
+      yield* takesAll(deletePhoto, input);
+      const { found } = yield* theUser(input);
+      return yield* act({
+        account: input.account,
+        method: "DELETE",
+        ...photoAt(found.id),
+      });
+    })
+  ),
+  describing(describeSetPhoto, setPhotoLine),
+  describing(describeDeletePhoto, deletePhotoLine)
 );

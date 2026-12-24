@@ -2,7 +2,11 @@
 // before deleting the first. https://developers.google.com/workspace/admin/data-transfer/reference/rest/v1
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import { administers, never } from "./asks.ts";
+import { refusedLine } from "./lines/said.ts";
 import {
   account,
   ask,
@@ -14,8 +18,8 @@ import {
   PageToken,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
+import { describing } from "./takes.ts";
 
 const TRANSFER = "/admin/datatransfer/v1";
 const Param = Schema.Struct({
@@ -107,11 +111,13 @@ export const getTransfer = defineFunction({
 });
 
 export const createTransfer = defineFunction({
-  ...writes,
-  description:
-    "Transfers ownership of one user's data in the applications given (such as Drive files and calendars) to another user, such as before deleting the first.",
-  error: Failure,
-  id: "google-admin::transfers::create",
+  ...administers("google-admin::transfers::create", {
+    capability:
+      "handing one person's files and calendars, private ones too, to another for good",
+    does: "Transfers ownership of one user's data in the applications given (such as Drive files and calendars) to another user.",
+    instead:
+      "Apps > Google Workspace > Drive and Docs > Transfer ownership, or while deleting the user",
+  }),
   input: Schema.Struct({
     account,
     applications: Schema.Array(
@@ -130,6 +136,7 @@ export const createTransfer = defineFunction({
   }),
   output: DataTransfer,
 });
+export const describeCreateTransfer = describeContract(createTransfer);
 
 export const transfers = serve(
   implement(listApplications, (input) =>
@@ -192,24 +199,12 @@ export const transfers = serve(
       DataTransfer
     )
   ),
-  implement(createTransfer, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: {
-          applicationDataTransfers: input.applications.map((each) => ({
-            applicationId: each.id,
-            ...(each.params === undefined
-              ? {}
-              : { applicationTransferParams: each.params }),
-          })),
-          newOwnerUserId: input.to,
-          oldOwnerUserId: input.from,
-        },
-        method: "POST",
-        path: `${TRANSFER}/transfers`,
-      },
-      DataTransfer
-    )
+  implement(
+    createTransfer,
+    refusing(createTransfer, () => never(createTransfer))
+  ),
+  describing(
+    describeCreateTransfer,
+    refusedLine("Hand one person's files and calendars to another")
   )
 );

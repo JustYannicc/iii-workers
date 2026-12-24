@@ -1,17 +1,15 @@
 // Not built yet, about people and the account: licences, group access settings, domain
-// verification, billing, recovery, support, and moving data out or in.
+// verification, billing, recovery, support, and moving data out or in. No password is an argument.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract } from "person-approval/contract";
 
-import { account, Done, Key, optional, reads, writes } from "../shared.ts";
-import { NextPage, paging, refusing } from "./refusal.ts";
+import { administers } from "../asks.ts";
+import { account, Done, Key, optional, reads } from "../shared.ts";
+import { NextPage, paging, refusing, refusingSend } from "./refusal.ts";
 
 /** Licensing and Groups Settings name a user or group by address only. */
 const Email = Key.check(Schema.isPattern(/@/u));
-const Secret = Schema.String.check(
-  Schema.isPattern(/^secret:\/\/[A-Za-z0-9_.-]+$/u)
-);
-
 const DomainName = Schema.String.check(
   Schema.isPattern(/^(?!\.+$)[A-Za-z0-9.-]+$/u)
 ).annotate({ description: "A domain name, such as example.com." });
@@ -73,11 +71,10 @@ const GroupSettings = Schema.Struct({
 });
 
 export const updateGroupSettings = defineFunction({
-  ...writes,
-  ...refusing(
+  ...refusingSend(
+    "google-admin::groups::settings::update",
     "Changes a group's access settings: who can join, post, see members and contact owners, outside members, moderation. Fields left out stay as they are."
   ),
-  id: "google-admin::groups::settings::update",
   input: Schema.Struct({
     account,
     changes: GroupSettings.annotate({
@@ -91,13 +88,15 @@ export const updateGroupSettings = defineFunction({
   }),
   output: GroupSettings,
 });
+export const describeUpdateGroupSettings =
+  describeContract(updateGroupSettings);
 
 export const verifyDomain = defineFunction({
-  ...writes,
-  ...refusing(
-    "Verifies that the Workspace owns a domain. Without a record in place yet, answers the token to put in DNS and leaves the domain unverified."
-  ),
-  id: "google-admin::domains::verify",
+  ...administers("google-admin::domains::verify", {
+    capability: "proving to Google that a domain is the organization's",
+    does: "Verifies that the Workspace owns a domain.",
+    instead: "Account > Domains > Manage domains",
+  }),
   input: Schema.Struct({
     account,
     domain: DomainName,
@@ -112,6 +111,7 @@ export const verifyDomain = defineFunction({
     verified: Schema.Boolean,
   }),
 });
+export const describeVerifyDomain = describeContract(verifyDomain);
 
 export const listSubscriptions = defineFunction({
   ...reads,
@@ -133,19 +133,21 @@ export const listSubscriptions = defineFunction({
 });
 
 export const updateRecovery = defineFunction({
-  ...writes,
-  ...refusing(
-    "Lets super admins recover their own account by email or phone, or stops it."
-  ),
-  id: "google-admin::recovery::update",
+  ...administers("google-admin::recovery::update", {
+    capability: "how every super administrator gets back into their account",
+    does: "Lets super admins recover their own account by email or phone, or stops it.",
+    instead: "Security > Authentication > Account recovery",
+  }),
   input: Schema.Struct({ account, enabled: Schema.Boolean }),
   output: Done,
 });
+export const describeUpdateRecovery = describeContract(updateRecovery);
 
 export const createSupportCase = defineFunction({
-  ...writes,
-  ...refusing("Opens a support case with Google about the Workspace."),
-  id: "google-admin::support::create",
+  ...refusingSend(
+    "google-admin::support::create",
+    "Opens a support case with Google about the Workspace."
+  ),
   input: Schema.Struct({
     account,
     description: Schema.String.check(Schema.isMinLength(1)),
@@ -157,31 +159,28 @@ export const createSupportCase = defineFunction({
   }),
   output: Schema.Struct({ case_id: Schema.String }),
 });
+export const describeCreateSupportCase = describeContract(createSupportCase);
 
 export const startDataExport = defineFunction({
-  ...writes,
-  ...refusing(
-    "Starts an export of the whole organization's data; Google emails the super admins when it is ready."
-  ),
-  id: "google-admin::data-export::start",
+  ...administers("google-admin::data-export::start", {
+    capability: "copying everybody's data out in one archive",
+    does: "Starts an export of the whole organization's data.",
+    instead: "Data > Data import & export > Data export",
+  }),
   input: Schema.Struct({ account }),
   output: Schema.Struct({ export_id: Schema.String }),
 });
+export const describeStartDataExport = describeContract(startDataExport);
 
 export const startDataMigration = defineFunction({
-  ...writes,
-  ...refusing(
-    "Starts migrating mail, calendars or contacts into Workspace users from another provider."
-  ),
-  id: "google-admin::data-migration::start",
+  ...administers("google-admin::data-migration::start", {
+    capability:
+      "writing another provider's mail, calendars and contacts into many people's accounts",
+    does: "Migrates mail, calendars or contacts into Workspace users from another provider.",
+    instead: "Data > Data import & export > Data migration",
+  }),
   input: Schema.Struct({
     account,
-    credentials: Schema.optionalKey(
-      Secret.annotate({
-        description:
-          "The source's admin or role-account password as secret://NAME in iii's secrets worker; Microsoft 365 and Google Workspace sources are authorised by a sign-in instead.",
-      })
-    ),
     data: Schema.Array(Schema.Literals(["mail", "calendar", "contacts"])).check(
       Schema.isMinLength(1)
     ),
@@ -206,12 +205,6 @@ export const startDataMigration = defineFunction({
         from: Schema.String.annotate({
           description: "The user at the source.",
         }),
-        password: Schema.optionalKey(
-          Secret.annotate({
-            description:
-              "For IMAP without a role account: this user's password as secret://NAME.",
-          })
-        ),
         to: Key.annotate({ description: "The Workspace user it goes to." }),
       })
     ).check(Schema.isMinLength(1)),
@@ -225,3 +218,4 @@ export const startDataMigration = defineFunction({
   ),
   output: Schema.Struct({ migration_id: Schema.String }),
 });
+export const describeStartDataMigration = describeContract(startDataMigration);

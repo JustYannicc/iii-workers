@@ -1,9 +1,28 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Groups: read, create, change and delete them.
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/groups
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import {
+  asks,
+  Before,
+  changesSomething,
+  GroupHoldsRole,
+  HANDS_BACK,
+  heldTo,
+  readNow,
+  SendFailure,
+  showsWhole,
+} from "./asks.ts";
+import {
+  createGroupLine,
+  deleteGroupLine,
+  updateGroupLine,
+} from "./lines/groups.ts";
 import {
   account,
   act,
@@ -18,9 +37,10 @@ import {
   NextPage,
   PAGE,
   reads,
-  writes,
 } from "./shared.ts";
 import type { Where } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import { Address, holdsNoRole, onGroup, replaced, theGroup } from "./there.ts";
 
 export const Group = Schema.Struct({
   description: Schema.NullOr(Schema.String),
@@ -81,9 +101,9 @@ export const listGroups = defineFunction({
     ),
   }).check(
     Schema.makeFilter(
-      (given) =>
-        given.user === undefined ||
-        given.query === undefined ||
+      ({ query, user }) =>
+        user === undefined ||
+        query === undefined ||
         "Give user or query, not both: Google searches groups only across the Workspace."
     )
   ),
@@ -104,43 +124,61 @@ export const getGroup = defineFunction({
 });
 
 export const createGroup = defineFunction({
-  ...writes,
-  description: "Creates a group with its own email address.",
-  error: Failure,
-  id: "google-admin::groups::create",
+  ...asks(
+    "google-admin::groups::create",
+    "Creates a group with its own email address, empty at first."
+  ),
   input: Schema.Struct({
     account,
     description: Schema.optionalKey(Description),
-    email: Key,
+    email: Address,
     name: Schema.optionalKey(Schema.String),
-  }),
+  }).check(showsWhole(createGroupLine)),
   output: Group,
 });
+export const describeCreateGroup = describeContract(createGroup);
 
 export const updateGroup = defineFunction({
-  ...writes,
-  description:
-    "Changes a group's address, name or description. Fields left out stay as they are.",
-  error: Failure,
-  id: "google-admin::groups::update",
+  ...asks(
+    "google-admin::groups::update",
+    `Changes a group's address, name or description. Fields left out stay as they are. ${HANDS_BACK}`
+  ),
   input: Schema.Struct({
     account,
+    ...onGroup,
     description: Schema.optionalKey(Description),
-    email: Schema.optionalKey(Key),
-    group: Key,
+    email: Schema.optionalKey(Address),
     name: Schema.optionalKey(Schema.String),
-  }),
-  output: Group,
+  }).check(
+    showsWhole(updateGroupLine),
+    changesSomething(({ description, email, name }) => ({
+      description,
+      email,
+      name,
+    }))
+  ),
+  output: Schema.Struct({ ...Group.fields, before: Before }),
 });
+export const describeUpdateGroup = describeContract(updateGroup);
 
 export const deleteGroup = defineFunction({
-  ...writes,
-  description: "Deletes a group. Its members stay; the group's address stops.",
-  error: Failure,
-  id: "google-admin::groups::delete",
-  input: Schema.Struct({ account, group: Key }),
+  ...asks(
+    "google-admin::groups::delete",
+    "Deletes a group for good. Its members stay, and lose whatever was shared with the group; mail to its address stops. A group that holds an admin role, or is in one that does, is refused."
+  ),
+  error: Schema.Union([SendFailure, GroupHoldsRole]),
+  input: Schema.Struct({
+    account,
+    ...onGroup,
+    direct_members_now: Schema.Int.annotate({
+      description: readNow(
+        "How many are in it directly: direct_members in google-admin::groups::get."
+      ),
+    }),
+  }).check(showsWhole(deleteGroupLine)),
   output: Done,
 });
+export const describeDeleteGroup = describeContract(deleteGroup);
 
 const one = (key: string): Where => ({
   params: { key },
@@ -176,18 +214,57 @@ export const groups = serve(
       Effect.map(group)
     )
   ),
-  implement(createGroup, ({ account: who, ...body }) =>
-    ask(
-      { account: who, body, method: "POST", path: `${DIRECTORY}/groups` },
-      GoogleGroup
-    ).pipe(Effect.map(group))
+  implement(createGroup, (input) =>
+    Effect.gen(function* create() {
+      yield* requirePersonApproval(createGroup);
+      yield* takesAll(createGroup, input);
+      const { account: who, ...body } = input;
+      return yield* ask(
+        { account: who, body, method: "POST", path: `${DIRECTORY}/groups` },
+        GoogleGroup
+      ).pipe(Effect.map(group));
+    })
   ),
-  implement(updateGroup, ({ account: who, group: key, ...body }) =>
-    ask({ account: who, body, method: "PATCH", ...one(key) }, GoogleGroup).pipe(
-      Effect.map(group)
-    )
+  implement(updateGroup, (input) =>
+    Effect.gen(function* update() {
+      yield* requirePersonApproval(updateGroup);
+      yield* takesAll(updateGroup, input);
+      const { found, raw } = yield* theGroup(input);
+      const changes = given({
+        description: input.description,
+        email: input.email,
+        name: input.name,
+      });
+      const updated = yield* ask(
+        {
+          account: input.account,
+          body: changes,
+          method: "PATCH",
+          ...one(found.id),
+        },
+        GoogleGroup
+      );
+      return { ...group(updated), before: replaced(raw, Object.keys(changes)) };
+    })
   ),
   implement(deleteGroup, (input) =>
-    act({ account: input.account, method: "DELETE", ...one(input.group) })
-  )
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(deleteGroup);
+      yield* takesAll(deleteGroup, input);
+      const { found } = yield* theGroup(input);
+      yield* heldTo(
+        "group",
+        found.directMembersCount === String(input.direct_members_now)
+      );
+      yield* holdsNoRole(input.account, found);
+      return yield* act({
+        account: input.account,
+        method: "DELETE",
+        ...one(found.id),
+      });
+    })
+  ),
+  describing(describeCreateGroup, createGroupLine),
+  describing(describeUpdateGroup, updateGroupLine),
+  describing(describeDeleteGroup, deleteGroupLine)
 );

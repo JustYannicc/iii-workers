@@ -1,0 +1,215 @@
+// The lines about one person of the Workspace: their account, addresses, photo and apps.
+import type { Schema } from "effect";
+
+import { quoted, whole } from "../words.ts";
+import { either, ending, exact, joined, lineOf, named, said } from "./said.ts";
+
+export type Admin = "admin" | "no" | "super_admin";
+
+interface OnUser {
+  readonly account?: string | undefined;
+  readonly name_now: string | null;
+  readonly user: string;
+}
+
+const ADMIN = { admin: "the ADMIN ", no: "", super_admin: "the SUPER ADMIN " };
+
+/** A person by their address and name, and whether they administer the Workspace. */
+const person = (
+  { name_now, user }: Pick<OnUser, "name_now" | "user">,
+  admin: Admin = "no"
+) => `${ADMIN[admin]}${whole(user)} (${named(name_now)})`;
+
+interface Name {
+  readonly familyName: string;
+  readonly givenName: string;
+}
+
+type Json = typeof Schema.Json.Type;
+type CustomValues = Readonly<Record<string, Readonly<Record<string, Json>>>>;
+
+/** What can be set on a user, but their sign-in. */
+export interface UserFields {
+  readonly archived?: boolean;
+  readonly changePasswordAtNextLogin?: boolean;
+  readonly customSchemas?: CustomValues;
+  readonly includeInGlobalAddressList?: boolean;
+  readonly orgUnitPath?: string;
+  readonly suspended?: boolean;
+}
+
+/** Each value of the Workspace's own fields, by schema and field. */
+const customSaid = (values: CustomValues, most: number) =>
+  Object.entries(values)
+    .flatMap(([schema, fields]) =>
+      Object.entries(fields).map(
+        ([field, value]) =>
+          `${whole(`${schema}.${field}`)} ${value === null ? "emptied" : `= ${quoted(JSON.stringify(value), most)}`}`
+      )
+    )
+    .join(", ");
+
+const FIELDS = {
+  archived: either("ARCHIVED, so they cannot sign in", "no longer archived"),
+  changePasswordAtNextLogin: either(
+    "must change their password at the next sign-in",
+    "need not change their password at the next sign-in"
+  ),
+  customSchemas: customSaid,
+  includeInGlobalAddressList: either(
+    "shown in the directory",
+    "hidden from the directory"
+  ),
+  orgUnitPath: (path: string) =>
+    `org unit ${whole(path)}, with its services and settings`,
+  suspended: either("SUSPENDED, so they cannot sign in", "no longer suspended"),
+};
+
+const nameSaid = ({ familyName, givenName }: Name) =>
+  `name ${whole(givenName)} ${whole(familyName)}`;
+
+const COSTS = "may cost a licence every month; Google names no price";
+
+export const createUserLine = lineOf(
+  (
+    {
+      user,
+    }: {
+      readonly account?: string | undefined;
+      readonly user: UserFields & {
+        readonly name: Name;
+        readonly primaryEmail: string;
+        readonly recoveryEmail?: string;
+        readonly recoveryPhone?: string;
+      };
+    },
+    most
+  ) =>
+    `Create the account ${said(
+      {
+        primaryEmail: whole,
+        name: nameSaid,
+        recoveryEmail: exact("recovery address"),
+        recoveryPhone: exact("recovery phone"),
+        ...FIELDS,
+      },
+      user,
+      most
+    )}; its password is the one given on the Connections page. It ${COSTS}`
+);
+
+export const updateUserLine = lineOf(
+  (
+    {
+      admin_now,
+      changes,
+      ...user
+    }: OnUser & {
+      readonly admin_now: Admin;
+      readonly changes: UserFields & {
+        readonly name?: Name;
+        readonly primaryEmail?: string;
+      };
+    },
+    most
+  ) =>
+    `Change the account of ${person(user, admin_now)}: ${said(
+      {
+        name: nameSaid,
+        primaryEmail: (address: string) =>
+          `new address ${whole(address)}, the old one stays an alias`,
+        ...FIELDS,
+      },
+      changes,
+      most
+    )}`
+);
+
+export const deleteUserLine = lineOf(
+  ({ admin_now, ...user }: OnUser & { readonly admin_now: Admin }) =>
+    `DELETE the account of ${person(user, admin_now)}. It can be brought back for 20 days; then its mail, calendars and files not handed over are gone for good`
+);
+
+export const undeleteUserLine = lineOf(
+  ({
+    id,
+    org_unit,
+    ...user
+  }: OnUser & {
+    readonly id: string;
+    readonly org_unit?: string | undefined;
+  }) =>
+    `Bring back the deleted account ${person(user)}, no. ${ending(id)}${org_unit === undefined ? "" : `, in the org unit ${whole(org_unit)}`}, with all its access. It ${COSTS}`
+);
+
+export const signOutLine = lineOf(
+  (user: OnUser) =>
+    `Sign ${person(user)} out everywhere, in every browser and on every device`
+);
+
+export const createGuestLine = lineOf(
+  ({
+    email,
+  }: {
+    readonly account?: string | undefined;
+    readonly email: string;
+  }) =>
+    `Make ${whole(email)} a guest of the Workspace. Google invites them by email`
+);
+
+const KILO = 1024;
+/** How big an image is, from its base64. */
+const sized = (base64: string) => {
+  const bytes = Math.floor((base64.replaceAll("=", "").length * 3) / 4);
+  return bytes < KILO ? `${bytes} bytes` : `${Math.round(bytes / KILO)} KB`;
+};
+
+export const setPhotoLine = lineOf(
+  ({
+    data,
+    mime_type,
+    ...user
+  }: OnUser & {
+    readonly data: string;
+    readonly mime_type?: string | undefined;
+  }) =>
+    `Give ${person(user)} another photo, which everyone sees: an image (${joined([mime_type, sized(data)])}) this line cannot show`
+);
+
+export const deletePhotoLine = lineOf(
+  (user: OnUser) => `Delete the photo of ${person(user)}, for everyone`
+);
+
+export const addUserAliasLine = lineOf(
+  ({ alias, ...user }: OnUser & { readonly alias: string }) =>
+    `Give ${person(user)} the address ${whole(alias)} too: mail to it reaches them`
+);
+
+export const removeUserAliasLine = lineOf(
+  ({ alias, ...user }: OnUser & { readonly alias: string }) =>
+    `Take the address ${whole(alias)} from ${person(user)}: mail to it no longer reaches them`
+);
+
+export const deleteTokenLine = lineOf(
+  (
+    {
+      app_now,
+      client_id,
+      ...user
+    }: OnUser & { readonly app_now: string | null; readonly client_id: string },
+    most
+  ) =>
+    `Take the app ${named(app_now)} (${quoted(client_id, most)}) its access to the account of ${person(user)}, until they allow it again`
+);
+
+export const deleteAspLine = lineOf(
+  ({
+    code_id,
+    password_name_now,
+    ...user
+  }: OnUser & {
+    readonly code_id: number;
+    readonly password_name_now: string | null;
+  }) =>
+    `Revoke the app password ${named(password_name_now)} (no. ${code_id}) of ${person(user)}: what signs in with it stops working`
+);
