@@ -4,6 +4,16 @@
 // contract/notes.ts, cards, studying, due and history in contract/cards.ts, media, import and
 // export in contract/files.ts.
 export {
+  describeFsrsOptimize,
+  describeFsrsSwitch,
+  fsrsOptimize,
+  fsrsOptimizePreview,
+  fsrsSet,
+  fsrsSwitch,
+  fsrsSwitchPreview,
+} from "./contract/fsrs.ts";
+export {
+  AsksFirst,
   AnkiFailure,
   BadInput,
   ChangedSince,
@@ -55,8 +65,6 @@ export {
   decksList,
   decksRename,
   decksStudy,
-  fsrsOptimize,
-  fsrsSet,
   noteTypesCreate,
   noteTypesDelete,
   noteTypesDeletePreview,

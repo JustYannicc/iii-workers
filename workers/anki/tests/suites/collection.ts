@@ -33,6 +33,7 @@ import { bridgeLive } from "../../src/bridge.ts";
 import { operationOf } from "../../src/bridged.ts";
 import type { Seen } from "../../src/contract/shared.ts";
 import {
+  AsksFirst,
   backupsList,
   backupsRestore,
   BadInput,
@@ -51,8 +52,10 @@ import {
   decksStudy,
   DuplicateNote,
   exportDeck,
-  fsrsOptimize,
+  fsrsOptimizePreview,
   fsrsSet,
+  fsrsSwitch,
+  fsrsSwitchPreview,
   fullDownload,
   fullDownloadPreview,
   FullSyncRequired,
@@ -763,8 +766,22 @@ test("studying here: next card, answer, and the deck finished event", async () =
   // FSRS on and off syncs normally; fitting it needs more history than a test has.
   const on = await ok(call(fsrsSet, { enabled: true }));
   assert.equal(on.fsrs, true);
-  await ok(call(fsrsSet, { enabled: false }));
-  const fitted = await run(call(fsrsOptimize, { deck: "Quick" }));
+  const off = await run(call(fsrsSet, { enabled: false }));
+  assert.ok(off._tag === "Failure" && off.failure instanceof AsksFirst);
+  assert.equal(off.failure.function_id, fsrsSwitch.id);
+  const { cards, cards_lost } = await ok(
+    call(fsrsSwitchPreview, { enabled: false })
+  );
+  const switching = {
+    cards_lost_now: cards_lost,
+    cards_now: cards,
+    enabled: false,
+  };
+  assert.deepEqual(await endings([unasked(fsrsSwitch, switching)]), [
+    "NeedsPersonApproval",
+  ]);
+  await ok(approvedCall(fsrsSwitch, switching));
+  const fitted = await run(call(fsrsOptimizePreview, { deck: "Quick" }));
   assert.ok(fitted._tag === "Failure" && fitted.failure instanceof BadInput);
   const synced = await ok(call(sync, {}));
   assert.equal(synced.full_sync, null);

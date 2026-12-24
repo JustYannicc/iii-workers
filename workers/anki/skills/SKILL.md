@@ -47,8 +47,9 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 - `anki::decks::delete` / `anki::decks::delete::preview` — delete a deck, its subdecks and their cards; asks.
 - `anki::decks::options::get` — a deck's options preset: limits, steps, intervals.
 - `anki::decks::options::set` — change the preset; reaches every deck sharing it.
-- `anki::fsrs::set` — switch FSRS on or off for the collection.
-- `anki::fsrs::optimize` — fit FSRS's parameters to a preset's reviews; dry run first.
+- `anki::fsrs::set` — switch FSRS on; `AsksFirst` names `anki::fsrs::switch` for the rest.
+- `anki::fsrs::switch` / `anki::fsrs::switch::preview` — switch FSRS off, or on where cards lose what it remembers; asks.
+- `anki::fsrs::optimize` / `anki::fsrs::optimize::preview` — fit FSRS's parameters to a preset's reviews; asks.
 - `anki::note-types::list` — note types with their fields and templates.
 - `anki::note-types::get` — one note type's templates and styling.
 - `anki::note-types::create` — a new note type from Anki's kinds or a copy.

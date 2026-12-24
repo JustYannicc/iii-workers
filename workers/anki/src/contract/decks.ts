@@ -16,7 +16,6 @@ import { AnkiFailure } from "./failures.ts";
 import {
   APPROVED,
   DeckName,
-  DryRun,
   forGood,
   NoteTypeName,
   previewOf,
@@ -254,31 +253,6 @@ export const optionsSet = defineFunction({
   }),
   onBehalf: "nobody_else",
   output: Options,
-});
-
-export const fsrsSet = defineFunction({
-  description:
-    "Switches FSRS on or off for the whole collection, as the FSRS switch in Anki's deck options does. Existing schedules stay until cards are next answered.",
-  error: AnkiFailure,
-  id: "anki::fsrs::set",
-  input: Schema.Struct({ enabled: Schema.Boolean }),
-  onBehalf: "nobody_else",
-  output: Schema.Struct({ fsrs: Schema.Boolean }),
-});
-
-export const fsrsOptimize = defineFunction({
-  description:
-    "Fits FSRS's parameters to the review history of the decks sharing a deck's options preset, as Anki's Optimize button does. The dry run, the default, gives the parameters without saving them.",
-  error: AnkiFailure,
-  id: "anki::fsrs::optimize",
-  input: Schema.Struct({ deck: DeckName, dry_run: DryRun }),
-  onBehalf: "nobody_else",
-  output: Schema.Struct({
-    dry_run: Schema.Boolean,
-    params: Schema.Array(Schema.Finite),
-    preset: Schema.String,
-    reviews_used: Schema.Int,
-  }),
 });
 
 const NoteTypeSummary = {
