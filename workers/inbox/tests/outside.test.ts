@@ -374,6 +374,8 @@ test("only what a restart ended is listed so, and a gate that does not answer is
   gate.outcomes = {};
   assert.doesNotMatch(await read("/decide"), /Ended by a restart/u);
   gate.outcomes = { [callId]: { state: 5 } };
+  // Nothing is known to have ended, so nothing says that something did.
+  assert.doesNotMatch(await read("/decide"), /Ended by a restart/u);
   assert.match(
     await read("/decide"),
     /Not every earlier call could be checked/u
@@ -461,6 +463,17 @@ test("as many as one restart can end are all listed, and more than are asked abo
     await read("/decide"),
     /Not every earlier call could be checked/u
   );
+});
+
+test("a function's name is shown even where it looks like a credential", async () => {
+  const { folder, gate, read } = await world();
+  const ids = callIds(1);
+  linksTo(folder, ids);
+  gate.outcomes = all(ids, {
+    ...lostCall,
+    function_id: "onepassword::logins::find",
+  });
+  assert.match(await read("/decide"), /<dd>onepassword::logins::find<\/dd>/u);
 });
 
 test("a function's name from the gate's state can't look like more lines", async () => {
