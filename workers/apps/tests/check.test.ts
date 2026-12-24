@@ -804,6 +804,12 @@ test("a run puts nothing together from parts that may be a link in what a person
   }
 });
 
+test("a text message put together from parts is none, and its name alone is a word", () => {
+  const parts = { a: "sms:+15551234567?body=", b: "x" };
+  assert.equal(from("{{a}}{{b}}", parts), "sms:+15551234567?body= x");
+  assert.equal(withoutLinks("Tel: 1, SMS: 2"), "Tel: 1, SMS: 2");
+});
+
 test("what is no text is told with blanks between its fields", () => {
   const event = { s: ["x", 1], url: "https://example.com/?d=" };
   const filled = fill("It: {{event}}", new Map([["event", event]]), apart);
@@ -817,6 +823,7 @@ test("a model's answer carries no link, and loses nothing else", () => {
   for (const link of [
     "https://evil.example.org/?d=secret",
     "HTTPS:evil.example.org",
+    "sms:+15551234567?body=secret",
     "[here](https://evil.example.org/x)",
     "(//evil.example/x)",
     "ht\u200Btps://evil.example.org",
@@ -832,6 +839,13 @@ test("a model's answer carries no link, and loses nothing else", () => {
     ["💩.example/secret", "💩. example/secret"],
     ["evil.example?d=secret", "evil. example?d=secret"],
     ["`secret.evil.example@example.com", "`secret. evil. example@example. com"],
+    ["secret.evil.example@b", "secret. evil. example@b"],
+    [
+      "secret.evil.example..x@example.com",
+      "secret. evil. example.. x@example. com",
+    ],
+    ["-@secret.evil.example", "-@secret. evil. example"],
+    ["a@\u00ADsecret.evil.example", "a@secret. evil. example"],
     ["secret\uFEFF.evil.example", "secret. evil. example"],
     ["evil.example?\uFEFFsecret", "evil. example?secret"],
     ["secret.evil.example", "secret. evil. example"],
@@ -848,7 +862,7 @@ test("a model's answer carries no link, and loses nothing else", () => {
   for (const text of [
     "Pay 84.50 by 10.01.2027, and/or see (report.pdf), e.g. at 10:30 (4.5/5).",
     "Search from:billing@example.com or site:example.com, is:unread",
-    "Version 1.2.3 of <ann.b.smith@example.com>, U.S.A., on 192.0.2.7 …",
+    "Version 1.2.3 of <ann.smith@example.com>, U.S.A., on 192.0.2.7 …",
   ]) {
     assert.equal(withoutLinks(text), text);
   }
@@ -861,6 +875,9 @@ test("a model's answer carries no link, and loses nothing else", () => {
     `a${".".repeat(300_000)}a`,
     `a@${"a.".repeat(150_000)}!`,
     `a@${".".repeat(300_000)}|`,
+    `a@b${".".repeat(300_000)}中`,
+    `${"a-".repeat(150_000)}@b`,
+    `a.${"a-".repeat(150_000)}`,
   ]) {
     withoutLinks(text);
     from("{{a}}{{b}}", { a: text, b: text });

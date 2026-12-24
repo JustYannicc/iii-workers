@@ -33,7 +33,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 - Events of iii itself (`session`, `state`, `approval`, `harness`, `cron` and the like) cannot start one; for set times use the `schedule` trigger.
 - `apps::think` and `apps::on-trigger` are for running automations, never for you.
 - **Unless the person turned `onlyReads` off in this worker's settings, an automation may only read, and tell the person.** Look at `metadata` in `engine::functions::info`: a step's function has `read_only: true` or `on_behalf: "sends_to_person"` (`notify::send`), and a read takes no link or host. `NotSaved` names each step that does more: say so to the person, and offer one that tells them instead of doing it.
-- A link has its host written in, with a `{{path}}` only after it, or is one `{{path}}` whole. In what you tell the person, write a link out up to its path, as in `https://example.com/`: values that meet in anything else that may be a link are told with spaces between. Links in a `think` step's answer are taken out: give the person one from the event or from what a function answered.
+- A link has its host written in, with a `{{path}}` only after it, or is one `{{path}}` whole. In what you tell the person, write a link out up to its path, as in `https://example.com/`: values that meet in anything else that may be a link are told with spaces between. The same holds for `collect` lines, so put no `{{a}}/{{b}}` there for a search. Links in a `think` step's answer are taken out: give the person one from the event or from what a function answered.
 
 ## Functions
 
