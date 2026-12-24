@@ -130,18 +130,115 @@ const swapAt = (key: string, stored: string | undefined, value: string) => {
   ).pipe(Effect.mapError(unavailable));
 };
 
+type Marks = Saved["marks"];
+
+/** Both sets of marks; where they differ on an account, it is production. */
+const strictest = (one: Marks, other: Marks): Marks => ({
+  ...one,
+  ...other,
+  ...Object.fromEntries(
+    Object.entries(one).filter(([, production]) => production)
+  ),
+});
+
+const keptChanging = unavailable({
+  message: "the saved choices kept changing; try again",
+});
+
 /**
- * Change what is saved at a key, losing no concurrent change: one read, then state's
- * compare-and-set against it (against nothing, for the first write); a lost race starts again
- * from the value that won. `change` may run more than once, so it stays pure; it is told when
- * nothing is saved. Returns what is saved.
+ * What an earlier version kept under the sign-in's name and nobody has taken over, when it was
+ * saved for this very account (its portal and when it was connected). An entry of any other
+ * account under the name is nobody's to take: it is left as it is.
  */
-const changeAt = (key: string, change: (saved: Saved | undefined) => Saved) =>
-  Effect.gen(function* changing() {
+const waitingFor = (signIn: SignIn) =>
+  Effect.gen(function* waiting() {
+    const key = namedKeyOf(signIn);
+    const text = yield* textAt(key);
+    if (text === undefined) {
+      return;
+    }
+    const read = decodeNamed(text);
+    if (Option.isNone(read)) {
+      return yield* unreadable(key);
+    }
+    const named = read.value;
+    return named.taken_over === true || named.identity !== signIn.identity
+      ? undefined
+      : { key, named, text };
+  });
+
+/**
+ * Take over what an earlier version kept under the sign-in's name. Normally that happens once.
+ * When the earlier version ran again since, its entry is no longer marked as taken over, and its
+ * marks join the ones here.
+ *
+ * The choices are written before the entry is marked, so a stop in between only repeats this. The
+ * account's own entry is read before the earlier one and written only if it is still the same:
+ * another process that took the choices over meanwhile, and a person who then unmarked an account,
+ * make the write fail, and the next try finds the earlier entry marked. One case is left, and
+ * stays on the safe side (production): an account unmarked here is marked by an earlier version
+ * put back, and within this one try another process takes that over and the person unmarks it
+ * again, so the account's own entry reads as it did before.
+ */
+export const takeOver = (signIn: SignIn) =>
+  Effect.gen(function* takingOver() {
+    const key = keyOf(signIn);
+    for (let attempt = 0; attempt < MOST_ATTEMPTS; attempt += 1) {
+      const stored = yield* textAt(key);
+      const waiting = yield* waitingFor(signIn);
+      if (waiting === undefined) {
+        return;
+      }
+      const {
+        identity: _identity,
+        taken_over: _taken,
+        ...choices
+      } = waiting.named;
+      const saved = yield* readSaved(key, stored);
+      const value = encode(
+        stored === undefined
+          ? choices
+          : { ...saved, marks: strictest(saved.marks, choices.marks) }
+      );
+      const kept =
+        value === stored || (yield* swapAt(key, stored, value)).swapped;
+      // Not marked when another process marked it, or the earlier version wrote: looked at again.
+      if (
+        kept &&
+        (yield* swapAt(
+          waiting.key,
+          waiting.text,
+          encodeNamed({ ...waiting.named, taken_over: true })
+        )).swapped
+      ) {
+        return;
+      }
+    }
+    return yield* keptChanging;
+  });
+
+/**
+ * What is saved for a sign-in, whose earlier choices were taken over when it was looked up
+ * (send.ts); nothing saved is nothing chosen yet. Unreadable data is refused.
+ */
+export const load = (signIn: SignIn) =>
+  textAt(keyOf(signIn)).pipe(
+    Effect.flatMap((text) => readSaved(keyOf(signIn), text))
+  );
+
+/**
+ * Change what is saved for a sign-in, losing no concurrent change: one read, then state's
+ * compare-and-set against it (against nothing, for the first write); a lost race starts again
+ * from the value that won. `change` may run more than once, so it stays pure. Nothing is written
+ * when it changes nothing, and data that does not read is refused, never overwritten. Returns
+ * what is saved.
+ */
+export const update = (signIn: SignIn, change: (saved: Saved) => Saved) =>
+  Effect.gen(function* updating() {
+    const key = keyOf(signIn);
     let stored = yield* textAt(key);
     for (let attempt = 0; attempt < MOST_ATTEMPTS; attempt += 1) {
-      const before = yield* readSaved(key, stored);
-      const next = change(stored === undefined ? undefined : before);
+      const next = change(yield* readSaved(key, stored));
       const value = encode(next);
       if (value === stored) {
         return next;
@@ -156,70 +253,5 @@ const changeAt = (key: string, change: (saved: Saved | undefined) => Saved) =>
       }
       stored = current.value ?? undefined;
     }
-    return yield* unavailable({
-      message: "the saved choices kept changing; try again",
-    });
+    return yield* keptChanging;
   });
-
-type Marks = Saved["marks"];
-
-/** Both sets of marks; where they differ on an account, it is production. */
-const strictest = (one: Marks, other: Marks): Marks => ({
-  ...one,
-  ...other,
-  ...Object.fromEntries(
-    Object.entries(one).filter(([, production]) => production)
-  ),
-});
-
-/**
- * Take over what an earlier version kept under the sign-in's name, when it was saved for this very
- * account (its portal and when it was connected). An entry of any other account under the name is
- * nobody's to take: it is left as it is. Normally that happens once. When the earlier version ran
- * again since, its entry is no longer marked as taken over, and its marks join the ones here.
- *
- * The choices are written before the entry is marked, so a stop in between only repeats this.
- */
-const takeOver = (signIn: SignIn) =>
-  Effect.gen(function* takingOver() {
-    const namedKey = namedKeyOf(signIn);
-    const text = yield* textAt(namedKey);
-    if (text === undefined) {
-      return;
-    }
-    const read = decodeNamed(text);
-    if (Option.isNone(read)) {
-      return yield* unreadable(namedKey);
-    }
-    const named = read.value;
-    if (named.taken_over === true || named.identity !== signIn.identity) {
-      return;
-    }
-    const { identity: _identity, taken_over: _taken, ...choices } = named;
-    yield* changeAt(keyOf(signIn), (saved) =>
-      saved === undefined
-        ? choices
-        : { ...saved, marks: strictest(saved.marks, choices.marks) }
-    );
-    // Lost only to another process marking it, or to the earlier version writing: then the next
-    // read takes over what that one wrote.
-    yield* swapAt(namedKey, text, encodeNamed({ ...named, taken_over: true }));
-  });
-
-/** What is saved for a sign-in; nothing saved is nothing chosen yet. Unreadable data is refused. */
-export const load = (signIn: SignIn) =>
-  Effect.gen(function* loading() {
-    yield* takeOver(signIn);
-    const key = keyOf(signIn);
-    return yield* readSaved(key, yield* textAt(key));
-  });
-
-/**
- * Change what is saved for a sign-in, losing no concurrent change. Nothing is written when it
- * changes nothing, and data that does not read is refused, never overwritten. Returns what is
- * saved.
- */
-export const update = (signIn: SignIn, change: (saved: Saved) => Saved) =>
-  takeOver(signIn).pipe(
-    Effect.andThen(changeAt(keyOf(signIn), (saved) => change(saved ?? EMPTY)))
-  );

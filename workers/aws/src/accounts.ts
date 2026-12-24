@@ -7,7 +7,7 @@ import { load, update } from "./choices.ts";
 import type { Listed, Saved, SignIn } from "./choices.ts";
 import { onAccountsChanged } from "./contracts.ts";
 import { listAccounts, listRoles } from "./portal.ts";
-import { signInOf } from "./send.ts";
+import { signInOf, stillNamed } from "./send.ts";
 import { namedProduction, settings } from "./settings.ts";
 import { ChooseTarget } from "./shapes.ts";
 import type { AwsAccount, Ran } from "./shapes.ts";
@@ -80,6 +80,8 @@ const MOST_KEPT = 50;
 
 const saveAndTell = (signIn: SignIn, change: (before: Saved) => Saved) =>
   Effect.gen(function* savingAndTelling() {
+    // AWS was read by the sign-in's name, and this is saved by its id.
+    yield* stillNamed(signIn);
     // The change is worked out against the value the save is made against (compare-and-set), and
     // kept with the listing until it has been raised: at least once, while fewer than MOST_KEPT wait.
     const saved = yield* update(signIn, (before) => {

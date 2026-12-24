@@ -8,6 +8,8 @@ import * as Predicate from "effect/Predicate";
 import type { Json } from "effect/Schema";
 import { call, EvlogLogger } from "iii-effect";
 
+import { takeOver } from "./choices.ts";
+import type { SignIn } from "./choices.ts";
 import { readReply } from "./connect.ts";
 import type { Sent } from "./connect.ts";
 import { isFields, withholdText } from "./credentials.ts";
@@ -200,12 +202,8 @@ export const send = Effect.fn("aws.send")(function* send(
   return reply;
 });
 
-/**
- * The sign-in a call would use (the one named, or connect's default for AWS), with the id the
- * person's choices are kept under. A connect from before ids gives none, and the choices cannot be
- * found by a name: that is refused, never read as nothing chosen.
- */
-export const signInOf = (account: string | undefined) =>
+/** What connect says of a sign-in (the one named, or its default for AWS), whatever its status. */
+const asConnectHas = (account: string | undefined) =>
   call(
     getAccount,
     account === undefined ? { service: "aws" } : { account, service: "aws" }
@@ -213,28 +211,6 @@ export const signInOf = (account: string | undefined) =>
     Effect.filterOrFail(
       (found) => found.identity !== undefined,
       () => unavailable("connect did not return an AWS account")
-    ),
-    Effect.flatMap((found) =>
-      found.status === "needs_sign_in"
-        ? fromConnect.SignInRequired({
-            ...found,
-            reason: found.reason ?? "Sign in to AWS again.",
-          })
-        : Effect.succeed(found)
-    ),
-    Effect.flatMap((found) =>
-      found.account_id === undefined
-        ? Effect.fail(
-            new ConnectNotReady({
-              reason:
-                "connect does not say which account a sign-in is (account_id), so its production marks cannot be read",
-            })
-          )
-        : Effect.succeed({
-            id: found.account_id,
-            identity: `${found.identity.id} ${found.connected_at}`,
-            name: found.account,
-          })
     ),
     Effect.catchTags({
       AccountNotFound: (failure) =>
@@ -244,4 +220,74 @@ export const signInOf = (account: string | undefined) =>
       CallFailed: fromConnect.CallFailed,
       UnknownService: fromConnect.UnknownService,
     })
+  );
+
+type Found = Effect.Success<ReturnType<typeof asConnectHas>>;
+
+/**
+ * The sign-in with the id the person's choices are kept under, and those an earlier version kept
+ * under its name taken over to it. A connect from before ids gives none, and the choices cannot
+ * be found by a name: that is refused, never read as nothing chosen.
+ */
+const withChoices = (found: Found) =>
+  Effect.gen(function* takingOver() {
+    if (found.account_id === undefined) {
+      return yield* new ConnectNotReady({
+        reason:
+          "connect does not say which account a sign-in is (account_id), so its production marks cannot be read",
+      });
+    }
+    const signIn: SignIn = {
+      id: found.account_id,
+      identity: `${found.identity.id} ${found.connected_at}`,
+      name: found.account,
+    };
+    yield* takeOver(signIn);
+    return signIn;
+  });
+
+/** Take over what an earlier version kept for a sign-in, also for one that needs its person. */
+export const takeOverFor = (account: string) =>
+  asConnectHas(account).pipe(Effect.flatMap(withChoices));
+
+/**
+ * The sign-in a call would use. One that needs its person is refused, but its earlier choices are
+ * taken over first: the person may rename it before signing in again.
+ */
+export const signInOf = (account: string | undefined) =>
+  Effect.gen(function* lookingUp() {
+    const found = yield* asConnectHas(account);
+    if (found.status !== "needs_sign_in") {
+      return yield* withChoices(found);
+    }
+    // Signing in again is what the person has to do, whether or not this worked. The failure is
+    // not quoted: it can name the sign-in.
+    yield* withChoices(found).pipe(
+      Effect.tapError(({ _tag }) =>
+        Effect.logWarning(
+          `what an earlier version saved for a sign-in that needs its person was not taken over (${_tag}); the next call or check tries again`
+        )
+      ),
+      Effect.ignore
+    );
+    return yield* fromConnect.SignInRequired({
+      ...found,
+      reason: found.reason ?? "Sign in to AWS again.",
+    });
+  });
+
+/**
+ * Refuse what was read by the sign-in's name when the name has gone to another one meanwhile: it
+ * is about that one's accounts. Asked after the read, before anything of it is saved.
+ */
+export const stillNamed = (signIn: SignIn) =>
+  asConnectHas(signIn.name).pipe(
+    Effect.filterOrFail(
+      (found) => found.account_id === signIn.id,
+      () =>
+        unavailable(
+          "the sign-in was renamed while its accounts were read, so nothing was saved; try again"
+        )
+    ),
+    Effect.asVoid
   );
