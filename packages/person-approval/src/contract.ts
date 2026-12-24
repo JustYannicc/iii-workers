@@ -17,7 +17,8 @@ import type { FunctionSpec } from "iii-effect/contract";
  *   calling again usually carries the name.
  * - `arguments_unreadable`: its arguments as they arrived cannot be compared.
  * - `not_shown_in_full`: approval-gate's card cannot have shown the person all of it (a string
- *   past its clip, nesting past its depth, a value under a key it masks), and no allow says they
+ *   past its clip, nesting past its depth, a value under a key it masks), or its function's
+ *   line can leave names out (`askedWithTotals`), and no allow says they
  *   were shown the call whole, so it would cover what they never saw. Without the deployment's
  *   receipt key no answer can say so.
  * - `no_gate`: no approval-gate runs on this engine.
