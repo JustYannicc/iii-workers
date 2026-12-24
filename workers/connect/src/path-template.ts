@@ -12,7 +12,9 @@
 // value or a segment that is empty, `.` or `..`, or decodes to one, is refused. `{+name}` holds only
 // the characters of a path (RFC 3986's unreserved, sub-delims, `:`, `@`, `/` and well-formed `%XX`),
 // none of its segments empty or a dot segment once or twice decoded, and comes after a fixed
-// prefix that ends in `/` (`/api/v4/{+raw}`), never as the whole path. What connect records
+// prefix that ends in `/` (`/api/v4/{+raw}`), never as the whole path. No form takes a value with a
+// control character or a line separator in it, plain or percent-encoded, once or twice: some
+// services read an id line by line, and would take a part of it for the whole. What connect records
 // shows it as `<raw path>`. The filled-in path then goes through every check a plain path does, on
 // the URL it makes. Why a template is refused is said in connect's own words: the template and its
 // param names are a caller's, so they are not repeated.
@@ -63,6 +65,40 @@ const rawNamesNoSegment = (segment: string) =>
 const isRawPath = (value: string) =>
   PATH_CHARACTERS.test(value) && !value.split("/").some(rawNamesNoSegment);
 
+/** One percent-encoded character of UTF-8, or one encoded byte that begins none. */
+const ENCODED =
+  /%[cd][0-9a-f]%[89ab][0-9a-f]|%e[0-9a-f](?:%[89ab][0-9a-f]){2}|%f[0-7](?:%[89ab][0-9a-f]){3}|%[0-9a-f]{2}/giu;
+
+/**
+ * The value decoded once, character by character: a stray `%` stays as it is and hides nothing
+ * after it, and bytes that are no UTF-8 are read as Latin-1, as a service that does not mind reads
+ * them.
+ */
+const looselyDecoded = (value: string): string =>
+  value.replaceAll(ENCODED, (encoded) => {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      return Buffer.from(encoded.replaceAll("%", ""), "hex").toString("latin1");
+    }
+  });
+
+/** The control characters (C0, DEL and C1) and Unicode's own line and paragraph separators. */
+const CONTROL = /[\p{Cc}\u2028\u2029]/u;
+
+/**
+ * Whether a service would find a control character in a value, decoding the path once or twice. A
+ * raw path goes out as it is; the other forms are encoded first, which takes one decoding away.
+ */
+const holdsControl = (value: string, raw: boolean): boolean => {
+  const once = looselyDecoded(value);
+  return (
+    CONTROL.test(value) ||
+    CONTROL.test(once) ||
+    (raw && CONTROL.test(looselyDecoded(once)))
+  );
+};
+
 /** The template as connect records it: a raw path shown as `<raw path>`, never its value. */
 export const shownTemplate = (template: string): string =>
   template.replaceAll(RAW, RAW_SHOWN);
@@ -112,8 +148,9 @@ const refused = (said: Said): Filled => ({
 
 /**
  * The path with every placeholder filled from `params`, or why it cannot be: a placeholder with
- * no param, a param with no placeholder, a brace that is not a placeholder, or a value or segment
- * that would name nothing (empty, `.` or `..`, or one of them encoded).
+ * no param, a param with no placeholder, a brace that is not a placeholder, a value that holds a
+ * control character, or a value or segment that would name nothing (empty, `.` or `..`, or one of
+ * them encoded).
  */
 export const fillPath = (
   template: string,
@@ -140,6 +177,15 @@ export const fillPath = (
   const unused = Object.keys(params).filter((name) => !named.has(name));
   if (unused.length > 0) {
     return refused(say("path-template.unused", { count: unused.length }));
+  }
+  const controlled = [...template.matchAll(PLACEHOLDER)].some((match) =>
+    holdsControl(
+      params[match.groups?.name ?? ""] ?? "",
+      match.groups?.raw === "+"
+    )
+  );
+  if (controlled) {
+    return refused(say("path-template.control-character"));
   }
   const empty = [...template.matchAll(PLACEHOLDER)].find((match) => {
     const value = params[match.groups?.name ?? ""] ?? "";
