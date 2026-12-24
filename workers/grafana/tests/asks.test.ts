@@ -27,6 +27,7 @@ for (const one of changes) {
     const ran = await one.approved();
     assert.equal(ran.failure, undefined, ran.said);
     assert.deepEqual(ran.paths, one.expected.paths);
+    assert.ok(ran.stays);
     assert.equal(ran.changes.length, one.sendsReads ? 0 : 1);
     // A silence's times are now: alerts.test.ts reads its body.
     if (one.id !== contracts.createSilence.id) {

@@ -62,8 +62,8 @@ const asRaw = (path: string) => {
 };
 
 /**
- * What a GET of the caller's own path answers, without its secrets. A redirect within Grafana is
- * followed only where `mayGo` lets it, and its answer is blanked as that of the path it leads to.
+ * What a GET of the caller's own path answers, without its secrets. A redirect is followed only
+ * within Grafana and only where `mayGo` lets it, and its answer is blanked as that of the path it leads to.
  */
 const answerOf = Effect.fnUntraced(function* answerOf(
   {
@@ -75,13 +75,16 @@ const answerOf = Effect.fnUntraced(function* answerOf(
 ) {
   let reached = path;
   const answer = yield* grafana
-    .sendHeld({ account, method: "GET", ...asRaw(path), query }, (to) => {
-      if (!mayGo(to)) {
-        return;
+    .sendHeld(
+      { account, method: "GET", redirects: "none", ...asRaw(path), query },
+      (to) => {
+        if (!mayGo(to)) {
+          return;
+        }
+        reached = to.path;
+        return asRaw(to.path);
       }
-      reached = to.path;
-      return asRaw(to.path);
-    })
+    )
     .pipe(grafana.as(Schema.Json));
   return { body: withoutKeys(decoded(reached), answer) };
 });
@@ -98,7 +101,7 @@ export const apiGetThroughLive = implement(apiGetThrough, (input) =>
     if (through !== undefined && datasourceName !== undefined) {
       yield* isDatasource(account, through, datasourceName);
     }
-    // The person approved this address: nobody can say that where a redirect within Grafana leads is it.
+    // The person approved this address: nobody can say that where a redirect leads is it.
     return yield* answerOf(input, constFalse);
   })
 );
