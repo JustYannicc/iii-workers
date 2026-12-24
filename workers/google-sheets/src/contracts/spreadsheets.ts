@@ -18,6 +18,7 @@ import {
   Tab,
   Values,
   GoogleObject,
+  Before,
 } from "./shared.ts";
 
 export const getSpreadsheet = defineFunction({
@@ -176,8 +177,6 @@ export const createSpreadsheet = change({
   output: About,
 });
 
-const AsGoogleHasThem = Schema.optionalKey(Schema.Array(GoogleObject));
-
 export const batchUpdateSpreadsheet = change({
   description:
     "Changes a spreadsheet's structure and formatting with Google's batchUpdate requests: tabs, formats, borders, merges, rows and columns, rules, charts, named ranges, developer metadata. Applied together or not at all, in order. A person can bring back an earlier version under File > Version history, which no function here can do; Google does not say that it keeps named ranges, filter views and developer metadata, so before answers those the batch changes or deletes. For the common tab changes, google-sheets::tabs::* are simpler.",
@@ -192,15 +191,7 @@ export const batchUpdateSpreadsheet = change({
     spreadsheet_id: edited_spreadsheet_id,
   }),
   output: Schema.Struct({
-    before: Schema.Struct({
-      developer_metadata: AsGoogleHasThem,
-      filter_views: AsGoogleHasThem,
-      named_ranges: AsGoogleHasThem,
-      properties: Schema.optionalKey(GoogleObject),
-    }).annotate({
-      description:
-        "What the batch changed or deleted, as it was before it, in Google's own form, to set it back with: named ranges and filter views, those of a deleted tab too, changed developer metadata (deleted entries are in the replies), and the spreadsheet's properties, its title among them. Only the kinds the batch touched.",
-    }),
+    before: Before,
     replies: Schema.Array(GoogleObject).annotate({
       description:
         "One per request, in order, as Google answers it, such as { addSheet: { properties } }; {} for a request with no reply.",

@@ -12,7 +12,7 @@ import {
   spreadsheet_id,
   spreadsheet_title,
   Tab,
-  GoogleObject,
+  Before,
 } from "./shared.ts";
 
 const title = Schema.String.check(
@@ -66,7 +66,7 @@ export const renameTab = change({
 
 export const deleteTab = change({
   description:
-    "Deletes a tab of a spreadsheet and everything on it. The spreadsheet's version history in Google Sheets can bring it back; this worker cannot. Google does not say that it brings back the tab's named ranges and filter views, so before answers them. The tab of a connected database is refused, since the connection would go with it.",
+    "Deletes a tab of a spreadsheet and everything on it. The spreadsheet's version history in Google Sheets can bring it back; this worker cannot. Google does not say that it brings back the tab's named ranges, filter views and developer metadata, so before answers them. The tab of a connected database is refused, since the connection would go with it.",
   error: Failure,
   id: "google-sheets::tabs::delete",
   input: Schema.Struct({
@@ -75,13 +75,7 @@ export const deleteTab = change({
     spreadsheet_id: edited_spreadsheet_id,
   }),
   output: Schema.Struct({
-    before: Schema.Struct({
-      filter_views: Schema.Array(GoogleObject),
-      named_ranges: Schema.Array(GoogleObject),
-    }).annotate({
-      description:
-        "What went with the tab, in Google's own form, to make it again with google-sheets::spreadsheets::batch-update.",
-    }),
+    before: Before,
     sheet_id: Schema.Int,
     spreadsheet_id: Schema.String,
   }),

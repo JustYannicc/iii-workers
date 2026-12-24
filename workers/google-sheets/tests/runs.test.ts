@@ -40,13 +40,17 @@ const taken = async (requests: readonly Request[], there: There = {}) =>
     { there }
   );
 
+/** How many batches went to Google: a search for metadata is sent as a POST too. */
+const batches = (sent: readonly { readonly path: string }[]) =>
+  sent.filter(({ path }) => path.endsWith(":batchUpdate")).length;
+
 test("a batch takes every kind on its list, and none beside it", async () => {
   const all = await batch(
     REQUESTS.map((kind) => ({
       [kind]: kind === "copyPaste" ? { pasteType: "PASTE_VALUES" } : {},
     }))
   );
-  assert.equal(all.changes.length, 1, String(all.failure));
+  assert.equal(batches(all.changes), 1, String(all.failure));
   for (const [request, why] of [
     [{ addProtectedRange: {} }, /use google-sheets::protected-ranges::change/u],
     [
@@ -238,6 +242,7 @@ test("what the version history may not keep comes back as it was", async () => {
     filterViews: [view(1), view(2), view(3)],
     metadata,
     namedRanges: [range("a"), range("b"), range("c")],
+    replies: [{ updateDeveloperMetadata: { developerMetadata: metadata } }],
   };
   const dataFilters = [{ developerMetadataLookup: { metadataKey: "row" } }];
   const { changes, result } = await taken(
@@ -283,27 +288,75 @@ test("what the version history may not keep comes back as it was", async () => {
   assert.deepEqual(plain.result.success.before, {});
 });
 
-test("the named ranges and filter views of a deleted tab come back with the answer", async () => {
+const asks = async (request: Request) => {
+  const { sent } = await taken([request]);
+  return sent[0]?.query?.fields;
+};
+
+test("a new title asks for no filter views, and a deleted name for nothing else", async () => {
+  assert.match(
+    String(
+      await asks({
+        updateSpreadsheetProperties: {
+          fields: "title",
+          properties: { title: "Plan" },
+        },
+      })
+    ),
+    /^properties\([^()]*\)$/u
+  );
+  assert.equal(
+    await asks({ deleteFilterView: { filterId: 1 } }),
+    "sheets(filterViews,properties(sheetId,sheetType,title))"
+  );
+  assert.equal(
+    await asks({ duplicateSheet: { sourceSheetId: 7 } }),
+    "sheets(properties(sheetId,sheetType,title))"
+  );
+});
+
+/** Metadata on the third row of a tab; Google leaves out the id of the tab whose id is 0. */
+const onRow = (metadataId: number, sheetId?: number) => ({
+  location: {
+    dimensionRange: {
+      dimension: "ROWS",
+      ...(sheetId === undefined ? { startIndex: 2 } : { sheetId }),
+    },
+    locationType: "ROW",
+  },
+  metadataId,
+  metadataKey: "row",
+});
+const onTab = (metadataId: number, sheetId: number) => ({
+  location: { locationType: "SHEET", sheetId },
+  metadataId,
+  metadataKey: "tab",
+});
+
+test("what goes with a deleted tab comes back with the answer", async () => {
   const on = (namedRangeId: string, sheetId?: number) => ({
     ...range(namedRangeId),
-    // Google leaves out the id of the tab whose id is 0.
     range: sheetId === undefined ? { endRowIndex: 2 } : { sheetId },
   });
   const there = {
     filterViews: [view(1), view(2)],
+    metadata: [onRow(1), onRow(2, 7), onTab(3, 7)],
     namedRanges: [on("a"), on("b", 7), range("c")],
   };
-  const gone = { filter_views: [view(1), view(2)], named_ranges: [on("a")] };
+  const gone = {
+    developer_metadata: [onRow(1)],
+    filter_views: [view(1), view(2)],
+    named_ranges: [on("a")],
+  };
   const tab = await asked(
     deleteTab,
     { sheet_id: 0, spreadsheet_id: ID },
     { there }
   );
-  assert.equal(tab.changes.length, 1);
-  // One read before the change.
-  assert.equal(tab.sent.length, 2);
   assert.ok(tab.result._tag === "Success", String(tab.failure));
   assert.deepEqual(tab.result.success.before, gone);
+  // The look, the search and the change.
+  assert.equal(tab.sent.length, 3);
   const inBatch = await taken(
     [{ deleteSheet: {} }, { deleteNamedRange: { namedRangeId: "c" } }],
     there
@@ -316,9 +369,70 @@ test("the named ranges and filter views of a deleted tab come back with the answ
   const chart = await taken([{ deleteSheet: { sheetId: 7 } }], there);
   assert.ok(chart.result._tag === "Success");
   assert.deepEqual(chart.result.success.before, {
+    developer_metadata: [onRow(2, 7), onTab(3, 7)],
     filter_views: [],
     named_ranges: [on("b", 7)],
   });
+});
+
+const ROWS = { deleteDimension: { range: { dimension: "ROWS" } } };
+
+test("metadata of deleted rows is what Google no longer has afterwards", async () => {
+  const metadata = [onRow(1), onRow(2, 7), onTab(3, 7), onRow(4)];
+  const { result } = await taken([ROWS], {
+    metadata,
+    metadataAfter: [onRow(2, 7), onRow(4)],
+  });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.before, { developer_metadata: [onRow(1)] });
+  // Nothing on any row: nothing to look for afterwards.
+  const none = await taken([ROWS]);
+  assert.equal(none.sent.length, 2);
+  assert.ok(none.result._tag === "Success");
+  assert.deepEqual(none.result.success.before, { developer_metadata: [] });
+  // The rows are gone by then, so an answer that does not come fails nothing.
+  const unsaid = await taken([ROWS], { metadata });
+  assert.ok(unsaid.result._tag === "Success", String(unsaid.failure));
+  assert.deepEqual(unsaid.result.success.before, {
+    developer_metadata: [],
+    missing: "which developer metadata went with the deleted rows or columns",
+  });
+});
+
+const entry = (metadataId: number) => ({ metadataId, metadataKey: "row" });
+
+test("metadata found at a place the batch moved is not said to be what was changed", async () => {
+  const { result } = await taken(
+    [
+      { insertDimension: {} },
+      {
+        updateDeveloperMetadata: {
+          dataFilters: [{ a1Range: "A3" }],
+          developerMetadata: { metadataValue: "8" },
+          fields: "metadataValue",
+        },
+      },
+      { deleteDeveloperMetadata: {} },
+    ],
+    {
+      metadata: [entry(1), entry(2)],
+      replies: [
+        {},
+        {
+          updateDeveloperMetadata: { developerMetadata: [entry(2), entry(5)] },
+        },
+        {
+          deleteDeveloperMetadata: { deletedDeveloperMetadata: [entry(9)] },
+        },
+      ],
+    }
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.before.developer_metadata, [entry(2)]);
+  assert.match(
+    result.success.before.missing ?? "",
+    /^how the developer metadata 5 was: /u
+  );
 });
 
 test("a formula or an address that is no text is refused, since nobody could read it", async () => {
@@ -386,7 +500,7 @@ test("a connected database's tab is neither deleted nor copied", async () => {
     assert.equal(changes.length, 0);
   }
   const chart = await taken([{ deleteSheet: { sheetId: 7 } }]);
-  assert.equal(chart.changes.length, 1);
+  assert.equal(batches(chart.changes), 1);
 });
 
 test("a named range or table that is protected does not move its protection along", async () => {

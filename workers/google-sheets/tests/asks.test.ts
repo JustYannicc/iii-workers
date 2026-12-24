@@ -148,7 +148,7 @@ const cases = [
     ],
     input: { ...protection, after },
     keeps,
-    line: `Change who may edit A1:B5 of the tab "Costs" in the Google Sheet "Budget": "${BO}" from now on; "${ADA}", the group "team@example.com" still; the file's owner always may. As default account`,
+    line: `Change which of the file's editors may edit A1:B5 of the tab "Costs" in the Google Sheet "Budget": "${BO}" from now on; "${ADA}", the group "team@example.com" still; an owner always may, this account maybe. As default account`,
     nested: {
       description: [
         { after: { ...after, description: null } },
@@ -263,9 +263,55 @@ test("a protection is made, and taken off, with one request each", async () => {
     protection,
   ]);
   assert.deepEqual(lines, [
-    `Protect all of the tab "Costs" in the Google Sheet "Budget": only "${ADA}" may edit it then; the file's owner always may. As default account`,
+    `Protect all of the tab "Costs" in the Google Sheet "Budget": of the people who can edit the file, only "${ADA}" may edit it then; an owner of the file always may, and Google may keep this account's right. As default account`,
     `Let everyone who can edit the file edit A1:B5 of the tab "Costs" in the Google Sheet "Budget", protected as "Totals": only "${ADA}", the group "team@example.com" may now. As default account`,
   ]);
+});
+
+test("who is left out is no longer named, and three ordinary addresses fit", async () => {
+  const three = [
+    "maria.gonzalez@example.com",
+    "jonathan.smith@example.com",
+    "li.wei@example.org",
+  ];
+  const lines = await linesOf(contracts.describeChangeProtection, [
+    { ...protection, after: { ...now, users: [BO] } },
+    {
+      ...protection,
+      after: { ...now, groups: [], users: three },
+      now: { ...now, groups: [], users: three.slice(0, 2) },
+    },
+  ]);
+  assert.match(lines[0] ?? "", /"ada@example.com" (?:NO LONGER|NOT) NAMED; /u);
+  assert.match(
+    lines[1] ?? "",
+    /^Change which .*; an owner always may, this account maybe\. As/u
+  );
+});
+
+test("a changed description says what it was", async () => {
+  const lines = await linesOf(
+    contracts.describeChangeProtection,
+    [
+      ["Totals", "Sum"],
+      ["Totals", null],
+      [null, "Sum"],
+      ["Totals", "Totals"],
+    ].map(([was = null, then = null]) => ({
+      ...protection,
+      after: { ...after, description: then },
+      now: { ...now, description: was },
+    }))
+  );
+  assert.deepEqual(
+    lines.map((line) => /maybe(?<said>.*)\. As/u.exec(line)?.groups?.said),
+    [
+      '; described as "Sum", no longer "Totals"',
+      '; no longer described as "Totals"',
+      '; described as "Sum"',
+      "",
+    ]
+  );
 });
 
 test("a protected tab with open cells, which no line could say, is not changed", async () => {

@@ -42,8 +42,12 @@ export const PROTECTED = {
 export interface There {
   readonly filterViews?: readonly object[];
   readonly metadata?: readonly object[];
+  /** The same once a batch is done, where it is another. */
+  readonly metadataAfter?: readonly object[];
   readonly namedRanges?: readonly object[];
   readonly protectedRanges?: readonly object[];
+  /** What Google answers a batch with. */
+  readonly replies?: readonly object[];
 }
 
 const isWithAnswer = Schema.is(
@@ -77,20 +81,26 @@ const afterwards = ({ body }: Sent) => {
     : AFTER;
 };
 
-const reply = (sent: Sent, { metadata = [] }: There) => {
-  if (sent.path.endsWith("developerMetadata:search")) {
-    return {
-      matchedDeveloperMetadata: metadata.map((developerMetadata) => ({
-        developerMetadata,
-      })),
-    };
-  }
+const isPlaced = Schema.is(Schema.Struct({ location: Schema.Unknown }));
+/** The metadata a search finds: with a type of place only what has one, else what is on no line. */
+const found = (sent: Sent, metadata: readonly object[]) => {
+  const byPlace = JSON.stringify(sent.body).includes("locationType");
+  return {
+    matchedDeveloperMetadata: metadata.flatMap((developerMetadata) =>
+      !byPlace || isPlaced(developerMetadata) ? [{ developerMetadata }] : []
+    ),
+  };
+};
+
+const reply = (sent: Sent, there: There) => {
   if (sent.path.endsWith(":copyTo")) {
     return { sheetId: 555, title: "Copy of Costs" };
   }
   return sent.path.endsWith(":batchUpdate")
     ? given({
-        replies: [{ addProtectedRange: { protectedRange: PROTECTED } }],
+        replies: there.replies ?? [
+          { addProtectedRange: { protectedRange: PROTECTED } },
+        ],
         spreadsheetId: ID,
         updatedSpreadsheet: afterwards(sent),
       })
@@ -103,24 +113,47 @@ const reply = (sent: Sent, { metadata = [] }: There) => {
       };
 };
 
-const google =
-  (there: There) =>
-  (sent: Sent): Answer => {
+const google = (there: There) => {
+  let isDone = false;
+  return (sent: Sent): Answer => {
+    if (sent.path.endsWith("developerMetadata:search")) {
+      const { metadata = [], metadataAfter = metadata } = there;
+      if (there.metadataAfter === undefined && isDone && metadata.length > 0) {
+        return { body: { error: { code: 503 } }, status: 503 };
+      }
+      return {
+        body: found(sent, isDone ? metadataAfter : metadata),
+        status: 200,
+      };
+    }
+    isDone ||= sent.path.endsWith(":batchUpdate");
     if (sent.method !== "GET") {
       return { body: reply(sent, there), status: 200 };
     }
     const { filterViews, namedRanges, protectedRanges = [PROTECTED] } = there;
-    if (String(sent.query?.fields).startsWith("namedRanges,properties(")) {
+    const fields = String(sent.query?.fields);
+    if (
+      !fields.startsWith("spreadsheetId") &&
+      !fields.startsWith("sheets(prot")
+    ) {
+      // Only what is asked for.
       return {
         body: given({
-          namedRanges,
-          properties: { locale: "en_US", title: "Budget" },
-          sheets: about(ID, "Budget").sheets.map(({ properties }) =>
-            given({
-              filterViews: properties.sheetId === 0 ? filterViews : undefined,
-              properties,
-            })
-          ),
+          namedRanges: fields.includes("namedRanges") ? namedRanges : undefined,
+          properties: fields.includes("properties(title")
+            ? { locale: "en_US", title: "Budget" }
+            : undefined,
+          sheets: fields.includes("sheets(")
+            ? about(ID, "Budget").sheets.map(({ properties }) =>
+                given({
+                  filterViews:
+                    properties.sheetId === 0 && fields.includes("filterViews")
+                      ? filterViews
+                      : undefined,
+                  properties,
+                })
+              )
+            : undefined,
         }),
         status: 200,
       };
@@ -135,6 +168,7 @@ const google =
       status: 200,
     };
   };
+};
 
 const gate = new GateStandIn();
 export const asking = askingOf(gate, (there: There = {}) =>

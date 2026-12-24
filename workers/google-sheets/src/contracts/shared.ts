@@ -291,3 +291,19 @@ export const DataFilters = Schema.Array(DataFilter).check(
 
 /** Something of a spreadsheet's in Google's own form, to hand back to Google. */
 export const GoogleObject = Schema.Record(Schema.String, Schema.Json);
+
+const AsGoogleHasThem = Schema.optionalKey(Schema.Array(GoogleObject));
+/** What a change of a spreadsheet's structure changed or deleted, which the version history may not keep. */
+export const Before = Schema.Struct({
+  developer_metadata: AsGoogleHasThem,
+  filter_views: AsGoogleHasThem,
+  missing: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "In words, what of it could not be told; left out when it is all here.",
+  }),
+  named_ranges: AsGoogleHasThem,
+  properties: Schema.optionalKey(GoogleObject),
+}).annotate({
+  description:
+    "What this call changed or deleted, as it was before it, in Google's own form, to set it back with google-sheets::spreadsheets::batch-update: named ranges and filter views, those of a deleted tab too; developer metadata that was changed or went with a deleted tab, row or column (what deleteDeveloperMetadata deleted is in the replies); and the spreadsheet's properties, its title among them. Only the kinds the call touched. Google takes only one of a filter view's range, namedRangeId and tableId, so give back one.",
+});
