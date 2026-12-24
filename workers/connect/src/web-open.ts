@@ -121,20 +121,28 @@ export const keepOpen = (
     return opened || ended ? stored.web_open : open;
   });
 
+/** Whether a sign-in's time is up; one that names no end goes on. */
+const isOver = ({ until }: Pick<WebOpen, "until">, at: number) =>
+  until !== undefined && Date.parse(until) <= at;
+
 /**
  * Whether the sign-in open now is the one that made this account, no other was started for it since
  * (startedAgain), and no session was ever placed. Only then does Cancel end the account too. One
  * that never had a session, but was here before, is the person's: they remove it themselves. Both
  * are asked, since a web-sessions that does not claim an account opens sign-ins connect hears of
- * only from its list.
+ * only from its list. Nor does one whose time is up count: what is open by then is another.
  */
-export const madeByOpen = ({
-  status,
-  web_open: open,
-  web_session_at: placed,
-  web_start: maker,
-}: AccountRecord): boolean =>
+export const madeByOpen = (
+  {
+    status,
+    web_open: open,
+    web_session_at: placed,
+    web_start: maker,
+  }: AccountRecord,
+  at: number
+): boolean =>
   open?.made === true &&
+  !isOver(open, at) &&
   maker !== undefined &&
   placed === undefined &&
   status !== "connected";
@@ -165,10 +173,10 @@ export const openSignIns = Effect.fnUntraced(function* openSignIns(
         return [];
       }
       const { made: _made, ...open } = kept;
-      if (open.until !== undefined && Date.parse(open.until) <= at) {
+      if (isOver(open, at)) {
         return [];
       }
-      const shown: typeof OpenSignIn.Type = madeByOpen(record)
+      const shown: typeof OpenSignIn.Type = madeByOpen(record, at)
         ? { ...open, first: true }
         : open;
       return [[`${suite}/${account}`, shown] as const];
