@@ -5,6 +5,7 @@
 import { Effect, Option, Redacted, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
+import { getDomain } from "tldts";
 
 import manifest from "../package.json" with { type: "json" };
 import { FeedRefused } from "./errors.ts";
@@ -47,17 +48,14 @@ const isOpaque = (label: string) =>
   label.length >= 16 ||
   (label.length >= 12 && /\d/u.test(label) && /[a-z]/iu.test(label));
 
-/** Under a country, these stand between it and the name a site registered: example.co.uk. */
-const SECOND = new Set(["ac", "co", "com", "edu", "gov", "net", "or", "org"]);
-
 /**
  * A host's name in what may be shown and what could be a key. The name its site registered is
  * public however long it is, and without it the rest would name another site.
  */
 export const splitHost = (hostname: string) => {
   const labels = hostname.split(".").filter((label) => label !== "");
-  const second = labels.at(-2) ?? "";
-  const registered = labels.at(-1)?.length === 2 && SECOND.has(second) ? 3 : 2;
+  // Told by the Public Suffix List; a host without one, such as a number, has nothing to hide.
+  const registered = getDomain(hostname)?.split(".").length ?? labels.length;
   const isHidden = (label: string, at: number) =>
     at < labels.length - registered && isOpaque(label);
   return {
@@ -136,20 +134,31 @@ export const sameness = (address: string) => {
 /** Most former addresses kept of one feed. */
 const MOST_FORMER = 5;
 
-/** A private feed's new address, with those it had: their keys may still stand in its notes. */
-export const after = (was: Address, will: Address): Address => ({
-  ...will,
-  former: [...new Set([was.url, ...(was.former ?? [])])]
-    .filter((url) => url !== will.url)
-    .slice(0, MOST_FORMER),
-});
+const sameAs = (a: Address) => (b: Address) =>
+  a.url === b.url && a.username === b.username && a.password === b.password;
 
+/** A private feed's new address, with those it had: their keys may still stand in its notes. */
+export const after = (
+  { former = [], ...was }: Address,
+  will: Address
+): Address => {
+  const others = [was, ...former].filter(
+    (each, at, all) => !sameAs(will)(each) && all.findIndex(sameAs(each)) === at
+  );
+  return others.length === 0
+    ? will
+    : { ...will, former: others.slice(0, MOST_FORMER) };
+};
+
+const Asked = Schema.Struct({
+  password: Schema.optionalKey(Schema.String),
+  url: Schema.String,
+  username: Schema.optionalKey(Schema.String),
+});
 const AddressJson = Schema.fromJsonString(
   Schema.Struct({
-    former: Schema.optionalKey(Schema.Array(Schema.String)),
-    password: Schema.optionalKey(Schema.String),
-    url: Schema.String,
-    username: Schema.optionalKey(Schema.String),
+    ...Asked.fields,
+    former: Schema.optionalKey(Schema.Array(Asked)),
   })
 );
 

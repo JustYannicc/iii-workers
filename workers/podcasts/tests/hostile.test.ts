@@ -22,6 +22,7 @@ import {
 } from "../src/contracts.ts";
 import { newSince } from "../src/episodes.ts";
 import { readDue } from "../src/feeds.ts";
+import { keysOf } from "../src/keys.ts";
 import { readFeed } from "../src/read-feed.ts";
 import { day, podcastHost, podcasts, rss } from "./harness.ts";
 import type { Item } from "./harness.ts";
@@ -77,6 +78,28 @@ test("markup without an end, and text cut inside a character, are read in no tim
 
 const parts = (length: number) =>
   `/${Array.from({ length }, (_, at) => `p${at + 1000}x`).join("/")}`;
+
+test("notes that look like the start of an address, and a long list, hold up nothing", async () => {
+  const start = performance.now();
+  const extra = `<description>${"a-".repeat(16_000)}</description>`;
+  const body = rss(
+    Array.from({ length: 150 }, (_, at) => ({ extra, guid: `g${at}` }))
+  );
+  readFeed(body, "https://shows.example.com/feed", keysOf([]));
+  assert.ok(performance.now() - start < 2000);
+
+  const { run } = podcasts();
+  const began = performance.now();
+  const { added } = Result.getOrThrow(
+    await run(
+      call(importFeeds, {
+        opml: `<opml version="2.0"><body>${'<outline text="a"/>'.repeat(200_000)}</body></opml>`,
+      })
+    )
+  );
+  assert.equal(added, 0);
+  assert.ok(performance.now() - began < 4000);
+});
 
 test("an address of thousands of parts holds up nothing", async () => {
   const host = await podcastHost();
@@ -330,9 +353,10 @@ test("a feed followed again from its own address is the same feed, read with its
   await paid.run(call(unfollow, { id: first.id }));
   await paid.run(call(add, { ...signIn, password: "newer-word" }));
   const kept = paid.vault.get(`podcasts.feed.${first.id}`) ?? "";
-  assert.deepEqual(
-    [kept.includes("older-word"), kept.includes("newer-word")],
-    [false, true]
+  assert.match(kept, /"password":"newer-word","url"/u);
+  assert.equal(
+    host.asked.at(-1)?.headers.authorization,
+    `Basic ${Buffer.from("listener:newer-word").toString("base64")}`
   );
 });
 

@@ -98,7 +98,10 @@ export const follow = defineFunction({
     ),
     secret: optional(
       Schema.String.check(
-        Schema.isPattern(/^(?:secret:\/\/)?[A-Za-z0-9._-]{1,200}$/u)
+        Schema.isPattern(
+          // Those this worker makes are its own to read: podcasts.feed.…
+          /^(?:secret:\/\/)?(?!podcasts\.)[A-Za-z0-9._-]{1,200}$/u
+        )
       ),
       "Instead of address: the name of a secret that holds a private feed's address, kept in iii's secrets with podcasts among its consumers."
     ),

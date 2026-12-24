@@ -13,7 +13,7 @@ export interface Writing {
   readonly feedId: string;
   readonly isPrivate: boolean;
   readonly mark: Mark;
-  /** The marks its episodes may still be kept under, from when it was public, or private. */
+  /** The marks its episodes may still be kept under, from when it was private. */
   readonly former: readonly Mark[];
 }
 

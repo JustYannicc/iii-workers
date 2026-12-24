@@ -31,7 +31,7 @@ import {
   unfollow,
 } from "../../src/own.contracts.ts";
 import type { EpisodeCard, Feed } from "../../src/own.contracts.ts";
-import { checkedWords } from "./words.ts";
+import { checkedWords, problemWords } from "./words.ts";
 
 /** The worker's own round, each minute, through the feeds whose turn it is. */
 const READ_DUE = "podcasts::read-due";
@@ -219,11 +219,11 @@ export const changeFeed = Atom.family((id: string) =>
         return "Its address and links are shown from now on.";
       }
       const following = what === "follow";
-      const { title } = yield* call(
-        following ? resume : unfollow,
-        { id },
-        READING
-      );
+      const feed = yield* call(following ? resume : unfollow, { id }, READING);
+      const { title } = feed;
+      if (following && !feed.followed) {
+        return problemWords(feed) ?? `${title} could not be followed again.`;
+      }
       // The row moves to the other list, so this is said above both.
       get.set(
         said,

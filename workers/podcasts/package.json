@@ -23,6 +23,7 @@
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
     "person-approval": "workspace:*",
+    "tldts": "7.6.9",
     "watching": "workspace:*"
   },
   "devDependencies": {

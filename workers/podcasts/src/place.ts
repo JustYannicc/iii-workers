@@ -96,6 +96,7 @@ export const announcedMove = (row: FeedRow, feed: ReadFeed) =>
     if (movedTo === undefined || !announcesMove(row, feed)) {
       return { kind: "stays" } satisfies Announced;
     }
+    // Also when it leads to a key: a feed's word alone makes no feed private.
     const there = yield* askHost(Redacted.make({ url: movedTo }), false).pipe(
       Effect.orElseSucceed(() => Option.none())
     );

@@ -6,7 +6,7 @@ import { Clock, Effect, Option, Redacted } from "effect";
 import { parseOpml } from "feedsmith";
 import { implement } from "iii-effect";
 
-import { readAddress, siteOf } from "./addresses.ts";
+import { readAddress } from "./addresses.ts";
 import { importFeeds } from "./contracts.ts";
 import { FeedRefused } from "./errors.ts";
 import { feedAt, insertFeed } from "./feed-store.ts";
@@ -14,7 +14,7 @@ import { said } from "./feeds.ts";
 import { keysOf } from "./keys.ts";
 import { alikesOf, digestOf, knownMarks, markFor } from "./marks.ts";
 import { isPrivateFeed, note, unread, withAddress } from "./take-up.ts";
-import { plain } from "./text.ts";
+import { plain, titled } from "./text.ts";
 
 /** The addresses in an OPML file, folders within folders included, with the titles beside them. */
 const feedsIn = (opml: string) => {
@@ -23,8 +23,11 @@ const feedsIn = (opml: string) => {
   >[number];
   const found: { readonly address: string; readonly title: string }[] = [];
   const left: Outline[] = [...(parseOpml(opml).body?.outlines ?? [])];
-  for (let each = left.shift(); each !== undefined; each = left.shift()) {
-    left.push(...(each.outlines ?? []));
+  // The list grows as it is walked, one entry at a time: a file can hold a hundred thousand.
+  for (const each of left) {
+    for (const inside of each.outlines ?? []) {
+      left.push(inside);
+    }
     if (each.xmlUrl !== undefined) {
       found.push({
         address: each.xmlUrl,
@@ -77,7 +80,7 @@ export const importFeedsLive = implement(
         const row = unread(
           randomUUID(),
           // Some apps write the address where the title belongs.
-          shown === "" ? siteOf(address.url) : shown,
+          titled(shown, address.url),
           address,
           isPrivate,
           isPrivate ? privateMark : digestOf,

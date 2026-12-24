@@ -5,16 +5,19 @@
 import { namesKey, plainly, splitHost } from "./addresses.ts";
 import type { Address } from "./fetch-feed.ts";
 
-/** Words and short numbers, as a path is mostly made of. */
-const WORDY =
-  /^(?:\p{Ll}{1,15}|\p{Lu}\p{Ll}{0,14}|\p{Lo}{1,15}|\d{1,6})(?:[-_.+ ](?:\p{Ll}{1,15}|\p{Lu}\p{Ll}{0,14}|\p{Lo}{1,15}|\d{1,6}))*$/u;
+/** A word, a name written as OneWord, or a short number, as an address is mostly made of. */
+const PIECE = String.raw`(?:\p{Ll}{1,15}|\p{Lu}\p{Ll}{0,14}|\p{Lu}{1,15}|\p{Lu}?\p{Ll}{2,14}(?:\p{Lu}\p{Ll}{2,14}){1,3}|\p{Lo}{1,15}|\d{1,6})`;
+const WORDY = new RegExp(`^${PIECE}(?:[-_.+ ]${PIECE})*$`, "u");
+const isWord = (text: string) => WORDY.test(text);
+/** What joins a key to the words beside it: show-KEY.xml, token=KEY, name:KEY. */
+const JOINS = /[-_;=:,+.~ ]/u;
 /** A word this long in a path is mostly a show's name, and can be a key of letters alone. */
 const LONG_WORD = 12;
 /** What is no word and this long is the key, and the words beside it are only names. */
 const SURELY_KEY = 12;
 
+/** A part of an address, and whether the address itself calls it a key or a password. */
 interface Part {
-  /** Whether the address itself calls it a key, a password or a user. */
   readonly named: boolean;
   readonly text: string;
 }
@@ -31,32 +34,40 @@ const partsOf = ({ password = "", url: text, username = "" }: Address) => {
         ? { named: false, text: name }
         : { named: namesKey(name), text: rest.join("=") };
     });
-  const path = url.pathname
-    .split("/")
-    .flatMap((part) => [part, ...part.split(/[.:~]/u)]);
   return [
     ...fields,
-    ...[...path, username].map((part): Part => ({ named: false, text: part })),
+    ...[...url.pathname.split("/"), username].map((part): Part => ({
+      named: false,
+      text: part,
+    })),
     { named: true, text: password },
   ];
 };
 
-const isWord = ({ text }: Part) => WORDY.test(plainly(text));
+const piecesOf = ({ named, text }: Part) =>
+  plainly(text)
+    .split(JOINS)
+    .map((piece): Part => ({ named, text: piece }));
+
+const isOpaque = ({ named, text }: Part) =>
+  text.length >= (named ? 4 : 5) && !isWord(plainly(text));
 
 /** The parts of one address that could be its key: those that are no word, and those that may be. */
 const keysIn = (address: Address) => {
-  const parts = partsOf(address).filter(({ text }) => text.length >= 4);
-  const opaque = parts.filter(
-    (part) => !isWord(part) && (part.named || part.text.length >= 5)
+  const parts = partsOf(address);
+  const pieces = parts.flatMap(piecesOf);
+  const opaque = [...parts, ...pieces].filter(isOpaque);
+  const said = pieces.some(
+    (piece) =>
+      isOpaque(piece) && (piece.named || piece.text.length >= SURELY_KEY)
   );
-  const said = opaque.some(
-    ({ named, text }) => named || text.length >= SURELY_KEY
-  );
-  const words = parts.filter(
-    (part) =>
-      isWord(part) &&
-      (part.named || (!said && plainly(part.text).length >= LONG_WORD))
-  );
+  const words = [
+    ...parts.filter(
+      ({ named, text }) => named || (!said && plainly(text).length >= LONG_WORD)
+    ),
+    // Of a value that is called a key but is no word as a whole, each word may be the key.
+    ...parts.filter((part) => part.named && isOpaque(part)).flatMap(piecesOf),
+  ].filter(({ text }) => text.length >= 4 && isWord(plainly(text)));
   return {
     opaque: [
       ...splitHost(new URL(address.url).hostname).hidden,
@@ -92,7 +103,7 @@ const WORD_END = String.raw`(?![\p{L}\p{N}])`;
  */
 export const keysOf = (addresses: readonly Address[]) => {
   const found = addresses
-    .flatMap((each) => [each, ...(each.former ?? []).map((url) => ({ url }))])
+    .flatMap((each) => [each, ...(each.former ?? [])])
     .map(keysIn);
   const opaque = found.flatMap((each) => each.opaque);
   const words = found.flatMap((each) => each.words);
@@ -103,3 +114,49 @@ export const keysOf = (addresses: readonly Address[]) => {
   // Without either, what never matches: the feed's text still loses its addresses.
   return new RegExp(either.length === 0 ? "(?!)" : either.join("|"), "gu");
 };
+
+type Kind = "digit" | "lower" | "upper";
+const kindOf = (character: string): Kind => {
+  if (/\p{N}/u.test(character)) {
+    return "digit";
+  }
+  return /\p{Lu}/u.test(character) ? "upper" : "lower";
+};
+
+/** Changes between letters and digits, or between cases, past which no word or name goes. */
+const MOST_CHANGES = 5;
+
+/**
+ * Whether a text looks like a key by itself, whosever it is: a long number, or letters, digits and
+ * cases in turn. TheBestShowEver changes its case after whole words, and is a name.
+ */
+const looksLikeKey = (text: string) => {
+  let changes = 0;
+  let before: Kind | undefined;
+  let run = 0;
+  for (const character of text.replaceAll(/[^\p{L}\p{N}]/gu, "")) {
+    const kind = kindOf(character);
+    if (kind === before) {
+      run += 1;
+      continue;
+    }
+    const startsWord =
+      (before === "upper" && kind === "lower") ||
+      (before === "lower" && kind === "upper" && run >= 3);
+    changes += before === undefined || startsWord ? 0 : 1;
+    before = kind;
+    run = 1;
+  }
+  return changes >= MOST_CHANGES || /\d{10}/u.test(text);
+};
+
+const TOKEN = /[\p{L}\p{N}][\p{L}\p{N}_+=%~-]{9,}/gu;
+
+/**
+ * A private feed's text without its key: what its addresses hold of one, and whatever looks like a
+ * key by itself, since a feed can print one that none of the addresses known here has.
+ */
+export const withoutKeys = (text: string, keys: RegExp) =>
+  text
+    .replaceAll(keys, "…")
+    .replaceAll(TOKEN, (token) => (looksLikeKey(token) ? "…" : token));
