@@ -6,11 +6,14 @@ import * as Schema from "effect/Schema";
 import type * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
 
+import { CAN_LEAVE_OUT } from "./line-made.ts";
 import { DESCRIBES, REFUSES_UNTAKEN, written } from "./line-schema.ts";
 import type { Path } from "./line-schema.ts";
 import { taking } from "./line-taking.ts";
 import type { Json } from "./line-taking.ts";
-import { SHOWN, shown, started } from "./line-words.ts";
+import { hasTotals, readOf } from "./line-totals.ts";
+import type { ElseTotals } from "./line-totals.ts";
+import { SHOWN, started } from "./line-words.ts";
 import type { Literal, Said } from "./line-words.ts";
 
 /** The line of a call, from its input. */
@@ -56,7 +59,9 @@ const isLine = Schema.is(
 
 /** The line that a function's input holds its calls to; undefined unless `asked` made the input. */
 export const lineHeldTo = (ast: SchemaAST.AST) =>
-  (ast.checks ?? []).map(({ annotations }) => annotations?.[LINE]).find(isLine);
+  (ast.checks ?? [])
+    .map(({ annotations }) => annotations?.[LINE])
+    .findLast(isLine);
 
 /** Why a call to describe will be refused for its fields, beside its input as it was read. */
 const refusedFor = new WeakMap<object, string>();
@@ -68,33 +73,29 @@ type Reason<W extends string> = W extends "" ? never : Literal<W>;
 const clipped = (words: string) =>
   words.length <= SHOWN ? words : `${words.slice(0, SHOWN - 1)}…`;
 
-/**
- * The input of a function that asks the person, and the line they read. The input refuses, before
- * anyone is asked, a field the function does not take (as `takesOnly`), what `wrong` says no
- * approval helps, and a call whose line cannot show the person all of it. The gate can ask for the
- * line of such a call too, so `described`, the input of the describe function, takes it, and `line`
- * then says that it will be refused, and why:
- *
- * ```ts
- * const invite = asked(Schema.Struct({ … }), inviteLine);
- * export const inviteGuest = defineFunction({ …, input: invite.input });
- * export const describeInvite = describeContract({ ...inviteGuest, input: invite.described });
- * implementDescription(describeInvite, invite.line);
- * ```
- *
- * `wrong` answers with words of the worker's own, never the caller's: the failure repeats them, and
- * a failure is kept in traces.
- */
-export const asked = <I extends object, const W extends string = never>(
+/** What refuses a call that no approval helps, in the worker's own words. */
+type Wrong<I, W extends string> = (input: I) => (W & Reason<W>) | undefined;
+
+const askedFor = <I extends object, const W extends string>(
   struct: Schema.Codec<I, unknown>,
-  lineOf: LineOf<I>,
-  wrong?: (input: I) => (W & Reason<W>) | undefined
+  lineOf: (input: I) => ElseTotals | Said,
+  wrong: Wrong<I, W> | undefined,
+  canLeave: boolean
 ) => {
   const { codec, sent, untaken } = taking(struct);
+  const textOf = (input: I) => {
+    const says = lineOf(input);
+    if (hasTotals(says) && !canLeave) {
+      throw new Error(
+        "a line with elseTotals(…) can leave names out, which its contract has to say. Fix: askedWithTotals(<its struct>, <its line>) in place of asked"
+      );
+    }
+    return readOf(says);
+  };
   const read = (input: I): string => {
     const why = refusedFor.get(input) ?? wrong?.(input);
     return why === undefined
-      ? (shown(lineOf(input)) ?? `${REFUSED}it is too much to show you whole`)
+      ? (textOf(input) ?? `${REFUSED}it is too much to show you whole`)
       : clipped(`${REFUSED}${why}`);
   };
   const describes = SchemaGetter.transformEffect((call: Json) =>
@@ -130,11 +131,49 @@ export const asked = <I extends object, const W extends string = never>(
       Schema.makeFilter(
         (input: I) =>
           wrong?.(input) ??
-          (shown(lineOf(input)) !== undefined ||
+          (textOf(input) !== undefined ||
             `the person could not read all of what it does in the ${SHOWN} characters they are shown: do less in one call, or let them do it themselves`),
-        { [LINE]: read }
+        { [CAN_LEAVE_OUT]: canLeave, [LINE]: read }
       )
     ),
     line: read,
   };
 };
+
+/**
+ * The input of a function that asks the person, and the line they read. The input refuses, before
+ * anyone is asked, a field the function does not take (as `takesOnly`), what `wrong` says no
+ * approval helps, and a call whose line cannot show the person all of it. The gate can ask for the
+ * line of such a call too, so `described`, the input of the describe function, takes it, and `line`
+ * then says that it will be refused, and why:
+ *
+ * ```ts
+ * const invite = asked(Schema.Struct({ … }), inviteLine);
+ * export const inviteGuest = defineFunction({ …, input: invite.input });
+ * export const describeInvite = describeContract({ ...inviteGuest, input: invite.described });
+ * implementDescription(describeInvite, invite.line);
+ * ```
+ *
+ * `wrong` answers with words of the worker's own, never the caller's: the failure repeats them, and
+ * a failure is kept in traces.
+ */
+export const asked = <I extends object, const W extends string = never>(
+  struct: Schema.Codec<I, unknown>,
+  lineOf: LineOf<I>,
+  wrong?: Wrong<I, W>
+) => askedFor(struct, lineOf, wrong, false);
+
+/**
+ * The same for a function whose calls can name more than fits: `lineOf` answers with `elseTotals`, and
+ * where its full line has no room, the person reads the totals. Since such a line can leave names out,
+ * every call of the function runs only on an allow by someone who was shown the whole call, one that
+ * fits too. The input tells `requirePersonApproval` so.
+ */
+export const askedWithTotals = <
+  I extends object,
+  const W extends string = never,
+>(
+  struct: Schema.Codec<I, unknown>,
+  lineOf: (input: I) => ElseTotals | Said,
+  wrong?: Wrong<I, W>
+) => askedFor(struct, lineOf, wrong, true);

@@ -5,6 +5,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import { NeedsPersonApproval } from "./contract.ts";
 import type { describeContract, Reason } from "./contract.ts";
+import { canLeaveOut } from "./line-made.ts";
 import { approvedArguments, issue } from "./proofs/person-approved.ts";
 import type { ApprovalSpec } from "./proofs/person-approved.ts";
 import { freshNonce, receiptKey, verifies } from "./receipt-key.ts";
@@ -27,7 +28,7 @@ const WORDS: Record<Reason, string> = {
   arguments_unreadable:
     "Its arguments as they arrived cannot be compared with what the person approved.",
   not_shown_in_full:
-    "This call holds more than approval-gate's excerpt shows (strings up to 256 characters, 64 levels deep, values under credential names hidden), and no allow says the person was shown all of it. It has to be allowed where the whole call is shown, with nothing hidden, in a deployment that gives this worker the gate's receipt key, or asked again with shorter, plainer arguments.",
+    "This call holds more than approval-gate's excerpt shows (strings up to 256 characters, 64 levels deep, values under credential names hidden), or its function's line can leave names out, and no allow says the person was shown all of it. It has to be allowed where the whole call is shown, such as Inbox's decision page, with nothing hidden, in a deployment that gives this worker the gate's receipt key. Where only the excerpt was too short, it can be asked again with shorter, plainer arguments.",
   gate_unavailable:
     "approval-gate did not answer, so nothing is approved; try again.",
   receipt_unsigned:
@@ -146,9 +147,18 @@ export const shownInFull = (value: unknown, depth = 0): boolean => {
   return true;
 };
 
-/** What a consume adds for a call that holds more than the gate's card shows. */
-const askedWhole = (value: Schema.Json): { readonly shown_whole?: true } =>
-  shownInFull(value) ? {} : { shown_whole: true };
+/**
+ * What a consume adds where the person could have been shown less than all of a call: every call of a
+ * function whose line can leave names out, and one that holds more than the gate's card shows.
+ */
+const askedWhole = (
+  spec: ApprovalSpec,
+  sent: Schema.Json
+): { readonly shown_whole?: true } =>
+  shownInFull(sent) &&
+  (spec.json === undefined || !canLeaveOut(spec.json.input.ast))
+    ? {}
+    : { shown_whole: true };
 
 /** Whether an approved answer covers what was asked: a gate that does not know says nothing. */
 const coversWhole = (
@@ -237,8 +247,8 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     if (Option.isNone(payload)) {
       return yield* refuse("arguments_unreadable");
     }
-    // More than the card shows: only an allow by someone shown the call whole covers it.
-    const whole = askedWhole(payload.value);
+    // More than the line or the card may show: only an allow by someone shown the call whole covers it.
+    const whole = askedWhole(spec, payload.value);
     // The handler was given the same payload decoded, so this decode only fails on a contract
     // passed by mistake; it refuses before the receipt is taken.
     const approved = approvedArguments(spec, payload.value);
