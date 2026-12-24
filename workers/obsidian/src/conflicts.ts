@@ -15,11 +15,12 @@ import {
   blobAt,
   commitTree,
   conflictRef,
-  hadSince,
+  filesOf,
   headOf,
   isAncestor,
   mergeOf,
   pathsAt,
+  treeOf,
 } from "./repository.ts";
 import type { Author } from "./repository.ts";
 
@@ -76,14 +77,14 @@ export const conflictsOf = (dir: string) =>
         });
         continue;
       }
-      const paths =
-        head === undefined ? [] : (yield* mergeOf(dir, head, commit)).paths;
-      // One that clashes with nothing any more and has nothing left to bring: the device sent it
-      // all again, and it landed.
+      const merged =
+        head === undefined ? undefined : yield* mergeOf(dir, head, commit);
+      const paths = merged?.paths ?? [];
+      // One that clashes with nothing any more and would change nothing: it landed another way.
       if (
         head !== undefined &&
         paths.length === 0 &&
-        (yield* hadSince(dir, head, commit)).open.length === 0
+        merged?.tree === (yield* treeOf(dir, head))
       ) {
         yield* git(dir, ["update-ref", "-d", conflictRef(conflict)], {
           accept: [1],
@@ -122,10 +123,9 @@ const besides = (path: string, conflict: string, taken: readonly string[]) => {
 /**
  * Lands a conflict with a choice per conflicting path: the merge of main and the write, with
  * each conflicting path set as chosen. A note whose name is a folder on the other side is kept
- * beside that folder when its side is chosen. What the write changed besides those paths comes
- * along, except where main has had it since: a device sends those files again on their own, and
- * what became of them after that stays. Answers the paths as they are now. Run it inside
- * `exclusively`.
+ * beside that folder when its side is chosen. What an agent's or a hand's change had besides those
+ * paths comes along; a device's waits without them (`landCommit`). Answers the paths as they are
+ * now. Run it inside `exclusively`.
  */
 export const resolveConflict = (
   dir: string,
@@ -155,7 +155,14 @@ export const resolveConflict = (
     const tree = yield* Effect.gen(function* buildTree() {
       yield* git(dir, ["read-tree", merged.tree], { env });
       const lines: string[] = [];
-      for (const path of merged.paths) {
+      // A note that stopped clashing after it was shown would come along by itself: a choice to
+      // keep the vault's version of it, or another text, still holds.
+      const kept = (yield* filesOf(dir, commit)).filter(
+        (path) =>
+          !merged.paths.includes(path) &&
+          (chosen.get(path)?.keep ?? "write") !== "write"
+      );
+      for (const path of [...merged.paths, ...kept]) {
         const choice = chosen.get(path);
         const side = choice?.keep === "write" ? commit : head;
         const ours = displaced(path, side);
@@ -178,16 +185,6 @@ export const resolveConflict = (
           lines.push(`100644 ${blob}\t${to}`);
         }
         settled.push(blob === undefined ? (from ?? path) : to);
-      }
-      for (const path of (yield* hadSince(dir, head, commit)).had) {
-        if (!chosen.has(path)) {
-          const blob = yield* blobAt(dir, head, path);
-          lines.push(
-            blob === undefined
-              ? `0 ${"0".repeat(40)}\t${path}`
-              : `100644 ${blob}\t${path}`
-          );
-        }
       }
       yield* git(dir, ["update-index", "-z", "--index-info"], {
         env,

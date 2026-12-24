@@ -39,6 +39,13 @@ export const devicesOf = (dir: string) =>
     })
   );
 
+/** The plugin's name on the engine (plugin/src/engine.ts), with the device's id. */
+const PLUGIN = /^obsidian-device-(?<device>.+)$/u;
+
+/** The device a call comes from, by the engine's name for its worker; undefined for any other. */
+export const deviceOf = (caller: string | undefined) =>
+  PLUGIN.exec(caller ?? "")?.groups?.device;
+
 /** What a device calls itself, or its id while it has not said. */
 export const deviceName = (dir: string, device: string) =>
   devicesOf(dir).pipe(

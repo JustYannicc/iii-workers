@@ -81,7 +81,7 @@ export const connectEngine = (options: {
     resolve: async (input) =>
       await sdk.call<typeof input, Awaited<ReturnType<Resolve>>>({
         function_id: "obsidian::conflicts::resolve",
-        payload: { ...input, device: options.device },
+        payload: input,
       }),
     url: options.url,
   };

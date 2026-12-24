@@ -302,8 +302,6 @@ const merging = (
   gitFields(
     dir,
     [
-      "-c",
-      `merge.renames=${renames}`,
       "merge-tree",
       "--write-tree",
       "-z",
@@ -314,7 +312,14 @@ const merging = (
       head,
       commit,
     ],
-    { accept: [1] }
+    {
+      accept: [1],
+      env: {
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "merge.renames",
+        GIT_CONFIG_VALUE_0: renames,
+      },
+    }
   ).pipe(
     Effect.map(([tree = "", ...paths]) => ({
       paths: [...new Set(paths)],
@@ -336,63 +341,147 @@ export const mergeOf = (dir: string, head: string, commit: string) =>
       : yield* merging(dir, head, commit, "false");
   });
 
-/** Each file Git's raw output says was changed, with its new blob (all zeros: deleted). */
-const rawChanges = (fields: readonly string[]) => {
-  const changes: { readonly blob: string; readonly path: string }[] = [];
-  let blob: string | undefined;
-  for (const field of fields) {
-    if (blob === undefined) {
-      blob = /^:\d+ \d+ [0-9a-f]+ (?<to>[0-9a-f]+) [A-Z]/u.exec(field)?.groups
-        ?.to;
-    } else {
-      changes.push({ blob, path: field });
-      blob = undefined;
+/** The files `commit` changes, by the names it has for them. */
+export const filesOf = (dir: string, commit: string) =>
+  gitFields(dir, [
+    "diff-tree",
+    "-r",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    `${commit}^`,
+    commit,
+  ]);
+
+/** A commit on `commit`'s parent with only its changes to `files`, or itself when that is all. */
+const withOnly = (
+  dir: string,
+  commit: string,
+  files: readonly string[],
+  author: Author
+) =>
+  Effect.gen(function* withOnlyEffect() {
+    if (files.length === (yield* filesOf(dir, commit)).length) {
+      return commit;
     }
-  }
-  return changes;
+    const base = yield* gitText(dir, ["rev-parse", `${commit}^`]);
+    const index = nodePath.join(dir, ".git", `obsidian-index-${randomUUID()}`);
+    const env = { GIT_INDEX_FILE: index };
+    const tree = yield* Effect.gen(function* takeFiles() {
+      yield* git(dir, ["read-tree", base], { env });
+      const lines: string[] = [];
+      for (const file of files) {
+        const blob = yield* blobAt(dir, commit, file);
+        lines.push(
+          blob === undefined
+            ? `0 ${"0".repeat(40)}\t${file}\0`
+            : `100644 ${blob}\t${file}\0`
+        );
+      }
+      yield* git(dir, ["update-index", "-z", "--index-info"], {
+        env,
+        input: lines.join(""),
+      });
+      return yield* gitText(dir, ["write-tree"], { env });
+    }).pipe(
+      Effect.ensuring(
+        Effect.promise(async () => {
+          await rm(index, { force: true });
+        })
+      )
+    );
+    const message = yield* gitText(dir, ["log", "-1", "--format=%B", commit]);
+    return yield* commitTree(dir, tree, [base], message, author);
+  });
+
+/** What Git puts after the name of a note that met a folder of its name: `~` and a commit. */
+const DISPLACED = /~[0-9a-f]{40}$/u;
+
+/** The files of a write that a conflicting path is about: its note, or all in a folder of the name. */
+const about = (path: string, files: readonly string[]) => {
+  const name = path.replace(DISPLACED, "");
+  return files.filter(
+    (file) =>
+      file === name || (DISPLACED.test(path) && file.startsWith(`${name}/`))
+  );
 };
 
-const RAW = ["-r", "--raw", "-z", "--no-renames", "--no-abbrev"];
+/**
+ * Of a device's push that conflicts, the part that waits: only the files that clash, each by
+ * itself, as a commit of their own. The device holds those and sends the others again, so nothing
+ * but them may come along when the conflict is settled, however much later. Without a file to go
+ * by, all of it waits.
+ */
+const clashingOnly = (
+  dir: string,
+  head: string,
+  commit: string,
+  paths: readonly string[],
+  author: Author
+) =>
+  Effect.gen(function* clashingOnlyEffect() {
+    const files = yield* filesOf(dir, commit);
+    const named = paths.map((path) => about(path, files));
+    const clashing = new Set<string>();
+    if (named.every((each) => each.length > 0)) {
+      for (const each of named) {
+        // One that lands alone, such as a change to a note renamed on the other side, only looked
+        // like a clash beside another.
+        const alone = yield* withOnly(dir, commit, each, author);
+        const merged = yield* merging(dir, head, alone, "true");
+        if (merged.paths.length > 0) {
+          for (const file of each) {
+            clashing.add(file);
+          }
+        }
+      }
+    }
+    const waits = clashing.size > 0 ? [...clashing] : files;
+    return {
+      commit: yield* withOnly(dir, commit, waits, author),
+      paths: waits,
+    };
+  });
+
+/** The part of a device's push that was kept waiting, by the conflict's id: kept after it is settled. */
+const waitedRef = (id: string) => `refs/waited/${id}`;
 
 /**
- * What `commit` changes, by whether main has already had it since the revision it was made on: sent
- * again and landed on its own, whatever became of it after.
+ * What a device is told of a push that conflicted before, when it asks again: undefined when it
+ * never did. The files wait, or were settled meanwhile and are taken as they are now; when they
+ * clash with nothing any more, no file is named and the device sends them all again.
  */
-export const hadSince = (dir: string, head: string, commit: string) =>
-  Effect.gen(function* hadSinceEffect() {
-    const base = `${commit}^`;
-    const made = rawChanges(
-      yield* gitFields(dir, ["diff-tree", ...RAW, base, commit])
-    );
-    const landed = new Set(
-      rawChanges(
-        yield* gitFields(dir, [
-          "log",
-          "-m",
-          "--format=",
-          ...RAW,
-          `${base}..${head}`,
-        ])
-      ).map(({ blob, path }) => `${blob} ${path}`)
-    );
-    const had: string[] = [];
-    const open: string[] = [];
-    for (const { blob, path } of made) {
-      (landed.has(`${blob} ${path}`) ? had : open).push(path);
+export const waitedOf = (dir: string, head: string, commit: string) =>
+  Effect.gen(function* waitedOfEffect() {
+    const conflict = conflictId(commit);
+    const part = yield* refOf(dir, waitedRef(conflict));
+    if (part === undefined) {
+      return;
     }
-    return { had, open };
+    const holds =
+      (yield* isAncestor(dir, part, head)) ||
+      (yield* mergeOf(dir, head, part)).paths.length > 0;
+    return {
+      commit: part,
+      conflict,
+      head,
+      paths: holds ? yield* filesOf(dir, part) : [],
+      status: "conflict",
+    } satisfies Landing;
   });
 
 /**
  * Lands `commit` on main: nothing to do when main has it, a fast-forward when main is in its
  * history, else a merge with both as parents. A conflicting merge lands nothing and keeps the
  * commit on refs/conflicts/<id>; a commit that lands drops any conflict it was kept as. Moves main
- * only; the folder follows with `followMain` (folder.ts). Run it inside `exclusively`.
+ * only; the folder follows with `followMain` (folder.ts). `resent` says that whoever wrote it sends
+ * again what does not clash, so only what does is kept. Run it inside `exclusively`.
  */
 export const landCommit = (
   dir: string,
   commit: string,
-  author: Author
+  author: Author,
+  resent = false
 ): Effect.Effect<Landing, GitFailed> =>
   Effect.gen(function* landCommitEffect() {
     const head = yield* headOf(dir);
@@ -415,14 +504,14 @@ export const landCommit = (
     }
     const merged = yield* mergeOf(dir, head, commit);
     if (merged.paths.length > 0) {
-      yield* git(dir, ["update-ref", conflictRef(conflict), commit]);
-      return {
-        commit,
-        conflict,
-        head,
-        paths: merged.paths,
-        status: "conflict",
-      };
+      const waits = resent
+        ? yield* clashingOnly(dir, head, commit, merged.paths, author)
+        : { commit, paths: merged.paths };
+      yield* git(dir, ["update-ref", conflictRef(conflict), waits.commit]);
+      if (resent) {
+        yield* git(dir, ["update-ref", waitedRef(conflict), waits.commit]);
+      }
+      return { ...waits, conflict, head, status: "conflict" };
     }
     const merge = yield* commitTree(
       dir,
@@ -446,8 +535,10 @@ export const fileAt = (dir: string, commit: string, path: string) =>
     Effect.map(({ exit, stdout }) => (exit === 0 ? stdout : undefined))
   );
 
-/** The blob id of `path` at `commit`, or undefined. */
+/** The blob id of the file `path` at `commit`, or undefined, also where it is a folder's name. */
 export const blobAt = (dir: string, commit: string, path: string) =>
-  gitText(dir, ["rev-parse", "--verify", "-q", `${commit}:${path}`], {
-    accept: [1, 128],
-  }).pipe(Effect.map((oid) => (oid === "" ? undefined : oid)));
+  gitText(dir, ["ls-tree", "-z", commit, "--", path], { accept: [128] }).pipe(
+    Effect.map(
+      (entry) => /^\d+ blob (?<oid>[0-9a-f]+)\t/u.exec(entry)?.groups?.oid
+    )
+  );
