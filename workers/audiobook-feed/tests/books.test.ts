@@ -9,7 +9,7 @@ import {
   ServiceRefused,
 } from "audible/contracts";
 import { getAccount } from "connect/contracts";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { call, implement, memoryState, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
@@ -724,11 +724,19 @@ test("an import over a book that was taken out hands it back", async () => {
         files: [{ bucket: "media", key: "other.mp3" }],
         title: "Another edition",
       });
-      return { after, before };
+      // What it handed back goes in again, but for what storage says of each file.
+      assert.ok(after.before !== undefined);
+      const [file] = after.before.files;
+      assert.ok(file !== undefined);
+      const { bytes: _bytes, content_type: _type, ...named } = file;
+      yield* call(removeBook, { asin: before.asin });
+      const back = yield* call(importBook, { ...after.before, files: [named] });
+      return { after, back, before };
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  const { after, before } = result.success;
+  const { after, back, before } = result.success;
+  assert.deepEqual(back.book, before.book);
   assert.equal(before.before, undefined);
   assert.deepEqual(after.before, before.book);
   assert.equal(after.book?.title, "Another edition");
@@ -1076,17 +1084,13 @@ test("a book taken out stays out of the sync, is handed back, and keeps its file
   const result = await run(
     Effect.gen(function* removing() {
       yield* call(addBook, { asin: "B000000003" });
-      const refused = yield* Effect.flip(
-        call(removeBook, { asin: "B000000003", delete_files: true })
-      );
       const removed = yield* call(removeBook, { asin: "B000000003" });
       const synced = yield* call(sync, {});
-      return { refused, removed, synced };
+      return { removed, synced };
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  const { refused, removed, synced } = result.success;
-  assert.match(refused.message, /deletes no files/u);
+  const { removed, synced } = result.success;
   assert.equal(removed.status, "skipped");
   assert.equal(removed.book?.files.length, 1);
   assert.deepEqual(synced.started, []);
@@ -1544,7 +1548,10 @@ test("a write refuses a field it does not take, by its name", () => {
   const read = Schema.decodeUnknownSync;
   const refused = [
     [() => read(addBook.input)({ asin, force: true }), "force"],
-    [() => read(removeBook.input)({ asin, purge: true }), "purge"],
+    [
+      () => read(removeBook.input)({ asin, delete_files: true }),
+      "delete_files",
+    ],
     [
       () =>
         read(importBook.input)({
@@ -1560,6 +1567,39 @@ test("a write refuses a field it does not take, by its name", () => {
   ] as const;
   for (const [asking, field] of refused) {
     assert.throws(asking, new RegExp(`it takes no field ${field}`, "u"));
+  }
+});
+
+test("an import takes a date for every day there is, and for no other", () => {
+  const files = [{ bucket: "media", key: "one.mp3" }];
+  const read = Schema.decodeUnknownOption(importBook.input);
+  const takes = (added_at: string) =>
+    Option.isSome(read({ added_at, asin: "B000000003", files, title: "One" }));
+  const DAY = 24 * 60 * 60 * 1000;
+  // A century that is no leap year, one that is, and the years around both.
+  for (const [from, to] of [
+    ["1896-01-01", "1905-01-01"],
+    ["1996-01-01", "2029-01-01"],
+  ] as const) {
+    for (let at = Date.parse(from); at < Date.parse(to); at += DAY) {
+      const date = new Date(at).toISOString();
+      assert.ok(takes(date), date);
+    }
+  }
+  for (const day of [
+    "2026-02-29",
+    "2026-02-31",
+    "1900-02-29",
+    "2026-04-31",
+    "2026-06-31",
+    "2026-09-31",
+    "2026-11-31",
+    "2026-01-32",
+    "2026-13-01",
+    "2026-00-10",
+    "2026-05-00",
+  ]) {
+    assert.equal(takes(`${day}T00:00:00Z`), false, day);
   }
 });
 

@@ -195,6 +195,10 @@ test("a book says its authors, chapters and length, and leaves out what is not k
   assert.match(detailsOf(parts), /3 chapters · 1 h · Added /u);
   assert.match(detailsOf(HARBOUR), /^Ada Author · 1 chapter · Added /u);
   assert.equal(
+    detailsOf(book(ASIN, "Undated", "2026-13-01T00:00:00Z")),
+    "Ada Author · 1 chapter"
+  );
+  assert.equal(
     detailsOf({ asin: ASIN, has_token: false, status: "copying", title: "T" }),
     ""
   );
