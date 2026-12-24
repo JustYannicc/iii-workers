@@ -466,6 +466,78 @@ for (const { from, to } of PAIRS) {
   });
 }
 
+test("a question of a kind nobody here knows is not half undone", async () => {
+  const { now, on } = draft({
+    items: [
+      {
+        itemId: "a1",
+        questionItem: { question: { grading: GRADED, moodQuestion: {} } },
+      },
+    ],
+  });
+  const change = {
+    asks_now: null,
+    item_id: "a1",
+    item_kind_now: "question" as const,
+    item_title_now: null,
+  };
+  const input = { ...on, published_now: false, title_now: "Capitals" };
+  const changed = await allowed(batchUpdateAny, {
+    ...input,
+    requests: [{ ...change, ...toText }],
+  });
+  assert.equal(changed.failure, undefined, changed.failure?.message);
+  const after = now();
+  const [before = null] = changed.success?.before ?? [];
+  const back = await allowed(untyped(batchUpdateAny), {
+    ...input,
+    requests: [
+      {
+        ...asObject(givenBack(before, ["a1"])),
+        ...change,
+        asks_now: "short_answer",
+      },
+    ],
+  });
+  assert.equal(back.failure?._tag, "CallFailed");
+  assert.deepEqual(now(), after);
+});
+
+test("a short answer becomes checkboxes in one line, with ordinary choices", async () => {
+  const line = await lineOf(describeBatchUpdateAny, {
+    account: "work",
+    id: "1FAIpQL_guests",
+    published_now: true,
+    requests: [
+      {
+        asks_now: "short_answer",
+        item_id: "a1",
+        item_kind_now: "question",
+        item_title_now: "How was your stay with us this year?",
+        updateItem: {
+          item: {
+            questionItem: {
+              question: {
+                choiceQuestion: {
+                  options: ["Good", "Fair", "Bad"].map((value) => ({ value })),
+                  type: "CHECKBOX",
+                },
+              },
+            },
+          },
+          location: { index: 0 },
+          updateMask: "questionItem.question.choiceQuestion",
+        },
+      },
+    ],
+    title_now: "Guest feedback",
+  });
+  assert.equal(
+    line,
+    'Change the Google Form "Guest feedback" (…guests) (PUBLISHED): change no. 1 "How was your stay wit…" (36) FROM short answer TO checkboxes: any of "Good" / "Fair" / "Bad" (may lose its grading and answer rule; given answers may not fit). As account "work"'
+  );
+});
+
 test("every change of kind says from what to what, and what may go", async () => {
   const lines = await linesOf(
     describeBatchUpdateAny,
