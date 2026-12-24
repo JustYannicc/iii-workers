@@ -8,6 +8,7 @@ import { stateGet, stateSwap } from "iii-effect/state";
 import { readDue, readPlace } from "./changes-record.ts";
 import type { Due, Place } from "./changes-record.ts";
 import { PollFailed } from "./changes-shapes.ts";
+import type { Owner } from "./owner.ts";
 
 /** Where key `at`'s cursor is kept; its due list is beside it, at `<that>#due`. */
 export const recordKeyOf = (key: string, at: string) =>
@@ -54,6 +55,8 @@ export const unwrittenCode = (written: "lost" | "failed") =>
 /** A key's records as a look found them, and how it writes them. */
 export interface Records {
   readonly cursor: string | undefined;
+  /** The account the cursor was read from, when a poll said. */
+  readonly owner: Owner | undefined;
   readonly due: Due;
   /** Writes the due list, planned from the cursor as this look last wrote or read it. */
   readonly saveDue: Write<Due>;
@@ -143,6 +146,7 @@ export const recordsIn = (scope: string) => {
       const writePlace = writer(placeKey, storedPlace.value, cursorVersion);
       return {
         cursor: place.value?.cursor,
+        owner: place.value?.owner,
         // A due list planned from an older cursor (the cursor moved and the list was not emptied
         // after it) holds only what is behind this cursor: the look starts it afresh.
         due: plannedFrom === cursorVersion ? (owed.value ?? {}) : {},
