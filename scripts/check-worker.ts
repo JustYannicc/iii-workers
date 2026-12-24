@@ -2,6 +2,7 @@
 // permission and skill conventions, and ours. The rules are in worker-shape.ts and worker-docs.ts.
 //   pnpm check:worker            every folder in workers/
 //   pnpm check:worker hello      one
+//   pnpm check:worker --only a b   reads every folder, and reports only what names one of these
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -766,9 +767,16 @@ const checkWorker = async (folder: string): Promise<string[]> => {
 };
 
 // A folder name, or its path (`workers/notes`, `workers/notes/`).
-const given = process.argv
+const named = process.argv
   .slice(2)
+  .filter((arg) => arg !== "--only")
   .map((arg) => arg.replace(/^(?:\.\/)?workers\//u, "").replace(/\/$/u, ""));
+const only = process.argv[2] === "--only" ? named : undefined;
+if (only?.length === 0) {
+  console.error("Usage: pnpm check:worker --only <worker>…");
+  process.exit(2);
+}
+const given = only === undefined ? named : [];
 // Folders git tracks, and new ones with a manifest: a folder left with only ignored files
 // (node_modules) is no worker.
 const tracked = execFileSync("git", ["ls-files", "workers"], {
@@ -813,7 +821,7 @@ const allowedBefore = (): Allowed => {
 // Across the repository, not one worker: lint directives a formatter may have pushed down, and
 // baseline entries for workers that are gone, and names on the list of layers without a backend
 // that are no layer.
-const problems = [
+const everyProblem = [
   ...results.flat(),
   ...(given.length > 0
     ? []
@@ -853,6 +861,15 @@ const problems = [
         ...grownAllowed(allowed, allowedBefore()),
       ]),
 ];
+/** Whether a problem names one of these workers, by its folder, its name or a function's id. */
+const names = (problem: string, workers: readonly string[]) => {
+  const words = new Set(problem.split(/[^\w-]+/u));
+  return workers.some((worker) => words.has(worker));
+};
+const problems =
+  only === undefined
+    ? everyProblem
+    : everyProblem.filter((problem) => names(problem, only));
 // On every run: the writes on main that reach another person or spend money and still say nothing
 // of it, which run on a plain guard until their workers mark them.
 console.log(
@@ -867,8 +884,9 @@ if (problems.length > 0) {
   );
   process.exit(1);
 }
+const judged = only ?? folders;
 console.log(
-  folders.length === 1
-    ? `${folders[0]} keeps the agreed shape.`
-    : `${folders.length} workers keep the agreed shape.`
+  judged.length === 1
+    ? `${judged[0]} keeps the agreed shape.`
+    : `${judged.length} workers keep the agreed shape.`
 );

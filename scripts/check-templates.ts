@@ -1,6 +1,7 @@
 // The proof that a new worker starts correct: scaffold one worker and one service from the
 // templates, exactly as a thread would, and run every check on the untouched copies. If a
 // template or a scaffold script drifts from the conventions, this fails before anyone copies it.
+// It judges the copies alone: the rest of the repository is for `pnpm check` and `pnpm check:worker`.
 // The copies are removed afterwards, and the lockfile and README put back.
 //   pnpm check:templates
 import { execFileSync } from "node:child_process";
@@ -8,29 +9,30 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { OXLINT_FLAGS } from "./lint-counts-core.ts";
 import { helperFirst, optOutReason } from "./trace-payloads.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const WORKER = "probe-worker";
 const SERVICE = "probe-service";
+const COPIES = [`workers/${WORKER}`, `workers/${SERVICE}`];
 // What scaffolding and the checks write besides the two folders.
 const RESTORED = ["pnpm-lock.yaml", "README.md"];
 
+// What is running, so a failure can name it.
+let step = "";
+const begin = (what: string) => {
+  step = what;
+  console.log(`\n$ ${what}`);
+};
 const run = (command: string, ...args: string[]) => {
-  console.log(`\n$ ${[command, ...args].join(" ")}`);
+  begin([command, ...args].join(" "));
   execFileSync(command, args, { cwd: root, stdio: "inherit" });
 };
 
 const dirty = execFileSync(
   "git",
-  [
-    "status",
-    "--porcelain",
-    "--",
-    ...RESTORED,
-    `workers/${WORKER}`,
-    `workers/${SERVICE}`,
-  ],
+  ["status", "--porcelain", "--", ...RESTORED, ...COPIES],
   { cwd: root, encoding: "utf-8" }
 );
 if (dirty.trim() !== "") {
@@ -47,6 +49,7 @@ try {
   run("pnpm", "new-worker", WORKER, "Probes that a new worker starts correct.");
   run("pnpm", "new-service", SERVICE, "Probe Service");
   // A copy is a new worker: its payloads start off, whatever its template says of its own.
+  begin("trace payloads are off in the copies");
   for (const folder of [WORKER, SERVICE]) {
     const entry = readFileSync(
       path.join(root, "workers", folder, "src", "index.ts"),
@@ -59,9 +62,12 @@ try {
       throw new Error("payloads on in a copy");
     }
   }
-  run("pnpm", "check");
+  // What `pnpm check` runs, on the copies.
+  run("pnpm", "exec", "ultracite", "check", ...OXLINT_FLAGS, ...COPIES);
+  run("node", "scripts/lint-counts.ts", "--in", ...COPIES);
   // check:public reads git's objects: the copies, staged in an index of this run's own, are read
   // as they would be committed, and the checkout's own index is left alone.
+  begin("git add, in an index of its own");
   indexDir = mkdtempSync(path.join(tmpdir(), "templates-"));
   const index = path.join(indexDir, "index");
   copyFileSync(
@@ -75,11 +81,10 @@ try {
     index
   );
   const staged = { ...process.env, GIT_INDEX_FILE: index };
-  execFileSync(
-    "git",
-    ["add", "-A", "--", ...RESTORED, `workers/${WORKER}`, `workers/${SERVICE}`],
-    { cwd: root, env: staged }
-  );
+  execFileSync("git", ["add", "-A", "--", ...RESTORED, ...COPIES], {
+    cwd: root,
+    env: staged,
+  });
   // The template job checks out one commit, so origin/main is absent. Use the source commit's
   // pins explicitly, and check only what the scaffold changed against it: the copies and the
   // files it restores. The rest of the tree is the static job's, against the merge base's pins,
@@ -96,15 +101,16 @@ try {
       "the scaffold changed no file: nothing for check:public to read"
     );
   }
-  console.log(
-    `\n$ pnpm check:public --staged <${changed.length} files the scaffold changed> --since HEAD`
+  begin(
+    `pnpm check:public --staged <${changed.length} files the scaffold changed> --since HEAD`
   );
   execFileSync(
     "pnpm",
     ["check:public", "--staged", ...changed, "--since", "HEAD"],
     { cwd: root, env: staged, stdio: "inherit" }
   );
-  run("pnpm", "check:worker");
+  // Every worker is read, since some rules compare them; only what names a copy counts here.
+  run("node", "scripts/check-worker.ts", "--only", WORKER, SERVICE);
   run("pnpm", "check:runners");
   for (const folder of [WORKER, SERVICE]) {
     // tsc, and tsrs with Effect's diagnostics beside it, as pnpm typecheck runs them.
@@ -115,8 +121,12 @@ try {
   // The README generator lists the copies like any worker.
   run("pnpm", "readme");
   run("node", "scripts/readme.ts", "--check");
-} catch {
+} catch (error) {
   failed = true;
+  // A command that failed has said why itself; an error thrown here has not.
+  if (error instanceof Error && !("status" in error)) {
+    console.error(`\n${error.message}`);
+  }
 } finally {
   if (indexDir !== undefined) {
     rmSync(indexDir, { force: true, recursive: true });
@@ -135,7 +145,7 @@ try {
 }
 if (failed) {
   console.error(
-    "\nA fresh copy of a template is not green. Fix the template (workers/greeter, workers/sample-service) or the scaffold (scripts/new-worker.ts, new-service.ts, scaffold.ts), not the copy."
+    `\ncheck:templates failed at: ${step}\nWhere its output names workers/${WORKER} or workers/${SERVICE}, fix the template (workers/greeter, workers/sample-service) or the scaffold (scripts/new-worker.ts, new-service.ts, scaffold.ts), not the copy.`
   );
   process.exit(1);
 }
