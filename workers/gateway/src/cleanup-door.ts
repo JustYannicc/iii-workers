@@ -247,7 +247,7 @@ export const cleanupDoor = (
             return;
           }
           if (body === undefined) {
-            res.setHeader("connection", "close");
+            // The connection stays, so Node reads the rest away and the caller gets to the answer.
             refuse(res, TOO_LARGE);
             return;
           }

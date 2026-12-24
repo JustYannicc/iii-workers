@@ -212,6 +212,48 @@ test("the key is checked by the proxy, and a refused one is remembered", async (
   });
 });
 
+test("a key the proxy cannot check gets no clean-up", async () => {
+  await withCleanup({ proxyBroken: true }, async ({ asked, port }) => {
+    const answer = await post(port, voiceInk(""));
+    assert.equal(answer.status, 503);
+    assert.equal(codeOf(answer.text), "key_unchecked");
+    assert.equal(answer.retryAfter, "10");
+    assert.deepEqual(asked, []);
+  });
+});
+
+test("a key gets 60 clean-ups a minute, then is told when to come back", async () => {
+  await withCleanup({}, async ({ asked, port }) => {
+    for (let round = 0; round < 60; round += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- counted one after another.
+      const answer = await post(port, voiceInk(""));
+      assert.equal(answer.status, 200);
+    }
+    const answer = await post(port, voiceInk(""));
+    assert.equal(answer.status, 429);
+    assert.equal(codeOf(answer.text), "rate_limited");
+    assert.ok(Number(answer.retryAfter) > 0);
+    assert.equal(asked.length, 60);
+  });
+});
+
+test("a clean-up that is too large hears so, and reaches nobody", async () => {
+  await withCleanup({}, async ({ asked, port, reached }) => {
+    for (const megabytes of [2, 20]) {
+      const context = "x".repeat(megabytes * 1024 * 1024);
+      // oxlint-disable-next-line no-await-in-loop -- one after another on one door.
+      const answer = await post(port, {
+        model: "voice-cleanup",
+        messages: [{ content: `${context}${RAW}`, role: "user" }],
+      });
+      assert.equal(answer.status, 413);
+      assert.equal(codeOf(answer.text), "request_too_large");
+    }
+    assert.deepEqual(asked, []);
+    assert.deepEqual(reached(), []);
+  });
+});
+
 test("a caller that hangs up ends the wait, and its turn says so", async () => {
   const events = await withCleanup(
     { voice: () => Effect.never },

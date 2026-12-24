@@ -4,10 +4,22 @@ import type { IncomingMessage } from "node:http";
 
 import { Option, Schema } from "effect";
 
-import { bodyLimit } from "./request-body.ts";
-
 /** The one model name the front door answers itself, through iii's `voice` worker. */
 export const CLEANUP_MODEL = "voice-cleanup";
+
+/**
+ * How much of a request is held to find its model, before any key is checked. A dictation with its
+ * context is far smaller, and a chat that names no model by then goes on to the proxy.
+ */
+export const PEEK_LIMIT = 1024 * 1024;
+
+/** The name as a person may type it, with an effort as the proxy takes one: `Voice-Cleanup(high)`. */
+const isOurs = (name: string | undefined) =>
+  name !== undefined &&
+  name
+    .replace(/\([^()]*\)\s*$/u, "")
+    .trim()
+    .toLowerCase() === CLEANUP_MODEL;
 
 /** The door's name with every character escaped is shorter; a longer string is not it. */
 const MOST_NAME = 128;
@@ -45,7 +57,7 @@ const modelReader = () => {
     if (depth === 1) {
       last = Option.getOrUndefined(decodeString(`"${text}"`));
       if (key === "model") {
-        ours = last === CLEANUP_MODEL;
+        ours = isOurs(last);
       }
     }
   };
@@ -95,7 +107,7 @@ export const peekModel = (
   let ours: boolean | undefined;
 
   const readable = () => {
-    while (req.readableLength > 0 && ours !== false && size <= bodyLimit) {
+    while (req.readableLength > 0 && ours !== false && size <= PEEK_LIMIT) {
       const chunk: unknown = req.read();
       if (!Buffer.isBuffer(chunk)) {
         break;
@@ -105,7 +117,7 @@ export const peekModel = (
       ours ??= read(chunk);
     }
     const whole = req.complete && req.readableLength === 0;
-    if (!whole && ours !== false && size <= bodyLimit) {
+    if (!whole && ours !== false && size <= PEEK_LIMIT) {
       return;
     }
     req.off("readable", readable);
@@ -113,7 +125,7 @@ export const peekModel = (
     // Before the stream's end is said, bytes can still be put back.
     req.unshift(body);
     if (ours === true) {
-      known(true, size <= bodyLimit ? body : undefined);
+      known(true, size <= PEEK_LIMIT ? body : undefined);
     } else {
       known(false);
     }

@@ -1,11 +1,12 @@
 // The front door with dictation clean-up, a stand-in for iii's voice worker, and a stand-in proxy
 // that keeps every byte it was sent.
+import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import type { Socket } from "node:net";
 import { gzipSync } from "node:zlib";
 
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Logger, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import type { WideEvent } from "evlog";
 import type { CallFailed } from "iii-effect";
@@ -21,6 +22,7 @@ import {
 import type { KeyCap } from "../src/cap-settings.ts";
 import { frontDoorWith } from "../src/front-door.ts";
 import { conversation, turnLive } from "../src/turns.ts";
+import { RAW } from "./cleanup-apps.ts";
 import type { Body } from "./cleanup-apps.ts";
 import { doorBeside, freePort } from "./door-fixture.ts";
 import { KEYS, raw } from "./limits-door-fixture.ts";
@@ -63,7 +65,7 @@ const Bound = Schema.Struct({ port: Schema.Int });
 const ANSWER = '{"id":"from-the-proxy"}';
 
 /** Answers `/v1/models` by key and any other request alike, once its body is whole. */
-const proxyStandIn = () => {
+const proxyStandIn = (broken: boolean) => {
   const requests: string[] = [];
   const sockets = new Set<Socket>();
   const server = createServer((socket) => {
@@ -88,6 +90,12 @@ const proxyStandIn = () => {
       requests.push(sent);
       const list = head.startsWith("GET /v1/models");
       const known = head.includes(KEYS.narrow);
+      if (list && broken) {
+        socket.end(
+          "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        return;
+      }
       const packed = list && /accept-encoding: gzip/iu.test(head);
       const answer = Buffer.from(list ? LIST : ANSWER);
       const out = packed ? gzipSync(answer) : answer;
@@ -122,6 +130,8 @@ export const withCleanup = async (
   options: {
     readonly caps?: readonly KeyCap[];
     readonly on?: boolean;
+    /** The proxy cannot say whether a key is good. */
+    readonly proxyBroken?: boolean;
     /** How the call of Voice fails, as the engine hands it back. */
     readonly failure?: CallFailed;
     /** Null for an engine without the voice worker. */
@@ -129,8 +139,15 @@ export const withCleanup = async (
   },
   check: (door: Door) => Promise<void>
 ) => {
-  const { caps = [], failure, on = true, voice = cleans } = options;
-  const proxy = proxyStandIn();
+  const {
+    caps = [],
+    failure,
+    on = true,
+    proxyBroken = false,
+    voice = cleans,
+  } = options;
+  const proxy = proxyStandIn(proxyBroken);
+  const logged: unknown[] = [];
   const events: WideEvent[] = [];
   const asked: (typeof cleanup.input.Type)[] = [];
   proxy.server.listen(0, "127.0.0.1");
@@ -192,8 +209,24 @@ export const withCleanup = async (
               ),
           });
         });
-      }).pipe(Effect.scoped)
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Logger.layer(
+            [
+              Logger.make(({ cause, message }) => {
+                logged.push(message, String(cause));
+              }),
+            ],
+            { mergeWithExisting: true }
+          )
+        )
+      )
     );
+    // No test's text may be in what the worker logs, whatever the test is about.
+    for (const secret of [RAW, CLEANED]) {
+      assert.ok(!JSON.stringify(logged).includes(secret), "text in the log");
+    }
   } finally {
     proxy.close();
   }
