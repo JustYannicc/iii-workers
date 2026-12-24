@@ -1,0 +1,330 @@
+// What a call leaves out stays where Jira would empty it, or open it to everyone: it is read once the
+// person approved and sent back as it is, and nothing is sent when Jira does not say all of it.
+import assert from "node:assert/strict";
+
+import type { Given } from "atlassian";
+import type { Schema } from "effect";
+import { test } from "vitest";
+
+import { functions } from "../src/api.ts";
+import { joined } from "./examples.ts";
+import { make, THERE } from "./jira-answers.ts";
+
+const API = "/rest/api/3";
+const AGILE = "/rest/agile/1.0";
+const ISSUE = `${API}/issue/PROJ-1`;
+const issue = { issue: "Fix the roof" };
+const RESTRICTED = {
+  identifier: "Developers",
+  type: "role",
+  value: "Developers",
+};
+const text = (words: string) => ({
+  content: [{ content: [{ text: words, type: "text" }], type: "paragraph" }],
+  type: "doc",
+  version: 1,
+});
+
+const contractOf = (key: string) =>
+  functions.contracts.find(({ id }) => id === `jira::${key}`) ??
+  assert.fail(key);
+const lineOf = (key: string, given: Given) =>
+  functions.lineOf(`jira::${key}`, given) ?? assert.fail(key);
+interface Try {
+  readonly call: Given;
+  readonly key: string;
+  /** What Jira has at `path`, in place of what the stand-in has. */
+  readonly now: Schema.Json;
+  readonly path: string;
+}
+const tried = async (tries: readonly Try[]) =>
+  await make(
+    tries.map(({ call, key, now, path }) => ({
+      allowed: true,
+      contract: contractOf(key),
+      input: call,
+      there: { ...THERE, [path]: now },
+    }))
+  );
+
+const COMMENT_AT = `${ISSUE}/comment/100`;
+const COMMENT = {
+  author: { displayName: "Bentley Cook" },
+  body: text("Looks fine"),
+  id: "100",
+};
+const comment = (seenBy: string, more: Schema.JsonObject = {}) => ({
+  body: joined({ body: text("Done") }, more),
+  id: "100",
+  issueIdOrKey: "PROJ-1",
+  names: { ...issue, author: "Bentley Cook", seenBy, text: "Looks fine" },
+});
+const EVERYONE = "everyone who sees the issue";
+const DEVELOPERS = "the role Developers";
+const ROOFERS = { type: "group", value: "roofers" };
+const LINK_AT = `${ISSUE}/remotelink/10040`;
+const LINK = {
+  application: { name: "Wiki", type: "com.example.wiki" },
+  globalId: "wiki=7",
+  id: 10_040,
+  object: {
+    icon: { title: "Wiki", url16x16: "https://example.com/i.png" },
+    status: { resolved: true },
+    summary: "How we do it",
+    title: "Roof",
+    url: "https://example.com/roof",
+  },
+  relationship: "is explained by",
+};
+const SPRINT_AT = `${AGILE}/sprint/8`;
+const SPRINT = {
+  endDate: "2027-01-15T09:00:00.000Z",
+  goal: "Dry",
+  id: 8,
+  name: "Sprint 8",
+  startDate: "2027-01-01T09:00:00.000Z",
+  state: "active",
+};
+const DASHBOARD_AT = `${API}/dashboard/10000`;
+const DASHBOARD = {
+  description: "All of the roof",
+  editPermissions: [],
+  id: "10000",
+  name: "Roof",
+  sharePermissions: [],
+};
+const dashboard = (more: Schema.JsonObject = {}) => ({
+  body: joined(
+    { editPermissions: [], name: "Roof 2", sharePermissions: [] },
+    more
+  ),
+  id: "10000",
+  names: { dashboard: "Roof", editedBy: [], seenBy: [] },
+});
+
+/** Each call, what Jira has, and the whole body that goes out. */
+const GOES: readonly (Try & {
+  readonly says: RegExp;
+  readonly sent: Schema.JsonObject;
+})[] = [
+  {
+    call: comment(DEVELOPERS),
+    key: "api::update-comment",
+    now: joined(COMMENT, { visibility: RESTRICTED }),
+    path: COMMENT_AT,
+    says: /which stays visible only to "the role Developers",/u,
+    sent: { body: text("Done"), visibility: RESTRICTED },
+  },
+  {
+    call: comment(DEVELOPERS, { visibility: ROOFERS }),
+    key: "api::update-comment",
+    now: joined(COMMENT, { visibility: RESTRICTED }),
+    path: COMMENT_AT,
+    says: /seen until now by "the role Developers",.* from now on only for the group "roofers"/u,
+    sent: { body: text("Done"), visibility: ROOFERS },
+  },
+  {
+    call: comment(EVERYONE),
+    key: "api::update-comment",
+    now: COMMENT,
+    path: COMMENT_AT,
+    says: /read by "everyone who sees the issue",/u,
+    sent: { body: text("Done") },
+  },
+  {
+    call: {
+      body: { timeSpent: "2h" },
+      id: "100",
+      issueIdOrKey: "PROJ-1",
+      names: { ...issue, seenBy: DEVELOPERS, work: "1h by Ada Lovelace" },
+    },
+    key: "api::update-worklog",
+    now: {
+      author: { displayName: "Ada Lovelace" },
+      id: "100",
+      timeSpent: "1h",
+      visibility: RESTRICTED,
+    },
+    path: `${ISSUE}/worklog/100`,
+    says: /which stays visible only to "the role Developers",/u,
+    sent: { timeSpent: "2h", visibility: RESTRICTED },
+  },
+  {
+    call: {
+      body: { object: { title: "Roofs", url: "https://example.com/roof" } },
+      issueIdOrKey: "PROJ-1",
+      linkId: "10040",
+      names: { ...issue, link: ["Roof", "https://example.com/roof"] },
+    },
+    key: "api::update-remote-issue-link",
+    now: LINK,
+    path: LINK_AT,
+    says: /^Change the web link .* and keep its rest: titled "Roofs"/u,
+    sent: {
+      application: LINK.application,
+      globalId: "wiki=7",
+      object: { ...LINK.object, title: "Roofs" },
+      relationship: "is explained by",
+    },
+  },
+  {
+    call: {
+      body: { goal: "Dry by May" },
+      names: { sprint: "Sprint 8" },
+      sprintId: 8,
+    },
+    key: "agile::update-sprint",
+    now: SPRINT,
+    path: SPRINT_AT,
+    says: /^Change the sprint "Sprint 8" \(id 8\) for its team and keep its rest: goal "Dry by May"/u,
+    sent: {
+      endDate: SPRINT.endDate,
+      goal: "Dry by May",
+      name: "Sprint 8",
+      startDate: SPRINT.startDate,
+      state: "active",
+    },
+  },
+  {
+    call: dashboard(),
+    key: "api::update-dashboard",
+    now: DASHBOARD,
+    path: DASHBOARD_AT,
+    says: /named "Roof 2", keeping its description/u,
+    sent: {
+      description: "All of the roof",
+      editPermissions: [],
+      name: "Roof 2",
+      sharePermissions: [],
+    },
+  },
+  {
+    call: dashboard({ description: "Another" }),
+    key: "api::update-dashboard",
+    now: DASHBOARD,
+    path: DASHBOARD_AT,
+    says: /named "Roof 2": about "Another"/u,
+    sent: {
+      description: "Another",
+      editPermissions: [],
+      name: "Roof 2",
+      sharePermissions: [],
+    },
+  },
+];
+
+test("what a change leaves out goes back as it is, and the line says so", async () => {
+  const made = await tried(GOES);
+  for (const [at, { call, key, says, sent }] of GOES.entries()) {
+    const { bodies, result } = made[at] ?? assert.fail(key);
+    assert.match(lineOf(key, call), says);
+    assert.equal(result._tag, "Success", `${key}: ${JSON.stringify(result)}`);
+    assert.deepEqual(bodies, [sent], key);
+    assert.match(
+      contractOf(key).description,
+      /Here what the call leaves out is read first and stays as it is\./u
+    );
+  }
+});
+
+const of = (key: string) =>
+  GOES.find((each) => each.key === key) ?? assert.fail(key);
+
+test("nothing is sent when Jira does not say all of what is there", async () => {
+  const { object: _object, ...noObject } = LINK;
+  const { name: _name, ...noName } = SPRINT;
+  const tries = [
+    {
+      ...of("api::update-comment"),
+      now: joined(COMMENT, { jsdPublic: "no", visibility: RESTRICTED }),
+    },
+    { ...of("api::update-remote-issue-link"), now: noObject },
+    { ...of("agile::update-sprint"), now: noName },
+  ];
+  for (const { result, sent } of await tried(tries)) {
+    assert.equal(result._tag, "Failure", JSON.stringify(result));
+    assert.deepEqual(
+      sent.filter((each) => !each.startsWith("GET ")),
+      []
+    );
+  }
+});
+
+test("an internal note stays one when its text changes", async () => {
+  const [made] = await make([
+    {
+      allowed: true,
+      contract: contractOf("api::update-comment"),
+      input: comment("everyone who sees the request but the customer"),
+      there: {
+        ...THERE,
+        [COMMENT_AT]: joined(COMMENT, { jsdPublic: false }),
+        [`${API}/project/10000`]: {
+          id: "10000",
+          projectTypeKey: "service_desk",
+        },
+      },
+    },
+  ]);
+  assert.equal(made?.result._tag, "Success", JSON.stringify(made?.result));
+  assert.deepEqual(made?.bodies, [
+    {
+      body: text("Done"),
+      properties: [{ key: "sd.public.comment", value: { internal: true } }],
+    },
+  ]);
+});
+
+test("a call for the person's columns that names none is refused", async () => {
+  await assert.rejects(
+    make([
+      {
+        allowed: true,
+        contract: contractOf("api::set-user-columns"),
+        input: {},
+        there: THERE,
+      },
+    ]),
+    /form\.columns has to name a column; jira::api::reset-user-columns/u
+  );
+});
+
+test("a role that is replaced says who goes, by their id, and what lets one in alone", () => {
+  const role = { id: 10_002, projectIdOrKey: "WEB" };
+  const names = { project: "Website", role: "Developers" };
+  const ada = "5b10ac8d82e05b22cc7d4ef5";
+  const line = lineOf("api::set-actors", {
+    ...role,
+    body: {
+      categorisedActors: {
+        "atlassian-group-role-actor": ["editors"],
+        "atlassian-user-role-actor": [ada],
+      },
+    },
+    names: {
+      ...names,
+      now: [
+        "Ada Lovelace (id …7d4ef5)",
+        "Ada Lovelace (id …aaaaaa)",
+        "the group editors",
+      ],
+      people: ["Ada Lovelace"],
+    },
+  });
+  assert.match(
+    line,
+    /: out "Ada Lovelace \(id …aaaaaa\)", in from now on "Ada Lovelace" \(id …7d4ef5\), the group "editors"/u
+  );
+  const many = Array.from(
+    { length: 20 },
+    (_none, at) => `Ada ${at} (id x${at})`
+  );
+  assert.match(
+    lineOf("api::set-actors", {
+      ...role,
+      body: { categorisedActors: { "atlassian-user-role-actor": [ada] } },
+      names: { ...names, now: many, people: ["Ada Lovelace"] },
+    }),
+    /do less at once, or let one in alone by jira::api::add-actor-users/u
+  );
+});

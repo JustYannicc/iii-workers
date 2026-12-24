@@ -1,6 +1,6 @@
 // Who may read a comment or a logged time: everyone who sees the issue, or a role or a group only.
-// Jira is said to take a change without a visibility as one for everyone, so a change has to carry
-// the one there is, and the person reads both. On a service desk's request a comment is also either
+// Jira is said to take a change without a visibility as one for everyone, so the one there is goes
+// back with a change that names none (filled.ts), and the person reads who sees it. On a service desk's request a comment is also either
 // public, which the customer reads, or an internal note. Atlassian: `jsdPublic` "defaults to true
 // when comments are created in the Jira Cloud Platform", and only the service desk's own API makes
 // an internal one.
@@ -40,13 +40,30 @@ export const toCustomer = (given: Given, what = "THIS") =>
   seenBy(given) === CUSTOMER ? `THE CUSTOMER READS ${what}. ` : "";
 
 /** A comment as a change of it names it: whose it is, and who reads it now. */
-export const theComment = (author: string, readers: string) => {
+export const theComment = (
+  author: string,
+  readers: string,
+  read = `, read by ${whole(readers)},`
+) => {
   if (readers === CUSTOMER) {
     return `the comment by ${whole(author)}`;
   }
   return readers === INTERNAL
     ? `the internal note by ${whole(author)}, which the customer does not read,`
-    : `the comment by ${whole(author)}, read by ${whole(readers)},`;
+    : `the comment by ${whole(author)}${read}`;
+};
+
+/**
+ * Who may read a comment or a logged time that changes: those who do now, unless the call says
+ * otherwise, and then the line has both.
+ */
+export const readersFrom = (given: Given, readers: string) => {
+  if (valueAt(given, "body", "visibility") !== undefined) {
+    return `, seen until now by ${whole(readers)},`;
+  }
+  return readers === EVERYONE
+    ? `, read by ${whole(readers)},`
+    : `, which stays visible only to ${whole(readers)},`;
 };
 
 /** Why the visibility at `path` is refused: half of one says nothing Jira would keep to. */
@@ -75,11 +92,3 @@ export const wrongReaders = (given: Given): string | undefined =>
   [CUSTOMER, EVERYONE].includes(seenBy(given) ?? EVERYONE)
     ? undefined
     : `names.seenBy has to be "${EVERYONE}" or "${CUSTOMER}"`;
-
-/** The same for a change, which would open to everyone what `names.seenBy` says is restricted. */
-export const opensUp = (given: Given): string | undefined =>
-  halfVisible()(given) ??
-  (valueAt(given, "body", "visibility") === undefined &&
-  ![CUSTOMER, EVERYONE, INTERNAL].includes(seenBy(given) ?? EVERYONE)
-    ? "body.visibility has to say who may read it from now on, as it is or another: without it, it could open to everyone"
-    : undefined);

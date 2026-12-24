@@ -103,12 +103,20 @@ const WORK = {
   },
 };
 
-test("a change of a restricted comment or time says who may read it from then on", async () => {
+test("a change of a restricted comment or time says who sees it, and half a restriction is refused", async () => {
   for (const [key, call] of [
     ["api::update-comment", COMMENT],
     ["api::update-worklog", WORK],
   ] as const) {
-    isRefused(key, call, /it could open to everyone/u);
+    assert.match(
+      lineOf(key, call),
+      /, which stays visible only to "the role Developers", on PROJ-1/u
+    );
+    const group = { type: "group", value: "roofers" };
+    assert.match(
+      lineOf(key, { ...call, body: { ...call.body, visibility: group } }),
+      /, seen until now by "the role Developers", on PROJ-1 .*from now on only for the group "roofers"/u
+    );
     for (const visibility of [{}, { type: "role" }, { value: "Developers" }]) {
       isRefused(
         key,
@@ -119,9 +127,9 @@ test("a change of a restricted comment or time says who may read it from then on
     const open = "everyone who sees the issue";
     assert.match(
       lineOf(key, { ...call, names: { ...call.names, seenBy: open } }),
-      /read by "everyone who sees the issue"/u
+      /, read by "everyone who sees the issue", on PROJ-1/u
     );
-    // Whoever says that everyone reads it, to get past that, is held to what Jira says.
+    // Whoever says that everyone reads it is held to what Jira says.
     // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
     const lied = await approved(key, {
       ...call,
@@ -318,7 +326,7 @@ test("a group does not read like a person", () => {
       },
       names: { ...names, now: ["the group editors"] },
     }),
-    /out "the group editors", in the group "roofers"/u
+    /out "the group editors", in from now on the group "roofers"/u
   );
 });
 

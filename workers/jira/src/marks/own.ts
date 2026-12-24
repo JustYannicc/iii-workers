@@ -3,6 +3,7 @@ import { textAt } from "atlassian";
 import type { Given } from "atlassian";
 
 import { whatItIs } from "../before.ts";
+import { lacks } from "../lacks.ts";
 import { API } from "../site.ts";
 import type { JiraMarks } from "./refusing.ts";
 
@@ -77,6 +78,11 @@ export const own: JiraMarks = {
   "api::set-user-columns": {
     before: columnsNow,
     mark: "nobody_else",
+    // Jira takes every column away for a call that names none.
+    refusedFor: lacks(
+      "form.columns",
+      "has to name a column; jira::api::reset-user-columns puts them back to Jira's own"
+    ),
     takes: ["form.columns"],
     why: "Only the columns of the person's own lists.",
     without: { accountId: NOBODY_ELSES },

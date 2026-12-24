@@ -969,7 +969,7 @@ export const examples = {
       id: 10_002,
       names: {
         ...inRole,
-        now: ["Bentley Cook", "the group editors"],
+        now: ["Bentley Cook (id u-2)", "the group editors"],
         people: ADA,
       },
       projectIdOrKey: "WEB",

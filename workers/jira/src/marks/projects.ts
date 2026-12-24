@@ -37,6 +37,7 @@ import { meaning } from "../shows/parts.ts";
 import {
   actors,
   GROUPS_OF_A_ROLE,
+  leaving,
   PEOPLE_OF_A_ROLE,
   theGroup,
 } from "../shows/people.ts";
@@ -400,15 +401,17 @@ export const projects: JiraMarks = {
         "projectIdOrKey",
       ],
       says: (call) => {
-        const now = call.names("now");
-        return `Replace everyone in ${theRole(call)}: out ${now.length === 0 ? "nobody" : wholeList(now)}, in ${actors(call)}`;
+        const goes = leaving(call.given, call.names("now"));
+        return `Replace everyone in ${theRole(call)}: out ${goes.length === 0 ? "nobody" : wholeList(goes)}, in from now on ${actors(call)}`;
       },
     }),
     before: roleNow,
+    inSteps: () =>
+      "let one in alone by jira::api::add-actor-users, and take one out by jira::api::delete-actor",
     mark: "sends",
     refusedFor: lacks(
       "body.categorisedActors",
-      "has to say who is in the role from now on"
+      "has to say who is in the role from now on, everybody else goes; jira::api::add-actor-users lets one in alone"
     ),
     why: "Gives and takes access.",
   },
