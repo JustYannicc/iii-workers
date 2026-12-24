@@ -3,7 +3,8 @@
 // Platform key cannot reach, and some of what Maps shows on a place's page has no API. Each has its
 // function already, under the name it will keep, with the input and output it will have once its
 // route is built, so a caller's code does not change that day; until then it fails with
-// NeedsAnotherRoute, naming the route planned for it.
+// NeedsAnotherRoute, naming the route planned for it. Here is what reads; planned-writes.ts has what
+// changes something.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -24,28 +25,32 @@ export const BYTES =
 /** The capability and route of each refusing function, by its id, for its handler. */
 export const PLANNED = new Map<string, { capability: string; route: string }>();
 
-interface Refusal {
+export interface Planned {
   readonly id: string;
   readonly does: string;
   readonly capability: string;
   readonly route: string;
-  readonly reads: boolean;
 }
 
-const refusal = (spec: Refusal) => {
+/** What every one that waits for a route says of itself, a read and a write alike. */
+export const waits = (spec: Planned) => {
   PLANNED.set(spec.id, { capability: spec.capability, route: spec.route });
   return {
     description: `${spec.does} The Maps Platform API does not offer this: it fails with NeedsAnotherRoute until the planned route, ${spec.route}, is built.`,
-    error: Schema.Union([Failure, NeedsAnotherRoute]),
     id: spec.id,
-    readOnly: spec.reads,
   };
 };
+
+const looks = (spec: Planned) => ({
+  ...waits(spec),
+  error: Schema.Union([Failure, NeedsAnotherRoute]),
+  readOnly: true as const,
+});
 
 const optional = Schema.optionalKey;
 const Text = Schema.NonEmptyString;
 
-const SavedPlace = Schema.Struct({
+export const SavedPlace = Schema.Struct({
   address: optional(Schema.String),
   google_maps_url: optional(Schema.String),
   name: Schema.String,
@@ -62,85 +67,22 @@ const List = Schema.Struct({
   shared: optional(Schema.Boolean),
 });
 
-const listName = Text.annotate({
+export const listName = Text.annotate({
   description: "The list, such as Want to go or one of the person's own.",
 });
 
-const SavedChange = Schema.Struct({
-  list: Schema.String,
-  place_id: Schema.String,
-});
-
 export const listSaved = defineFunction({
-  ...refusal({
+  ...looks({
     capability: "a person's saved places and lists",
     does: "The places a person saved, by list.",
     id: "google-maps::saved::list",
-    reads: true,
     route: BROWSER,
   }),
   input: Schema.Struct({ account, list: optional(listName) }),
   output: Schema.Struct({ lists: Schema.Array(List) }),
 });
 
-export const addSaved = defineFunction({
-  ...refusal({
-    capability: "saving a place to a list",
-    does: "Saves a place to one of the person's lists, with a note if given.",
-    id: "google-maps::saved::add",
-    reads: false,
-    route: BROWSER,
-  }),
-  input: Schema.Struct({
-    account,
-    list: listName,
-    note: optional(Schema.String),
-    place_id: PlaceId,
-  }),
-  output: SavedChange,
-});
-
-export const removeSaved = defineFunction({
-  ...refusal({
-    capability: "removing a saved place",
-    does: "Takes a place off one of the person's lists.",
-    id: "google-maps::saved::remove",
-    reads: false,
-    route: BROWSER,
-  }),
-  input: Schema.Struct({ account, list: listName, place_id: PlaceId }),
-  output: SavedChange,
-});
-
-export const createList = defineFunction({
-  ...refusal({
-    capability: "making a list of places",
-    does: "Makes a new list of places for the person.",
-    id: "google-maps::lists::create",
-    reads: false,
-    route: BROWSER,
-  }),
-  input: Schema.Struct({
-    account,
-    description: optional(Schema.String),
-    name: Text,
-  }),
-  output: Schema.Struct({ name: Schema.String }),
-});
-
-export const shareList = defineFunction({
-  ...refusal({
-    capability: "sharing a list of places",
-    does: "Turns on a list's share link and returns it.",
-    id: "google-maps::lists::share",
-    reads: false,
-    route: BROWSER,
-  }),
-  input: Schema.Struct({ account, name: listName }),
-  output: Schema.Struct({ link: Schema.String, name: Schema.String }),
-});
-
-const Label = Schema.Struct({
+export const Label = Schema.Struct({
   address: Schema.String,
   label: Schema.String.annotate({
     description: "Home, Work, or the person's own.",
@@ -149,27 +91,14 @@ const Label = Schema.Struct({
 });
 
 export const listLabels = defineFunction({
-  ...refusal({
+  ...looks({
     capability: "a person's Home, Work and labelled places",
     does: "The person's Home and Work addresses and the places they labelled.",
     id: "google-maps::labels::list",
-    reads: true,
     route: BROWSER,
   }),
   input: Schema.Struct({ account }),
   output: Schema.Struct({ labels: Schema.Array(Label) }),
-});
-
-export const setLabel = defineFunction({
-  ...refusal({
-    capability: "setting Home, Work or a label",
-    does: "Sets the person's Home or Work address, or labels a place.",
-    id: "google-maps::labels::set",
-    reads: false,
-    route: BROWSER,
-  }),
-  input: Schema.Struct({ account, address: Text, label: Text }),
-  output: Label,
 });
 
 const Contribution = Schema.Struct({
@@ -181,11 +110,10 @@ const Contribution = Schema.Struct({
 });
 
 export const listContributions = defineFunction({
-  ...refusal({
+  ...looks({
     capability: "a person's own reviews, photos and edits",
     does: "The reviews, photos and edits the person contributed to Maps.",
     id: "google-maps::contributions::list",
-    reads: true,
     route: BROWSER,
   }),
   input: Schema.Struct({
@@ -193,57 +121,6 @@ export const listContributions = defineFunction({
     kind: optional(Schema.Literals(["review", "photo", "edit"])),
   }),
   output: Schema.Struct({ items: Schema.Array(Contribution) }),
-});
-
-export const writeReview = defineFunction({
-  ...refusal({
-    capability: "writing a review",
-    does: "Rates and reviews a place as the person, or changes their review.",
-    id: "google-maps::reviews::write",
-    reads: false,
-    route: BROWSER,
-  }),
-  input: Schema.Struct({
-    account,
-    place_id: PlaceId,
-    rating: Schema.Int.check(Schema.isBetween({ maximum: 5, minimum: 1 })),
-    text: optional(Schema.String),
-  }),
-  output: Schema.Struct({ place_id: Schema.String, rating: Schema.Int }),
-});
-
-export const uploadPhoto = defineFunction({
-  ...refusal({
-    capability: "adding a photo to a place",
-    does: "Adds a photo to a place as the person.",
-    id: "google-maps::photos::upload",
-    reads: false,
-    route: BROWSER,
-  }),
-  input: Schema.Struct({
-    account,
-    image_url: Text.annotate({ description: "Where the picture is." }),
-    place_id: PlaceId,
-  }),
-  output: Schema.Struct({ place_id: Schema.String }),
-});
-
-export const suggestEdit = defineFunction({
-  ...refusal({
-    capability: "suggesting an edit to a place",
-    does: "Suggests a change to a place, such as new hours or that it closed, or adds a missing place.",
-    id: "google-maps::places::suggest-edit",
-    reads: false,
-    route: BROWSER,
-  }),
-  input: Schema.Struct({
-    account,
-    change: Text.annotate({
-      description: "What is wrong or missing, in words.",
-    }),
-    place_id: optional(PlaceId),
-  }),
-  output: Schema.Struct({ submitted: Schema.Boolean }),
 });
 
 const Visit = Schema.Struct({
@@ -254,11 +131,10 @@ const Visit = Schema.Struct({
 });
 
 export const listHistory = defineFunction({
-  ...refusal({
+  ...looks({
     capability: "a person's search and directions history",
     does: "What the person searched for and got directions to in Maps, newest first.",
     id: "google-maps::history::list",
-    reads: true,
     route: BROWSER,
   }),
   input: Schema.Struct({
@@ -279,11 +155,10 @@ export const listHistory = defineFunction({
 });
 
 export const readTimeline = defineFunction({
-  ...refusal({
+  ...looks({
     capability: "a person's Timeline",
     does: "Where the person was between two dates: visits and the trips between them.",
     id: "google-maps::timeline::read",
-    reads: true,
     route: EXPORT,
   }),
   input: Schema.Struct({
@@ -305,11 +180,10 @@ export const readTimeline = defineFunction({
 });
 
 export const busyTimes = defineFunction({
-  ...refusal({
+  ...looks({
     capability: "a place's popular times",
     does: "How busy a place usually is by hour of each day, and how busy it is now.",
     id: "google-maps::places::busy-times",
-    reads: true,
     route: BROWSER,
   }),
   input: Schema.Struct({ account, place_id: PlaceId }),
@@ -330,11 +204,10 @@ export const busyTimes = defineFunction({
 });
 
 export const transitDepartures = defineFunction({
-  ...refusal({
+  ...looks({
     capability: "live departures at a stop",
     does: "The next departures at a transit stop, with delays where Maps shows them.",
     id: "google-maps::transit::departures",
-    reads: true,
     route: BROWSER,
   }),
   input: Schema.Struct({
@@ -354,11 +227,10 @@ export const transitDepartures = defineFunction({
 });
 
 export const sharedLocations = defineFunction({
-  ...refusal({
+  ...looks({
     capability: "locations people share with the person",
     does: "Where the people who share their location with the person are, and when that was.",
     id: "google-maps::location-sharing::list",
-    reads: true,
     route: BROWSER,
   }),
   input: Schema.Struct({ account }),
@@ -373,31 +245,11 @@ export const sharedLocations = defineFunction({
   }),
 });
 
-export const bookPlace = defineFunction({
-  ...refusal({
-    capability: "booking through a place's page",
-    does: "Books a table or an appointment where the place's Maps page offers it, as the person.",
-    id: "google-maps::places::book",
-    reads: false,
-    route: BROWSER,
-  }),
-  input: Schema.Struct({
-    account,
-    party_size: optional(
-      Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 1 }))
-    ),
-    place_id: PlaceId,
-    time: Text.annotate({ description: "When, as an RFC 3339 time." }),
-  }),
-  output: Schema.Struct({ confirmation: Schema.String }),
-});
-
 export const mapImage = defineFunction({
-  ...refusal({
+  ...looks({
     capability: "a picture of the map",
     does: "A picture of the map around a point or a route, with markers, as a PNG.",
     id: "google-maps::maps::image",
-    reads: true,
     route: BYTES,
   }),
   input: Schema.Struct({

@@ -93,7 +93,7 @@ If Google rejects the key, choose **Reconnect** on that account in **Connections
 | Open or share a place or a route in Google Maps | `google_maps_url` on `google-maps::places::*` and `google-maps::routes::compute` |
 | See Street View at a point | `google-maps::street-view::link` |
 
-The other 16 depend on the person's own Google account, on what Maps shows only on its own pages, or on answers that are pictures. Each function is defined with the input and output it will have, and fails with `NeedsAnotherRoute` until its route exists:
+The other 16 depend on the person's own Google account, on what Maps shows only on its own pages, or on answers that are pictures. Each function has its input and output already, and fails with `NeedsAnotherRoute` until its route exists:
 
 | Capability | Function | Planned route |
 | --- | --- | --- |
@@ -113,6 +113,8 @@ The other 16 depend on the person's own Google account, on what Maps shows only 
 | Book a table or appointment from a place's page | `google-maps::places::book` | Browser |
 | Arrive by a time when driving, walking or cycling | `google-maps::routes::compute` with `arrival_time` | Browser |
 | See the map itself: a picture around a point or a route | `google-maps::maps::image` | Bytes |
+
+What will change something says today what it will be. One that others see or that reaches a business (sharing a list, a review, a photo, an edit, a booking) will ask the person first, and one that changes only their own things (saved places, making a list, labels) will run; until then neither asks nor sends anything. A booking that wants a card, a deposit or a prepayment will be refused. Reviews, photos, edits and bookings take a place's id and the name of a key today: their input will then also take the place's name, held against Google, and as whom the person acts.
 
 - **Browser:** iii's `browser` worker driving google.com/maps behind the same function, so a caller cannot tell the difference. It needs the person's Google account signed in to the browser worker's profile. A person does that once on the machine the browser worker runs on; nothing here signs in.
 - **Export:** Timeline is kept only on the person's phone. The Maps app exports it to a file, and the function reads that file.
@@ -148,6 +150,21 @@ The other 16 depend on the person's own Google account, on what Maps shows only 
 
 The 18 planned and 6 not-possible functions are listed above. Places and Routes return only the fields a request names, and the names set the price. So each function names exactly what its output holds, in the `fields` query parameter, which Google takes in place of the `X-Goog-FieldMask` header.
 
+### What a call costs
+
+Google charges the key's project for each call beyond a free amount every month. These are its [list prices](https://developers.google.com/maps/billing-and-pricing/pricing) of December 2026 before volume discounts, rounded; each function's description says its own, so that an agent asks for no more than it needs.
+
+| Call | About |
+| --- | --- |
+| `google-maps::routes::matrix`, for each trip | $0.005; $0.01 with traffic; $0.015 by motorbike. 100 trips: $0.50 to $1.50 |
+| `google-maps::routes::compute` | $0.005 to $0.015 |
+| `google-maps::places::search`, `google-maps::places::nearby` | $0.03, at most $0.04 |
+| `google-maps::places::get`, `google-maps::places::reviews` | $0.02 to $0.03 |
+| `google-maps::places::photos`, for each photo | $0.01 |
+| `google-maps::addresses::geocode`, `google-maps::addresses::reverse`, `google-maps::air-quality::current` | $0.005 |
+| `google-maps::places::autocomplete` | $0.003 |
+| `google-maps::weather::current` | $0.001 |
+
 ## Failures
 
 | Failure | Means | What helps |
@@ -164,11 +181,11 @@ The 18 planned and 6 not-possible functions are listed above. Places and Routes 
 
 ## Permissions
 
-Agents may call the functions that only read public map data without approval: places, reviews, photos, addresses, routes, the matrix, Street View, weather, air quality, and the planned popular times, departures and map picture. Maps Platform requests can incur charges on the key's Google Cloud project, so set quotas there. The planned functions need approval too: those that read the person's own data (saved places, labels, contributions, history, Timeline, shared locations), and those that would change something in the person's name (saving, lists, labels, reviews, photos, edits, bookings). `google-maps::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+Agents may call the functions that only read public map data without approval: places, reviews, photos, addresses, routes, the matrix, Street View, weather, air quality, and the planned popular times, departures and map picture. Maps Platform requests can incur charges on the key's Google Cloud project, so set quotas there. The planned functions that read the person's own data (saved places, labels, contributions, history, Timeline, shared locations) need approval. Every function that would change something refuses for now, and asks nobody. The ones others would notice (`google-maps::lists::share`, `google-maps::reviews::write`, `google-maps::photos::upload`, `google-maps::places::suggest-edit`, `google-maps::places::book`, `google-maps::location::share`, `google-maps::incidents::report`) are marked `sends`: put them in approval-gate's `always_ask` already. Their `::describe` functions are the lines the person will read, and may be called. `google-maps::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
 
-Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id). It carries the place id or the number of results, the travel mode, and for a planned function its id.
+Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id). It carries the place id or the number of results, the travel mode, and for a function that refuses, its id or why.
 
 ## Files
 
@@ -176,10 +193,11 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | --- | --- |
 | `src/service.ts` | The five services of the `google-maps` suite, and how the key is sent |
 | `src/settings.ts` | Language, region, units and the most trips per matrix |
-| `src/contracts.ts`, `src/contracts/` | The functions' contracts, one file per area; `planned.ts` holds those waiting for a route, `impossible.ts` those no route reaches |
+| `src/contracts.ts`, `src/contracts/` | The functions' contracts, one file per area; `planned.ts` and `planned-writes.ts` hold those waiting for a route, `impossible.ts` those no route reaches |
 | `src/google-places.ts` | Places answers as the worker reads them, and the fields it names |
 | `src/google-routes.ts` | Routes answers as the worker reads them, and the fields it names |
 | `src/places.ts`, `src/place-media.ts` | Places handlers: search, nearby, suggestions, details; reviews and photos |
 | `src/geocoding.ts`, `src/routes.ts`, `src/links.ts`, `src/conditions.ts` | Addresses; routes and the matrix; Maps links; weather and air quality |
 | `src/planned.ts`, `src/impossible.ts` | The handlers that refuse with their route, or with why it cannot be done |
+| `src/refused-lines.ts`, `src/words.ts`, `src/takes.ts`, `src/asks.ts` | The lines the person approving reads, how they fit, and refusing a field a write does not take |
 | `tests/` | The handlers against a stand-in for connect |

@@ -8,7 +8,7 @@ description: >-
 
 In **Connections**, the person links one key under **Google Maps** for all five services. The Google Cloud project needs billing. Enable Places API (New), Geocoding API, Routes API, Weather API and Air Quality API and restrict the key to those APIs. Keep keys out of chat and commands. Pass the account name as `account` for a specific key or omit it for the suite default. The person can change the default with **Make default** in the account's menu.
 
-Maps Platform requests can incur charges. Never make one just to test a key: Connect checks each key itself with a request Google does not charge for, and **Check now** on the account's row in **Connections** makes one at once. A check that went through confirms that account's key only. Other APIs may still be disabled or restricted.
+Maps Platform requests can incur charges, which each function's description gives roughly: a matrix costs by the trip, 100 trips $0.50 to $1.50, and photos by the photo. Ask for what the question needs. Never make one just to test a key: Connect checks each key itself with a request Google does not charge for, and **Check now** on the account's row in **Connections** makes one at once. A check that went through confirms that account's key only. Other APIs may still be disabled or restricted.
 
 A key cannot reach a person's own Maps data (saved places, lists, labels, their reviews, history, Timeline). Those functions fail with `NeedsAnotherRoute`. Tell the person which route is needed.
 
@@ -26,7 +26,7 @@ A key cannot reach a person's own Maps data (saved places, lists, labels, their 
 
 ## Boundaries
 
-- Saved places, lists, labels, a person's own reviews and photos, history, Timeline, popular times, live departures, location sharing, bookings and a picture of the map are planned functions. They fail with `NeedsAnotherRoute` until a browser or export route exists.
+- Saved places, lists, labels, a person's own reviews and photos, history, Timeline, popular times, live departures, location sharing, bookings and a picture of the map are planned functions. They fail with `NeedsAnotherRoute` until a browser or export route exists. The ones others would see (`google-maps::lists::share`, `google-maps::reviews::write`, `google-maps::photos::upload`, `google-maps::places::suggest-edit`, `google-maps::places::book`) will ask the person then.
 - Navigation, offline maps, sharing one's own location, saving parking, Live View and road incident reports happen on the person's phone: their functions always fail with `NotPossible`, whose `reason` says what to use instead. Give directions and the Maps link.
 - Search results with `near` lean towards the point; `google-maps::places::nearby` stays inside the circle.
 - Reviews are at most five per place: that is all Google's API gives.

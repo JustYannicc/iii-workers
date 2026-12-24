@@ -2,8 +2,13 @@
 #
 # Every function that reads public map data may be called without approval: each call is billed to
 # the key's Google Cloud project, so cap spending there with quotas. The planned functions that read
-# the person's own data, or would change something in their name, are left out, so they need
-# approval once their route exists.
+# the person's own data are left out, so they need approval once their route exists.
+#
+# Every function that would change something refuses for now, asks nobody and sends nothing. Those
+# others would notice are marked "sends": google-maps::lists::share, ::reviews::write,
+# ::photos::upload, ::places::suggest-edit, ::places::book, ::location::share and
+# ::incidents::report. Keep them in approval-gate's always_ask, so that they are there the day a
+# route is built. The ::describe functions are what the person reads there; they change nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -30,3 +35,10 @@ rules:
   - google-maps::places::busy-times
   - google-maps::transit::departures
   - google-maps::maps::image
+  - google-maps::incidents::report::describe
+  - google-maps::lists::share::describe
+  - google-maps::location::share::describe
+  - google-maps::photos::upload::describe
+  - google-maps::places::book::describe
+  - google-maps::places::suggest-edit::describe
+  - google-maps::reviews::write::describe

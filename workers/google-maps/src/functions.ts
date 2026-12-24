@@ -3,7 +3,7 @@ import { serve } from "iii-effect";
 
 import { currentAirQualityLive, currentWeatherLive } from "./conditions.ts";
 import { geocodeLive, reverseGeocodeLive } from "./geocoding.ts";
-import { impossibleLive } from "./impossible.ts";
+import { describeImpossibleLive, impossibleLive } from "./impossible.ts";
 import { streetViewLive } from "./links.ts";
 import { placePhotosLive, placeReviewsLive } from "./place-media.ts";
 import {
@@ -12,7 +12,7 @@ import {
   nearbyPlacesLive,
   searchPlacesLive,
 } from "./places.ts";
-import { plannedLive } from "./planned.ts";
+import { describePlannedLive, plannedLive } from "./planned.ts";
 import { computeRouteLive, routeMatrixLive } from "./routes.ts";
 
 export const functions = serve(
@@ -30,5 +30,7 @@ export const functions = serve(
   currentWeatherLive,
   currentAirQualityLive,
   ...plannedLive,
-  ...impossibleLive
+  ...describePlannedLive,
+  ...impossibleLive,
+  ...describeImpossibleLive
 );
