@@ -19,7 +19,7 @@ import {
 import { callbackPageLive } from "../src/routes.ts";
 import type { World } from "./harness.ts";
 import { PUBLIC_URL } from "./harness.ts";
-import { mcpWorld } from "./mcp-world.ts";
+import { mcpWorld, refusalOf } from "./mcp-world.ts";
 
 type InWorld = Layer.Success<World["layer"]>;
 
@@ -229,5 +229,22 @@ test("the tab closes while the page that started it is open", async () => {
         )
       )
     )
+  );
+});
+
+test("a start mcp-client refuses names its return setting in the log, and leaves no attempt", async () => {
+  const logged: string[] = [];
+  const { mcp, run } = mcpWorld({
+    consoles: [MAIN],
+    onLog: (_level, message) => {
+      logged.push(message);
+    },
+  });
+  mcp.breaks.set("mcp-client::login::start", "down");
+  const refused = refusalOf(await run(added()));
+  assert.equal(refused.code, "sign_in_unavailable");
+  assert.match(
+    logged.join("\n"),
+    /mcp-client did not start the sign-in \(TIMEOUT\).*III_MCP_CLIENT_RETURN_URL/u
   );
 });

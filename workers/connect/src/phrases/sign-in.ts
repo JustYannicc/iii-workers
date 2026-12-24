@@ -43,6 +43,10 @@ export const signInPhrases = {
     "{{suite}} did not complete the sign-in. Try again in a moment.",
   "sign-in.replaced":
     "A newer sign-in for this {{suite}} account took this one's place.",
+  "sign-in.overtaken":
+    "Another sign-in connected this {{suite}} account first, and not everything is as chosen here. Check what it may do.",
+  "sign-in.removed-meanwhile":
+    "The {{suite}} account this sign-in began with was removed before it finished. Connections shows what is connected.",
   "sign-in.unconfirmed":
     "The {{suite}} sign-in went through, but the connection is not confirmed yet.",
   "sign-in.withheld":

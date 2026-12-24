@@ -6,8 +6,17 @@
 // that tab, finishes the sign-in and closes it. The tab lives exactly as long as the sign-in: past
 // its expiry the browser closes it and connect forgets the sign-in. A connect that restarts
 // meanwhile finishes it when its tab comes back (kept-sign-ins.ts).
-import { Clock, Context, Deferred, Effect, Layer, Option } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import {
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Schedule,
+} from "effect";
+import { asUnit, call, EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import {
@@ -44,6 +53,15 @@ import { notYet, findForStart } from "./start-service.ts";
  * the tab back before the browser answered connect: well inside the browser's own wait for it.
  */
 const TAB_ARRIVES_MS = 3000;
+
+/**
+ * How long the browser may take to open a sign-in's tab. The page waits 20 seconds for all of the
+ * start (ui/src/state.ts): a slow browser is answered before that, while the page still hears it.
+ */
+const OPENS_WITHIN = "12 seconds";
+
+/** How long connect still listens for the answer after that, to close a tab that opened late. */
+const ANSWERS_WITHIN = "2 minutes";
 
 /** The header iii's browser sets, itself, on every request it fulfils on a tab's excepted path. */
 export const SESSION_HEADER = "iii-browser-session";
@@ -164,6 +182,7 @@ export const hereAnswer = <E, R>(
  * while the browser does not say.
  */
 const connectsTab = Effect.fnUntraced(function* connectsTab(tab: string) {
+  // Swallowed on purpose: none is the answer, and whoever asks again says what it gave up.
   const listed = yield* call(browserSessions, {}).pipe(Effect.option);
   return listed.pipe(
     Option.map(({ sessions }) =>
@@ -193,6 +212,11 @@ export interface SignInOf {
 
 /** A person may consent in the last second: its answer is still being finished after the expiry. */
 const FINISHES_WITHIN_MS = 60_000;
+/** The browser's answer to a start: none when it refused or failed. */
+type Started = Option.Option<typeof browserStart.output.Type>;
+
+const sameAccount = (one: SignInOf, other: SignInOf | undefined) =>
+  one.suite === other?.suite && one.account === other.account;
 
 interface Pending {
   readonly of: SignInOf;
@@ -204,7 +228,21 @@ interface Pending {
   readonly arrived: Deferred.Deferred<string | undefined>;
 }
 
+const stop = (tab: string) =>
+  call(browserStop, { session_id: tab }).pipe(
+    Effect.tapError(() => Effect.logWarning("a sign-in's tab was not closed")),
+    // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
+    Effect.ignore
+  );
+
 interface Tabs {
+  /**
+   * Asks the browser for a sign-in's tab: its answer, or none when it did not give one in time. A
+   * tab it opens after that, or after nobody waits any more, is closed as soon as it says so.
+   */
+  readonly start: (
+    input: typeof browserStart.input.Type
+  ) => Effect.Effect<Option.Option<Started>>;
   /** A sign-in whose tab is being opened now, until its expiry (epoch ms). */
   readonly opening: (
     state: string,
@@ -221,11 +259,20 @@ interface Tabs {
   /**
    * This sign-in takes the place of those started before it for the same suite and account: each is
    * forgotten by `forget` first, since without its tab on record a callback from anywhere could
-   * finish it, and then its tab closes. The panel stays for this one.
+   * finish it, and then its tab closes. The panel stays for this one. One `forget` says no longer
+   * waits is being saved: it is left to its own end.
    */
   readonly replaceEarlier: (
     state: string,
-    forget: (earlier: string) => Effect.Effect<void, never, IIIWorker>
+    forget: (earlier: string) => Effect.Effect<boolean, never, IIIWorker>
+  ) => Effect.Effect<void, never, IIIWorker>;
+  /**
+   * A sign-in connected this account: those still under way for it that `overtaken` ends close
+   * their tabs. Before `release`, which then leaves the panel to those that go on.
+   */
+  readonly endOvertaken: (
+    of: SignInOf,
+    overtaken: (other: string) => Effect.Effect<boolean, never, IIIWorker>
   ) => Effect.Effect<void, never, IIIWorker>;
   /** The next sign-in of the same press takes over the tab of the one that finished. */
   readonly move: (
@@ -275,6 +322,12 @@ export const signInTabsLayer = (
     Effect.gen(function* signInTabs() {
       const scope = yield* Effect.scope;
       const env = yield* Effect.context<IIIWorker>();
+      // What closes a tab outlives the call it follows: a wide event of its own keeps its words.
+      const background = <A, E>(self: Effect.Effect<A, E, IIIWorker>) =>
+        self.pipe(
+          asUnit(`${signInHereFn.id}#close-tab`, {}),
+          Effect.provideContext(env)
+        );
       const pending = new Map<string, Pending>();
       // The Browser panel is shared by the sign-ins under way: what was open before the first of
       // them, and whether one finished and left it to the others. One nobody finishes leaves the
@@ -282,15 +335,6 @@ export const signInTabsLayer = (
       let before: PanelBefore;
       let finished = false;
       let closing = 0;
-      const stop = (tab: string) =>
-        call(browserStop, { session_id: tab }).pipe(
-          Effect.tapError(() =>
-            Effect.logWarning("a sign-in's tab was not closed")
-          ),
-          // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
-          Effect.ignore,
-          Effect.provideContext(env)
-        );
       // A tab has the time of every page of its press: one whose sign-in ran out on an earlier page
       // is of no use any more, and nothing else would close it when the person tries again.
       const tidy = Effect.gen(function* tidy() {
@@ -299,7 +343,7 @@ export const signInTabsLayer = (
           if (until + FINISHES_WITHIN_MS <= at) {
             pending.delete(state);
             if (tab !== undefined) {
-              yield* stop(tab).pipe(Effect.forkIn(scope));
+              yield* background(stop(tab)).pipe(Effect.forkIn(scope));
             }
           }
         }
@@ -315,11 +359,11 @@ export const signInTabsLayer = (
           ({ tab }) => tab === undefined
         );
         yield* leaveBrowserPanel(opens ? undefined : before);
-      }).pipe(Effect.provideContext(env));
+      });
       // Counted while it runs: a panel still closing is not one the person had open.
-      const leaving = <A, E, R>(
-        first: Effect.Effect<A, E, R>,
-        then: Effect.Effect<void> = leavePanel
+      const leaving = (
+        first: Effect.Effect<void, never, IIIWorker>,
+        then: Effect.Effect<void, never, IIIWorker> = leavePanel
       ) => {
         closing += 1;
         return first.pipe(
@@ -329,6 +373,7 @@ export const signInTabsLayer = (
               closing -= 1;
             })
           ),
+          background,
           Effect.forkIn(scope),
           Effect.asVoid
         );
@@ -336,12 +381,69 @@ export const signInTabsLayer = (
       const close = (tab: string, afterMs: number) =>
         leaving(Effect.sleep(afterMs).pipe(Effect.andThen(stop(tab))));
       // The panel is left to the sign-ins still under way, the one that took its place among them.
+      // The tab is one remembered: it closes only while the browser says it is connect's.
       const closeReplaced = (tab: string) =>
         leaving(
-          stop(tab),
+          connectsTab(tab).pipe(
+            // A browser that does not say is asked again a moment later.
+            Effect.repeat({
+              schedule: Schedule.spaced("500 millis"),
+              times: 2,
+              until: Option.isSome,
+            }),
+            Effect.flatMap(
+              Option.match({
+                onNone: () =>
+                  Effect.logWarning(
+                    "a replaced sign-in's tab was left open: iii's browser did not list its tabs"
+                  ),
+                onSome: (own) => (own ? stop(tab) : Effect.void),
+              })
+            )
+          ),
           Effect.suspend(() => (pending.size === 0 ? leavePanel : Effect.void))
         );
+      const endReplaced = Effect.fnUntraced(function* endReplaced(
+        state: string,
+        held: Pending
+      ) {
+        if (held.tab === undefined) {
+          // The browser has not said which tab yet: bind closes it when it does.
+          held.replaced = true;
+          return;
+        }
+        pending.delete(state);
+        yield* closeReplaced(held.tab);
+      });
       return SignInTabs.of({
+        start: (input) =>
+          Effect.gen(function* start() {
+            const asked = yield* call(browserStart, input, {
+              timeout: ANSWERS_WITHIN,
+            }).pipe(
+              Effect.option,
+              Effect.provideContext(env),
+              Effect.forkIn(scope)
+            );
+            const closeLate = Fiber.join(asked).pipe(
+              Effect.flatMap(
+                Option.match({
+                  onNone: () => Effect.void,
+                  onSome: ({ session_id: tab }) => stop(tab),
+                })
+              ),
+              background,
+              Effect.forkIn(scope)
+            );
+            const answer = yield* Fiber.join(asked).pipe(
+              Effect.timeoutOption(OPENS_WITHIN),
+              Effect.onInterrupt(() => closeLate)
+            );
+            if (Option.isNone(answer)) {
+              yield* closeLate;
+            }
+            return answer;
+          }),
         bind: (state, tab) =>
           Effect.gen(function* bind() {
             const held = pending.get(state);
@@ -372,18 +474,16 @@ export const signInTabsLayer = (
               if (other === state) {
                 return;
               }
-              if (
-                held.of.suite === of?.suite &&
-                held.of.account === of.account
-              ) {
-                yield* forget(other);
-                if (held.tab === undefined) {
-                  // The browser has not said which tab yet: bind closes it when it does.
-                  held.replaced = true;
-                } else {
-                  pending.delete(other);
-                  yield* closeReplaced(held.tab);
-                }
+              if (sameAccount(held.of, of) && (yield* forget(other))) {
+                yield* endReplaced(other, held);
+              }
+            }
+          }),
+        endOvertaken: (of, overtaken) =>
+          Effect.gen(function* endOvertaken() {
+            for (const [other, held] of pending) {
+              if (sameAccount(held.of, of) && (yield* overtaken(other))) {
+                yield* endReplaced(other, held);
               }
             }
           }),
@@ -597,22 +697,24 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       1,
       Math.ceil(started.expiresAt - at) * started.pages
     );
-    const opened = yield* call(browserStart, {
-      allow: [allowedPath(base.value)],
-      incognito: input.private === true,
-      preview: true,
-      ttl_ms: wholePress,
-      url: started.url,
-    }).pipe(
-      Effect.option,
-      // Asked no more (the page went away, the call timed out): nothing will open, so a callback
-      // waiting for its tab is answered now, and the sign-in is forgotten.
-      Effect.onInterrupt(() =>
-        signIns
-          .forget(started.state)
-          .pipe(Effect.andThen(tabs.forget(started.state)))
-      )
-    );
+    const answered = yield* tabs
+      .start({
+        allow: [allowedPath(base.value)],
+        incognito: input.private === true,
+        preview: true,
+        ttl_ms: wholePress,
+        url: started.url,
+      })
+      .pipe(
+        // Asked no more (the page went away, the call timed out): nothing will open, so a callback
+        // waiting for its tab is answered now, and the sign-in is forgotten.
+        Effect.onInterrupt(() =>
+          signIns
+            .forget(started.state)
+            .pipe(Effect.andThen(tabs.forget(started.state)))
+        )
+      );
+    const opened = Option.flatten(answered);
     // The browser's own words (its error) are never read: only whether a tab opened.
     const failed = Option.isSome(opened)
       ? Option.fromNullishOr(opened.value.error)
@@ -626,8 +728,10 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       // The sign-in first: without its tab on record, a callback from anywhere could finish it.
       yield* signIns.forget(started.state);
       yield* tabs.forget(started.state);
-      log.set({ connect: { here: "not_allowed" } });
-      return elsewhere("not_allowed");
+      // One that was only slow did not refuse anything.
+      const not = Option.isNone(answered) ? "unknown" : "not_allowed";
+      log.set({ connect: { here: not } });
+      return elsewhere(not);
     }
     const tab = opened.value.session_id;
     // One left unfinished for the same account, such as at a page where the provider refused it,

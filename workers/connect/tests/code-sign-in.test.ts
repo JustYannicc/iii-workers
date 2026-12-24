@@ -126,6 +126,14 @@ test("Plex's row gets the code and a link that sends the person back to it, not 
         headers.location,
         `${MAIN}#/connect-accounts/${plex.id}/${started.attempt}`
       );
+      // One that is not listed changes nothing: the tab still goes to the listed one.
+      yield* codeSignInLive.handler({
+        account: "home",
+        console: "https://evil.example.com/",
+        service: plex.id,
+      });
+      const kept = yield* back(started.attempt);
+      assert.equal(kept.headers.location, headers.location);
       yield* posted({ account: "home", service: plex.id });
       assert.equal(
         stand.seen.filter(({ what }) => what.startsWith("POST")).length,
@@ -165,14 +173,16 @@ for (const first of ["the row's", "connect's own"] as const) {
           const attempts = [row, own];
           stand.confirmedOne.add(early);
           yield* ended(attempts[early] ?? "");
-          const before = yield* accountsOf(plex.id);
+          // Plex's accounts are kept under its suite, not under the service.
+          const before = yield* accountsOf(suiteOf(plex));
+          assert.equal(before.length, 1);
           stand.confirmedOne.add(late);
           assert.deepEqual(yield* ended(attempts[late] ?? ""), {
             account: "home",
             service: plex.id,
             state: "done",
           });
-          assert.deepEqual(yield* accountsOf(plex.id), before);
+          assert.deepEqual(yield* accountsOf(suiteOf(plex)), before);
         }),
       undefined,
       news
@@ -261,13 +271,14 @@ test("of two codes for one new account, the later confirmed by someone else fail
       const { own, row } = yield* twoCodes(plex.id);
       stand.confirmedOne.add(1);
       yield* ended(own);
-      const before = yield* accountsOf(plex.id);
+      const before = yield* accountsOf(suiteOf(plex));
+      assert.equal(before.length, 1);
       stand.person = { username: "another", uuid: "plex-person-2" };
       stand.confirmedOne.add(0);
       const late = yield* ended(row);
       assert.ok(late.state === "failed");
       assert.equal(late.reason.key, "sign-in.account-changed");
-      assert.deepEqual(yield* accountsOf(plex.id), before);
+      assert.deepEqual(yield* accountsOf(suiteOf(plex)), before);
     })
   );
 });

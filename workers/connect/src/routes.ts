@@ -798,6 +798,24 @@ const goesOn = Effect.fnUntraced(function* goesOn(
 });
 
 /**
+ * The other sign-ins in iii's browser that were to make the account this one just made: each ends
+ * with it (SignIns.overtaken), and its tab closes. A reload of the same answer ends nothing more.
+ */
+const endOvertaken = Effect.fnUntraced(function* endOvertaken(
+  attempt: string,
+  { again, record }: Finished
+) {
+  if (again === true) {
+    return;
+  }
+  const signIns = yield* SignIns;
+  yield* (yield* SignInTabs).endOvertaken(
+    { account: record.account, suite: record.service },
+    (other) => signIns.overtaken(other, attempt, record)
+  );
+});
+
+/**
  * Why a callback has to ask again, if it has to: the browser has not said which tab it opened, or
  * the same answer came before, as a reload sends it, and is being finished.
  */
@@ -907,6 +925,7 @@ export const callbackPageLive = implement(
         if (step !== undefined) {
           return step;
         }
+        yield* endOvertaken(attempt, finished.success);
       }
       // A sign-in started in iii's browser ends here either way: its tab closes, and its panel.
       // First the page hears of it: once it has asked how, it has opened the panel there is to close.

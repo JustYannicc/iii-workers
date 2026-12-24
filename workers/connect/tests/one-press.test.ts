@@ -42,6 +42,7 @@ import { missingFrom } from "../ui/src/choices.ts";
 import { leftOutNow } from "../ui/src/one-flow/uses.ts";
 import { signInsOf } from "../ui/src/suites.ts";
 import { inScope, makeWorld, open } from "./harness.ts";
+import type { World } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -313,6 +314,8 @@ const pressAs = (id: string, account: string, also: readonly string[] = []) =>
     return press({ account, service: "mail", services: ["mail", ...also] });
   });
 
+const ofAda = Schema.is(Schema.Struct({ key: Schema.Literal("google:ada") }));
+
 const adaLeavesOut = (...ids: string[]) =>
   leaveOutServicesLive.handler({
     account: "ada",
@@ -530,10 +533,13 @@ test("what a later page came to is noted on the account of the press, never on a
       const before = yield* findAccount("google", "main");
       assert.equal(before.identity.id, "u-bob");
       const announced = made.events.length;
-      yield* signIns.finish({
-        error: "access_denied",
-        state: next.state,
-      });
+      const ended = yield* signIns
+        .finish({ error: "access_denied", state: next.state })
+        .pipe(Effect.flip);
+      assert.equal(ended.said?.id, "sign-in.removed-meanwhile");
+      const status = yield* (yield* Attempts).read(started.attempt);
+      assert.ok(status.state === "failed");
+      assert.equal(status.reason.key, "sign-in.removed-meanwhile");
       assert.deepEqual(yield* findAccount("google", "main"), before);
       assert.deepEqual(made.events.slice(announced), []);
     })
@@ -665,12 +671,214 @@ for (const [what, meanwhile] of [
         assert.ok(next !== undefined);
         yield* meanwhile;
         const before = made.events.length;
-        yield* signIns.finish({ error: "access_denied", state: next.state });
+        const ended = yield* signIns
+          .finish({ error: "access_denied", state: next.state })
+          .pipe(Effect.result);
         assert.deepEqual(made.events.slice(before), []);
+        // Whoever follows it hears of the account by the name it has now, or that it is gone.
+        const said = yield* (yield* Attempts).read(started.attempt);
+        assert.deepEqual(
+          [ended._tag, "account" in said ? said.account : said.state],
+          {
+            "in need of a sign-in": ["Success", "main"],
+            removed: ["Failure", "failed"],
+            renamed: ["Success", "work"],
+          }[what]
+        );
       })
     );
   });
 }
+
+test("a press whose first account was removed meanwhile ends with the account its last page made", async () => {
+  await world()(
+    Effect.gen(function* onlyTheLast() {
+      const signIns = yield* SignIns;
+      const started = yield* opens({
+        account: "ada",
+        service: "mail",
+        services: ["mail", "projects"],
+      });
+      const { next } = yield* signIns.finish(provider.consent(started.url));
+      assert.ok(next !== undefined);
+      yield* removeAccountLive.handler({ account: "ada", service: "google" });
+      const done = yield* signIns.finish(provider.consent(next.url));
+      assert.deepEqual(
+        [done.record.service, done.service.id],
+        ["google-cloud", "projects"]
+      );
+      const { state } = yield* (yield* Attempts).read(started.attempt);
+      assert.equal(state, "done");
+      assert.deepEqual(yield* accountsOf("google"), []);
+    })
+  );
+});
+
+/** Two tabs for one new account of hers: the first finished, the second still at the provider. */
+const twoTabs = (
+  first: Parameters<typeof signInTabLive.handler>[0],
+  second: Parameters<typeof signInTabLive.handler>[0]
+) =>
+  Effect.gen(function* bothOpen() {
+    const signIns = yield* SignIns;
+    const one = yield* opens(first);
+    const two = yield* opens(second);
+    let done = yield* signIns.finish(provider.consent(one.url));
+    while (done.next !== undefined) {
+      done = yield* signIns.finish(provider.consent(done.next.url));
+    }
+    const state = new URL(two.url).searchParams.get("state") ?? "";
+    return {
+      ends: (record = done.record) =>
+        signIns.overtaken(state, one.attempt, record),
+      record: done.record,
+      status: (yield* Attempts).read(two.attempt),
+      two,
+    };
+  });
+const ASKS = { account: "ada", service: "mail", services: ["mail"] } as const;
+const CLOUD = { ...ASKS, services: ["mail", "projects"] } as const;
+
+for (const [what, first, second] of [
+  ["the same", ASKS, ASKS],
+  ["what is on in a grant kept apart", CLOUD, CLOUD],
+  ["less", CLOUD, ASKS],
+] as const) {
+  test(`a sign-in still open that asks for ${what} ends with the one that made its account`, async () => {
+    await world()(
+      Effect.gen(function* endsWithIt() {
+        const { ends, status, two } = yield* twoTabs(first, second);
+        assert.equal(yield* ends(), true);
+        const { state } = yield* status;
+        assert.equal(state, "done");
+        // It is forgotten: its consent finishes nothing any more, and nothing ends it twice.
+        const late = yield* (yield* SignIns)
+          .finish(provider.consent(two.url))
+          .pipe(Effect.flip);
+        assert.equal(late.kind, "expired");
+        assert.equal(yield* ends(), false);
+      })
+    );
+  });
+}
+
+for (const [what, first, second] of [
+  ["asks for more", ASKS, { ...ASKS, services: ["mail", "files"] }],
+  ["asks for a grant kept apart too", ASKS, CLOUD],
+  [
+    "leaves out what is on now",
+    { ...ASKS, services: ["mail", "files"] },
+    { ...ASKS, left_out: ["files"] },
+  ],
+] as const) {
+  test(`a sign-in still open that ${what} says that not everything is as chosen in it`, async () => {
+    await world()(
+      Effect.gen(function* notAsChosen() {
+        const { ends, record, status } = yield* twoTabs(first, second);
+        const before = yield* findAccount("google", "ada");
+        assert.equal(yield* ends(), true);
+        const ended = yield* status;
+        assert.ok(ended.state === "failed");
+        assert.equal(ended.reason.key, "sign-in.overtaken");
+        // What was chosen in it is not kept: the person is asked to look.
+        assert.deepEqual(yield* findAccount("google", "ada"), before);
+        assert.equal(before.account_id, record.account_id);
+      })
+    );
+  });
+}
+
+test("what was left out in the sign-in that ends with another is kept, since it was chosen later", async () => {
+  await world()(
+    Effect.gen(function* choiceKept() {
+      const { ends, status } = yield* twoTabs(ASKS, {
+        ...ASKS,
+        left_out: ["files"],
+      });
+      assert.equal((yield* shownIn("google")).left_out, undefined);
+      yield* ends();
+      assert.equal((yield* status).state, "done");
+      assert.deepEqual((yield* shownIn("google")).left_out, ["files"]);
+    })
+  );
+});
+
+test("a sign-in for another name, one through another app, and one that renews are not ended with an account they don't wait for", async () => {
+  await world()(
+    Effect.gen(function* others() {
+      const { ends, record, status } = yield* twoTabs(ASKS, ASKS);
+      // The name was someone else's in another suite: the account made has another.
+      assert.equal(yield* ends({ ...record, account: "ada-2" }), false);
+      // A later page of a press made one in a grant kept apart.
+      assert.equal(yield* ends({ ...record, service: "google-cloud" }), false);
+      assert.equal((yield* status).state, "waiting");
+      yield* ends({ ...record, client_id: "another-app" });
+      const ended = yield* status;
+      assert.ok(ended.state === "failed");
+      assert.equal(ended.reason.key, "sign-in.overtaken");
+      const again = yield* opens({ ...ASKS, again: true });
+      const signIns = yield* SignIns;
+      const state = new URL(again.url).searchParams.get("state") ?? "";
+      assert.equal(
+        yield* signIns.overtaken(state, again.attempt, record),
+        false
+      );
+      yield* signIns.finish(provider.consent(again.url));
+    })
+  );
+});
+
+test("a sign-in still open ends with a word of it though what was made cannot be read", async () => {
+  let away = false;
+  const made = makeWorld({}, ({ functionId }, proceed) =>
+    away && functionId.startsWith("state::")
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  await world(made)(
+    Effect.gen(function* storeAway() {
+      const { ends, status } = yield* twoTabs(ASKS, ASKS);
+      away = true;
+      assert.equal(yield* ends(), true);
+      away = false;
+      const ended = yield* status;
+      assert.ok(ended.state === "failed");
+      assert.equal(ended.reason.key, "sign-in.overtaken");
+    })
+  );
+});
+
+test("the later of two tabs is not called connected when what it was to make goes as its choice is written", async () => {
+  let loses = false;
+  const made: World = makeWorld({}, ({ functionId, payload }, proceed) =>
+    loses && functionId === "state::compare-and-set" && ofAda(payload)
+      ? Effect.suspend(() => {
+          loses = false;
+          // Another write comes first: the service this one was to turn on is off again.
+          made.changeAccount("google", "ada", (stored) => {
+            const { files: _off, ...on } = stored.on ?? {};
+            return { ...stored, on };
+          });
+          return proceed;
+        })
+      : proceed
+  );
+  await world(made)(
+    Effect.gen(function* goesMeanwhile() {
+      const both = { ...ASKS, services: ["mail", "files"] };
+      const { two } = yield* twoTabs(both, { ...both, left_out: ["admin"] });
+      loses = true;
+      const late = yield* (yield* SignIns)
+        .finish(provider.consent(two.url))
+        .pipe(Effect.flip);
+      assert.equal(late.said?.id, "sign-in.account-changed");
+      assert.equal(loses, false);
+      assert.deepEqual(yield* onIn("google", "ada"), ["mail"]);
+      // Nor is anything chosen in it written there.
+      assert.equal((yield* shownIn("google")).left_out, undefined);
+    })
+  );
+});
 
 test("a name a person chose, taken by someone else in another suite, gets a number", async () => {
   await world()(
@@ -797,7 +1005,6 @@ test("a grant kept apart goes once nothing of it is left on, and another person'
 
 test("what was handed on for a grant kept apart is taken back though the store went away after it was gone", async () => {
   let gone: boolean | undefined;
-  const ofAda = Schema.is(Schema.Struct({ key: Schema.Literal("google:ada") }));
   const cloudOfAda = Schema.is(
     Schema.Struct({ key: Schema.Literal("google-cloud:ada") })
   );
@@ -1387,7 +1594,7 @@ test("a later page that was allowed but could not be saved is said, while the st
 test("of two tabs that ask for the same, the one that declines does not call missing what the other turned on", async () => {
   const made = makeWorld();
   await world(made)(
-    Effect.gen(function* twoTabs() {
+    Effect.gen(function* inTwoTabs() {
       provider.person = { email: "u-ada@example.com", id: "u-ada" };
       const input = {
         account: "ada",
@@ -1577,7 +1784,6 @@ test("a service that is on is not called withheld though its worker is stopped",
 
 test("a choice that could not be kept at first counts as new once it is, whatever sign-in is open", async () => {
   let fails = false;
-  const ofAda = Schema.is(Schema.Struct({ key: Schema.Literal("google:ada") }));
   const made = makeWorld({}, ({ functionId, payload }, proceed) =>
     fails && functionId === "state::compare-and-set" && ofAda(payload)
       ? Effect.die(new Error("down"))
@@ -1734,7 +1940,6 @@ test("a press writes nothing as left out that is on for the person", async () =>
 test("a service taken out as a press writes its choice stays the person's choice", async () => {
   let takesOut: Effect.Effect<unknown> | undefined;
   let leaving: Fiber.Fiber<unknown> | undefined;
-  const ofAda = Schema.is(Schema.Struct({ key: Schema.Literal("google:ada") }));
   const made = makeWorld({}, ({ functionId, payload }, proceed) =>
     Effect.gen(function* meanwhile() {
       if (
@@ -1774,7 +1979,6 @@ test("a service taken out as a press writes its choice stays the person's choice
 
 test("what is left out on one account changes nothing of an account made anew under the other's name", async () => {
   let swaps: Effect.Effect<unknown> | undefined;
-  const ofAda = Schema.is(Schema.Struct({ key: Schema.Literal("google:ada") }));
   const made = makeWorld({}, ({ functionId, payload }, proceed) => {
     if (swaps === undefined || functionId !== "state::get" || !ofAda(payload)) {
       return proceed;
@@ -1881,7 +2085,7 @@ const unticksFiles = Effect.gen(function* unticks() {
 
 test("unticking one service never takes away the grant kept apart that another tab got", async () => {
   await world()(
-    Effect.gen(function* twoTabs() {
+    Effect.gen(function* inTwoTabs() {
       provider.person = { email: "u-ada@example.com", id: "u-ada" };
       const mailAndFiles = { account: "ada", service: "mail" };
       const one = yield* opens({

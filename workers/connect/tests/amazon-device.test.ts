@@ -12,6 +12,7 @@ import { onTestFinished, test } from "vitest";
 
 import { accountDeviceLive } from "../src/account-device.ts";
 import {
+  accountsOf,
   deleteAccount,
   storedAccount,
   updateAccount,
@@ -61,6 +62,7 @@ import {
 import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { POSTED } from "./harness.ts";
 import type { World } from "./harness.ts";
+import { firstSaveHeld } from "./held-save.ts";
 
 /** Why connect refuses a description, as the words it says. */
 const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
@@ -242,6 +244,29 @@ test("a sign-in shows Amazon's code and page, waits, and saves the account Amazo
   ]) {
     assert.ok(!kept.includes(secret), "a secret is in the account's record");
   }
+});
+
+test("of two sign-ins of one customer under two names, saved at once, one makes the account and the other says it is there", async () => {
+  const held = firstSaveHeld(SERVICE);
+  const { run, service, world } = await setUp({}, held.intercept);
+  held.watch(world);
+  const exit = await run(
+    Effect.gen(function* bothAtOnce() {
+      yield* registerServiceLive.handler(service).pipe(as(OWNER));
+      const signIns = yield* AmazonSignIns;
+      const one = yield* signIns.begin(service, "us");
+      const two = yield* signIns.begin(service, "home");
+      const ends = yield* Effect.all([settled(one), settled(two)], {
+        concurrency: "unbounded",
+      });
+      return {
+        ends: new Set(ends.map((last) => last?._tag)),
+        kept: (yield* accountsOf(SERVICE)).length,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, { ends: new Set(["Done", "Failed"]), kept: 1 });
 });
 
 test("the start page sends the person to the code and Amazon's page, with nothing to type", async () => {
