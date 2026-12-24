@@ -27,10 +27,10 @@ Then open **Audiobooks** in iii's console, press **Copy address** on the book an
 
 ```sh
 iii call audiobook-feed::feeds::mint asin=B0EXAMPLE1
-# { "feed": "B0EXAMPLE1", "address": "<privateAddress>/audiobooks/books/B0EXAMPLE1/feed", "token": "…", "with_token": "<address>?key=…" }
+# { "feed": "B0EXAMPLE1", "address": "<privateAddress>/audiobooks/books/B0EXAMPLE1/feed", "token": "…", "token_id": "…", "with_token": "<address>?key=…" }
 ```
 
-Add the `address` in the podcast app with the `token` as the password (any username), or `with_token` for an app that takes only an address. The token is shown this once; mint again to replace it, or `audiobook-feed::feeds::revoke` to close that feed. Without `asin`, both act on the library feed.
+Add the `address` in the podcast app with the `token` as the password (any username), or `with_token` for an app that takes only an address. The token is shown this once. A feed that has one refuses another: `replace=true` replaces it, which ends the old one for every app that uses it, or `audiobook-feed::feeds::revoke` to close that feed. Without `asin`, both act on the library feed.
 
 ## Configuration
 
@@ -71,9 +71,10 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 
 An **Audiobooks** page in iii's console, on a phone too: every book with its authors, chapters, length and state (ready, copying, failed and why, taken out), found by title or author, newest first or by title.
 
-- **Copy address** on a ready book makes its feed's address, with the token in it, and puts it on the clipboard. The page shows it until you press **Done** or leave, and nobody can show it again: it is not in the page's own address, the browser's storage or a log, and no other worker can observe `audiobook-feed::feeds::mint`.
-- A feed has one address at a time. Where a book has one already, the button is **Replace address** and asks first, since a podcast app that uses the old one can't load the feed until it has the new one. The page asks the worker again right before it makes a first address, so one made in another tab or a terminal meanwhile is not replaced without the question.
+- **Copy address** on a ready book makes its feed's address, with the token in it, and puts it on the clipboard. The page shows it until you press **Done** or leave, each book's beside the others', and nobody can show it again: it is not in the page's own address, the browser's storage or a log, and no other worker can observe `audiobook-feed::feeds::mint`.
+- A feed has one address at a time. Where a book has one already, the button is **Replace address** and asks first, since a podcast app that uses the old one can't load the feed until it has the new one. The worker itself refuses a second one that did not ask, so an address made in another tab or a terminal meanwhile is not replaced without the question.
 - **Close address** ends an address without a new one, and asks first too.
+- An address that opens nothing any more goes from the page: closed anywhere, at once; replaced in another tab or a terminal, when the page next reads the books, at the latest when you come back to it.
 - The feed with every book has the same buttons in a tab of its own, **All in one feed**, and always asks.
 - While no private address is set, or the one set is public, the page says so and what to set.
 
@@ -83,12 +84,12 @@ Nothing is made, replaced or closed while the console is disconnected from the e
 
 | Function | Input | Returns |
 | --- | --- | --- |
-| `audiobook-feed::books::list` | `{}` | `books`: each with `status` (`copying`, `ready`, `failed`, `skipped`), `feed` when ready, `reason` when failed; `library_feed`; whether each book's feed and the library's have a token now (`has_token`, `library_has_token`), never the token; and `reach`, from where the feeds open: `private_network`, `this_machine` (no `privateAddress` set) or `nowhere` (a public one) |
+| `audiobook-feed::books::list` | `{}` | `books`: each with `status` (`copying`, `ready`, `failed`, `skipped`), `feed` when ready, `reason` when failed; `library_feed`; whether each book's feed and the library's (`library_token`) have a token now, `has_token`, and which, `token_id`, an id of its own that opens nothing; never the token; and `reach`, from where the feeds open: `private_network`, `this_machine` (no `privateAddress` set) or `nowhere` (a public one) |
 | `audiobook-feed::books::add` | `{ asin, account?, marketplace?, wait_seconds? }`; `marketplace` is the book's own, from its library item, kept with the book (us unless given) | The book's record, with the account it was copied for (`account_id`, Connect's id, which a rename keeps, and `account`, its name) and its marketplace. A ready book is answered as it is only for the same `account_id` and marketplace, asked of Connect (`connect::accounts::get`); for another account or marketplace, or a record without an account (an imported book, or one copied before accounts were kept), the book is copied. A copy still under way for another account or marketplace is left to it, and the call fails with `CopyFailed`. Fails with `CopyFailed` and the feed's own sentence for why |
 | `audiobook-feed::books::remove` | `{ asin, delete_files? }` | The record, now `skipped`: the sync never copies it again; `add` brings it back |
 | `audiobook-feed::books::import` | `{ asin, title, files: [{ bucket, key, title?, duration_ms? }], authors?, narrators?, summary?, cover?, chapters?, added_at? }`; `added_at` is when the book joined the feeds it comes from, so it keeps its dates and its place in the library feed | The record, `ready`; fails with `MissingFile` for a file storage does not have |
 | `audiobook-feed::sync` | `{}` | `started`: books whose copy was started or looked at; `already`, `skipped`. A copy under way or failed is looked at again only for the account it was started for, while its name still stands for the same account in Connect, never as the default; with `copy: all`, the sync account is resolved to its `account_id` once, and a book counts as copied only when its record is for that id and the book's marketplace. The feeds keep one record per book: a copy for another account or marketplace replaces a ready one when it starts, and the book is out of the feeds until that copy is ready. A copy left unfinished when its account was renamed is not looked at again by the sync, which finds accounts by name: add the book under the new name, and audible picks up its own copy, which is kept by `account_id` |
-| `audiobook-feed::feeds::mint` | `{ asin? }` | A new token for the library feed, or one book's, replacing the one before: `feed`, `address`, `token`, `with_token`, shown this once. Denied to agents, and not observable, since an observer is handed the answer |
+| `audiobook-feed::feeds::mint` | `{ asin?, replace? }` | A token for the library feed, or one book's: `feed`, `address`, `token`, `token_id`, `with_token`, shown this once. Fails with `FeedHasToken`, changing nothing, when the feed has a token and `replace` is not true; of several calls at once for a feed without one, one mints. With `replace`, the token before it ends. Denied to agents, and not observable, since an observer is handed the answer |
 | `audiobook-feed::feeds::revoke` | `{ asin? }` | `{ feed, revoked }`: that feed opens for nobody until a new token is minted |
 | `audiobook-feed::on-new-book` | an observation of `audible::on-purchase` | Starts the copy of a new book when `copy` is not `none`; it is how `copy: new` works. The buyer is resolved to Connect's `account_id`: a book already ready or under way for that id and marketplace is left as it is, and so is another account's copy under way. Not private, because the engine delivers no observation to a private function. It acts only on an activation of the feed's own observer, whose id the worker makes at start and the engine gives to no other connection: a direct call (an agent's included) copies nothing. `iii-permissions.yaml` denies it too |
 

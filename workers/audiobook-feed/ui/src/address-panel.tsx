@@ -5,24 +5,33 @@ import { Dialog } from "console-blocks/dialog";
 import { Button } from "console-blocks/ui/button";
 import { Input } from "console-blocks/ui/input";
 import { useAtom, useAtomValue } from "iii-effect-ui/react";
+import { useRef } from "react";
 
-import { useAddresses } from "./addresses.ts";
-import { given, isSameFeed, problem, question } from "./state.ts";
-import type { Feed, Question } from "./state.ts";
+import { homeOf, useAddresses } from "./addresses.ts";
+import { given, keyOf, problem, question, without } from "./state.ts";
+import type { Feed, Given, Question } from "./state.ts";
+
+/** What the panel says beside the address, by how its copy went. */
+const COPY_WORDS: Readonly<Record<Given["copy"], string>> = {
+  copied:
+    "Address copied. In your podcast app, add a podcast by its address and paste it. It is shown only this once.",
+  earlier:
+    "You copied another address after this one. Copy this one again before you paste it. It is shown only this once.",
+  making: "Copying the address…",
+  refused:
+    "The address is ready, but your browser didn’t copy it. Copy it here, then paste it in your podcast app. It is shown only this once.",
+};
 
 /** The address just made for this feed, until the person puts it away. */
 export const NewAddress = ({ feed }: { readonly feed: Feed }) => {
-  const [shown, setShown] = useAtom(given);
-  if (shown === undefined || !isSameFeed(shown.feed, feed)) {
+  const [all, setAll] = useAtom(given);
+  const shown = all.get(keyOf(feed));
+  if (shown === undefined) {
     return null;
   }
   return (
     <div className="bg-muted flex flex-col gap-2 rounded-lg p-3">
-      <output className="block text-sm text-pretty">
-        {shown.copied
-          ? "Address copied. In your podcast app, add a podcast by its address and paste it. It is shown only this once."
-          : "The address is ready, but your browser didn’t copy it. Copy it here, then paste it in your podcast app. It is shown only this once."}
-      </output>
+      <p className="text-sm text-pretty">{COPY_WORDS[shown.copy]}</p>
       <div className="flex items-center gap-2">
         <Input
           aria-label={`Address of ${feed.title}`}
@@ -36,8 +45,10 @@ export const NewAddress = ({ feed }: { readonly feed: Feed }) => {
         />
         <CopyButton label="Copy the address again" value={shown.address} />
         <Button
+          aria-label={`Done with the address of ${feed.title}`}
           onClick={() => {
-            setShown(undefined);
+            homeOf(feed)?.focus();
+            setAll((now) => without(now, [keyOf(feed)]));
           }}
           size="sm"
           variant="outline"
@@ -55,7 +66,7 @@ export const AddressProblem = ({ feed }: { readonly feed: Feed }) => {
   const asked = useAtomValue(question);
   return last !== undefined &&
     asked === undefined &&
-    isSameFeed(last.feed, feed) ? (
+    keyOf(last.feed) === keyOf(feed) ? (
     <p className="text-destructive text-sm text-pretty" role="alert">
       {last.text}
     </p>
@@ -92,6 +103,8 @@ export const AddressQuestion = () => {
   const [asked, setAsked] = useAtom(question);
   const last = useAtomValue(problem);
   const { busy, copy, shut } = useAddresses();
+  // Whether its button was pressed: the button it was opened with may be gone after that.
+  const isAnswered = useRef(false);
   if (asked === undefined) {
     return null;
   }
@@ -99,11 +112,13 @@ export const AddressQuestion = () => {
   const { button, text, title } = wordsFor(asked);
   const close = () => {
     if (!busy) {
+      isAnswered.current = false;
       setAsked(undefined);
     }
   };
   return (
     <Dialog
+      finalFocus={() => (isAnswered.current ? homeOf(feed) : true)}
       footer={
         <>
           <Button disabled={busy} onClick={close} variant="ghost">
@@ -111,7 +126,9 @@ export const AddressQuestion = () => {
           </Button>
           <Button
             disabled={busy}
+            focusableWhenDisabled
             onClick={(event) => {
+              isAnswered.current = true;
               void (about === "close"
                 ? shut(feed)
                 : copy(feed, about === "replace", event.currentTarget));
@@ -127,7 +144,7 @@ export const AddressQuestion = () => {
       title={title}
     >
       <p className="text-pretty">{text}</p>
-      {last !== undefined && isSameFeed(last.feed, feed) ? (
+      {last !== undefined && keyOf(last.feed) === keyOf(feed) ? (
         <p className="text-destructive text-pretty" role="alert">
           {last.text}
         </p>

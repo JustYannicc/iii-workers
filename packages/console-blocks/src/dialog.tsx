@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 export const Dialog = ({
   children,
   description,
+  finalFocus,
   footer,
   logo,
   onClose,
@@ -17,6 +18,8 @@ export const Dialog = ({
 }: {
   readonly children?: ReactNode;
   readonly description?: ReactNode;
+  /** Where focus goes once it closed; back to what opened it unless given, or when this is true. */
+  readonly finalFocus?: () => HTMLElement | true | null;
   readonly footer?: ReactNode;
   readonly logo?: ReactNode;
   readonly onClose: () => void;
@@ -33,7 +36,10 @@ export const Dialog = ({
   >
     <Primitive.Portal>
       <Primitive.Backdrop className="fixed inset-0 z-50 bg-black/40 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-      <Primitive.Popup className="bg-popover text-popover-foreground ring-foreground/10 fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] flex-col rounded-t-xl text-sm shadow-lg ring-1 transition duration-150 outline-none data-ending-style:opacity-0 data-starting-style:opacity-0 sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl">
+      <Primitive.Popup
+        finalFocus={finalFocus}
+        className="bg-popover text-popover-foreground ring-foreground/10 fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] flex-col rounded-t-xl text-sm shadow-lg ring-1 transition duration-150 outline-none data-ending-style:opacity-0 data-starting-style:opacity-0 sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl"
+      >
         <div className="flex items-start gap-3 p-4 pb-0">
           {logo}
           <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-8">

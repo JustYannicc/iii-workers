@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
+import { KeyValueStore } from "effect/persistence";
 import { call, memoryState, serve, testLayer } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
@@ -20,10 +21,10 @@ import {
   presented,
 } from "../src/access.ts";
 import { mintTokenLive, revokeTokenLive } from "../src/books.ts";
-import { mintToken, revokeToken } from "../src/contracts.ts";
+import { FeedHasToken, mintToken, revokeToken } from "../src/contracts.ts";
 import { app } from "../src/routes.ts";
 import { settings } from "../src/settings.ts";
-import { keptToken, save, SCOPE } from "../src/store.ts";
+import { keepToken, keptToken, save, SCOPE } from "../src/store.ts";
 
 const ASIN = "B0EXAMPLE1";
 const OTHER = "B0EXAMPLE2";
@@ -338,4 +339,69 @@ test("nothing is served to a request addressed to a public name, or with a publi
   } finally {
     await published.dispose();
   }
+});
+
+test("a feed that has a token refuses another, and keeps it, until replace is asked for", async () => {
+  const at = await feeds();
+  try {
+    const first = await at.run(call(mintToken, { asin: ASIN }));
+    const feed = `/audiobooks/books/${ASIN}/feed`;
+    const refused = await at.run(Effect.flip(call(mintToken, { asin: ASIN })));
+    assert.ok(refused instanceof FeedHasToken);
+    assert.equal(refused.feed, ASIN);
+    assert.equal(await at.status(`${feed}?key=${first.token}`), 200);
+    // Another feed's token is its own.
+    await at.run(call(mintToken, { asin: OTHER }));
+    const second = await at.run(call(mintToken, { asin: ASIN, replace: true }));
+    assert.notEqual(second.token_id, first.token_id);
+    assert.equal(await at.status(`${feed}?key=${first.token}`), 401);
+    assert.equal(await at.status(`${feed}?key=${second.token}`), 200);
+  } finally {
+    await at.dispose();
+  }
+});
+
+const later = <A>(answer: () => A) =>
+  Effect.yieldNow.pipe(Effect.andThen(Effect.sync(answer)));
+
+/** A store that answers a turn later, as iii's state does: two calls on it can take turns. */
+const slowStore = () => {
+  const kept = new Map<string, string>();
+  return Layer.succeed(
+    KeyValueStore.KeyValueStore,
+    KeyValueStore.makeStringOnly({
+      clear: later(() => {
+        kept.clear();
+      }),
+      get: (key) => later(() => kept.get(key)),
+      keys: later(() => [...kept.keys()]),
+      remove: (key) =>
+        later(() => {
+          kept.delete(key);
+        }),
+      set: (key, value) =>
+        later(() => {
+          kept.set(key, value);
+        }),
+      size: later(() => kept.size),
+    })
+  );
+};
+
+test("of several calls at once for a feed without a token, one keeps its own and the others are refused", async () => {
+  const { answers, hash } = await Effect.runPromise(
+    Effect.gen(function* atOnce() {
+      const all = yield* Effect.forEach(
+        ["a", "b", "c", "d"],
+        (each) =>
+          keepToken(ASIN, { hash: each, id: each, replace: false }).pipe(
+            Effect.map((isKept) => (isKept ? [each] : []))
+          ),
+        { concurrency: "unbounded" }
+      );
+      return { answers: all.flat(), hash: yield* keptToken(ASIN) };
+    }).pipe(Effect.provide(slowStore()))
+  );
+  assert.equal(answers.length, 1);
+  assert.equal(hash, answers[0]);
 });
