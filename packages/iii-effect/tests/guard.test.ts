@@ -290,7 +290,7 @@ test("the rules worker away: a function listed in runWhenRulesAway runs, and say
  * as `test-worker` with `III_CONFIG_NAME` set to `configName` when given.
  */
 const runAway = async (
-  entries: Record<string, unknown>,
+  entries: ReadonlyMap<string, unknown>,
   configName?: string,
   failing?: { readonly id: string; readonly code: string }
 ) => {
@@ -311,8 +311,8 @@ const runAway = async (
               new CallFailed({ code: failing.code, functionId, message: "no" })
             );
           }
-          return Object.hasOwn(entries, id)
-            ? Effect.succeed({ id, value: entries[id] })
+          return entries.has(id)
+            ? Effect.succeed({ id, value: entries.get(id) })
             : Effect.fail(
                 new CallFailed({ code: "NOT_FOUND", functionId, message: id })
               );
@@ -339,7 +339,7 @@ const listed = { runWhenRulesAway: ["test::*"] };
 
 test("the rules away under Compose: the guard reads default-rules beside default-test-worker", async () => {
   const { read, result } = await runAway(
-    { "default-rules": listed },
+    new Map([["default-rules", listed]]),
     "default-test-worker"
   );
   assert.equal(result._tag, "Success");
@@ -348,14 +348,14 @@ test("the rules away under Compose: the guard reads default-rules beside default
 });
 
 test("the rules away without Compose: the guard reads rules", async () => {
-  const { read, result } = await runAway({ rules: listed });
+  const { read, result } = await runAway(new Map([["rules", listed]]));
   assert.equal(result._tag, "Success");
   assert.deepEqual(read, ["rules"]);
 });
 
 test("the rules away under Compose with the rules entry named rules: the guard finds it next", async () => {
   const { read, result } = await runAway(
-    { rules: listed },
+    new Map([["rules", listed]]),
     "default-test-worker"
   );
   assert.equal(result._tag, "Success");
@@ -364,7 +364,7 @@ test("the rules away under Compose with the rules entry named rules: the guard f
 
 test("the rules away: a settings read that fails other than NOT_FOUND loosens nothing and tries no other name", async () => {
   const { read, result } = await runAway(
-    { rules: listed },
+    new Map([["rules", listed]]),
     "default-test-worker",
     { code: "TIMEOUT", id: "default-rules" }
   );
@@ -373,8 +373,32 @@ test("the rules away: a settings read that fails other than NOT_FOUND loosens no
   assert.deepEqual(ran, []);
 });
 
+test("the rules away under Compose: default-rules that lists something else refuses, without reading rules", async () => {
+  const { read, result } = await runAway(
+    new Map<string, unknown>([
+      ["default-rules", { runWhenRulesAway: ["other::*"] }],
+      ["rules", listed],
+    ]),
+    "default-test-worker"
+  );
+  assert.equal(failure(result).code, "rules_unavailable");
+  assert.deepEqual(read, ["default-rules"]);
+});
+
+test("the rules away under Compose: default-rules that does not decode loosens nothing, without reading rules", async () => {
+  const { read, result } = await runAway(
+    new Map<string, unknown>([
+      ["default-rules", { runWhenRulesAway: "test::*" }],
+      ["rules", listed],
+    ]),
+    "default-test-worker"
+  );
+  assert.equal(failure(result).code, "rules_unavailable");
+  assert.deepEqual(read, ["default-rules"]);
+});
+
 test("the rules away: with no rules entry under either name, nothing loosens", async () => {
-  const { read, result } = await runAway({}, "default-test-worker");
+  const { read, result } = await runAway(new Map(), "default-test-worker");
   assert.equal(failure(result).code, "rules_unavailable");
   assert.deepEqual(read, ["default-rules", "rules"]);
 });
