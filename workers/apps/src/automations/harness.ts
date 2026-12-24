@@ -48,6 +48,13 @@ export const harnessStatus = defineFunction({
   }),
 });
 
+export const harnessRetry = defineFunction({
+  description: "Runs a conversation's failed last turn again.",
+  id: "harness::retry",
+  input: Schema.Struct({ session_id: Schema.String }),
+  output: Schema.Struct({ turn_id: Schema.String }),
+});
+
 export const sessionMessages = defineFunction({
   description: "A conversation's messages, oldest first.",
   id: "session::messages",

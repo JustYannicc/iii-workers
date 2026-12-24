@@ -30,7 +30,7 @@ import { settings } from "../settings.ts";
 import { onTrigger } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import type { Trigger } from "./definition.ts";
-import { begin, handOver } from "./runs.ts";
+import { begin, handOver, revive } from "./runs.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
 
@@ -125,9 +125,10 @@ const watch = (automation: Automation, active: Deferred.Deferred<boolean>) => {
 };
 
 const makeTriggers = Effect.gen(function* makeTriggers() {
-  const context = yield* Effect.context<IIIWorker | Store>();
+  // Both run with the worker's own context: what they say belongs to no call that has ended.
   const watched = yield* FiberMap.make<string>();
-  const handing = yield* FiberSet.make();
+  const runWatch = yield* FiberMap.runtime(watched)<IIIWorker>();
+  const runInBackground = yield* FiberSet.makeRuntime<IIIWorker | Store>();
 
   return Triggers.of({
     follow: (automation) =>
@@ -141,18 +142,14 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
           return;
         }
         const active = yield* Deferred.make<boolean>();
-        yield* FiberMap.run(
-          watched,
-          automation.id,
-          watch(automation, active).pipe(Effect.provide(context))
-        );
+        runWatch(automation.id, watch(automation, active));
         // Still waiting after that: the event's worker is away, and it is watched once it is back.
         yield* Deferred.await(active).pipe(Effect.timeoutOption("5 seconds"));
       }),
     start: (run) =>
-      FiberSet.run(handing, handOver(run).pipe(Effect.provide(context))).pipe(
-        Effect.asVoid
-      ),
+      Effect.sync(() => {
+        runInBackground(handOver(run));
+      }),
   });
 });
 
@@ -178,7 +175,31 @@ const brake = (automation: Automation) =>
     if (yield* store.replace(automation, off)) {
       yield* (yield* Triggers).follow(off);
     }
+    (yield* EvlogLogger).warn(
+      "An automation was switched off: it started too often",
+      { automation: { id: automation.id } }
+    );
     return true;
+  });
+
+/** What came of asking for a run: it started, it was there already, or there were too many. */
+export type Started =
+  | { readonly kind: "started"; readonly run: Run }
+  | { readonly kind: "already" }
+  | { readonly kind: "tooMany" };
+
+/** The one door to a run, whoever asks, so an automation that starts itself is stopped too. */
+export const startRun = (automation: Automation, event: Schema.Json) =>
+  Effect.gen(function* startOne() {
+    if (yield* brake(automation)) {
+      return { kind: "tooMany" } satisfies Started;
+    }
+    const run = yield* begin(automation, event);
+    if (Option.isNone(run)) {
+      return { kind: "already" } satisfies Started;
+    }
+    yield* (yield* Triggers).start(run.value);
+    return { kind: "started", run: run.value } satisfies Started;
   });
 
 export const onTriggerLive = implement(onTrigger, ({ input }) =>
@@ -200,17 +221,9 @@ export const onTriggerLive = implement(onTrigger, ({ input }) =>
     if (event === undefined) {
       return { started: false };
     }
-    if (yield* brake(automation)) {
-      log.warn("An automation was switched off: it started too often", {
-        automation: { id: automation.id },
-      });
-      return { started: false };
-    }
-    const run = yield* begin(automation, event);
-    if (Option.isSome(run)) {
-      yield* (yield* Triggers).start(run.value);
-    }
-    return { started: Option.isSome(run) };
+    const { kind } = yield* startRun(automation, event);
+    log.set({ automation: { start: kind } });
+    return { started: kind === "started" };
   })
 );
 
@@ -241,6 +254,8 @@ const resume = Effect.gen(function* resumeAll() {
     for (const run of yield* store.runs(automation.id)) {
       if (run.state === "starting") {
         yield* triggers.start(run);
+      } else if (run.state === "running") {
+        yield* revive(run);
       }
     }
   }

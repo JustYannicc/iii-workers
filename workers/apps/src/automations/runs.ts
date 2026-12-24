@@ -14,6 +14,7 @@ import type { Automation, RunRow } from "./contracts.ts";
 import { everyStep } from "./definition.ts";
 import type { Step } from "./definition.ts";
 import {
+  harnessRetry,
   harnessSend,
   harnessStatus,
   MODEL,
@@ -174,6 +175,27 @@ export const finish = (run: Run, why?: string) =>
       }
     }
   });
+
+/**
+ * A run the harness gave up on while this worker was away goes on: a run that failed by its own
+ * steps has its end written down, so one without an end only lost its model for a while.
+ */
+export const revive = (run: Run) =>
+  Effect.gen(function* reviveRun() {
+    const chat = chatOf(run);
+    const { status } = yield* call(harnessStatus, { session_id: chat });
+    if (status === "failed") {
+      yield* call(harnessRetry, { session_id: chat });
+    } else if (status === "cancelled") {
+      yield* finish(run, "It was stopped.");
+    }
+  }).pipe(
+    Effect.catchTag("CallFailed", (failed) =>
+      Effect.logWarning(
+        `Run ${run.id} of ${run.automation} could not be looked at (${failed.code})`
+      )
+    )
+  );
 
 type Row = typeof RunRow.Type;
 

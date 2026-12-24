@@ -42,6 +42,29 @@ const readCapped = Schema.decodeUnknownOption(Capped);
 const readFailure = Schema.decodeUnknownOption(
   Schema.Struct({ error: Schema.Struct({ message: Schema.String }) })
 );
+/** A typed failure of one of this repository's workers, as it travels inside an error's text. */
+const Typed = Schema.fromJsonString(
+  Schema.Struct({
+    failure: Schema.Struct({
+      _tag: Schema.String,
+      message: Schema.optionalKey(Schema.String),
+      reason: Schema.optionalKey(Schema.String),
+    }),
+  })
+);
+const readTyped = Schema.decodeUnknownOption(Typed);
+
+/** An error's text for a person: what a typed failure says of itself, without how it travelled. */
+const inWords = (text: string): string => {
+  const at = text.indexOf("{");
+  const typed = at === -1 ? Option.none() : readTyped(text.slice(at));
+  if (Option.isNone(typed)) {
+    return text;
+  }
+  const { _tag, message, reason } = typed.value.failure;
+  return message ?? (reason === undefined ? _tag : `${_tag} (${reason})`);
+};
+
 const Card = Schema.Struct({
   questions: Schema.Array(
     Schema.Struct({
@@ -75,7 +98,7 @@ const resultOf = (message: Message): Result => {
   if (message.is_error === true) {
     const said = readFailure(details);
     return failure(
-      Option.isSome(said) ? said.value.error.message : textOf(message)
+      Option.isSome(said) ? inWords(said.value.error.message) : textOf(message)
     );
   }
   return { failed: false, value: details };

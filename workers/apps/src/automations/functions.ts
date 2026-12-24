@@ -5,7 +5,6 @@ import { Clock, Effect, Layer, Option, Schema } from "effect";
 import { LanguageModel } from "effect/ai";
 import {
   call,
-  CallFailed,
   CurrentInvocation,
   EvlogLogger,
   implement,
@@ -25,6 +24,7 @@ import {
   NoAnswer,
   NoSuchAutomation,
   NotSaved,
+  NotStarted,
   runAutomation,
   saveAutomation,
   switchAutomation,
@@ -34,9 +34,9 @@ import type { Automation } from "./contracts.ts";
 import { everyStep } from "./definition.ts";
 import type { Definition } from "./definition.ts";
 import { diagramOf } from "./diagram.ts";
-import { begin, chatOf, rowOf, runOfChat } from "./runs.ts";
+import { chatOf, rowOf, runOfChat } from "./runs.ts";
 import { Store } from "./store.ts";
-import { cronOf, Triggers } from "./triggers.ts";
+import { cronOf, startRun, Triggers } from "./triggers.ts";
 
 const Arguments = Schema.Struct({
   additionalProperties: Schema.optionalKey(Schema.Unknown),
@@ -247,10 +247,11 @@ const getLive = implement(getAutomation, ({ id }) =>
 const switchLive = implement(switchAutomation, ({ id, to }) =>
   Effect.gen(function* switchOne() {
     (yield* EvlogLogger).set({ automation: { id, to } });
-    const { stoppedBecause: _cleared, ...was } = yield* existing(id);
-    const before = yield* existing(id);
-    const now = yield* change(before, {
-      ...was,
+    const was = yield* existing(id);
+    // Whoever switches it has seen why it was stopped.
+    const { stoppedBecause: _seen, ...kept } = was;
+    const now = yield* change(was, {
+      ...kept,
       changedAt: yield* Clock.currentTimeMillis,
       on: to === "on",
       removed: to === "remove",
@@ -262,17 +263,10 @@ const switchLive = implement(switchAutomation, ({ id, to }) =>
 
 const runLive = implement(runAutomation, ({ event = null, id }) =>
   Effect.gen(function* runNow() {
-    const automation = yield* existing(id);
-    const run = yield* begin(automation, event);
-    if (Option.isNone(run)) {
-      return yield* new CallFailed({
-        code: "ALREADY_STARTED",
-        functionId: runAutomation.id,
-        message: "A run for that same event_id was started before.",
-      });
-    }
-    yield* (yield* Triggers).start(run.value);
-    return { chat: chatOf(run.value), run: run.value.id };
+    const started = yield* startRun(yield* existing(id), event);
+    return started.kind === "started"
+      ? { chat: chatOf(started.run), run: started.run.id }
+      : yield* new NotStarted({ id, reason: started.kind });
   })
 );
 

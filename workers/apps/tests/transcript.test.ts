@@ -79,6 +79,33 @@ test("a no, an error and an answer too big each fail in words", () => {
   });
 });
 
+/** What a run reads of a typed failure another worker answered with. */
+const travelled = (failure: Schema.Json) =>
+  readRun([
+    answered(
+      "x",
+      {
+        error: {
+          code: "invocation_failed",
+          message: `a::b: remote error (invocation_failed): ${JSON.stringify({ failure, "iii-effect": 1, origin: "a::b" })}`,
+        },
+      },
+      { is_error: true }
+    ),
+  ]).results.get("x")?.message;
+
+test("a typed failure is told in its own words, not as it travelled", () => {
+  assert.equal(
+    travelled({ _tag: "NotStarted", id: "x", reason: "tooMany" }),
+    "NotStarted (tooMany)"
+  );
+  assert.equal(
+    travelled({ _tag: "NeedsPersonApproval", message: "Nobody allowed it." }),
+    "Nobody allowed it."
+  );
+  assert.equal(travelled({ _tag: "ServiceDown" }), "ServiceDown");
+});
+
 test("a question waits until it is answered, and the answer is its result", () => {
   assert.deepEqual(readRun([user("go"), card]), {
     results: new Map(),
