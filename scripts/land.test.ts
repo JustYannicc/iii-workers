@@ -144,11 +144,22 @@ test("a job left unexpanded by a cancelled run says nothing about the head", () 
   assert.equal(checkState([unexpanded]).checks.length, 0);
 });
 
+/** A changed file as GitHub's list has it. */
+const listed = (filename: string, previous: string | null = null) => ({
+  filename,
+  previous,
+});
+
 /**
  * GitHub as `pnpm land` sees one pull request: its head, labels and comments, each comment by the
  * writer whose command posted it. Every call is recorded, in order.
  */
-const pullOnGitHub = (head: string, checks: readonly Check[] = green) => {
+const pullOnGitHub = (
+  head: string,
+  checks: readonly Check[] = green,
+  files: readonly object[] = [listed("scripts/land.ts")],
+  changed = files.length
+) => {
   const labels = new Set<string>();
   const comments: SeenComment[] = [];
   const calls: string[] = [];
@@ -160,6 +171,7 @@ const pullOnGitHub = (head: string, checks: readonly Check[] = green) => {
     }
     if (said.includes("--json baseRefName")) {
       return JSON.stringify({
+        changedFiles: changed,
         headRefName: "topic",
         headRefOid: head,
         isDraft: false,
@@ -188,7 +200,10 @@ const pullOnGitHub = (head: string, checks: readonly Check[] = green) => {
       return "";
     }
     if (said.startsWith("pr diff")) {
-      return "scripts/land.ts";
+      throw new Error("the diff exceeded the maximum number of lines (20000)");
+    }
+    if (said.includes("pulls/7/files")) {
+      return files.map((file) => JSON.stringify(file)).join("\n");
     }
     if (said.startsWith("pr list")) {
       return JSON.stringify(labels.has(LABEL) ? [{ number: 7 }] : []);
@@ -364,6 +379,7 @@ test("only a confirmed 404 means a ref has no pin file", () => {
 });
 
 const pinPull = {
+  changedFiles: 1,
   baseRefName: "main",
   headRefName: "topic",
   headRefOid: "b".repeat(40),
@@ -387,8 +403,8 @@ const pinRun = (baseError: Error) => {
       if (args[0] === "pr" && args[1] === "view") {
         return JSON.stringify(pinPull);
       }
-      if (args[0] === "pr" && args[1] === "diff") {
-        return PINS_FILE;
+      if (args.join(" ").includes("pulls/7/files")) {
+        return JSON.stringify(listed(PINS_FILE));
       }
       if (args[0] === "api" && args.at(-1)?.includes("ref=main") === true) {
         throw baseError;
@@ -431,4 +447,37 @@ test("a changed pin is refused; a non-404 pin-file API error fails closed", () =
     failure.errors.join("\n"),
     /could not read scripts\/pinned-files\.json at main/u
   );
+});
+
+test("pnpm land queues a pull request whose diff GitHub does not give out", () => {
+  const github = pullOnGitHub("b".repeat(40));
+  assert.equal(main(["7"], github.writer("writer").io), 0);
+  assert.equal(github.comments.length, 1);
+});
+
+test("a workflow moved away counts as changed", () => {
+  const workflow = ".github/workflows/ci.yml";
+  const github = pullOnGitHub("b".repeat(40), green, [
+    listed("docs/ci.yml", workflow),
+  ]);
+  assert.equal(main(["7"], github.writer("writer").io), 1);
+  assert.ok(github.errors.join("\n").includes(`workflows (${workflow})`));
+});
+
+/** What `pnpm land` says when GitHub lists `seen` of the `changed` files. */
+const refusalOf = (seen: readonly object[], changed: number): string => {
+  const github = pullOnGitHub("b".repeat(40), green, seen, changed);
+  assert.equal(main(["7"], github.writer("writer").io), 1);
+  assert.equal(github.comments.length, 0);
+  return github.errors.join("\n");
+};
+
+test("pnpm land refuses when GitHub's list of files ends before the last one", () => {
+  const files = Array.from({ length: 3000 }, (_, index) =>
+    listed(`docs/${index}.md`)
+  );
+  assert.match(refusalOf(files, 3000), /only the first 3000 files.*split it/u);
+  assert.match(refusalOf(files, 4200), /only the first 3000 files.*split it/u);
+  // A push between the two reads: nothing to split, only to ask again.
+  assert.match(refusalOf(files.slice(0, 2), 3), /run pnpm land 7 again/u);
 });

@@ -16,9 +16,11 @@ import { Schema } from "effect";
 
 import {
   byHandState,
+  changedFiles,
   checkState,
   decodePullRequest,
   isByHandCheck,
+  MOST_LISTED_FILES,
   pinsAddedOrChanged,
   pinsAtResult,
   short,
@@ -239,7 +241,7 @@ export const main = (argv: readonly string[], io: LandIo = system): number => {
       "view",
       number,
       "--json",
-      "baseRefName,headRefName,headRefOid,isDraft,state,statusCheckRollup",
+      "baseRefName,changedFiles,headRefName,headRefOid,isDraft,state,statusCheckRollup",
     ])
   );
   // Run from the pull request's own branch, GitHub's head must be this checkout's: right after a
@@ -247,7 +249,19 @@ export const main = (argv: readonly string[], io: LandIo = system): number => {
   const local = localHead(run, pull.headRefName);
   // The lander's token can neither push nor merge a change to a workflow, and such a change decides
   // what runs with a token that can write, so a person reads it first (AGENTS.md says how).
-  const changed = run("gh", ["pr", "diff", number, "--name-only"]).split("\n");
+  // Its files, not its diff: GitHub gives out no diff of more than 20,000 lines.
+  const { files: changed, lacks } = changedFiles(
+    run("gh", [
+      "api",
+      "--paginate",
+      `repos/{owner}/{repo}/pulls/${number}/files?per_page=100`,
+      "--jq",
+      ".[] | {filename, previous: .previous_filename} | tojson",
+    ])
+      .split("\n")
+      .filter((line) => line !== ""),
+    pull.changedFiles
+  );
   const workflows = changed.filter((file) =>
     file.startsWith(".github/workflows/")
   );
@@ -276,6 +290,16 @@ export const main = (argv: readonly string[], io: LandIo = system): number => {
   if (otherFailed.length > 0) {
     refusals.push(
       `checks that did not pass on its head ${short(pull.headRefOid)}: ${otherFailed.join(", ")}`
+    );
+  }
+  if (lacks === "ended") {
+    refusals.push(
+      `GitHub lists only the first ${MOST_LISTED_FILES} files a pull request changes, so whether it changes a workflow or a pin is not known: split it into smaller ones`
+    );
+  }
+  if (lacks === "disagrees") {
+    refusals.push(
+      `GitHub's list of the files it changes is not as long as its count of them, as right after a push: run pnpm land ${number} again in a moment`
     );
   }
   if (refusals.length > 0) {
