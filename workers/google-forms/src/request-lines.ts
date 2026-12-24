@@ -1,6 +1,6 @@
 // The lines a person approves for what changes on a form: every field of every request, with its
 // value. What the line has no words for, the contract does not take.
-import type { Gone, GonePart } from "./contracts/gone.ts";
+import type { Gone, GonePart, LongList } from "./contracts/gone.ts";
 import type {
   Asked,
   ChangedItem,
@@ -24,7 +24,7 @@ import {
   VIDEO,
 } from "./contracts/requests.ts";
 import { formCalled } from "./form-lines.ts";
-import { quoted, whole } from "./words.ts";
+import { isWhole, quoted, whole } from "./words.ts";
 import type { Line, Room } from "./words.ts";
 
 type Part = string | undefined;
@@ -65,6 +65,9 @@ const imageSaid = (image: Image | undefined, most: number): Part =>
 const videoSaid = (video: Video) =>
   joined([`video ${whole(video.youtubeUri)}`, mediaSaid(video.properties)]);
 
+/** Places are counted from 1 for the person. */
+const nth = (index: number) => `no. ${index + 1}`;
+
 const GO_TO = {
   NEXT_SECTION: "to the next section",
   RESTART_FORM: "back to the start",
@@ -100,9 +103,32 @@ const CHOICES = {
   RADIO: "one of",
 } as const;
 
-const choiceSaid = (choice: Choice, most: number, sections: Sections) =>
+/** A long list by each choice that is new in it, with its place, and how many stay. */
+const longListSaid = (
+  { options, type }: Choice,
+  { new: places, reordered }: LongList,
+  most: number,
+  sections: Sections
+) => {
+  const fresh = options.flatMap((option, place) =>
+    places.includes(place)
+      ? [`${nth(place)} ${optionSaid(option, most, sections)}`]
+      : []
+  );
+  const stay = `${options.length - fresh.length} stay, ${reordered ? "IN ANOTHER ORDER" : "in their order"}`;
+  return `${CHOICES[type]} ${options.length}: ${[...fresh, stay].join(" / ")}`;
+};
+
+const choiceSaid = (
+  choice: Choice,
+  most: number,
+  sections: Sections,
+  list?: LongList
+) =>
   joined([
-    `${CHOICES[choice.type]} ${choice.options.length === 0 ? "nothing" : choice.options.map((option) => optionSaid(option, most, sections)).join(" / ")}`,
+    list === undefined
+      ? `${CHOICES[choice.type]} ${choice.options.length === 0 ? "nothing" : choice.options.map((option) => optionSaid(option, most, sections)).join(" / ")}`
+      : longListSaid(choice, list, most, sections),
     flag("shuffled", choice.shuffle),
   ]);
 
@@ -154,11 +180,16 @@ const scaleSaid = (
 };
 
 /** A question, by each of its fields that is given: a new field has no words until it is here. */
-const questionSaid = (question: Question, most: number, sections: Sections) => {
+const questionSaid = (
+  question: Question,
+  most: number,
+  sections: Sections,
+  list?: LongList
+) => {
   const said = {
     choiceQuestion:
       question.choiceQuestion &&
-      choiceSaid(question.choiceQuestion, most, sections),
+      choiceSaid(question.choiceQuestion, most, sections, list),
     dateQuestion: question.dateQuestion && dateSaid(question.dateQuestion),
     grading: question.grading && gradingSaid(question.grading, most),
     ratingQuestion:
@@ -218,6 +249,8 @@ const newItemSaid = (item: NewItem, most: number, sections: Sections) => {
 };
 
 const PART_GOES = {
+  automatic_scoring: "automatic scoring",
+  choice_leads: "where its choices lead",
   feedback: "feedback",
   feedback_when_right: "feedback if right",
   feedback_when_wrong: "feedback if wrong",
@@ -249,25 +282,27 @@ const goneSaid = (
     parts = [],
     right_answers = [],
   }: Gone,
-  grading: Grading | undefined,
   most: number
 ): Part => {
   const each = (name: string, values: readonly string[], after = "") =>
     values.length === 0
       ? undefined
       : `${name} ${values.map((value) => quoted(value, most)).join(" / ")}${after}`;
-  // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Grading
-  // One that is taken off whole says so itself.
-  const isUnscored =
-    right_answers.length > 0 &&
-    grading !== undefined &&
-    (grading.correctAnswers?.answers ?? []).length === 0;
+  // A choice that goes and is a right answer is said once, as both.
+  const left = choices.map(
+    (value) =>
+      `${quoted(value, most)}${right_answers.includes(value) ? " (right answer)" : ""}`
+  );
   const isAll = [...FEEDBACK].every((part) => parts.includes(part));
   const goes = joined([
-    each(choices.length === 1 ? "choice" : "choices", choices),
+    choices.length === 0
+      ? undefined
+      : `${choices.length === 1 ? "choice" : "choices"} ${left.join(" / ")}`,
     each("where", leads, " leads"),
-    each("right answer", right_answers),
-    isUnscored ? "automatic scoring" : undefined,
+    each(
+      "right answer",
+      right_answers.filter((value) => !choices.includes(value))
+    ),
     links.length === 0 ? undefined : `link ${links.map(whole).join(" / ")}`,
     ...(isAll ? ["all feedback"] : []),
     ...parts
@@ -282,7 +317,8 @@ const changesSaid = (
   item: ChangedItem,
   mask: string,
   most: number,
-  sections: Sections
+  sections: Sections,
+  list?: LongList
 ) => {
   const question = item.questionItem?.question ?? {};
   return joined([
@@ -299,7 +335,7 @@ const changesSaid = (
           : item.videoItem?.caption;
       return text(name, words, most) ?? `no ${name}`;
     }),
-    questionSaid(question, most, sections) || undefined,
+    questionSaid(question, most, sections, list) || undefined,
     namedIn(mask).includes(`${QUESTION}grading`) &&
     question.grading === undefined
       ? "no points, right answers or feedback"
@@ -345,15 +381,19 @@ const GONE = {
   title: "no title: people may see its name in Drive",
 } as const;
 
-/** Places are counted from 1 for the person. */
-const nth = (index: number) => `no. ${index + 1}`;
-
 const thereCalled = (title: string | null, index: number, most: number) =>
   `${nth(index)} ${title === null ? "(untitled)" : quoted(title, most)}`;
 
 const requestSaid = (
   request: NamedRequest,
-  { isAmple, most }: Pick<Room, "isAmple" | "most">,
+  {
+    isAmple,
+    isListed,
+    most,
+  }: Pick<Room, "isAmple" | "most"> & {
+    /** Whether a long list is said by what is new in it. */
+    readonly isListed: boolean;
+  },
   sections: Sections
 ): string => {
   if ("createItem" in request) {
@@ -374,8 +414,14 @@ const requestSaid = (
     const { asks_now, gone = {}, item_kind_now, item_title_now } = request;
     const there = thereCalled(item_title_now, location.index, most);
     // What goes is said first: what comes in its place the call has anyway.
-    const goes = goneSaid(gone, item.questionItem?.question.grading, most);
-    const changes = changesSaid(item, updateMask, most, sections);
+    const goes = goneSaid(gone, most);
+    const changes = changesSaid(
+      item,
+      updateMask,
+      most,
+      sections,
+      isListed ? request.long_list : undefined
+    );
     const told = goes === undefined ? changes : `${goes}; now ${changes}`;
     const other = otherKind(item, asks_now);
     if (other !== undefined) {
@@ -386,7 +432,7 @@ const requestSaid = (
       asks_now === null
         ? KINDS[item_kind_now]
         : `the ${kindSaid(asks_now)} question`;
-    return `change ${kind} ${there}${goes === undefined ? " to" : ""}: ${told}`;
+    return `change ${isAmple ? kind : kind.replace(/^the /u, "")} ${there}${goes === undefined ? " to" : ""}: ${told}`;
   }
   if ("updateFormInfo" in request) {
     const { info, updateMask } = request.updateFormInfo;
@@ -443,11 +489,13 @@ export const changeLine = ({
       title,
     ])
   );
-  return {
+  const saying = (isListed: boolean): Line => ({
     account,
     says: ({ isAmple, most }) =>
-      `Change ${formCalled(form, most)} (${seenBy(published_now, isAmple)}): ${requests.map((request) => requestSaid(request, { isAmple, most }, sections)).join("; ")}`,
-  };
+      `Change ${formCalled(form, most)} (${seenBy(published_now, isAmple)}): ${requests.map((request) => requestSaid(request, { isAmple, isListed, most }, sections)).join("; ")}`,
+  });
+  const all = saying(false);
+  return isWhole(all) ? all : saying(true);
 };
 
 const ANSWERS = "; answers to it may no longer show";
