@@ -1,0 +1,104 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: [suite, stays-plain]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: e619c464f5e5b020b10117841dc02936e39b93be
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Packages and Chromium
+        run: |
+          npm install -g pnpm@11.13.1
+          cd ade/web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - name: The whole suite, then the two repaired tests thirty times each
+        if: matrix.part == 'suite'
+        working-directory: ade/web
+        run: |
+          pnpm test:e2e:workers
+          pnpm test:e2e:workers --repeat-each 30 --trace off -g 'special worker names|without scrolling outer chrome'
+      - name: The punctuation test in a loop, noting what the editor knew when it stayed plain
+        if: matrix.part == 'stays-plain'
+        working-directory: ade/web
+        run: |
+          python3 - <<'PY'
+          p = "e2e/workers-harness/main.jsx"
+          s = open(p).read()
+          mark = "document.documentElement.dataset.theme = parameters.get('theme')"
+          assert s.count(mark) == 1
+          s = s.replace(mark, """harness.tokenState = async () => {
+            const { monaco } = await import('@/lib/monaco')
+            const editor = monaco.editor
+              .getEditors()
+              .find((editor) => editor.getDomNode()?.closest('.wk-code'))
+            const model = editor.getModel()
+            const painted = () =>
+              [...document.querySelectorAll('.wk-code .view-line span span')].map(
+                (span) => `${span.className}|${span.textContent}`,
+              )
+            const frames = () =>
+              new Promise((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(resolve)),
+              )
+            const known = () => {
+              try {
+                return model.tokenization.getLineTokens(1).getCount()
+              } catch (error) {
+                return String(error)
+              }
+            }
+            const state = {
+              language: model.getLanguageId(),
+              grammar: monaco.editor.tokenize(model.getValue(), model.getLanguageId())[0].length,
+              attached: model.isAttachedToEditor(),
+              visible: document.visibilityState,
+              known: known(),
+              painted: painted(),
+            }
+            editor.render(true)
+            await frames()
+            state.afterRender = painted().length
+            monaco.editor.colorizeModelLine(model, 1)
+            await frames()
+            state.afterColorize = { known: known(), painted: painted().length }
+            return state
+          }
+          """ + mark)
+          open(p, "w").write(s)
+          p = "e2e/workers-settings.spec.ts"
+          s = open(p).read()
+          old = "        .toEqual([])\n      for (let index = 0; index < (await punctuation.count()); index++) {"
+          assert s.count(old) == 1
+          s = s.replace(old, """        .toEqual([])
+                .catch(async (error) => {
+                  const state = await page.evaluate(() =>
+                    (window.__WORKERS_HARNESS__ as any).tokenState(),
+                  )
+                  console.log(`STAYED PLAIN ${theme} ${language} ${JSON.stringify(state)}`)
+                  throw error
+                })
+              for (let index = 0; index < (await punctuation.count()); index++) {""")
+          open(p, "w").write(s)
+          PY
+          pnpm exec playwright test --config e2e/workers-harness/playwright.config.ts --workers 5 \
+            --repeat-each 2000 --max-failures 5 --global-timeout 1500000 --trace off --reporter dot \
+            -g 'native Monaco YAML and JSON punctuation' > out.txt 2>&1 || true
+          grep -a 'STAYED PLAIN' out.txt | cut -c1-3000 || true
+          tail -c 1500 out.txt
+          passed=$(grep -aoE '[0-9]+ passed' out.txt | tail -1); plain=$(grep -ac 'STAYED PLAIN' out.txt || true)
+          echo "::notice::${passed:-0 passed}, $plain stayed plain"
+          [ -n "$passed" ] || { echo "::error::nothing ran"; exit 1; }
