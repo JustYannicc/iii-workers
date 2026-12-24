@@ -1,9 +1,10 @@
 # Agent permissions for the health worker. First match wins.
 #
 # Reading changes nothing, so an agent may read kinds, sources, samples, days, sleep, workouts,
-# coverage and changes without approval. health::ingest, health::sources::forget and health::everything::forget
-# write into or delete the person's health record, and health::sync makes requests to their accounts at the services behind the sources,
-# so they are left out and need approval. health::on-changed is health's own event: only health
+# coverage and changes without approval. health::sync only does early what the schedule does, so an
+# agent may run it. health::ingest is for the worker of a source that pushes, never an agent.
+# health::sources::forget and health::everything::forget delete the person's health record, so they
+# are left out and need approval. health::on-changed is health's own event: only health
 # raises it. health::on-config-change is the settings reload hook: the engine calls it, agents may not.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
@@ -13,6 +14,7 @@ version: 1
 rules:
   - "!health::on-config-change"
   - "!health::on-changed"
+  - "!health::ingest"
   - health::kinds::list
   - health::sources::list
   - health::samples::list
@@ -21,3 +23,4 @@ rules:
   - health::workouts::list
   - health::coverage
   - health::changes::list
+  - health::sync

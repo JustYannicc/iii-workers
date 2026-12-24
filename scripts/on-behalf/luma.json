@@ -4,9 +4,11 @@
     "luma::guests::add": "puts people on an event's guest list"
   },
   "backlog": [
-    "luma::account::change",
-    "luma::watch::add",
-    "luma::watch::check",
-    "luma::watch::remove"
+    "luma::account::change"
+  ],
+  "exits": [
+    {"id":"luma::watch::add","to":"nobody_else","why":"adds a calendar, page or event to the worker's own watch list; nothing is sent to its host"},
+    {"id":"luma::watch::remove","to":"nobody_else","why":"takes a watch off the worker's own list and hands it back; it can be added again"},
+    {"id":"luma::watch::check","to":"nobody_else","why":"looks at what is watched now, as the schedule does, and raises the worker's own events; it books nothing"}
   ]
 }

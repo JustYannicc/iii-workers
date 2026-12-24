@@ -36,7 +36,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 
 ## Functions
 
-- `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check` — add or remove by `id` (`cal-…`, `discplace-…` or `evt-…`), list watches or look now.
+- `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check` — add or remove by `id` (`cal-…`, `discplace-…` or `evt-…`), list watches or look now. Removing one hands it back with its note.
 - `luma::on-change` — raised for each change a look finds; observe it, never call it.
 - `luma::alert` — internal observer for public event alerts through `notify::send`. Never call it directly.
 - `luma::watch::tick` — the scheduled look; the engine's cron calls it.
