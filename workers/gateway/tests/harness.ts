@@ -16,6 +16,7 @@ import {
   waitFor,
 } from "iii-effect";
 import type { IIIWorker, MemoryState } from "iii-effect";
+import type { deviceQueue } from "iii-effect-adapters/testing/device-notice";
 
 import {
   removeAccountLive,
@@ -180,6 +181,8 @@ export const harness = (
     readonly balanceRules?: readonly string[];
     readonly startHistory?: boolean;
     readonly now?: () => number;
+    /** iii's notify worker, where the test has one. */
+    readonly notify?: ReturnType<typeof deviceQueue>["layer"];
   } = {}
 ) => {
   const seen: Seen[] = [];
@@ -234,7 +237,7 @@ export const harness = (
     streamIdleSeconds: 120,
     streamTotalMinutes: 25,
   };
-  const functions = serve(
+  const own = serve(
     statusLive,
     accountsListLive,
     modelsListLive,
@@ -273,6 +276,8 @@ export const harness = (
       })
     )
   );
+  const functions =
+    options.notify === undefined ? own : Layer.merge(own, options.notify);
   const workerOptions: Mutable<NonNullable<Parameters<typeof testLayer>[0]>> =
     {};
   if (options.state !== undefined) {

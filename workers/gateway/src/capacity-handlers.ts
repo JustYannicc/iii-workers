@@ -1,6 +1,12 @@
 // The runway's read, the readings it is taken from, and the timer that takes them.
 import { Clock, Effect, Layer } from "effect";
-import { call, EvlogLogger, implement, saidOnce } from "iii-effect";
+import {
+  call,
+  EvlogLogger,
+  failureKind,
+  implement,
+  saidOnce,
+} from "iii-effect";
 
 import { directoryKey, emailOf, readAccounts, toAccount } from "./accounts.ts";
 import { ruleAccount } from "./balance-rule-output.ts";
@@ -10,6 +16,8 @@ import {
   capacityRunway,
   capacitySample,
 } from "./capacity-contract.ts";
+import { tellDryAccounts } from "./capacity-notice.ts";
+import { lastQuotas, needsPerson, quotaOf } from "./capacity-quota.ts";
 import { keepSample, readSamples } from "./capacity-store.ts";
 import { runwayOf } from "./capacity.ts";
 import type { SampledAccount } from "./capacity.ts";
@@ -17,6 +25,7 @@ import { findInstance } from "./destinations.ts";
 import { DialReadings } from "./dial-readings.ts";
 import { UnknownInstance } from "./failures.ts";
 import { present } from "./fields.ts";
+import { allowanceOf } from "./limits-allowances.ts";
 import { connect } from "./management.ts";
 import { settings } from "./settings.ts";
 
@@ -79,7 +88,10 @@ export const capacitySampleLive = implement(capacitySample, () =>
     const { balance, capacityPaceHours, instances } = yield* settings.get;
     const { meters } = yield* DialReadings;
     let accounts = 0;
-    for (const instance of instances) {
+    const read: string[] = [];
+    const readOne = Effect.fnUntraced(function* readOne(
+      instance: (typeof instances)[number]
+    ) {
       const connection = yield* connect(instance.name).pipe(
         Effect.mapError(unreadable)
       );
@@ -90,20 +102,32 @@ export const capacitySampleLive = implement(capacitySample, () =>
         ...toAccount(connection.instance, entry),
         ...present({ email: emailOf(entry) }),
       }));
+      const last = lastQuotas(
+        yield* readSamples(instance.name).pipe(Effect.mapError(unreadable))
+      );
+      const at = yield* Clock.currentTimeMillis;
+      const counted = new Set<string>();
       const sampled: SampledAccount[] = listed.map((account) => {
         const window = ruleWindow(ruleAccount(account), balance.window);
+        const quota = quotaOf(account, at, last.get(account.index));
+        const allowance = allowanceOf(account);
+        const out = counted.has(allowance) || needsPerson(account);
+        if (!out) {
+          counted.add(allowance);
+        }
         return {
           available: account.available,
           index: account.index,
           kind: account.kind,
           label: account.label,
+          quota,
           ...present({
+            out: out ? (true as const) : undefined,
             resetsAt: window?.resetsAt,
             usedPercent: window?.usedPercent,
           }),
         };
       });
-      const at = yield* Clock.currentTimeMillis;
       yield* keepSample(
         instance.name,
         {
@@ -114,10 +138,30 @@ export const capacitySampleLive = implement(capacitySample, () =>
         capacityPaceHours
       ).pipe(Effect.mapError(unreadable));
       accounts += sampled.length;
+      read.push(instance.name);
+    });
+    const all = yield* Effect.exit(
+      Effect.forEach(instances, readOne, { discard: true })
+    );
+    // After every reading is kept, so that a slow queue costs none; also where one cannot be read.
+    let warned = 0;
+    for (const name of read) {
+      warned += yield* tellDryAccounts(
+        name,
+        instances.length > 1 ? name : undefined
+      ).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            "accounts running out were not looked at",
+            failureKind(cause)
+          ).pipe(Effect.as(0))
+        )
+      );
     }
     log.set({
-      gateway: { capacity: { accounts, instances: instances.length } },
+      gateway: { capacity: { accounts, instances: instances.length, warned } },
     });
+    yield* all;
     return { accounts, instances: instances.length };
   })
 );

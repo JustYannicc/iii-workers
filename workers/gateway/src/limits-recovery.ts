@@ -31,7 +31,7 @@ type AccountOutcome =
   | { readonly kind: "blocked" }
   | { readonly kind: "mixed" };
 
-const QUOTA_REASONS = new Set(["credential_quota", "quota"]);
+export const QUOTA_REASONS = new Set(["credential_quota", "quota"]);
 
 const blocksOf = (account: PoolAccount, model: string): Block[] => {
   const blocks: Block[] = [];

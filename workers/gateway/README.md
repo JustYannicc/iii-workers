@@ -80,6 +80,7 @@ Entry `default-gateway` in the default Compose namespace (`gateway` when started
 | `historyPagePauseMs` | `250` | Milliseconds between pages of imported history. |
 | `capacitySampleMinutes` | `10` | Minutes between readings of every account's limits, which `gateway::capacity::runway` takes its pace from. `0` stops the readings. |
 | `capacityPaceHours` | `3` | Hours of readings the pace of use is taken from. Readings older than twice this are dropped. |
+| `capacityWarningHours` | `6` | Hours ahead at which the person's device is told that a limit of all accounts of one kind will be used up; a 5-hour limit within two hours at most. `0` never tells. |
 | `balance` | see [Balancing](#balancing) | Proposed shares of new conversations across each vendor's accounts |
 
 ```json
@@ -323,6 +324,11 @@ The estimate assumes separate, equal allowances. It requires a common known plan
   - `dryAt`: when nothing is left;
   - `backAt`: the first reset after that;
   - `status`: `runs-dry`, or `lasts` (no use, or more than 14 days at this pace), or `unknown` (fewer than two readings 20 minutes apart).
+- **Warning.** After each reading the gateway tells the person's device, through the queue of [`notify`](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify), when a limit of all accounts of a kind will be used up soon, or is. Without a device (`notify::status` is not there, or does not say `device: true`) nothing is sent, nor from a reading older than two samples. With `capacitySampleMinutes` at `0` there are no readings and no warnings.
+  - It takes each limit by itself, which is another question than the runway's: the longest one of every account (usually the week) within `capacityWarningHours` at the pace of `capacityPaceHours`, and the five hours below it within two hours at the pace of the last hour. The message names the limit, the pace, the time it runs out and the first reset after that, by the `timeZone` setting; it is urgent only once nothing is left. The five hours need `capacitySampleMinutes` at 50 or less, better below 30, since their pace is that of one hour.
+  - An account that nobody has read yet counts as having quota, and a window that renewed since as a whole one; where the proxy started again and knows nothing, the last reading stands. One the vendor holds back has nothing left of the limit that ends with the hold; a pause of up to half an hour that ends with none is the proxy's own, and says nothing. One that is turned off, signed out or unpaid, or that shares another's subscription, is left out; an error of the vendor's that passes leaves an account the quota it has. Where an account has no five-hour limit, that limit is not told of.
+  - Once for each time: running dry is news again only after quota came back, by a renewal, a used limit reset or another account, and while it still runs dry only where the end is over an hour later than the one told. Of the five hours, whose accounts renew one after the other, most has to come back of what the accounts can give back: one that its week holds back, or that is left out, does not count. An account that was left out and is listed again counts once it was read anew. Where the pace changed after a forecast, so that the end came over an hour sooner or later, that nothing is left is told once more when it is so. That holds across a restart.
+  - A limit of one model alone, such as a week of its own, is not looked at. Team pools have the alarms of [`watch`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watch) instead.
 - **Accuracy.** It is a straight line through the recent pace: a burst of use pulls `dryAt` closer, a quiet hour pushes it out.
 
 ## Managed front door

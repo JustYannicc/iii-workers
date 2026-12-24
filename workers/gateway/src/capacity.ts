@@ -7,12 +7,30 @@ import * as Schema from "effect/Schema";
 import { present } from "./fields.ts";
 import { SpeedSample } from "./personal-speed.ts";
 
+const QuotaWindow = Schema.Struct({
+  minutes: Schema.optionalKey(Schema.Finite),
+  resetsAt: Schema.optionalKey(Schema.String),
+  usedPercent: Schema.Finite,
+});
+
 /** One account at one sample: its longest window's used share and when that window resets. */
 export const SampledAccountSchema = Schema.Struct({
   available: Schema.Boolean,
   index: Schema.String,
   kind: Schema.String,
   label: Schema.String,
+  /**
+   * Not counted for the notice: nobody can use it until a person acts (turned off, or down for a
+   * reason that is no limit), or another account stands for the same subscription.
+   */
+  out: Schema.optionalKey(Schema.Literal(true)),
+  /** The longest limit and the five hours below it, whichever window the runway reads. */
+  quota: Schema.optionalKey(
+    Schema.Struct({
+      long: Schema.optionalKey(QuotaWindow),
+      session: Schema.optionalKey(QuotaWindow),
+    })
+  ),
   resetsAt: Schema.optionalKey(Schema.String),
   usedPercent: Schema.optionalKey(Schema.Finite),
 });

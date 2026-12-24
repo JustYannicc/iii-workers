@@ -864,6 +864,37 @@ export const agent = Effect.gen(function* () {
 
 **iii functions:** `engine::observers::list` (once per tool call), the observers' targets, `approval::evaluate` in place of `approval::gate`.
 
+### DeviceNotice
+
+A warning to the person's own device through the queue of the `notify` worker, for a worker that looks again and again. It is no Effect module's adapter: it is the one step every such worker needs, so that none of them writes to the person's chat where no device is set up.
+
+```ts
+import { Effect } from "effect";
+import {
+  deviceTakesNotices,
+  noticeToDevice,
+} from "iii-effect-adapters/device-notice";
+
+export const warn = Effect.gen(function* () {
+  if (!(yield* deviceTakesNotices)) {
+    return false;
+  }
+  return yield* noticeToDevice({
+    body: "120 of 3,000 left.",
+    deliveryId: "limit-7f3a",
+    title: "Search is nearly out of credits",
+    urgency: "normal",
+  });
+});
+```
+
+- `deviceTakesNotices` is true only when `notify::status` answers `device: true`. A queue that is missing, silent or hands on to a chat is none.
+- `noticeToDevice` answers whether the queue has the notice from here on: it was accepted, waits for a retry of the queue's own, or may have been delivered. `false` means the same notice may be handed over again **under the same `deliveryId`**, which the queue sends once at most. Keep the id before the first try.
+- Text only: no link, no address, a title on one line.
+- A test takes the queue's stand-in from `iii-effect-adapters/testing/device-notice`.
+
+_Proven only in tests._ **iii functions:** `notify::status`, `notify::send`.
+
 ### Tools
 
 iii functions as [`effect/ai`](https://effect.website) tools, so an agent written in Effect can use anything on the engine. Effect 4.2.1 marks `effect/ai` unstable, and this module follows it.
@@ -1031,6 +1062,7 @@ What they create is named `signalbox-live-…` (`signalbox_live_…` for tables 
 
 | File | For |
 | --- | --- |
+| `src/device-notice.ts` | `deviceTakesNotices`, `noticeToDevice`: a warning to the person's device through notify's queue |
 | `src/key-value-store.ts` | `KeyValueStore` on one state scope |
 | `src/rate-limiter-store.ts` | `RateLimiterStore` on state: fixed window and token bucket |
 | `src/lock.ts` | `withLock` and `LockTimeout`: a lease claim in state |

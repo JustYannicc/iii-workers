@@ -25,8 +25,8 @@ const Fields = Schema.Struct({
   limit_warning_percent: withDefault(
     Schema.Int.check(Schema.isBetween({ maximum: 90, minimum: 0 })).annotate({
       description:
-        "How little of a service's limit has to be left before Connections marks it, where zero waits until nothing is left.",
-      title: "Mark a limit as nearly used up at (percent left)",
+        "How little of a service's limit has to be left before Connections marks it and your device is told, where zero waits until nothing is left.",
+      title: "Warn when a limit is nearly used up (percent left)",
     }),
     10
   ),
@@ -49,7 +49,7 @@ const Fields = Schema.Struct({
   tell_person: withDefault(
     Schema.Boolean.annotate({
       description:
-        "Send you a message, through iii's notify worker, when a connection ends soon, has stopped working and only you can renew it, or could not be checked for a long time.",
+        "Send you a message, through iii's notify worker, when a connection ends soon, has stopped working and only you can renew it, or could not be checked for a long time, and tell your device when a limit is nearly used up.",
       title: "Tell me when a connection needs me",
     }),
     true

@@ -173,6 +173,7 @@ export const settings = defineSettings({
         "weeklyReservePercent",
         "capacitySampleMinutes",
         "capacityPaceHours",
+        "capacityWarningHours",
         "balance",
       ],
     },
