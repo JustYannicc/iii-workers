@@ -1,0 +1,61 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  green:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "harness tests", commit: 66af8e2940f4f8525b09dc65dc5d1e4a689ab902, folder: harness, red: false, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: 66af8e2940f4f8525b09dc65dc5d1e4a689ab902, folder: harness, red: false, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "new tests without the fix", commit: 66af8e2940f4f8525b09dc65dc5d1e4a689ab902, folder: harness, red: true, run: "cargo test --locked --all-features --lib ask_store -- a_dismissal_under_way answered_by_a_message_takes_no_other" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SKIP_UI_BUILD: "1"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=$(ls -d "${{ matrix.folder }}"/ui llm-router/ui 2>/dev/null || true)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        if: ${{ !matrix.red }}
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+      - name: Both must fail with the code from before
+        if: ${{ matrix.red }}
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 063849562c224f6af3a3a650fa0ca147b6bcc270
+          git show FETCH_HEAD:harness/src/ask_store.rs > src/ask_store.rs
+          ${{ matrix.run }} > log 2>&1 && { cat log; echo "they pass without the fix"; exit 1; }
+          tail -60 log
+          grep -q "^test .*a_dismissal_under_way_is_seen_by_the_first_answer .*FAILED" log
+          grep -q "^test .*a_question_without_an_entry_answered_by_a_message_takes_no_other .*FAILED" log
