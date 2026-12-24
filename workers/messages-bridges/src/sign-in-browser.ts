@@ -24,7 +24,7 @@ import { networkOf } from "./networks/index.ts";
 import type { Network } from "./networks/network.ts";
 import { note } from "./shared.ts";
 import { forgetHandOver, keepHandOver } from "./sign-in-hand-overs.ts";
-import { sessionReached, sessionSettled } from "./sign-in-left.ts";
+import { sessionInUse, sessionReached } from "./sign-in-left.ts";
 import type { SignIn } from "./sign-in-show.ts";
 import { ENDS, refusedWith } from "./sign-in-words.ts";
 
@@ -248,10 +248,14 @@ export const notingReached = (
     const { bridge, reached = [] } = sign;
     if (
       bridge === undefined ||
-      reached.includes(id) ||
       networkOf(bridge.network).sessionLeft === undefined ||
       !hadSession(status)
     ) {
+      return;
+    }
+    // Before anything is written: a login kept meanwhile goes on with this very session.
+    sign.lastTab = id;
+    if (reached.includes(id)) {
       return;
     }
     if (yield* sessionReached(id, signIn, bridge.network)) {
@@ -260,10 +264,8 @@ export const notingReached = (
   });
 
 /** The login the sign-in's last tab became is kept, or in use under another name. */
-export const inUse = ({ reached = [] }: SignIn) => {
-  const last = reached.at(-1);
-  return last === undefined ? Effect.void : sessionSettled(last);
-};
+export const inUse = ({ lastTab }: SignIn) =>
+  lastTab === undefined ? Effect.void : sessionInUse(lastTab);
 
 /**
  * Why a hand-over that did not go on ended the sign-in, in the network's name: ran out of time,

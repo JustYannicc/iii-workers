@@ -26,6 +26,12 @@ const Left = Schema.Struct({
 });
 
 /**
+ * The tabs whose session a kept login uses, by hand-over. Never said as left, even where a write
+ * that came late, or a delete that failed, leaves a record: that session is the one iii works with.
+ */
+const used = new Set<string>();
+
+/**
  * A tab of a sign-in had the network's session: it is left there unless the login it becomes is
  * kept. Whether iii's state took that.
  */
@@ -36,11 +42,13 @@ export const sessionReached = (
 ) =>
   Clock.currentTimeMillis.pipe(
     Effect.flatMap((at) =>
-      call(stateSet, {
-        key: handOver,
-        scope: SCOPE,
-        value: { at, hand_over: handOver, network, sign_in: signIn },
-      })
+      used.has(handOver)
+        ? Effect.void
+        : call(stateSet, {
+            key: handOver,
+            scope: SCOPE,
+            value: { at, hand_over: handOver, network, sign_in: signIn },
+          })
     ),
     Effect.timeout(STATE_WITHIN),
     saidOnce("messages-bridges noting a session a sign-in reached", {
@@ -49,8 +57,8 @@ export const sessionReached = (
     Effect.map(Option.isSome)
   );
 
-/** The session is in use by a kept login, or was said long enough: nothing of it is left to say. */
-export const sessionSettled = (handOver: string) =>
+/** Deletes what was noted of a tab's session. */
+const sessionSettled = (handOver: string) =>
   call(stateTake, { key: handOver, scope: SCOPE }).pipe(
     Effect.timeout(STATE_WITHIN),
     saidOnce("messages-bridges forgetting a session a sign-in reached", {
@@ -58,6 +66,13 @@ export const sessionSettled = (handOver: string) =>
     }),
     Effect.asVoid
   );
+
+/** A kept login uses the session of this tab: it is not left, whatever is noted of it. */
+export const sessionInUse = (handOver: string) =>
+  Effect.suspend(() => {
+    used.add(handOver);
+    return sessionSettled(handOver);
+  });
 
 const allLeft = call(stateList, { scope: SCOPE }).pipe(
   Effect.map((all) =>
@@ -76,16 +91,17 @@ export const isLeft = (network: string, goesOn: (signIn: string) => boolean) =>
       (each) =>
         each.network === network &&
         now - each.at < SAID_FOR_MS &&
+        !used.has(each.hand_over) &&
         !goesOn(each.sign_in)
     );
   });
 
-/** Forgets those said long enough. */
+/** Forgets those said long enough, and those whose session is in use. */
 export const forgetOldLeft = Effect.gen(function* forgetting() {
   const now = yield* Clock.currentTimeMillis;
   const left = yield* allLeft;
   for (const { at, hand_over } of left) {
-    if (now - at >= SAID_FOR_MS) {
+    if (now - at >= SAID_FOR_MS || used.has(hand_over)) {
       yield* sessionSettled(hand_over);
     }
   }
