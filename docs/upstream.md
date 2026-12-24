@@ -841,7 +841,7 @@ The console (now the `ade` worker) requires a registered form for every entry an
 
 Status: **filed** [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176), merged as `e1fe0cd36`. It covers devices, the API client and credentials.
 
-Stock `tailscale` drove one node's CLI, and nothing reached the admin API. `tailscale::devices::*` manages the tailnet's devices through it, with the credential from `auth::get_token` or an OAuth client by `secret://` reference. [Auth keys and OAuth clients](#tailscale-create-auth-keys-and-oauth-clients-by-reference) and [DNS, users and settings](#tailscale-manage-the-tailnets-dns-users-and-settings) have their own pull requests. The separate access policy work covers validation, stale ETag checks and rollback. The generic `api::get` and `api::call` functions remain specific to the fork.
+Stock `tailscale` drove one node's CLI, and nothing reached the admin API. `tailscale::devices::*` manages the tailnet's devices through it, with the credential from `auth::get_token` or an OAuth client by `secret://` reference. [Auth keys and OAuth clients](#tailscale-create-auth-keys-and-oauth-clients-by-reference) and [DNS, users and settings](#tailscale-manage-the-tailnets-dns-users-and-settings) have their own pull requests. The separate change for access policy validation, stale ETag checks and rollback has yet to be filed. The generic `api::get` and `api::call` functions remain specific to the fork.
 
 ### `tailscale`: create auth keys and OAuth clients by reference
 
@@ -1025,7 +1025,7 @@ When the operator's guard denies a read with a reason, such as a daily limit and
 
 Status: **filed** [iii-hq/workers#2610](https://github.com/iii-hq/workers/pull/2610), merged as `95b31f788`. Follows [#2418](https://github.com/iii-hq/workers/pull/2418).
 
-On the restricted endpoint, a `note` explains why a search returned few or no results without revealing whether functions outside the client's grant matched. If ranking fails and no name matches, the search returns an error. With `namespace` set, the complete list of permitted functions for that worker is returned even if ranking fails, without a search note or ranking error.
+On the restricted endpoint, a `note` explains why a search returned few or no results without revealing whether functions outside the client's grant matched. Without a namespace, a ranking failure is an error if no name matches. With `namespace` set, every permitted function of that worker matches even if ranking fails. The server takes ten matches per page, omits any it cannot describe and counts those omissions in the `note`.
 
 ### `mcp-client`: keep MCP Apps views and typed results
 
@@ -1149,13 +1149,15 @@ Status: **filed** [iii-hq/workers#2179](https://github.com/iii-hq/workers/pull/2
 
 ### `browser`: a Chromium supplied by another worker
 
-Status: **pr** to iii-hq/workers (`browser`): a `chromium_provider` setting naming a worker that answers `<worker>::browser::launch` with a build to download (and its SHA-256), switches to add and default switches to leave out, and environment for the launch. Until a release carries it, [`cloakbrowser`](../workers/cloakbrowser) needs a `browser` built from that change; any other `browser` never asks it.
+Status: **filed** [iii-hq/workers#2463](https://github.com/iii-hq/workers/pull/2463), merged as `4699c5b3d`.
+
+The `chromium_provider` setting names a worker such as [`cloakbrowser`](../workers/cloakbrowser). Before launching Chromium, `browser` asks `<worker>::browser::launch` for the build to download, its SHA-256, the launch environment and which switches to add or omit.
 
 ### `browser`: the cookies of a tab's context, not only its page
 
-Status: **pr** to iii-hq/workers (`browser`). `urls` on `browser::cookies::list`, passed to `Network.getCookies`. Until it lands, `web-sessions` visits each origin and each GET token endpoint after a sign-in to read their cookies; a cookie only a POST endpoint is sent stays out of reach.
+Status: **filed** [iii-hq/workers#2600](https://github.com/iii-hq/workers/pull/2600).
 
-`browser::cookies::list` reads `Network.getCookies` without `urls`, which gives the cookies of the current page only (`register_cookies_list` in `browser/src/functions/mod.rs`). A site signed in across two hosts (an auth domain and an app domain) can't be read back whole without visiting each. A `urls` input, or `Storage.getCookies` for an incognito tab's context, would let `web-sessions` save a session in one call. Today it keeps the other hosts' cookies as they were saved.
+On Chromium, the proposed `urls` input lets `browser::cookies::list` and `browser::cookies::clear` select cookies for up to 32 HTTP or HTTPS URLs. Other engines refuse that input. A sign-in can span several hosts or set a cookie that only goes to a particular path. With `urls`, a caller can read those cookies without visiting each endpoint, including one that accepts only POST requests.
 
 ### `browser`: type a secret by reference
 
