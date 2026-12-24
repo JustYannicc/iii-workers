@@ -38,9 +38,38 @@ export const pathMatches = (pattern: string, path: string): boolean => {
 };
 
 /**
+ * A control character (C0, DEL or C1) or a line or paragraph separator, as it is or still
+ * percent-encoded after one decoding, for a site that decodes a path twice. A `%` before 80 to 9F
+ * alone is no character of UTF-8, so a name such as `90%80` passes; `90%10` does not.
+ */
+const CONTROL =
+  /[\p{Cc}\u2028\u2029]|%(?:[01][0-9a-f]|7f|c2%[89][0-9a-f]|e2%80%a[89])/iu;
+
+/** Whether a site would find one in a path, decoding it once or twice. */
+export const holdsControl = (path: string): boolean => {
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    // Not all of it can be decoded: what is encoded twice still shows without its first layer.
+    decoded = path.replaceAll("%25", "%");
+  }
+  return CONTROL.test(path) || CONTROL.test(decoded);
+};
+
+/** Why such a path is refused, and what to do about it. */
+export const NO_CONTROL =
+  "holds a control character such as a line break, as it is or percent-encoded (a % before 00 to 1F counts, as in 90%10). Some sites read an id line by line, so no path may hold one: use the item's id, or rename it on the site";
+
+/** What makes a path plain, for a refusal. */
+export const PLAIN =
+  "no //, backslash, dot segments, encoded slashes or control characters";
+
+/**
  * A path that means exactly what it says: no dot segments (plain or percent-encoded), no
  * backslash, no encoded slash, not protocol-relative. Anything else could be checked as one
- * path and requested as another.
+ * path and requested as another. No control character either: some sites read an id line by line,
+ * and would take a part of it for the whole (connect's fillPath refuses the same).
  */
 export const plainPath = (path: string): boolean => {
   const bare = path.split("?")[0] ?? "";
@@ -59,7 +88,8 @@ export const plainPath = (path: string): boolean => {
       decoded !== "." &&
       decoded !== ".." &&
       !/^\.{1,2};/u.test(decoded) &&
-      !/[/\\]/u.test(decoded)
+      !/[/\\]/u.test(decoded) &&
+      !CONTROL.test(decoded)
     );
   });
 };
@@ -76,8 +106,11 @@ const resolved = (
 ): Effect.Effect<string, NotAllowed> => {
   const refuse = (reason: string) =>
     Effect.fail(new NotAllowed({ reason, site: site.id }));
+  if (holdsControl(path.split("?")[0] ?? "")) {
+    return refuse(`the path ${NO_CONTROL}`);
+  }
   if (!plainPath(path)) {
-    return refuse(`${what} is not a plain path`);
+    return refuse(`${what} is not a plain path (${PLAIN})`);
   }
   const url = new URL(path, origin);
   return url.origin === origin && url.pathname === (path.split("?")[0] ?? "")

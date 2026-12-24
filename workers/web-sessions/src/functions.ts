@@ -31,7 +31,7 @@ import {
 import { atOrigin, firstOrigin, namedOrigin, signedInThere } from "./origin.ts";
 import { registerAs } from "./owners.ts";
 import { withRenewal } from "./renewal.ts";
-import { hostsKey, hostsOf, pathMatches, plainPath } from "./rules.ts";
+import { hostsKey, hostsOf, pathMatches, PLAIN, plainPath } from "./rules.ts";
 import { stepsRefusal } from "./run-rules.ts";
 import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
@@ -281,7 +281,7 @@ export const registerLive = implement(register, (site) =>
       }
       if (!plainPath(path)) {
         return yield* new NotAllowed({
-          reason: `${path}: not a plain path (no //, backslash, dot segments or encoded slashes)`,
+          reason: `${path}: not a plain path (${PLAIN})`,
           site: site.id,
         });
       }

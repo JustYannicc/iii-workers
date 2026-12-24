@@ -6,7 +6,8 @@ import { Schema } from "effect";
 export const Path = Schema.String.check(
   Schema.isPattern(/^\/[^\s#]*$/u)
 ).annotate({
-  description: "A path on the site's first origin, starting with /",
+  description:
+    "A path on the site's first origin, starting with /. One that holds a control character such as a line break is refused, as it is or percent-encoded, and so is a name with a % before 00 to 1F, such as 90%10.",
 });
 export const Method = Schema.Literals([
   "GET",
