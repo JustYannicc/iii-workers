@@ -13,9 +13,8 @@ import type { AnySpec, GuardFacts } from "./contract.ts";
 import { nameOf } from "./errors.ts";
 import type { CallFailed } from "./failures.ts";
 import { visible } from "./guard-view.ts";
-import { CurrentInvocation } from "./service.ts";
-import type { IIIWorker } from "./service.ts";
-import { getEntry } from "./settings-entry.ts";
+import { CurrentInvocation, IIIWorker } from "./service.ts";
+import { entryId, getEntry } from "./settings-entry.ts";
 import { Denied, Held, RulesUnavailable } from "./wire.ts";
 
 /** What the rules say about one call. */
@@ -109,15 +108,18 @@ export interface GuardOptions {
   /**
    * The rules worker's settings entry. When the rules are away, the guard reads its
    * `runWhenRulesAway` there (the engine serves settings while the rules worker is stopped).
-   * Default `rules`; under Compose the entry is `default-rules`.
+   * Unset, the guard finds it as the deployment names it: the name Compose gives it beside this
+   * worker's own entry (`default-rules` beside `default-home`), then `rules`.
    */
   readonly rulesEntry?: string;
 }
 
 interface GuardPolicy {
   readonly timeout: Duration.Duration;
-  readonly rulesEntry: string;
+  readonly rulesEntry: string | undefined;
 }
+
+const RULES_WORKER = "rules";
 
 /**
  * What the guard decided for the call a handler is running: the answer and, when one rule's answer
@@ -155,7 +157,7 @@ export const Guarding = Context.Reference<GuardPolicy | undefined>(
  */
 export const guard = (options: GuardOptions = {}): Layer.Layer<never> =>
   Layer.succeed(Guarding, {
-    rulesEntry: options.rulesEntry ?? "rules",
+    rulesEntry: options.rulesEntry,
     timeout: Duration.fromInputUnsafe(options.timeout ?? "2 seconds"),
   });
 
@@ -179,21 +181,55 @@ const RulesSettings = Schema.Struct({
 });
 const decodeAway = Schema.decodeUnknownOption(RulesSettings);
 
+/**
+ * Where the rules' settings may be, in order: the entry the guard was told, else the name Compose
+ * gives the rules worker beside this worker's own entry (`III_CONFIG_NAME` is `<prefix><worker>`,
+ * so the rules' is `<prefix>rules`), then `rules`.
+ */
+const rulesEntries = (policy: GuardPolicy) =>
+  Effect.gen(function* findRulesEntries() {
+    if (policy.rulesEntry !== undefined) {
+      return [policy.rulesEntry];
+    }
+    const worker = yield* IIIWorker;
+    const own = yield* entryId(worker.name);
+    const named =
+      own !== worker.name && own.endsWith(worker.name)
+        ? `${own.slice(0, own.length - worker.name.length)}${RULES_WORKER}`
+        : RULES_WORKER;
+    return named === RULES_WORKER ? [RULES_WORKER] : [named, RULES_WORKER];
+  });
+
+/** The rules' settings: the first of `ids` that exists. `undefined` when none could be read. */
+const rulesSettings = (policy: GuardPolicy, ids: readonly string[]) =>
+  Effect.gen(function* readRulesSettings() {
+    let found: unknown;
+    for (const id of ids) {
+      const read = yield* Effect.result(
+        call(getEntry, { id, raw: true }, { timeout: policy.timeout })
+      );
+      if (read._tag === "Success") {
+        found = read.success.value;
+        break;
+      }
+      // Only a missing entry sends the guard to the next name; anything else loosens nothing.
+      if (read.failure.code !== "NOT_FOUND") {
+        break;
+      }
+    }
+    return found;
+  });
+
 /** Whether `id` is listed in the rules' `runWhenRulesAway`, read from their settings entry. */
 const loosened = (policy: GuardPolicy, id: string) =>
-  call(
-    getEntry,
-    { id: policy.rulesEntry, raw: true },
-    { timeout: policy.timeout }
-  ).pipe(
-    Effect.map(({ value }) =>
+  rulesEntries(policy).pipe(
+    Effect.flatMap((ids) => rulesSettings(policy, ids)),
+    Effect.map((value) =>
       Option.match(decodeAway(value), {
         onNone: () => false,
         onSome: ({ runWhenRulesAway }) => functionMatches(runWhenRulesAway, id),
       })
-    ),
-    // Settings that cannot be read, or that do not decode, loosen nothing.
-    Effect.orElseSucceed(() => false)
+    )
   );
 
 const elapsed = (since: number) =>

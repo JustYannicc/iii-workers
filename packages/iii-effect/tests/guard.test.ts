@@ -2,7 +2,7 @@
 // the guarded function's event says are checked. No engine.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Redacted, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { test } from "vitest";
 
@@ -282,6 +282,101 @@ test("the rules worker away: a function listed in runWhenRulesAway runs, and say
   const event = eventOf(events, "test::send");
   assert.equal(guardOf(event).decision, "continue");
   assert.equal(guardOf(event).away, "function_not_found");
+});
+
+/**
+ * The rules away, and the engine holding settings entries under `entries` only: any other id is
+ * `NOT_FOUND`, as the engine answers, unless `failing` names another code for it. The worker runs
+ * as `test-worker` with `III_CONFIG_NAME` set to `configName` when given.
+ */
+const runAway = async (
+  entries: Record<string, unknown>,
+  configName?: string,
+  failing?: { readonly id: string; readonly code: string }
+) => {
+  ran.length = 0;
+  const read: string[] = [];
+  const live = serve(sendLive).pipe(
+    Layer.provide(guard({ timeout: "200 millis" })),
+    Layer.provideMerge(
+      testLayer({
+        intercept: ({ functionId, payload }, proceed) => {
+          if (functionId !== getEntry.id) {
+            return proceed;
+          }
+          const { id } = Schema.decodeUnknownSync(getEntry.input)(payload);
+          read.push(id);
+          if (failing?.id === id) {
+            return Effect.fail(
+              new CallFailed({ code: failing.code, functionId, message: "no" })
+            );
+          }
+          return Object.hasOwn(entries, id)
+            ? Effect.succeed({ id, value: entries[id] })
+            : Effect.fail(
+                new CallFailed({ code: "NOT_FOUND", functionId, message: id })
+              );
+        },
+      })
+    ),
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({
+          env: configName === undefined ? {} : { III_CONFIG_NAME: configName },
+        })
+      )
+    )
+  );
+  const result = await Effect.runPromise(
+    Effect.result(call(send, { account: "a", text: "hi" })).pipe(
+      Effect.provide(live)
+    )
+  );
+  return { read, result };
+};
+
+const listed = { runWhenRulesAway: ["test::*"] };
+
+test("the rules away under Compose: the guard reads default-rules beside default-test-worker", async () => {
+  const { read, result } = await runAway(
+    { "default-rules": listed },
+    "default-test-worker"
+  );
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(ran, ["a"]);
+  assert.deepEqual(read, ["default-rules"]);
+});
+
+test("the rules away without Compose: the guard reads rules", async () => {
+  const { read, result } = await runAway({ rules: listed });
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(read, ["rules"]);
+});
+
+test("the rules away under Compose with the rules entry named rules: the guard finds it next", async () => {
+  const { read, result } = await runAway(
+    { rules: listed },
+    "default-test-worker"
+  );
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(read, ["default-rules", "rules"]);
+});
+
+test("the rules away: a settings read that fails other than NOT_FOUND loosens nothing and tries no other name", async () => {
+  const { read, result } = await runAway(
+    { rules: listed },
+    "default-test-worker",
+    { code: "TIMEOUT", id: "default-rules" }
+  );
+  assert.equal(failure(result).code, "rules_unavailable");
+  assert.deepEqual(read, ["default-rules"]);
+  assert.deepEqual(ran, []);
+});
+
+test("the rules away: with no rules entry under either name, nothing loosens", async () => {
+  const { read, result } = await runAway({}, "default-test-worker");
+  assert.equal(failure(result).code, "rules_unavailable");
+  assert.deepEqual(read, ["default-rules", "rules"]);
 });
 
 test("the rules worker away: settings that list something else loosen nothing", async () => {
