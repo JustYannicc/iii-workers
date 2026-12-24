@@ -15,7 +15,7 @@ jobs:
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 42e6278c33a99daa6319405dac0c0f8058468211 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git af298e13179a5ad3f2686a266ca3415334f0a0a6 && git checkout -q FETCH_HEAD
           sudo apt-get update -qq && sudo apt-get install -y -qq cmake g++ libvulkan-dev glslc spirv-headers
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir voice/ui build
       - working-directory: voice
