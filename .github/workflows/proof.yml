@@ -1,0 +1,55 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        run:
+          - cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check src e2e && pnpm exec vitest run --maxWorkers=4
+          - |
+            pnpm --dir mesh/ui build
+            git diff --exit-code -- mesh/assets
+            echo "mesh page is the committed one"
+            failed=""
+            for w in ade browser claude-code computer ios-simulator mcp-client memory mesh security-scan sentinel stories whatsapp worktree; do
+              echo "::group::$w"
+              pnpm --dir "$w/ui" build || failed="$failed $w:build"
+              # Mesh's own tests start real programs; its workflow runs them.
+              if [ "$w" != mesh ]; then pnpm --dir "$w/ui" --if-present test || failed="$failed $w:test"; fi
+              echo "::endgroup::"
+            done
+            echo "failed:${failed:- none}"; [ -z "$failed" ]
+          # The mesh page in a real Chrome, with the new hook and with main's.
+          - |
+            export MESH_TEST_CHROMIUM_BIN=$(command -v google-chrome)
+            new=0; timeout 600 node mesh/ui/tests/render.mjs || new=$?
+            git fetch -q --depth 1 https://github.com/iii-hq/workers.git 123f0a0c36a610190bb083fd2a7bb8753a366f6d
+            git checkout -q FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts
+            old=0; timeout 600 node mesh/ui/tests/render.mjs || old=$?
+            echo "exit codes: new hook $new, main $old"; [ "$new" = 0 ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: 76740d3bdbe2c509f580250220818a05db35271b
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      # computer/ui runs its .ts tests straight in Node, as in the repository's CI.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "24"
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        run: |
+          ${{ matrix.run }}
