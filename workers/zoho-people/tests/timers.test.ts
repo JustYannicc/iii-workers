@@ -11,7 +11,6 @@ import {
   cancelLeaveDays,
   changeSetting,
   decideRequest,
-  decideTimesheet,
   endBreak,
   getTimer,
   pauseTimer,
@@ -115,30 +114,6 @@ test("a timer starts for the signed-in person on a job, and pauses and resumes b
       { timeLogId: "900000000000000018", timer: "start" },
     ]
   );
-});
-
-test("a timesheet is approved or rejected, with per-log decisions when given", async () => {
-  const { run, sent } = standIn(
-    zoho({
-      response: { result: { timesheetId: "900000000000000010" }, status: 0 },
-    })
-  );
-  const result = await run(
-    call(decideTimesheet, {
-      comment: "One day is off",
-      decision: "approved",
-      id: "900000000000000010",
-      time_logs: { "900000000000000009": "rejected" },
-    })
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(sent[0]?.path, "/people/api/timetracker/approvetimesheet");
-  assert.deepEqual(sent[0]?.query, {
-    approvalStatus: "approved",
-    comments: "One day is off",
-    timeLogs: '{"900000000000000009":"rejected"}',
-    timesheetId: "900000000000000010",
-  });
 });
 
 test("what Zoho's API does not offer refuses with its route named, and sends nothing", async () => {

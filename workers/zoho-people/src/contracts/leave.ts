@@ -16,7 +16,6 @@ import {
   optional,
   reads,
   text,
-  writes,
 } from "../shapes.ts";
 
 export const LeaveType = Schema.Struct({
@@ -104,64 +103,6 @@ export const leaveBalance = defineFunction({
     ),
   }),
   output: Schema.Struct({ balances: Schema.Array(Balance) }),
-});
-
-export const createLeave = defineFunction({
-  ...writes,
-  description:
-    "Applies for leave in Zoho People. It goes to the person's approver as the web app's Apply Leave does.",
-  error: Failure,
-  id: "zoho-people::leave::create",
-  input: Schema.Struct({
-    account,
-    days: optional(
-      Schema.Array(
-        Schema.Struct({
-          count: optional(Schema.Finite, "1 for a whole day, 0.5 for half."),
-          date: Day,
-          end: optional(Clock, "When it ends, for leave by the hour."),
-          half: optional(
-            Schema.Literals(["first", "second"]),
-            "Which half of the day, for half a day."
-          ),
-          start: optional(Clock, "When it starts, for leave by the hour."),
-        })
-      ),
-      "Days that are not whole days. Every day in the range is a whole day unless listed."
-    ),
-    employee,
-    from: Day,
-    reason: text("Why, for the approver."),
-    to: Day,
-    type_id: Id.annotate({
-      description: "The leave type, from zoho-people::leave::balance.",
-    }),
-    unit: optional(
-      Schema.Literals(["days", "hours"]),
-      "Whether the leave is counted in days or hours, as its type is; days unless given."
-    ),
-  }).check(
-    Schema.makeFilter(({ from, to }) =>
-      to >= from ? true : "to must not come before from"
-    )
-  ),
-  output: Schema.Struct({ id: Id }),
-});
-
-export const cancelLeave = defineFunction({
-  ...writes,
-  description:
-    "Cancels a leave request in Zoho People. Approved leave may need the approver to agree to the cancellation.",
-  error: Failure,
-  id: "zoho-people::leave::cancel",
-  input: Schema.Struct({
-    account,
-    id: Id.annotate({
-      description: "The request, from zoho-people::leave::list.",
-    }),
-    reason: text("Why, for the approver."),
-  }),
-  output: Schema.Struct({ id: Id }),
 });
 
 export const Holiday = Schema.Struct({

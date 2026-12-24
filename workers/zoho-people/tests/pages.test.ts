@@ -3,7 +3,7 @@
 // refuses the person's role.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -23,7 +23,14 @@ import {
   startSession,
   stopSession,
 } from "../src/web/browser.ts";
+import { gated, gateLayer, once } from "./gate.ts";
 import { standIn, zoho } from "./stand-in.ts";
+
+/** The browser worker and the gate, both beside the worker. */
+const withGate = (layer: ReturnType<typeof browser>["layer"]) => ({
+  ...gated,
+  others: Layer.mergeAll(layer, gateLayer),
+});
 
 const PORTAL = "https://people.zoho.eu/acme/zp";
 
@@ -88,7 +95,7 @@ const browser = (options: {
 
 test("a page is read only once a sign-in is recorded for the account, at its data centre, and its tab is closed", async () => {
   const fake = browser({ busyReads: 2, signedIn: false });
-  const { run } = standIn(zoho({}), { others: fake.layer });
+  const { run } = standIn(zoho({}), withGate(fake.layer));
   const before = await run(call(readPage, { page: "home/dashboard" }));
   assert.ok(
     before._tag === "Failure" && before.failure instanceof WebSignInRequired
@@ -130,7 +137,7 @@ test("a page is read only once a sign-in is recorded for the account, at its dat
 
 test("signing in hands the tab to the person, with a wait as long as the sign-in may take", async () => {
   const fake = browser({ signedIn: false });
-  const { run } = standIn(zoho({}), { others: fake.layer });
+  const { run } = standIn(zoho({}), withGate(fake.layer));
   const result = await run(call(signIn, {}));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
@@ -149,7 +156,7 @@ test("signing in hands the tab to the person, with a wait as long as the sign-in
 
 test("a browser signed in to Zoho as someone not recorded is asked to sign out first", async () => {
   const fake = browser({ signedIn: true });
-  const { run } = standIn(zoho({}), { others: fake.layer });
+  const { run } = standIn(zoho({}), withGate(fake.layer));
   const result = await run(call(signIn, {}));
   assert.ok(result._tag === "Success");
   const asked = fake.calls.find((each) => each.id === "browser::handoff");
@@ -168,16 +175,17 @@ const REFUSED = zoho({
 
 test("check-in uses the API, and only a refusal for the person's role sends it to the page's button", async () => {
   const api = standIn(
-    zoho({ message: "Request processed successfully.", status: "success" })
+    zoho({ message: "Request processed successfully.", status: "success" }),
+    gated
   );
-  const direct = await api.run(call(checkIn, {}));
+  const direct = await api.run(once(checkIn, {}));
   assert.ok(direct._tag === "Success");
   assert.equal(api.sent[0]?.path, "/api/v3/attendance/entries/in");
 
   const fake = browser({ buttons: ["Settings", "Check-in"], signedIn: false });
-  const refused = standIn(REFUSED, { others: fake.layer });
+  const refused = standIn(REFUSED, withGate(fake.layer));
   const viaPage = await refused.run(
-    Effect.andThen(call(signIn, {}), call(checkIn, {}))
+    Effect.andThen(call(signIn, {}), once(checkIn, { note: "Late train" }))
   );
   assert.ok(
     viaPage._tag === "Success",
@@ -187,6 +195,8 @@ test("check-in uses the API, and only a refusal for the person's role sends it t
     fake.calls.find((each) => each.id === "browser::act")?.input,
     { action: "click", ref: "n2", session_id: "tab1" }
   );
+  // The button takes no note, and the answer says so.
+  assert.deepEqual(viaPage.success, { note_left_out: true, ok: true });
 });
 
 test("check-in never falls back to the page for a refusal that is not about permission", async () => {
@@ -198,9 +208,9 @@ test("check-in never falls back to the page for a refusal that is not about perm
         status: 1,
       },
     }),
-    { others: fake.layer }
+    withGate(fake.layer)
   );
-  const result = await run(call(checkIn, {}));
+  const result = await run(once(checkIn, {}));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
@@ -209,8 +219,8 @@ test("check-in never falls back to the page for a refusal that is not about perm
 
 test("without the button on the page, check-in fails plainly rather than clicking anything else", async () => {
   const fake = browser({ buttons: ["Check-out"], signedIn: false });
-  const { run } = standIn(REFUSED, { others: fake.layer });
-  const result = await run(Effect.andThen(call(signIn, {}), call(checkIn, {})));
+  const { run } = standIn(REFUSED, withGate(fake.layer));
+  const result = await run(Effect.andThen(call(signIn, {}), once(checkIn, {})));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof BrowserUnavailable
   );

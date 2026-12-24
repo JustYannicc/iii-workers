@@ -287,8 +287,7 @@
     "workers/zendesk/src/macros.ts": 1,
     "workers/zendesk/src/tickets.ts": 1,
     "workers/zoho-people/live/fake-zoho.ts": 1,
-    "workers/zoho-people/src/people.ts": 2,
-    "workers/zoho-people/src/requests.ts": 1
+    "workers/zoho-people/src/people.ts": 2
   },
   "anti-slop/no-known-value-widening": {
     "packages/atlassian/scripts/openapi.ts": 19,
@@ -688,7 +687,7 @@
     "workers/zoho-people/live/fake-zoho.ts": 1,
     "workers/zoho-people/live/hosts.ts": 4,
     "workers/zoho-people/src/answers.ts": 4,
-    "workers/zoho-people/src/attendance.ts": 2,
+    "workers/zoho-people/src/attendance.ts": 1,
     "workers/zoho-people/src/dates.ts": 4,
     "workers/zoho-people/src/leave.ts": 1,
     "workers/zoho-people/src/requests.ts": 3,
@@ -974,7 +973,8 @@
     "workers/zoho-people/src/answers.ts": 6,
     "workers/zoho-people/src/attendance.ts": 1,
     "workers/zoho-people/src/dates.ts": 5,
-    "workers/zoho-people/src/leave.ts": 2,
+    "workers/zoho-people/src/employees.ts": 1,
+    "workers/zoho-people/src/leave.ts": 1,
     "workers/zoho-people/src/requests.ts": 3,
     "workers/zoho-people/src/time.ts": 2,
     "workers/zoho-people/tests/pages.test.ts": 1,

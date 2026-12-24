@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
 
 import type { Answer, Sent } from "connect/testing";
 import { Effect } from "effect";
-import { call, serve } from "iii-effect";
-import { GateStandIn } from "person-approval/testing";
+import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -17,6 +16,7 @@ import {
   updateTimeLog,
   updateTimeLogFor,
 } from "../src/contracts.ts";
+import { gated, once } from "./gate.ts";
 import { DETAILS, standIn, timeLogDetails, zoho } from "./stand-in.ts";
 
 const MINE = "900000000000000007";
@@ -133,7 +133,18 @@ test("the person's own time log is changed", async () => {
     timeLogDetails(request, "ada@example.com")
   );
   const result = await run(call(updateTimeLog, { hours: 2, id: MINE }));
-  assert.ok(result._tag === "Success");
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  // What it was comes back, so that it can be set back.
+  assert.deepEqual(result.success.before, {
+    approval: "notsubmitted",
+    billable: false,
+    date: "2026-03-05",
+    employee: "ada@example.com",
+    hours: 0,
+    id: MINE,
+    job: { id: "900000000000000002", name: "Release" },
+    running: false,
+  });
   assert.deepEqual(sent.at(-1)?.query, {
     dateFormat: "yyyy-MM-dd",
     hours: "2",
@@ -159,21 +170,36 @@ test("one colleague's time log among the person's own deletes none", async () =>
 });
 
 test("an approved change to one employee's time does not reach another's", async () => {
-  const gate = new GateStandIn();
   const { run, sent } = standIn(
     (request) =>
       request.path === DETAILS
         ? timeLogDetails(request, "linus@example.com")
         : DONE,
-    { caller: "harness", others: serve(gate.consume) }
+    gated
   );
-  const change = { employee: "grace@example.com", hours: 2, id: THEIRS };
-  gate.allow(updateTimeLogFor, change, "s_1");
   const result = await run(
-    call(updateTimeLogFor, change, { metadata: { __harness_session: "s_1" } })
+    once(updateTimeLogFor, {
+      date_now: "2026-03-05",
+      employee: "grace@example.com",
+      hours: 2,
+      id: THEIRS,
+      job_name_now: "Release",
+    })
   );
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NotTheirTime
   );
+  assert.ok(sent.every((each) => each.path === DETAILS));
+});
+
+test("a time log that cannot be read whole is not changed, since what it was could not be handed back", async () => {
+  const { run, sent } = details((request) =>
+    timeLogDetails(request, "ada@example.com", { workDate: "someday" })
+  );
+  const result = await run(call(updateTimeLog, { hours: 2, id: MINE }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotTheirTime
+  );
+  assert.equal(result.failure.why, "unreadable");
   assert.ok(sent.every((each) => each.path === DETAILS));
 });
