@@ -40,7 +40,7 @@ const IGNORED =
 const UNTRACKED =
   "something the vault does not keep is there, and it could not be brought back";
 const GONE =
-  "it is gone from the folder though the vault still has it (nothing leaves the vault while a file of ignore rules cannot be read)";
+  "it is gone from the folder though the vault still has it: a file of ignore rules cannot be read, so nothing leaves the vault, or its tracking was switched off by hand";
 const UNREAD =
   "the file there cannot be read, so the vault does not have its text";
 

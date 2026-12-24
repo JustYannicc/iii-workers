@@ -6,7 +6,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect } from "effect";
-import { call } from "iii-effect";
+import { call, eventText } from "iii-effect";
 import { test, vi } from "vitest";
 
 import {
@@ -23,7 +23,7 @@ import {
   remove,
   search,
 } from "../src/contracts.ts";
-import { gitIn, no, ok, refusals, vault } from "./vault-run.ts";
+import { gitIn, no, ok, refusals, run, vault } from "./vault-run.ts";
 
 const at = (root: string, path: string) => nodePath.join(root, path);
 
@@ -62,12 +62,14 @@ test("a file whose name is not UTF-8 stays out and is named, and the vault goes 
   });
   const root = await vault({ "Home.md": "home\n" });
   await putLatin(root);
-  // The first call, and each after it: reads, writes and a device's.
-  const { head } = await ok(
+  // The first call, which names the file, and each after it: reads, writes and a device's.
+  const { events, result } = await run(
     root,
     call(hello, { device: "phone", name: "Phone" })
   );
-  assert.ok(head !== null);
+  assert.match(eventText(events), /M\uFFFDller\.md.*stays out of the vault/u);
+  assert.ok(result._tag === "Success" && result.success.head !== null);
+  const { head } = result.success;
   await ok(root, call(append, { path: "Home", text: "more" }));
   await writeFile(at(root, "New.md"), "by hand\n");
   await ok(
@@ -91,6 +93,35 @@ test("a file whose name is not UTF-8 stays out and is named, and the vault goes 
   assert.deepEqual(onDevice.changes.map(({ path }) => path).toSorted(), all);
   assert.deepEqual(gitIn(root, "ls-files").split("\n"), all);
 });
+
+// Only a disk that keeps names as bytes can hold such a folder; a Mac's cannot.
+test.runIf(process.platform === "linux")(
+  "a folder whose name is not UTF-8 counts as empty and is named, and every function goes on",
+  async () => {
+    const root = await vault({ "Home.md": "home\n" });
+    const folder = Buffer.concat([
+      Buffer.from(`${root}/`),
+      Buffer.from("M\u00FCller", "latin1"),
+    ]);
+    await mkdir(folder);
+    await writeFile(Buffer.concat([folder, Buffer.from("/a.md")]), "a\n");
+    const { events, result } = await run(root, call(list, {}));
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(
+      result.success.notes.map(({ path }) => path),
+      ["Home.md"]
+    );
+    assert.match(eventText(events), /M\uFFFDller.*counts as empty/u);
+    await ok(root, call(read, { path: "Home" }));
+    await ok(root, call(search, { query: "home" }));
+    await ok(root, call(append, { path: "Home", text: "more" }));
+    await ok(root, call(create, { content: "new\n", path: "New" }));
+    assert.deepEqual(gitIn(root, "ls-files").split("\n"), [
+      "Home.md",
+      "New.md",
+    ]);
+  }
+);
 
 /** Each name below Private/, with a tracked note its characters would match as a pattern. */
 const PATTERNS = [

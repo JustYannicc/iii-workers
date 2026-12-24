@@ -16,6 +16,7 @@ import {
 import { gitUnavailable } from "./git.ts";
 import { same } from "./links.ts";
 import { keptOut } from "./rules.ts";
+import { warnOnce } from "./warned.ts";
 
 export interface Folder {
   /** The folder as set, resolved through symlinks. */
@@ -213,9 +214,13 @@ const describe = (folder: Folder, path: string) =>
     }))
   );
 
+/** What stands in a decoded name for bytes that are not UTF-8. */
+const NO_UTF8 = "\uFFFD";
+
 /**
  * Every note in the folder, excluded folders included (links still lead into them), skipping
- * hidden files and folders and what a rule keeps out of the vault, and not following symlinks. A folder that cannot be read counts as empty.
+ * hidden files and folders and what a rule keeps out of the vault, and not following symlinks. A folder that cannot be read, or whose name is not
+ * UTF-8, counts as empty.
  */
 export const allNotes = (folder: Folder) =>
   Effect.gen(function* allNotesEffect() {
@@ -229,8 +234,16 @@ export const allNotes = (folder: Folder) =>
             })
         ).pipe(
           Effect.catchIf(
-            (code) => dir !== "" && isDenied(code),
-            () => Effect.succeed([])
+            // Gone since it was listed, or listed under a name that is not UTF-8.
+            (code) => dir !== "" && (isDenied(code) || code === "ENOENT"),
+            (code) =>
+              (code === "ENOENT" && dir.includes(NO_UTF8)
+                ? warnOnce(
+                    folder.root,
+                    `the folder ${JSON.stringify(dir)} counts as empty, since its name is not UTF-8; rename it to bring its notes in`
+                  )
+                : Effect.void
+              ).pipe(Effect.as([]))
           ),
           Effect.mapError(unavailable)
         );

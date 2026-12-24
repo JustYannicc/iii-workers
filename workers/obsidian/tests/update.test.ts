@@ -18,6 +18,7 @@ import { test } from "vitest";
 import {
   append,
   appendDaily,
+  BadPath,
   backlinks,
   changes,
   conflicts,
@@ -193,4 +194,7 @@ test("a note kept out of the folder on purpose, its tracking off, is not deleted
   assert.equal(gitIn(root, "show", `${revision}:Away.md`), "away");
   const failure = await no(root, call(read, { path: "Away" }));
   assert.ok(failure instanceof NoteNotFound);
+  const refused = await no(root, call(append, { path: "Away", text: "more" }));
+  assert.ok(refused instanceof BadPath);
+  assert.match(refused.message, /its tracking was switched off by hand/u);
 });

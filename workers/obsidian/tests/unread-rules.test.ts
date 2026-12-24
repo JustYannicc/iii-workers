@@ -12,7 +12,7 @@ import {
 import nodePath from "node:path";
 
 import { Effect } from "effect";
-import { call } from "iii-effect";
+import { call, eventText } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -28,7 +28,7 @@ import {
   remove,
   restore,
 } from "../src/contracts.ts";
-import { gitIn, ok, refusals, vault } from "./vault-run.ts";
+import { gitIn, ok, refusals, run, vault } from "./vault-run.ts";
 
 const at = (root: string, path: string) => nodePath.join(root, path);
 
@@ -149,7 +149,16 @@ test("while the rules cannot be read, a note renamed or deleted by hand keeps it
   await rm(at(root, "Gone.md"));
   await rm(at(root, "Folder"), { recursive: true });
   await writeFile(at(root, "Folder"), "a file in its place\n");
+  // The next write takes the folder in and names the file to put right, once.
+  const more = call(append, { path: "Home", text: "more" });
+  const { events } = await run(root, more);
+  assert.match(
+    eventText(events),
+    /Sub\/\.gitignore.*no note leaves the vault by hand/u
+  );
   assert.deepEqual(await inTheVault(root), before);
+  const later = await run(root, more);
+  assert.doesNotMatch(eventText(later.events), /no note leaves the vault/u);
   const refused = await refusals(root, [
     call(push, {
       base: gitIn(root, "rev-parse", "main"),
