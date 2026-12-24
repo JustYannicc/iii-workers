@@ -26,6 +26,7 @@ export const countsOf = ({ counts }: AppSummary): string =>
 const ACTS: Readonly<Record<Acts, string>> = {
   acts_physically: "Acts in the real world",
   administers: "Changes the whole setup",
+  deletes_for_good: "Deletes for good",
   nobody_else: "Changes your own things",
   sends: "Sends as you",
   sends_to_person: "Tells you something",
