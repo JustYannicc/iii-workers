@@ -148,13 +148,16 @@ const sharing: readonly Case[] = [
       allow_discovery: [true, false].map((allow_discovery) => ({
         allow_discovery,
         email: undefined,
+        expires_at: undefined,
         message: undefined,
         type: "anyone" as const,
       })),
       domain: [
         {
+          allow_discovery: false,
           domain: "example.com",
           email: undefined,
+          expires_at: undefined,
           message: undefined,
           type: "domain",
         },
@@ -174,10 +177,7 @@ const sharing: readonly Case[] = [
         { ...giving, expires_at: undefined, owner_now: "cy@example.com" },
       ],
       transfer_ownership: [{ ...giving, message: undefined }],
-      type: [
-        { type: "group" },
-        { email: undefined, message: undefined, type: "anyone" },
-      ],
+      type: [{ type: "group" }],
     },
     went: "POST /drive/v3/files/file1/permissions?emailMessage=Have+a+look&fields=id%2Ctype%2Crole%2CemailAddress%2Cdomain%2CdisplayName%2CallowFileDiscovery%2CexpirationTime%2CpendingOwner&supportsAllDrives=true",
   }),
@@ -209,7 +209,7 @@ const sharing: readonly Case[] = [
     contracts.resolveAccessProposal,
     contracts.describeResolveAccessProposal,
     {
-      body: { action: "ACCEPT", role: ["reader"] },
+      body: { action: "ACCEPT", role: ["reader"], sendNotification: true },
       elsewhere: [
         ...otherFile,
         { requester: ADA },
@@ -220,6 +220,7 @@ const sharing: readonly Case[] = [
         ...onFile,
         action: "accept",
         id: "q1",
+        notify: true,
         recipient: "cy@example.com",
         requester: BO,
         roles: ["reader"],
@@ -260,13 +261,13 @@ const approvals: readonly Case[] = [
       reviewers: [BO],
     },
     keeps: NAME,
-    line: `Ask "${BO}" to approve the Drive file "report.pdf" by ${AT}, locked against edits from now on, an edit takes back answers given, saying "By Friday". They get an email. As default account`,
+    line: `Ask "${BO}" to approve the Drive file "report.pdf" by ${AT}, locked against edits from now on, an edit takes back approvals given, locked once all approved, saying "By Friday". They get an email. As default account`,
     samples: {
       ...file,
       due_at: [{ due_at: MADE_AT }, { due_at: undefined }],
-      lock_file: [{ lock_file: false }, { lock_file: undefined }],
+      lock_file: [{ lock_file: false }],
       message: [{ message: "Soon" }, { message: undefined }],
-      on_change: [{ on_change: "keep" }, { on_change: undefined }],
+      on_change: [{ on_change: "keep" }],
       reviewers: [{ reviewers: [ADA] }, { reviewers: [ADA, BO] }],
     },
   }),
@@ -875,12 +876,47 @@ const PRIVATE_ACCOUNT = ["ada", "gmail.com"].join("@");
 
 test("a call that says two things that do not go together is refused before the approval is spent", async () => {
   const share = { ...onFile, email: BO, role: "reader", type: "user" };
+  const asksApproval = {
+    ...onFile,
+    lock_file: false,
+    on_change: "keep",
+    reviewers: [BO],
+  };
   for (const [contract, input] of [
     [contracts.createPermission, { ...share, email: undefined }],
     [contracts.createPermission, { ...share, domain: "example.com" }],
     [contracts.createPermission, { ...share, role: "owner" }],
     [contracts.createPermission, { ...share, allow_discovery: true }],
     [contracts.createPermission, { ...share, message: "x", notify: false }],
+    // Google does not say what it does when one of these is left out.
+    [contracts.createPermission, { ...onFile, role: "reader", type: "anyone" }],
+    [
+      contracts.createPermission,
+      { ...onFile, domain: "example.com", role: "reader", type: "domain" },
+    ],
+    [
+      contracts.createPermission,
+      {
+        ...onFile,
+        allow_discovery: false,
+        expires_at: AT,
+        role: "reader",
+        type: "anyone",
+      },
+    ],
+    [contracts.startApproval, { ...asksApproval, lock_file: undefined }],
+    [contracts.startApproval, { ...asksApproval, on_change: undefined }],
+    [
+      contracts.resolveAccessProposal,
+      {
+        ...onFile,
+        action: "accept",
+        id: "q1",
+        recipient: BO,
+        requester: BO,
+        roles: ["reader"],
+      },
+    ],
     [contracts.createPermission, { ...share, expires_at: "tomorrow" }],
     [contracts.createPermission, { ...share, expires_at: "2026-02-30T00:00Z" }],
     [
