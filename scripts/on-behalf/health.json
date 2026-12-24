@@ -5,6 +5,6 @@
   ],
   "exits": [
     {"id":"health::ingest","to":"nobody_else","why":"a source's worker hands the person's own records to their own store, and changes or deletes those it handed in before; reaches nobody else"},
-    {"id":"health::sync","to":"nobody_else","why":"pulls the person's own records from their own sources into their own store; reaches nobody else"}
+    {"id":"health::sync","to":"nobody_else","why":"pulls the person's own records from their own sources into their own store, and changes or deletes there what a source changed or no longer has; reaches nobody else"}
   ]
 }
