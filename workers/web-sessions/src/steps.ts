@@ -86,6 +86,12 @@ export interface Run {
   readonly take: Effect.Effect<void, TooFast>;
   readonly saved: Saved;
   readonly gapMs: number;
+  /**
+   * The committing step, once the page was compared with what the person approved and the approval
+   * was spent: a target gets one look and is never waited for, since a page that changes during a
+   * wait is compared with nothing any more.
+   */
+  readonly committing: boolean;
   /** Signed out by design: a visitor's run. */
   readonly visitor: boolean;
   /** The tokens this run's json steps sent, to withhold from what it returns. */
@@ -115,8 +121,9 @@ const go = (r: Run, step: StepOf<"go">) =>
   });
 
 /**
- * Where a click reaches the target, looked for up to five seconds as the page renders: a target
- * that stays absent, disabled or covered fails the step before anything is clicked.
+ * Where a click reaches the target, looked for up to five seconds as the page renders, or once at
+ * the committing step: a target that is absent, disabled or covered then fails the step before
+ * anything is clicked.
  */
 const reach = (r: Run, target: Target, index: number) =>
   r.tab.locate(target, false).pipe(
@@ -136,7 +143,7 @@ const reach = (r: Run, target: Target, index: number) =>
     ),
     Effect.retry({
       schedule: Schedule.spaced(250),
-      times: 20,
+      times: r.committing ? 0 : 20,
       while: (e) => e._tag === "PageChanged",
     })
   );
@@ -453,7 +460,16 @@ const asCommitted = (
   if (untouched) {
     // Steps that acted before it (a cart built, a coupon applied) are named, so a sign-out is
     // never renewed and the run never repeated on its own, and the caller knows what to read back.
-    return Effect.fail(withActed(failure, acting.steps));
+    // A commit that found the page changed did nothing, so there is nothing of it to read back.
+    const nothingDone = index === commit && failure._tag === "PageChanged";
+    return Effect.fail(
+      withActed(
+        failure,
+        nothingDone
+          ? acting.steps.filter((step) => step !== commit + 1)
+          : acting.steps
+      )
+    );
   }
   const at = { committed: commit + 1, site, step: index + 1 };
   if (
@@ -494,6 +510,7 @@ export const runSteps = (
       account,
       changed: (index, expected) =>
         new PageChanged({ expected, site: site.id, step: index + 1 }),
+      committing: false,
       gapMs: turn.gapMs,
       saved,
       used,
@@ -537,7 +554,21 @@ export const runSteps = (
         acting.steps.push(index + 1);
       }
       const at =
-        index === commit ? { ...r, tab: watched(tab, step, acting) } : r;
+        index === commit
+          ? {
+              ...r,
+              // By now its approval is spent, which the caller cannot see from the page.
+              changed: (failedAt: number, expected: string) =>
+                r.changed(
+                  failedAt,
+                  spendOnce === undefined
+                    ? expected
+                    : `${expected}; nothing was done there, but the approval is used up: ask the person again`
+                ),
+              committing: true,
+              tab: watched(tab, step, acting),
+            }
+          : r;
       const result: Result = yield* runStep(at, step, index).pipe(
         Effect.catch((error) =>
           asCommitted(site.id, commit, index, acting, error)
@@ -560,7 +591,12 @@ export const runSteps = (
               asCommitted(site.id, commit, index, acting, error)
             )
           );
-        before = { path: seen.path, step, value: result.value };
+        before = {
+          origin: seen.origin,
+          path: seen.path,
+          step,
+          value: result.value,
+        };
       }
       if (result.preview === true) {
         const next = atPreview(

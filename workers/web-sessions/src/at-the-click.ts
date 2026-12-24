@@ -16,6 +16,7 @@ type Preview = Extract<Step, { readonly do: "preview" }>;
 /** The preview right before the commit, as it was read: where, and what. */
 export interface ReadBefore {
   readonly step: Preview;
+  readonly origin: string;
   readonly path: string;
   readonly value: unknown;
 }
@@ -29,7 +30,7 @@ export const sameAtTheClick = (
 ) =>
   Effect.gen(function* check() {
     const seen = yield* tab.probe({});
-    if (seen.path !== before.path) {
+    if (seen.origin !== before.origin || seen.path !== before.path) {
       return yield* new PageChanged({
         expected: `the page step ${index} read (${before.path}), still open for the click`,
         site,
@@ -53,8 +54,9 @@ export const sameAtTheClick = (
 
 /**
  * Everything checked at the commit, before it acts: a click reaches its target, the page is as its
- * preview read it, then the approval is spent once (so a covered button or a page that changed does
- * not use it up). Reaching the target can wait for a banner to go, so the page is read after it.
+ * preview read it, then the approval is spent once (so a button covered by then or a page that changed
+ * does not use it up). Reaching the target can wait for a banner to go, so the page is read after
+ * it, and nothing may wait between that and the click.
  */
 export const atTheClick = (
   tab: Tab,

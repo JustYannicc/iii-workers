@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Option } from "effect";
 import { call } from "iii-effect";
+import { stateSwap } from "iii-effect/state";
 import { afterAll, test } from "vitest";
 
 import {
@@ -19,6 +20,7 @@ import { withholdMinted } from "../src/credentials.ts";
 import { findAccount, saveAccount } from "../src/records.ts";
 import { putSite, siteEntry } from "../src/registry.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
+import type { LivePage } from "../src/testing/fake-browser.ts";
 import { approvalFrom, harness, sweepNow } from "./harness.ts";
 import {
   describeStandIn,
@@ -423,6 +425,149 @@ test("a write stops at its preview, then goes on only while the page shows what 
     ],
     stopped: "preview",
   });
+});
+
+/**
+ * An approved order run on a page that does `covers` at each look for the button, then the same
+ * approval again on a page that is quiet: how each ended, and how often the checkout was reached.
+ */
+const orderedUnder = async (
+  covers: (page: LivePage, spent: boolean) => string | undefined
+) => {
+  const now = { quiet: true, spent: false };
+  const h = harness({
+    browser: fakeBrowser({
+      covers: (_target, page) =>
+        now.quiet ? undefined : covers(page, now.spent),
+    }),
+    onCall: (request) => {
+      // The one compare-and-set a run makes before its commit is the approval's.
+      now.spent ||= !now.quiet && request.functionId === stateSwap.id;
+    },
+    vault,
+  });
+  const steps = [
+    { do: "go" as const, path: "/cart" },
+    orderPreview,
+    paysPreview,
+    {
+      commits: true as const,
+      do: "click" as const,
+      target: { text: "Checkout" },
+    },
+  ];
+  const write = "Order milk and bread";
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      yield* signInWith("personal", {
+        password: "secret://SHOP_PW",
+        username: "secret://SHOP_USER",
+      });
+      const before = checkouts();
+      const order = { site: "stand-in", steps };
+      const shown = yield* call(run, { ...order, intent: { write } });
+      const approval = approvalFrom("stand-in", shown, steps, write);
+      const approved = { ...order, intent: { approval, write } };
+      now.quiet = false;
+      const first = yield* Effect.flip(call(run, approved));
+      const clicked = checkouts() - before;
+      now.quiet = true;
+      const again = yield* Effect.flip(call(run, approved));
+      return {
+        again: again._tag,
+        clicked,
+        clickedAgain: checkouts() - before - clicked,
+        first: first._tag,
+        said: first._tag === "PageChanged" ? [first.expected, first.acted] : [],
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  return result.success;
+};
+
+test("once the approval is spent, a button something covers for a moment is not waited for", async () => {
+  let looks = 0;
+  const ended = await orderedUnder((_page, spent) => {
+    looks += spent ? 1 : 0;
+    // It comes up after the spend and is gone at the next look.
+    return looks === 1 ? "div.recalculating" : undefined;
+  });
+  assert.equal(looks, 1, "one look after the spend");
+  assert.deepEqual(ended, {
+    again: "NotAllowed",
+    clicked: 0,
+    clickedAgain: 0,
+    first: "PageChanged",
+    said: [
+      'something reading "Checkout" to click, but it is covered by div.recalculating; nothing was done there, but the approval is used up: ask the person again',
+      undefined,
+    ],
+  });
+});
+
+test("a page that moves to another site while the button is waited for is not clicked, and the approval stays unspent", async () => {
+  let looks = 0;
+  const ended = await orderedUnder((page) => {
+    looks += 1;
+    if (looks > 1) {
+      return;
+    }
+    page.moveTo("https://example.com/cart");
+    return "div.recalculating";
+  });
+  assert.deepEqual(ended, {
+    again: "NeedsPerson",
+    clicked: 0,
+    clickedAgain: 1,
+    first: "PageChanged",
+    said: ["the page step 3 read (/cart), still open for the click", undefined],
+  });
+});
+
+test("a total that changes while the button is waited for is refused, and the approval stays unspent", async () => {
+  let looks = 0;
+  const ended = await orderedUnder((page) => {
+    looks += 1;
+    if (looks > 2) {
+      return;
+    }
+    page.set(".total", "9.80");
+    return "div.recalculating";
+  });
+  assert.equal(looks, 3, "the button was waited for");
+  assert.deepEqual(ended, {
+    again: "NeedsPerson",
+    clicked: 0,
+    clickedAgain: 1,
+    first: "NotAsAgreed",
+    said: [],
+  });
+});
+
+test("a vault sign-in waits for a submit button that is blocked for a moment after typing", async () => {
+  let looks = 0;
+  const browser = fakeBrowser({
+    covers: (target) => {
+      const submit = "css" in target && target.css === "button[type=submit]";
+      looks += submit ? 1 : 0;
+      return submit && looks <= 2 ? "div.checking" : undefined;
+    },
+  });
+  const h = harness({ browser, vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      return yield* signInWith("personal", {
+        password: "secret://SHOP_PW",
+        username: "secret://SHOP_USER",
+      });
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success, "connected");
+  assert.equal(looks, 3);
 });
 
 /** What a run tells the guard, whatever intent it gives. */
