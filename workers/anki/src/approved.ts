@@ -18,6 +18,7 @@ import { forgetting, rescheduling } from "./contract/cards.ts";
 import { deckDeletion, noteTypeDeletion } from "./contract/decks.ts";
 import { NotOffered } from "./contract/failures.ts";
 import { mediaDeletion } from "./contract/files.ts";
+import { optimizing, switching } from "./contract/fsrs.ts";
 import {
   typeChange,
   notesDeletion,
@@ -34,6 +35,8 @@ import {
   describeCardsForget,
   describeCardsReschedule,
   describeDecksDelete,
+  describeFsrsOptimize,
+  describeFsrsSwitch,
   describeFullDownload,
   describeMediaDelete,
   describeNotesChangeType,
@@ -41,6 +44,8 @@ import {
   describeNotesFindReplace,
   describeNoteTypesDelete,
   describeTagsRemove,
+  fsrsOptimize,
+  fsrsSwitch,
   fullDownload,
   mediaDelete,
   notesChangeType,
@@ -113,6 +118,18 @@ const fullDownloadLive = implement(fullDownload, (input) =>
   )
 );
 
+const fsrsSwitchLive = implement(fsrsSwitch, (input) =>
+  requirePersonApproval(fsrsSwitch).pipe(
+    Effect.andThen(asked(fsrsSwitch, input))
+  )
+);
+
+const fsrsOptimizeLive = implement(fsrsOptimize, (input) =>
+  requirePersonApproval(fsrsOptimize).pipe(
+    Effect.andThen(asked(fsrsOptimize, input))
+  )
+);
+
 // Restoring one is done in Anki on a computer: nothing is asked for.
 const backupsRestoreLive = implement(
   backupsRestore,
@@ -129,6 +146,8 @@ const lines = [
   implementDescription(describeNotesFindReplace, replacing.line),
   implementDescription(describeTagsRemove, untagging.line),
   implementDescription(describeMediaDelete, mediaDeletion.line),
+  implementDescription(describeFsrsSwitch, switching.line),
+  implementDescription(describeFsrsOptimize, optimizing.line),
   implementDescription(describeFullDownload, downloading.line),
   implementDescription(describeBackupsRestore, restoring.line),
 ] as const;
@@ -143,6 +162,8 @@ export const approved = [
   notesDeleteLive,
   notesFindReplaceLive,
   tagsRemoveLive,
+  fsrsSwitchLive,
+  fsrsOptimizeLive,
   fullDownloadLive,
   backupsRestoreLive,
   ...lines,

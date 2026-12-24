@@ -25,19 +25,21 @@ const AS_IT_WAS = {
 };
 
 test("every preview and dry run on a copy is gone through", () => {
-  assert.equal(Object.keys(found).length, 12);
+  assert.equal(Object.keys(found).length, 15);
 });
 
 for (const [op, was] of Object.entries(found)) {
   test(`${op} leaves the collection and its undo as they were`, () => {
-    // Nothing syncs here, so there is no copy of a server's to take.
-    const answered = op !== "sync.full-download.preview";
+    // Nothing syncs here, so there is no copy of a server's to take; and what switching FSRS on
+    // would lose is left to the function that asks.
+    const answered = !["fsrs.set", "sync.full-download.preview"].includes(op);
     assert.deepEqual(was, { ...AS_IT_WAS, answered });
   });
 }
 
-test("what forces a full sync is refused in its preview, also with sync switched off since", () => {
+test("each refusal says why: a full sync, also with sync switched off since, or that another function asks", () => {
   assert.deepEqual(refused, {
+    "fsrs.set": "AsksFirst",
     "note-types.delete.preview": "WouldForceFullSync",
     "notes.change-type.preview": "WouldForceFullSync",
   });
@@ -47,7 +49,7 @@ test("while a full sync is owed, a preview is refused as the change is, but for 
   const { "sync.full-download.preview": full, ...others } = owed;
   // Nothing syncs here, so there is no copy of a server's to take.
   assert.equal(full, "NotSetUp");
-  assert.equal(Object.keys(others).length, 9);
+  assert.equal(Object.keys(others).length, 11);
   for (const [op, why] of Object.entries(others)) {
     assert.equal(why, "FullSyncRequired", op);
   }
