@@ -62,7 +62,6 @@ import {
   usageReadLive,
 } from "../src/handlers.ts";
 import { ManagementKeys } from "../src/management.ts";
-import { resetsListLive, resetUseLive } from "../src/resets.ts";
 import { settings } from "../src/settings.ts";
 import type { Instance } from "../src/settings.ts";
 import {
@@ -127,18 +126,14 @@ const jsonBody = (body: { readonly _tag: string }): unknown =>
 
 /**
  * An answer by path under /v0/management/ or by
- * `<METHOD> <path>` for one method only: a status, a JSON body, headers; a broken connection; or
- * none at all.
+ * `<METHOD> <path>` for one method only: a status, a JSON body, headers; or a broken connection.
  */
 export type Answer =
   | {
       readonly status?: number;
       readonly body: unknown;
       readonly headers?: Record<string, string>;
-      /** Seconds of the test's clock before it comes. */
-      readonly after?: number;
     }
-  | "silent"
   | "unreachable";
 
 const resolve = defineFunction({
@@ -204,19 +199,11 @@ export const harness = (
         })
       );
     }
-    if (answer === "silent") {
-      return Effect.never;
-    }
     const response = Response.json(answer?.body ?? { error: "not found" }, {
       headers: { ...answer?.headers },
       status: answer === undefined ? 404 : (answer.status ?? 200),
     });
-    const answered = Effect.succeed(
-      HttpClientResponse.fromWeb(request, response)
-    );
-    return answer?.after === undefined
-      ? answered
-      : Effect.delay(answered, `${answer.after} seconds`);
+    return Effect.succeed(HttpClientResponse.fromWeb(request, response));
   });
   const config = {
     ...historyDefaults,
@@ -244,8 +231,6 @@ export const harness = (
     signInFinishLive,
     signInStatusLive,
     signInCancelLive,
-    resetsListLive,
-    resetUseLive,
     balanceSharesLive,
     ...(options.balance?.rule === undefined || options.ruleVendors === undefined
       ? []

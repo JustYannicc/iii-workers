@@ -29,9 +29,6 @@ rules:
   - "!gateway::sign-in::finish"
   - "!gateway::sign-in::status"
   - "!gateway::sign-in::cancel"
-  # Using a limit reset cannot be undone: only a person at the Models page may, never an agent.
-  - "!gateway::resets::list"
-  - "!gateway::resets::use"
   - "!gateway::balance::run"
   - "!gateway::capacity::sample"
   - "!gateway::ui-content"

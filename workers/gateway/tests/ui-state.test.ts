@@ -210,10 +210,6 @@ test("instants take the selected locale and zone while bucket dates keep their c
     whenText(at, { locale: "en-GB", timeZone: "Asia/Tokyo" }),
     "Mon 08:14"
   );
-  assert.equal(
-    whenText(at, { locale: "en-US", timeZone: "America/Los_Angeles" }),
-    "Sun 15:14"
-  );
   assert.match(
     whenText(at, { locale: "fr-FR", timeZone: "America/Los_Angeles" }),
     /^dim\. 15:14$/u

@@ -1,16 +1,15 @@
 import { Button } from "@iii-dev/console-ui";
 import { Power, PowerOff, RotateCw, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
 
 // One account: its name, plan and state, each limit window as a thin meter, its pauses and the
 // vendor's last refusal, and what can be done with it.
-import { accountName, accountTag } from "./account-name.ts";
+import { accountName } from "./account-name.ts";
 import { accountState, modelCooldowns } from "./account-state.ts";
 import type { AccountState, Tone } from "./account-state.ts";
 import { InlineError, Meter, ToneChip } from "./bits.tsx";
 import { percentText, planName } from "./format.ts";
 import { isHeld, leftShare, limitsRead, windowLabel } from "./limits.ts";
-import type { Account, Limits, LimitWindow } from "./types.ts";
+import type { Account, LimitWindow } from "./types.ts";
 
 type When = (at: string) => string;
 
@@ -156,33 +155,21 @@ const Actions = ({
 
 export const AccountRow = ({
   account,
-  alike = false,
   now,
   when,
   actions,
-  limits,
-  resets,
 }: {
   account: Account;
-  /** Another account of the lab has the same name: its tag tells them apart. */
-  alike?: boolean;
   now: number;
   when: When;
   actions: RowActions;
-  /** The limits to show when they were read after the proxy's own reading. */
-  limits?: Limits | undefined;
-  resets?: ReactNode;
 }) => {
   const state = accountState(account, now);
   const chip = stateChip(state, when);
-  const { windows } = limits ?? account.limits;
+  const { windows } = account.limits;
   return (
     <li
-      aria-label={
-        alike
-          ? `${accountName(account)} ${accountTag(account)}`
-          : accountName(account)
-      }
+      aria-label={accountName(account)}
       className="gateway-ui-account"
       data-state={state.kind}
     >
@@ -191,9 +178,6 @@ export const AccountRow = ({
           <span className="gateway-ui-account-name">
             {accountName(account)}
           </span>
-          {alike && (
-            <span className="gateway-ui-quiet">{accountTag(account)}</span>
-          )}
           {account.plan !== undefined && (
             <span className="gateway-ui-quiet">{planName(account.plan)}</span>
           )}
@@ -214,7 +198,6 @@ export const AccountRow = ({
           />
         ))}
       </div>
-      {resets}
       {modelCooldowns(account, now).map((cooldown) => (
         <p
           className="gateway-ui-quiet"

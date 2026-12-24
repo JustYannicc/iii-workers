@@ -3,13 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import {
-  action,
-  callNow,
-  consoleClient,
-  query,
-  requireConnected,
-} from "iii-effect-ui";
+import { action, callNow, consoleClient, query } from "iii-effect-ui";
 
 import {
   removeAccount,
@@ -30,7 +24,6 @@ import {
   usageSeries,
 } from "../../src/history-contract.ts";
 import type { UsageAccountSeries } from "../../src/history-contract.ts";
-import { resetsList, resetUse } from "../../src/resets-contract.ts";
 import { accountPages, addAccountPage } from "./pool/account-pages.ts";
 import { resultOf, summarize } from "./pool/summary-data.ts";
 import type { SummaryState } from "./pool/summary-data.ts";
@@ -44,9 +37,6 @@ import type { SignInProvider } from "./types.ts";
 
 const configChanged = "gateway::on-config-change";
 const listChanges = [configChanged, setEnabled, removeAccount, signInFinish];
-// Each reset read asks the vendors, so no timer makes one: only opening the page, "Read again" and
-// what a person changed here or in another tab.
-const resetChanges = [resetUse, ...listChanges];
 const balanceChanges = [balanceRun, ...listChanges];
 const historyChanges = [historySync, configChanged];
 
@@ -58,9 +48,6 @@ const writeOptions = { timeout: 270_000 };
 export const mode = query(poolMode, {});
 export const accounts = query(accountsList, {}, listChanges, readOptions);
 export const balance = query(balanceExplain, {}, balanceChanges, readOptions);
-export const resets = query(resetsList, {}, resetChanges, readOptions);
-/** How often the person had the resets read again. */
-export const resetReadings = Atom.make(0);
 export const history = query(historyStatus, {}, historyChanges, readOptions);
 
 export const range = Atom.make<RangeChoice>(defaultRange);
@@ -227,32 +214,6 @@ export const accountWrite = Atom.family((index: string) => {
         yield* Effect.ignore(get.result(accounts, { suspendOnWaiting: true }));
         yield* written;
       })
-  );
-});
-
-/** One account's resets and limits, asked of the vendor now: what the question before a use says. */
-export const checkResets = Atom.family((index: string) => {
-  const read = action(resetsList, readOptions);
-  return Atom.fn<undefined>()((_input, get) =>
-    get
-      .setResult(read, { index })
-      .pipe(Effect.map(({ accounts: [entry], readAt }) => ({ entry, readAt })))
-  );
-});
-
-/** Uses one reset. The row stays busy until what is left has been read again, however it went. */
-export const useReset = Atom.family((_index: string) => {
-  const send = action(resetUse, writeOptions);
-  return Atom.fn<typeof resetUse.input.Type>()((input, get) =>
-    Effect.gen(function* sendReset() {
-      // A call made while the tab is away would go out once it is back, long after the yes.
-      yield* requireConnected;
-      const answered = yield* Effect.exit(get.setResult(send, input));
-      get.refresh(resets);
-      get.refresh(accounts);
-      yield* Effect.ignore(get.result(resets, { suspendOnWaiting: true }));
-      return yield* answered;
-    })
   );
 });
 

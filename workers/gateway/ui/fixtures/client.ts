@@ -12,9 +12,6 @@ import {
   usageSeries,
 } from "../../src/history-contract.ts";
 import type { UsageRange } from "../../src/history-contract.ts";
-import { resetsList, resetUse } from "../../src/resets-contract.ts";
-import type { ResetScene } from "./resets.ts";
-import { fixtureResets } from "./resets.ts";
 import { fixtureAccounts, labs, stamp } from "./usage-rows.ts";
 import {
   accountsFixture,
@@ -28,7 +25,6 @@ interface FixtureOptions {
   readonly empty?: boolean;
   readonly fail?: boolean;
   readonly delay?: number;
-  readonly resets?: ResetScene;
 }
 
 export const fixtureApi = ({
@@ -117,7 +113,6 @@ export const fixtureApi = ({
 
 export const fixtureConsole = (options?: FixtureOptions) => {
   const fixture = fixtureApi(options);
-  const resets = fixtureResets(options?.resets);
   return fakeConsole(async (id, payload) => {
     switch (id) {
       case poolMode.id: {
@@ -125,16 +120,6 @@ export const fixtureConsole = (options?: FixtureOptions) => {
       }
       case accountsList.id: {
         return await fixture.list();
-      }
-      case resetsList.id: {
-        const { accounts } = await fixture.list();
-        return resets.list(
-          accounts,
-          Schema.decodeUnknownSync(resetsList.input)(payload).index
-        );
-      }
-      case resetUse.id: {
-        return resets.use(Schema.decodeUnknownSync(resetUse.input)(payload));
       }
       case balanceExplain.id: {
         return await fixture.explain();

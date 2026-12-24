@@ -17,14 +17,12 @@ import { labsOf } from "./enough.ts";
 import { bringIntoView } from "./focus.ts";
 import type { Announce } from "./focus.ts";
 import { labName, plural } from "./format.ts";
-import { ResetsRead, useResets } from "./resets-view.tsx";
 import { accountWrite } from "./state.ts";
 import { isSignInProvider } from "./types.ts";
 import type { Account, SignInProvider } from "./types.ts";
 
 const ManagedAccountRow = ({
   account,
-  alike,
   announce,
   confirm,
   now,
@@ -33,7 +31,6 @@ const ManagedAccountRow = ({
   when,
 }: {
   account: Account;
-  alike: boolean;
   announce: Announce;
   confirm: ReturnType<typeof useConfirm>["confirm"];
   now: number;
@@ -95,18 +92,7 @@ const ManagedAccountRow = ({
         },
       }
     : actions;
-  const { limits, line } = useResets({ account, announce, confirm });
-  return (
-    <AccountRow
-      account={account}
-      actions={row}
-      alike={alike}
-      limits={limits}
-      now={now}
-      resets={line}
-      when={when}
-    />
-  );
+  return <AccountRow account={account} actions={row} now={now} when={when} />;
 };
 
 /** After a removal: the lab's heading now, this section's heading once the lab has gone. */
@@ -161,7 +147,6 @@ export const AccountsSection = ({
         <span className="gateway-ui-quiet">
           Every account the proxy holds, by lab
         </span>
-        <ResetsRead />
       </div>
       {labs.map((lab) => {
         const members = accounts.filter((account) => account.kind === lab);
@@ -186,11 +171,6 @@ export const AccountsSection = ({
                 {members.map((account) => (
                   <ManagedAccountRow
                     account={account}
-                    alike={members.some(
-                      (other) =>
-                        other.index !== account.index &&
-                        accountName(other) === accountName(account)
-                    )}
                     announce={announce}
                     confirm={confirm}
                     onRemoved={onRemoved}

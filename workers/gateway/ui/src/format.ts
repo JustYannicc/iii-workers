@@ -13,7 +13,6 @@ export const whenText = (
 ): string => {
   const format = new Intl.DateTimeFormat(display.locale, {
     hour: "2-digit",
-    hourCycle: "h23",
     minute: "2-digit",
     weekday: "short",
     timeZone: display.timeZone,
