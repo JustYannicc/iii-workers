@@ -1,11 +1,11 @@
 // Deleting what changes() keeps for a key: by hand (the poll's reset), or for every key whose
 // cursor belongs to an account the person removed.
 import { Effect, Option } from "effect";
-import { call, saidOnce } from "iii-effect";
+import { call, saidOnce, sayOnChange } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet, stateKeys, stateTake } from "iii-effect/state";
 
-import { readPlace } from "./changes-record.ts";
+import { readDue, readPlace } from "./changes-record.ts";
 import { dueKeyOf } from "./changes-store.ts";
 import { dropLock, withLock } from "./lock.ts";
 import type { Kept } from "./owner.ts";
@@ -52,6 +52,18 @@ export const dropLockWithoutRecords = (scope: string, placeKey: string) =>
 export const keptUnder = (scope: string, key: string): Kept<IIIWorker> => {
   const ownerAt = (placeKey: string) =>
     call(stateGet, { key: placeKey, scope }).pipe(
+      Effect.tap((stored) =>
+        // Nobody can say whose it is, so it stays: said, or it would stay unseen.
+        sayOnChange(
+          `the record ${scope}/${placeKey}`,
+          stored === null ||
+            stored === undefined ||
+            Option.isSome(readPlace(stored)) ||
+            Option.isSome(readDue(stored))
+            ? undefined
+            : "it cannot be read, so it is not deleted with its account"
+        )
+      ),
       Effect.map((stored) => Option.getOrUndefined(readPlace(stored))?.owner)
     );
   const owned = Effect.gen(function* readOwners() {

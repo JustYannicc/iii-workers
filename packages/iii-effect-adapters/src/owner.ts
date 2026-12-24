@@ -17,6 +17,21 @@ export const Owner = Schema.Struct({
 });
 export type Owner = typeof Owner.Type;
 
+/**
+ * Whether an account found under a name now is the one a record was read from, and not another
+ * signed in under that name since. Either is enough: a rename and a new sign-in keep both, and an
+ * account whose id connect had to make again keeps its time.
+ */
+export const isSameAccount = (
+  owner: Owner,
+  found: {
+    readonly account_id?: string | undefined;
+    readonly connected_at: string;
+  }
+): boolean =>
+  owner.account_id === found.account_id ||
+  owner.connected_at === found.connected_at;
+
 /** Something a worker keeps about accounts, and how it forgets one of them. */
 export interface Kept<R = never> {
   /** Every account something is kept about, as the records say; repeats do no harm. */

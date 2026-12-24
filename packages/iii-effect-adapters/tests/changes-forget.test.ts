@@ -24,7 +24,7 @@ const KeysOf = Schema.Struct({ keys: Schema.Array(Schema.String) });
 const ownerOf = (account: string) => ({
   account,
   account_id: `id-of-${account}`,
-  connected_at: "2026-12-01T00:00:00.000Z",
+  connected_at: `when ${account} was connected`,
 });
 
 const world = () => {
@@ -34,18 +34,24 @@ const world = () => {
     ["work", "work"],
   ]);
   const refusing = new Set<string>();
+  /** The cursors the polls were asked from, and what each finds. */
+  const asked: (string | undefined)[] = [];
+  const found: string[] = [];
+  const raised: string[] = [];
   const { kept, layer, spec } = changes({
     event: onChanged,
     every: Effect.succeed("30 seconds"),
     keys: Effect.sync(() => [...owners.keys()]),
-    poll: (cursor, key) =>
-      refusing.has(key)
+    poll: (cursor, key) => {
+      asked.push(cursor);
+      return refusing.has(key)
         ? Effect.fail(new PollFailed({ reason: `no account ${key}` }))
         : Effect.succeed({
-            changes: [],
+            changes: found.map((event_id) => ({ event_id })),
             cursor: String(Number(cursor ?? 0) + 1),
             owner: ownerOf(owners.get(key) ?? key),
-          }),
+          });
+    },
   });
   return {
     keysIn: (scope: string) =>
@@ -60,13 +66,27 @@ const world = () => {
           Effect.provide(
             layer.pipe(
               Layer.provideMerge(
-                testWorker({ observed: (id) => id === onChanged.id, state })
+                testWorker({
+                  intercept: (made, proceed) => {
+                    if (made.functionId === onChanged.id) {
+                      raised.push(
+                        Schema.decodeUnknownSync(Change)(made.payload).event_id
+                      );
+                    }
+                    return proceed;
+                  },
+                  observed: (id) => id === onChanged.id,
+                  state,
+                })
               ),
               Layer.provideMerge(TestClock.layer())
             )
           )
         )
       ),
+    asked,
+    found,
+    raised,
     refusing,
     watched: owners,
     state,
@@ -100,6 +120,8 @@ test("the record of a key no longer looked at is found, and one started for anot
   // The person points the key at another account, and takes the other key out of the settings.
   at.watched.set("home", "new");
   at.watched.delete("work");
+  // One look drops the old account's records, the next starts the new one's.
+  await at.run(at.look);
   await at.run(at.look);
   await at.run(at.kept.forget(ownerOf("home")));
   assert.deepEqual(
@@ -161,4 +183,30 @@ test("a refused look at a key with records keeps its lock and records", async ()
   await at.run(at.look);
   assert.equal(at.keysIn("changes").length, 4);
   assert.equal(at.keysIn("changes-looking").length, 2);
+});
+
+const ONLY_HOME = "a change";
+
+test("another account signed in under the old one's name starts the key from now, and nothing of the old cursor is raised", async () => {
+  const at = world();
+  await at.run(at.look);
+  at.watched.set("work", "new");
+  // Both keys find it; only the account that is the same raises it.
+  at.found.push(ONLY_HOME);
+  const changed = await at.run(at.look);
+  const work = changed.looks?.find(({ key }) => key === "work");
+  assert.equal(work?.restarted, "account_changed");
+  assert.equal(work.emitted, 0);
+  assert.equal(work.more, true);
+  assert.deepEqual(at.raised, [ONLY_HOME]);
+  assert.deepEqual(at.keysIn("changes"), HOME, "the old records are gone");
+  at.found.length = 0;
+  at.asked.length = 0;
+  await at.run(at.look);
+  assert.deepEqual(at.asked, ["2", undefined], "work is asked from now");
+  const owners = await at.run(at.kept.owners);
+  assert.deepEqual(owners.map(({ account }) => account).toSorted(), [
+    "home",
+    "new",
+  ]);
 });
