@@ -2,6 +2,7 @@
 // only on the person's approval of exactly that call.
 import { Schema } from "effect";
 
+import { inMinutes } from "../dates.ts";
 import {
   Clock,
   Day,
@@ -273,7 +274,7 @@ export const { contract: createCompOff, describe: describeCreateCompOff } =
       const long =
         input.hours === undefined
           ? `a ${input.part ?? "whole"} day`
-          : `${input.hours} hours`;
+          : `${inMinutes(input.hours)} hours`;
       const parts = [
         input.worked_from === undefined ? "" : ` from ${input.worked_from}`,
         input.worked_to === undefined ? "" : ` until ${input.worked_to}`,
@@ -286,10 +287,15 @@ export const { contract: createCompOff, describe: describeCreateCompOff } =
       );
     },
     output: Schema.Struct({ id: Id }),
-    wrong: (input) =>
-      input.hours !== undefined && input.part !== undefined
-        ? "give part or hours, not both"
-        : undefined,
+    wrong: (input) => {
+      const { hours, part } = input;
+      if (hours !== undefined && part !== undefined) {
+        return "give part or hours, not both";
+      }
+      return hours !== undefined && (hours <= 0 || hours > 24)
+        ? "hours are more than 0 and at most 24"
+        : undefined;
+    },
   });
 
 export const { contract: cancelCompOff, describe: describeCancelCompOff } =
