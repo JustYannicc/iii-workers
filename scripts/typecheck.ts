@@ -1,14 +1,15 @@
-// The type check: tsc, the gate, and the Effect-patched tsrs beside it, on every project.
-//   pnpm typecheck                              on a branch, what the change can affect
-//                                               (scripts/scope.ts); on main, CI and pnpm land,
-//                                               the root's (scripts/) and every package's
-//   pnpm typecheck --all                        the root's and every package's
-//   node scripts/typecheck.ts workers/greeter   one package's
+// The type check: the Effect-patched tsrs on every project, and on CI tsc, the gate, beside it.
+//   pnpm typecheck                    on a branch, what the change can affect (scripts/scope.ts); on
+//                                     main and CI, the root's (scripts/) and every package's
+//   pnpm typecheck --all              the root's and every package's
+//   pnpm typecheck workers/greeter    one package's
+//   pnpm typecheck --tsc              with tsc beside it, as CI runs it; goes with any of these
+// Off CI tsrs runs alone: it takes a fraction of tsc's time and memory, and it is what reports
+// Effect's diagnostics. Where @effect/tsgo ships no tsrs, tsc runs alone.
 // A project is a `-p <tsconfig>` of a package's `typecheck` script (`tsc --noEmit -p …`), plus the
-// root's tsconfig.json. It fails when tsc reports anything, and when tsrs reports one of Effect's
-// diagnostics (TS377xxx) at error or warning. When the two report different plain TypeScript
-// diagnostics it prints both as a warning: tsrs is a release candidate in a 0.x package, so tsc
-// stays the gate, and a disagreement becomes a failure only once main has gone a while without one.
+// root's tsconfig.json. It fails when a checker reports a TypeScript error, when tsrs reports one of
+// Effect's diagnostics (TS377xxx) at error or warning, and, where both run, when they report
+// different TypeScript diagnostics: what passes here must pass on CI, so a difference is a finding.
 // Every project runs before it fails, so a branch sees all of its findings at once.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -77,15 +78,15 @@ interface Checked {
   readonly output: string;
 }
 
-// Under a heavy run's share of the cores (scripts/run-cores.ts), tsc and tsrs run on one thread
-// each, half as many projects at once as the share; uncapped, half the machine's cores.
+// Under a heavy run's share of the cores (scripts/run-cores.ts), each checker runs on one thread,
+// as many at once as the share; uncapped, half as many projects at once as the machine's cores.
 const cores = runCores();
 const childEnv =
   cores === undefined ? process.env : { ...process.env, ...ONE_THREAD };
-const atOnce =
+const projectsAtOnce = (checkers: number) =>
   cores === undefined
     ? Math.max(2, Math.floor(availableParallelism() / 2))
-    : typecheckProjects(cores);
+    : typecheckProjects(cores, checkers);
 
 const check = async (
   [command = process.execPath, ...args]: readonly string[],
@@ -130,59 +131,83 @@ export const canaryProblem = (name: string, tsrs: Checked): string[] =>
         `${name}: tsrs did not report the canary's floating Effect (${FLOATING_EFFECT}), so Effect's diagnostics did not load and their silence means nothing. Fix: check tsconfig.effect.json and the @effect/tsgo install.\n${shown(tsrs.output)}`,
       ];
 
-/**
- * What one project's run found: failures (tsc's diagnostics, Effect's, a tsrs that crashed) and
- * warnings (a TypeScript diagnostic tsc and tsrs report differently).
- */
-export interface ProjectFindings {
-  readonly failures: readonly string[];
-  readonly warnings: readonly string[];
-}
+/** What each checker that ran said of one project; at least one ran. */
+export type Reports =
+  | { readonly tsc: Checked; readonly tsrs?: Checked | undefined }
+  | { readonly tsc?: undefined; readonly tsrs: Checked };
+
+const linesOf = (found: ReadonlyMap<string, readonly string[]>) =>
+  [...found.values()].flat().join("\n");
+
+const sameKeys = (
+  one: ReadonlyMap<string, unknown>,
+  other: ReadonlyMap<string, unknown>
+) => one.size === other.size && [...one.keys()].every((key) => other.has(key));
+
+/** The problem when a checker failed and named no diagnostic, such as a crash. */
+const silentFailure = (
+  name: string,
+  checker: string,
+  { exitCode, output }: Checked
+): string[] => {
+  const { effect, plain } = diagnosticsOf(output);
+  return exitCode === 0 || effect.size > 0 || plain.size > 0
+    ? []
+    : [
+        `${name}: ${checker} exited ${exitCode} without a diagnostic, so what it would have found is unknown.\n${shown(output)}`,
+      ];
+};
+
+/** TypeScript's own errors: once when the checkers that ran agree, both reports when they do not. */
+const typeScriptFailures = (name: string, { tsc, tsrs }: Reports): string[] => {
+  const ours = tsc && diagnosticsOf(tsc.output).plain;
+  const theirs = tsrs && diagnosticsOf(tsrs.output).plain;
+  if (ours && theirs && !sameKeys(ours, theirs)) {
+    return [
+      `${name}: tsc and tsrs disagree on TypeScript's own diagnostics. Fix what either reports; where one of them is wrong, report it to tsrs or @effect/tsgo.\n--- tsc\n${shown(linesOf(ours))}\n--- tsrs\n${shown(linesOf(theirs))}`,
+    ];
+  }
+  const found = ours ?? theirs;
+  return found === undefined || found.size === 0
+    ? []
+    : [`${name}: ${ours ? "tsc" : "tsrs"} fails.\n${linesOf(found)}`];
+};
 
 /**
- * One project's findings. tsc is the gate; Effect's diagnostics fail on their own. A disagreement
- * between the two on TypeScript's own diagnostics only warns for now, until main has gone a while
- * without one; then it fails.
+ * One project's failures: TypeScript's errors, a disagreement between the two checkers on them,
+ * Effect's diagnostics (tsrs reports them), and a checker that failed without saying why.
  */
-export const projectFindings = (
+export const projectFailures = (
   name: string,
-  tsc: Checked,
-  tsrs: Checked | undefined
-): ProjectFindings => {
-  const ours = diagnosticsOf(tsc.output);
-  const failures: string[] = [];
-  const warnings: string[] = [];
-  if (tsc.exitCode !== 0 || ours.plain.size > 0) {
-    failures.push(`${name}: tsc fails.\n${tsc.output.trimEnd()}`);
-  }
-  if (tsrs === undefined) {
-    return { failures, warnings };
-  }
-  const theirs = diagnosticsOf(tsrs.output);
-  const effect = [...theirs.effect.values()].flat();
-  if (effect.length > 0) {
-    failures.push(
-      `${name}: Effect's diagnostics (tsrs). Fix them, or keep one on purpose as AGENTS.md says.\n${effect.join("\n")}`
-    );
-  }
-  const same =
-    ours.plain.size === theirs.plain.size &&
-    [...ours.plain.keys()].every((key) => theirs.plain.has(key));
-  if (!same) {
-    warnings.push(
-      `${name}: tsc and tsrs disagree on TypeScript's own diagnostics. tsc is the gate, so this warns; report it to tsrs or @effect/tsgo.\n--- tsc\n${shown(tsc.output)}\n--- tsrs\n${shown(tsrs.output)}`
-    );
-  } else if (
-    tsrs.exitCode !== 0 &&
-    theirs.plain.size === 0 &&
-    effect.length === 0
-  ) {
-    failures.push(
-      `${name}: tsrs exited ${tsrs.exitCode} without a diagnostic, so Effect's diagnostics are unknown.\n${tsrs.output.trimEnd()}`
-    );
-  }
-  return { failures, warnings };
+  reports: Reports
+): readonly string[] => {
+  const { tsc, tsrs } = reports;
+  const effect = tsrs ? linesOf(diagnosticsOf(tsrs.output).effect) : "";
+  return [
+    ...typeScriptFailures(name, reports),
+    ...(effect === ""
+      ? []
+      : [
+          `${name}: Effect's diagnostics (tsrs). Fix them, or keep one on purpose as AGENTS.md says.\n${effect}`,
+        ]),
+    ...(tsc ? silentFailure(name, "tsc", tsc) : []),
+    ...(tsrs ? silentFailure(name, "tsrs", tsrs) : []),
+  ];
 };
+
+/** Asks for tsc beside tsrs off CI too. */
+export const WITH_TSC = "--tsc";
+
+/**
+ * Whether tsc runs: on CI, where it is the gate; when asked for; and where there is no tsrs, so
+ * that something checks.
+ */
+export const runsTsc = (run: {
+  readonly args: readonly string[];
+  readonly env: NodeJS.ProcessEnv;
+  readonly tsrs: boolean;
+}): boolean =>
+  !run.tsrs || run.env.CI !== undefined || run.args.includes(WITH_TSC);
 
 /** Runs `tasks` with at most `limit` at a time; the results in their order. */
 const pooled = async <A>(
@@ -209,7 +234,7 @@ const pooled = async <A>(
  * the scope has it; else the root and every package of the workspace, as pnpm lists them.
  */
 const foldersOf = (args: readonly string[]): string[] => {
-  const given = args.filter((arg) => arg !== ALL);
+  const given = args.filter((arg) => arg !== ALL && arg !== WITH_TSC);
   if (given.length > 0) {
     return given.map((dir) => dir.replace(/\/$/u, ""));
   }
@@ -224,9 +249,24 @@ const foldersOf = (args: readonly string[]): string[] => {
   ];
 };
 
+/** What a clean run may say it checked. */
+export const passed = (ran: {
+  readonly tsc: boolean;
+  readonly tsrs: boolean;
+}) => {
+  if (!ran.tsrs) {
+    return "tsc passes";
+  }
+  const effect = "Effect's diagnostics are clean";
+  return ran.tsc
+    ? `tsc passes, tsrs agrees, and ${effect}`
+    : `tsrs passes, and ${effect}; CI runs tsc beside it`;
+};
+
 const main = async () => {
   const unreadable: string[] = [];
-  const folders = foldersOf(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  const folders = foldersOf(args);
   const projects = [
     ...(folders.includes(".") ? [{ dir: ".", tsconfig: "tsconfig.json" }] : []),
     ...folders
@@ -253,24 +293,35 @@ const main = async () => {
     console.log(skip);
   }
   if (broken !== undefined) {
-    unreadable.push(broken);
+    // tsc alone would pass without Effect's diagnostics, so nothing is worth running.
+    console.error(broken);
+    process.exitCode = 1;
+    return;
   }
-  const runTsrs = skip === undefined && broken === undefined;
+  const runTsrs = skip === undefined;
+  const runTsc = runsTsc({ args, env: process.env, tsrs: runTsrs });
   const tsrsRun = runTsrs ? tsrsCommand() : [];
   const started = performance.now();
   const findings = await pooled(
     projects.map(({ dir, tsconfig }) => async () => {
       const cwd = path.join(root, dir);
-      const args = ["--noEmit", "--pretty", "false", "-p", tsconfig];
-      const [tsc, tsrs] = await Promise.all([
-        check([process.execPath, TSC, ...args], cwd),
-        runTsrs
-          ? check([...tsrsRun, ...args], cwd)
-          : Promise.resolve(undefined),
+      const flags = ["--noEmit", "--pretty", "false", "-p", tsconfig];
+      const name = path.join(dir, tsconfig);
+      const tsc = async () =>
+        await check([process.execPath, TSC, ...flags], cwd);
+      if (!runTsrs) {
+        return projectFailures(name, { tsc: await tsc() });
+      }
+      const [tsrs, beside] = await Promise.all([
+        check([...tsrsRun, ...flags], cwd),
+        runTsc ? tsc() : undefined,
       ]);
-      return projectFindings(path.join(dir, tsconfig), tsc, tsrs);
+      return projectFailures(
+        name,
+        beside === undefined ? { tsrs } : { tsc: beside, tsrs }
+      );
     }),
-    atOnce
+    projectsAtOnce(runTsrs && runTsc ? 2 : 1)
   );
   const canaries = runTsrs
     ? await Promise.all(
@@ -285,15 +336,7 @@ const main = async () => {
         )
       )
     : [];
-  const warnings = findings.flatMap((found) => found.warnings);
-  for (const warning of warnings) {
-    console.error(`\nwarning: ${warning}`);
-  }
-  const all = [
-    ...unreadable,
-    ...canaries.flat(),
-    ...findings.flatMap((found) => found.failures),
-  ];
+  const all = [...unreadable, ...canaries.flat(), ...findings.flat()];
   for (const problem of all) {
     console.error(`\n${problem}`);
   }
@@ -306,12 +349,8 @@ const main = async () => {
     process.exitCode = 1;
     return;
   }
-  const agreement =
-    warnings.length === 0
-      ? "tsrs agrees"
-      : `tsrs disagrees on ${warnings.length} (warned above)`;
   console.log(
-    `${projects.length} projects: tsc passes${runTsrs ? `, ${agreement}, and Effect's diagnostics are clean` : ""} (${seconds} s).`
+    `${projects.length} projects: ${passed({ tsc: runTsc, tsrs: runTsrs })} (${seconds} s).`
   );
 };
 

@@ -29,11 +29,11 @@ export const testSplit = (cores: number) => {
 };
 
 /**
- * scripts/typecheck.ts under a share of `cores`: each project runs tsc and tsrs side by side on
- * one thread each (GOMAXPROCS for tsc, a Go program; RAYON_NUM_THREADS for tsrs), so half as many
- * projects at once as the share.
+ * scripts/typecheck.ts under a share of `cores`: every checker runs on one thread (GOMAXPROCS for
+ * tsc, a Go program; RAYON_NUM_THREADS for tsrs), so with `checkers` side by side on each project,
+ * the share divided by them.
  */
-export const typecheckProjects = (cores: number): number =>
-  Math.max(1, Math.floor(cores / 2));
+export const typecheckProjects = (cores: number, checkers: number): number =>
+  Math.max(1, Math.floor(cores / checkers));
 
 export const ONE_THREAD = { GOMAXPROCS: "1", RAYON_NUM_THREADS: "1" };
