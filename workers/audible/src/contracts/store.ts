@@ -122,6 +122,7 @@ export const removeFromWishlist = defineFunction({
     "Takes a title off the person's Audible wishlist. Removing one not there changes nothing. It can be added again, but comes back as newly added: this worker cannot read when a title was first added.",
   error: Failure,
   id: "audible::wishlist::remove",
+  keeps: "The title can be put on the list again, as newly added.",
   onBehalf: "nobody_else",
   input: takesOnly(Schema.Struct({ account, asin: Asin, marketplace })),
   output: Schema.Struct({ asin: Asin, wishlisted: Schema.Literal(false) }),
