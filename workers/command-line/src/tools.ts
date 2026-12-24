@@ -81,7 +81,8 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
     at: (pathname) => {
       const raw = after("/api/v4/", pathname);
       // A number with a path behind an encoded slash is nobody's project: read on, it is an address.
-      return raw === undefined || /^(?:projects|groups)\/\d+%2f/iu.test(raw)
+      return raw === undefined ||
+        /^(?:projects|groups)\/\d+\//u.test(partsOf(raw).slice(0, 2).join("/"))
         ? undefined
         : { params: { raw }, parts: partsOf(raw), template: "gitlab" };
     },
@@ -161,7 +162,7 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
         ? undefined
         : {
             params: { all: decoded(all) },
-            parts: partsOf(all.replace(/^(?:v\d+|now)\//u, "")),
+            parts: partsOf(all.replace(/^(?:v\d+\/)?(?:now\/)?/u, "")),
             template: "vercel",
           };
     },

@@ -26,6 +26,11 @@ const ANSWERS = {
   "/-/whoami": { username: "sample-person" },
   "/api/v4/projects": {},
   "/api/v4/user": { id: 1, username: "sample-person" },
+  "/js-tokens": {
+    "dist-tags": { latest: "1.0.0" },
+    name: "js-tokens",
+    versions: { "1.0.0": { name: "js-tokens", version: "1.0.0" } },
+  },
   "/teams/": { id: "team_1", name: "Sample", slug: "sample-team" },
   "/v1/organizations": {
     data: [
@@ -86,7 +91,9 @@ const connect = serve(
     const found = Object.entries(ANSWERS).find(([start]) =>
       one.path.startsWith(start)
     );
-    const body = JSON.stringify({ ...found?.[1], access_token: TOKEN });
+    // A package's page is public and passed on as it is.
+    const page = found?.[0] === "/js-tokens" ? {} : { access_token: TOKEN };
+    const body = JSON.stringify({ ...found?.[1], ...page });
     return Effect.succeed({
       account: "work",
       body: Buffer.from(body).toString("base64"),
@@ -130,6 +137,11 @@ const cases: readonly {
     tool: "glab",
   },
   { args: ["whoami"], prints: /sample-person/u, tool: "npm" },
+  {
+    args: ["view", "js-tokens", "name"],
+    prints: /js-tokens/u,
+    tool: "npm",
+  },
   { args: ["whoami"], prints: /sample-person/u, tool: "vercel" },
   { args: ["project", "ls"], prints: /sample-project/u, tool: "vercel" },
   {

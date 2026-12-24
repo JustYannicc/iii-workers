@@ -232,7 +232,9 @@ test("an address the service's API is not at, or that reads two ways, is not pas
     "/api/v4/projects/1/x%2F..%2Fvariables",
     "/api/v4/projects?a=1&a=2",
     "/api/v4/projects?sudo=1",
+    "/api/v4/projects?[sudo]=1",
     "/api/v4/projects/%zz",
+    "/api/v4/pr%6Fjects/%31%2Fvariables",
     "/api/v4/projects/1%2Fvariables",
   ];
   assert.deepEqual(await stoppedAt(go, odd), allAre(odd, "not_passed"));
