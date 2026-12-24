@@ -137,7 +137,7 @@ const after = Effect.fnUntraced(function* after(
   );
   const { repositories } = yield* SubscriptionRef.get((yield* Board).state);
   yield* Effect.logWarning(
-    `no job ran for ${repository}: ${repositories.get(repository)?.held ?? "it was cancelled meanwhile"}`
+    `no job ran for ${repository}: ${repositories.get(repository)?.held ?? "the virtual machine failed, or the job was cancelled; none waits any more"}`
   );
 });
 
