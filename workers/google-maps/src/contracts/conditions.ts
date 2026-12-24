@@ -2,15 +2,14 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { account, Failure, language, Location } from "./shared.ts";
+import { account, Failure, language, Location, costs } from "./shared.ts";
 
 const optional = Schema.optionalKey;
 
 const at = Schema.Struct({ ...Location.fields, account, language });
 
 export const currentWeather = defineFunction({
-  description:
-    "The weather at a point now: conditions, temperature and how it feels, rain, wind, humidity and UV, in the units setting.",
+  description: `The weather at a point now: conditions, temperature and how it feels, rain, wind, humidity and UV, in the units setting. ${costs("about $0.001")}`,
   error: Failure,
   id: "google-maps::weather::current",
   input: at,
@@ -51,8 +50,7 @@ const Index = Schema.Struct({
 });
 
 export const currentAirQuality = defineFunction({
-  description:
-    "The air quality at a point now: Google's universal index and the local one, the main pollutant, and advice for most people.",
+  description: `The air quality at a point now: Google's universal index and the local one, the main pollutant, and advice for most people. ${costs("about $0.005")}`,
   error: Failure,
   id: "google-maps::air-quality::current",
   input: at,

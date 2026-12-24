@@ -10,6 +10,7 @@ import {
   Location,
   PlaceId,
   region,
+  costs,
 } from "./shared.ts";
 
 const optional = Schema.optionalKey;
@@ -105,8 +106,7 @@ const limit = optional(
 );
 
 export const searchPlaces = defineFunction({
-  description:
-    "Searches Google Maps for places by words, such as pizza near Gare de Lyon or the Louvre, optionally near a point. Returns names, addresses, locations and place ids; google-maps::places::get has ratings and opening hours.",
+  description: `Searches Google Maps for places by words, such as pizza near Gare de Lyon or the Louvre, optionally near a point. Returns names, addresses, locations and place ids; google-maps::places::get has ratings and opening hours. ${costs("at most about $0.04")}`,
   error: Failure,
   id: "google-maps::places::search",
   input: Schema.Struct({
@@ -157,8 +157,7 @@ export const searchPlaces = defineFunction({
 });
 
 export const nearbyPlaces = defineFunction({
-  description:
-    "Places of some kinds around a point, as Maps' Explore and its restaurant, petrol and hotel buttons show them: only inside the circle, nearest or most popular first.",
+  description: `Places of some kinds around a point, as Maps' Explore and its restaurant, petrol and hotel buttons show them: only inside the circle, nearest or most popular first. ${costs("about $0.03")}`,
   error: Failure,
   id: "google-maps::places::nearby",
   input: Schema.Struct({
@@ -204,8 +203,7 @@ const Suggestion = Schema.Struct({
 });
 
 export const autocomplete = defineFunction({
-  description:
-    "What Maps' search box suggests for what a person has typed so far: places with their ids, and searches to run with google-maps::places::search.",
+  description: `What Maps' search box suggests for what a person has typed so far: places with their ids, and searches to run with google-maps::places::search. ${costs("about $0.003")}`,
   error: Failure,
   id: "google-maps::places::autocomplete",
   input: Schema.Struct({
@@ -234,8 +232,7 @@ const placeInput = Schema.Struct({
 });
 
 export const getPlace = defineFunction({
-  description:
-    "One place by its place id, with rating, opening hours, local time, phone, website and price level, and with energy set its chargers or fuel prices, where Google has them.",
+  description: `One place by its place id, with rating, opening hours, local time, phone, website and price level, and with energy set its chargers or fuel prices, where Google has them. ${costs("about $0.02")}`,
   error: Failure,
   id: "google-maps::places::get",
   input: Schema.Struct({
@@ -265,8 +262,7 @@ const Review = Schema.Struct({
 });
 
 export const placeReviews = defineFunction({
-  description:
-    "What people wrote about a place: its rating and up to five reviews, the ones Google shows first. Google gives no more through its API.",
+  description: `What people wrote about a place: its rating and up to five reviews, the ones Google shows first. Google gives no more through its API. ${costs("about $0.03")}`,
   error: Failure,
   id: "google-maps::places::reviews",
   input: placeInput,
@@ -289,8 +285,7 @@ const Photo = Schema.Struct({
 });
 
 export const placePhotos = defineFunction({
-  description:
-    "Photos of a place, as addresses a person can open, largest side up to max_pixels. Google offers up to ten per place.",
+  description: `Photos of a place, as addresses a person can open, largest side up to max_pixels. Google offers up to ten per place. ${costs("about $0.01 for each photo")}`,
   error: Failure,
   id: "google-maps::places::photos",
   input: Schema.Struct({

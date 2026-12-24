@@ -2,6 +2,8 @@
 // Another worker imports them as `google-maps/contracts`.
 export { Address, geocode, reverseGeocode } from "./contracts/addresses.ts";
 export { currentAirQuality, currentWeather } from "./contracts/conditions.ts";
+export { FieldNotTaken } from "./asks.ts";
+export { NeedsPersonApproval } from "person-approval/contract";
 export {
   CannotCombine,
   NeedsAnotherRoute,
@@ -10,6 +12,8 @@ export {
 } from "./contracts/errors.ts";
 export {
   IMPOSSIBLE,
+  describeReportIncident,
+  describeShareLocation,
   downloadOfflineMap,
   openLiveView,
   reportIncident,
@@ -32,25 +36,32 @@ export {
   BYTES,
   EXPORT,
   PLANNED,
-  addSaved,
-  bookPlace,
   busyTimes,
-  createList,
   listContributions,
   listHistory,
   listLabels,
   listSaved,
   mapImage,
   readTimeline,
-  removeSaved,
-  setLabel,
-  shareList,
   sharedLocations,
-  suggestEdit,
   transitDepartures,
-  uploadPhoto,
-  writeReview,
 } from "./contracts/planned.ts";
+export {
+  addSaved,
+  removeSaved,
+  createList,
+  shareList,
+  setLabel,
+  writeReview,
+  uploadPhoto,
+  suggestEdit,
+  bookPlace,
+  describeShareList,
+  describeWriteReview,
+  describeUploadPhoto,
+  describeSuggestEdit,
+  describeBookPlace,
+} from "./contracts/planned-writes.ts";
 export {
   Route,
   TravelMode,

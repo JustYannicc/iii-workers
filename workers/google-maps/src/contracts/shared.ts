@@ -51,3 +51,10 @@ export type Location = typeof Location.Type;
 export const PlaceId = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+$/u)
 ).annotate({ description: "A place id from a search, such as ChIJ…" });
+
+/**
+ * What a paid look-up costs, for its description. Google's list prices of December 2026, beyond the
+ * free amount of each month: https://developers.google.com/maps/billing-and-pricing/pricing
+ */
+export const costs = (most: string) =>
+  `Each call costs the owner of the key money once Google's free monthly amount is used up, ${most}: don't ask for more than the question needs.`;
