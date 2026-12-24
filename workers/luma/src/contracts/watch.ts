@@ -146,7 +146,7 @@ export const addWatch = defineFunction({
 
 export const removeWatch = defineFunction({
   description:
-    "Stops watching a calendar, Discover page or event, and hands the watch back with its note: luma::watch::add with its id and note watches it again.",
+    "Stops watching a calendar, Discover page or event, and hands the watch back with its note: luma::watch::add with its id and note watches it again; leave note out when it is null.",
   error: LookUnavailable,
   id: "luma::watch::remove",
   onBehalf: "nobody_else",

@@ -160,9 +160,15 @@ test("unfollowing a class forgets every lesson of it the job kept", async () => 
   await run(call(follow, { lesson_id: 800_001, whole_class: true }));
   await run(call(check, {}));
   assert.ok(keys().includes("seen/800002"));
-  await run(call(unfollow, { lesson_id: 800_001 }));
+  const ended = await run(call(unfollow, { lesson_id: 800_001 }));
+  assert.ok(ended._tag === "Success");
+  assert.equal(ended.success.follow?.lesson_id, 800_001);
+  assert.equal(ended.success.follow.whole_class, true);
   await run(call(check, {}));
   assert.deepEqual(keys(), []);
+  const none = await run(call(unfollow, { lesson_id: 800_001 }));
+  assert.ok(none._tag === "Success");
+  assert.deepEqual(none.success, { follow: null, removed: false });
 });
 
 test("a followed class: next week's lesson is found through the timetable and watched too", async () => {

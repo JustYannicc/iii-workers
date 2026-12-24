@@ -15,10 +15,10 @@ Every record has a day: the date where and when the person lived it, from the of
 - Computing anything over a person's health history (a score, a trend, a weekly summary): read `health::daily::list` for values per day, `health::sleep::list` for nights, `health::workouts::list` for training.
 - Keeping such a computation current: keep the cursor `health::changes::list` returns, and on the next run read only the days it names. Or observe `health::on-changed`.
 - Checking where data came from, or whether a history arrived (an Apple Health transfer, a device change): `health::coverage` lists each source's kinds with first and last day.
-- Handing in records from a client that reads what only it can (Health Connect on a phone, a toothbrush over Bluetooth): `health::ingest`.
 
 ## Boundaries
 
+- Records from a client that reads what only it can (Health Connect on a phone, a toothbrush over Bluetooth) come in through that client's own worker, which calls `health::ingest`. Never call it yourself.
 - It reads what sources handed in; it calls no vendor itself. `health::sync` asks every source to pull now; a source that needs a sign-in comes back `failed` with its sign-in link.
 - Values are in the kind's own unit (`health::kinds::list`): kg, m, kcal, bpm, ms, %, °C, seconds for tooth brushing. A source's own extra numbers (Withings' snoring seconds, a brush's coverage) are in `details`, by the source's own names.
 - `health::daily::list` picks one source per day by the `priority` setting and lists every source's value beside it; choose differently from `sources` if you need to.

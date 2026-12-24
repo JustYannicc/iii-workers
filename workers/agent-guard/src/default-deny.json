@@ -828,6 +828,14 @@
     "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
   },
   {
+    "glob": "health::ingest",
+    "why": "A source's worker hands in a person's health records with it: an agent could write invented ones, and change or delete those handed in under its name."
+  },
+  {
+    "glob": "mcp-apps::mcp",
+    "why": "The door MCP hosts come in by, for iii's http worker alone: called directly, a caller writes the whole request itself. The door refuses every other caller too."
+  },
+  {
     "glob": "agent-guard::classify",
     "why": "The person's choice of which functions agents may use, and the guard's own reading of the engine's functions: an agent that could call these would decide its own reach."
   },

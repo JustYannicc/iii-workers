@@ -1,8 +1,8 @@
 # Agent permissions for the health worker. First match wins.
 #
 # Reading changes nothing, so an agent may read kinds, sources, samples, days, sleep, workouts,
-# coverage and changes without approval. health::sync only does early what the schedule does, so an
-# agent may run it. health::ingest is for the worker of a source that pushes, never an agent.
+# coverage and changes without approval. health::sync pulls the person's own sources into their
+# own store, also when the schedule is off, so an agent may run it. health::ingest is for the worker of a source that pushes, never an agent.
 # health::sources::forget and health::everything::forget delete the person's health record, so they
 # are left out and need approval. health::on-changed is health's own event: only health
 # raises it. health::on-config-change is the settings reload hook: the engine calls it, agents may not.
