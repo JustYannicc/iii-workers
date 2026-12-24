@@ -4,15 +4,26 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
+import {
+  Row,
+  at,
+  codeOf,
+  given,
+  idOf,
+  refusedInside,
+  string,
+  unexpected,
+} from "./answers.ts";
 import type { TimeLog } from "./contracts/time.ts";
 import {
   createTimeLogFor,
   createTimesheet,
   decideTimesheet,
   deleteTimeLogs,
+  deleteTimesheet,
   updateTimeLogFor,
 } from "./contracts/timesheets.ts";
-import { heldTo, isNamed, isTimesheet } from "./held.ts";
+import { decidedAmong, heldTo, isNamed, isTimesheet } from "./held.ts";
 import { ownOpenTimeLog, timeLogOwnedBy } from "./owner.ts";
 import { ask, emailOf } from "./people.ts";
 import { service } from "./service.ts";
@@ -125,10 +136,70 @@ export const createTimesheetLive = implement(createTimesheet, (input) =>
   })
 );
 
+const Deleted = Result(
+  Schema.Struct({
+    skippedInfo: Schema.optionalKey(Schema.Array(Row)),
+    timesheetId: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+  })
+);
+
+/** https://www.zoho.com/people/api/timesheet/delete-timesheets.html */
+export const deleteTimesheetLive = implement(deleteTimesheet, (input) =>
+  Effect.gen(function* deleteSheet() {
+    yield* requirePersonApproval(deleteTimesheet);
+    const { account, from, id, name, status_now, to } = input;
+    const { details, logs } = yield* isTimesheet(input);
+    const status = string(at(details, "status"))?.toLowerCase();
+    yield* heldTo(
+      "timesheet",
+      status === status_now,
+      status === undefined ? "not_found" : "reads_otherwise"
+    );
+    const rows = yield* logs;
+    const time_logs = yield* Effect.all(
+      rows.map((row) =>
+        asItWas({ account, id: idOf(row.timelogId) ?? "" }, row)
+      )
+    );
+    const { response } = yield* ask({
+      account,
+      method: "POST",
+      path: "/people/api/timetracker/deletetimesheet",
+      query: { timesheetId: id },
+    }).pipe(service.as(Deleted));
+    // Zoho answers success for a timesheet it left where it is, and says so beside it.
+    const { skippedInfo: skipped = [], timesheetId: gone = [] } =
+      response.result ?? {};
+    if (!gone.some((one) => idOf(one) === id)) {
+      return yield* skipped.length === 0
+        ? unexpected("Zoho did not say the timesheet was deleted")
+        : refusedInside(codeOf({ errors: skipped }));
+    }
+    return {
+      before: {
+        time_logs,
+        timesheet: {
+          from,
+          id,
+          name,
+          status: status_now,
+          to,
+          ...given({ description: string(at(details, "desc")) }),
+        },
+      },
+      id,
+    };
+  })
+);
+
 export const decideTimesheetLive = implement(decideTimesheet, (input) =>
   Effect.gen(function* decideIt() {
     yield* requirePersonApproval(decideTimesheet);
-    const every = yield* isTimesheet(input);
+    const { logs } = yield* isTimesheet(input);
+    const every =
+      input.time_logs === undefined
+        ? []
+        : yield* decidedAmong(input.time_logs, yield* logs);
     yield* ask({
       account: input.account,
       method: "POST",

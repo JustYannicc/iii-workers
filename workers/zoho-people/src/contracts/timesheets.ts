@@ -26,8 +26,13 @@ import {
   saying,
   whose,
 } from "./said.ts";
-import { AlreadySubmitted, CREATE_FOR, UPDATE_FOR } from "./submitted.ts";
-import { TimeLog, logged, oneWay, relogged } from "./time.ts";
+import {
+  AlreadySubmitted,
+  CREATE_FOR,
+  DELETE_SHEET,
+  UPDATE_FOR,
+} from "./submitted.ts";
+import { TimeLog, Timesheet, logged, oneWay, relogged } from "./time.ts";
 
 const theirs = Email.annotate({
   description:
@@ -93,7 +98,7 @@ export const { contract: createTimeLogFor, describe: describeCreateFor } =
 export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
   asking({
     description:
-      "Changes another employee's time log in Zoho People, where the account may. Nothing changes when the log is of another day, job or approval, or somebody else's, than the call says. The day and length of one a timer made stay as they are.",
+      "Changes another employee's time log in Zoho People, where the account may, or the person's own that is submitted, which Zoho may still refuse. Nothing changes when the log is of another day, job or approval, or somebody else's, than the call says. The day and length of one a timer made stay as they are.",
     error: Schema.Union([AskFailure, NotTheirTime]),
     id: UPDATE_FOR,
     input: Schema.Struct({
@@ -148,7 +153,7 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
 export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
   asking({
     description:
-      "Deletes time logs of the person's own, for good, and hands back what each was in before. The worker first reads every one, and deletes none when one is of another day, job or length than the call says, anybody else's (NotTheirTime), or waiting for approval or approved (AlreadySubmitted): no function deletes that, the person does it in Zoho People. As many at once as the person can read in one line: two or three.",
+      "Deletes time logs of the person's own, for good, and hands back what each was in before, but for the stretches a timer ran, which only Zoho had. The worker first reads every one, and deletes none when one is of another day, job or length than the call says, anybody else's (NotTheirTime), or waiting for approval or approved (AlreadySubmitted): its timesheet has to go first, with zoho-people::timesheets::delete. As many at once as the person can read in one line: two or three.",
     error: Schema.Union([AskFailure, NotTheirTime, AlreadySubmitted]),
     id: "zoho-people::time-logs::delete",
     input: Schema.Struct({
@@ -178,7 +183,8 @@ export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
       ),
     output: Schema.Struct({
       before: Schema.Array(TimeLog).annotate({
-        description: "The time logs as they were.",
+        description:
+          "The time logs as they were; of one a timer made, its length and not when it ran.",
       }),
       deleted: Schema.Int,
     }),
@@ -246,6 +252,59 @@ export const { contract: createTimesheet, describe: describeCreateTimesheet } =
         ? undefined
         : "to must not come before from";
     },
+  });
+
+/** What the person reads of how far a timesheet is. */
+const SHEET = {
+  approved: "APPROVED",
+  draft: "draft",
+  pending: "SUBMITTED",
+  rejected: "rejected",
+} as const;
+
+export const { contract: deleteTimesheet, describe: describeDeleteTimesheet } =
+  asking({
+    description:
+      "Deletes one timesheet in Zoho People for good, submitted and approved ones too, where Zoho lets the account: the way to time that is submitted, which no other function deletes. Nothing is deleted when the timesheet reads otherwise than the call says. Zoho does not say whether the time in it stays: before hands back every time log it held, and zoho-people::time-logs::list says which are still there.",
+    error: Schema.Union([AskFailure, NotTheirTime]),
+    id: DELETE_SHEET,
+    input: Schema.Struct({
+      account,
+      employee: Email.annotate({
+        description:
+          "Whose timesheet it is, by work email, the person's own too.",
+      }),
+      from: Day.annotate({ description: "The timesheet's first day." }),
+      id: Id.annotate({
+        description: "The timesheet, from zoho-people::timesheets::list.",
+      }),
+      name: nameNow("timesheet"),
+      status_now: Schema.Literals([
+        "draft",
+        "pending",
+        "approved",
+        "rejected",
+      ]).annotate({
+        description:
+          "Its status now, as zoho-people::timesheets::list gives it, in lowercase. The person reads that it is SUBMITTED or APPROVED, and nothing is deleted when Zoho has it otherwise.",
+      }),
+      to: Day.annotate({ description: "The timesheet's last day." }),
+    }),
+    line: (input) =>
+      fitted(
+        () =>
+          `Delete FOR GOOD the ${SHEET[input.status_now]} timesheet ${called(input.name, input.id)} of ${whole(input.employee)} in Zoho People, ${days(input)}. Zoho doesn't say if the time in it stays`,
+        input.account
+      ),
+    output: Schema.Struct({
+      before: Schema.Struct({
+        time_logs: Schema.Array(TimeLog).annotate({
+          description: "Every time log it held, as it was.",
+        }),
+        timesheet: Timesheet,
+      }),
+      id: Id,
+    }),
   });
 
 const Decision = Schema.Literals(["approved", "rejected"]);

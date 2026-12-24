@@ -49,7 +49,7 @@ const asCode = Schema.decodeUnknownOption(
 const asNumber = Schema.decodeUnknownOption(Schema.Finite);
 
 // Zoho's error code, from either API's shape, when it is one the worker knows.
-const codeOf = (body: unknown): string => {
+export const codeOf = (body: unknown): string => {
   const inner = at(body, "response") ?? body;
   // v1 { response: { errors } } (an object or a list), v2 { error }, v3 { code, message }.
   const errors: unknown =
@@ -79,6 +79,15 @@ const failed = (body: unknown): boolean => {
   );
 };
 
+/** A refusal Zoho wrote inside a 200, of all of a request or, where it says so, of a part of it. */
+export const refusedInside = (code: string) =>
+  new ServiceRefused({
+    code,
+    reason: "said inside its answer that the request failed",
+    service: NAME,
+    status: 200,
+  });
+
 /** Read an answer's bytes as Zoho People JSON, failing as ServiceRefused when it says it failed. */
 export const readAnswer = (download: {
   readonly base64: string;
@@ -96,14 +105,7 @@ export const readAnswer = (download: {
     );
   }
   return failed(body)
-    ? Effect.fail(
-        new ServiceRefused({
-          code: codeOf(body),
-          reason: "said inside its answer that the request failed",
-          service: NAME,
-          status: 200,
-        })
-      )
+    ? Effect.fail(refusedInside(codeOf(body)))
     : Effect.succeed(body);
 };
 

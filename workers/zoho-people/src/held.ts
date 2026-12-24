@@ -347,6 +347,9 @@ export const isLeaveType = Effect.fnUntraced(function* isLeaveType(input: {
   yield* reads("leave type", [[type_name, found?.name]]);
 });
 
+/** The format a timesheet's days are asked for in. */
+const ISO = "yyyy-MM-dd";
+
 interface Decision {
   readonly date: string;
   readonly id: string;
@@ -354,8 +357,7 @@ interface Decision {
 }
 
 /**
- * The timesheet is the one the person read. When the call decides some of its time logs otherwise,
- * hands on the ids of all of them.
+ * The timesheet is the one the person read. Hands on what Zoho says of it, and its time logs.
  * https://www.zoho.com/people/api/timesheet/get-timesheets-details.html
  */
 export const isTimesheet = Effect.fnUntraced(function* isTimesheet(
@@ -363,10 +365,8 @@ export const isTimesheet = Effect.fnUntraced(function* isTimesheet(
     Range & {
       readonly employee: string;
       readonly name: string;
-      readonly time_logs?: readonly Decision[] | undefined;
     }
 ) {
-  const ISO = "yyyy-MM-dd";
   const { response } = yield* ask({
     account: sheet.account,
     method: "GET",
@@ -384,14 +384,22 @@ export const isTimesheet = Effect.fnUntraced(function* isTimesheet(
       string(at(details, "employeeMailId"))?.trim().toLowerCase(),
     ],
   ]);
-  if (sheet.time_logs === undefined) {
-    return [];
-  }
-  const logs = yield* Schema.decodeUnknownEffect(Schema.Array(Row))(tsArr).pipe(
-    Effect.catch(() => notFound("time log"))
-  );
+  return {
+    details,
+    /** Its time logs; fails when Zoho gives none it can read. */
+    logs: Schema.decodeUnknownEffect(Schema.Array(Row))(tsArr).pipe(
+      Effect.catch(() => notFound("time log"))
+    ),
+  };
+});
+
+/** The ids of all of a timesheet's time logs, those the call decides otherwise as the person read. */
+export const decidedAmong = Effect.fnUntraced(function* decidedAmong(
+  decisions: readonly Decision[],
+  logs: readonly (typeof Row.Type)[]
+) {
   yield* Effect.forEach(
-    sheet.time_logs,
+    decisions,
     (log) => {
       const there = logs.find((each) => idOf(each.timelogId) === log.id);
       return reads("time log", [

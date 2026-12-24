@@ -137,7 +137,7 @@ export const {
   plan: WITHDRAW_TIMESHEET,
 } = waiting({
   capability: "withdraw a submitted timesheet",
-  does: "Takes a submitted timesheet back from approval, so it can be changed and sent again.",
+  does: "Takes a submitted timesheet back from approval, so it can be changed and sent again. zoho-people::timesheets::delete deletes it instead.",
   id: "zoho-people::timesheets::withdraw",
   input: Schema.Struct({
     account,

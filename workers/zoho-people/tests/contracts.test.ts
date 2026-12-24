@@ -62,6 +62,7 @@ const WRITES = new Set([
   "zoho-people::timers::resume",
   "zoho-people::timers::start",
   "zoho-people::timesheets::decide",
+  "zoho-people::timesheets::delete",
   "zoho-people::timesheets::withdraw",
   "zoho-people::attendance-entries::create",
   "zoho-people::attendance-entries::delete",
@@ -101,7 +102,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
     .flatMap(
       (line) => /^ {2}- (?<id>zoho-people::\S+)$/u.exec(line)?.groups?.id ?? []
     );
-  assert.equal(contracts.length, 56);
+  assert.equal(contracts.length, 57);
   for (const contract of contracts) {
     assert.equal(
       contract.readOnly === true,
