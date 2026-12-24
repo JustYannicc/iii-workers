@@ -7,6 +7,7 @@ import {
   generateKeyPairSync,
   verify,
 } from "node:crypto";
+import type { KeyObject } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders } from "node:http";
@@ -15,7 +16,9 @@ import path from "node:path";
 import { text } from "node:stream/consumers";
 
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
+import { withLogger } from "evlog/effect";
 import { CallFailed, implement, serve, testLayer } from "iii-effect";
+import type { EvlogLogger, IIIWorker } from "iii-effect";
 import { argumentsDigest, canonicalJson } from "person-approval/canonical";
 
 import { listAlways, sessionTitle } from "../src/decide/always.ts";
@@ -94,6 +97,8 @@ interface GateState {
   readonly silent: Set<string>;
   /** How many it lists at a time; all of them when undefined. */
   pageSize?: number;
+  /** A session whose approvals it fails to end. */
+  stuck?: string;
   /** Nothing answers, as while it restarts. */
   down?: boolean;
   /** What the next call it settles asks for under the same id. */
@@ -265,6 +270,9 @@ export const decideWorld = async (
     ),
     implement(takeBack, ({ nonce, signature, ...named }) =>
       Effect.sync(() => {
+        if (named.session_id === gate.stuck) {
+          throw new Error("stuck");
+        }
         const message = open.get(nonce);
         open.delete(nonce);
         const left = gate.always.filter(
@@ -468,6 +476,13 @@ export const decideWorld = async (
     folder,
     gate,
     post,
+    /** Runs what the worker does by itself, with the page's key. */
+    runInside: async <A, E>(
+      work: (key: KeyObject) => Effect.Effect<A, E, IIIWorker | EvlogLogger>
+    ) =>
+      await Effect.runPromise(
+        work(privateKey).pipe(withLogger("test"), Effect.provide(context))
+      ),
     register,
     signIn,
     /** Posts a "Take back", as the list's button does. */

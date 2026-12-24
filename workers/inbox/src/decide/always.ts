@@ -1,5 +1,6 @@
 // The functions a person approved for the rest of a chat: which count now, in which chat, and what
-// a "Take back" on the page names. The gate keeps them in its memory, so its restart ends them all.
+// a "Take back" on the page names. The gate keeps them in its memory, so its restart ends them all, and
+// this worker ends each once it is old (always-end.ts).
 import { createHash } from "node:crypto";
 
 import { Effect, Schema } from "effect";
@@ -33,6 +34,9 @@ export interface Always extends Schema.Schema.Type<typeof Granted> {
   /** The chat's title; empty when it has none or can't be read. */
   readonly chat: string;
 }
+
+/** How long one lasts at most, from when it was given: a chat long forgotten asks again. */
+export const ALWAYS_MS = 12 * 60 * 60_000;
 
 const ID_CHARS = 32;
 

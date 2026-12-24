@@ -1,5 +1,5 @@
 // What the pages say about the functions a person approved for the rest of a chat.
-import { alwaysId } from "./always.ts";
+import { ALWAYS_MS, alwaysId } from "./always.ts";
 import type { Always } from "./always.ts";
 import { escape, page, paragraph } from "./document.ts";
 import { ALWAYS_PATH, DECIDE_PATH } from "./place.ts";
@@ -7,7 +7,7 @@ import { said, visible } from "./shown.ts";
 
 /** When such an approval ends by itself. */
 export const ENDS =
-  "This lasts until you take it back or the approval gate restarts, as it does with every update. Then you are asked again.";
+  "This lasts 12 hours at most, and less when you take it back or the approval gate restarts, as it does with every update. Then you are asked again.";
 
 const MINUTE = 60_000;
 const UNITS = [
@@ -25,6 +25,23 @@ export const ago = (since: number, now: number) => {
     }
   }
   return "just now";
+};
+
+/** How long from now, in its largest whole unit. */
+const ahead = (until: number, now: number) => {
+  for (const [unit, size] of UNITS) {
+    const count = Math.floor((until - now) / size);
+    if (count >= 1) {
+      return `in ${count} ${unit}${count === 1 ? "" : "s"}`;
+    }
+  }
+  return "in a moment";
+};
+
+/** When one given at this time ends. The page's script writes it in the person's own time. */
+export const endOf = (given: number, now: number) => {
+  const until = given + ALWAYS_MS;
+  return `<time datetime="${new Date(until).toISOString()}">${ahead(until, now)}</time>`;
 };
 
 /** iii's own name for the namespace calls run in when nobody names another. */
@@ -45,7 +62,7 @@ const entry = (each: Always, now: number) => {
   const { namespace = USUAL } = each;
   const chat = each.chat === "" ? "Has no name" : titleOf(each.chat);
   const place = namespace === USUAL ? "" : line("Runs in", visible(namespace));
-  return `<li><strong>${escape(visible(each.function_id))}</strong><dl>${line("Allowed", ago(each.granted_at, now))}${place}${line("Chat", chat)}</dl><form method="post" action="${ALWAYS_PATH}"><button name="always" value="${alwaysId(each)}">Take back</button></form></li>`;
+  return `<li><strong>${escape(visible(each.function_id))}</strong><dl>${line("Allowed", ago(each.granted_at, now))}<dt>Ends</dt><dd>${endOf(each.granted_at, now)}</dd>${place}${line("Chat", chat)}</dl><form method="post" action="${ALWAYS_PATH}"><button name="always" value="${alwaysId(each)}">Take back</button></form></li>`;
 };
 
 /** What goes through without asking. Undefined when it can't be read, which is said. */

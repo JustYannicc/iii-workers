@@ -1,5 +1,5 @@
 // What the pages say about held calls. Everything a call holds is shown as text.
-import { alwaysSection, ENDS } from "./always-page.ts";
+import { alwaysSection, endOf, ENDS } from "./always-page.ts";
 import type { Always } from "./always.ts";
 import { escape, page, paragraph } from "./document.ts";
 import type { Page } from "./document.ts";
@@ -222,12 +222,16 @@ const denyNotKnown = page(
 );
 
 /** What became of "from now on", when that was asked for. */
-const wider = (answer: Answer, { always: counts, outcome }: Told) => {
+const wider = (
+  answer: Answer,
+  { always: counts, outcome }: Told,
+  now: number
+) => {
   if (answer !== "always") {
     return "";
   }
   if (counts) {
-    return `${paragraph("Later calls of this function in this chat run without asking.")}<p>${ENDS} <a href="${DECIDE_PATH}">See what runs without asking</a></p>`;
+    return `<p>Later calls of this function in this chat run without asking. This ends ${endOf(now, now)}, or before when you take it back or the approval gate restarts. <a href="${DECIDE_PATH}">See what runs without asking</a></p>`;
   }
   return outcome === "unknown"
     ? `<p>Whether later calls run without asking isn't known either. <a href="${DECIDE_PATH}">See what does</a></p>`
@@ -235,10 +239,10 @@ const wider = (answer: Answer, { always: counts, outcome }: Told) => {
 };
 
 /** What the person is told after their answer. */
-export const outcomePage = (answer: Answer, told: Told): Page => {
+export const outcomePage = (answer: Answer, told: Told, now: number): Page => {
   const { outcome } = told;
   const decision = answer === "deny" ? "deny" : "allow";
-  const more = wider(answer, told);
+  const more = wider(answer, told, now);
   if (outcome === "settled") {
     return decision === "allow"
       ? page(
