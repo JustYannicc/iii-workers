@@ -25,6 +25,7 @@ export {
   copyForm,
   describeTrashAny,
   renameForm,
+  describeShareForm,
   shareForm,
   trashAny,
   trashForm,

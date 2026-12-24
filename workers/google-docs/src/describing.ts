@@ -13,6 +13,9 @@ import {
   describeReplyComment,
   describeSuggestion,
   describeUpdateComment,
+  describePublishDocument,
+  describeRequestApproval,
+  describeShareDocument,
 } from "./contracts.ts";
 
 export const describeAcceptSuggestionLive = implementDescription(
@@ -55,6 +58,18 @@ export const describeUpdateCommentLive = implementDescription(
   describeUpdateComment,
   describeUpdateComment.line
 );
+export const describePublishDocumentLive = implementDescription(
+  describePublishDocument,
+  describePublishDocument.line
+);
+export const describeRequestApprovalLive = implementDescription(
+  describeRequestApproval,
+  describeRequestApproval.line
+);
+export const describeShareDocumentLive = implementDescription(
+  describeShareDocument,
+  describeShareDocument.line
+);
 
 export const describing = [
   describeAcceptSuggestionLive,
@@ -67,4 +82,7 @@ export const describing = [
   describeReplyCommentLive,
   describeSuggestionLive,
   describeUpdateCommentLive,
+  describePublishDocumentLive,
+  describeRequestApprovalLive,
+  describeShareDocumentLive,
 ] as const;

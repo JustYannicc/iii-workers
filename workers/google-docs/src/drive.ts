@@ -7,6 +7,8 @@ import { callDrive } from "google-suite";
 import { EvlogLogger } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
+import { service } from "./service.ts";
+
 export const GOOGLE_DOC = "application/vnd.google-apps.document";
 
 export const DONE = { done: true } as const;
@@ -27,9 +29,14 @@ export const notADoc = (mimeType: string) =>
     status: 400,
   });
 
-/** The account to act as, given only when named. */
-export const accountOf = (input: { readonly account?: string | undefined }) =>
-  input.account === undefined ? {} : { account: input.account };
+/**
+ * The account to act as, always by name: the one given, or this service's own default. google-drive
+ * keeps a default of its own, which may be another account.
+ */
+export const accountFor = (input: { readonly account?: string | undefined }) =>
+  input.account === undefined
+    ? service.find().pipe(Effect.map((found) => found.account))
+    : Effect.succeed(input.account);
 
 /**
  * The document as a Drive file, named on the wide event, and what Drive knows of it. Anything
@@ -42,7 +49,10 @@ export const theDocument = (input: {
   Effect.gen(function* find() {
     const log = yield* EvlogLogger;
     log.set({ document: { id: input.document_id } });
-    const file = { ...accountOf(input), id: input.document_id };
+    const file = {
+      account: yield* accountFor(input),
+      id: input.document_id,
+    };
     const details = yield* drive(getFile, file);
     if (details.mime_type !== GOOGLE_DOC) {
       return yield* notADoc(details.mime_type);

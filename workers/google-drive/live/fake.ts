@@ -9,7 +9,7 @@ import type { Fake } from "../../../packages/google-suite/live/fake.ts";
 import { ACCOUNT } from "./fake-account.ts";
 import { contentOf, uploaded } from "./fake-bytes.ts";
 import { changesOf, logChanges, standing } from "./fake-changes.ts";
-import { DRIVES, EXPORTS, list, resource } from "./fake-files.ts";
+import { DRIVES, EXPORTS, list, resource, ROOT } from "./fake-files.ts";
 import type { Stored } from "./fake-files.ts";
 import { bodyOf, error, notFound, ok, routed } from "./fake-kit.ts";
 import type { Request } from "./fake-kit.ts";
@@ -171,7 +171,7 @@ const read = (request: Request, files: readonly Stored[]): Answer => {
   if (id === undefined) {
     return others(request) ?? notFound(`GET ${path}`);
   }
-  const file = files.find((each) => each.id === id);
+  const file = [ROOT, ...files].find((each) => each.id === id);
   if (file === undefined) {
     return notFound(`File ${id}`);
   }

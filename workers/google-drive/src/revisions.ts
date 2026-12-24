@@ -1,12 +1,16 @@
 import { given } from "connect/service";
 // A file's versions: what is known about them, keeping and publishing them, deleting them.
 import { Effect, Schema } from "effect";
+import { heldTo } from "google-suite/asking";
 import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { theFileNow } from "./as-read.ts";
 import {
   deleteRevision,
   getRevision,
   listRevisions,
+  updateAnyRevision,
   updateRevision,
 } from "./contracts.ts";
 import { ask, at, note, person, User } from "./drive.ts";
@@ -96,15 +100,17 @@ export const getRevisionLive = implement(getRevision, (input) =>
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/update
-export const updateRevisionLive = implement(updateRevision, (input) =>
+const update = (
+  input: {
+    readonly account?: string;
+    readonly file_id: string;
+    readonly id: string;
+  },
+  body: Readonly<Record<string, boolean | undefined>>
+) =>
   ask(GoogleRevision, {
     account: input.account,
-    body: given({
-      keepForever: input.keep_forever,
-      publishAuto: input.publish_auto,
-      published: input.published,
-      publishedOutsideDomain: input.published_outside_domain,
-    }),
+    body: given(body),
     method: "PATCH",
     ...revisions(input.file_id, input.id),
     query: { fields: FIELDS },
@@ -120,21 +126,65 @@ export const updateRevisionLive = implement(updateRevision, (input) =>
       })
     ),
     Effect.map(revision)
-  )
+  );
+
+export const updateRevisionLive = implement(updateRevision, (input) =>
+  update(input, { keepForever: input.keep_forever })
+);
+
+/** The version a call names, once it was made when the person read. */
+export const theVersionNow = Effect.fnUntraced(function* theVersionNow(input: {
+  readonly account?: string;
+  readonly file_id: string;
+  readonly id: string;
+  readonly modified_at: string;
+}) {
+  const { modifiedTime } = yield* ask(
+    Schema.Struct({ modifiedTime: Schema.String }),
+    {
+      account: input.account,
+      method: "GET",
+      ...revisions(input.file_id, input.id),
+      query: { fields: "modifiedTime" },
+    }
+  );
+  yield* heldTo(
+    "when the version was made",
+    Date.parse(modifiedTime) === Date.parse(input.modified_at)
+  );
+});
+
+export const updateAnyRevisionLive = implement(updateAnyRevision, (input) =>
+  Effect.gen(function* updateAny() {
+    yield* requirePersonApproval(updateAnyRevision);
+    yield* theFileNow(input);
+    yield* theVersionNow(input);
+    return yield* update(input, {
+      keepForever: input.keep_forever,
+      publishAuto: input.publish_auto,
+      published: input.published,
+      publishedOutsideDomain: input.published_outside_domain,
+    });
+  })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/delete
 export const deleteRevisionLive = implement(deleteRevision, (input) =>
-  ask(Schema.Unknown, {
-    account: input.account,
-    method: "DELETE",
-    ...revisions(input.file_id, input.id),
-  }).pipe(
-    Effect.tap(() =>
-      note({
-        revision: { deleted: true, file_id: input.file_id, id: input.id },
-      })
-    ),
-    Effect.as({ id: input.id })
-  )
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(deleteRevision);
+    yield* theFileNow(input);
+    yield* theVersionNow(input);
+    return yield* ask(Schema.Unknown, {
+      account: input.account,
+      method: "DELETE",
+      ...revisions(input.file_id, input.id),
+    }).pipe(
+      Effect.tap(() =>
+        note({
+          revision: { deleted: true, file_id: input.file_id, id: input.id },
+        })
+      ),
+      Effect.as({ id: input.id })
+    );
+  })
 );

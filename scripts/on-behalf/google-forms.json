@@ -1,7 +1,4 @@
 {
-  "sendsOrSpends": {
-    "google-forms::forms::share": "shares the form"
-  },
   "exits": [
     {"id":"google-forms::forms::create","to":"nobody_else","why":"asks Google for a form that is not published, in the account's own Drive, which the bin takes back; refuses published true, naming google-forms::forms::set-publish-settings, which asks"},
     {"id":"google-forms::forms::copy","to":"nobody_else","why":"copies a form without its answers into a folder that is not shared, unpublishes the copy when Google says it is published, and fails when it cannot be made sure that the copy is not published, with the copy's id where Google gave one; refuses a form from before publishing, naming google-drive::files::copy-any, which asks"},

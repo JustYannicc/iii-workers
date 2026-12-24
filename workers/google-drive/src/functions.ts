@@ -19,7 +19,7 @@ import {
   reassignApprovalLive,
   startApprovalLive,
 } from "./approvals.ts";
-import { askedHandlers } from "./asked.ts";
+import { copyAnyFileLive, replaceFileLive } from "./asked.ts";
 import {
   downloadFileLive,
   downloadRevisionLive,
@@ -39,31 +39,36 @@ import {
   updateReplyLive,
 } from "./comments.ts";
 import {
+  deleteFileLive,
+  emptyTrashLive,
+  previewEmptyTrashLive,
+} from "./deletions.ts";
+import { describing } from "./describing.ts";
+import {
   createDriveLive,
   deleteDriveLive,
   getDriveLive,
   hideDriveLive,
   listDrivesLive,
   unhideDriveLive,
+  updateAnyDriveLive,
   updateDriveLive,
 } from "./drives.ts";
 import {
   copyFileLive,
+  createAnyFileLive,
   createFileLive,
   cseKeyServiceLive,
-  deleteFileLive,
-  emptyTrashLive,
   generateIdsLive,
-  listLabelsLive,
-  modifyLabelsLive,
-  updateFileLive,
 } from "./file-changes.ts";
+import { updateAnyFileLive, updateFileLive } from "./file-updates.ts";
 import {
   fileReadersLive,
   getFileLive,
   listFilesLive,
   readFileLive,
 } from "./files.ts";
+import { listLabelsLive, modifyLabelsLive } from "./labels.ts";
 import {
   createPermissionLive,
   deletePermissionLive,
@@ -79,11 +84,12 @@ import {
   deleteRevisionLive,
   getRevisionLive,
   listRevisionsLive,
+  updateAnyRevisionLive,
   updateRevisionLive,
 } from "./revisions.ts";
 import { searchFilesLive } from "./search.ts";
 
-export const functions = serve(
+export const handlers = [
   listFilesLive,
   searchFilesLive,
   getFileLive,
@@ -114,9 +120,12 @@ export const functions = serve(
   updateReplyLive,
   deleteReplyLive,
   createFileLive,
+  createAnyFileLive,
   updateFileLive,
+  updateAnyFileLive,
   copyFileLive,
   deleteFileLive,
+  previewEmptyTrashLive,
   emptyTrashLive,
   generateIdsLive,
   cseKeyServiceLive,
@@ -133,11 +142,13 @@ export const functions = serve(
   listRevisionsLive,
   getRevisionLive,
   updateRevisionLive,
+  updateAnyRevisionLive,
   deleteRevisionLive,
   listDrivesLive,
   getDriveLive,
   createDriveLive,
   updateDriveLive,
+  updateAnyDriveLive,
   deleteDriveLive,
   hideDriveLive,
   unhideDriveLive,
@@ -145,6 +156,10 @@ export const functions = serve(
   uploadFileLive,
   downloadRevisionLive,
   restoreRevisionLive,
-  ...askedHandlers,
-  ...plannedFunctions
-);
+  replaceFileLive,
+  copyAnyFileLive,
+  ...describing,
+  ...plannedFunctions,
+] as const;
+
+export const functions = serve(...handlers);

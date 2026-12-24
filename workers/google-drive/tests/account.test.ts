@@ -8,7 +8,6 @@ import { test } from "vitest";
 
 import {
   createDrive,
-  deleteDrive,
   getAbout,
   getApp,
   getDrive,
@@ -19,7 +18,6 @@ import {
   listDrives,
   startChanges,
   unhideDrive,
-  updateDrive,
 } from "../src/contracts.ts";
 import { service } from "../src/service.ts";
 import { expectCall, served, USER } from "./harness.ts";
@@ -76,16 +74,6 @@ test("shared drives: list, get, create once, update, hide, unhide, delete", asyn
       requestId: "req-1",
     },
   });
-  await expectCall(
-    updateDrive,
-    { color: "#000000", id: "sd1", restrictions: { members_only: true } },
-    SHARED,
-    {
-      body: { colorRgb: "#000000", restrictions: { driveMembersOnly: true } },
-      method: "PATCH",
-      path: "/drive/v3/drives/sd1",
-    }
-  );
   const hidden = await expectCall(
     hideDrive,
     { id: "sd1" },
@@ -100,16 +88,6 @@ test("shared drives: list, get, create once, update, hide, unhide, delete", asyn
     method: "POST",
     path: "/drive/v3/drives/sd1/unhide",
   });
-  await expectCall(
-    deleteDrive,
-    { as_admin: true, id: "sd1", with_items: true },
-    null,
-    {
-      method: "DELETE",
-      path: "/drive/v3/drives/sd1",
-      query: { allowItemDeletion: "true", useDomainAdminAccess: "true" },
-    }
-  );
 });
 
 test("a shared drive made without a request id gets a fresh one, so the create is idempotent", async () => {

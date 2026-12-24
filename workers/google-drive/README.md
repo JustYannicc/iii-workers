@@ -67,7 +67,7 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 
 ## Functions
 
-`google-drive::files::search` asks every connected Google account with Drive on unless `account` names one; every other function takes `account` and uses the default account without it. Writes are marked so the rules can hold them; deletes are for good, and say so.
+`google-drive::files::search` asks every connected Google account with Drive on unless `account` names one; every other function takes `account` and uses the default account without it. Writes are marked so the rules can hold them; deletes are for good, and say so. Those that [ask the person first](#what-asks-first) run only on their approval.
 
 **Finding and reading**
 
@@ -84,15 +84,18 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 
 | Function | Does |
 | --- | --- |
-| `google-drive::files::create` | An empty folder, Google Doc, Sheet, Slides or Drawing, or a shortcut to a file (`target_id`), in a folder or My Drive. An organisation's default of opening new files to everyone in it is skipped |
-| `google-drive::files::update` | Rename, describe, star, color a folder, move between folders, trash or untrash, lock against edits, let editors share or not, let viewers download, print and copy or not |
+| `google-drive::files::create` | An empty folder, Google Doc, Sheet, Slides or Drawing, or a shortcut to a file (`target_id`), in My Drive or a folder that is [not shared](#what-asks-first). An organisation's default of opening new files to everyone in it is skipped |
+| `google-drive::files::create-any` | The same in a shared folder or a shared drive. Asks first |
+| `google-drive::files::update` | Rename, describe, star, color a folder, move between folders of the person's own, trash or untrash; while nobody else has the file also lock it, let editors share or not, let viewers download, print and copy or not. Answers how it was in `before` |
+| `google-drive::files::update-any` | Move into or out of a shared folder; lock, sharing by editors and downloads by viewers of a file others have; the bin where the account may not take the file out again. Asks first |
 | `google-drive::files::copy` | A copy, under a new name or in another folder that is [not shared](#what-asks-first); not of a Google Sheet, a Google Form or a shortcut |
-| `google-drive::files::copy-any` | Any copy, into a shared folder too, optionally made a Google Doc, Sheet or Slides. [Asks the person first](#what-asks-first) |
-| `google-drive::files::delete` | Delete for good, skipping the trash (`update` with `trashed` can be undone) |
-| `google-drive::files::empty-trash` | Empty the trash of My Drive or a shared drive, for good |
+| `google-drive::files::copy-any` | Any copy, into a shared folder too, optionally made a Google Doc, Sheet or Slides. Asks first |
+| `google-drive::files::delete` | Delete for good, skipping the trash (`update` with `trashed` can be undone). Asks first |
+| `google-drive::files::empty-trash::preview` | How many files are in the trash, and the names of the three changed last |
+| `google-drive::files::empty-trash` | Empty the trash of My Drive or a shared drive, for good, when it still holds what the preview said. Asks first |
 | `google-drive::files::generate-ids` | Ids to give files on a later create or copy |
 | `google-drive::files::cse-key-service` | Which key service holds a file's client-side encryption keys, for Workspace accounts that use it; never the key service's token, a credential connect withholds before it leaves connect |
-| `google-drive::labels::modify` | Add, change or remove labels, all or none |
+| `google-drive::labels::modify` | Add, change or remove labels, all or none. What a label sets off is the organisation's own rule, which Drive does not say. Asks first |
 
 **Files as bytes** (base64 both ways. A download is as large as connect passes on: its `most_answer_megabytes` setting, 10 MB unless changed; larger fails with `AnswerTooLarge`. An upload is one multipart request, which Google means for files of 5 MB or less; resumable upload is not used)
 
@@ -100,53 +103,63 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | --- | --- |
 | `google-drive::files::download` | A file as it is, by id or link; a Google Doc as PDF or Word, a Sheet as Excel or PDF, Slides as PDF or PowerPoint, a Drawing as PDF or PNG. Forms, Sites and folders fail with `NotDownloadable`. With `range` (`offset`, `length`), only those bytes of a file stored in Drive, with `part` saying where they are, so a file of any size is read in parts |
 | `google-drive::files::upload` | A new file into My Drive or a folder that is [not shared](#what-asks-first), optionally made a Google Doc, Sheet or Slides. One multipart request, so a file never exists without its name |
-| `google-drive::files::replace` | A new version of a file, from the bytes of another file of the person's. [Asks the person first](#what-asks-first) |
+| `google-drive::files::replace` | A new version of a file, from the bytes of another file of the person's. Asks first |
 | `google-drive::revisions::download` | An earlier version of a file with bytes |
-| `google-drive::revisions::restore` | Make an earlier version current, by uploading it again as the newest; a Google Doc, Sheet or Slides refuses with `NotOffered` and its route |
+| `google-drive::revisions::restore` | Make an earlier version current, by uploading it again as the newest. Asks first; a Google Doc, Sheet or Slides refuses with `NotOffered` and its route |
 
 ### What asks first
 
-An upload and a copy that stay the person's own run without asking. What reaches others, or may, is refused there with `ServiceRefused` (403) before anything is made, and has a function of its own that runs once the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/blob/main/packages/person-approval/README.md)).
+What stays the person's own, or can be taken back, runs. What reaches others, takes something from them or deletes for good is a function that runs only on the person's approval of exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/blob/main/packages/person-approval/README.md)): everything about sharing, approvals and comments, the labels, deleting, and these, for what the open functions refuse with `ServiceRefused` (403) before anything is changed.
 
-| Refused by `::upload` and `::copy` | Why | Instead |
-| --- | --- | --- |
-| A folder that is shared, is in a shared drive, or that Drive says nothing of | Everyone the folder is shared with gets the file. A copy without `parent_id` goes next to its original, so that folder is looked at | `google-drive::files::copy-any` from My Drive |
-| A new version of an existing file (`replace_id`) | Everyone who can open the file gets it, through its public link too | `google-drive::files::replace` |
-| Copying a Google Sheet | The copy brings a copy of the form it collects answers from. Google says which sheet a form fills, not the other way round, so every Sheet counts | `google-drive::files::copy-any` |
-| Copying a Google Form | Google doesn't say whether the copy of a published form starts out taking answers. `google-forms` may, for its own `google-forms::forms::copy` | `google-drive::files::copy-any` |
-| Copying another file of Google's, such as a script or a site | Its copy may do or show more than the file | `google-drive::files::copy-any` |
-| Copying a shortcut | It may point to any of these | The file it points to, by its own id |
-| Converting to a Google Sheet, unless every formula in it stays inside the sheet: UTF-8 CSV or TSV without a function, or an Excel workbook (`.xlsx`) that uses only Google's own functions that reach no address | A formula such as `=IMAGE(…)` sends what is in the sheet to an address. A workbook is looked at part by part (`src/workbook.ts`): all XML is read, a picture has to begin as one, and each part has to be what its name, its relationship and its content type say (`src/workbook-kinds.ts`). One with macros, data connections, a pivot table, links to other workbooks, more than 32 MB unpacked or anything else not known counts as a no. What Drive gets is a new file of those parts, with a printer's settings emptied. Other Office files aren't looked into. `google-sheets` may, for its own `google-sheets::spreadsheets::import` | Upload it unconverted, then `google-drive::files::copy-any` with `convert_to` |
+| Refused by | What | Why | Instead |
+| --- | --- | --- | --- |
+| `::create`, `::upload`, `::copy` | A folder that is shared, is in a shared drive, or that Drive says nothing of | Everyone the folder is shared with gets the file. A copy without `parent_id` goes next to its original, so that folder is looked at | `google-drive::files::create-any`; for an upload, `google-drive::files::copy-any` from My Drive |
+| `::update` | Moving a file out of or into such a folder, or a file that is somebody else's | Access comes with the folder: some get the file, others lose it | `google-drive::files::update-any` |
+| `::update` | Locking or unlocking a file, and who may share, download, print or copy it, once somebody else has it | It changes what they may do | `google-drive::files::update-any` |
+| `::update` | The bin, where the account may not take the file out again (`capabilities.canUntrash`), or Drive does not say | After 30 days it is gone for good | `google-drive::files::update-any` |
+| `::upload` | A new version of an existing file (`replace_id`) | Everyone who can open the file gets it, through its public link too | `google-drive::files::replace` |
+| `::copy` | A Google Sheet | The copy brings a copy of the form it collects answers from. Google says which sheet a form fills, not the other way round, so every Sheet counts | `google-drive::files::copy-any` |
+| `::copy` | A Google Form | Google doesn't say whether the copy of a published form starts out taking answers. `google-forms` may, for its own `google-forms::forms::copy` | `google-drive::files::copy-any` |
+| `::copy` | Another file of Google's, such as a script or a site | Its copy may do or show more than the file | `google-drive::files::copy-any` |
+| `::copy` | A shortcut | It may point to any of these | The file it points to, by its own id |
+| `::upload` | Converting to a Google Sheet, unless every formula in it stays inside the sheet: UTF-8 CSV or TSV without a function, or an Excel workbook (`.xlsx`) that uses only Google's own functions that reach no address | A formula such as `=IMAGE(…)` sends what is in the sheet to an address. A workbook is looked at part by part (`src/workbook.ts`): all XML is read, a picture has to begin as one, and each part has to be what its name, its relationship and its content type say (`src/workbook-kinds.ts`). One with macros, data connections, a pivot table, links to other workbooks, more than 32 MB unpacked or anything else not known counts as a no. What Drive gets is a new file of those parts, with a printer's settings emptied. Other Office files aren't looked into. `google-sheets` may, for its own `google-sheets::spreadsheets::import` | Upload it unconverted, then `google-drive::files::copy-any` with `convert_to` |
+| `google-drive::revisions::update` | Publishing a version or stopping that; no longer keeping a version for good | Anyone may read it; Drive may then delete it | `google-drive::revisions::update-any` |
+| `google-drive::drives::update` | A shared drive's restrictions and theme, and acting as an administrator | It changes what its people may do; the old theme cannot be read back | `google-drive::drives::update-any` |
 
-To replace a file's content or put new content into a shared folder, upload it to My Drive first, then name that file. So the bytes are never among the arguments the person approves: they read both names, the type and the size, and can open the file in Drive before they decide. The call gives names, types and sizes as `google-drive::files::get` does, and the worker refuses (409) when Drive has others. For a new version the content has to come from a file of the person's own that isn't shared, so nobody else can change it in between.
+A call that asks says what an id does not: the file's name and type, whose permission it is and what they may do now, what a comment says and who wrote it, when a version was made, how many files are in the bin and the names of three. The person reads those. Once they approved, the worker reads them again and changes nothing when Drive has them otherwise (`NotWhatWasApproved`; for `::replace` and `::copy-any` `ServiceRefused` with 409): read again and ask with what it says now. A text longer than 200 characters is named by its first 150 to 200. A call that names more than the 256 characters a person is shown can hold is refused, as is a field a function does not take, by its name.
+
+To replace a file's content or put new content into a shared folder, upload it to My Drive first, then name that file. So the bytes are never among the arguments the person approves: they read both names, the type and the size, and can open the file in Drive before they decide. For a new version the content has to come from a file of the person's own that isn't shared, so nobody else can change it in between.
+
+`google-drive::files::update` and `google-drive::drives::update` answer in `before` how what they changed was, to set it back with. A file put in the bin can be taken out for [30 days](https://support.google.com/drive/answer/2375102), which `restorable_until` says; emptying the bin ends that sooner.
 
 A new file or copy starts out with nobody added by the organisation's default for new files (`ignoreDefaultVisibility`): in a folder of the person's own only they see it, in a shared one its people do. A Google Doc, Sheet, Slides or Form can't be replaced or give content to `::replace`: it has no bytes. Drive keeps the version before a replaced one [for 30 days, or until there are 100 newer ones](https://support.google.com/drive/answer/2409045).
 
-`google-docs`, `google-sheets`, `google-slides` and `google-forms` copy and import through `::upload` and `::copy`, so the same holds there.
+`google-docs`, `google-sheets`, `google-slides` and `google-forms` make, copy, move, rename and bin their files through these functions, so the same holds there.
 
 **Sharing**
 
 | Function | Does |
 | --- | --- |
 | `google-drive::permissions::list`, `::get` | Who may do what with a file or shared drive; `published_view` also lists who may answer a Google Form once it is published |
-| `google-drive::permissions::create` | Share with a person or group (Drive emails them unless `notify` is false), a domain, or anyone with the link; `transfer_ownership` to give it away |
-| `google-drive::permissions::update`, `::delete` | Change a role or expiry; stop sharing |
+| `google-drive::permissions::create` | Asks first: share with a person or group (Drive emails them unless `notify` is false), a domain, or anyone with the link; `transfer_ownership` to give it away |
+| `google-drive::permissions::update`, `::delete` | Ask first: change a role or expiry; stop sharing |
 | `google-drive::access-proposals::list`, `::get` | Requests for access waiting on a file |
-| `google-drive::access-proposals::resolve` | Accept with roles, or deny |
+| `google-drive::access-proposals::resolve` | Asks first: accept with roles, or deny |
 
 **Approvals, comments, versions**
 
 | Function | Does |
 | --- | --- |
 | `google-drive::approvals::list`, `::get` | Approvals on a file and each reviewer's answer |
-| `google-drive::approvals::start` | Ask people to approve a file, optionally locking it |
+| `google-drive::approvals::start` | Ask people to approve a file, optionally locking it. Drive emails who asked and every reviewer at each step, so this and the next two rows ask first |
 | `google-drive::approvals::approve`, `::decline`, `::cancel`, `::comment` | Answer, withdraw or comment on an approval |
 | `google-drive::approvals::reassign` | Add reviewers or hand one's part to someone else |
-| `google-drive::comments::list`, `::get`, `::create`, `::update`, `::delete` | Comments on a file, with their replies |
-| `google-drive::replies::list`, `::get`, `::create`, `::update`, `::delete` | Replies to a comment; a reply can resolve or reopen it |
+| `google-drive::comments::list`, `::get`, `::create`, `::update`, `::delete` | Comments on a file, with their replies. Writing, changing and deleting one ask first; deleting takes everyone's replies along |
+| `google-drive::replies::list`, `::get`, `::create`, `::update`, `::delete` | Replies to a comment; a reply can resolve or reopen it. Writing, changing and deleting one ask first |
 | `google-drive::revisions::list`, `::get` | A file's versions |
-| `google-drive::revisions::update` | Keep a version forever, or publish a Google file's version to the web |
-| `google-drive::revisions::delete` | Delete a version of a file with bytes, for good |
+| `google-drive::revisions::update` | Keep a version of a file with bytes forever |
+| `google-drive::revisions::update-any` | Publish a Google file's version to the web, or stop; no longer keep a version. Asks first |
+| `google-drive::revisions::delete` | Delete a version of a file with bytes, for good. Asks first |
 
 **Shared drives and the account**
 
@@ -154,8 +167,9 @@ A new file or copy starts out with nobody added by the organisation's default fo
 | --- | --- |
 | `google-drive::drives::list`, `::get` | Shared drives, optionally as a domain administrator (`as_admin`) |
 | `google-drive::drives::create` | A shared drive; the same `request_id` on a retry cannot make a second |
-| `google-drive::drives::update`, `::hide`, `::unhide` | Rename, recolor or restrict (members only, domain only, no downloads for viewers, who shares folders); hide from or show in the default view |
-| `google-drive::drives::delete` | Delete a shared drive for good; `with_items` deletes what is in it too (administrators) |
+| `google-drive::drives::update`, `::hide`, `::unhide` | Rename or recolor, answering how it was in `before`; hide from or show in the default view |
+| `google-drive::drives::update-any` | Restrict (members only, domain only, no downloads for viewers, who shares folders), give a theme, or change one as an administrator. Asks first |
+| `google-drive::drives::delete` | Delete a shared drive for good; `with_items` deletes what is in it too (administrators). Asks first |
 | `google-drive::about::get` | Who the account is, its space and use |
 | `google-drive::apps::list`, `::get` | Apps connected to Drive, optionally only those that open some file types |
 | `google-drive::changes::start`, `::list` | What changed since a token, and the token for next time |
@@ -264,6 +278,8 @@ What a subscriber may rely on:
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Drive answered with an error, such as 404 for an unknown file, 403 when the Drive API is not enabled, or an export over Drive's 10 MB limit | Read its `reason` |
 | `UnexpectedAnswer` | Drive answered with something this worker cannot read | Report it |
+| `NeedsPersonApproval` | The function asks first and the person has not approved exactly this call | Ask the person; its `reason` says which case it is |
+| `NotWhatWasApproved` | Drive has something else than the approved call says; nothing was changed | Read it again and ask with what it says now |
 | `NotOffered` | A capability the API cannot serve yet; `reason` says why, `route` what is planned | Tell the person; use the `web_link` meanwhile |
 | `NotText` | `google-drive::files::read` on a PDF, an image, an Office file or another file that is not text, or on a folder, form or site, which has no content to read | Fetch its bytes with `google-drive::files::download`, or open its `web_link`; list a folder with `query` `'<id>' in parents` |
 
@@ -271,7 +287,9 @@ A search across accounts fails only when every account asked failed; otherwise t
 
 ## Permissions
 
-No function is open to agents without approval ([`iii-permissions.yaml`](iii-permissions.yaml)), as for Gmail: the reads show a person's files, names and addresses, and the writes change, share and delete them. Every write is marked `writes`, so the rules can hold writes on some accounts when they land.
+No function is open to agents without approval ([`iii-permissions.yaml`](iii-permissions.yaml)), as for Gmail: the reads show a person's files, names and addresses, and the writes change, share and delete them. Listed there are only the lines a person reads before they approve a call (`…::describe`), which change nothing. Every write is marked `writes`, so the rules can hold writes on some accounts when they land.
+
+The worker itself holds the functions that [ask first](#what-asks-first) to the person's approval, and refuses without it. Keep them in approval-gate's `always_ask`, where no mode or grant lifts it. A write runs without asking when it reaches nobody and can be taken back; none looks whether a file it renames or describes is somebody else's, who then sees the new name.
 
 ## What is not here, and why
 
@@ -290,7 +308,8 @@ No function is open to agents without approval ([`iii-permissions.yaml`](iii-per
 | `src/links.ts` | Ids and the Docs, Sheets, Slides and Drive links they are taken from |
 | `src/drive.ts` | What the handlers share: a file's fields, one page of files, people, the search language |
 | `src/files.ts`, `src/search.ts` | Listing, getting and reading files; searching every account |
-| `src/file-changes.ts` | Creating, changing, copying and deleting files; labels |
+| `src/file-changes.ts`, `src/file-updates.ts`, `src/deletions.ts`, `src/labels.ts` | Creating and copying files; changing one, and what has to ask; deleting for good; labels |
+| `src/as-read.ts`, `src/describing.ts`, `src/asked.ts` | What an approved call is held to, read again; the lines a person approving a call reads; new versions and the copies that ask |
 | `src/permissions.ts`, `src/approvals.ts`, `src/comments.ts`, `src/revisions.ts` | Sharing and access requests; approvals; comments and replies; versions |
 | `src/drives.ts`, `src/account.ts` | Shared drives; about, apps, changes and operations |
 | `src/events.ts`, `src/change-memory.ts`, `src/contracts/events.ts` | The file event: reading the change log; which kind a change is; the contract |

@@ -2,12 +2,12 @@
 // up to its most_answer_megabytes setting (10 MB unless changed); a larger file fails with
 // AnswerTooLarge.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { change } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
 
 import { account, Base64, Failure, FileId, Id } from "./common.ts";
 import { FileDetails, FileOrLink } from "./files.ts";
-import { NotOffered } from "./planned.ts";
 import { WholeOnly } from "./whole-only.ts";
 
 /** A Google item that has no file to download, such as a form, a site or a folder. */
@@ -76,16 +76,14 @@ export const downloadFile = defineFunction({
   output: Downloaded,
 });
 
-export const uploadFile = defineFunction({
+export const uploadFile = change({
   callerBound: {
     no: "google-sheets alone may turn a table with formulas into a Sheet here; everyone else is told the function that asks the person.",
   },
-  ...writes,
   description:
     "Uploads a new file into a Google Drive account, in My Drive or a folder that is not shared, optionally converting it to a Google Doc, Sheet or Slides. Three things are refused, and each works by uploading the file as it is to My Drive and then calling a function that asks the person: a shared folder and a Google Sheet that may fetch an address (an Excel workbook with a formula such as IMAGE, macros, connections or a pivot table, any other Office file, or a table with a function) with google-drive::files::copy-any, a new version of an existing file with google-drive::files::replace. One multipart request, which Google means for files of 5 MB or less; resumable upload, for larger files, is not used.",
   error: Failure,
   id: "google-drive::files::upload",
-  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     base64: Base64,
@@ -129,14 +127,4 @@ export const downloadRevision = defineFunction({
   id: "google-drive::revisions::download",
   input: Schema.Struct({ account, file_id: FileId, id: Id }),
   output: Downloaded,
-});
-
-export const restoreRevision = defineFunction({
-  ...writes,
-  description:
-    "Makes an earlier version of a file with bytes the current one, by uploading it again as a new version. A Google Doc, Sheet or Slides fails with NotOffered: Google's API cannot restore their versions.",
-  error: Schema.Union([Failure, NotOffered]),
-  id: "google-drive::revisions::restore",
-  input: Schema.Struct({ account, file_id: FileId, id: Id }),
-  output: FileDetails,
 });

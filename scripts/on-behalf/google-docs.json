@@ -1,12 +1,4 @@
 {
-  "sendsOrSpends": {
-    "google-docs::approvals::request": "asks other people to approve the document",
-    "google-docs::documents::publish": "publishes the document to the web",
-    "google-docs::documents::share": "shares the document; Google emails who it is shared with"
-  },
-  "backlog": [
-    "google-docs::documents::move"
-  ],
   "exits": [
     {"id":"google-docs::bookmarks::create","to":"nobody_else","why":"refuses every call for now; would change only the document itself"},
     {"id":"google-docs::charts::insert","to":"nobody_else","why":"refuses every call for now; would change only the document itself"},
@@ -19,6 +11,7 @@
     {"id":"google-docs::documents::compare","to":"nobody_else","why":"refuses every call for now; would make a new document"},
     {"id":"google-docs::documents::copy","to":"nobody_else","why":"copies through google-drive::files::copy, which refuses a shared folder and skips an organisation's default of opening new files to everyone in it"},
     {"id":"google-docs::documents::create","to":"nobody_else","why":"makes a blank document through google-drive::files::create, which skips an organisation's default of opening new files to everyone in it"},
+    {"id":"google-docs::documents::move","to":"nobody_else","why":"moves the account's own document between folders nobody else has and answers where it was, or adds a shortcut in such a folder; google-drive refuses any other move"},
     {"id":"google-docs::documents::rename","to":"nobody_else","why":"changes the title and answers the one before, which can be set again"},
     {"id":"google-docs::documents::set-language","to":"nobody_else","why":"refuses every call for now; would change only the document itself"},
     {"id":"google-docs::documents::star","to":"nobody_else","why":"changes only whether the account sees the document as starred"},

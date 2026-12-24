@@ -1,23 +1,24 @@
 import { given } from "connect/service";
-// Making, changing and removing files, and the labels on them. Every request is JSON: no bytes.
+// Making and copying files. Every request is JSON: no bytes. Changing them is in file-updates.ts,
+// deleting them in deletions.ts.
 import { Effect, Schema } from "effect";
+import { heldTo } from "google-suite/asking";
 import { callerIs, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { seenAt, theFolderNow } from "./as-read.ts";
 import {
   copyFile,
+  createAnyFile,
   createFile,
   cseKeyService,
-  deleteFile,
-  emptyTrash,
   generateIds,
-  listLabels,
-  modifyLabels,
-  updateFile,
 } from "./contracts.ts";
 import type { NewType } from "./contracts.ts";
 import {
   ask,
   at,
+  COPY_THERE,
   DETAIL_FIELDS,
   detailed,
   DriveFileDetails,
@@ -29,7 +30,6 @@ import {
   refuse,
   SHORTCUT,
   SPREADSHEET,
-  User,
 } from "./drive.ts";
 
 const MIME: Readonly<Record<typeof NewType.Type, string>> = {
@@ -44,14 +44,17 @@ const MIME: Readonly<Record<typeof NewType.Type, string>> = {
 const ALL_DRIVES = { fields: DETAIL_FIELDS, supportsAllDrives: true };
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/create
-export const createFileLive = implement(createFile, (input) =>
+const create = (
+  input: Omit<typeof createFile.input.Type, "parent_id">,
+  parent: string | undefined
+) =>
   ask(DriveFileDetails, {
     account: input.account,
     body: given({
       description: input.description,
       mimeType: MIME[input.type],
       name: input.name,
-      parents: input.parent_id === undefined ? undefined : [input.parent_id],
+      parents: parent === undefined ? undefined : [parent],
       shortcutDetails:
         input.target_id === undefined
           ? undefined
@@ -63,58 +66,31 @@ export const createFileLive = implement(createFile, (input) =>
   }).pipe(
     Effect.tap((file) => note({ file: { id: file.id, type: input.type } })),
     Effect.map(detailed)
-  )
+  );
+
+export const createFileLive = implement(createFile, (input) =>
+  Effect.gen(function* createHandler() {
+    if (input.parent_id !== undefined) {
+      yield* notShared(
+        input.account,
+        input.parent_id,
+        "use google-drive::files::create-any, which needs the person's approval"
+      );
+    }
+    return yield* create(input, input.parent_id);
+  })
 );
 
-// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/update
-export const updateFileLive = implement(updateFile, (input) =>
-  ask(DriveFileDetails, {
-    account: input.account,
-    body: given({
-      contentRestrictions:
-        input.locked === undefined
-          ? undefined
-          : [
-              given({
-                readOnly: input.locked,
-                // Drive keeps a reason only on a lock.
-                reason: input.locked ? input.lock_reason : undefined,
-              }),
-            ],
-      copyRequiresWriterPermission:
-        input.viewers_can_copy === undefined
-          ? undefined
-          : !input.viewers_can_copy,
-      description: input.description,
-      folderColorRgb: input.folder_color,
-      name: input.name,
-      starred: input.starred,
-      trashed: input.trashed,
-      writersCanShare: input.editors_can_share,
-    }),
-    method: "PATCH",
-    ...at("files/{id}", { id: input.id }),
-    query: {
-      ...ALL_DRIVES,
-      addParents: input.add_parents?.join(","),
-      removeParents: input.remove_parents?.join(","),
-    },
-  }).pipe(
-    Effect.tap(() =>
-      note({
-        file: {
-          id: input.id,
-          moved:
-            input.add_parents !== undefined ||
-            input.remove_parents !== undefined,
-          locked: input.locked ?? null,
-          renamed: input.name !== undefined,
-          trashed: input.trashed ?? null,
-        },
-      })
-    ),
-    Effect.map(detailed)
-  )
+export const createAnyFileLive = implement(createAnyFile, (input) =>
+  Effect.gen(function* createAny() {
+    yield* requirePersonApproval(createAnyFile);
+    yield* theFolderNow(input.account, input.folder);
+    if (input.target_id !== undefined) {
+      const target = yield* seenAt(input.account, input.target_id);
+      yield* heldTo("the file it points to", target.name === input.target_name);
+    }
+    return yield* create(input, input.folder.id);
+  })
 );
 
 /** Google's own types a copy of which is only a copy; a file that is none of Google's is one too. */
@@ -170,7 +146,7 @@ export const copyFileLive = implement(copyFile, (input) =>
       return yield* refuse(403, asksFirst(original.mimeType));
     }
     const folder = input.parent_id ?? original.parents?.[0] ?? "root";
-    yield* notShared(input.account, folder);
+    yield* notShared(input.account, folder, COPY_THERE);
     const made = yield* ask(DriveFileDetails, {
       account: input.account,
       body: given({ name: input.name, parents: [folder] }),
@@ -181,32 +157,6 @@ export const copyFileLive = implement(copyFile, (input) =>
     yield* note({ file: { copy_id: made.id, id: input.id } });
     return detailed(made);
   })
-);
-
-// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/delete
-export const deleteFileLive = implement(deleteFile, ({ account, id }) =>
-  ask(Schema.Unknown, {
-    account,
-    method: "DELETE",
-    ...at("files/{id}", { id }),
-    query: { supportsAllDrives: true },
-  }).pipe(
-    Effect.tap(() => note({ file: { deleted: true, id } })),
-    Effect.as({ id })
-  )
-);
-
-// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/emptyTrash
-export const emptyTrashLive = implement(emptyTrash, (input) =>
-  ask(Schema.Unknown, {
-    account: input.account,
-    method: "DELETE",
-    ...at("files/trash"),
-    query: { driveId: input.drive_id },
-  }).pipe(
-    Effect.tap(() => note({ trash: { drive_id: input.drive_id ?? null } })),
-    Effect.as({ emptied: true })
-  )
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/generateIds
@@ -239,113 +189,6 @@ export const cseKeyServiceLive = implement(cseKeyService, (input) =>
       file_id: token.fileId,
       kacls_id: token.currentKaclsId ?? null,
       kacls_name: token.currentKaclsName ?? null,
-    }))
-  )
-);
-
-// https://developers.google.com/workspace/drive/api/reference/rest/v3/Label
-const Values = Schema.optionalKey(Schema.Array(Schema.String));
-const GoogleLabel = Schema.Struct({
-  fields: Schema.optionalKey(
-    Schema.Record(
-      Schema.String,
-      Schema.Struct({
-        dateString: Values,
-        id: Schema.optionalKey(Schema.String),
-        integer: Values,
-        selection: Values,
-        text: Values,
-        user: Schema.optionalKey(Schema.Array(User)),
-        valueType: Schema.optionalKey(Schema.String),
-      })
-    )
-  ),
-  id: Schema.String,
-  revisionId: Schema.optionalKey(Schema.String),
-});
-
-const label = (found: typeof GoogleLabel.Type) => ({
-  fields: Object.entries(found.fields ?? {}).map(([id, field]) => ({
-    id: field.id ?? id,
-    type: field.valueType ?? "unknown",
-    values: [
-      ...(field.text ?? []),
-      ...(field.integer ?? []),
-      ...(field.dateString ?? []),
-      ...(field.selection ?? []),
-      ...(field.user ?? []).flatMap((user) =>
-        user.emailAddress === undefined ? [] : [user.emailAddress]
-      ),
-    ],
-  })),
-  id: found.id,
-  revision_id: found.revisionId ?? null,
-});
-
-// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/listLabels
-export const listLabelsLive = implement(listLabels, (input) =>
-  ask(
-    Schema.Struct({
-      labels: Schema.optionalKey(Schema.Array(GoogleLabel)),
-      nextPageToken: Schema.optionalKey(Schema.String),
-    }),
-    {
-      account: input.account,
-      method: "GET",
-      ...at("files/{file_id}/listLabels", { file_id: input.file_id }),
-      query: { maxResults: input.limit, pageToken: input.page_token },
-    }
-  ).pipe(
-    Effect.tap((page) =>
-      note({
-        labels: { count: page.labels?.length ?? 0, file_id: input.file_id },
-      })
-    ),
-    Effect.map((page) => ({
-      labels: (page.labels ?? []).map(label),
-      next_page_token: page.nextPageToken ?? null,
-    }))
-  )
-);
-
-// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/modifyLabels
-export const modifyLabelsLive = implement(modifyLabels, (input) =>
-  ask(
-    Schema.Struct({
-      modifiedLabels: Schema.optionalKey(Schema.Array(GoogleLabel)),
-    }),
-    {
-      account: input.account,
-      body: {
-        labelModifications: input.changes.map((change) =>
-          given({
-            fieldModifications: change.fields?.map((field) =>
-              given({
-                fieldId: field.field_id,
-                setDateValues: field.dates,
-                setIntegerValues: field.integers,
-                setSelectionValues: field.selections,
-                setTextValues: field.texts,
-                setUserValues: field.users,
-                unsetValues: field.unset,
-              })
-            ),
-            labelId: change.label_id,
-            removeLabel: change.remove,
-          })
-        ),
-      },
-      method: "POST",
-      ...at("files/{file_id}/modifyLabels", { file_id: input.file_id }),
-    }
-  ).pipe(
-    Effect.tap(() =>
-      note({
-        labels: { changes: input.changes.length, file_id: input.file_id },
-      })
-    ),
-    Effect.map((answer) => ({
-      labels: (answer.modifiedLabels ?? []).map(label),
     }))
   )
 );

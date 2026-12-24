@@ -13,8 +13,6 @@ import {
   downloadRevision,
   isBase64,
   NotDownloadable,
-  NotOffered,
-  restoreRevision,
   uploadFile,
   WholeOnly,
 } from "../src/contracts.ts";
@@ -201,32 +199,6 @@ test("an earlier version is downloaded as it was", async () => {
   });
   assert.equal(sent[2]?.path, `/drive/v3/files/${ID}/revisions/r1`);
   assert.deepEqual(sent[2]?.query, { alt: "media" });
-});
-
-test("restoring a version uploads its bytes as the newest", async () => {
-  const { run, sent } = withConnect(served, versioned, {
-    service: service.service,
-  });
-  const got = await run(call(restoreRevision, { file_id: ID, id: "r1" }));
-  assert.ok(got._tag === "Success");
-  const upload = sent.at(-1);
-  assert.equal(upload?.method, "PATCH");
-  assert.equal(upload?.path, `/upload/drive/v3/files/${ID}`);
-  assert.equal(upload?.query?.uploadType, "media");
-  assert.equal(upload?.body_base64, "b2xk");
-  assert.equal(upload?.content_type, "text/plain");
-});
-
-test("a Google file's version cannot be restored through the API, and says the route", async () => {
-  const { run, sent } = withConnect(
-    served,
-    { body: DOC, status: 200 },
-    { service: service.service }
-  );
-  const result = await run(call(restoreRevision, { file_id: ID, id: "r1" }));
-  assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
-  assert.match(result.failure.route, /browser/u);
-  assert.equal(sent.length, 1);
 });
 
 test("an upload refuses what would break it before anything is sent", async () => {

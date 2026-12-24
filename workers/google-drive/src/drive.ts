@@ -176,7 +176,11 @@ export const fileAt = (id: string): At => at("files/{id}", { id });
  * to everyone it is shared with.
  * https://developers.google.com/workspace/drive/api/reference/rest/v3/files#File.FIELDS.shared
  */
-export const notShared = (account: string | undefined, id: string) =>
+export const notShared = (
+  account: string | undefined,
+  id: string,
+  instead: string
+) =>
   Effect.gen(function* own() {
     const folder = yield* ask(
       Schema.Struct({
@@ -194,20 +198,23 @@ export const notShared = (account: string | undefined, id: string) =>
     // What Drive says of a shortcut is of the shortcut, not of the folder it points to.
     if (folder.mimeType !== FOLDER) {
       return yield* new ServiceRefused({
-        reason: "parent_id is not a folder, and nothing was done",
+        reason: "that is not a folder, and nothing was done",
         service: "Google Drive",
         status: 400,
       });
     }
     if (folder.driveId !== undefined || folder.shared !== false) {
       return yield* new ServiceRefused({
-        reason:
-          "the folder is shared, so others would get the file, and nothing was done: put it in a folder that is not shared (root is My Drive), then copy it here with google-drive::files::copy-any, which needs the person's approval",
+        reason: `the folder is shared, or Drive does not say, so others would get the file, and nothing was done: ${instead}`,
         service: "Google Drive",
         status: 403,
       });
     }
   });
+
+/** The way into a shared folder for what an upload or a copy makes. */
+export const COPY_THERE =
+  "put it in a folder that is not shared (root is My Drive), then copy it here with google-drive::files::copy-any, which needs the person's approval";
 
 /** A value for Drive's search language, in single quotes, with ' and \ escaped. */
 export const quoted = (value: string) =>

@@ -8,7 +8,6 @@ import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import {
   copyFile,
-  createPermission,
   downloadFile,
   getFile,
   readFile,
@@ -67,7 +66,10 @@ const drive = (mimeType = DETAILS.mime_type) => {
         asked.push({ id: updateFile.id, input });
         return {
           ...DETAILS,
+          before: {},
           name: input.name ?? DETAILS.name,
+          restorable_until:
+            input.trashed === true ? "2027-01-23T09:00:00.000Z" : null,
           trashed: input.trashed ?? false,
         };
       })
@@ -76,22 +78,6 @@ const drive = (mimeType = DETAILS.mime_type) => {
       Effect.sync(() => {
         asked.push({ id: copyFile.id, input });
         return { ...DETAILS, id: "deck2", web_link: null };
-      })
-    ),
-    implement(createPermission, (input) =>
-      Effect.sync(() => {
-        asked.push({ id: createPermission.id, input });
-        return {
-          allow_discovery: null,
-          display_name: null,
-          domain: input.domain ?? null,
-          email: input.email ?? null,
-          expires_at: null,
-          id: "perm1",
-          pending_owner: false,
-          role: input.role,
-          type: input.type,
-        };
       })
     ),
     implement(downloadFile, (input) =>
@@ -171,9 +157,9 @@ test("rename, copy and trash go to Drive's update and copy with the presentation
   assert.equal(sent.length, 0);
 });
 
-test("sharing names Drive's role for viewer, commenter and editor", async () => {
-  const { changes, run } = drive();
-  const shared = await run(
+test("sharing is left to google-drive's function, which asks the person, and nothing is sent", async () => {
+  const { changes, run, sent } = drive();
+  const refused = await run(
     call(sharePresentation, {
       email: "ada@example.com",
       presentation_id: "deck1",
@@ -181,27 +167,12 @@ test("sharing names Drive's role for viewer, commenter and editor", async () => 
       type: "user",
     })
   );
-  const anyone = await run(
-    call(sharePresentation, {
-      presentation_id: "deck1",
-      role: "viewer",
-      type: "anyone",
-    })
+  assert.ok(
+    refused._tag === "Failure" && refused.failure instanceof NeedsAnotherRoute
   );
-  assert.ok(shared._tag === "Success" && anyone._tag === "Success");
-  assert.deepEqual(
-    changes().map((each) => each.input),
-    [
-      {
-        account: "work",
-        email: "ada@example.com",
-        file_id: "deck1",
-        role: "writer",
-        type: "user",
-      },
-      { account: "work", file_id: "deck1", role: "reader", type: "anyone" },
-    ]
-  );
+  assert.match(refused.failure.route, /^google-drive::permissions::create/u);
+  assert.deepEqual(changes(), []);
+  assert.equal(sent.length, 0);
 });
 
 test("export downloads PowerPoint or PDF, reads text, and refuses ODP with its route", async () => {

@@ -8,7 +8,7 @@ A person's Google Docs as functions on the engine: everything a person does in t
 iii call compose::add worker=google-docs worker=connect worker=google-drive
 ```
 
-`connect` holds the Google sign-in. `google-drive` is needed by the functions that treat the document as a file (create, copy, rename, move, share, versions, publish, approvals, export); everything else talks to the Docs API alone.
+`connect` holds the Google sign-in. `google-drive` is needed by the functions that treat the document as a file (create, copy, rename, move, star, trash, details, versions, export); everything else talks to the Docs API alone.
 
 ## Quickstart
 
@@ -127,13 +127,18 @@ The document as a file. Google's Drive API does these, not the Docs API; each ca
 | --- | --- | --- |
 | `google-docs::documents::copy` | Make a copy; a new document from a template | `google-drive::files::copy` |
 | `google-docs::documents::rename`, `google-docs::documents::star`, `google-docs::documents::trash` | Rename; star; move to trash or restore | `google-drive::files::update` |
-| `google-docs::documents::move` | Move; add a shortcut | `google-drive::files::get`, then `google-drive::files::update` or `google-drive::files::create` |
+| `google-docs::documents::move` | Move the account's own document between folders nobody else has, answering where it was; add a shortcut in one | `google-drive::files::get`, then `google-drive::files::update` or `google-drive::files::create` |
 | `google-docs::documents::details` | File > Details | `google-drive::files::get` |
 | `google-docs::versions::list` | See version history | `google-drive::revisions::list` |
-| `google-docs::documents::publish` | Publish to the web, republishing as it changes; stop publishing | `google-drive::revisions::list`, then `google-drive::revisions::update` on the latest, or on every published version to stop |
-| `google-docs::documents::share` | Share, general access, transfer ownership | `google-drive::permissions::create` |
-| `google-docs::approvals::request` | File > Approvals | `google-drive::approvals::start` |
 | `google-docs::documents::export` | Download as Markdown, PDF or Word; print (PDF) | `google-drive::files::read`, `google-drive::files::download`; .txt, .html, .odt, .rtf and .epub fail with `NotOffered` until the Drive worker exports them |
+
+Left to Drive's own function, so that the person is asked in one place. These refuse with `NotOffered`, naming it:
+
+| Function | What a person does | Use |
+| --- | --- | --- |
+| `google-docs::documents::share` | Share, general access, transfer ownership | `google-drive::permissions::create` |
+| `google-docs::documents::publish` | Publish to the web; stop publishing | `google-drive::revisions::update-any`, on the latest version, or on each published one to stop |
+| `google-docs::approvals::request` | File > Approvals | `google-drive::approvals::start` |
 
 Not offered yet, and needing another worker than Drive's:
 
@@ -171,7 +176,7 @@ Not offered yet, and needing another worker than Drive's:
 
 The worker holds every function that comments, answers or decides on a suggestion, or mentions a person, to the person's approval of that call. Google may email whoever a comment names by address, and shows neither comments nor suggestions to those who may only view the document, so accepting a suggestion shows them the change for the first time; the lines say so. A reply that hands a comment to somebody else carries who has it now (`assigned_now`), and changes nothing when that is another person. The other edits run without asking (a document [published to the web](https://support.google.com/docs/answer/183965) shows them there by itself, unless whoever published it turned that off): they give nobody access, Google emails only [those who asked for it for that document](https://support.google.com/docs/answer/91588), and a person can bring back an [earlier version](https://support.google.com/docs/answer/190843). No Google API can, and Google does not say whether that brings back comments and suggestions on what was removed, nor that it keeps named ranges and dropdown lists: `google-docs::named-ranges::delete`, `google-docs::dropdowns::delete-definition` and `google-docs::dropdowns::update-definition` answer what they removed or replaced in `before`. No edit looks whose document it is: one that anyone with the link may edit can be somebody else's, who then reads what is written there. `google-docs::documents::batch-update` takes only the kinds of request those edits send, with the fields Google documents for them, at any depth.
 
-`google-docs::documents::share`, `google-docs::documents::publish`, `google-docs::documents::move` and `google-docs::approvals::request` reach others and do not ask by themselves yet, so a deployment has to hold them. `google-docs::extensions::run` and `google-docs::on-config-change` are denied to agents.
+The file functions run what `google-drive` lets run: a copy, a move or a shortcut only into a folder nobody else has, and the bin only where the account may take the document out of it again. For the rest they answer Drive's refusal, which names the function that asks the person. A document [published to the web](https://support.google.com/docs/answer/183965) shows an edit there by itself, unless whoever published it turned that off. `google-docs::extensions::run` and `google-docs::on-config-change` are denied to agents.
 
 ## Wide events
 

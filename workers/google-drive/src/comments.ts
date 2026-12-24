@@ -2,8 +2,12 @@ import { given } from "connect/service";
 // Comments and replies. Drive answers them only with the fields asked for, so each request names
 // them. Their words never go on the wide event.
 import { Effect, Schema } from "effect";
+import { heldTo } from "google-suite/asking";
+import { begins } from "google-suite/words";
 import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { theFileNow } from "./as-read.ts";
 import {
   createComment,
   createReply,
@@ -153,42 +157,87 @@ export const getCommentLive = implement(getComment, (input) =>
   })
 );
 
+interface Named {
+  readonly account?: string;
+  readonly file_id: string;
+  readonly file_name: string;
+  readonly mime_type: string;
+}
+
+/** The comment a call names, once the file is what the person read. */
+const theCommentNow = Effect.fnUntraced(function* theCommentNow(
+  input: Named,
+  id: string
+) {
+  yield* theFileNow(input);
+  return yield* oneComment(input, {
+    method: "GET",
+    ...comments(input.file_id, id),
+  });
+});
+
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/create
 export const createCommentLive = implement(createComment, (input) =>
-  oneComment(input, {
-    body: given({
-      content: input.content,
-      quotedFileContent:
-        input.quoted === undefined
-          ? undefined
-          : { mimeType: "text/plain", value: input.quoted },
-    }),
-    method: "POST",
-    ...comments(input.file_id),
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(createComment);
+    yield* theFileNow(input);
+    return yield* oneComment(input, {
+      body: given({
+        content: input.content,
+        quotedFileContent:
+          input.quoted === undefined
+            ? undefined
+            : { mimeType: "text/plain", value: input.quoted },
+      }),
+      method: "POST",
+      ...comments(input.file_id),
+    });
   })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/update
 export const updateCommentLive = implement(updateComment, (input) =>
-  oneComment(input, {
-    body: { content: input.content },
-    method: "PATCH",
-    ...comments(input.file_id, input.id),
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(updateComment);
+    const now = yield* theCommentNow(input, input.id);
+    yield* heldTo(
+      "what the comment says now",
+      begins(now.content, input.content_now)
+    );
+    return yield* oneComment(input, {
+      body: { content: input.content },
+      method: "PATCH",
+      ...comments(input.file_id, input.id),
+    });
   })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/delete
 export const deleteCommentLive = implement(deleteComment, (input) =>
-  ask(Schema.Unknown, {
-    account: input.account,
-    method: "DELETE",
-    ...comments(input.file_id, input.id),
-  }).pipe(
-    Effect.tap(() =>
-      note({ comment: { deleted: true, file_id: input.file_id, id: input.id } })
-    ),
-    Effect.as({ id: input.id })
-  )
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(deleteComment);
+    const now = yield* theCommentNow(input, input.id);
+    yield* heldTo(
+      "what the comment says now",
+      begins(now.content, input.content_now)
+    );
+    yield* heldTo(
+      "how many replies go with it",
+      now.replies.filter((each) => !each.deleted).length === input.replies_now
+    );
+    return yield* ask(Schema.Unknown, {
+      account: input.account,
+      method: "DELETE",
+      ...comments(input.file_id, input.id),
+    }).pipe(
+      Effect.tap(() =>
+        note({
+          comment: { deleted: true, file_id: input.file_id, id: input.id },
+        })
+      ),
+      Effect.as({ id: input.id })
+    );
+  })
 );
 
 const replies = (
@@ -278,41 +327,80 @@ export const getReplyLive = implement(getReply, (input) =>
   })
 );
 
+/** The account's own reply a call names, once it says what the person read. */
+const theReplyNow = Effect.fnUntraced(function* theReplyNow(
+  input: Named & {
+    readonly comment_id: string;
+    readonly content_now: string;
+    readonly id: string;
+  }
+) {
+  yield* theFileNow(input);
+  const now = yield* oneReply(input, {
+    method: "GET",
+    ...replies(input, input.id),
+  });
+  yield* heldTo(
+    "what the reply says now",
+    begins(now.content, input.content_now)
+  );
+});
+
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/replies/create
 export const createReplyLive = implement(createReply, (input) =>
-  oneReply(input, {
-    body: given({ action: input.action, content: input.content }),
-    method: "POST",
-    ...replies(input),
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(createReply);
+    const now = yield* theCommentNow(input, input.comment_id);
+    yield* heldTo(
+      "what the comment says",
+      begins(now.content, input.comment_text)
+    );
+    yield* heldTo(
+      "who wrote the comment",
+      (now.author.email ?? now.author.name) === input.comment_by
+    );
+    return yield* oneReply(input, {
+      body: given({ action: input.action, content: input.content }),
+      method: "POST",
+      ...replies(input),
+    });
   })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/replies/update
 export const updateReplyLive = implement(updateReply, (input) =>
-  oneReply(input, {
-    body: { content: input.content },
-    method: "PATCH",
-    ...replies(input, input.id),
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(updateReply);
+    yield* theReplyNow(input);
+    return yield* oneReply(input, {
+      body: { content: input.content },
+      method: "PATCH",
+      ...replies(input, input.id),
+    });
   })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/replies/delete
 export const deleteReplyLive = implement(deleteReply, (input) =>
-  ask(Schema.Unknown, {
-    account: input.account,
-    method: "DELETE",
-    ...replies(input, input.id),
-  }).pipe(
-    Effect.tap(() =>
-      note({
-        reply: {
-          comment_id: input.comment_id,
-          deleted: true,
-          file_id: input.file_id,
-          id: input.id,
-        },
-      })
-    ),
-    Effect.as({ id: input.id })
-  )
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(deleteReply);
+    yield* theReplyNow(input);
+    return yield* ask(Schema.Unknown, {
+      account: input.account,
+      method: "DELETE",
+      ...replies(input, input.id),
+    }).pipe(
+      Effect.tap(() =>
+        note({
+          reply: {
+            comment_id: input.comment_id,
+            deleted: true,
+            file_id: input.file_id,
+            id: input.id,
+          },
+        })
+      ),
+      Effect.as({ id: input.id })
+    );
+  })
 );

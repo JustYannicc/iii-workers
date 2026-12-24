@@ -4,7 +4,10 @@
 // it the default account is used.
 export * from "./contracts/common.ts";
 export * from "./contracts/files.ts";
+export * from "./contracts/deletions.ts";
 export * from "./contracts/file-changes.ts";
+export * from "./contracts/file-updates.ts";
+export * from "./contracts/labels.ts";
 export * from "./contracts/permissions.ts";
 export * from "./contracts/approvals.ts";
 export * from "./contracts/comments.ts";

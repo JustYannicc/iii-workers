@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { ServiceRefused } from "connect/service";
 import { withConnect } from "connect/testing";
-import { copyFile, createPermission, updateFile } from "google-drive/contracts";
+import { copyFile, updateFile } from "google-drive/contracts";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -204,36 +204,20 @@ for (const [id, published_now] of [
   });
 }
 
-test("an editor is added as a Drive writer; a responder waits for google-drive to set the published view", async () => {
-  const editor = await runs(shareForm, {
-    account: "work",
-    email: "ada@example.com",
-    id: "form1",
-    message: "For the plans",
-    role: "editor",
-    type: "user",
-  });
-  const responder = await runs(shareForm, {
-    id: "form1",
-    role: "responder",
-    type: "anyone",
-  });
-  assert.deepEqual(editor.success, { permission_id: "perm1" });
-  assert.deepEqual(editor.drove, [
-    {
-      id: createPermission.id,
-      input: {
-        account: "work",
-        email: "ada@example.com",
-        file_id: "form1",
-        message: "For the plans",
-        role: "writer",
-        type: "user",
-      },
-    },
-  ]);
-  assert.ok(responder.failure instanceof NeedsAnotherRoute);
-  assert.deepEqual(responder.drove, []);
+test("sharing is left to google-drive's function, which asks the person, and nothing is sent", async () => {
+  const inputs = [
+    { email: "ada@example.com", id: "form1", role: "editor", type: "user" },
+    { id: "form1", role: "responder", type: "anyone" },
+  ] as const;
+  await Promise.all(
+    inputs.map(async (input) => {
+      const { changes, drove, failure } = await runs(shareForm, input);
+      assert.ok(failure instanceof NeedsAnotherRoute);
+      assert.match(failure.route, /^google-drive::permissions::create/u);
+      assert.deepEqual(drove, []);
+      assert.deepEqual(changes, []);
+    })
+  );
 });
 
 test("a file that is not a Google Form is refused before anything changes", async () => {

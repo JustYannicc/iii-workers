@@ -67,7 +67,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-forms::forms::rename` | Its name in Drive (through `google-drive`) |
 | `google-forms::forms::trash` | Moves a form of the account's own that is not published to the bin, or out (through `google-drive`) |
 | `google-forms::forms::trash-any` | **Asks.** The same for a published form, or one that is not the account's own |
-| `google-forms::forms::share` | Adds an editor (through `google-drive`); a responder fails with `NeedsAnotherRoute` until `google-drive` sets a published-view permission |
+| `google-forms::forms::share` | Refuses with `NeedsAnotherRoute`: `google-drive::permissions::create` adds an editor, and asks the person; letting people respond waits until it can set `view: published` |
 | `google-forms::forms::prefilled-link` | A link that opens the form with some answers filled in |
 | `google-forms::forms::update` | Changes the title or description people see, on a draft |
 | `google-forms::forms::set-settings` | Makes a draft a quiz; sets whether it collects addresses |
@@ -117,7 +117,7 @@ Whatever people who answer a form see, whoever loses it, and whatever is lost fo
 
 - **What the person reads.** Every field of the call, with its value, in 256 characters. A long text is cut where it can be seen, with its length; addresses, links, account names and a file's name in Drive never are. A call that does not fit is refused: change less at once, such as a question's kind first and its grading after.
 - **What they read is held to.** The call carries the form's title or name, whether it is published, an item's id, kind and title, a question's own kind (`asks`), and the title of each section its choices lead to (`sections_now`), as they are now. The worker reads them again after the approval, and fails with `NotWhatWasApproved`, changing nothing, when one is otherwise.
-- **Sharing** gives rights and does not ask by itself yet: a deployment keeps `google-forms::forms::share` in `approval-gate`'s `always_ask`.
+- **Sharing** gives rights, so `google-forms::forms::share` refuses and names `google-drive::permissions::create`, which asks the person.
 - **Whose form it is** is not looked at when its contents change: an editor changes a draft of somebody else's without asking, and gets back what was replaced.
 - **What is left open.** A form published by someone else between the worker's look and its change is changed without asking: Google's revision says when a form's contents changed, not when it was published.
 

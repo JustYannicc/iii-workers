@@ -40,6 +40,8 @@ A worker's writes are made with these instead of `defineFunction`, so that each 
 
 `google-suite/fields` is for a function that takes Google's own request objects. `fieldTable(text)` reads the fields of each type from Google's discovery document, and `whyNotTaken(table, type, value)` says which field is not among them, at any depth.
 
+`google-suite/testing` holds all of a worker's functions that ask to one table, one row each: `casesOf(askingOf(gate, worker))(contract, describe, { input, line, body, elsewhere, samples, crowd, keeps })`. For each row it checks that nothing is sent without the person's approval, that an approved call sends exactly one change, that nothing changes when Google has something else than the call says (`elsewhere`), that every field of the input changes the line (`samples`, a field left out fails), and that the line fits what a person is shown when its texts are long (`crowd`). `thatAsk(handlers)` names the functions the table has to have. `workers/google-drive/tests/asks.test.ts` shows it.
+
 ## `reads`, `writes`
 
 Spread into a contract: `defineFunction({ ...writes, id: "gmail::messages::send", … })`.

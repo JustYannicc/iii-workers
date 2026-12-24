@@ -1,6 +1,7 @@
 // Proof of the file event on a scratch engine (III_URL): the worker as it runs, against the
 // stand-in for connect and Drive (packages/google-suite/live/stand-in.ts), and a subscriber that
-// knows only the event's id. Files are made and changed through the worker's own functions. Each
+// knows only the event's id. Files are made and changed through the worker's own functions, and one
+// is deleted for good in the stand-in, since the worker's function asks a person first. Each
 // change must arrive once, also one from around a restart of the worker, many saves in a moment
 // must not become as many events, and no file's name may reach an event or the engine's logs.
 //
@@ -102,6 +103,16 @@ const update = async (
 ) => {
   await ask("google-drive::files::update", { account: "work", id, ...change });
 };
+/** Deletes a file for good as someone does in Drive itself: the worker's own function asks a person. */
+const deleteInDrive = async (file_id: string) => {
+  await ask("connect::request", {
+    account: "work",
+    method: "DELETE",
+    params: { file_id },
+    path: "/drive/v3/files/{file_id}",
+    service: "google-drive",
+  });
+};
 const has = (kind: FileChanged["kind"], id: string, account = "work") =>
   got.some(
     (event) =>
@@ -162,7 +173,7 @@ try {
   await arrives("a file trashed arrives", () => has("trashed", doc));
   await update(doc, { trashed: false });
   await arrives("a file brought back arrives", () => has("restored", doc));
-  await ask("google-drive::files::delete", { account: "work", id: doc });
+  await deleteInDrive(doc);
   await arrives("a file deleted for good arrives as removed", () =>
     has("removed", doc)
   );

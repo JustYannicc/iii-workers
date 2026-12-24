@@ -42,7 +42,7 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 - `google-forms::forms::set-publish-settings` — asks: publish or unpublish a form, and open or close it for answers.
 - `google-forms::forms::copy`, `google-forms::forms::rename`, `google-forms::forms::trash` — the form as a file in Drive, through the `google-drive` worker; the copy is a draft, and the bin takes the account's own drafts.
 - `google-forms::forms::trash-any` — asks: a published form, or one that is not the account's own, into the bin or out.
-- `google-forms::forms::share` — add an editor (letting people respond waits for another route).
+- `google-forms::forms::share` — refuses, and names `google-drive::permissions::create`, which adds an editor and asks the person.
 - `google-forms::forms::prefilled-link` — a link that opens the form with some answers filled in.
 - `google-forms::forms::update`, `google-forms::forms::set-settings` — a draft's title and description; quiz and address collection.
 - `google-forms::questions::create`, `google-forms::items::move` — add a question to a draft; move an item by its id.

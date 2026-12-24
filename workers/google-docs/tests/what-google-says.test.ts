@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 import { NotWhatWasApproved } from "google-suite/asking";
+import { untyped } from "google-suite/testing";
 import { test } from "vitest";
 
 import {
@@ -15,7 +16,7 @@ import {
   describeUpdateComment,
   replyComment,
 } from "../src/contracts.ts";
-import { asked, THERE, untyped } from "./approvals.ts";
+import { asked, THERE } from "./approvals.ts";
 
 const inDocument = {
   account: "work",
@@ -136,14 +137,18 @@ const assignedTo = (...emails: readonly string[]) => ({
 test("a comment is handed on only from whom the person read, the last it was assigned to", async () => {
   const input = { ...reply, ...handed, content: "Yours now" };
   const made = await asked(replyComment, input, {
-    replies: [{ addCommentReply: { post: { postId: "p9" } } }],
-    there: assignedTo("ada@example.com", CY),
+    there: {
+      document: assignedTo("ada@example.com", CY),
+      replies: [{ addCommentReply: { post: { postId: "p9" } } }],
+    },
   });
   assert.equal(made.failure, undefined);
   assert.equal(made.changes.length, 1);
-  for (const there of [assignedTo(CY, "ada@example.com"), THERE]) {
+  for (const document of [assignedTo(CY, "ada@example.com"), THERE]) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other: they share the stand-in gate
-    const { changes, failure } = await asked(replyComment, input, { there });
+    const { changes, failure } = await asked(replyComment, input, {
+      there: { document },
+    });
     assert.ok(failure instanceof NotWhatWasApproved, String(failure));
     assert.equal(changes.length, 0);
   }
