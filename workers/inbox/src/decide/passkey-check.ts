@@ -9,12 +9,19 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { decodeAttestationObject } from "@simplewebauthn/server/helpers";
-import { Data, Effect, Schema } from "effect";
+import { Cause, Data, Effect, Schema } from "effect";
+import { EvlogLogger } from "iii-effect";
 import { canonicalJson } from "person-approval/canonical";
 
 import { decisionOn } from "./gate.ts";
 import type { Answer, HeldCall } from "./gate.ts";
-import { counterOf, nameOf, passkeysIn, saveCounter } from "./passkeys.ts";
+import {
+  counterOf,
+  isKept,
+  nameOf,
+  passkeysIn,
+  saveCounter,
+} from "./passkeys.ts";
 import type { Place } from "./place.ts";
 
 /** The device's answer is not what was asked for. Never says what it held. */
@@ -117,12 +124,23 @@ export const provenBy = (
           response,
         })
     );
-    if (!verified) {
+    // The passkey may have been forgotten while the signature was checked.
+    if (!verified || !isKept(folder, name)) {
       return yield* new NotProven();
     }
     saveCounter(folder, name, authenticationInfo.newCounter);
     return name;
-  }).pipe(Effect.mapError(() => new NotProven()));
+  }).pipe(
+    // A check that breaks, on a full disk say, proves nothing either, and must still answer.
+    Effect.catchCause((cause) =>
+      Effect.gen(function* refuse() {
+        if (Cause.hasDies(cause)) {
+          (yield* EvlogLogger).set({ passkey_check: "broken" });
+        }
+        return yield* new NotProven();
+      })
+    )
+  );
 
 /** What the browser hands the device to make a passkey, one that stays on it where it can. */
 export const askToMake = ({ folder, rpId }: Where, challenge: string) =>

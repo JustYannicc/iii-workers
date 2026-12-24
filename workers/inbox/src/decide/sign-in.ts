@@ -6,6 +6,7 @@ import { EvlogLogger } from "iii-effect";
 
 import type { Page } from "./document.ts";
 import { Once } from "./once.ts";
+import { Passes } from "./passes.ts";
 import {
   askToMake,
   askToSign,
@@ -27,7 +28,7 @@ const newChallenge = () => randomBytes(CHALLENGE_BYTES).toString("base64url");
 const ONWARD = new RegExp(`^${DECIDE_PATH}(?:/[\\da-f]{32})?$`, "u");
 
 export class SignIn {
-  private readonly signing = new Once<string>();
+  private readonly passes = new Passes();
   private readonly making = new Once<{
     readonly challenge: string;
     readonly link: string;
@@ -45,16 +46,17 @@ export class SignIn {
 
   /** Asks for the passkey, then leads to where the person wanted to go. */
   ask(wanted: string) {
-    const { place, signing } = this;
+    const { passes, place } = this;
     return Effect.gen(function* askForPasskey() {
       if (passkeysIn(place.folder).length === 0) {
         return pages.nobodyYet;
       }
-      const challenge = newChallenge();
-      const token = signing.issue(challenge, yield* Clock.currentTimeMillis);
+      const now = yield* Clock.currentTimeMillis;
+      const pass = passes.issue(now);
+      const challenge = passes.challengeFor(pass, now) ?? "";
       return pages.signInPage(
         { get: yield* askToSign(place, challenge) },
-        token,
+        pass,
         ONWARD.test(wanted) ? wanted : DECIDE_PATH
       );
     });
@@ -67,14 +69,20 @@ export class SignIn {
     );
   }
 
-  /** Opens a session for whoever signed the challenge of this token. */
+  /** Opens a session for whoever signed the challenge of this pass. */
   enter(form: URLSearchParams) {
-    const { sessions, signing } = this;
+    const { passes, sessions } = this;
     return this.limited((now) => {
-      const challenge = signing.take(form.get("token") ?? "", now);
+      const pass = form.get("token") ?? "";
+      const challenge = passes.challengeFor(pass, now);
       return challenge === undefined
         ? Effect.fail(new NotProven())
         : this.proves(challenge, form.get("proof") ?? "").pipe(
+            // One that let somebody in lets nobody in again.
+            Effect.filterOrFail(
+              () => passes.spend(pass, now),
+              () => new NotProven()
+            ),
             Effect.map((passkey) => {
               const to = form.get("to") ?? "";
               return pages.signedIn(
@@ -102,7 +110,7 @@ export class SignIn {
         );
   }
 
-  /** Runs one try, unless too many failed just now. A failed one is counted and answered `refused`. */
+  /** Runs one try, unless too many failed just now. A failed one stays counted and is answered `refused`. */
   private limited(
     attempt: (now: number) => Effect.Effect<Page, NotProven, EvlogLogger>,
     refused: Page
@@ -111,14 +119,15 @@ export class SignIn {
     return Effect.gen(function* tryOnce() {
       const log = yield* EvlogLogger;
       const now = yield* Clock.currentTimeMillis;
-      if (tries.isFull(now)) {
+      const begun = tries.begin(now);
+      if (begun === undefined) {
         log.set({ decide: { shown: "too many tries" } });
         return pages.tooMany;
       }
       const page = yield* Effect.option(attempt(now));
       const isShown = Option.isSome(page);
-      if (!isShown) {
-        tries.fail(now);
+      if (isShown) {
+        tries.succeeded(begun);
       }
       log.set({ decide: { shown: isShown } });
       return Option.getOrElse(page, () => refused);

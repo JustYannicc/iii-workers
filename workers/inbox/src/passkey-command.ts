@@ -1,8 +1,8 @@
 // `node dist/index.js passkey add|list|forget`, run by whoever runs this worker, on its machine and as its
 // user, with the worker's INBOX_DECIDE_SOCKET and INBOX_DECIDE_URL. No function of the engine does it.
-import { Clock, Console, Data, Effect } from "effect";
+import { Clock, Console, Data, Effect, Option } from "effect";
 
-import { forget, invite, nameOf, passkeysIn } from "./decide/passkeys.ts";
+import { forget, invite, namesIn, passkeyNamed } from "./decide/passkeys.ts";
 import { passkeyPlace, REGISTER_PATH } from "./decide/place.ts";
 import { isPrivate } from "./decide/socket.ts";
 
@@ -13,6 +13,15 @@ class CommandRefused extends Data.TaggedError("CommandRefused")<{
     return this.why;
   }
 }
+
+/** One passkey in a line. A damaged one is named too, so that it can be forgotten. */
+const lineOf = (folder: string, name: string) =>
+  Option.match(Option.liftThrowable(passkeyNamed)(folder, name), {
+    onNone: () =>
+      `${name}  can't be read, so nobody gets in: forget it, then add`,
+    onSome: ({ added, synced }) =>
+      `${name}  made ${new Date(added).toISOString()}  ${synced ? "may be on other devices too" : "on one device"}`,
+  });
 
 const USAGE = "usage: passkey add | list | forget <name>";
 
@@ -30,20 +39,17 @@ export const passkeyCommand = (
     }
     const [verb, name, ...rest] = args;
     if (verb === "add" && name === undefined) {
-      const [kept] = passkeysIn(folder);
+      const [kept] = namesIn(folder);
       if (kept !== undefined) {
         return yield* new CommandRefused({
-          why: `one device decides already: passkey forget ${nameOf(kept.id)} removes it, then add works`,
+          why: `one device decides already: passkey forget ${kept} removes it, then add works`,
         });
       }
       const token = invite(folder, yield* Clock.currentTimeMillis);
       return [`${origin}${REGISTER_PATH}#${token}`];
     }
     if (verb === "list" && name === undefined) {
-      return passkeysIn(folder).map(
-        ({ added, id, synced }) =>
-          `${nameOf(id)}  made ${new Date(added).toISOString()}  ${synced ? "may be on other devices too" : "on one device"}`
-      );
+      return namesIn(folder).map((each) => lineOf(folder, each));
     }
     if (verb === "forget" && name !== undefined && rest.length === 0) {
       return forget(folder, name)

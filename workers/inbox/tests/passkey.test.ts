@@ -1,23 +1,35 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import { Effect } from "effect";
 import { onTestFinished, test } from "vitest";
 
+import { Passes } from "../src/decide/passes.ts";
+import { NotProven, provenBy } from "../src/decide/passkey-check.ts";
 import {
   forget,
   invite,
   INVITED_MS,
   isInvited,
+  keep,
   nameOf,
+  namesIn,
   passkeysIn,
 } from "../src/decide/passkeys.ts";
 import { SESSION_MS, Sessions } from "../src/decide/sessions.ts";
+import { SignIn } from "../src/decide/sign-in.ts";
 import { MOST_FAILED, Tries } from "../src/decide/tries.ts";
 import { passkeyCommand } from "../src/passkey-command.ts";
 import {
   decideWorld,
+  fromBoth,
   fromPhone,
   held,
   link,
@@ -157,10 +169,10 @@ test("ten failed tries within a minute stop the eleventh, right or wrong", async
   assert.equal(right.headers["set-cookie"], undefined);
   const tries = new Tries();
   for (let tried = 0; tried < MOST_FAILED; tried += 1) {
-    tries.fail(1000);
+    assert.ok(tries.begin(1000) !== undefined);
   }
-  assert.ok(tries.isFull(60_999));
-  assert.ok(!tries.isFull(61_000));
+  assert.equal(tries.begin(60_999), undefined);
+  assert.ok(tries.begin(61_000) !== undefined);
 });
 
 test("two devices racing with one link: one gets in", async () => {
@@ -408,4 +420,212 @@ test("the command makes the link, lists and forgets, and keeps no secret", async
     );
     assert.match(failure.message, /usage|no passkey/u);
   }
+});
+
+test("many wrong tries at once are no way around the limit, and right ones do not count", async () => {
+  const { device, post, open, register, signIn } = await world(held, outside);
+  await register();
+  for (let tried = 0; tried <= MOST_FAILED; tried += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- counted one after the other.
+    const entered = await signIn("/decide", device);
+    assert.equal(entered.status, 303);
+  }
+  const shown = await open("/decide");
+  const stranger = phone(ORIGIN);
+  const seen = await Promise.all(
+    Array.from(
+      { length: 4 * MOST_FAILED },
+      async () =>
+        await post("/decide/sign-in", {
+          proof: stranger.sign("AAAA"),
+          to: "/decide",
+          token: tokenOf(shown.html),
+        })
+    )
+  );
+  assert.equal(seen.filter(({ status }) => status === 403).length, MOST_FAILED);
+});
+
+test("a sign-in page stays good however often others load it, ends, and is not made up", async () => {
+  const { device, open, post, register } = await world(held, outside);
+  await register();
+  const mine = await open(link);
+  for (let loaded = 0; loaded < 300; loaded += 20) {
+    // oxlint-disable-next-line no-await-in-loop -- as many at once as a socket takes.
+    await Promise.all(
+      Array.from({ length: 20 }, async () => await open("/decide"))
+    );
+  }
+  const entered = await post("/decide/sign-in", {
+    proof: device.sign(askedBy(mine.html, "sign-in") ?? ""),
+    to: link,
+    token: tokenOf(mine.html),
+  });
+  assert.equal(entered.status, 303);
+  const passes = new Passes();
+  const pass = passes.issue(1000);
+  assert.ok(passes.challengeFor(pass, 300_999) !== undefined);
+  assert.equal(passes.challengeFor(pass, 301_000), undefined);
+  // Its end can't be moved, nor can another process's pass be used.
+  const [, ...rest] = pass.split(".");
+  assert.equal(
+    passes.challengeFor(["999999", ...rest].join("."), 2000),
+    undefined
+  );
+  assert.equal(new Passes().challengeFor(pass, 2000), undefined);
+  assert.ok(passes.spend(pass, 2000));
+  assert.ok(!passes.spend(pass, 2000));
+  assert.equal(passes.challengeFor(pass, 2000), undefined);
+});
+
+test("a link works once, also after its passkey was forgotten", async () => {
+  const { folder, register } = await world(held, outside);
+  const token = invite(folder, Date.now());
+  await register(token);
+  const [name = ""] = namesIn(folder);
+  assert.ok(forget(folder, name));
+  const again = await register(token, phone(ORIGIN));
+  assert.match(again.html, /This link no longer works/u);
+  assert.deepEqual(namesIn(folder), []);
+});
+
+test("a check that breaks decides nothing, and a second tap is answered too", async () => {
+  const { answer, folder, gate, open } = await world();
+  const shown = await open();
+  const token = tokenOf(shown.html);
+  // As on a full disk: the use can't be written down.
+  chmodSync(path.join(folder, "passkeys"), 0o500);
+  onTestFinished(() => {
+    chmodSync(path.join(folder, "passkeys"), 0o700);
+  });
+  const [first, second] = await Promise.all([
+    answer(token, "allow"),
+    answer(token, "allow"),
+  ]);
+  const third = await answer(token, "allow");
+  for (const { html, status } of [first, second, third]) {
+    assert.equal(status, 403);
+    assert.match(html, /not confirmed for this call/u);
+  }
+  assert.deepEqual(gate.told, []);
+  chmodSync(path.join(folder, "passkeys"), 0o700);
+});
+
+test("a passkey forgotten while an answer is on its way stops that answer", async () => {
+  const { answerSlowly, folder, gate, open } = await world();
+  const shown = await open();
+  const [name = ""] = namesIn(folder);
+  const seen = await answerSlowly(tokenOf(shown.html), "deny", () => {
+    forget(folder, name);
+  });
+  assert.equal(seen.status, 401);
+  assert.deepEqual(gate.told, []);
+});
+
+test("the device is asked to verify its person, for making and for signing", async () => {
+  const { folder, open, post, register } = await world(held, outside);
+  const started = await post("/decide/register", {
+    link: invite(folder, Date.now()),
+    step: "start",
+  });
+  assert.match(
+    started.html,
+    /&quot;userVerification&quot;:&quot;required&quot;/u
+  );
+  assert.match(
+    started.html,
+    /&quot;authenticatorAttachment&quot;:&quot;platform&quot;/u
+  );
+  await register();
+  const shown = await open();
+  assert.match(
+    shown.html,
+    /&quot;userVerification&quot;:&quot;required&quot;/u
+  );
+  assert.match(
+    String(shown.headers["content-security-policy"]),
+    /form-action 'self'; base-uri 'none'; frame-ancestors 'none'$/u
+  );
+});
+
+test("the command names a damaged passkey so it can be forgotten, and refuses an open folder", async () => {
+  const { folder, open, register } = await world(held, outside);
+  await register();
+  const env = {
+    INBOX_DECIDE_SOCKET: path.join(folder, "page.sock"),
+    INBOX_DECIDE_URL: ORIGIN,
+  };
+  const run = async (...args: string[]) =>
+    await Effect.runPromise(passkeyCommand(args, env));
+  const [name = ""] = namesIn(folder);
+  writeFileSync(path.join(folder, "passkeys", `${name}.json`), "{");
+  const shut = await open();
+  assert.equal(shut.status, 503);
+  const [line = ""] = await run("list");
+  assert.ok(line.startsWith(`${name}  can't be read`));
+  await assert.rejects(run("add"), new RegExp(`forget ${name} removes`, "u"));
+  await run("forget", name);
+  const [made = ""] = await run("add");
+  assert.match(made, /\/decide\/register#/u);
+  chmodSync(folder, 0o755);
+  await assert.rejects(run("add"), /closed to everyone else/u);
+  chmodSync(folder, 0o700);
+});
+
+test("a passkey forgotten while its signature is checked proves nothing", async () => {
+  const { device, folder, place, runInside } = await world();
+  const [name = ""] = namesIn(folder);
+  const checked = runInside(() =>
+    Effect.flip(provenBy(place, "AAAA", device.sign("AAAA")))
+  );
+  // The check has read the passkey and waits for the signature.
+  assert.ok(forget(folder, name));
+  const failure = await checked;
+  assert.ok(failure instanceof NotProven);
+});
+
+test("a device that is done first keeps another out that was already being checked", async () => {
+  const { folder, place, runInside } = await world(held, outside);
+  const desk = new SignIn(place, new Sessions());
+  const token = invite(folder, Date.now());
+  const started = await runInside(() =>
+    desk.register(new URLSearchParams({ link: token, step: "start" }))
+  );
+  const finished = runInside(() =>
+    desk.register(
+      new URLSearchParams({
+        proof: phone(ORIGIN).make(askedBy(started.html, "make") ?? ""),
+        step: "make",
+        token: tokenOf(started.html),
+      })
+    )
+  );
+  const first = { added: 1, id: "first", publicKey: "AAAA", synced: false };
+  keep(folder, first, 0);
+  const seen = await finished;
+  assert.match(seen.html, /Another device decides already/u);
+  assert.deepEqual(namesIn(folder), [nameOf("first")]);
+});
+
+test("two answers that say the same count are not both taken", async () => {
+  const { device, post } = await world(held, { counts: true });
+  // Each from a page of its own, as from the device and from a copy of its key.
+  const pages = [
+    await post("/decide", {}, { ...fromBoth, cookie: "" }),
+    await post("/decide", {}, { ...fromBoth, cookie: "" }),
+  ];
+  const entered = await Promise.all(
+    pages.map(
+      async ({ html }) =>
+        await post("/decide/sign-in", {
+          proof: device.sign(askedBy(html, "sign-in") ?? "", { used: 100 }),
+          to: "/decide",
+          token: tokenOf(html),
+        })
+    )
+  );
+  assert.deepEqual(
+    entered.map(({ status }) => status).toSorted((a = 0, b = 0) => a - b),
+    [303, 403]
+  );
 });

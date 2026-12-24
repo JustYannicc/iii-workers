@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { onTestFinished, test } from "vitest";
 
-import { endOld } from "../src/decide/always-end.ts";
+import { endOld, endOldForever } from "../src/decide/always-end.ts";
 import { ago, endOf } from "../src/decide/always-page.ts";
 import { ALWAYS_MS } from "../src/decide/always.ts";
 import type { HeldCall } from "../src/decide/gate.ts";
+import { decisionListener } from "../src/decide/listener.ts";
+import { challengeOf } from "../src/decide/passkey-check.ts";
 import {
   decideWorld,
   fromPage,
@@ -296,4 +301,64 @@ test("the page says until when, before and after the wider answer", async () => 
   );
   assert.match(endOf(0, ALWAYS_MS - 1), />in a moment</u);
   assert.match(endOf(0, ALWAYS_MS - 3 * 60_000), />in 3 minutes</u);
+});
+
+test("the worker ends old approvals from its start and then every minute, whoever opens the page", async () => {
+  const { gate, place, runInside } = await world();
+  const old = { ...granted, granted_at: Date.now() - ALWAYS_MS };
+  gate.always = [old];
+  const ended = Promise.withResolvers<undefined>();
+  gate.onTakenBack = () => {
+    ended.resolve(undefined);
+  };
+  const other = path.join(place.folder, "own", "page.sock");
+  await runInside(() =>
+    Effect.scoped(
+      decisionListener({ ...place, socket: other }).pipe(
+        Effect.andThen(
+          Effect.promise(async () => {
+            await ended.promise;
+          })
+        )
+      )
+    )
+  );
+  assert.deepEqual(gate.always, []);
+  await runInside((key) =>
+    Effect.gen(function* story() {
+      gate.always = [{ ...old, granted_at: -ALWAYS_MS }];
+      yield* Effect.forkScoped(endOldForever(key));
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(gate.always, []);
+      gate.always = [{ ...old, granted_at: -ALWAYS_MS }];
+      yield* TestClock.adjust("58 seconds");
+      assert.equal(gate.always.length, 1);
+      yield* TestClock.adjust("2 seconds");
+      assert.deepEqual(gate.always, []);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  );
+});
+
+test("a wider answer the page never offered is refused, whatever was signed", async () => {
+  const { answer, challengeFor, device, gate, open } = await world();
+  gate.mayAlways = false;
+  const shown = await open();
+  const token = tokenOf(shown.html);
+  assert.ok(!shown.html.includes(ALWAYS));
+  assert.equal(challengeFor(token, "always"), "");
+  // The very signature it would need, worked out by somebody who knows how it is made.
+  const proof = device.sign(challengeOf(token, held, "always"));
+  const seen = await answer(token, "always", undefined, proof);
+  assert.equal(seen.status, 403);
+  const hidden = { ...held, arguments: { note: "password: hunter2hunter2" } };
+  gate.calls = [hidden];
+  const cut = await open();
+  const forced = await answer(
+    tokenOf(cut.html),
+    "allow",
+    undefined,
+    device.sign(challengeOf(tokenOf(cut.html), hidden, "allow"))
+  );
+  assert.equal(forced.status, 403);
+  assert.deepEqual(gate.told, []);
 });
