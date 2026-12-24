@@ -12,7 +12,7 @@ import { send } from "../src/api.ts";
 import type { ApiRequest } from "../src/api.ts";
 import { suites } from "../src/kit.ts";
 import { fillPath } from "../src/path-template.ts";
-import { knowService } from "../src/said.ts";
+import { knowService, sayingOf } from "../src/said.ts";
 import { defaults, settings } from "../src/settings.ts";
 
 const ADDRESS = "someone@example.com";
@@ -233,6 +233,121 @@ test("fillPath encodes {name} as one segment and {name*} segment by segment, and
 });
 
 const RAW_TEMPLATE = "/api/v4/{+raw}";
+const CONTROL_REFUSED = "path-template.control-character";
+/** The phrase a template is refused with, or undefined when it is filled in. */
+const refusedAs = (
+  template: string,
+  params: Readonly<Record<string, string>>
+) => {
+  const filled = fillPath(template, params);
+  return filled.ok ? undefined : sayingOf(filled.said).id;
+};
+
+/** Every character refused, as a caller may write it: C0, DEL, C1, U+2028 and U+2029. */
+const CONTROLS = [
+  ...Array.from({ length: 0x20 }, (_, code) => code),
+  ...Array.from({ length: 0x21 }, (_, at) => 0x7f + at),
+  0x20_28,
+  0x20_29,
+].map((code) => String.fromCodePoint(code));
+
+test("a {name} with a control character is refused, as it is or percent-encoded", () => {
+  for (const character of CONTROLS) {
+    for (const written of [character, encodeURIComponent(character)]) {
+      assert.equal(
+        refusedAs("/a/{x}", { x: `42${written}b` }),
+        CONTROL_REFUSED,
+        JSON.stringify(written)
+      );
+    }
+  }
+});
+
+test("a {name*} with a control character in any segment is refused, as it is or percent-encoded", () => {
+  for (const character of CONTROLS) {
+    for (const written of [character, encodeURIComponent(character)]) {
+      assert.equal(
+        refusedAs("/a/{x*}", { x: `out/a${written}/b.txt` }),
+        CONTROL_REFUSED,
+        JSON.stringify(written)
+      );
+    }
+  }
+});
+
+test("a {+raw} with a control character is refused, as it is or encoded once or twice", () => {
+  for (const character of CONTROLS) {
+    const once = encodeURIComponent(character);
+    for (const written of [character, once, encodeURIComponent(once)]) {
+      assert.equal(
+        refusedAs(RAW_TEMPLATE, { raw: `projects/42${written}b/wikis` }),
+        CONTROL_REFUSED,
+        JSON.stringify(written)
+      );
+    }
+  }
+});
+
+test("a project's id with a second line in it is refused in every form, and the failure does not repeat it", async () => {
+  const id = "42%0Ateam%2Fengine";
+  const requests: ApiRequest[] = [
+    { method: "GET", params: { id }, path: "/projects/{id}" },
+    { method: "GET", params: { id }, path: "/projects/{id*}" },
+    { method: "GET", params: { id }, path: "/projects/{+id}" },
+    {
+      method: "GET",
+      params: { id: "42\nteam/engine" },
+      path: "/projects/{id}",
+    },
+  ];
+  const all = await Promise.all(
+    requests.map(async (request) => await sendOne(request, answered))
+  );
+  for (const sent of all) {
+    assert.ok(Exit.isFailure(sent.exit));
+    const failure = String(sent.exit.cause);
+    assert.match(failure, /Gmail: .*holds a control character/u);
+    assert.doesNotMatch(failure, /team|engine|42/u);
+    assert.deepEqual(sent.urls, [], "nothing was sent");
+  }
+});
+
+test("a control character is found beside a stray %, and in bytes that are no UTF-8", () => {
+  for (const value of ["50%%0A", "%zz%0a", "%C0%8A", "%85", "%C3%A9%85"]) {
+    assert.equal(refusedAs("/a/{x}", { x: value }), CONTROL_REFUSED, value);
+  }
+  // An encoded digit, which a second decoding puts together.
+  assert.equal(refusedAs(RAW_TEMPLATE, { raw: "a/%25%30A" }), CONTROL_REFUSED);
+});
+
+test("names in any script, emoji, spaces and a literal % pass as before", () => {
+  const names = [
+    "Q3 plan (final).md",
+    "Überblick é à",
+    "日本語のファイル",
+    "ملف",
+    "👩‍👩‍👧 family",
+    "non\u00A0breaking",
+    "100%",
+    "100% sure",
+    "%C3%80 %E2%80%A6",
+  ];
+  for (const name of names) {
+    assert.deepEqual(fillPath("/a/{x}", { x: name }), {
+      ok: true,
+      path: `/a/${encodeURIComponent(name)}`,
+    });
+    assert.deepEqual(fillPath("/a/{x*}", { x: `dir/${name}` }), {
+      ok: true,
+      path: `/a/dir/${encodeURIComponent(name)}`,
+    });
+    const raw = encodeURIComponent(name);
+    assert.deepEqual(fillPath(RAW_TEMPLATE, { raw }), {
+      ok: true,
+      path: `/api/v4/${raw}`,
+    });
+  }
+});
 const RAW_VALUE =
   "projects/group%2Fproject/repository/files/lib%2Fclass%2Erb/raw";
 
