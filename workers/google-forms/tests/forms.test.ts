@@ -82,6 +82,11 @@ test("a form is read with its publish state and its items by kind", async () => 
     items: [
       {
         asks: "short_answer",
+        content: {
+          questionItem: {
+            question: { questionId: "q1", required: true, textQuestion: {} },
+          },
+        },
         id: "a1",
         kind: "question",
         question_ids: ["q1"],
@@ -89,14 +94,28 @@ test("a form is read with its publish state and its items by kind", async () => 
       },
       {
         asks: null,
+        content: { pageBreakItem: {} },
         id: "a2",
         kind: "page_break",
         question_ids: [],
         title: "Details",
       },
-      { asks: null, id: "a3", kind: "text", question_ids: [], title: null },
       {
         asks: null,
+        content: { textItem: {} },
+        id: "a3",
+        kind: "text",
+        question_ids: [],
+        title: null,
+      },
+      {
+        asks: null,
+        content: {
+          questionGroupItem: {
+            grid: {},
+            questions: [{ questionId: "g1" }, { questionId: "g2" }],
+          },
+        },
         id: "a4",
         kind: "question_group",
         question_ids: ["g1", "g2"],

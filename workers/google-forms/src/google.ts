@@ -37,6 +37,12 @@ export const GoogleItem = Schema.Struct({
 });
 export type GoogleItem = typeof GoogleItem.Type;
 
+/** An item as Google has it, every field of it: a change hands back what it replaces. */
+export const ItemNow = Schema.Record(Schema.String, Schema.Json).check(
+  Schema.makeFilter(Schema.is(GoogleItem))
+);
+export type ItemNow = typeof ItemNow.Type;
+
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Form
 export const GoogleForm = Schema.Struct({
   formId: Schema.String,
@@ -45,7 +51,7 @@ export const GoogleForm = Schema.Struct({
     documentTitle: Schema.optionalKey(Schema.String),
     title: Schema.optionalKey(Schema.String),
   }),
-  items: Schema.optionalKey(Schema.Array(GoogleItem)),
+  items: Schema.optionalKey(Schema.Array(ItemNow)),
   linkedSheetId: Schema.optionalKey(Schema.String),
   publishSettings: Schema.optionalKey(PublishSettings),
   responderUri: Schema.optionalKey(Schema.String),
@@ -61,17 +67,6 @@ export const GoogleForm = Schema.Struct({
   ),
 });
 export type GoogleForm = typeof GoogleForm.Type;
-
-/** An item as Google has it, every field of it. */
-export const ItemNow = Schema.Record(Schema.String, Schema.Json);
-export type ItemNow = typeof ItemNow.Type;
-
-/** The same form with its items whole, for a change that hands back what it replaces. */
-export const FormNow = Schema.Struct({
-  ...GoogleForm.fields,
-  items: Schema.optionalKey(Schema.Array(ItemNow)),
-});
-export type FormNow = typeof FormNow.Type;
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/setPublishSettings#response-body
 export const SetPublishSettingsAnswer = Schema.Struct({

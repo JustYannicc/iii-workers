@@ -11,14 +11,15 @@ import type {
   Request,
   SectionsNow,
 } from "./contracts/requests.ts";
-import type { FormNow, ItemNow } from "./google.ts";
+import { goneBy, isSameGone } from "./gone.ts";
+import type { GoogleForm, ItemNow } from "./google.ts";
 
 interface OnForm {
   readonly account?: string | undefined;
   readonly id: string;
 }
 
-type Now = FormNow & { readonly revisionId: string };
+type Now = GoogleForm & { readonly revisionId: string };
 
 /** The form, which is a draft: a published one is left to the function that asks. */
 export const draftNow = Effect.fnUntraced(function* draftNow({
@@ -84,7 +85,15 @@ const isAsRead = (request: NamedRequest, item: ItemNow = {}) => {
   );
 };
 
-/** Applies what the person approved, when every item and section it names is what they read. */
+/** Whether an update takes away what the person read that it does, and nothing else. */
+const isGoneAsRead = (request: NamedRequest, item: ItemNow = {}) =>
+  !("updateItem" in request) ||
+  isSameGone(request.gone ?? {}, goneBy(item, request.updateItem.item));
+
+/**
+ * Applies what the person approved, when every item and section it names is what they read, and
+ * nothing goes that it does not name.
+ */
 export const changeAsRead = Effect.fnUntraced(function* changeAsRead(
   { account, id }: OnForm,
   form: Now,
@@ -108,6 +117,10 @@ export const changeAsRead = Effect.fnUntraced(function* changeAsRead(
             (item.title ?? null) === section.title
         )
       )
+  );
+  yield* heldTo(
+    "other_loss",
+    requests.every((request, at) => isGoneAsRead(request, found[at]?.item))
   );
   const answer = yield* apply({
     account,
