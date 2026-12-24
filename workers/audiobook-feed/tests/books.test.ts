@@ -10,9 +10,10 @@ import {
 } from "audible/contracts";
 import { getAccount } from "connect/contracts";
 import { Effect, Layer, Schema } from "effect";
-import { call, implement, serve, testLayer } from "iii-effect";
+import { call, implement, memoryState, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+import { stateSet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
@@ -41,7 +42,7 @@ import {
 } from "../src/contracts.ts";
 import { settings } from "../src/settings.ts";
 import { headObject } from "../src/storage.ts";
-import { SCOPE } from "../src/store.ts";
+import { change, SCOPE } from "../src/store.ts";
 import { syncLive } from "../src/sync.ts";
 
 const defaults = {
@@ -770,20 +771,21 @@ test("an import looks at the book again once storage has answered: a copy begun 
   assert.equal(result.success.books[0]?.status, "copying");
 });
 
+const NEWER = {
+  asin: IMPORTED.asin,
+  files: [{ bucket: "media", key: "other.mp3" }] as const,
+  title: "Another edition",
+};
+
 /** A book imported while a call that looked at it before waits for connect or storage. */
 for (const waits of ["connect", "storage"] as const) {
   test(`a book imported while a call to add it waits for ${waits} stays as it was imported`, async () => {
     const state = world({ stored: new Set(FILES) });
     const { asin } = IMPORTED;
-    const newer = {
-      asin,
-      files: [{ bucket: "media", key: "other.mp3" }] as const,
-      title: "Another edition",
-    };
     const result = await worker(
       state,
       {},
-      call(importBook, newer).pipe(Effect.ignore)
+      call(importBook, NEWER).pipe(Effect.ignore)
     )(
       Effect.gen(function* racing() {
         if (waits === "storage") {
@@ -800,6 +802,78 @@ for (const waits of ["connect", "storage"] as const) {
     assert.equal(state.downloads.size, 0);
   });
 }
+
+for (const waits of ["connect", "storage"] as const) {
+  test(`a book imported and taken out while a call to add it waits for ${waits} keeps its own record`, async () => {
+    const state = world({ stored: new Set(FILES) });
+    const { asin } = IMPORTED;
+    const result = await worker(
+      state,
+      {},
+      call(importBook, NEWER).pipe(
+        Effect.andThen(call(removeBook, { asin })),
+        Effect.ignore
+      )
+    )(
+      Effect.gen(function* racing() {
+        if (waits === "storage") {
+          yield* call(importBook, IMPORTED);
+          yield* call(removeBook, { asin });
+        }
+        state.during = waits;
+        const asked = yield* call(addBook, { asin });
+        const back = yield* call(addBook, { asin });
+        return { asked, back };
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    const { asked, back } = result.success;
+    // Taking it out was the later word: the call that waited changes nothing.
+    assert.equal(asked.status, "skipped");
+    assert.equal(asked.book?.title, NEWER.title);
+    assert.equal(back.status, "ready");
+    assert.equal(back.book?.title, NEWER.title);
+    assert.equal(state.downloads.size, 0);
+  });
+}
+
+test("two calls that make a book's first record at once: the later one starts from the other's", async () => {
+  const asin = "B000000009";
+  const failed = (title: string) => ({
+    asin,
+    status: "failed" as const,
+    title,
+  });
+  const state = memoryState();
+  let raced = false;
+  const services = Layer.provideMerge(
+    keyValueStore({ scope: SCOPE }),
+    testLayer({
+      // Between the look that finds no record and the write of the first one, another call's lands.
+      intercept: ({ functionId }, proceed) =>
+        Effect.suspend(() => {
+          if (functionId === stateSwap.id && !raced) {
+            raced = true;
+            state(stateSet.id, {
+              key: `book/${asin}`,
+              scope: SCOPE,
+              value: JSON.stringify(failed("first")),
+            });
+          }
+          return proceed;
+        }),
+      state,
+    })
+  );
+  const { after, before } = await Effect.runPromise(
+    change(asin, (since) =>
+      failed(`${since?.title ?? "none"}, then second`)
+    ).pipe(Effect.provide(services))
+  );
+  assert.ok(raced);
+  assert.equal(before?.title, "first");
+  assert.equal(after.title, "first, then second");
+});
 
 /** What ends another account's copy: a call that waited for it, or a sync that looks at it again. */
 const ENDS = [

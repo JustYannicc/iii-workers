@@ -27,7 +27,7 @@ import { FeedHasToken, mintToken, revokeToken } from "../src/contracts.ts";
 import { app } from "../src/routes.ts";
 import { settings } from "../src/settings.ts";
 import { presignUrl } from "../src/storage.ts";
-import { keepToken, keptToken, save, SCOPE } from "../src/store.ts";
+import { change, keepToken, keptToken, SCOPE } from "../src/store.ts";
 
 const ASIN = "B0EXAMPLE1";
 const OTHER = "B0EXAMPLE2";
@@ -196,7 +196,9 @@ const services = (state: MemoryState, privateAddress: string) =>
 const feeds = async (privateAddress = "https://localhost:8443") => {
   const state = memoryState();
   const runtime = ManagedRuntime.make(services(state, privateAddress));
-  await runtime.runPromise(Effect.all([save(book(ASIN)), save(book(OTHER))]));
+  await runtime.runPromise(
+    Effect.all([ASIN, OTHER].map((asin) => change(asin, () => book(asin))))
+  );
   const context = await runtime.context();
   const web = HttpRouter.toWebHandler(
     app.pipe(Layer.provide(HttpServer.layerServices))
@@ -402,7 +404,7 @@ test("nothing is served to a request addressed to a public name, or with a publi
 test("a request interrupted before storage answers ends the transfer, and so does an app that stops halfway through the file", async () => {
   const at = await feeds();
   try {
-    await at.run(save(book(ASIN, ["silent", "half"])));
+    await at.run(change(ASIN, () => book(ASIN, ["silent", "half"])));
     const { token } = await at.run(call(mintToken, { asin: ASIN }));
     const audio = `/audiobooks/books/${ASIN}/audio`;
 

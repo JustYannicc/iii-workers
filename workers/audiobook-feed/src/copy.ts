@@ -15,10 +15,10 @@ import type { IIIWorker } from "iii-effect";
 import { CopyFailed } from "./contracts.ts";
 import type { Book, Entry } from "./contracts.ts";
 import { saidOf } from "./copy-said.ts";
-import { hadOf, keeping } from "./kept.ts";
+import { hadOf, haveSame, keeping } from "./kept.ts";
 import { bookFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
-import { change, entry, save } from "./store.ts";
+import { change, entry } from "./store.ts";
 import { accountOf, isFor, startedFor, waitsFor } from "./whose.ts";
 import type { Whose } from "./whose.ts";
 
@@ -48,57 +48,51 @@ export const NOT_ITS_ACCOUNT =
 const ended = (
   asin: string,
   whose: Whose,
-  outcome: (since: Entry) => Entry
-): Effect.Effect<Entry, never, KeyValueStore.KeyValueStore> =>
+  outcome: (since: Entry | undefined) => Entry
+) =>
   change(asin, (since) => {
-    if (since.status === "skipped" && since.book === undefined) {
+    if (since?.status === "skipped" && since.book === undefined) {
       const value = outcome(since);
       return value.status === "ready" ? { ...value, status: "skipped" } : since;
     }
-    return waitsFor(since, whose) ? outcome(since) : since;
-  }).pipe(
-    Effect.flatMap((saved) =>
-      saved === undefined
-        ? Effect.die(new Error("a book being copied has no record"))
-        : Effect.succeed(saved)
-    )
-  );
+    // A copy begins by making a record and none ever goes, so there is one.
+    return since === undefined || waitsFor(since, whose)
+      ? outcome(since)
+      : since;
+  }).pipe(Effect.map(({ after }) => after));
+
+/**
+ * Whether the book was put back, imported or taken out since a call by hand read its record: that
+ * is the later word, and the call copies nothing.
+ */
+const movedOn = (since: Entry | undefined, read: Entry | undefined) =>
+  !haveSame(since, read) ||
+  ((since?.status === "ready" || since?.status === "skipped") &&
+    since.status !== read?.status);
+
+/** Who asks for a copy: a person, by a call that read the book's record, or the worker itself. */
+interface ByHand {
+  readonly read: Entry | undefined;
+}
 
 /**
  * Copy one book for exactly this account and marketplace, or look at its copy under way: ready,
  * still copying, or failed. The record says `copying` before Audible is asked, so nobody takes the
  * book for one nothing happens to. A failure is recorded on the book and returned as CopyFailed.
  * Without an account connect gives an id for, nothing is copied or recorded. A book that was taken
- * out is copied only when `byHand`: a person wants it again.
+ * out is copied only `byHand`, and only while its record is the one that call read.
  */
 export const copy = (
   asin: string,
   wait: number,
   whose: Whose | undefined,
-  { byHand = false }: { readonly byHand?: boolean } = {}
+  byHand?: ByHand
 ) =>
   Effect.gen(function* copying() {
     const log = yield* EvlogLogger;
     const current = yield* settings.get;
     if (whose === undefined) {
       return yield* new CopyFailed({ asin, reason: NO_ACCOUNT_ID });
-    }
-    const known = yield* entry(asin);
-    if (
-      (known?.status === "ready" && isFor(known, whose)) ||
-      (known?.status === "skipped" && !byHand)
-    ) {
-      return withFeed(known, current.privateAddress);
-    }
-    // Another account's copy under way is that account's to finish; a record from before
-    // accounts were kept on it belongs to nobody and is replaced.
-    if (
-      known?.status === "copying" &&
-      known.account_id !== undefined &&
-      !isFor(known, whose)
-    ) {
-      log.set({ copy: { asin, held: "another account's copy is under way" } });
-      return yield* new CopyFailed({ asin, reason: OTHERS_UNDER_WAY });
     }
     const placed = (value: Entry): Entry => ({
       ...value,
@@ -118,8 +112,28 @@ export const copy = (
         }),
         ...keeping(since),
       });
-    if (known?.status !== "copying" || !isFor(known, whose)) {
-      yield* save(trying({ status: "copying" })(known));
+    /** Whether the record is one this copy leaves alone, or looks at instead of beginning. */
+    const isLeft = (since: Entry | undefined) =>
+      since !== undefined &&
+      (((since.status === "ready" || since.status === "copying") &&
+        isFor(since, whose)) ||
+        // Another account's copy under way is that account's to finish; a record from before
+        // accounts were kept on it belongs to nobody and is replaced.
+        (since.status === "copying" && since.account_id !== undefined) ||
+        (byHand === undefined
+          ? since.status === "skipped"
+          : movedOn(since, byHand.read)));
+    const { after: known } = yield* change(asin, (since) =>
+      since !== undefined && isLeft(since)
+        ? since
+        : trying({ status: "copying" })(since)
+    );
+    if (known.status !== "copying") {
+      return withFeed(known, current.privateAddress);
+    }
+    if (!isFor(known, whose)) {
+      log.set({ copy: { asin, held: "another account's copy is under way" } });
+      return yield* new CopyFailed({ asin, reason: OTHERS_UNDER_WAY });
     }
     const answer = yield* call(downloadBook, {
       account: whose.account,
@@ -139,7 +153,7 @@ export const copy = (
         ): Effect.Effect<
           never,
           CallFailed | CopyFailed,
-          KeyValueStore.KeyValueStore
+          IIIWorker | KeyValueStore.KeyValueStore
         > =>
           ended(
             asin,
@@ -238,13 +252,7 @@ export const copyAsked = (
 ) =>
   Effect.gen(function* copyingAsked() {
     const whose = yield* wantedFor(asin, asked, known);
-    // In the feeds since this was asked, by an import or another call: that is the later word.
-    const since = yield* entry(asin);
-    if (since?.status === "ready" && known?.status !== "ready") {
-      const { privateAddress } = yield* settings.get;
-      return withFeed(since, privateAddress);
-    }
-    return yield* copy(asin, wait, whose, { byHand: true });
+    return yield* copy(asin, wait, whose, { read: known });
   });
 
 /**
