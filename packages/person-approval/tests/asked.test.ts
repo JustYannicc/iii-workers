@@ -21,6 +21,7 @@ import {
   line,
   moment,
   nothing,
+  own,
   takesOnly,
 } from "../src/line.ts";
 
@@ -154,7 +155,10 @@ test("a call whose line cannot show all of it is refused, and the person reads t
 const LONG =
   "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345";
 
-const lineOf = () => "Invite";
+const lineOf = () => own("Invite");
+
+const silent = () => "" as const;
+const text = () => "Invite";
 
 test("why no approval helps is in the worker's own words, never the caller's", () => {
   const paid = asked(Invite, lineOf, ({ note, when }) => {
@@ -170,6 +174,14 @@ test("why no approval helps is in the worker's own words, never the caller's", (
   // @ts-expect-error -- a caller's words would stand in the failure.
   const repeats = asked(Invite, lineOf, (input) => input.note);
   assert.equal(repeats.line({ to }), "Invite");
+  const template = ({ to: [who = ""] }: typeof Invite.Type) =>
+    `you cannot invite ${who}` as const;
+  // @ts-expect-error -- nor in a template, which would hold them too.
+  assert.notEqual(asked(Invite, lineOf, template), undefined);
+  // @ts-expect-error -- and a reason says something.
+  assert.notEqual(asked(Invite, lineOf, silent), undefined);
+  // @ts-expect-error -- the line is made of pieces, never a text of its own.
+  assert.notEqual(asked(Invite, text), undefined);
 });
 
 test("a struct with a check of its own is held to that too", () => {
@@ -240,7 +252,7 @@ test("what is all there is taken, and so is anything where the service's own fie
 });
 
 test("the person reads the path too, and what a caller decodes goes back as it came", () => {
-  const party = asked(Party, () => "Invite them");
+  const party = asked(Party, () => own("Invite them"));
   const read = Schema.decodeUnknownSync(party.described);
   assert.equal(
     party.line(read({ guests: [{ ...ada, role: "host" }] })),
@@ -252,6 +264,126 @@ test("the person reads the path too, and what a caller decodes goes back as it c
     const sent = Schema.encodeSync(schema)({ to, when });
     assert.deepEqual(sent, { to, when: "2026-12-12T10:15:00.000Z" });
   }
+});
+
+/** What `takesOnly` and the line of `asked` say of a call, for any schema: refused or not. */
+const saysOf = <I extends object>(
+  schema: Schema.Codec<I, unknown>,
+  sent: Schema.Json
+) => {
+  const taken = Schema.decodeUnknownResult(takesOnly(schema))(sent);
+  const bin = asked(schema, () => own("Empty the bin"));
+  return {
+    line: bin.line(Schema.decodeUnknownSync(bin.described)(sent)),
+    refused:
+      taken._tag === "Failure"
+        ? taken.failure.message.split("\n")[0]
+        : undefined,
+  };
+};
+
+test.each([
+  [
+    "at the top",
+    Schema.Struct({}),
+    { only_older_than: "30 days" },
+    "only_older_than",
+  ],
+  [
+    "inside another",
+    Schema.Struct({ options: Schema.Struct({}) }),
+    { options: { loud: true } },
+    "options.loud",
+  ],
+  [
+    "in a list, or null",
+    Schema.Struct({ all: Schema.Array(Schema.NullOr(Schema.Struct({}))) }),
+    { all: [null, {}, { loud: true }] },
+    "all[2].loud",
+  ],
+  [
+    "given something that is no object",
+    Schema.Struct({ options: Schema.Struct({}) }),
+    { options: "loud" },
+    "options",
+  ],
+] as const)(
+  "a struct without fields takes none: %s",
+  (_where, schema, sent, path) => {
+    assert.deepEqual(saysOf<object>(schema, sent), {
+      line: `This will be refused: it takes no field "${path}"`,
+      refused: `it takes no field ${path}`,
+    });
+  }
+);
+
+test("a call without anything in it is taken by a struct without fields", () => {
+  for (const sent of [{}, { _caller_worker_id: "w1" }]) {
+    assert.deepEqual(saysOf(Schema.Struct({}), sent), {
+      line: "Empty the bin",
+      refused: undefined,
+    });
+  }
+});
+
+const Reminder = Schema.Union([
+  Schema.Struct({
+    notify: Schema.optionalKey(Schema.Boolean),
+    when: Schema.DateTimeUtcFromString,
+  }),
+  Schema.Struct({ when: Schema.String }),
+]);
+
+test("a field is held to the member of a union that the function really reads", () => {
+  assert.deepEqual(saysOf(Reminder, { notify: false, when: "next week" }), {
+    line: 'This will be refused: it takes no field "notify"',
+    refused: "it takes no field notify",
+  });
+  assert.equal(
+    saysOf(Reminder, { notify: false, when: "2026-12-12T10:15:00Z" }).refused,
+    undefined
+  );
+  const Sized = Schema.Struct({
+    size: Schema.Union([
+      Schema.Struct({ by: Schema.FiniteFromString, unit: Schema.String }),
+      Schema.Struct({ by: Schema.String }),
+    ]),
+  });
+  assert.equal(
+    saysOf(Sized, { size: { by: "large", unit: "cm" } }).refused,
+    "it takes no field size.unit"
+  );
+  assert.equal(
+    saysOf(Sized, { size: { by: "12", unit: "cm" } }).refused,
+    undefined
+  );
+});
+
+test("a schema that leaves open which fields a call may have is refused when it is written", () => {
+  const Empty = Schema.Struct({});
+  for (const open of [
+    Schema.Union([Empty, Schema.Struct({ loud: Schema.Boolean })]),
+    Schema.Union([
+      Schema.Struct({ options: Empty, when: Schema.DateTimeUtcFromString }),
+      Schema.Struct({ when: Schema.String }),
+    ]),
+  ]) {
+    const inside = Schema.Struct({ how: open });
+    assert.throws(() => takesOnly(open), /nothing tells which fields/u);
+    assert.throws(() => asked(inside, () => own("Go")), /nothing tells which/u);
+  }
+});
+
+class Booking extends Schema.Class<Booking>("Booking")({
+  seats: Schema.Int,
+}) {}
+
+test("a class says why it refuses a call too", () => {
+  assert.equal(
+    saysOf(Booking, { row: 3, seats: 2 }).line,
+    'This will be refused: it takes no field "row"'
+  );
+  assert.equal(saysOf(Booking, { seats: 2 }).line, "Empty the bin");
 });
 
 test("a part with a name of its own is written out where callers read the contract", () => {
