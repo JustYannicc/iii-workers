@@ -47,7 +47,7 @@ The Atlassian OAuth app is the suite's, set up once as [Jira's README](https://g
 
 ### Later rights
 
-Asked for since a later version, in `MORE_SCOPES` of `src/service.ts`. **Whoever runs the engine ticks them in the Atlassian app first,** at [developer.atlassian.com](https://developer.atlassian.com/console/myapps/) under **Permissions**, before this version runs: [by Atlassian's guide](https://developer.atlassian.com/cloud/oauth/getting-started/implementing-oauth-3lo/) a sign-in may only ask for scopes its app has, so without them nobody could connect Service Management or sign in again. Nothing is reviewed at Atlassian for one's own app.
+Asked for since a later version, in `MORE_SCOPES` of `src/service.ts`. **Whoever runs the engine ticks them in the Atlassian app first,** at [developer.atlassian.com](https://developer.atlassian.com/console/myapps/) under **Permissions**, before this version runs: [by Atlassian's guide](https://developer.atlassian.com/cloud/oauth/getting-started/implementing-oauth-3lo/) a sign-in may only ask for scopes its app has, so without them nobody could connect Service Management or sign in again. An Atlassian account has one sign-in for the suite: while Service Management is on for it, or is ticked for a new one, signing in for Jira or Confluence fails too. An account that is connected already stays as it was. Nothing is reviewed at Atlassian for one's own app.
 
 | Under | Scopes | For |
 | --- | --- | --- |
