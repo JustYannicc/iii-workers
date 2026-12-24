@@ -39,7 +39,7 @@ export const resultCount = Schema.Int.check(
 
 export const settings = defineSettings({
   description:
-    "What exa::web::search, exa::web::answer and exa::pages::read do when the caller does not say, and the most pages one call may ask for.",
+    "How Exa searches, answers and reads pages when a call does not say, and how many pages one call may ask for.",
   schema: Schema.Struct({
     answerModel: withDefault(
       AnswerModel.annotate({
