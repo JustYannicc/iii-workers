@@ -439,56 +439,151 @@ test("a file is told by the message it came in, and stays closed in storage", as
   );
 });
 
-test("a write that needs no approval does not say what a closed chat is called or who is in it", async () => {
-  const world = twoNetworks();
-  const arrange = (
-    who: Caller,
-    room: string,
-    shown: { readonly recipients?: string; readonly to: string }
-  ) =>
-    world.as(who, (sent) =>
-      call(
-        c.chatsArrange,
-        {
-          archived: true,
-          chat: `mix:${room}-1`,
-          from: room === "open" ? "mix:wa" : "mix:tg",
-          network: room === "open" ? "WhatsApp" : "telegram",
-          ...shown,
-        },
-        sent
-      )
+/** What a write to the first chat of `room` shows the person. */
+const shownIn = (room: "closedroom" | "open") =>
+  room === "open"
+    ? {
+        chat: "mix:open-1",
+        from: "mix:wa",
+        network: "WhatsApp",
+        recipients: "Ada (+15550100)",
+        to: "Ada 1",
+      }
+    : {
+        chat: "mix:closedroom-1",
+        from: "mix:tg",
+        network: "telegram",
+        recipients: "Quagga (+15550177)",
+        to: "Zebra club 1",
+      };
+
+test.each(everyone)(
+  "%s cannot arrange a closed chat or mark it unread, right about it or not, so nothing can be guessed",
+  async (_who, who) => {
+    const world = twoNetworks();
+    await world.run(
+      Effect.gen(function* guessing() {
+        const right = shownIn("closedroom");
+        const reasons = new Set<string>();
+        for (const shown of [
+          right,
+          { ...right, to: "a guess" },
+          { ...right, recipients: "a guess" },
+        ]) {
+          for (const write of [
+            world.as(who, (sent) =>
+              call(c.chatsArrange, { ...shown, archived: true }, sent)
+            ),
+            world.as(who, (sent) => call(c.markUnread, shown, sent)),
+          ]) {
+            const refused = yield* Effect.flip(write);
+            assert.ok(refused._tag === "Refused", refused._tag);
+            assert.equal(refused.status, 403);
+            reasons.add(refused.reason);
+            saysNothingClosed(JSON.stringify(refused), world.events);
+          }
+        }
+        assert.equal(reasons.size, 1);
+        // The open one beside it goes on, and still says what it is called.
+        yield* world.as(who, (sent) =>
+          call(c.chatsArrange, { ...shownIn("open"), archived: true }, sent)
+        );
+        const open = yield* Effect.flip(
+          world.as(who, (sent) =>
+            call(c.markUnread, { ...shownIn("open"), to: "a guess" }, sent)
+          )
+        );
+        assert.ok(open._tag === "NotWhatWasShown");
+        assert.equal(open.actual, "Ada 1");
+        // And the console arranges the closed one, and is told what it is called.
+        yield* world.as(CONSOLE, (sent) => call(c.markUnread, right, sent));
+        const told = yield* Effect.flip(
+          world.as(CONSOLE, (sent) =>
+            call(c.markUnread, { ...right, to: "a guess" }, sent)
+          )
+        );
+        assert.ok(told._tag === "NotWhatWasShown");
+        assert.equal(told.actual, "Zebra club 1");
+      })
     );
+  }
+);
+
+test("a write the person approved does not say what a closed chat is called", async () => {
+  const world = twoNetworks();
+  const wrong = { ...shownIn("closedroom"), text: "hi", to: "a guess" };
+  world.gate.allow(c.send, wrong, "s_1");
   await world.run(
-    Effect.gen(function* guessing() {
-      const title = yield* Effect.flip(
-        arrange(AGENT, "closedroom", { to: "a guess" })
+    Effect.gen(function* sending() {
+      const failed = yield* Effect.flip(
+        world.as(AGENT, (sent) => call(c.send, wrong, sent))
       );
-      assert.ok(title._tag === "NotWhatWasShown");
-      assert.equal(title.field, "to");
-      assert.match(title.actual, /not allowed to read telegram/u);
-      saysNothingClosed(JSON.stringify(title), world.events, CLOSED_WORDS);
-      const people = yield* Effect.flip(
-        arrange(OUTSIDERS["another worker"], "closedroom", {
-          recipients: "a guess",
-          to: "zebra club 1",
-        })
+      assert.ok(failed._tag === "NotWhatWasShown", failed._tag);
+      assert.equal(failed.field, "to");
+      assert.match(failed.actual, /not allowed to read telegram/u);
+      saysNothingClosed(JSON.stringify(failed), world.events, CLOSED_WORDS);
+    })
+  );
+});
+
+/** Forwards a message of the first chat of `from` into the open one. */
+const forwarding = (from: "closedroom" | "open") => ({
+  ...shownIn("open"),
+  from_chat: `mix:${from}-1`,
+  message: `${from}-1-m1`,
+});
+
+test("no write carries a file or a message out of a closed chat, though the person approved it", async () => {
+  const world = twoNetworks();
+  const reached = (suffix: string) =>
+    world.asked.filter(({ id }) => id.endsWith(suffix)).length;
+  await world.run(
+    Effect.gen(function* carrying() {
+      // Read in the console, a closed chat's photo lies in the bucket writes send from.
+      yield* world.as(CONSOLE, (sent) =>
+        call(c.chatsGet, { chat: "mix:closedroom-1" }, sent)
       );
-      assert.ok(people._tag === "NotWhatWasShown");
-      assert.equal(people.field, "recipients");
-      saysNothingClosed(JSON.stringify(people), world.events, CLOSED_WORDS);
-      // An open chat still says what it is called, so the call can be put right.
-      const open = yield* Effect.flip(
-        arrange(AGENT, "open", { to: "a guess" })
+      const secret = yield* world.as(CONSOLE, (sent) =>
+        call(c.attachmentsGet, { attachment: "mix:closedroom-1/file" }, sent)
       );
-      assert.ok(open._tag === "NotWhatWasShown");
-      assert.equal(open.actual, "Ada 1");
-      // And the console is told for the closed one.
-      const told = yield* Effect.flip(
-        arrange(CONSOLE, "closedroom", { to: "a guess" })
+      const attach = (etag: string, key = secret.file.key) => ({
+        ...shownIn("open"),
+        attachment: {
+          file: { bucket: "messages", etag, key },
+          file_name: "holiday.png",
+          mime_type: "image/png",
+          size_bytes: 4,
+        },
+      });
+      // Neither with the file as it is, nor with a guess that would be put right.
+      for (const input of [attach("e1"), attach("a guess")]) {
+        world.gate.allow(c.send, input, "s_1");
+        const refused = yield* Effect.flip(
+          world.as(AGENT, (sent) => call(c.send, input, sent))
+        );
+        assert.ok(refused._tag === "Refused", refused._tag);
+        assert.match(refused.reason, /not allowed to read telegram/iu);
+        saysNothingClosed(JSON.stringify(refused), world.events);
+      }
+      assert.equal(reached("::send"), 0);
+      // A file nobody received in a chat is sent as before.
+      world.objects.set("messages/plan.png", "image/png");
+      const plan = attach("e1", "plan.png");
+      world.gate.allow(c.send, plan, "s_1");
+      yield* world.as(AGENT, (sent) => call(c.send, plan, sent));
+      assert.equal(reached("::send"), 1);
+
+      const out = forwarding("closedroom");
+      world.gate.allow(c.forward, out, "s_1");
+      const kept = yield* Effect.flip(
+        world.as(AGENT, (sent) => call(c.forward, out, sent))
       );
-      assert.ok(told._tag === "NotWhatWasShown");
-      assert.equal(told.actual, "Zebra club 1");
+      assert.ok(kept._tag === "Refused", kept._tag);
+      assert.equal(reached("::forward"), 0);
+      const within = forwarding("open");
+      world.gate.allow(c.forward, within, "s_1");
+      yield* world.as(AGENT, (sent) => call(c.forward, within, sent));
+      assert.equal(reached("::forward"), 1);
     })
   );
 });

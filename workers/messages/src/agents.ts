@@ -1,14 +1,14 @@
 // Which networks agents may read, and whether this call may read the others. Whoever runs the
 // engine decides per network (the setting `agentsMayRead`). A network switched off is closed: the
-// hub gives its chats, messages, people and files only to itself and to a console page whose call
-// carries no harness session. Every other caller is refused, other workers and the command line
+// hub gives its chats, messages, people and files only to a console page whose call carries no
+// harness session. Every other caller is refused, other workers and the command line
 // included, since an agent can come through them and the engine names only the last caller.
 //
 // It fails closed: a call the engine names no caller for is refused, a network without a name is
 // closed, and until the stored settings have been read once every network is, because the
 // defaults may be looser than what was stored.
 import { Effect, Predicate } from "effect";
-import { appCaller, CurrentInvocation } from "iii-effect";
+import { CONSOLE_PREFIX, CurrentInvocation } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { NotWhatWasShown, Refused } from "./model.ts";
@@ -48,12 +48,15 @@ export interface Reader {
   readonly why: (network: string) => string;
 }
 
-/** Whether the call is the hub's own or a console page's, and no agent's session made it. */
+/**
+ * Whether the call is a console page's, and no agent's session made it. The hub never reads through
+ * its own functions, so a worker under its name is not trusted either.
+ */
 const trusted = Effect.gen(function* asking() {
   const invocation = yield* CurrentInvocation;
   const worker = invocation?.caller?.worker ?? "";
   return (
-    appCaller(manifest.name)(worker) &&
+    worker.startsWith(CONSOLE_PREFIX) &&
     // The mark alone counts, whatever it holds: a session that does not read is no person.
     !Predicate.hasProperty(invocation?.metadata, HARNESS_SESSION)
   );

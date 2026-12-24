@@ -18,6 +18,7 @@ import {
   testLayer,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { engineInfo, GateStandIn } from "person-approval/testing";
 import { onTestFinished } from "vitest";
 
 import { backendContracts } from "../../src/backend.ts";
@@ -29,7 +30,7 @@ import { Refused } from "../../src/model.ts";
 import type { Chat, Message, Person } from "../../src/model.ts";
 import { settings } from "../../src/settings.ts";
 import type { Settings } from "../../src/settings.ts";
-import { headObject, putObject } from "../../src/storage.ts";
+import { getObject, headObject, putObject } from "../../src/storage.ts";
 import { postgresInMemory } from "./postgres.ts";
 
 /** Anything of a Telegram chat: its ids, title, people, words and files. */
@@ -56,6 +57,7 @@ export const OUTSIDERS = {
     worker: "browser:k3j2",
   },
   "an agent": AGENT,
+  "a worker under the hub's own name": { worker: "messages" },
   "another worker": { worker: "reader" },
   "the command line": { worker: "iii-cli:call" },
 } satisfies Record<string, Caller>;
@@ -322,6 +324,17 @@ export const twoNetworks = (options: Options = {}) => {
         )
       ),
       implement(
+        b.send,
+        answering(b.send.id, (input: { readonly chat: string }) => ({
+          chat: input.chat,
+          message: "sent-1",
+        }))
+      ),
+      implement(
+        b.forward,
+        answering(b.forward.id, () => ({ done: true as const }))
+      ),
+      implement(
         b.arrange,
         answering(b.arrange.id, () => ({ done: true as const }))
       ),
@@ -337,6 +350,8 @@ export const twoNetworks = (options: Options = {}) => {
     onTestFinished(database.close);
   }
   const objects = new Map<string, string>();
+  /** approval-gate with receipts, standing in: what the person allowed, call by call. */
+  const gate = new GateStandIn();
   const others = Layer.mergeAll(
     serve(
       implement(listFunctions, () =>
@@ -361,6 +376,11 @@ export const twoNetworks = (options: Options = {}) => {
           Effect.map((content_type) => ({ content_type, etag: "e1", size: 4 }))
         )
       ),
+      implement(getObject, () =>
+        Effect.succeed({ body_base64: "AQIDBA==", etag: "e1" })
+      ),
+      gate.consume,
+      engineInfo(true),
       ...backendOf("mix", ["wa", "tg"]),
       ...backendOf("solo", ["sig"])
     ),
@@ -467,7 +487,17 @@ export const twoNetworks = (options: Options = {}) => {
       );
     });
 
-  return { as, asked, events, forgetNetworks, now, objects, run, store };
+  return {
+    as,
+    asked,
+    events,
+    forgetNetworks,
+    gate,
+    now,
+    objects,
+    run,
+    store,
+  };
 };
 
 const CURSOR = /"(?:cursor|newer|older)":"(?<cursor>[\w-]+)"/gu;

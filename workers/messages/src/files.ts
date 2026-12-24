@@ -102,6 +102,31 @@ export const fileIn = (file: typeof StoredFile.Type) =>
     };
   });
 
+/** Segments a storage may read as another key than the one written. */
+const ODD = new Set(["", ".", ".."]);
+
+/**
+ * Refuses what storage has of a file received on a network closed to the call. A received file
+ * whose folder names no network (the hub did not know it when it was fetched) is refused too; a
+ * file that messages::attachments::get did not put there is no chat's, and passes.
+ */
+export const mayReadFile = ({ bucket, key }: typeof StoredFile.Type) =>
+  Effect.gen(function* checking() {
+    const { attachments } = yield* Buckets;
+    const segments = key.split("/");
+    const received =
+      Option.contains(attachments, bucket) &&
+      (key.startsWith(ATTACHMENTS) || segments.some((each) => ODD.has(each)));
+    if ((yield* reader).all || !received) {
+      return;
+    }
+    const [, folder = "", ...file] = segments;
+    const named = file.length === 1 ? NETWORK_IN.get(folder) : undefined;
+    yield* named === undefined
+      ? unchecked("fetch it again with messages::attachments::get")
+      : mayRead(named);
+  });
+
 /**
  * The bytes of a file a write sends, as a backend takes them: only from a bucket the hub's
  * environment names, only up to mostFileMegabytes, and only when storage has it at the etag, type
@@ -115,6 +140,9 @@ export const bytesOf = (shown: typeof FileShown.Type, field: string) =>
     const where = { bucket, key };
     const id = `${bucket}/${key}`;
     yield* sendable(bucket);
+    // A file received on a network closed to the call would leave it for another chat, and what
+    // storage has in place of a wrong etag, type or size would be said below.
+    yield* mayReadFile(shown.file);
     // A file said to be too large is refused before it is read.
     if (shown.size_bytes > most) {
       return yield* tooLarge(shown.size_bytes, most);
@@ -154,31 +182,6 @@ export const bytesOf = (shown: typeof FileShown.Type, field: string) =>
       file_name: shown.file_name,
       mime_type: shown.mime_type,
     };
-  });
-
-/** Segments a storage may read as another key than the one written. */
-const ODD = new Set(["", ".", ".."]);
-
-/**
- * Refuses what storage has of a file received on a network closed to the call. A received file
- * whose folder names no network (the hub did not know it when it was fetched) is refused too; a
- * file that messages::attachments::get did not put there is no chat's, and passes.
- */
-export const mayReadFile = ({ bucket, key }: typeof StoredFile.Type) =>
-  Effect.gen(function* checking() {
-    const { attachments } = yield* Buckets;
-    const segments = key.split("/");
-    const received =
-      Option.contains(attachments, bucket) &&
-      (key.startsWith(ATTACHMENTS) || segments.some((each) => ODD.has(each)));
-    if ((yield* reader).all || !received) {
-      return;
-    }
-    const [, folder = "", ...file] = segments;
-    const named = file.length === 1 ? NETWORK_IN.get(folder) : undefined;
-    yield* named === undefined
-      ? unchecked("fetch it again with messages::attachments::get")
-      : mayRead(named);
   });
 
 /** The bucket messages::attachments::get puts files into, refused when none is named. */

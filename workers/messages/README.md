@@ -79,7 +79,9 @@ Entry `default-messages` in the default Compose namespace (`messages` when start
 
 ## Networks agents may read
 
-The setting `agentsMayRead` holds one switch per network. A network whose switch is off is **closed**: the hub gives its chats, messages, people and files only to a console page, and refuses everyone else, other workers and the command line (`iii call`) included, because an agent can come through them and the engine names only the last caller. A console page whose call carries an agent's session is refused too. For a network that is on, nothing changes for anyone.
+The setting `agentsMayRead` holds one switch per network. A network whose switch is off is **closed**: the hub gives its chats, messages, people and files only to a console page, and refuses everyone else, other workers and the command line (`iii call`) included, because an agent can come through them and the engine names only the last caller. A console page whose call carries an agent's session is refused too. The console is known by the name it connects under (`browser:…`), which nothing reserves: a worker that sets out to pose as a page passes.
+
+A network that is on is read by everyone, as if there were no switch, with three differences while any other switch is off, connected or not. A file of a chat is handed out only once the hub knows its network, so after a restart with the history off its message has to be read again first. A file put into storage before the hub kept a folder per network is refused until it is fetched again. And a listing asks the backend for its accounts first, so it needs that answer too.
 
 | Switch | Default | Decides for |
 | --- | --- | --- |
@@ -99,14 +101,17 @@ What each function does for a closed network, when the caller is not the console
 | `messages::chats::list`, `messages::search`, `messages::chats::own`, `messages::chats::own-candidates` | Leaves it out and names it in `networks_left_out` |
 | `messages::attachments::get` | Refused the same way. An attachment's id does not say which chat it is in: the hub knows from the read that handed it out, or from the history |
 | `messages::files::get` | Refused for a file `messages::attachments::get` put into storage from a closed network |
-| Every write | Goes on as before, on the person's approval. When what it shows is not what the network has, `NotWhatWasShown` names the field and does not say what the network has instead |
-| `messages::accounts::list`, `messages::backends::list`, `messages::on-message` | As before: which accounts exist, and ids |
+| `messages::chats::arrange`, `messages::chats::mark-unread` | Refused the same way: they need no approval, so a caller could try titles until one is right |
+| A write that sends a file received on it (`messages::send`, `messages::stories::post`, `messages::profile::update`), or `messages::forward` out of one of its chats | Refused, though the person approved it |
+| Every other write | Goes on as before, on the person's approval. When what it shows is not what the network has, `NotWhatWasShown` names the field and does not say what the network has instead |
+| `messages::accounts::list`, `messages::backends::list` | As before: which accounts exist, each with the person's own name, number or handle on it |
+| `messages::on-message` | As before: ids, times and whether the person sent it |
 
 **When the hub cannot tell** which network something is on, because its backend does not answer or does not list the account, it treats it as closed and says that it could not check: a read fails with `Refused`, a listing names the backend under `unanswered`. This is so for an attachment too, when the hub has not read its message since it started and the history does not hold it: read the message with `messages::get`, then ask for the file again.
 
 **Paging.** What is left out is left out before a page is cut, so no page is short, repeated or ended early by it. A backend with both open and closed networks is asked for each open account alone, so `limit` counts per account there. A `messages::chats::list` or `messages::search` cursor that pages everything a backend has is refused with `BadId` once one of its networks is closed: start again without it. With the history off, a search looks on for up to ten more backend pages to fill its own; past that, a page can be short and say there is more.
 
-The history goes on storing a closed network's messages, and `messages::on-message` goes on being raised for them, with ids only. The switch is held here, in the hub. It does not reach what an agent read before the network was switched off, a message the person allowed to be forwarded into an open chat, or a worker that reads the `database` or `storage` worker directly.
+The history goes on storing a closed network's messages, and `messages::on-message` goes on being raised for them, with ids only. The switch is held here, in the hub. It does not reach what an agent read before the network was switched off, or a worker that reads the `database` or `storage` worker directly.
 
 ## Functions
 
