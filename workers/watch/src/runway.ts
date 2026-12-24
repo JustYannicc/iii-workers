@@ -513,22 +513,23 @@ const allocate = (routes: readonly Limit[][]) => {
   };
 };
 
-// The weekly-only work that has another account to go to, by its group. What
-// it would cost there is unknown, so finding no place for it now proves no
-// lack of capacity. Balances decide, since an idle account can serve too.
+// Work of the accounts without a shorter limit may have no place now while
+// another account has capacity left. What it would cost there is unknown, so
+// this proves no lack of capacity. Balances decide, since an idle account can
+// serve too.
 const servedElsewhere = (
   routes: readonly RouteReading[],
-  { separate }: Pick<ReturnType<typeof estimateBurn>, "separate">
+  balances: ReadonlyMap<string, Balance>,
+  { separate }: Pick<ReturnType<typeof estimateBurn>, "separate">,
+  blocked: string
 ) =>
-  new Set(
-    routes.flatMap((r) =>
+  routes.some(
+    (r) =>
       separate.has(r.model) &&
+      weeklyKey(r.model) === blocked &&
       !weeklyOnly(r) &&
       canAllocate(r) &&
-      r.windows.every((w) => w.remaining > w.reserved)
-        ? [weeklyKey(r.model)]
-        : []
-    )
+      r.windows.every((w) => (balances.get(w.bucket)?.left ?? 0) > 0)
   );
 
 const simulate = (
@@ -541,8 +542,8 @@ const simulate = (
     return;
   }
   const { balances, groups } = inventory;
-  const elsewhere = servedElsewhere(routes, burn);
   const unplaced = new Set<string>();
+  let uncertain = false;
   const nextResetAt = Math.min(...[...balances.values()].map((b) => b.reset));
   for (let offset = minute; offset <= horizon; offset += minute) {
     const at = now + offset;
@@ -559,18 +560,22 @@ const simulate = (
     }
     for (const [key, alternatives] of groups) {
       const gap = allocate(alternatives);
-      if (!gap || unplaced.has(key)) {
+      if (!gap) {
+        // A refill gave this work a place again. Follow it from here.
+        unplaced.delete(key);
         continue;
       }
-      if (offset === minute && elsewhere.has(key)) {
+      if (offset === minute && servedElsewhere(routes, balances, burn, key)) {
         // Other work can still run out, and does so at a known rate.
         unplaced.add(key);
-        continue;
+        uncertain = true;
       }
-      return { ...gap, exhaustionAt: at };
+      if (!unplaced.has(key)) {
+        return { ...gap, exhaustionAt: at };
+      }
     }
   }
-  return unplaced.size > 0
+  return uncertain
     ? undefined
     : { exhaustionAt: null, nextResetAt, deficit: null, unit: null };
 };

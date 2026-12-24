@@ -344,6 +344,8 @@ type Use = Plan & {
   readonly rate: number;
   readonly model?: string;
   readonly paused?: boolean;
+  /** Minutes until every limit of the account refills. */
+  readonly refill?: number;
 };
 const after = (provider: Provider, uses: readonly Use[]) => {
   const at = start + 2 * hour;
@@ -351,11 +353,17 @@ const after = (provider: Provider, uses: readonly Use[]) => {
     const time = at - (60 - i) * minute;
     return sample(
       time,
-      uses.map(({ left, rate, model = "one", paused, ...plan }) => ({
-        ...holding(provider, plan, time, left + (60 - i) * rate),
-        model,
-        healthy: paused !== true || i < 60,
-      }))
+      uses.map(({ left, rate, model = "one", paused, refill, ...plan }) => {
+        const row = holding(provider, plan, time, left + (60 - i) * rate);
+        return {
+          ...row,
+          model,
+          healthy: paused !== true || i < 60,
+          windows: row.windows.map((w) =>
+            refill === undefined ? w : { ...w, resetAt: at + refill * minute }
+          ),
+        };
+      })
     );
   });
   const { state, exhaustionAt } = forecast(provider, history, at);
@@ -381,6 +389,30 @@ test.each(
     assert.deepEqual(beside(10, 1), ["low", 11]);
     assert.equal(beside(0, 1)[0], "exhausted");
     assert.equal(beside(0, 0)[0], "exhausted");
+  }
+);
+
+test.each(providers)(
+  "%s work that finds a place again after a refill is followed from there",
+  (provider) => {
+    const idle = { ...both, left: 9000, rate: 1 };
+    const dry = (rate: number) =>
+      after(provider, [idle, { ...weekly, left: 0, rate, refill: 30 }]);
+    // 10,000 at 50 a minute from the thirtieth minute on.
+    assert.deepEqual(dry(50), ["low", 230]);
+    // It lasts, but there is still no place for the work now.
+    assert.deepEqual(dry(1), ["learning", null]);
+  }
+);
+
+test.each(providers)(
+  "%s accounts that all run out within a minute are exhausted",
+  (provider) => {
+    const uses: Use[] = [
+      { ...both, left: 3, rate: 5 },
+      { ...weekly, left: 3, rate: 4 },
+    ];
+    assert.equal(after(provider, uses)[0], "exhausted");
   }
 );
 
