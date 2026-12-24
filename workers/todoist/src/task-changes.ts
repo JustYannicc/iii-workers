@@ -106,7 +106,7 @@ export const describeAssignTaskLive = implementDescription(
       ? fitted(
           (most) =>
             assignee === null
-              ? `Take the Todoist task ${quoted(task_now, most)} from whoever has it. Todoist may tell whoever made it`
+              ? `Take the Todoist task ${quoted(task_now, most)} from whoever has it. Todoist may tell whoever has or made it`
               : `Assign the Todoist task ${quoted(task_now, most)} to ${whole(assignee.name)}, ${whole(assignee.email)}. Todoist tells them, and maybe whoever made it`,
           account,
           id
