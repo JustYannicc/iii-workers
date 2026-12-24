@@ -6,7 +6,7 @@ import { heldTo } from "google-suite/asking";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { theFileNow } from "./as-read.ts";
+import { theFileNow, theOwnerNow } from "./as-read.ts";
 import {
   createPermission,
   deletePermission,
@@ -17,7 +17,7 @@ import {
   resolveAccessProposal,
   updatePermission,
 } from "./contracts.ts";
-import { ask, at, below, fileAt, note } from "./drive.ts";
+import { ask, at, below, note } from "./drive.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions#Permission
 const FIELDS =
@@ -117,6 +117,17 @@ export const getPermissionLive = implement(getPermission, (input) =>
   )
 );
 
+/** The file or shared drive a permission is on, once it is what the person read. */
+const theSharedNow = Effect.fnUntraced(function* theSharedNow(
+  input: Parameters<typeof theFileNow>[0] & { readonly is_drive?: true }
+) {
+  const seen = yield* theFileNow(input);
+  yield* heldTo(
+    "whether it is a shared drive",
+    (seen.driveId === seen.id) === (input.is_drive === true)
+  );
+});
+
 /** Whose a permission is, as the calls that ask name it. */
 const whose = (found: typeof GooglePermission.Type) =>
   found.type === "anyone"
@@ -148,36 +159,6 @@ const thePermissionNow = Effect.fnUntraced(function* thePermissionNow(input: {
   return found;
 });
 
-/** Holds a file that is given away to the owner the person read. */
-const theOwnerNow = Effect.fnUntraced(function* theOwnerNow(input: {
-  readonly account?: string;
-  readonly file_id: string;
-  readonly owner_now?: string;
-}) {
-  if (input.owner_now === undefined) {
-    return yield* Effect.void;
-  }
-  const { owners = [] } = yield* ask(
-    Schema.Struct({
-      owners: Schema.optionalKey(
-        Schema.Array(
-          Schema.Struct({ emailAddress: Schema.optionalKey(Schema.String) })
-        )
-      ),
-    }),
-    {
-      account: input.account,
-      method: "GET",
-      ...fileAt(input.file_id),
-      query: { fields: "owners(emailAddress)", supportsAllDrives: true },
-    }
-  );
-  return yield* heldTo(
-    "who owns it",
-    owners.length === 1 && owners[0]?.emailAddress === input.owner_now
-  );
-});
-
 /** Whether two times are the same moment, or neither is there. */
 const sameTime = (one: string | null, other: string | null) =>
   one === null || other === null
@@ -188,7 +169,7 @@ const sameTime = (one: string | null, other: string | null) =>
 export const createPermissionLive = implement(createPermission, (input) =>
   Effect.gen(function* asked() {
     yield* requirePersonApproval(createPermission);
-    yield* theFileNow(input);
+    yield* theSharedNow(input);
     yield* theOwnerNow(input);
     return yield* ask(GooglePermission, {
       account: input.account,
@@ -220,7 +201,7 @@ export const createPermissionLive = implement(createPermission, (input) =>
 export const updatePermissionLive = implement(updatePermission, (input) =>
   Effect.gen(function* asked() {
     yield* requirePersonApproval(updatePermission);
-    yield* theFileNow(input);
+    yield* theSharedNow(input);
     const now = yield* thePermissionNow(input);
     yield* heldTo(
       "when it ends now",
@@ -252,7 +233,7 @@ export const updatePermissionLive = implement(updatePermission, (input) =>
 export const deletePermissionLive = implement(deletePermission, (input) =>
   Effect.gen(function* asked() {
     yield* requirePersonApproval(deletePermission);
-    yield* theFileNow(input);
+    yield* theSharedNow(input);
     yield* thePermissionNow(input);
     return yield* ask(Schema.Unknown, {
       account: input.account,

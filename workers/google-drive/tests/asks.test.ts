@@ -25,7 +25,7 @@ import {
   PDF,
   THERE,
 } from "./approvals.ts";
-import type { Said } from "./approvals.ts";
+import type { Said, There } from "./approvals.ts";
 
 const LONG = "Road trip ".repeat(20);
 const AT = "2026-12-24T17:00:00Z";
@@ -59,11 +59,13 @@ const permission = { ...onFile, id: "p1", role_now: "reader", whom: BO };
 const aPermission = {
   ...file,
   id: KNOWN_BY_ITS_NAME,
+  is_drive: [{ is_drive: true as const }],
   role_now: [{ role_now: "commenter" }],
   whom: [{ whom: ADA }, { whom: "anyone" }],
 };
 const otherPermission = [
   ...otherFile,
+  { is_drive: true as const },
   { role_now: "writer" },
   { whom: ADA },
   { whom: "" },
@@ -115,7 +117,7 @@ const answers: readonly Case[] = (
     elsewhere: otherApproval,
     input: approval,
     keeps: NAME,
-    line: `${says} "${ADA}" for the Drive file "report.pdf", saying "Fine". ${then}Who asked and every reviewer get an email. As default account`,
+    line: `${says} "${ADA}" for the Drive file "report.pdf", saying "Fine". ${then}Who asked and every reviewer who can open it get an email. As default account`,
     samples: {
       ...anApproval,
       message: [{ message: "No" }, { message: undefined }],
@@ -133,7 +135,7 @@ const sharing: readonly Case[] = [
       type: "user",
     },
     crowd: { message: LONG },
-    elsewhere: otherFile,
+    elsewhere: [...otherFile, { is_drive: true }],
     input: {
       ...onFile,
       email: BO,
@@ -143,7 +145,7 @@ const sharing: readonly Case[] = [
       type: "user",
     },
     keeps: NAME,
-    line: `Let "${BO}" edit, until ${AT}: the Drive file "report.pdf". They get an email saying "Have a look". As default account`,
+    line: `Let "${BO}" edit (and share, unless that is off), until ${AT}: the Drive file "report.pdf". They get an email saying "Have a look". As default account`,
     samples: {
       ...file,
       allow_discovery: [true, false].map((allow_discovery) => ({
@@ -165,6 +167,7 @@ const sharing: readonly Case[] = [
       ],
       email: [{ email: ADA }],
       expires_at: [{ expires_at: undefined }, { expires_at: MADE_AT }],
+      is_drive: [{ is_drive: true }],
       message: [{ message: "Look" }, { message: undefined }],
       notify: [{ message: undefined, notify: false }],
       role: [
@@ -187,7 +190,7 @@ const sharing: readonly Case[] = [
     elsewhere: [...otherPermission, { expires_now: null }, { expires_now: AT }],
     input: { ...permission, expires_at: AT, expires_now: ENDS, role: "writer" },
     keeps: NAME,
-    line: `Change what "${BO}" may do with the Drive file "report.pdf": read now, until ${ENDS}; edit then, until ${AT}. As default account`,
+    line: `Change what "${BO}" may do with the Drive file "report.pdf": read now, until ${ENDS}; edit (and share, unless that is off) then, until ${AT}. As default account`,
     samples: {
       ...aPermission,
       expires_at: [{ expires_at: undefined }, { expires_at: MADE_AT }],
@@ -262,7 +265,7 @@ const approvals: readonly Case[] = [
       reviewers: [BO],
     },
     keeps: NAME,
-    line: `Ask "${BO}" to approve the Drive file "report.pdf" by ${AT}, locked against edits from now on, an edit takes back approvals given, locked once all approved, saying "By Friday". They get an email. As default account`,
+    line: `Ask "${BO}" to approve the Drive file "report.pdf" by ${AT}, locked until an editor unlocks it, an edit undoes approvals, the last yes locks it, saying "By Friday". Who can open it gets an email. As default account`,
     samples: {
       ...file,
       due_at: [{ due_at: MADE_AT }, { due_at: undefined }],
@@ -279,7 +282,7 @@ const approvals: readonly Case[] = [
     elsewhere: otherApproval,
     input: approval,
     keeps: NAME,
-    line: `Comment "Fine" on the approval asked by "${ADA}" for the Drive file "report.pdf". Who asked and every reviewer get an email. As default account`,
+    line: `Comment "Fine" on the approval asked by "${ADA}" for the Drive file "report.pdf". Who asked and every reviewer who can open it get an email. As default account`,
     samples: { ...anApproval, message: [{ message: "No" }] },
   }),
   one(contracts.reassignApproval, contracts.describeReassignApproval, {
@@ -298,7 +301,7 @@ const approvals: readonly Case[] = [
       replace: [{ from: BO, to: "di@example.com" }],
     },
     keeps: NAME,
-    line: `In the approval asked by "${ADA}" for the Drive file "report.pdf": ask "${ADA}" too, ask "di@example.com" instead of "${BO}", saying "Fine". Who asked and every reviewer get an email. As default account`,
+    line: `In the approval asked by "${ADA}" for the Drive file "report.pdf": ask "${ADA}" too, ask "di@example.com" instead of "${BO}", saying "Fine". Who asked and every reviewer who can open it get an email. As default account`,
     nested: {
       from: [{ replace: [{ from: ADA, to: "di@example.com" }] }],
       to: [{ replace: [{ from: BO, to: "ed@example.com" }] }],
@@ -463,7 +466,7 @@ const versions: readonly Case[] = [
     elsewhere: otherVersion,
     input: version,
     keeps: NAME,
-    line: `Put the version of ${MADE_AT} back as the newest of the Drive file "report.pdf", for everyone who can open it. Drive keeps the one before for 30 days. As default account`,
+    line: `Put the version of ${MADE_AT} back as the newest of the Drive file "report.pdf", for everyone who can open it. Drive keeps the one before for up to 30 days. As default account`,
     samples: aVersion,
   }),
   one(contracts.deleteRevision, contracts.describeDeleteRevision, {
@@ -515,8 +518,8 @@ const files: readonly Case[] = [
       target_name: "Garden plans",
       type: "shortcut",
     },
-    keeps: /"Budget", to "Garden plans", into the Drive folder "Team"/u,
-    line: 'Put a shortcut called "Budget", to "Garden plans", into the Drive folder "Team", for everyone who has that folder, described as "For all". As default account',
+    keeps: /"Budget", to "Garden plans", .*into the Drive folder "Team"/u,
+    line: 'Put a shortcut called "Budget", to "Garden plans", described as "For all", into the Drive folder "Team", for everyone there; in a shared drive, that owns it. As default account',
     nested: { id: KNOWN_BY_ITS_NAME },
     samples: {
       account,
@@ -556,13 +559,13 @@ const files: readonly Case[] = [
       to_folder: TEAM,
     },
     keeps: NAME,
-    line: 'For the Drive file "report.pdf": move it from "Plans" to "Team": that folder\'s people get it, the old one\'s may lose it. As default account',
+    line: 'Move the Drive file "report.pdf" from "Plans" to "Team". People with the new folder get it, with the old one may lose it. As default account',
     nested: { id: KNOWN_BY_ITS_NAME, name: KNOWN_BY_ITS_NAME },
     samples: {
       ...file,
       editors_can_share: [
-        { editors_can_share: true },
-        { editors_can_share: false },
+        { ...stays, editors_can_share: true },
+        { ...stays, editors_can_share: false },
       ],
       from_folder: [{ from_folder: "Old" }, { from_folder: null }],
       lock_reason: [{ ...stays, lock_reason: "Final", locked: true }],
@@ -578,7 +581,12 @@ const files: readonly Case[] = [
         { from_drive: "Family" },
         { from_drive: "Family", to_drive: "Team" },
       ],
-      to_drive: [{ to_drive: "Team" }, { to_drive: "Family" }],
+      owner_now: [{ owner_now: BO, to_drive: "Team" }],
+      to_drive: [
+        { to_drive: "Team" },
+        { to_drive: "Family" },
+        { to_drive: null },
+      ],
       restorable: [
         { ...stays, restorable: true, trashed: true },
         { ...stays, restorable: false, trashed: true },
@@ -679,7 +687,7 @@ const files: readonly Case[] = [
       new_name: "Prices",
     },
     keeps: NAME,
-    line: 'Copy the Drive file "report.pdf" ("application/pdf", 2.4 MB), made a Google Sheet whose formulas may fetch addresses, as "Prices" into the folder "Team", for everyone in that folder. As default account',
+    line: 'Copy the Drive file "report.pdf" ("application/pdf", 2.4 MB), made a Google Sheet whose formulas may fetch addresses, as "Prices" into the folder "Team", for everyone there; in a shared drive, that owns it. As default account',
     nested: {
       id: KNOWN_BY_ITS_NAME,
       mime_type: ["form", "spreadsheet"].map((kind) => ({
@@ -785,7 +793,7 @@ const rest: readonly Case[] = [
       theme_id: "sun",
     },
     keeps: /"Team"/u,
-    line: 'Shared drive "Team": call it "Family"; give it the theme "sun"; its old look is lost; only its members may open its files. As default account',
+    line: 'Shared drive "Team": call it "Family"; give it the theme "sun"; its old look is lost; only its members may open its files, others lose them. As default account',
     nested: {
       admin_managed: [
         ...rule({ admin_managed: true }),
@@ -889,6 +897,7 @@ const PRIVATE_ACCOUNT = ["ada", "gmail.com"].join("@");
 
 test("a call that says two things that do not go together is refused before the approval is spent", async () => {
   const share = { ...onFile, email: BO, role: "reader", type: "user" };
+  const moving = { ...onFile, from_folder: "Plans", to_folder: TEAM };
   const asksApproval = {
     ...onFile,
     lock_file: false,
@@ -901,7 +910,7 @@ test("a call that says two things that do not go together is refused before the 
     [contracts.createPermission, { ...share, role: "owner" }],
     [contracts.createPermission, { ...share, allow_discovery: true }],
     [contracts.createPermission, { ...share, message: "x", notify: false }],
-    // Google does not say what it does when one of these is left out.
+    // What Google does when one of these is left out would not be in the line.
     [contracts.createPermission, { ...onFile, role: "reader", type: "anyone" }],
     [
       contracts.createPermission,
@@ -986,6 +995,18 @@ test("a call that says two things that do not go together is refused before the 
     ),
     [contracts.updateAnyFile, { ...onFile, from_drive: "Team", locked: true }],
     [contracts.updateAnyFile, { ...onFile, locked: true, to_drive: "Team" }],
+    // A move goes alone, and says whose it was only where that changes.
+    [contracts.updateAnyFile, { ...moving, locked: true }],
+    [contracts.updateAnyFile, { ...moving, owner_now: BO }],
+    [
+      contracts.updateAnyFile,
+      { ...moving, from_drive: "Family", owner_now: BO, to_drive: "Team" },
+    ],
+    // Google's API refuses it, so nobody is asked first.
+    [
+      contracts.updateAnyFile,
+      { ...moving, mime_type: FOLDER, to_drive: "Team" },
+    ],
     [contracts.createComment, { ...onFile, content: `${ADA}@example.org` }],
     [contracts.updateAnyRevision, version],
     [contracts.updateAnyRevision, { ...version, published: true }],
@@ -1020,37 +1041,73 @@ test("a call that says two things that do not go together is refused before the 
   }
 });
 
-const saying = (then: string) =>
-  `For the folder "Plans" with everything in it: move it from "Home" to "Company": ${then}; that folder's people get it, the old one's may lose it. As default account`;
+const ENDS_RULES =
+  "The old drive's rules end: whoever it was shared with gets it back";
+const PEOPLE =
+  "People with the new folder get it, with the old one may lose it";
 
 test("what changes hands is said as it is: a folder without its files, a file to an organisation or out of one", async () => {
-  const folder = { ...onFile, file_name: "Plans", mime_type: FOLDER };
   const lines = await linesOf(contracts.describeCreatePermission, [
-    { ...folder, ...giving, email: BO, type: "user" },
+    {
+      ...onFile,
+      ...giving,
+      email: BO,
+      file_name: "Plans",
+      mime_type: FOLDER,
+      type: "user",
+    },
+  ]);
+  assert.deepEqual(lines, [
+    `GIVE AWAY the folder "Plans" of "${ADA}" to "${BO}", who then owns it, not the files in it, but can edit them: only they can give it back, or take it from the old owner. They get an email. As default account`,
   ]);
   const move = {
-    ...folder,
+    ...onFile,
     from_folder: "Home",
-    to_folder: { id: "org", name: "Company" },
+    to_folder: { id: "org", name: "Costs" },
   };
   const moved = await linesOf(contracts.describeUpdateAnyFile, [
     { ...move, to_drive: "Team" },
+    { ...move, owner_now: BO, to_drive: "Team" },
+    { ...move, to_drive: null },
     { ...move, from_drive: "Family" },
-    { ...move, from_drive: "Family", to_drive: "Team" },
+    { ...move, from_drive: "Family", mime_type: FOLDER, to_drive: "Team" },
   ]);
-  assert.deepEqual(
-    [...lines, ...moved],
-    [
-      `GIVE AWAY the folder "Plans" of "${ADA}" to "${BO}", who then owns it and can edit what is in it, whose files stay with their owners: only they can give it back. They get an email. As default account`,
-      saying(
-        'shared drive "Team"\'s ORGANISATION OWNS IT THEN, only a manager can move it out'
-      ),
-      saying('YOU OWN IT THEN, shared drive "Family" loses it'),
-      saying(
-        'shared drive "Team"\'s ORGANISATION OWNS IT THEN, "Family" loses it'
-      ),
-    ]
-  );
+  const of = 'Move the Drive file "report.pdf" from "Home"';
+  assert.deepEqual(moved, [
+    `${of} to "Costs" in shared drive "Team", whose ORGANISATION OWNS IT then. ${PEOPLE}. As default account`,
+    `${of} to "Costs" in shared drive "Team", whose ORGANISATION OWNS IT then, no longer "${BO}". ${PEOPLE}. As default account`,
+    `${of} to "Costs" in a shared drive whose name this account can't see, whose ORGANISATION OWNS IT then. ${PEOPLE}. As default account`,
+    `${of} in shared drive "Family" to "Costs": YOU OWN IT then. ${ENDS_RULES}. ${PEOPLE}. As default account`,
+    'Move the folder "report.pdf" and all in it from "Home" in "Family" to "Costs" in "Team", which OWNS IT then. Old rules end: whoever it was shared with gets it back, the new folder\'s people too; others may lose it. As default account',
+  ]);
+});
+
+test("a move with ordinary names fits what a person is shown", async () => {
+  const input = {
+    account: "a".repeat(25),
+    file_id: "file1",
+    file_name: "2026-12-24 Offer Example Ltd signed v2.pdf",
+    from_folder: "Finance",
+    mime_type: PDF,
+    to_folder: { id: "org", name: "Planning 2027" },
+  };
+  const { account: _, ...asDefault } = input;
+  const lines = await linesOf(contracts.describeUpdateAnyFile, [
+    input,
+    { ...input, to_drive: "Marketing Team" },
+    { ...input, file_name: "Offer signed v2.pdf", from_drive: "Marketing" },
+    {
+      ...asDefault,
+      file_name: "Offer signed v2.pdf",
+      from_drive: "Marketing",
+      to_drive: "Sales",
+    },
+    { ...asDefault, owner_now: BO, to_drive: "Marketing Team" },
+  ]);
+  for (const line of lines) {
+    assert.match(line, /^Move the Drive file ".*Offer/u);
+    assert.ok(line.length <= 256, line);
+  }
 });
 
 /** Where a file is and goes, and what the call then has to say of whose it is. */
@@ -1093,6 +1150,104 @@ test.each(MOVES)(
   }
 );
 
+/** The file moved into the shared drive, `file1` and the rest as `there` has them. */
+const intoDrive = async (
+  said: Readonly<Record<string, string | null>>,
+  there: There = {}
+) =>
+  await asked(
+    contracts.updateAnyFile,
+    {
+      ...onFile,
+      from_folder: "Plans",
+      to_folder: { id: "org", name: "Company" },
+      ...said,
+    },
+    { there }
+  );
+
+test("somebody else's file goes to an organisation only when the call names them", async () => {
+  const theirs = {
+    "files/file1": {
+      ...THERE["files/file1"],
+      ownedByMe: false,
+      owners: [{ emailAddress: BO }],
+    },
+  };
+  const named = await intoDrive({ owner_now: BO, to_drive: "Team" }, theirs);
+  assert.equal(named.changes.length, 1, String(named.failure));
+  for (const [said, there] of [
+    [{ to_drive: "Team" }, theirs],
+    [{ owner_now: ADA, to_drive: "Team" }, theirs],
+    // It is the account's own.
+    [{ owner_now: ADA, to_drive: "Team" }, {}],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const { changes, failure } = await intoDrive(said, there);
+    assert.ok(failure instanceof contracts.NotWhatWasApproved);
+    assert.equal(changes.length, 0);
+  }
+});
+
+test("a shared drive goes unnamed only when Drive keeps its name from the account", async () => {
+  const hidden = { "drives/sd1": undefined };
+  const unnamed = await intoDrive({ to_drive: null }, hidden);
+  assert.equal(unnamed.changes.length, 1, String(unnamed.failure));
+  for (const [said, there] of [
+    [{ to_drive: null }, {}],
+    [{ to_drive: "Team" }, hidden],
+    [{}, hidden],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const { changes, failure } = await intoDrive(said, there);
+    assert.ok(failure instanceof contracts.NotWhatWasApproved);
+    assert.equal(changes.length, 0);
+  }
+});
+
+test("a file leaves the shared drives only for a folder of the account's own", async () => {
+  const { changes, failure } = await asked(
+    contracts.updateAnyFile,
+    { ...onFile, from_drive: "Team", from_folder: "Plans", to_folder: TEAM },
+    {
+      there: {
+        "files/file1": { ...THERE["files/file1"], driveId: "sd1" },
+        "files/team": { ...THERE["files/team"], ownedByMe: false },
+      },
+    }
+  );
+  assert.match(String(failure), /a folder of the account's own first/u);
+  assert.equal(changes.length, 0);
+});
+
+test("a shared drive is called one, and leaving it takes what was shared in it too", async () => {
+  const input = {
+    file_id: "sd1",
+    file_name: "Team",
+    id: "p1",
+    is_drive: true,
+    mime_type: FOLDER,
+    role_now: "reader",
+    whom: BO,
+  } as const;
+  const there = {
+    "files/sd1/permissions/p1": THERE["files/file1/permissions/p1"],
+  };
+  assert.deepEqual(await linesOf(contracts.describeDeletePermission, [input]), [
+    `Stop sharing the shared drive "Team" with "${BO}", who may read now and also loses what was shared with them in it. As default account`,
+  ]);
+  const { changes } = await asked(contracts.deletePermission, input, { there });
+  assert.equal(changes.length, 1);
+  const { is_drive: _, ...unsaid } = input;
+  const { changes: none, failure } = await asked(
+    contracts.deletePermission,
+    unsaid,
+    { there }
+  );
+  assert.ok(failure instanceof contracts.NotWhatWasApproved);
+  assert.equal(none.length, 0);
+});
+
 test("a rule lifted says who gets back in at once", async () => {
   const lines = await linesOf(
     contracts.describeUpdateAnyDrive,
@@ -1112,22 +1267,19 @@ test("an access whose role alone changes still ends when it did", async () => {
     { ...change, expires_now: ENDS },
     { ...change, expires_now: null },
   ]);
-  assert.match(
-    lines[0] ?? "",
-    new RegExp(`edit then, still until ${ENDS}`, "u")
-  );
-  assert.match(lines[1] ?? "", /edit then\. As/u);
+  assert.match(lines[0] ?? "", new RegExp(`then, still until ${ENDS}`, "u"));
+  assert.match(lines[1] ?? "", /\) then\. As/u);
 });
 
-test("deleting a folder nobody else has says that what others have in it goes too", async () => {
+test("deleting a folder says whose files go with it, shared ones too", async () => {
   const folder = { id: "mine", mime_type: FOLDER, name: "Plans" };
   const lines = await linesOf(contracts.describeDeleteFile, [
     { ...folder, others_have_it: false },
     { ...folder, others_have_it: true },
   ]);
   assert.deepEqual(lines, [
-    'DELETE FOR GOOD, not to the bin, the folder "Plans" with EVERYTHING in it, also what others have of it. As default account',
-    'DELETE FOR GOOD, not to the bin, the folder "Plans" with EVERYTHING in it, also what others have of it, for the others who have it too. As default account',
+    'DELETE FOR GOOD, not to the bin, the folder "Plans" with EVERYTHING in it that this account or its shared drive owns, shared or not. As default account',
+    'DELETE FOR GOOD, not to the bin, the folder "Plans" with EVERYTHING in it that this account or its shared drive owns, shared or not, for the others who have it too. As default account',
   ]);
 });
 

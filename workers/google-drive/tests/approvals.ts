@@ -53,7 +53,7 @@ const VERSION = { id: "v1", mimeType: PDF, modifiedTime: MADE_AT };
 const SHARED_DRIVE = { colorRgb: "#4285F4", id: "sd1", name: "Team" };
 
 /** Drive's answers by path, below /drive/v3/. */
-export type There = Readonly<Record<string, Said>>;
+export type There = Readonly<Record<string, Said | undefined>>;
 /** What google-drive::files::empty-trash::preview says of the ids of that bin. */
 export const FINGERPRINT =
   "8260d59e4d25f701dd17d84ae428ab0612f6c062cf03a6750bca0343bc5c4b6a";
@@ -88,6 +88,7 @@ export const THERE = {
   "files/from": file("from", "report-new.pdf", { size: "3" }),
   "files/mine": file("mine", "Plans", { mimeType: FOLDER }),
   "files/org": file("org", "Company", { driveId: "sd1", mimeType: FOLDER }),
+  "files/sd1": file("sd1", "Drive", { driveId: "sd1", mimeType: FOLDER }),
   "files/team": file("team", "Team", { mimeType: FOLDER, shared: true }),
 } satisfies There;
 
@@ -118,7 +119,10 @@ const answering =
     }
     const path = sent.path.replace(/^(?:\/upload)?\/drive\/v3\//u, "");
     const body = sent.method === "GET" ? there[path] : madeBy(path);
-    return { body: given(body ?? {}), status: 200 };
+    // Drive says of what an account may not see that it is not there.
+    return body === undefined
+      ? { body: { error: { code: 404 } }, status: 404 }
+      : { body: given(body), status: 200 };
   };
 
 const gate = new GateStandIn();
