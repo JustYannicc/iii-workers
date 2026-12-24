@@ -73,6 +73,28 @@ test("an access that ends is bought again with the same registration", async () 
   assert.equal(connect.asked.length, 1);
 });
 
+test("GitHub's own trouble keeps a registration, and a refusal of it asks for a new one", async () => {
+  for (const [status, times, asked] of [
+    [500, 5, 1],
+    [401, 1, 2],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    const { connect, during, github } = await world();
+    github.state.accessMs = 1000;
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    const done = await during((queue) =>
+      Effect.gen(function* twice() {
+        github.instead.set("/actions/runner-registration", { status, times });
+        const first = yield* Effect.result(queue.oneJob("a"));
+        assert.equal(first._tag, "Failure");
+        yield* queue.oneJob("b");
+      })
+    );
+    assert.equal(done._tag, "Success");
+    assert.equal(connect.asked.length, asked);
+  }
+});
+
 test("a queue's key that ended is renewed in the middle of a poll", async () => {
   const { during, github } = await world();
   github.instead.set("/queue/messages", { status: 401, times: 1 });

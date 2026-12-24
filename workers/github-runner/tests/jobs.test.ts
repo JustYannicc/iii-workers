@@ -287,6 +287,18 @@ test("when GitHub won't say whether it is public, connect is asked, and its word
   assert.equal(connect.asked.length, 3);
 });
 
+test("when neither GitHub nor connect says whether it is public, the job waits", async () => {
+  const { connect, github, ran, until, why } = await started();
+  await until("the session", () => github.state.sessionOpen);
+  github.instead.set("/repos/Ada/jobs", { status: 403, times: 9 });
+  connect.refusals.push({ error: "too-many", retry_after_s: 60, status: 429 });
+  github.push("one");
+  await until("the reason", async () => (await why()) !== "");
+  assert.match(await why(), /asked again by itself/u);
+  assert.deepEqual(ran, []);
+  assert.equal(github.runners.size, 0);
+});
+
 test("a program that can't even be started is a failure: no runner stays, and it is said", async () => {
   const { github, isAt, ran, until, why } = await started({
     run: () => Effect.die(new RangeError("no room for a file")),
@@ -365,6 +377,7 @@ test("why connect gives nothing is shown in words, and nothing is asked of GitHu
     ["not-private", /public/u],
     ["repository-changed", /renamed/u],
     ["sign-in-again", /Sign in again/u],
+    ["too-many", /asked again by itself/u],
   ] as const) {
     // eslint-disable-next-line no-await-in-loop -- one after the other
     const { connect, github, isAt, until, why } = await started({

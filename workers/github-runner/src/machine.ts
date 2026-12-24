@@ -14,7 +14,7 @@ import {
 import { sayingChanges } from "iii-effect";
 
 import type { Queue } from "./actions.ts";
-import { AGAIN_MS, Board, change, turnOf } from "./board.ts";
+import { AGAIN_MS, Board, change, RESTED, restOf, turnOf } from "./board.ts";
 import { nameOf } from "./name-of.ts";
 import { NoRegistration, Registrations } from "./registration.ts";
 import { settings } from "./settings.ts";
@@ -47,7 +47,8 @@ const nextTurn = Effect.gen(function* nextTurn() {
 /**
  * Fails unless the repository is private. Asked without a login, a private one is not there (404).
  * Any other answer, GitHub's limit for such questions among them, says nothing: connect then asks
- * with the login, as it does before every new registration.
+ * with the login, as it does before every new registration. When connect has no room for a question
+ * either, the job waits.
  */
 const stillPrivate = Effect.fnUntraced(function* stillPrivate(
   repository: string,
@@ -59,8 +60,7 @@ const stillPrivate = Effect.fnUntraced(function* stillPrivate(
   }
   if (seen === "unknown") {
     const registrations = yield* Registrations;
-    yield* registrations.forget(repository);
-    yield* registrations.ask(repository);
+    yield* registrations.askAnew(repository);
   }
 });
 
@@ -94,7 +94,8 @@ const after = Effect.fnUntraced(function* after(
   >
 ) {
   const now = yield* Clock.currentTimeMillis;
-  const free = { freeAt: now, holder: null };
+  const { state } = yield* Board;
+  const free = { ...RESTED, freeAt: now, holder: null };
   if (Result.isSuccess(how) && how.success.ended.how === "ran") {
     const { name } = how.success;
     yield* change(
@@ -113,7 +114,7 @@ const after = Effect.fnUntraced(function* after(
     const held = how.success.ended.why;
     yield* change(repository, () => ({ held }), {
       ...free,
-      machineFrom: now + AGAIN_MS,
+      ...restOf(yield* SubscriptionRef.get(state), now, held),
     });
     yield* Effect.logWarning(`no machine for ${repository} yet: ${held}`);
     return;
@@ -135,7 +136,7 @@ const after = Effect.fnUntraced(function* after(
           },
     free
   );
-  const { repositories } = yield* SubscriptionRef.get((yield* Board).state);
+  const { repositories } = yield* SubscriptionRef.get(state);
   yield* Effect.logWarning(
     `no job ran for ${repository}: ${repositories.get(repository)?.held ?? "the virtual machine failed, or the job was cancelled; none waits any more"}`
   );

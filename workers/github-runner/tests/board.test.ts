@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { test } from "vitest";
 
 import type { Queue } from "../src/actions.ts";
-import { countsOf, roomFor, shown, turnOf } from "../src/board.ts";
+import { countsOf, restOf, roomFor, shown, turnOf } from "../src/board.ts";
 import type { Repository, State } from "../src/board.ts";
 
 const nothing = Effect.die("no test asks a queue");
@@ -38,6 +38,8 @@ const state = (
   freeAt: 0,
   holder: null,
   machineFrom: 0,
+  machinePause: 30_000,
+  machineWhy: null,
   repositories: new Map(Object.entries(repositories)),
   ...change,
 });
@@ -74,6 +76,16 @@ test("nobody goes while the machine is taken, resting, or nothing waits", () => 
   assert.equal(turnOf(state({ a: repository(over) }), 1000), "a");
 });
 
+test("machines that can't start yet are tried less and less often, at most every five minutes", () => {
+  let now = state({}, {});
+  const pauses = [1, 2, 3, 4, 5, 6].map(() => {
+    const rest = restOf(now, 1000, "too little memory");
+    now = { ...now, ...rest };
+    return (rest.machineFrom - 1000) / 1000;
+  });
+  assert.deepEqual(pauses, [30, 60, 120, 240, 300, 300]);
+});
+
 test("there is room for one job, and only where the machine is", () => {
   const now = state({ a: repository(), b: repository() }, { holder: "a" });
   assert.deepEqual(
@@ -108,6 +120,23 @@ test("a running job is shown as running, whatever else is wrong", () => {
     ]
   );
   assert.equal(shown(now, false, 1000)[1]?.state, "paused");
+});
+
+const whyOf = (now: State) =>
+  shown(now, true, 1000).map((row) => [row.state, row.why]);
+
+test("whoever waits hears its own reason first, then the machine's, and neither while a job runs", () => {
+  const resting = { machineWhy: "too little memory" };
+  const a = repository({ held: "its own reason", waiting: 1 });
+  const b = repository({ waiting: 1 });
+  assert.deepEqual(whyOf(state({ a, b }, resting)), [
+    ["held", "its own reason"],
+    ["held", "too little memory"],
+  ]);
+  assert.deepEqual(whyOf(state({ a: b, b }, { ...resting, holder: "a" })), [
+    ["running", null],
+    ["waiting", null],
+  ]);
 });
 
 test("a job from before a restart keeps the machine, until GitHub or the clock says otherwise", () => {

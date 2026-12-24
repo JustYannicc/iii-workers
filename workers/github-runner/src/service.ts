@@ -168,8 +168,10 @@ export const actionsService = Effect.fnUntraced(function* actionsService(
       )
     ).pipe(
       Effect.flatMap(read(what, Access)),
-      // One GitHub no longer takes is asked for anew next time.
-      Effect.tapError(() => registrations.forget(repository))
+      // One GitHub no longer takes is asked for anew next time. Its own trouble says nothing about it.
+      Effect.tapError((failed) =>
+        isPassing(failed) ? Effect.void : registrations.forget(repository)
+      )
     );
     const made = { ...given, ends: yield* endOf(given.token) };
     yield* Ref.set(bought, Option.some(made));
