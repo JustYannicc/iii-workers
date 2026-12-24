@@ -24,9 +24,15 @@ import {
   CardHeader,
   CardTitle,
 } from "console-blocks/ui/card";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
-import { PageScroll, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import {
+  LastUpdate,
+  PageScroll,
+  useAtomRefresh,
+  useAtomValue,
+} from "iii-effect-ui/react";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { ServiceLogo } from "service-logos/react";
 
@@ -149,7 +155,9 @@ const ItemsCard = ({
   readonly account: Account | undefined;
   readonly result: Result;
 }) => {
-  const list = AsyncResult.isSuccess(result) ? result.value.items : [];
+  // The last items stay while they are read again, and when that got no answer; LastUpdate dates them.
+  const last = Option.getOrUndefined(AsyncResult.value(result))?.items;
+  const list = last ?? [];
   // With no account there is nothing to read yet; any other failure is the account's, and its
   // row above says what and offers the way out.
   const unconnected = account?.status === "disconnected";
@@ -164,7 +172,7 @@ const ItemsCard = ({
         <CardDescription>
           What the account holds at Sample Service.
         </CardDescription>
-        {AsyncResult.isSuccess(result) ? (
+        {last ? (
           <CardAction>
             <Badge variant="secondary">{list.length}</Badge>
           </CardAction>
@@ -172,14 +180,7 @@ const ItemsCard = ({
       </CardHeader>
       <CardContent>
         <BlockStateProvider
-          state={
-            unconnected
-              ? "empty"
-              : getBlockState(
-                  status,
-                  AsyncResult.isSuccess(result) ? list : null
-                )
-          }
+          state={unconnected ? "empty" : getBlockState(status, last ?? null)}
           errorMessage={errorMessage}
         >
           <BlockStateRows
@@ -222,6 +223,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
       />
       <PageMain>
         <PageScroll label="Sample Service">
+          <LastUpdate onRetry={refresh} result={result} />
           <Blocks>
             <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
               <AccountCard account={account} />

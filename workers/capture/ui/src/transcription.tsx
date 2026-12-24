@@ -22,9 +22,12 @@ const messages = {
 } satisfies Record<TranscriptionStatus, string>;
 
 export const Transcription = ({
+  fresh,
   id,
   status,
 }: {
+  /** Whether the capture was read in this visit: only then may the button act on it. */
+  readonly fresh: boolean;
   readonly id: string;
   readonly status: TranscriptionStatus | undefined;
 }) => {
@@ -64,7 +67,7 @@ export const Transcription = ({
       </p>
       {!tooLarge && (
         <Button
-          disabled={result.waiting}
+          disabled={!fresh || result.waiting}
           onClick={() => {
             setSent(true);
             submit({ id, action: active ? "cancel" : "queue" });

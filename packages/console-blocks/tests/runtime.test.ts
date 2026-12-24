@@ -2,6 +2,7 @@
 // for use-sync-external-store, and a read's state as a block's.
 import assert from "node:assert/strict";
 
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { parseHTML } from "linkedom";
 import { createElement } from "react";
@@ -100,6 +101,15 @@ test("a read's state is a block's: loading, then the failure in words, then noth
     status: "error",
   });
   assert.deepEqual(blockState(AsyncResult.success([1]), message), {});
+  assert.deepEqual(
+    blockState(
+      AsyncResult.fail("down", {
+        previousSuccess: Option.some(AsyncResult.success([1])),
+      }),
+      message
+    ),
+    {}
+  );
 });
 
 test("a library that imports use-sync-external-store whole gets both hooks", async () => {

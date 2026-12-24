@@ -1,15 +1,27 @@
 // The page's state, data and calls, as Effect atoms: no React here, so tests read them directly.
 // Each call goes through the worker's own contract (src/contracts.ts), typed failures included.
 import * as Atom from "effect/reactivity/Atom";
-import { action, query } from "iii-effect-ui";
+import { action, noAnswer, query } from "iii-effect-ui";
 
-import { add, approve, list, onChange, remove } from "../../src/contracts.ts";
+import {
+  DictionaryRefused,
+  add,
+  approve,
+  list,
+  onChange,
+  remove,
+} from "../../src/contracts.ts";
 
 /**
  * Every entry, active and suggested. It reads again whenever the list changes, from this page or
  * anywhere else (a device's suggestion, an import): dictionary::on-change is raised on every change.
  */
-export const entries = query(list, () => ({}), [onChange.id]);
+export const entries = query(list, {}, [onChange.id], {
+  unavailable: (failure) =>
+    noAnswer(failure) ||
+    (failure instanceof DictionaryRefused &&
+      (failure.reason === "busy" || failure.reason === "unavailable")),
+});
 
 /** The word typed in the add form. */
 export const word = Atom.make("");

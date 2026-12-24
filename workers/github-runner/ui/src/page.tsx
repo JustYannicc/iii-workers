@@ -17,9 +17,15 @@ import {
   CardHeader,
   CardTitle,
 } from "console-blocks/ui/card";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
-import { PageScroll, useAtomValue } from "iii-effect-ui/react";
+import {
+  LastUpdate,
+  PageScroll,
+  useAtomRefresh,
+  useAtomValue,
+} from "iii-effect-ui/react";
 import { Workflow } from "lucide-react";
 
 import type { RepositoryStatus } from "../../src/contracts.ts";
@@ -73,11 +79,12 @@ const Repository = ({ row }: { readonly row: Row }) => (
 
 export const Page = ({ onRequestClose }: PageRenderProps) => {
   const result = useAtomValue(board);
+  const refresh = useAtomRefresh(board);
   const { errorMessage, status } = blockState(
     result,
     (failure) => failureOf(failure)?.message ?? "Something failed."
   );
-  const shown = AsyncResult.isSuccess(result) ? result.value : undefined;
+  const shown = Option.getOrUndefined(AsyncResult.value(result));
   return (
     <PageShell>
       <PageHeader
@@ -88,6 +95,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
       />
       <PageMain>
         <PageScroll label="GitHub jobs">
+          <LastUpdate onRetry={refresh} result={result} />
           <Blocks>
             <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
               <Card>

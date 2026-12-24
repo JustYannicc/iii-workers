@@ -36,7 +36,7 @@ await buildConsoleBlocksPage({ root, scope: "<worker>" });
 | `console-blocks/choice-input` | `ChoiceInput`: a text field with a list of known values (`{ label, value }`, and `names` they are found by too) to pick from or type in; a value the list lacks is taken as typed |
 | `console-blocks/copy-button` | `CopyButton`: copies a text and says **Copied**. Use it instead of the one in `blocks/settings`, which does nothing on a console opened at a plain http address, where the browser has no `navigator.clipboard` |
 | `console-blocks/react` | `Blocks`: the element a page's blocks are drawn in, the only place the kit's rules reach (`display: contents`) |
-| `console-blocks/state` | `blockState(result, message)`: an Effect `AsyncResult` as a block's `status` and `errorMessage` |
+| `console-blocks/state` | `blockState(result, message)`: an Effect `AsyncResult` as a block's `status` and `errorMessage`. Data it has is drawn as data, also behind a failed read: `LastUpdate` from `iii-effect-ui/react` says how old it is |
 | `console-blocks/build` | `buildConsoleBlocksPage`, the esbuild plugin it adds to `buildWorkerUi`, and its parts |
 | `src/cli.ts` | The same build from the command line, for a page outside this repository's workers |
 

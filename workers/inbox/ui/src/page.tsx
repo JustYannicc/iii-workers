@@ -3,9 +3,11 @@ import { PageHeader, PageMain, PageShell } from "@iii-dev/console-ui";
 import { BlockMessage } from "console-blocks/blocks/block-state";
 import { Blocks } from "console-blocks/react";
 import { Button } from "console-blocks/ui/button";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
 import {
+  LastUpdate,
   PageScroll,
   useAtom,
   useAtomMount,
@@ -52,19 +54,16 @@ export const Page = ({
   const refresh = useAtomRefresh(queue);
   const [history, setHistory] = useAtom(showHistory);
 
+  const last = Option.getOrUndefined(AsyncResult.value(result));
   let body;
-  if (AsyncResult.isSuccess(result)) {
-    const openItems = result.value.items.filter(
-      (item) => item.status === "open"
-    );
-    const closedItems = result.value.items.filter(
-      (item) => item.status !== "open"
-    );
+  if (last !== undefined) {
+    const openItems = last.items.filter((item) => item.status === "open");
+    const closedItems = last.items.filter((item) => item.status !== "open");
     const items = history ? closedItems : openItems;
-    const empty = emptyStateFor(result.value.stockAvailable, history);
+    const empty = emptyStateFor(last.stockAvailable, history);
     body = (
       <>
-        <StockWarning available={result.value.stockAvailable} />
+        <StockWarning available={last.stockAvailable} />
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3 border-b pb-4">
           <div>
             <p className="text-2xl font-semibold tabular-nums">
@@ -133,6 +132,7 @@ export const Page = ({
       />
       <PageMain>
         <PageScroll label="Inbox">
+          <LastUpdate onRetry={refresh} result={result} />
           <Blocks>
             <div className="@container">
               <div className="mx-auto w-full max-w-4xl p-4 @md:p-6">{body}</div>

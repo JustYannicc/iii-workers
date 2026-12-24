@@ -21,10 +21,12 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
 import {
+  LastUpdate,
   PageScroll,
   useAtom,
   useAtomRefresh,
   useAtomValue,
+  useStanding,
 } from "iii-effect-ui/react";
 import { Cloud } from "lucide-react";
 import { useId, useState } from "react";
@@ -329,6 +331,7 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
   const busy = Object.values(writes).some((each) => each.waiting);
   const data = useAtomValue(shownAccounts);
   const prompt = useAtomValue(signInPrompt);
+  const { kind } = useStanding(result);
   const { status, errorMessage } = blockState(
     result,
     () => failureOf(result)?.message ?? "Couldn't read your AWS accounts."
@@ -345,6 +348,9 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
       />
       <PageMain>
         <PageScroll label="AWS">
+          {data !== undefined && prompt === undefined && (
+            <LastUpdate onRetry={readAgain} result={result} />
+          )}
           <Blocks>
             <div className="aws-ui-content">
               <WriteStatus last={last} writes={writes} />
@@ -360,21 +366,23 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
                   <BlockStateRows rows={2} />
                 </BlockStateProvider>
               )}
-              {AsyncResult.isFailure(result) && prompt === undefined && (
-                <Button
-                  className="self-start"
-                  disabled={result.waiting}
-                  onClick={readAgain}
-                  size="sm"
-                  variant="secondary"
-                >
-                  {result.waiting ? "Trying…" : "Try again"}
-                </Button>
-              )}
+              {AsyncResult.isFailure(result) &&
+                data === undefined &&
+                prompt === undefined && (
+                  <Button
+                    className="self-start"
+                    disabled={result.waiting}
+                    onClick={readAgain}
+                    size="sm"
+                    variant="secondary"
+                  >
+                    {result.waiting ? "Trying…" : "Try again"}
+                  </Button>
+                )}
               {data !== undefined && prompt === undefined && (
                 <Listing
                   key={data.sign_in}
-                  busy={busy || result.waiting}
+                  busy={busy || result.waiting || kind !== "fresh"}
                   data={data}
                   started={setLast}
                 />

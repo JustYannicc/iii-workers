@@ -2,7 +2,7 @@ import { Button } from "console-blocks/ui/button";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
-import { useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import { LastUpdate, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
 import { ChevronRight, Mic2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -93,35 +93,33 @@ export const History = ({ empty }: { readonly empty: ReactElement | null }) => {
     }
   }
 
-  const warning = AsyncResult.isFailure(history) ? (
-    <div className="capture-history-error" role="alert">
-      <p>
-        {rows
-          ? "Couldn’t refresh recent captures. Showing the last update."
-          : "Could not load recent captures."}{" "}
-        {failureOf(history)?.message}
-      </p>
-      <Button onClick={refresh} type="button" variant="outline">
-        Try again
-      </Button>
-    </div>
-  ) : null;
   if (!rows) {
-    return (
-      warning ?? (
-        <output aria-busy="true" className="capture-history-loading">
-          Loading recent captures…
-        </output>
-      )
+    return AsyncResult.isFailure(history) ? (
+      <div className="capture-history-error" role="alert">
+        <p>Could not load recent captures. {failureOf(history)?.message}</p>
+        <Button onClick={refresh} type="button" variant="outline">
+          Try again
+        </Button>
+      </div>
+    ) : (
+      <output aria-busy="true" className="capture-history-loading">
+        Loading recent captures…
+      </output>
     );
   }
+  const age = <LastUpdate onRetry={refresh} result={history} />;
   if (rows.length === 0) {
-    return warning ?? empty;
+    return (
+      <>
+        {age}
+        {empty}
+      </>
+    );
   }
 
   return (
     <>
-      {warning}
+      {age}
       <ol
         aria-label="Recent captures"
         className="capture-history-list"

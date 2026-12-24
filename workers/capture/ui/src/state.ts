@@ -1,11 +1,25 @@
 import * as Atom from "effect/reactivity/Atom";
-import { action, query } from "iii-effect-ui";
+import { action, noAnswer, query } from "iii-effect-ui";
+import type { CallFailed } from "iii-effect/contract";
 
-import { get, list, saved, transcribe } from "../../src/contracts.ts";
+import {
+  CaptureError,
+  get,
+  list,
+  saved,
+  transcribe,
+} from "../../src/contracts.ts";
 
-export const captures = query(list, {}, [saved.id, transcribe.id]);
+/** The store is away: what was read before may still be true. */
+const unavailable = (failure: CallFailed | CaptureError) =>
+  noAnswer(failure) ||
+  (failure instanceof CaptureError && failure.reason === "unavailable");
+
+export const captures = query(list, {}, [saved.id, transcribe.id], {
+  unavailable,
+});
 export const detail = Atom.family((id: string) =>
-  query(get, () => ({ id }), [transcribe.id])
+  query(get, { id }, [transcribe.id], { unavailable })
 );
 export const speech = action(transcribe);
 
