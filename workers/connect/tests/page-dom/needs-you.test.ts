@@ -477,7 +477,6 @@ test("nothing is drawn while all is well, nor for what signing in cannot help", 
       home("search", { status: "connected" }),
       home("network", { site_blocked: true }),
       home("later"),
-      home("later", { ...lostSecret, account: "work", proof: "refused" }),
       home("network", {
         account: "work",
         proof: "unpaid",
@@ -595,6 +594,67 @@ test.each<{
     assert.deepEqual(page.begun(), []);
   }
 );
+
+const later = (id: string, name: string) => ({
+  ...service(id, name, "sign_in"),
+  connecting: { not_yet: "It takes no new sign-ins now." },
+});
+
+test.each<{
+  readonly kind: string;
+  readonly line: string;
+  readonly over: Partial<Account>;
+  readonly services: readonly ServiceEntry[];
+}>([
+  {
+    kind: "its service, while it works",
+    line: "Music (home) works for now, but needs its app's client secret again.",
+    over: { proof: "proved" },
+    services: [later("music", "Music")],
+  },
+  {
+    kind: "its service, once it stopped",
+    line: "Music (home) needs its app's client secret again.",
+    over: { proof: "refused" },
+    services: [later("music", "Music")],
+  },
+  {
+    kind: "the only one it has on of several",
+    line: "Music (home) needs its app's client secret again.",
+    over: { proof: "refused", services: ["lyrics"] },
+    services: [
+      ...music,
+      { ...later("lyrics", "Lyrics"), suite: "music", suite_name: "Music" },
+    ],
+  },
+])(
+  "an account's secret is asked for also where no new sign-in is taken by $kind",
+  async ({ line, over, services }) => {
+    const page = await mounted({
+      accounts: [home("music", { ...lostSecret, ...over })],
+      clients: [{ ...appOf("music"), services: services.map(({ id }) => id) }],
+      services,
+    });
+    await page.listed(1);
+    assert.deepEqual(page.lines(), [line]);
+    await page.press(page.inBlock("Give the secret"));
+    assert.match(form() ?? "no dialog", /^Edit Work/u);
+    assert.deepEqual(page.begun(), []);
+  }
+);
+
+test("one that needs a sign-in as well is left out there: the secret alone doesn't bring it back", async () => {
+  const page = await mounted({
+    accounts: [
+      home("music", { trouble: "app_secret_missing" }),
+      home("search"),
+    ],
+    clients: [appOf("music")],
+    services: [later("music", "Music"), ...search],
+  });
+  await page.listed(1);
+  assert.deepEqual(page.lines(), ["Search (home) needs a new key."]);
+});
 
 test("Give the secret opens the app's form where the row's own button asks for something else first", async () => {
   const page = await mounted({

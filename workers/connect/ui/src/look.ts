@@ -172,12 +172,13 @@ export const secretPlace = (
   suite: SuiteRow,
   row: AccountRow
 ): SecretPlace | undefined => {
+  const noSignIns = suite.notYet !== undefined || row.renewalBlocked === true;
   if (
     row.trouble !== "app_secret_missing" ||
     row.siteBlocked === true ||
-    row.renewalBlocked === true ||
-    suite.notYet !== undefined ||
     cantCheck(suite, row) ||
+    // The secret renews an account whose service takes no new sign-in, but signs none in again.
+    (row.needsPerson && noSignIns) ||
     // Its row says what a declared one waits for first, such as to be allowed.
     (!row.needsPerson && declaredAccountLine(suite, row) !== undefined)
   ) {
@@ -192,6 +193,7 @@ export const secretPlace = (
   }
   if (
     suite.needsApp !== undefined &&
+    !noSignIns &&
     suite.cannotStart === undefined &&
     row.unconfirmed === undefined &&
     !takesNoKey(suite)

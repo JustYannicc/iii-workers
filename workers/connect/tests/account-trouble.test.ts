@@ -17,7 +17,11 @@ import { checksFinished } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { nextFirstCheck } from "../src/first-checks.ts";
 import { requestLive } from "../src/functions.ts";
-import { keepClientSecretLive } from "../src/oauth-client-functions.ts";
+import {
+  keepClientSecretLive,
+  updateClientLive,
+} from "../src/oauth-client-functions.ts";
+import { listClientsLive } from "../src/oauth-client-list.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { keyName, tokenName } from "../src/token-store.ts";
 import { clientId } from "./id-token-provider.ts";
@@ -154,6 +158,39 @@ test.each(Object.entries(LOSES))(
     );
   }
 );
+
+test("a client secret given again renews an account also while its service can't be connected yet", async () => {
+  const made = counted();
+  made.answers.tokenLasts = 3600;
+  await made.run(
+    Effect.gen(function* notYet() {
+      yield* checkFirst(yield* signInWithApp);
+      yield* deleteSecret(made);
+      yield* services.set(signsIn.id, {
+        ...signsIn,
+        connecting: { not_yet: "It takes no new sign-ins now." },
+      });
+      yield* TestClock.adjust("61 minutes");
+      assert.equal(yield* use(), "ServiceUnavailable");
+      const over = ["connected", "refused", "app_secret_missing"];
+      assert.deepEqual(yield* stands, over);
+      const { clients } = yield* listClientsLive.handler({});
+      const ref = clients.find(
+        (client) => client.client_id === clientId
+      )?.client_ref;
+      assert.ok(ref !== undefined);
+      // As the form of the app on the page sends it.
+      yield* updateClientLive.handler({
+        client_ref: ref,
+        secret: { pasted: "made-up-client-secret" },
+        suite: signsIn.id,
+      });
+      yield* checkFirst(yield* nextFirstCheck);
+      assert.deepEqual(yield* stands, ["connected", "proved", undefined]);
+      assert.equal(yield* use(), "200");
+    })
+  );
+});
 
 test("a missing client secret is what is said of an account its service refused, once no token is left", async () => {
   const made = counted();
