@@ -51,7 +51,13 @@ const isShown = (line: string) => {
 for (const one of changes) {
   for (const [kind, long] of TEXTS) {
     test(`${one.id} fits what the gate shows, whatever the texts: ${kind}`, async () => {
-      isShown(await one.longest(long));
+      const line = await one.longest(long);
+      if (one.id === archiveSharedBoard.id) {
+        // It shows the name whole, or is refused.
+        assert.equal(line, "Too long a name to show: this will be refused");
+      } else {
+        isShown(line);
+      }
     });
   }
 }
@@ -194,7 +200,8 @@ test("every field of archiving a shared board changes its line", async () => {
     account: "work",
     board_id: "dQHqCohZ",
     board_name: "Roadmap",
-  };
+    visibility_now: "private",
+  } as const;
   const { properties } = fieldsIn(
     Schema.toJsonSchemaDocument(archiveSharedBoard.input).schema
   );
@@ -203,11 +210,53 @@ test("every field of archiving a shared board changes its line", async () => {
   const others = await Promise.all(
     Object.keys(input).map(
       async (field) =>
-        await lineOf(describeArchiveSharedBoard, { ...input, [field]: "other" })
+        await lineOf(describeArchiveSharedBoard, {
+          ...input,
+          [field]: field === "visibility_now" ? "public" : "other",
+        })
     )
   );
   assert.equal(new Set([line, ...others]).size, others.length + 1);
 });
+
+/** A board whose name is that long, and differs from last year's at its end. */
+const named = (length: number) => ({
+  account: "a".repeat(32),
+  board_id: "5abbe4b7ddc1b351ef961414",
+  board_name: `${"Roadmap ".repeat(20).slice(0, length - 4)}2027`,
+});
+
+for (const [visibility_now, seers] of [
+  ["private", "its members (and a paid Workspace's admins)"],
+  ["org", "everyone in its Workspace"],
+  ["public", "ANYONE on the internet"],
+] as const) {
+  test(`archiving a board says who loses it, and its name whole or not at all: ${visibility_now}`, async () => {
+    const takes = Schema.is(archiveSharedBoard.input);
+    const longest = Array.from({ length: 150 }, (_, at) => 150 - at).find(
+      (length) => takes({ ...named(length), visibility_now })
+    );
+    assert.ok(longest !== undefined && longest >= 60, String(longest));
+    const line = await lineOf(describeArchiveSharedBoard, {
+      ...named(longest),
+      visibility_now,
+    });
+    assert.ok(line.length <= 256, line);
+    assert.ok(
+      line.startsWith(
+        `Archive the Trello board "${named(longest).board_name}": it goes away for ${seers}. `
+      ),
+      line
+    );
+    assert.equal(
+      await lineOf(describeArchiveSharedBoard, {
+        ...named(longest + 1),
+        visibility_now,
+      }),
+      "Too long a name to show: this will be refused"
+    );
+  });
+}
 
 const NAME = "maximiliane_von_hohenstein_1906";
 

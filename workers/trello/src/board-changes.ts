@@ -114,15 +114,21 @@ const wordsOf = (account: string | undefined, board: string) =>
       service.as(Schema.Struct({ desc: Schema.String, name: Schema.String }))
     );
 
+/** How Trello answers for an id that is no board, or none the account can see. */
+const NO_BOARD = new Set([400, 404]);
+
 /**
  * Whether the person alone sees the board. When Trello refuses to say who does, or its answer cannot
- * be read, that counts as others too.
+ * be read, that counts as others too; that there is no such board is said as it is.
  */
 const isTheirsAlone = (account: string | undefined, board: string) =>
   isAloneOn(account, board).pipe(
     Effect.catchTag(
       ["AnswerTooLarge", "ServiceRefused", "UnexpectedAnswer"],
-      ({ _tag }) => note({ board_unread: _tag }).pipe(Effect.as(false))
+      (failure) =>
+        failure._tag === "ServiceRefused" && NO_BOARD.has(failure.status)
+          ? Effect.fail(failure)
+          : note({ board_unread: failure._tag }).pipe(Effect.as(false))
     )
   );
 
@@ -136,17 +142,17 @@ export const updateBoardLive = implement(
       if (workspace_id !== undefined) {
         return yield* asksFirst(moveBoard.id, "moves_workspace");
       }
-      if (changes.closed === false) {
-        return yield* asksFirst(reopenBoard.id, "reopens");
-      }
       if (visibility !== undefined) {
         return yield* asksFirst(setBoardVisibility.id, "other_audience");
       }
+      // Archiving one takes it from whoever sees it, and bringing it back gives it to them again.
       if (
-        changes.closed === true &&
+        changes.closed !== undefined &&
         !(yield* isTheirsAlone(account, board_id))
       ) {
-        return yield* asksFirst(archiveSharedBoard.id, "archives_shared");
+        return yield* changes.closed
+          ? asksFirst(archiveSharedBoard.id, "archives_shared")
+          : asksFirst(reopenBoard.id, "reopens");
       }
       const before = yield* wordsBefore(
         changes,

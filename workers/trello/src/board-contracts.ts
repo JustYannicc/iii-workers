@@ -1,6 +1,6 @@
 // Boards made, changed and deleted, who is on one, and the Workspaces they live in. What can be
 // taken back and shows nobody anything new runs (`onBehalf: "nobody_else"`). Letting others
-// see one or shutting them out, archiving one they see, bringing one back, moving and deleting one
+// see one or shutting them out, archiving one they see or bringing it back, moving and deleting one
 // run only on the person's approval of exactly that call (`onBehalf: "sends"`).
 import { Id } from "connect/service";
 import { Schema } from "effect";
@@ -27,7 +27,12 @@ import {
   onBoard,
   optional,
 } from "./fields.ts";
-import { inviteLine, removeMemberLine, showsEveryone } from "./lines.ts";
+import {
+  archiveLine,
+  inviteLine,
+  removeMemberLine,
+  showsWhole,
+} from "./lines.ts";
 import { Board, By } from "./shapes.ts";
 import { Visibility } from "./visibility.ts";
 
@@ -70,7 +75,7 @@ export const createBoard = defineFunction({
 });
 
 export const updateBoard = defineFunction({
-  description: `Renames a Trello board, changes its description, or archives it (closed: true) when nobody but the person sees it; fields left out stay. ${HANDS_BACK} Archiving one that others are on, invited ones included, or can see, or of which Trello does not say, fails with AsksFirst, changing nothing: ${ARCHIVE_SHARED} does that once the person approved it. Bringing it back, changing who sees it and moving it fail with AsksFirst, changing nothing: ${REOPEN}, ${SET_VISIBILITY} and ${MOVE} do those, each asking the person.`,
+  description: `Renames a Trello board, changes its description, or archives it (closed: true) and brings it back (closed: false) when nobody but the person sees it; fields left out stay. ${HANDS_BACK} Archiving one that others are on, invited ones included, or can see, or of which Trello does not say, fails with AsksFirst, changing nothing: ${ARCHIVE_SHARED} does that once the person approved it, and ${REOPEN} brings such a one back. Changing who sees it and moving it fail with AsksFirst, changing nothing: ${SET_VISIBILITY} and ${MOVE} do those, each asking the person.`,
   error: RunsOrAsks,
   id: "trello::boards::update",
   input: Schema.Struct({
@@ -78,7 +83,7 @@ export const updateBoard = defineFunction({
     board_id: onBoard.board_id,
     closed: optional(
       Schema.Boolean,
-      `true archives the board, which only the person may see: ${ARCHIVE_SHARED} archives any other. false is not taken here: ${REOPEN} brings it back.`
+      `true archives the board and false brings it back, when only the person sees it: ${ARCHIVE_SHARED} and ${REOPEN} do so for any other.`
     ),
     desc: optional(Schema.String, "The new description."),
     name: optional(boardName, "The board's new name."),
@@ -139,12 +144,20 @@ export const setBoardVisibility = defineFunction({
   output: ChangedBoard,
 });
 
+/** What it takes, whether or not its line can show the name whole. */
+const ArchiveInput = Schema.Struct({ ...onBoard, visibility_now });
+
 export const archiveSharedBoard = defineFunction({
   approvalDescribe: describeId({ id: ARCHIVE_SHARED }),
-  description: `Archives a Trello board others are on or can see: it goes away for everyone on it. Nothing is deleted, and ${REOPEN} brings it back, which asks the person too. ${ASKS} A board only the person sees is archived by trello::boards::update without asking.`,
+  description: `Archives a Trello board others are on or can see: it goes away for everyone who sees it. Nothing is deleted, and ${REOPEN} brings it back, which asks the person too. ${ASKS} A board only the person sees is archived by trello::boards::update without asking.`,
   error: ChangeFailure,
   id: ARCHIVE_SHARED,
-  input: Schema.Struct(onBoard),
+  input: ArchiveInput.check(
+    showsWhole(
+      archiveLine,
+      "the board's name is too long for the person to read whole, so they archive this one in Trello"
+    )
+  ),
   onBehalf: "sends",
   output: ChangedBoard,
 });
@@ -155,7 +168,7 @@ const GUESTS =
 
 export const reopenBoard = defineFunction({
   approvalDescribe: describeId({ id: REOPEN }),
-  description: `Brings an archived Trello board back, for everyone on it. ${GUESTS} ${ASKS} ${LATER_RIGHT}`,
+  description: `Brings an archived Trello board back, for everyone who could see it. ${GUESTS} ${ASKS} One only the person sees is brought back by trello::boards::update without asking. ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, GuestsAffected]),
   id: REOPEN,
   input: Schema.Struct(onBoard),
@@ -254,7 +267,7 @@ export const invite = defineFunction({
   description: `Invites someone to a Trello board, by email or by their Trello username: they are told, and can see the whole board. By username, someone who is on the board already is refused with AlreadyOnBoard; by email Trello gives no way to tell beforehand, so theirs would change to the role given. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, AlreadyOnBoard]),
   id: "trello::board-members::invite",
-  input: InviteInput.check(showsEveryone(inviteLine)),
+  input: InviteInput.check(showsWhole(inviteLine)),
   onBehalf: "sends",
   output: Schema.Struct({
     board_id: Id,
@@ -284,7 +297,7 @@ export const removeBoardMember = defineFunction({
   description: `Takes someone off a Trello board, by their Trello username: a private board closes to them. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
   error: SendFailure,
   id: "trello::board-members::remove",
-  input: RemoveInput.check(showsEveryone(removeMemberLine)),
+  input: RemoveInput.check(showsWhole(removeMemberLine)),
   onBehalf: "sends",
   output: Schema.Struct({ board_id: Id, username: Id }),
 });
@@ -310,7 +323,10 @@ export const listWorkspaces = defineFunction({
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
 export const describeSetBoardVisibility = describeContract(setBoardVisibility);
-export const describeArchiveSharedBoard = describeContract(archiveSharedBoard);
+export const describeArchiveSharedBoard = describeContract({
+  ...archiveSharedBoard,
+  input: ArchiveInput,
+});
 export const describeReopenBoard = describeContract(reopenBoard);
 export const describeMoveBoard = describeContract(moveBoard);
 export const describeDeleteBoard = describeContract(deleteBoard);

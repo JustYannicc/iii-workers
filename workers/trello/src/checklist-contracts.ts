@@ -26,7 +26,7 @@ import {
   HANDS_BACK,
   handsBack,
 } from "./fields.ts";
-import { checkItemLine, showsEveryone } from "./lines.ts";
+import { checkItemLine, showsWhole } from "./lines.ts";
 import { Checklist, CheckItem } from "./shapes.ts";
 
 const text = Schema.NonEmptyString.check(Schema.isMaxLength(16_384));
@@ -150,7 +150,7 @@ export const updateCheckItemTelling = defineFunction({
   description: `Assigns an item of a Trello card's checklist to someone on the board, or to nobody, or changes its words to some that mention someone (@name): Trello tells them. A date can be given with it. ${ASKS}`,
   error: ChangeFailure,
   id: TELLING,
-  input: TellingInput.check(showsEveryone(checkItemLine)),
+  input: TellingInput.check(showsWhole(checkItemLine)),
   onBehalf: "sends",
   output: Schema.Struct({
     ...CheckItem.fields,
