@@ -2,7 +2,7 @@
 // Format > Table do. A table is named by the index it starts at, rows and columns from 0.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
-import { change } from "google-suite/asking";
+import { change, IN_HISTORY } from "google-suite/asking";
 
 import {
   Edited,
@@ -57,6 +57,7 @@ export const deleteTableRow = change({
   error: Failure,
   id: "google-docs::table-rows::delete",
   input: Schema.Struct({ ...table, row }),
+  keeps: IN_HISTORY,
   output: Edited,
 });
 
@@ -82,6 +83,7 @@ export const deleteTableColumn = change({
   error: Failure,
   id: "google-docs::table-columns::delete",
   input: Schema.Struct({ ...table, column }),
+  keeps: IN_HISTORY,
   output: Edited,
 });
 

@@ -72,9 +72,19 @@ interface Spec<I, O, E> {
   readonly output: WireSchema<O>;
 }
 
+/** Why an edit loses nothing for good (`keeps`): Google's version history has the file before it. */
+export const IN_HISTORY =
+  "The file's version history keeps how it was before, and a person who may edit the file can restore that version there.";
+
+/** Why moving a file to the trash loses nothing for good, where the same function takes it out. */
+export const IN_TRASH =
+  "Drive's trash keeps the file for 30 days unless somebody empties it, and the same function takes it out again with restore.";
+
 /** A change of the person's own things, or one that can be taken back: it runs without asking. */
 export const change = <I extends object, O, E>(
   spec: Spec<I, O, E> & {
+    /** Why nothing is lost for good, for one that sounds like a deletion. */
+    readonly keeps?: string;
     /** Why it cannot act yet, for one that would run once it is built. */
     readonly refuses?: string;
   }

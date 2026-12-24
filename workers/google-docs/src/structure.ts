@@ -3,7 +3,7 @@
 // Google Docs batchUpdate request.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
-import { change } from "google-suite/asking";
+import { change, IN_HISTORY } from "google-suite/asking";
 
 import {
   account,
@@ -170,6 +170,7 @@ export const deleteHeader = change({
   error: Failure,
   id: "google-docs::headers::delete",
   input: Schema.Struct({ ...plain, header_id: Schema.String }),
+  keeps: IN_HISTORY,
   output: Edited,
 });
 
@@ -178,6 +179,7 @@ export const deleteFooter = change({
   error: Failure,
   id: "google-docs::footers::delete",
   input: Schema.Struct({ ...plain, footer_id: Schema.String }),
+  keeps: IN_HISTORY,
   output: Edited,
 });
 
@@ -249,6 +251,7 @@ export const deleteTab = change({
   error: Failure,
   id: "google-docs::tabs::delete",
   input: Schema.Struct({ ...whole, tab_id: Schema.String }),
+  keeps: IN_HISTORY,
   output: Edited,
 });
 
@@ -265,6 +268,8 @@ export const replaceImage = change({
     }),
     uri,
   }),
+  keeps:
+    "The file's version history keeps the version with the old image, which a person who may edit the file can restore; this function takes only an image at a public address.",
   output: Edited,
 });
 
@@ -273,5 +278,6 @@ export const deletePositionedObject = change({
   error: Failure,
   id: "google-docs::positioned-objects::delete",
   input: Schema.Struct({ ...plain, object_id: Schema.String }),
+  keeps: IN_HISTORY,
   output: Edited,
 });

@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import type { WireSchema } from "iii-effect/contract";
 import { test } from "vitest";
 
-import { asking, change, refused } from "../src/asking.ts";
+import { asking, change, IN_TRASH, refused } from "../src/asking.ts";
 import { begins, fitted, isShown, quoted, whole } from "../src/words.ts";
 
 const parts = {
@@ -34,6 +34,8 @@ test("each kind carries its mark, and those that ask or would ask their line", (
   const runs = change({ ...parts, id: "test::a::run" });
   assert.equal(runs.onBehalf, "nobody_else");
   assert.equal(runs.approvalDescribe, undefined);
+  const trashes = change({ ...parts, id: "test::a::trash", keeps: IN_TRASH });
+  assert.equal(trashes.keeps, IN_TRASH);
   const asks = asking({ ...parts, id: "test::a::ask", line });
   assert.equal(asks.contract.onBehalf, "sends");
   assert.equal(asks.contract.approvalDescribe, asks.describe.id);
