@@ -317,6 +317,24 @@ const CASES: readonly (readonly [
     },
   ],
   [
+    "both right answers, and with them the scoring",
+    asking(QUIZ),
+    "multiple_choice",
+    radio([{ value: "Basel" }]),
+    {
+      choices: ["Brn", "Zug"],
+      parts: ["automatic_scoring"],
+      right_answers: ["Brn", "Zug"],
+    },
+  ],
+  [
+    "one of two equal choices",
+    asking(radioNow("Bern", "Bern", "Zug")),
+    "multiple_choice",
+    radio([{ value: "Bern" }, { value: "Zug" }]),
+    { choices: ["Bern"] },
+  ],
+  [
     "a wrong choice, and no right answer",
     asking({ ...QUIZ, grading: rightly("Brn") }),
     "multiple_choice",
@@ -520,6 +538,77 @@ test("one of ten choices is corrected by what goes, what is new and how many sta
     );
     assert.deepEqual(changes, []);
   }
+});
+
+test("a lost lead is among what goes, and a new image among what is new", async () => {
+  const [first = "", second = "", ...others] = TEN;
+  const now = {
+    choiceQuestion: {
+      options: [
+        { goToAction: "SUBMIT_FORM", value: first },
+        ...valued([second, ...others]),
+      ],
+      type: "RADIO",
+    },
+  };
+  const unled = [valued(TEN), { leads: [first] }] as const;
+  const pictured = [
+    [
+      { goToAction: "SUBMIT_FORM", value: first },
+      { image: { sourceUri: "https://example.com/a.png" }, value: second },
+      ...valued(others),
+    ],
+    {},
+  ] as const;
+  for (const [[options, gone], places, isTaken] of [
+    [unled, [], true],
+    [unled, [0], false],
+    [pictured, [1], true],
+    [pictured, [], false],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const { failure } = await allowed(
+      batchUpdateAny,
+      listing(options, gone, { new: places, reordered: false }),
+      stay(asking(now))
+    );
+    assert.equal(failure === undefined, isTaken, failure?.message);
+  }
+});
+
+test("another order is said where the whole list would cut its choices", async () => {
+  const alike = [
+    "I would like a pizza with everything on it",
+    "I would like a pizza with nothing on it",
+    "I would like a pizza with something on it",
+  ];
+  const input = listing(
+    valued(alike.toReversed()),
+    {},
+    { new: [], reordered: true }
+  );
+  assert.match(
+    await lineOf(describeBatchUpdateAny, input),
+    /to: one of 3: 3 stay, IN ANOTHER ORDER\./u
+  );
+});
+
+test("choices that lead somewhere make place for a text in one ordinary call", async () => {
+  const input = {
+    ...LINED,
+    requests: updating(
+      question({ textQuestion: {} }),
+      { parts: ["choice_leads"] },
+      "multiple_choice"
+    ).requests.map((request) => ({
+      ...request,
+      item_title_now: "How was your stay with us this year?",
+    })),
+  };
+  assert.match(
+    await lineOf(describeBatchUpdateAny, input),
+    /TO short answer: LOSES choice leads; now a short text/u
+  );
 });
 
 test("a list that fits is read whole, and long_list names places of a list there is", async () => {

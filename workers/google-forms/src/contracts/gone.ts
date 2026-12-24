@@ -43,7 +43,7 @@ export const Gone = Schema.Struct({
   }),
   parts: Schema.optionalKey(Schema.Array(Schema.Literals(PARTS))).annotate({
     description:
-      "Whatever else goes: automatic_scoring when right answers are there now and none that anybody could still give; choice_leads when a question whose choices lead somewhere is no longer one of choices; feedback is generalFeedback, and a feedback goes when it has neither text nor material any more; link_name the displayText of a link that stays; other_choice the choice with isOther, and other_choice_lead where it leads when it stays; shuffle, time (includeTime) and year (includeYear) when they are true now and not given; something_else what the item has there and updateItem has no field for.",
+      "Whatever else goes: automatic_scoring when the grading given has no right answer any more, or the grading is taken off, and, when only the choices change, when every right answer that is a choice now is none afterwards; choice_leads when a question whose choices lead somewhere is no longer one of choices; feedback is generalFeedback, and a feedback goes when it has neither text nor material any more; link_name the displayText of a link that stays; other_choice the choice with isOther, and other_choice_lead where it leads when it stays; shuffle, time (includeTime) and year (includeYear) when they are true now and not given; something_else what the item has there and updateItem has no field for.",
   }),
   right_answers: Each.annotate({
     description:
@@ -61,7 +61,7 @@ const Place = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const LongList = Schema.Struct({
   new: Schema.Array(Place).check(Schema.isUnique()).annotate({
     description:
-      "The places in options, counted from 0, of each choice that is not there now, or that leads elsewhere than now; empty when none is.",
+      "The places in options, counted from 0, of each choice that is not there now, that leads to another place than now, or that gets an image; empty when none does. One that no longer leads anywhere is in gone.leads instead.",
   }),
   reordered: Schema.Boolean.annotate({
     description:
@@ -69,7 +69,7 @@ export const LongList = Schema.Struct({
   }),
 }).annotate({
   description: readNow(
-    "Only for choices of a question that has choices now, when their list is too long for the person to read whole. They then read each choice that is new and its place, what goes, how many stay, and whether those keep their order."
+    "Only for choices of a question that has choices now, when their list is too long for the person to read whole. Where it fits after all, they read all of it, and the call is held to this just the same. Else they read each choice that is new and its place, what goes, how many stay, and whether those keep their order."
   ),
 });
 export type LongList = typeof LongList.Type;
