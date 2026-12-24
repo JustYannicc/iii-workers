@@ -44,12 +44,20 @@ export const isFor = (record: Entry, whose: Whose | undefined) =>
   record.account_id === whose.accountId &&
   record.marketplace === whose.marketplace;
 
+/** Whether a record waits for exactly this copy: under way, or failed and so tried again. */
+export const waitsFor = (record: Entry | undefined, whose: Whose) =>
+  (record?.status === "copying" || record?.status === "failed") &&
+  isFor(record, whose);
+
 /**
  * Whom an unfinished record is resumed for: the account and marketplace it was started for, never
- * another. A record without them (from before accounts were kept) is never resumed.
+ * another. A record without them (from before accounts were kept) is never resumed. Of a book the
+ * feeds had, whose copy it was: undefined for an imported one.
  */
-export const startedFor = (record: Entry) =>
-  record.account_id === undefined ||
+export const startedFor = (
+  record: Pick<Entry, "account" | "account_id" | "marketplace"> | undefined
+): Whose | undefined =>
+  record?.account_id === undefined ||
   record.account === undefined ||
   record.marketplace === undefined
     ? undefined

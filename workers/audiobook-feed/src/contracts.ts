@@ -103,7 +103,7 @@ export const Entry = Schema.Struct({
   kept: Schema.optionalKey(
     Kept.annotate({
       description:
-        "While another copy is under way or has failed: the book as the feeds had it before. audiobook-feed::books::add puts it back.",
+        "While another copy is under way or has failed: the book as the feeds had it before. After a failure audiobook-feed::books::add without an account puts it back; while the copy is under way, take the book out and add it again.",
     })
   ),
   marketplace: Schema.optionalKey(
@@ -153,6 +153,16 @@ export class MissingFile extends Schema.TaggedError<MissingFile>()(
 ) {
   override get message() {
     return `storage has no ${this.bucket}/${this.key}`;
+  }
+}
+
+/** Storage did not say whether it has a file named for import: nothing was changed. */
+export class StorageSilent extends Schema.TaggedError<StorageSilent>()(
+  "StorageSilent",
+  { bucket: Schema.String, code: Schema.String, key: Schema.String }
+) {
+  override get message() {
+    return `storage did not say whether it has ${this.bucket}/${this.key} (${this.code}), so nothing was changed`;
   }
 }
 
@@ -215,14 +225,15 @@ export const addBook = defineFunction({
     Schema.Struct({
       account: Schema.optionalKey(
         Schema.String.annotate({
-          description: "The Audible account; the account setting unless given.",
+          description:
+            "The Audible account. Unless given: for a book that was taken out or failed, the one it was copied for; else the account setting.",
         })
       ),
       asin: Asin,
       marketplace: Schema.optionalKey(
         Marketplace.annotate({
           description:
-            "The marketplace the book is owned in, from its library item; the one saved with the book, else us.",
+            "The marketplace the book is owned in, from its library item; the one saved with the book for that account, else the book's, else us.",
         })
       ),
       wait_seconds: Schema.optionalKey(
@@ -258,11 +269,12 @@ export const removeBook = defineFunction({
 
 export const importBook = defineFunction({
   description:
-    "Puts a book whose audio is already in storage into the feeds, without Audible: for files brought over from another server, one file per book or one per chapter. Takes audio of any type, video/mp4, and a file stored without a type whose name ends as audio does (.mp3, .m4b, …); the cover is an image. Refuses a book that is in the feeds already, any other file, and any bucket but those the importBuckets setting names. A book that was taken out is replaced, and handed back as before.",
+    "Puts a book whose audio is already in storage into the feeds, without Audible: for files brought over from another server, one file per book or one per chapter. Takes audio of any type, video/mp4, and a file stored without a type whose name ends as audio does (.mp3, .m4b, …); the cover is an image. Refuses a book that is in the feeds already or being copied, any other file, and any bucket but those the importBuckets setting names. A book that was taken out is replaced, and handed back as before.",
   error: Schema.Union([
     AlreadyInFeed,
     MissingFile,
     OtherBucket,
+    StorageSilent,
     WrongFile,
     CallFailed,
   ]),
