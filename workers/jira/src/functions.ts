@@ -15,6 +15,7 @@ import {
   updateCommentLive,
 } from "./comments.ts";
 import { generatedHandlers } from "./generated-handlers.ts";
+import { issueWatching } from "./issue-watch.ts";
 import {
   createIssueLive,
   deleteIssueLive,
@@ -68,6 +69,7 @@ export const implementations = [
 
 export const served = serve(...implementations);
 
-export const functions = served.pipe(
+/** Everything served, the watch of one issue with its own clock included. */
+export const functions = Layer.mergeAll(served, issueWatching.layer).pipe(
   Layer.provide(sitesLayer(service, "jira"))
 );

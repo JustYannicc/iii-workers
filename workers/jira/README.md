@@ -38,8 +38,9 @@ Entry `default-jira` in the default Compose namespace (`jira` when started direc
 | `event_accounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected Jira account |
 | `due_limit` | `1000` | Changes that may wait to go out before a look is held |
 | `event_attempts` | `5` | Tries at a change whose delivery may have landed, before it is passed over |
+| `watch_seconds` | `60` | How long the worker waits between two looks at an issue a chat watches (30 to 3600). A look is one request (2 of the 65,000 points an hour Atlassian allows an app), and one for its comments when it changed |
 
-`pnpm call configuration::set '{"id":"default-jira","value":{"default_site":"example","page_size":25}}'`
+`pnpm call configuration::set '{"id":"default-jira","value":{"default_site":"example","page_size":25,"watch_seconds":60}}'`
 
 ## How it works
 
@@ -207,6 +208,7 @@ A mention stays one when the new text has it as `[~accountid:<account id>]`; wri
 | `jira::issues::create` | Create an issue | yes |
 | `jira::issues::update` | Change an issue's fields | yes |
 | `jira::issues::delete` | Delete an issue for good | yes |
+| `jira::issues::watch`, `jira::issues::unwatch`, `jira::issues::watch-status` | Follow one issue for this chat until it is done ([Events](#events)); stop; say how it stands | its own record only |
 | `jira::transitions::list` | The transitions an issue can take now |  |
 | `jira::issues::transition` | Move an issue, by transition or target status, with a comment | yes |
 | `jira::comments::list` | Comments, newest first, as text |  |
@@ -304,6 +306,14 @@ What a subscriber may rely on:
 - **Bounded.** A change the engine refused stays due until it goes out; one that may have been sent is tried `event_attempts` times, then passed over with `gave_up`. While `due_limit` changes wait, the look is held and says `due_full`. An issue that cannot be read is named under `unreadable` and passed over. An account on so many sites, or with so much changed on them, that one look does not do for all has the rest looked at next time (`sites_left`).
 
 `live/events.ts` proves it on a scratch engine against Jira sites in memory: changes in two accounts and at three sites, and around a restart of the worker, each once, with no word of theirs in an event, the engine's logs or what is kept. How Jira behaves is from Atlassian's documentation and, for the times of a bulk changelog (milliseconds, where the documentation has a date), from what other projects report; no connected account was used.
+
+A watch follows one issue for one chat, until it is done:
+
+| Event of a watch | Reports |
+| --- | --- |
+| `jira::issues::on-event` | An issue one chat watches (`jira::issues::watch`) changed, or its watch ended: `watch_id`, `items`, `final_event`, `stopped_because`, `snapshot` (ids, state and day) and `event_id`. Each item has its own `event_id` and a `kind`: `status_changed`, `assigned` (to the account), `commented` (by somebody else), `rescheduled` (another due date), `priority_changed`, and at the end `done` (its status is in Jira's done category) or `gone` (deleted, or out of the account's reach) |
+
+Choose a `watch_id`, observe the event filtered on `input.watch_id`, then call `jira::issues::watch` with it, the issue and `expires_at`. An event never says a summary, a comment, a person or a site's address: read them with `jira::issues::get` and `jira::comments::list`. An event can come twice, so act once per item. The account's own comments are no news, nor are labels, a new summary, a sprint or a rank. Comments alone, ten events in a row, end the watch as `no_progress`. News waits while nobody observes; an hour of that ends the watch. What a watch found and never told is `untold` in `jira::issues::watch-status`, and in the answer of the `jira::issues::watch` that starts it again.
 
 ## Jira Cloud, measured
 
@@ -479,7 +489,7 @@ A generated function's input is checked against Atlassian's documented parameter
 
 ## Permissions
 
-`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event with its poll, `jira::on-account-removed`, which deletes what is kept about a removed account, and the 165 functions that decide who may do what, then lists the 19 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 165 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
+`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event with its poll, the watch's look, `jira::on-account-removed`, which deletes what is kept about a removed account, and the 165 functions that decide who may do what, then lists the 19 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 165 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
 
 On an engine whose approval gate gives no receipt of the person's answer, every function that asks refuses.
 
@@ -518,6 +528,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `src/events.ts`, `src/contracts/events.ts` | The event: whose a place is, which sites are asked, and what it says |
 | `src/changed-issues.ts`, `src/jira-time.ts` | What changed at a site since the last look: the search, its paging, Jira's clock |
 | `src/issue-kinds.ts` | What happened to an issue: created, moved, commented on |
+| `src/issue-watch.ts`, `src/contracts/watch.ts` | The watch of one issue: what it reads and what counts as news |
 | `src/own.ts`, `src/private.ts` | The person's own filters, dashboards and watching; how it is known that they are shared with nobody |
 | `src/keep.ts`, `src/formatting.ts` | Whether a text may replace what stands there; what plain text loses of it |
 | `src/unread.ts` | A read before a write that failed, saying that nothing was written |

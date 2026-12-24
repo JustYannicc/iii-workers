@@ -74,8 +74,25 @@ export const productTestWorker = (options: {
   // Whether connect::accounts::list answers; a test turns it off.
   const connectAnswers = { down: false };
   const isDefault = options.noDefault !== true;
-  const row = {
-    account: "work",
+  // As connect: a name it does not know, or no name and no default, is AccountNotFound.
+  const accountFor = (asked: {
+    readonly account?: string | undefined;
+    readonly service: string;
+  }): Effect.Effect<string, AccountNotFound> => {
+    const account = asked.account ?? (isDefault ? "work" : undefined);
+    return account === "work"
+      ? Effect.succeed(account)
+      : Effect.fail(
+          new AccountNotFound({
+            available: ["work"],
+            service: asked.service,
+            sign_in_url: `https://engine.example.com/connect/start?service=${asked.service}`,
+            ...(asked.account === undefined ? {} : { account: asked.account }),
+          })
+        );
+  };
+  const accountRow = (name: string) => ({
+    account: name,
     connected_at: "2026-12-08T10:00:00.000Z",
     default: isDefault,
     identity: { id: "u-1", name: "ada@example.com" },
@@ -83,26 +100,29 @@ export const productTestWorker = (options: {
     scopes: [...(options.scopes ?? [])],
     service: "atlassian",
     services: [options.service.id],
-    sign_in_url: `https://engine.example.com/connect/start?service=${options.service.id}&account=work`,
+    sign_in_url: `https://engine.example.com/connect/start?service=${options.service.id}&account=${name}`,
     status: "connected" as const,
     ...(options.token === true ? { secret: "secret://ATLASSIAN_TOKEN" } : {}),
-  };
+  });
   const connect = serve(
+    implement(getAccount, (input) =>
+      connectAnswers.down
+        ? Effect.die("connect is away")
+        : accountFor(input).pipe(
+            Effect.map((account) => ({
+              ...accountRow(account),
+              account_id: "00000000-0000-4000-8000-000000000001",
+              display_name: "ada@example.com",
+              named: false,
+            }))
+          )
+    ),
     implement(request, (asked) =>
       Effect.gen(function* answerRequest() {
         // As connect sends it: a templated path filled in from its params.
         const input = asSent(asked);
         sent.push(input);
-        // As connect: a name it does not know, or no name and no default, is AccountNotFound.
-        const account = input.account ?? (isDefault ? "work" : undefined);
-        if (account !== "work") {
-          return yield* new AccountNotFound({
-            available: ["work"],
-            service: input.service,
-            sign_in_url: `https://engine.example.com/connect/start?service=${input.service}`,
-            ...(input.account === undefined ? {} : { account: input.account }),
-          });
-        }
+        const account = yield* accountFor(input);
         const answer =
           options.token === true &&
           input.path === "/oauth/token/accessible-resources"
@@ -120,14 +140,12 @@ export const productTestWorker = (options: {
       connectAnswers.down
         ? Effect.die("connect is away")
         : Effect.succeed({
-            accounts:
-              input.service === undefined || input.service === "atlassian"
-                ? [row]
-                : [],
+            accounts: (input.service === undefined ||
+            input.service === "atlassian"
+              ? ["work"]
+              : []
+            ).map(accountRow),
           })
-    ),
-    implement(getAccount, () =>
-      connectAnswers.down ? Effect.die("connect is away") : Effect.succeed(row)
     )
   );
   // One lookup across the test's calls, as one worker keeps it across invocations.
