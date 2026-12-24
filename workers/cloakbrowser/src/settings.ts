@@ -36,7 +36,7 @@ export const settings = defineSettings({
     license_key: SecretRef.annotate({
       title: "Licence key",
       description:
-        "The secret holding your CloakBrowser licence key; pasting the key on the Connections page fills it.",
+        "The secret holding your CloakBrowser licence key, filled in when you paste the key on the Connections page.",
     }).pipe(
       Schema.withDecodingDefaultKey(
         Effect.succeed("secret://CLOAKBROWSER_LICENSE_KEY")
@@ -48,7 +48,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Check for a new build every (minutes)",
         description:
-          "How often CloakHQ is asked for its latest build; between checks the browser gets the build checked last.",
+          "How often to check CloakHQ for a newer build for the browser to use.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
     fingerprint_platform: Schema.Literals(["windows", "macos", "linux"])

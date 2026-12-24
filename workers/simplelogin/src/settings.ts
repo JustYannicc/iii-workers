@@ -7,31 +7,35 @@ export const settings = defineSettings({
   description: "How simplelogin's events watch SimpleLogin.",
   schema: Schema.Struct({
     events_account: Schema.String.annotate({
+      title: "Account to watch",
       description:
-        "The connected account whose changes simplelogin's events report; empty for the default account.",
+        "The account whose aliases, contacts and notifications are checked for changes, or empty for the default account.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     poll_seconds: Schema.Int.check(
       Schema.isBetween({ maximum: 3600, minimum: 10 })
     )
       .annotate({
+        title: "Check interval (seconds)",
         description:
-          "Seconds between two questions to SimpleLogin for each event something observes.",
+          "How often to check SimpleLogin for new aliases, contacts, alias activity and notifications.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
     due_limit: Schema.Int.check(
       Schema.isBetween({ maximum: 100_000, minimum: 1 })
     )
       .annotate({
+        title: "Waiting changes",
         description:
-          "How many changes of one event may wait to be sent before its look is held (the cursor stays, due_full on the poll's wide event) until they go out.",
+          "Hold back new changes while this many are waiting for delivery.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
     event_attempts: Schema.Int.check(
       Schema.isBetween({ maximum: 100, minimum: 1 })
     )
       .annotate({
+        title: "Delivery attempts",
         description:
-          "Tries a change may have (its call timed out, or it was sent and its record not saved) before it is passed over, said as gave_up on the poll's wide event. A call the engine refused does not count.",
+          "Stop retrying a change after this many attempts with an uncertain result.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
   }),

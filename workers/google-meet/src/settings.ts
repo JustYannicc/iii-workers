@@ -9,8 +9,9 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 100_000, minimum: 100 })
     )
       .annotate({
+        title: "Text per transcript entry (characters)",
         description:
-          "The most characters of one transcript entry that google-meet::transcript-entries::list and ::get return; longer entries are cut and marked truncated. Google allows up to 10,000 words in one entry.",
+          "How much text of each transcript entry an answer holds before the rest is cut off.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5000))),
   }),

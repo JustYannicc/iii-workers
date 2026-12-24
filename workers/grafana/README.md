@@ -31,7 +31,7 @@ iii call grafana::alerts::list
 
 | Setting | Default | For |
 | --- | --- | --- |
-| `queryRows` | `500` | Rows of each frame the query functions return when the caller does not say |
+| `queryRows` | `500` | Rows of each frame the query functions return when the caller does not say; the rest are counted, not returned. It is also how many points per series Grafana computes unless a call gives `maxDataPoints`, so fewer rows widen the time step |
 | `longestSilenceHours` | `168` | The longest silence `grafana::silences::create` sets; longer ones fail with `SilenceTooLong` |
 | `silenceAuthor` | `an agent` | Who a silence says created it when the caller does not say |
 

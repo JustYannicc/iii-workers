@@ -6,8 +6,14 @@ import { defineSettings } from "iii-effect";
 const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
   schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)));
 
-const between = (minimum: number, maximum: number, description: string) =>
+const between = (
+  minimum: number,
+  maximum: number,
+  title: string,
+  description: string
+) =>
   Schema.Int.check(Schema.isBetween({ maximum, minimum })).annotate({
+    title,
     description,
   });
 
@@ -18,7 +24,8 @@ export const settings = defineSettings({
       between(
         2,
         120,
-        "How often each followed lesson is looked at again for a freed place, a cancellation or a move."
+        "Check interval (minutes)",
+        "How often to check ASVZ for freed places, cancellations and moves of the lessons you follow."
       ),
       10
     ),
@@ -26,7 +33,8 @@ export const settings = defineSettings({
       between(
         60,
         86_400,
-        "How long before enrolment opens asvz::on-enrolment-opening is raised for a followed lesson. Followed lessons are looked at once a minute, so it comes up to a minute later than this, and at least 60 keeps it before the opening."
+        "Enrolment notice (seconds)",
+        "How long before enrolment opens to report a lesson you follow, which can come up to a minute late."
       ),
       120
     ),
@@ -34,7 +42,8 @@ export const settings = defineSettings({
       between(
         1,
         28,
-        "How far ahead a followed class's coming lessons are looked for."
+        "Class lessons followed ahead (days)",
+        "How far ahead to find and follow the coming lessons of a class you follow."
       ),
       14
     ),

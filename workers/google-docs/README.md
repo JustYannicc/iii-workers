@@ -32,8 +32,8 @@ Entry `default-google-docs` in the default Compose namespace (`google-docs` when
 
 | Setting | Default | For |
 | --- | --- | --- |
-| `getMaxChars` | 100000 | Characters of Google's JSON one `google-docs::documents::get` answer carries |
-| `textMaxChars` | 100000 | Characters of text one `google-docs::documents::text` answer carries |
+| `getMaxChars` | 100000 | Characters of Google's JSON one `google-docs::documents::get` answer carries, and of threads one `google-docs::comments::list` or `google-docs::suggestions::list` answer does |
+| `textMaxChars` | 100000 | Characters of text one `google-docs::documents::text` answer, the matches of `google-docs::text::find` or a Markdown `google-docs::documents::export` carries; an export is also held to `google-drive`'s own `maxChars` |
 
 ### Connect an account
 

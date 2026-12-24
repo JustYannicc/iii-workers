@@ -10,8 +10,9 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 2_000_000, minimum: 1000 })
     )
       .annotate({
+        title: "Text per answer (characters)",
         description:
-          "Characters of text google-drive::files::read returns when the caller does not say; the rest is cut off and truncated is true.",
+          "How much text of a file one answer holds before the rest is cut off.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(100_000))),
   }),

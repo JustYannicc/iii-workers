@@ -16,7 +16,7 @@ export const settings = defineSettings({
     fallbackVoice: Schema.String.annotate({
       title: "Voice for other languages",
       description:
-        "The Edge voice used when a request names no voice and Edge has none for its language.",
+        "The Edge voice used when a request names no voice, and either no language or one Edge has no voice for.",
     }).pipe(
       Schema.withDecodingDefaultKey(
         Effect.succeed("en-US-EmmaMultilingualNeural")
@@ -26,7 +26,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Voice per language",
         description:
-          "The Edge voice for a request in a language that names no voice, by language or locale (en, de-CH). A language not listed gets Edge's first voice for it.",
+          "The Edge voice for each language or locale, such as en or de-CH, when a request names no voice, with Edge's first voice used for a language not listed.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
     mp3Bitrate: Schema.Literals([48, 96])

@@ -21,66 +21,81 @@ export const settings = defineSettings({
       Schema.String.check(
         Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,62}$/u)
       ).annotate({
+        title: "Storage bucket",
         description:
-          "The bucket in iii's storage worker that downloads go into. It must exist there.",
+          "The storage bucket downloads go into, which must already exist.",
       }),
       "media"
     ),
     fileBuckets: withDefault(
       Schema.Array(Schema.String).annotate({
+        title: "Buckets transcripts may read from",
         description:
-          "The storage buckets media::transcript may read a file from. A file elsewhere fails with refused.",
+          "The storage buckets that files to transcribe may come from, with files in any other bucket refused.",
       }),
       ["media"]
     ),
     cpus: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 64, minimum: 1 })).annotate({
-        description: "Processor cores one job's container may use.",
+        title: "Processor cores per job",
+        description:
+          "How many processor cores one job may use, with more making transcripts faster.",
       }),
       8
     ),
     fineModelMinutes: withDefault(
       positive.annotate({
+        title: "Longest audio for the better model (minutes)",
         description:
-          "Audio up to this long is put into words by the better, slower speech model; longer audio by the faster one.",
+          "How long audio can be and still be transcribed by the more accurate, slower speech model, with longer audio using the faster one.",
       }),
       30
     ),
     keepFileHours: withDefault(
       count.annotate({
+        title: "Downloads kept for (hours)",
         description:
-          "How long a download stays in storage before it is deleted. 0 deletes it at the next sweep (hourly).",
+          "How long a download stays in storage before it is deleted, with 0 deleting it at the next hourly cleanup.",
       }),
       24
     ),
     keepTextHours: withDefault(
       count.annotate({
+        title: "Transcripts and captions kept for (hours)",
         description:
-          "How long details, captions and transcripts are kept, so asking again is free. 0 keeps nothing.",
+          "How long transcripts, captions and details of a link are kept before they are read again, with 0 keeping none.",
       }),
       8760
     ),
     maxAudioMinutes: withDefault(
       positive.annotate({
+        title: "Longest audio to transcribe (minutes)",
         description:
-          "The longest audio put into words. Longer fails with too_large.",
+          "Refuse to transcribe audio longer than this when there are no captions to use instead.",
       }),
       120
     ),
     maxDownloadMb: withDefault(
       positive.annotate({
-        description: "The largest file media::download fetches, in megabytes.",
+        title: "Largest file (MiB)",
+        description:
+          "Refuse downloads and stored files larger than this, unless the site offers a smaller version.",
       }),
       4096
     ),
     memoryGb: withDefault(
-      positive.annotate({ description: "Memory one job's container may use." }),
+      positive.annotate({
+        title: "Memory per job (GiB)",
+        description:
+          "How much memory one job may use, with a job that needs more failing.",
+      }),
       4
     ),
     speech: withDefault(
       Schema.Boolean.annotate({
+        title: "Transcribe audio without captions",
         description:
-          "Put audio into words with the local speech model when there are no captions. Off, media::transcript fails with no_captions instead.",
+          "Turn audio without captions into text with a speech model on the worker's own computer, or refuse it when this is off.",
       }),
       true
     ),
@@ -88,8 +103,9 @@ export const settings = defineSettings({
       Schema.Finite.check(
         Schema.isBetween({ maximum: 120, minimum: 1 })
       ).annotate({
+        title: "Job time limit (minutes)",
         description:
-          "The longest one job may take in all, two hours at most. Its container is removed after this.",
+          "How long one job may take, including its wait for a free place, before it is stopped.",
       }),
       25
     ),
@@ -97,8 +113,9 @@ export const settings = defineSettings({
       Schema.Finite.check(
         Schema.isBetween({ maximum: 3600, minimum: 0 })
       ).annotate({
+        title: "Longest wait for a result (seconds)",
         description:
-          "How long a call waits before answering with status working, when the caller does not say. Keep it under the callers' call timeout (30 seconds by default in iii).",
+          "How long a call waits for a transcript, download or other result before answering that it is still being worked on.",
       }),
       20
     ),

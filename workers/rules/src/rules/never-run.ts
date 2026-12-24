@@ -32,9 +32,12 @@ export const neverRun = defineRule({
   ],
   functions: [],
   functionsMean:
-    "Functions nobody may run, by name, as in mail::purge. A * stands for any run of characters: mail::* is every mail function. No other rule can let them through. For an agent, approval-gate asks this rule only about calls its own lists, grants and patterns leave open, so put these on the gate's never list too. While the rules are stopped, the guard runs only what runWhenRulesAway lists.",
+    "Refuse these functions whoever calls them, with * for any text, except calls the rules are not asked about, such as ones the approval gate allows itself or ones set to run while the rules are away.",
+  modeMeans:
+    "on refuses the listed functions, while watch only logs calls to them and off does not check them, both letting them run unless something else stops them.",
   id: "never-run",
   params: {},
   title: "Never run",
+  help: "Refuse the functions you list to every caller the rules are asked about, whatever the other rules say.",
   sentence: "Nobody may run the functions on this list, whoever asks.",
 });

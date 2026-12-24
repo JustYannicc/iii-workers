@@ -12,8 +12,9 @@ export const settings = defineSettings({
   schema: Schema.Struct({
     account: withDefault(
       Schema.String.annotate({
+        title: "Audible account",
         description:
-          "The Audible account whose books are copied, by its name in connect; empty for the default account.",
+          "The Audible account whose books are copied, or empty for the default account plus new books of every other account the Audible worker checks.",
       }),
       ""
     ),
@@ -21,42 +22,50 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 10_080, minimum: 5 })
       ).annotate({
-        description: "How often the library is checked for books to copy.",
+        title: "Check interval (minutes)",
+        description:
+          "How often to retry failed copies and, when you copy all books, to check Audible for ones that are missing.",
       }),
       60
     ),
     copy: withDefault(
       Schema.Literals(["new", "all", "none"]).annotate({
+        title: "Books to copy",
         description:
-          "Which books the check copies: new (bought after the worker first saw the library), all (every book, a large download the first time) or none (only those added by hand).",
+          "Choose which books are copied without asking: new copies each book you buy from now on, all copies every book you own, a large download at first, and none copies only books you add.",
       }),
       "new"
     ),
     parallelCopies: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 8, minimum: 1 })).annotate({
+        title: "Books copied at once",
         description:
-          "How many books are copied at a time; the rest wait for the next sync.",
+          "How many books a check copies at the same time, while new purchases and books you add start right away.",
       }),
       2
     ),
     privateAddress: withDefault(
       Schema.String.annotate({
+        title: "Private address for podcast apps",
         description:
-          "The address podcast apps reach the engine's http worker at on a private network: an HTTPS tailnet name (one ending in .ts.net), a local name or a private address. A public name is refused: the feeds are never published. Empty: the http worker's own address, which works only on its machine.",
+          "The private network address where podcast apps reach your feeds, where a public address stops every feed and an empty one gives links that work only on iii's own machine.",
       }),
       ""
     ),
     title: withDefault(
       Schema.NonEmptyString.annotate({
-        description: "The whole library feed's title.",
+        title: "Library feed title",
+        description:
+          "The name podcast apps show for the feed of your whole library.",
       }),
       "Audiobooks"
     ),
     waitSeconds: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 600, minimum: 0 })).annotate(
         {
+          title: "Longest wait for a result (seconds)",
           description:
-            "How long audiobook-feed::books::add waits for a copy before answering copying.",
+            "How long a call waits for a book you add to be copied before answering that it is still being worked on.",
         }
       ),
       20

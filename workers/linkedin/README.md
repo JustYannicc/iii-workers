@@ -47,7 +47,7 @@ Entry `default-linkedin` in the default Compose namespace (`linkedin` when start
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `pace_ms` | `5000` | The least time between two LinkedIn pages for one account. The worker registers LinkedIn with `web-sessions` at this pace, and again when it changes. `web-sessions` never goes faster than its own `pace_ms`, whatever this says |
-| `save_wait_ms` | `15000` | How long an edit waits for a form to appear, and for LinkedIn to close it after Save, before failing with `PageChanged` |
+| `save_wait_ms` | `15000` | How long an edit waits for LinkedIn to show something (a form, a suggestion, a confirmation, a post's menu) before failing with `PageChanged`, and to close the form after Save before the outcome is uncertain (`MaybeDone`, unless reading the profile back shows the change) |
 
 The worker runs no background jobs. `web-sessions` checks connected accounts at its own interval.
 

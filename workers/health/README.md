@@ -57,10 +57,10 @@ Entry `default-health` in the default Compose namespace (`health` when started d
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `sync_every_minutes` | `60` | How often each source is pulled. The schedule looks every 15 minutes; `0` stops it. |
+| `sync_every_minutes` | `60` | How often each source is pulled. The schedule looks every 15 minutes and pulls a source at the first look after this long since its last pull; `0` stops it, and `health::sync` still pulls when called. |
 | `pages_per_sync` | `20` | Most pulls of one source in one sync. A source with years of history goes on at the next sync. |
-| `priority` | none | Per kind, or `sleep`, `workout`, `default`: the providers a day's value is taken from, first wins, such as `{"sleep": ["a-mat"], "steps": ["a-band"]}`. Unranked, a source's own figure for the day wins, then the source with the most samples. |
-| `time_zone` | `UTC` | The IANA zone a record is placed in when it names no offset and no zone. Set it to where the person lives. |
+| `priority` | none | Per kind, or `sleep`, or `default` for the rest: the providers (a source's worker name) a day's value is taken from, first wins, such as `{"sleep": ["a-mat"], "steps": ["a-band"]}`. Unranked, a source's own figure for the day wins, then the source with the most samples. |
+| `time_zone` | `UTC` | The IANA zone a record is placed in when it names no offset and no zone. Set it to where the person lives. Records kept before a change stay on their day; a name that is no zone counts as UTC. |
 | `sleep_need_minutes` | `480` | How much sleep the person needs a night. `health::sleep::stats` counts debt against it; one place for every consumer (a score, briefings, an evening routine). |
 | `sleep_repay_ratio` | `0.7` | How much of a night's extra sleep repays debt. |
 | `sleep_repay_cap_minutes` | `60` | The most one night can repay. |

@@ -36,9 +36,9 @@ Entry `default-migros` in the default Compose namespace (`migros` when started d
 | `paceMillis` | `2000` | Least time between two requests to the shop for one account (at least 500): never faster than a person clicking. `web-sessions` keeps its own floor of 2 s on top |
 | `searchLimit` | `20` | How many products a search, the offers or the favourites return when the caller does not say |
 | `quoteMinutes` | `10` | How long a quote from `migros::checkout::prepare`, `migros::order::preview-edit` or `migros::order::preview-reslot` can be used |
-| `watch` | `true` | Whether `migros::watch::check` looks for changes |
-| `watchMinutes` | `15` | Least time between two looks (15 to 1440) |
-| `watchAccounts` | `[]` | Which accounts the watch looks at, by name; the default account when empty |
+| `watch` | `true` | Whether `migros::watch::check` looks for changes, slot watches included |
+| `watchMinutes` | `15` | Least time between two looks (15 to 1440). The schedule runs every 15 minutes, so 20 looks every 30 |
+| `watchAccounts` | `[]` | Which accounts the watch looks at, by name; the default account when empty. An account with a slot watch is always looked at too, its orders and cart included |
 
 ## What spends money
 

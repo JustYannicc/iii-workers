@@ -17,8 +17,9 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 10_000, minimum: 0 })
     )
       .annotate({
+        title: "Text per slide element (characters)",
         description:
-          "Most characters of each element's text that google-slides::presentations::get and google-slides::pages::get show; google-slides::presentations::read is held to textLimit instead.",
+          "How much text of each text box, shape or table a slide's description holds before the rest is cut off, with 0 leaving it all out.",
       })
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.elementTextLimit))
@@ -27,16 +28,18 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 1000, minimum: 1 })
     )
       .annotate({
+        title: "Slides per description",
         description:
-          "Most slides google-slides::presentations::get describes; the rest are counted, and google-slides::pages::get reads them one at a time.",
+          "How many slides the description of a presentation covers before the rest are only counted.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.slideLimit))),
     textLimit: Schema.Int.check(
       Schema.isBetween({ maximum: 1_000_000, minimum: 1000 })
     )
       .annotate({
+        title: "Text per presentation (characters)",
         description:
-          "Most characters of text, speaker notes included, that google-slides::presentations::read answers.",
+          "How much text of a presentation, speaker notes included, one answer holds before the rest is cut off.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.textLimit))),
   }),

@@ -35,12 +35,12 @@ Entry `default-narration` in the default Compose namespace (`narration` when sta
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `bucket` | `narration` | The storage bucket clips go into, as `<job>/<render>-<voice>/<clip>.<ext>`. It must exist. |
-| `concurrency` | `4` | Clips of one batch rendered at once (each batch has its own). |
+| `bucket` | `narration` | The storage bucket clips go into, as `<job>/<render>-<voice>/<clip>.<ext>`. It must exist. The same clips after a change are a new batch, rendered and billed again. |
+| `concurrency` | `4` | Clips of one batch rendered at once (each batch has its own). Lower it when a provider rate-limits. |
 | `maxClips` | `500` | The most clips one batch may have. |
 | `speakTimeoutSeconds` | `150` | How long one clip may take at the router before it counts as failed (and billed, for all anyone knows). |
 | `timeoutMinutes` | `30` | The longest a batch may take, every voice of the chain included. |
-| `waitSeconds` | `20` | How long a call waits before answering `working`, when the caller does not say. |
+| `waitSeconds` | `20` | How long a call waits before answering `working`, when the caller does not say. Keep it under the callers' call timeout (30 seconds by default in iii). |
 
 ## Functions
 

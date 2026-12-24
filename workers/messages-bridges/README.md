@@ -58,12 +58,12 @@ Compose uses `default-messages-bridges` in its `default` namespace, or `<namespa
 | `lookGapSeconds` | `1` | The least time from the start of one look to the start of the next, even when the homeserver answers at once |
 | `retrySeconds` | `15` | How long to wait before retrying a held network, after a failed look, or while events are off |
 | `mostWaiting` | `100` | How many new messages may wait to be passed on at once; past it each affected network keeps its earlier sync token |
-| `raiseAttempts` | `5` | How many times a message may be passed on without knowing it arrived before it is given up as `gave_up` |
+| `raiseAttempts` | `5` | How many times a message may be passed on without knowing it arrived before it is given up as `gave_up`; one refused outright is not counted |
 | `raisesPerLook` | `25` | How many waiting messages one look passes on at most |
-| `mostAttachmentMegabytes` | `10` | The largest attachment handed over; the hub's own limit applies too |
+| `mostAttachmentMegabytes` | `10` | The largest attachment handed over, in MiB; the hub's own limit applies too |
 | `stepWaitSeconds` | `20` | How long one sign-in step waits for the bridge before answering what is shown now again |
 | `ownSignInHours` | `24` | How long a sign-in sent from the person's own browser waits to be used before it is deleted (1–168 hours). |
-| `handOverHours` | `24` | How long to retry browser sign-in cleanup after a restart (5–168 hours). |
+| `handOverHours` | `24` | How long to retry browser sign-in cleanup after a restart (5–168 hours). After that its record is forgotten, and a login it left at the bridge is listed as found. |
 | `sweepMinutes` | `30` | How often sign-ins nobody finished in time are let go of (ending what each started, by its id) and the sweep finds logins no account keeps, which it never logs out; it also runs when the worker starts. More than 60 counts as 60 |
 | `healthMinutes` | `5` | How often the bridges are asked whether each kept account still works (1–60 minutes), so that connect's row soon says when one doesn't. The bridges answer from memory, so the networks hear nothing of it; it also runs when the worker starts |
 | `reportMinutes` | `60` | How often connect is told again how each kept account's login is, beside telling it at once when that changes. More than 90 counts as 90: told on such a look, an account is never without word for the three hours after which connect's page says it couldn't be checked |

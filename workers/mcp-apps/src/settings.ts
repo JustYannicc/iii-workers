@@ -12,7 +12,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Request timeout (seconds)",
         description:
-          "How long one request to the door may take, in seconds, from when it arrives: agent-guard, approval-gate and the call itself, for every message of a batch. A call that would start with no time left is refused and never starts. Keep it below the http worker's own request limit (30 s by default), so no call starts after the MCP host stopped waiting. A call that started and ran out of time is only no longer waited for: it may still finish, so a write the host saw time out may have happened.",
+          "How long one request may take, checks included, before calls not yet started are refused and a running one is no longer waited for, although it may still finish and change something.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
     hookTimeoutSeconds: Schema.Int.check(
@@ -21,7 +21,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Hook timeout (seconds)",
         description:
-          "How long agent-guard and approval-gate may each take to answer before a call through the door is refused, in seconds; never longer than the request's time left.",
+          "How long agent-guard and approval-gate may each take to answer before a call is refused, within the time left for the whole request.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     closedApps: Schema.Array(Schema.String)
@@ -34,20 +34,20 @@ export const settings = defineSettings({
     mcpClient: Schema.String.annotate({
       title: "mcp-client worker",
       description:
-        "The name of iii's mcp-client worker, whose servers the door offers at mcp::<server>.",
+        "The name iii's mcp-client worker runs under, since with a wrong name tools of MCP servers you have not opened can be offered all together.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("mcp-client"))),
     openServers: Schema.Array(Schema.String)
       .annotate({
         title: "Open MCP servers",
         description:
-          "MCP servers reached through mcp-client (their names in it) that the door offers at mcp::<server>. A server's views are its own code, and its read-only marks decide what they may call, so none has an address until a person names it here.",
+          "Let MCP hosts reach these MCP servers, by their names in mcp-client, trusting each server's own code and its read-only marks to decide what its views may call.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
     origins: Schema.Array(Schema.String)
       .annotate({
         title: "Browser origins",
         description:
-          "Origins of web pages that may use the door from a browser, such as an MCP host's own page. Never a view's sandbox origin. Hosts that call from their own process need none.",
+          "Let pages from these origins reach your apps from a browser, each written like https://example.com without a path, but never add a view's sandbox origin, since that view could then call any app.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   }),

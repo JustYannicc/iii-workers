@@ -43,35 +43,35 @@ export const settings = defineSettings({
       20,
       5,
       "Wait for each bridge's logins (seconds)",
-      "How long finding the logins no account keeps waits for each bridge's list; a bridge slower than that is named as not looked at, so the account check always answers."
+      "How long a search for logins that belong to no account waits for each bridge before leaving a slow one out."
     ),
     handOverHours: between(
       5,
       168,
       24,
       "Browser sign-in cleanup limit (hours)",
-      "How long to retry cleanup after a restart. Older records are forgotten. Any login left at the bridge is listed as found."
+      "How long to keep trying to end a browser sign-in that a restart interrupted before giving up on it."
     ),
     ownSignInHours: between(
       1,
       168,
       24,
       "Keep an unused sign-in from your browser (hours)",
-      "How long a sign-in sent from your own browser waits for you to press Connect. After that it is deleted and has to be sent again."
+      "How long a sign-in sent from your own browser waits for you to press Connect before it is deleted."
     ),
     healthMinutes: between(
       1,
       MOST_HEALTH_MINUTES,
       5,
-      "Look at the connections (minutes)",
-      "How often the networks' connections on this machine are asked whether each account still works, so that connect's page soon says so when one doesn't. This asks nothing of the networks themselves. It also runs when the worker starts."
+      "Account check interval (minutes)",
+      "How often to check whether each account still works, so the Connections page soon shows one that does not."
     ),
     logoutSeconds: between(
       1,
       45,
       10,
-      "Wait for a logout (seconds)",
-      "How long a logout at a bridge (removing an account, ending a login a sign-in left) waits for the bridge's answer. One that takes longer is not a sign-out: the account stays kept, and removing it can be tried again."
+      "Sign-out timeout (seconds)",
+      "How long removing an account waits for its sign-out to be confirmed before the account is kept and you have to try again."
     ),
     lookGapSeconds: between(
       1,
@@ -84,36 +84,36 @@ export const settings = defineSettings({
       1,
       25,
       10,
-      "Largest attachment (MB)",
-      "The largest attachment handed over, in megabytes; Messages' own limit applies too."
+      "Largest attachment (MiB)",
+      "Refuse received attachments larger than this, on top of the file limit set in Messages."
     ),
     mostWaiting: between(
       1,
       1000,
       100,
       "Most messages waiting",
-      "How many new messages may wait to be passed on at once; past it, newer ones are fetched only once some went out."
+      "How many new messages can wait to be passed on before newer ones are held back until some have gone out."
     ),
     raiseAttempts: between(
       1,
       50,
       5,
-      "Attempts per message",
-      "How many times the same message may be passed on without knowing it arrived (a timeout, a lost answer) before it is given up and reported. A message that was refused outright is not counted."
+      "Delivery attempts",
+      "Stop retrying a message after this many attempts with an uncertain result."
     ),
     raisesPerLook: between(
       1,
       1000,
       25,
-      "Messages passed on per look",
-      "How many waiting messages one look passes on at most, oldest first; the rest wait for the next look."
+      "Messages passed on per check",
+      "How many waiting messages one check passes on, oldest first, leaving the rest for the next one."
     ),
     reportMinutes: between(
       5,
       1440,
       60,
-      "Tell connect again (minutes)",
-      `How often connect is told again how each kept account's login is, beside telling it at once when that changes. Nothing is told for a bridge that does not answer. More than ${MOST_REPORT_MINUTES} counts as ${MOST_REPORT_MINUTES}: after three hours without word, connect's page says that the account couldn't be checked.`
+      "Connections page update interval (minutes)",
+      `How often to confirm each account's state to the Connections page when nothing changed, with anything over ${MOST_REPORT_MINUTES} counting as ${MOST_REPORT_MINUTES}.`
     ),
     retrySeconds: between(
       1,
@@ -133,8 +133,8 @@ export const settings = defineSettings({
       1,
       1440,
       30,
-      "Sweep for found logins (minutes)",
-      `How often sign-ins nobody finished in time are let go of, ending what each started by its id, and logins no account keeps are found, to be listed, never logged out. More than ${MOST_SWEEP_MINUTES} counts as ${MOST_SWEEP_MINUTES}. It also runs when the worker starts.`
+      "Sign-in cleanup interval (minutes)",
+      `How often to end unfinished sign-ins and find logins that belong to no account, with anything over ${MOST_SWEEP_MINUTES} counting as ${MOST_SWEEP_MINUTES}.`
     ),
     syncSeconds: between(
       1,

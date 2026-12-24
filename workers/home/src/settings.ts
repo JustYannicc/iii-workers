@@ -32,7 +32,7 @@ export const Sensitive = Schema.Struct({
     Schema.Array(Everyday).annotate({
       title: "Everyday actions",
       description:
-        "Only listed actions with allowed inputs can run without asking, and the other approval rules still apply.",
+        "Let these actions run without asking when their inputs are allowed and no other approval rule applies.",
     }),
     EVERYDAY
   ),
@@ -53,7 +53,7 @@ export const Sensitive = Schema.Struct({
   away: withDefault(
     Patterns(
       "Approval when away or presence is hidden",
-      "Require approval when nobody is home. While the person category is hidden, always ask for these actions so the answer cannot reveal who is home."
+      "Ask before these actions unless someone is home, or every time while the person type is hidden, on top of the other approval rules."
     ),
     [
       "vacuum.start",
@@ -66,7 +66,7 @@ export const Sensitive = Schema.Struct({
   entities: withDefault(
     Patterns(
       "Always ask for these entities",
-      "Require approval for every action on a matching entity, using * for any text."
+      "Require approval for every action on a matching entity except heating and hot water, which can still change without asking, using * for any text."
     ),
     []
   ),
@@ -218,7 +218,7 @@ export const settings = defineSettings({
         ).annotate({
           title: "Stored file link lifetime (minutes)",
           description:
-            "How long the signed link to a stored file works once it is played. A player may fetch parts of the file for as long as it plays, so keep it longer than the longest file.",
+            "How long a media player, or anyone else who has the link, can open a stored file, so set it longer than the longest file plays.",
         }),
       }).annotate({
         title: "Media",
@@ -273,8 +273,8 @@ export const settings = defineSettings({
     ),
     withheld: withDefault(
       Patterns(
-        "Who is home stays private",
-        "Hide states, history and change events for these kinds from every caller. With the person category on the list, starting a vacuum needs approval by default even when someone is home. Clear the list to show all kinds."
+        "Hidden entity types",
+        "Hide these entity types from every caller, where removing person or device_tracker shows who is home and removing person also lets a vacuum start without asking while someone is."
       ),
       ["person", "device_tracker"]
     ),

@@ -70,7 +70,7 @@ Entry `default-gateway` in the default Compose namespace (`gateway` when started
 | `requestSeconds` | `15` | How long one management read may take before it fails as unreachable |
 | `timeZone` | Worker host time zone, or `UTC` | IANA time zone for calendar days, forecasts and timestamps on the Models page. |
 | `historyMaxPageBytes` | `16777216` | Maximum bytes read from one Manager Plus history response before JSON parsing (1–32 MiB). |
-| `historyMaxPagesPerSync` | `100` | Maximum Manager Plus history requests in one sync, including event pages, counts and previews (1–1,000). |
+| `historyMaxPagesPerSync` | `100` | Maximum Manager Plus history requests in one sync, including event pages, counts and previews (1–1,000). The next sync resumes where it stopped. |
 | `historyMaxFileBytes` | `1073741824` | Maximum size of the history database and SQLite sidecar files (64 MiB–16 GiB); older rows are pruned when space is needed. |
 | `historyReconcileDays` | `35` | Completed days in the configured time zone checked for backdated events. Zero disables reconciliation. |
 | `historyReconcileRequests` | `40` | Maximum Manager Plus requests per reconciliation run. |
