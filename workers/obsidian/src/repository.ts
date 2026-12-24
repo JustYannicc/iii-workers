@@ -10,8 +10,10 @@ import nodePath from "node:path";
 
 import { Effect, Semaphore } from "effect";
 
+import { BadPath } from "./contract/failures.ts";
 import { git, gitFields, gitText } from "./git.ts";
 import type { GitFailed } from "./git.ts";
+import { same } from "./links.ts";
 
 export const MAIN = "refs/heads/main";
 // check-public: allow-next-line a placeholder under .invalid, the domain reserved for exactly that
@@ -198,6 +200,53 @@ const treeWith = (
   });
 
 /**
+ * Refuses an edit that puts a file where the vault has a folder of files, or a folder where it has
+ * a file, unless the same edits delete those: a tree cannot hold both, and Git would drop them
+ * without a word.
+ */
+const keepsOthers = (
+  dir: string,
+  base: string | undefined,
+  edits: readonly Edit[]
+) =>
+  Effect.gen(function* keepsOthersEffect() {
+    const written = edits.filter(({ content }) => content !== null);
+    const deleted = new Set(
+      edits.flatMap(({ content, path }) => (content === null ? [path] : []))
+    );
+    const files = new Map<string, string>();
+    const folders = new Map<string, string>();
+    for (const path of [
+      ...(base === undefined || written.length === 0
+        ? []
+        : yield* pathsAt(dir, base)
+      ).filter((each) => !deleted.has(each)),
+      ...written.map((edit) => edit.path),
+    ]) {
+      files.set(same(path), path);
+      for (
+        let at = path.indexOf("/");
+        at !== -1;
+        at = path.indexOf("/", at + 1)
+      ) {
+        folders.set(same(path.slice(0, at)), path);
+      }
+    }
+    for (const [key, path] of files) {
+      const inside = folders.get(key);
+      if (inside !== undefined) {
+        const asked = written.some((edit) => edit.path === path);
+        return yield* new BadPath({
+          path: asked ? path : inside,
+          reason: asked
+            ? `the vault has a folder of that name, with ${JSON.stringify(inside)} in it`
+            : `the vault has a file where its folder would be, ${JSON.stringify(path)}`,
+        });
+      }
+    }
+  });
+
+/**
  * A commit of `edits` on `base`, recorded under the operation id with its request's fingerprint
  * before anything lands, so a retry lands this same commit and never applies the edits twice. A
  * request that changes nothing records `base` itself.
@@ -218,6 +267,7 @@ export const commitEdits = (
   }
 ) =>
   Effect.gen(function* commitEditsEffect() {
+    yield* keepsOthers(dir, input.base, input.edits);
     const tree = yield* treeWith(dir, input.base, input.edits);
     const unchanged =
       input.base !== undefined && tree === (yield* treeOf(dir, input.base));

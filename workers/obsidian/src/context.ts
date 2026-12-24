@@ -3,16 +3,12 @@
 // FolderUnavailable naming the git verb, never its output.
 import { Effect } from "effect";
 
-import { FolderUnavailable } from "./contract/failures.ts";
+import type { FolderUnavailable } from "./contract/failures.ts";
 import { openRepository } from "./folder.ts";
-import { GitFailed } from "./git.ts";
+import { GitFailed, gitUnavailable } from "./git.ts";
 import type { Author } from "./repository.ts";
 import { settings } from "./settings.ts";
 import { openFolder } from "./vault.ts";
-
-/** A Git failure as the caller sees it. */
-export const gitUnavailable = (failure: GitFailed) =>
-  new FolderUnavailable({ code: `git-${failure.command}-${failure.exit}` });
 
 /** Effects that run git report its failures as FolderUnavailable. */
 export const vaultIo = <A, E, R>(

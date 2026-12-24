@@ -54,7 +54,7 @@ const landmines = {
         "packages/iii-effect/tests/main.test.ts": 3,
         "scripts/check-public.test.ts": 6,
         "scripts/tarball.test.ts": 2,
-        "workers/obsidian/tests/repository.test.ts": 18,
+        "workers/obsidian/tests/repository.test.ts": 3,
       },
     },
   ],

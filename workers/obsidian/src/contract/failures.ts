@@ -13,10 +13,24 @@ export class FolderNotSet extends Schema.TaggedError<FolderNotSet>()(
 
 export class FolderUnavailable extends Schema.TaggedError<FolderUnavailable>()(
   "FolderUnavailable",
-  { code: Schema.String }
+  {
+    code: Schema.String,
+    landed: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The vault's revision that has the change: it is made, and only the folder on disk is behind. Never send it again; the next call brings the folder along.",
+      })
+    ),
+    path: Schema.optionalKey(
+      Schema.String.annotate({ description: "The file in the way, if one is." })
+    ),
+  }
 ) {
   override get message() {
-    return `The vault could not be read or written (${this.code})`;
+    const why = `${this.code}${this.path === undefined ? "" : `, ${JSON.stringify(this.path)}`}`;
+    return this.landed === undefined
+      ? `The vault could not be read or written (${why})`
+      : `The change is made (revision ${this.landed}), but the folder on disk could not follow yet (${why}): do not send it again, the next call brings the folder along`;
   }
 }
 
@@ -25,7 +39,7 @@ export class BadPath extends Schema.TaggedError<BadPath>()("BadPath", {
   reason: Schema.String,
 }) {
   override get message() {
-    return `${JSON.stringify(this.path)} is not a note path: ${this.reason}`;
+    return `${JSON.stringify(this.path)} is refused: ${this.reason}`;
   }
 }
 

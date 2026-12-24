@@ -211,7 +211,12 @@ export const conflicts = defineFunction({
 export const resolve = defineFunction({
   description:
     "Writes: settles a conflict, per note keeping the vault's version, the conflicting change's, or new text. Both sides stay in history.",
-  error: Schema.Union([...VaultFailures, ConflictNotFound, ChoicesIncomplete]),
+  error: Schema.Union([
+    ...VaultFailures,
+    BadPath,
+    ConflictNotFound,
+    ChoicesIncomplete,
+  ]),
   id: "obsidian::conflicts::resolve",
   input: Schema.Struct({
     choices: Schema.Array(
