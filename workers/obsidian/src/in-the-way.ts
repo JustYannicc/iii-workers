@@ -9,8 +9,9 @@ import nodePath from "node:path";
 import { Effect } from "effect";
 
 import { BadPath } from "./contract/failures.ts";
-import { gitFields } from "./git.ts";
+import { gitFields, gitText } from "./git.ts";
 import { same } from "./links.ts";
+import { blobAt, MAIN } from "./repository.ts";
 import { belowUnreadRules, ignoredOf } from "./rules.ts";
 
 /** What is at a path; `unknown` when the file system does not let the worker tell. */
@@ -38,6 +39,8 @@ const IGNORED =
   "an ignore rule keeps it out of the vault, so what a write replaced there could not be brought back; taking the rule away brings it in";
 const UNTRACKED =
   "something the vault does not keep is there, and it could not be brought back";
+const GONE =
+  "it is gone from the folder though the vault still has it (nothing leaves the vault while a file of ignore rules cannot be read)";
 const UNREAD =
   "the file there cannot be read, so the vault does not have its text";
 
@@ -132,12 +135,46 @@ const placeIsFree = (dir: string, path: string, leaves: ReadonlySet<string>) =>
     return yield* refuse(path, UNTRACKED);
   });
 
+/** What a rule may not keep out: a note's own text, or, when a conflict is settled, any text. */
+export type Returning = "its own text" | "any text";
+
+/**
+ * Whether a write brings back a note the vault had: the path was in main's history, and so was the
+ * text, wherever it stood. A rule keeps new files out, never this, or a deletion could not be
+ * undone.
+ */
+const comesBack = (
+  dir: string,
+  path: string,
+  to: string,
+  returning: Returning
+) =>
+  Effect.gen(function* comesBackEffect() {
+    const history = ["log", "-1", "--format=%H", "--full-history", "-m"];
+    if ((yield* gitText(dir, [...history, MAIN, "--", path])) === "") {
+      return false;
+    }
+    if (returning === "any text") {
+      return true;
+    }
+    const blob = yield* blobAt(dir, to, path);
+    return (
+      blob !== undefined &&
+      (yield* gitText(dir, [...history, `--find-object=${blob}`, MAIN])) !== ""
+    );
+  });
+
 /**
  * Fails with BadPath, naming the first path in the way, when bringing the folder from `from`, which
  * it holds, to `to` (a commit or a tree) would destroy something the history does not hold, or stop
  * halfway.
  */
-export const nothingInTheWay = (dir: string, from: string, to: string) =>
+export const nothingInTheWay = (
+  dir: string,
+  from: string,
+  to: string,
+  returning: Returning = "its own text"
+) =>
   Effect.gen(function* nothingInTheWayEffect() {
     const changed = yield* gitFields(dir, [
       "diff-tree",
@@ -166,7 +203,10 @@ export const nothingInTheWay = (dir: string, from: string, to: string) =>
     );
     for (const path of held) {
       const found = yield* at(dir, path);
-      if (unread.has(path) || found.is !== "there") {
+      if (found.is === "nothing") {
+        return yield* refuse(path, GONE);
+      }
+      if (unread.has(path) || found.is === "unknown") {
         return yield* refuse(path, UNREAD);
       }
     }
@@ -176,7 +216,13 @@ export const nothingInTheWay = (dir: string, from: string, to: string) =>
     const ignored = yield* ignoredOf(dir, added);
     for (const path of added) {
       if (ignored.has(path)) {
-        return yield* refuse(path, IGNORED);
+        const there = yield* at(dir, path);
+        if (
+          there.is !== "nothing" ||
+          !(yield* comesBack(dir, path, to, returning))
+        ) {
+          return yield* refuse(path, IGNORED);
+        }
       }
       yield* placeIsFree(dir, path, leaves);
     }
@@ -184,9 +230,15 @@ export const nothingInTheWay = (dir: string, from: string, to: string) =>
 
 /**
  * Fails with BadPath when `to` has a path `from` does not, where the ignore rules cannot be read:
- * it might be one the person keeps out, and once in the history it goes to every device.
+ * it might be one the person keeps out, and once in the history it goes to every device. A note the
+ * vault had may come back all the same.
  */
-export const rulesAreKnown = (dir: string, from: string, to: string) =>
+export const rulesAreKnown = (
+  dir: string,
+  from: string,
+  to: string,
+  returning: Returning = "its own text"
+) =>
   Effect.gen(function* rulesAreKnownEffect() {
     const added = yield* gitFields(dir, [
       "diff-tree",
@@ -198,9 +250,10 @@ export const rulesAreKnown = (dir: string, from: string, to: string) =>
       from,
       to,
     ]);
-    const [unknown] = yield* belowUnreadRules(dir, added);
-    if (unknown !== undefined) {
-      const [path, rules] = unknown;
+    for (const [path, rules] of yield* belowUnreadRules(dir, added)) {
+      if (yield* comesBack(dir, path, to, returning)) {
+        continue;
+      }
       return yield* refuse(
         path,
         `the rules in ${JSON.stringify(rules)} cannot be read (Git follows no .gitignore that is a symlink), so nobody can tell whether they keep it out of the vault; nothing new comes in there until the worker can read that file`

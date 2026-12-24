@@ -61,20 +61,23 @@ const forgetTheFiles = (dir: string) =>
   });
 
 /**
- * Stages the files the vault does not have yet: none an ignore rule names, none hidden, even where
- * a rule takes one in again (`!.env`). Another repository inside the folder is listed as `Name/`,
- * not its files, and is left alone. Below a .gitignore that cannot be used nothing new comes in.
+ * The files the vault does not have yet: none an ignore rule names, none hidden, even where a rule
+ * takes one in again (`!.env`). Another repository inside the folder is listed as `Name/`, not its
+ * files, and is left alone.
  */
+const listNew = (dir: string) =>
+  gitFields(dir, [
+    "ls-files",
+    "-z",
+    "--others",
+    "--exclude-standard",
+    "--exclude=.*",
+  ]).pipe(Effect.map((listed) => listed.filter((path) => !path.endsWith("/"))));
+
+/** Stages them. Below a .gitignore that cannot be used nothing new comes in. */
 const stageNew = (dir: string) =>
   Effect.gen(function* stageNewEffect() {
-    const listed = yield* gitFields(dir, [
-      "ls-files",
-      "-z",
-      "--others",
-      "--exclude-standard",
-      "--exclude=.*",
-    ]);
-    const found = listed.filter((path) => !path.endsWith("/"));
+    const found = yield* listNew(dir);
     const unknown = yield* belowUnreadRules(dir, found);
     const files = found.filter((path) => !unknown.has(path));
     if (files.length > 0) {
@@ -94,21 +97,70 @@ const stageNew = (dir: string) =>
     Effect.retry({ times: 2 })
   );
 
+/** What is staged: each path with its mode, blob and stage, as `git ls-files -s` says them. */
+const staged = (dir: string) =>
+  gitFields(dir, ["ls-files", "-s", "-z"]).pipe(
+    Effect.map(
+      (entries): ReadonlyMap<string, string> =>
+        new Map(
+          entries.map((entry) => {
+            const tab = entry.indexOf("\t");
+            return [entry.slice(tab + 1), entry.slice(0, tab)];
+          })
+        )
+    )
+  );
+
+const isInside = (path: string, folder: string) =>
+  path.startsWith(`${folder}/`);
+
+/**
+ * Puts back what `had` and the folder no longer has, while any file of ignore rules cannot be read:
+ * a note renamed by hand would leave the vault under its old name, and could not come in under the
+ * new one.
+ */
+const nothingLeaves = (dir: string, had: ReadonlyMap<string, string>) =>
+  Effect.gen(function* nothingLeavesEffect() {
+    const has = yield* staged(dir);
+    const left = [...had].filter(
+      ([path, entry]) => !has.has(path) && entry.startsWith("100")
+    );
+    if (left.length === 0) {
+      return;
+    }
+    const others = yield* listNew(dir);
+    const paths = [...had.keys(), ...has.keys(), ...others];
+    if ((yield* belowUnreadRules(dir, paths)).size === 0) {
+      return;
+    }
+    // A new file in the place of a folder that stays, or the other way round, waits too.
+    const clashes = [...has.keys()].filter((path) =>
+      left.some(([gone]) => isInside(gone, path) || isInside(path, gone))
+    );
+    yield* git(dir, ["update-index", "-z", "--index-info"], {
+      input: [
+        ...clashes.map((path) => `0 ${"0".repeat(40)}\t${path}\0`),
+        ...left.map(([path, entry]) => `${entry}\t${path}\0`),
+      ].join(""),
+    });
+  });
+
 /**
  * The folder's tree as it is now: every regular file, hidden and ignored ones excluded, no
- * symlinks. A file that cannot be read stays as the history has it.
+ * symlinks. A file that cannot be read stays as the history has it, and nothing leaves while a file
+ * of ignore rules cannot be read.
  */
 export const folderTree = (dir: string) =>
   Effect.gen(function* folderTreeEffect() {
     yield* seeEveryFile(dir);
+    const had = yield* staged(dir);
     yield* git(dir, ["add", "-u", "--ignore-errors"], { accept: UNREADABLE });
     yield* stageNew(dir);
     // Symlinks (120000) and nested repositories (160000) are not notes, and a device could not
     // hold them; they stay in the folder and out of the vault.
-    const staged = yield* gitFields(dir, ["ls-files", "-s", "-z"]);
-    const odd = staged
-      .filter((entry) => /^(?:120000|160000) /u.test(entry))
-      .map((entry) => entry.slice(entry.indexOf("\t") + 1));
+    const odd = [...(yield* staged(dir))].flatMap(([path, entry]) =>
+      /^(?:120000|160000) /u.test(entry) ? [`${path}\0`] : []
+    );
     if (odd.length > 0) {
       yield* git(
         dir,
@@ -120,11 +172,10 @@ export const folderTree = (dir: string) =>
           "--pathspec-from-file=-",
           "--pathspec-file-nul",
         ],
-        {
-          input: odd.map((path) => `${path}\0`).join(""),
-        }
+        { input: odd.join("") }
       );
     }
+    yield* nothingLeaves(dir, had);
     return yield* gitText(dir, ["write-tree"]);
   });
 
