@@ -99,11 +99,15 @@ export const batchUpdateSpreadsheetLive = implement(
       if (requests.some(movesAName)) {
         yield* withoutProtection(account, spreadsheet_id);
       }
-      const answer = yield* batchUpdate(account, spreadsheet_id, requests);
-      const { replies = [] } = answer;
+      const answer = yield* batchUpdate(
+        account,
+        spreadsheet_id,
+        requests,
+        look.along
+      );
       return {
-        before: yield* beforeOf(look, replies),
-        replies,
+        before: yield* beforeOf(look, answer),
+        replies: answer.replies ?? [],
         spreadsheet_id: answer.spreadsheetId,
       };
     })
@@ -167,12 +171,8 @@ export const deleteTabLive = implement(deleteTab, (input) =>
     const { account, sheet_id, spreadsheet_id } = input;
     const requests = [{ deleteSheet: { sheetId: sheet_id } }];
     const look = yield* lookBefore(account, spreadsheet_id, requests);
-    const { replies = [] } = yield* batchUpdate(
-      account,
-      spreadsheet_id,
-      requests
-    );
-    return { before: yield* beforeOf(look, replies), sheet_id, spreadsheet_id };
+    const answer = yield* batchUpdate(account, spreadsheet_id, requests);
+    return { before: yield* beforeOf(look, answer), sheet_id, spreadsheet_id };
   })
 );
 

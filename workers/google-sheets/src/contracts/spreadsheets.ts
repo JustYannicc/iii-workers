@@ -179,7 +179,7 @@ export const createSpreadsheet = change({
 
 export const batchUpdateSpreadsheet = change({
   description:
-    "Changes a spreadsheet's structure and formatting with Google's batchUpdate requests: tabs, formats, borders, merges, rows and columns, rules, charts, named ranges, developer metadata. Applied together or not at all, in order. A person can bring back an earlier version under File > Version history, which no function here can do; Google does not say that it keeps named ranges, filter views and developer metadata, so before answers those the batch changes or deletes. For the common tab changes, google-sheets::tabs::* are simpler.",
+    "Changes a spreadsheet's structure and formatting with Google's batchUpdate requests: tabs, formats, borders, merges, rows and columns, rules, charts, named ranges, developer metadata. Applied together or not at all, in order. A person can bring back an earlier version under File > Version history, which no function here can do; Google does not say that it keeps named ranges, filter views and developer metadata, so before answers those the batch changes or deletes, and those that go with the tabs, rows, columns or cells it deletes. For the common tab changes, google-sheets::tabs::* are simpler.",
   error: Failure,
   id: "google-sheets::spreadsheets::batch-update",
   input: Schema.Struct({

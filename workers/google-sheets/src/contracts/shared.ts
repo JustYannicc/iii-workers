@@ -299,11 +299,11 @@ export const Before = Schema.Struct({
   filter_views: AsGoogleHasThem,
   missing: Schema.optionalKey(Schema.String).annotate({
     description:
-      "In words, what of it could not be told; left out when it is all here.",
+      "In words, what of these could not be told; left out when nothing is.",
   }),
   named_ranges: AsGoogleHasThem,
   properties: Schema.optionalKey(GoogleObject),
 }).annotate({
   description:
-    "What this call changed or deleted, as it was before it, in Google's own form, to set it back with google-sheets::spreadsheets::batch-update: named ranges and filter views, those of a deleted tab too; developer metadata that was changed or went with a deleted tab, row or column (what deleteDeveloperMetadata deleted is in the replies); and the spreadsheet's properties, its title among them. Only the kinds the call touched. Google takes only one of a filter view's range, namedRangeId and tableId, so give back one.",
+    "What this call changed or deleted, as it was before it, in Google's own form, to set it back with google-sheets::spreadsheets::batch-update: named ranges and filter views, also those that went with a deleted tab, lost cells with deleted rows, columns or cells, or were built on a deleted table or named range; developer metadata that was changed or went with a deleted tab, row or column (what deleteDeveloperMetadata deleted is in the replies); and the spreadsheet's properties, its title among them. Only the kinds the call touched. Each names its old place, and lands on whatever is there now: put a deleted tab, row or column back first, where it was. Google takes only one of a filter view's range, namedRangeId and tableId, so give back one.",
 });

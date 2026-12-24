@@ -40,6 +40,8 @@ export const PROTECTED = {
 
 /** What the first spreadsheet protects, names and filters, and the metadata a search finds in it. */
 export interface There {
+  /** The spreadsheet a batch's answer brings along, where it is asked for its names and views. */
+  readonly after?: object;
   readonly filterViews?: readonly object[];
   readonly metadata?: readonly object[];
   /** The same once a batch is done, where it is another. */
@@ -72,9 +74,12 @@ const AFTER = {
   ],
 };
 
-const afterwards = ({ body }: Sent) => {
+const afterwards = ({ body, query }: Sent, { after }: There) => {
   if (!isWithAnswer(body)) {
     return;
+  }
+  if (String(query?.fields).includes("namedRanges")) {
+    return after;
   }
   return JSON.stringify(body).includes("deleteProtectedRange")
     ? { sheets: [{}] }
@@ -102,7 +107,7 @@ const reply = (sent: Sent, there: There) => {
           { addProtectedRange: { protectedRange: PROTECTED } },
         ],
         spreadsheetId: ID,
-        updatedSpreadsheet: afterwards(sent),
+        updatedSpreadsheet: afterwards(sent, there),
       })
     : {
         spreadsheetId: ID,

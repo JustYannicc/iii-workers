@@ -384,19 +384,166 @@ test("metadata of deleted rows is what Google no longer has afterwards", async (
     metadataAfter: [onRow(2, 7), onRow(4)],
   });
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success.before, { developer_metadata: [onRow(1)] });
+  const none = { filter_views: [], named_ranges: [] };
+  assert.deepEqual(result.success.before, {
+    ...none,
+    developer_metadata: [onRow(1)],
+  });
   // Nothing on any row: nothing to look for afterwards.
-  const none = await taken([ROWS]);
-  assert.equal(none.sent.length, 2);
-  assert.ok(none.result._tag === "Success");
-  assert.deepEqual(none.result.success.before, { developer_metadata: [] });
+  const bare = await taken([ROWS]);
+  assert.equal(bare.sent.length, 3);
+  assert.ok(bare.result._tag === "Success");
+  assert.deepEqual(bare.result.success.before, {
+    ...none,
+    developer_metadata: [],
+  });
   // The rows are gone by then, so an answer that does not come fails nothing.
   const unsaid = await taken([ROWS], { metadata });
   assert.ok(unsaid.result._tag === "Success", String(unsaid.failure));
   assert.deepEqual(unsaid.result.success.before, {
+    ...none,
     developer_metadata: [],
     missing: "which developer metadata went with the deleted rows or columns",
   });
+});
+
+/** A named range of so many rows, from the third on. */
+const long = (namedRangeId: string, rows: number, sheetId = 0) => ({
+  name: namedRangeId,
+  namedRangeId,
+  range: { endRowIndex: 2 + rows, sheetId, startRowIndex: 2 },
+});
+const seen = (
+  filterViewId: number,
+  rows: number,
+  on: Readonly<Record<string, string>> = {}
+) => ({
+  filterViewId,
+  range: { endRowIndex: rows },
+  ...on,
+});
+
+const LESS = [
+  ["rows deleted", ROWS],
+  [
+    "a smaller grid",
+    {
+      updateSheetProperties: {
+        fields: "gridProperties.rowCount",
+        properties: { gridProperties: { rowCount: 4 } },
+      },
+    },
+  ],
+  [
+    "a smaller grid, every field named",
+    { updateSheetProperties: { fields: "*", properties: { title: "Costs" } } },
+  ],
+  ["cells deleted", { deleteRange: { range: {}, shiftDimension: "ROWS" } }],
+] as const;
+
+test.each(LESS)(
+  "a named range or filter view that lost cells comes back as it was: %s",
+  async (_, request) => {
+    const moved = { ...long("moved", 3), range: { endRowIndex: 3 } };
+    const { changes, result } = await taken([request], {
+      after: {
+        namedRanges: [moved, long("cut", 1), long("other", 9, 7)],
+        sheets: [{ filterViews: [seen(1, 5), seen(2, 3)] }, {}],
+      },
+      filterViews: [seen(1, 5), seen(2, 5), seen(3, 5)],
+      namedRanges: [
+        // Only moved up: nothing of it is lost.
+        long("moved", 3),
+        long("cut", 3),
+        long("gone", 3),
+        long("other", 3, 7),
+      ],
+    });
+    assert.ok(result._tag === "Success");
+    const { before } = result.success;
+    assert.deepEqual(before.named_ranges, [long("cut", 3), long("gone", 3)]);
+    assert.deepEqual(before.filter_views, [seen(2, 5), seen(3, 5)]);
+    assert.equal(before.missing, undefined);
+    assert.equal(
+      changes.at(-1)?.query?.fields,
+      "replies,spreadsheetId,updatedSpreadsheet(namedRanges,sheets(filterViews))"
+    );
+  }
+);
+
+test("a filter view whose table or named range is deleted comes back as it was", async () => {
+  const onTable = seen(1, 5, { tableId: "t1" });
+  const onName = seen(2, 5, { namedRangeId: "a" });
+  const { result } = await taken(
+    [
+      { deleteTable: { tableId: "t1" } },
+      { deleteNamedRange: { namedRangeId: "a" } },
+    ],
+    {
+      // One is gone, one keeps its cells without the name.
+      after: { sheets: [{ filterViews: [seen(2, 5), seen(3, 5)] }] },
+      filterViews: [onTable, onName, seen(3, 5)],
+      namedRanges: [long("a", 5)],
+      protectedRanges: [],
+    }
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.before, {
+    filter_views: [onTable, onName],
+    named_ranges: [long("a", 5)],
+  });
+});
+
+test("what Google does not say after the batch is said to be missing, and fails nothing", async () => {
+  const { result } = await taken([ROWS], { namedRanges: [long("cut", 3)] });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.before, {
+    developer_metadata: [],
+    filter_views: [],
+    missing:
+      "which named ranges and filter views changed with the deleted cells",
+    named_ranges: [],
+  });
+});
+
+test("freezing a row looks at nothing first", async () => {
+  const { sent } = await taken([
+    {
+      updateSheetProperties: {
+        fields: "gridProperties.frozenRowCount",
+        properties: { gridProperties: { frozenRowCount: 1 } },
+      },
+    },
+  ]);
+  assert.equal(sent.length, 1);
+});
+
+test("metadata changed on a deleted tab is given once, as it was, and not called missing", async () => {
+  const { result } = await taken(
+    [
+      {
+        updateDeveloperMetadata: {
+          dataFilters: [{ a1Range: "A9" }],
+          developerMetadata: { metadataValue: "8" },
+          fields: "metadataValue",
+        },
+      },
+      { deleteSheet: {} },
+    ],
+    {
+      metadata: [onRow(1), onRow(2)],
+      replies: [
+        { updateDeveloperMetadata: { developerMetadata: [onRow(1)] } },
+        {},
+      ],
+    }
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.before.developer_metadata, [
+    onRow(1),
+    onRow(2),
+  ]);
+  assert.equal(result.success.before.missing, undefined);
 });
 
 const entry = (metadataId: number) => ({ metadataId, metadataKey: "row" });
@@ -431,7 +578,7 @@ test("metadata found at a place the batch moved is not said to be what was chang
   assert.deepEqual(result.success.before.developer_metadata, [entry(2)]);
   assert.match(
     result.success.before.missing ?? "",
-    /^how the developer metadata 5 was: /u
+    /^how the developer metadata 5 was, for example /u
   );
 });
 
