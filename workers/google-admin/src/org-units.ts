@@ -54,13 +54,24 @@ export const OrgUnitRef = Schema.String.check(
     "An org unit's full path, such as /Sales/EMEA, or its id as id:<orgUnitId>.",
 });
 
+const isPath = Schema.makeFilter((ref: string) =>
+  ref.startsWith("/")
+    ? true
+    : "an org unit goes by its full path here, such as /Sales/EMEA: the person who approves the call cannot read an id"
+);
+
 /** The path alone, for what a person approves: an id says nothing to them. */
-export const OrgUnitPath = OrgUnitRef.check(Schema.isPattern(/^\//u)).annotate({
+export const OrgUnitPath = OrgUnitRef.check(isPath).annotate({
   description: "An org unit's full path, such as /Sales/EMEA. Not its id.",
 });
 
-const Parent = Schema.String.annotate({
-  description: "The parent's full path, such as / or /Sales.",
+/** The same where something is put, which can be the top one too. */
+export const OrgUnitPlace = Schema.String.check(
+  isPath,
+  Schema.isPattern(/^(?!.*\/\.+(?:\/|$))\/(?:[^/]+(?:\/[^/]+)*)?$/su)
+).annotate({
+  description:
+    "An org unit's full path, such as /Sales/EMEA, or / for the top one. Not its id.",
 });
 
 export const listOrgUnits = defineFunction({
@@ -100,7 +111,7 @@ export const createOrgUnit = defineFunction({
     account,
     description: Schema.optionalKey(Schema.String),
     name: Schema.String,
-    parent: Parent,
+    parent: OrgUnitPlace,
   }).check(showsWhole(createOrgUnitLine)),
   output: OrgUnit,
 });
@@ -131,7 +142,11 @@ export const moveOrgUnit = defineFunction({
     does: "Moves an org unit under another parent.",
     instead: "Directory > Organizational units",
   }),
-  input: Schema.Struct({ account, org_unit: OrgUnitPath, parent: Parent }),
+  input: Schema.Struct({
+    account,
+    org_unit: OrgUnitPath,
+    parent: OrgUnitPlace,
+  }),
   output: Done,
 });
 export const describeMoveOrgUnit = describeContract(moveOrgUnit);

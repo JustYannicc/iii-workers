@@ -6,6 +6,63 @@ interface Account {
   readonly account?: string | undefined;
 }
 
+interface PostalAddress {
+  readonly addressLine1?: string;
+  readonly addressLine2?: string;
+  readonly addressLine3?: string;
+  readonly contactName?: string;
+  readonly countryCode?: string;
+  readonly locality?: string;
+  readonly organizationName?: string;
+  readonly postalCode?: string;
+  readonly region?: string;
+}
+
+const plain = (value: string) => whole(value);
+
+export const updateCustomerLine = lineOf(
+  (
+    {
+      changes,
+      domain_now,
+    }: Account & {
+      readonly changes: {
+        readonly alternateEmail?: string;
+        readonly language?: string;
+        readonly phoneNumber?: string;
+        readonly postalAddress?: PostalAddress;
+      };
+      readonly domain_now: string | null;
+    },
+    most
+  ) =>
+    `Change the organization ${named(domain_now)}: ${said(
+      {
+        alternateEmail: exact("Google writes about it to"),
+        phoneNumber: exact("phone"),
+        language: exact("language"),
+        postalAddress: (address: PostalAddress) =>
+          `address: ${said(
+            {
+              organizationName: plain,
+              contactName: exact("contact"),
+              addressLine1: exact("line 1"),
+              addressLine2: exact("line 2"),
+              addressLine3: exact("line 3"),
+              postalCode: exact("code"),
+              locality: exact("town"),
+              region: exact("region"),
+              countryCode: exact("country"),
+            },
+            address,
+            most
+          )}`,
+      },
+      changes,
+      most
+    )}`
+);
+
 export const createOrgUnitLine = lineOf(
   (
     {
@@ -61,7 +118,8 @@ const READERS = {
   ALL_DOMAIN_USERS: "read by EVERYONE",
 } as const;
 
-const fieldSaid = (field: Field, most: number) =>
+/** Google makes a field searchable unless told. */
+const fieldSaid = ({ indexed = true, ...field }: Field, most: number) =>
   said(
     {
       fieldName: whole,
@@ -77,7 +135,7 @@ const fieldSaid = (field: Field, most: number) =>
           maxValue === undefined ? undefined : `to ${maxValue}`,
         ]),
     },
-    field,
+    { ...field, indexed },
     most
   );
 
@@ -107,7 +165,6 @@ interface Address {
   readonly sublocality?: string;
 }
 
-const plain = (value: string) => whole(value);
 const addressSaid = (address: Address) =>
   `address ${said(
     {

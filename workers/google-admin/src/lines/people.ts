@@ -30,7 +30,6 @@ type CustomValues = Readonly<Record<string, Readonly<Record<string, Json>>>>;
 
 /** What can be set on a user, but their sign-in. */
 export interface UserFields {
-  readonly archived?: boolean;
   readonly changePasswordAtNextLogin?: boolean;
   readonly customSchemas?: CustomValues;
   readonly includeInGlobalAddressList?: boolean;
@@ -38,37 +37,43 @@ export interface UserFields {
   readonly suspended?: boolean;
 }
 
-/** Each value of the Workspace's own fields, by schema and field. */
-const customSaid = (values: CustomValues, most: number) =>
+/** Each value of the Workspace's own fields, by schema and field: whole, since one can be an address. */
+const customSaid = (values: CustomValues) =>
   Object.entries(values)
     .flatMap(([schema, fields]) =>
       Object.entries(fields).map(
         ([field, value]) =>
-          `${whole(`${schema}.${field}`)} ${value === null ? "emptied" : `= ${quoted(JSON.stringify(value), most)}`}`
+          `${whole(`${schema}.${field}`)} ${value === null ? "emptied" : `= ${whole(value)}`}`
       )
     )
     .join(", ");
 
-const FIELDS = {
-  archived: either("ARCHIVED, so they cannot sign in", "no longer archived"),
-  changePasswordAtNextLogin: either(
-    "must change their password at the next sign-in",
-    "need not change their password at the next sign-in"
-  ),
+/** How each field is said; the short wording says the same. */
+const fieldsSaid = (isAmple: boolean) => ({
+  orgUnitPath: (path: string) =>
+    `org unit ${whole(path)}${isAmple ? ", with its services and settings" : ""}`,
+  changePasswordAtNextLogin: isAmple
+    ? either(
+        "must change their password at the next sign-in",
+        "need not change their password at the next sign-in"
+      )
+    : either("must change password", "need not change password"),
   customSchemas: customSaid,
   includeInGlobalAddressList: either(
     "shown in the directory",
     "hidden from the directory"
   ),
-  orgUnitPath: (path: string) =>
-    `org unit ${whole(path)}, with its services and settings`,
   suspended: either("SUSPENDED, so they cannot sign in", "no longer suspended"),
-};
+});
 
 const nameSaid = ({ familyName, givenName }: Name) =>
   `name ${whole(givenName)} ${whole(familyName)}`;
 
 const COSTS = "may cost a licence every month; Google names no price";
+const MAY_COST = "may cost a licence monthly, no price known";
+
+/** Where Google puts a new account that names no org unit. */
+const TOP = "/";
 
 export const createUserLine = lineOf(
   (
@@ -83,19 +88,35 @@ export const createUserLine = lineOf(
         readonly recoveryPhone?: string;
       };
     },
-    most
-  ) =>
-    `Create the account ${said(
+    most,
+    isAmple
+  ) => {
+    const fields = said(
       {
         primaryEmail: whole,
-        name: nameSaid,
-        recoveryEmail: exact("recovery address"),
-        recoveryPhone: exact("recovery phone"),
-        ...FIELDS,
+        name: isAmple
+          ? nameSaid
+          : ({ familyName, givenName }: Name) =>
+              `${whole(givenName)} ${whole(familyName)}`,
+        recoveryEmail: exact(isAmple ? "recovery address" : "recovery"),
+        recoveryPhone: isAmple
+          ? exact("recovery phone")
+          : (phone: string) => whole(phone),
+        ...fieldsSaid(isAmple),
+        ...(!isAmple && {
+          changePasswordAtNextLogin: either(
+            "must change the password given on Connections",
+            "need not change the password given on Connections"
+          ),
+        }),
       },
-      user,
+      { ...user, orgUnitPath: user.orgUnitPath ?? TOP },
       most
-    )}; its password is the one given on the Connections page. It ${COSTS}`
+    );
+    return isAmple
+      ? `Create the account ${fields}; its password is the one given on the Connections page. It ${COSTS}`
+      : `Create ${fields}${user.changePasswordAtNextLogin === undefined ? "; password as given on Connections" : ""}; ${MAY_COST}`;
+  }
 );
 
 export const updateUserLine = lineOf(
@@ -111,18 +132,43 @@ export const updateUserLine = lineOf(
         readonly primaryEmail?: string;
       };
     },
-    most
+    most,
+    isAmple
   ) =>
     `Change the account of ${person(user, admin_now)}: ${said(
       {
         name: nameSaid,
         primaryEmail: (address: string) =>
           `new address ${whole(address)}, the old one stays an alias`,
-        ...FIELDS,
+        ...fieldsSaid(isAmple),
       },
       changes,
       most
     )}`
+);
+
+// https://knowledge.workspace.google.com/admin/billing/add-archived-user-licenses
+// https://knowledge.workspace.google.com/admin/users/archive-former-employee-accounts
+export const setArchivedLine = lineOf(
+  (
+    {
+      admin_now,
+      archived,
+      ...user
+    }: OnUser & { readonly admin_now: Admin; readonly archived: boolean },
+    _most,
+    isAmple
+  ) => {
+    const whose = `the account of ${person(user, admin_now)}`;
+    if (archived) {
+      return isAmple
+        ? `ARCHIVE ${whose}: they cannot sign in and get no new mail. It takes an Archived User licence, which on a flexible plan COSTS MONEY every month from then on`
+        : `ARCHIVE ${whose}: no sign-in, no new mail. Takes an archive licence: on a flexible plan it COSTS MONEY every month`;
+    }
+    return isAmple
+      ? `Bring ${whose} back from the archive, with all its access. It needs a free licence of their edition: without one Google refuses`
+      : `Unarchive ${whose}, with all its access. Needs a free licence of their edition`;
+  }
 );
 
 export const deleteUserLine = lineOf(
@@ -131,15 +177,21 @@ export const deleteUserLine = lineOf(
 );
 
 export const undeleteUserLine = lineOf(
-  ({
-    id,
-    org_unit,
-    ...user
-  }: OnUser & {
-    readonly id: string;
-    readonly org_unit?: string | undefined;
-  }) =>
-    `Bring back the deleted account ${person(user)}, no. ${ending(id)}${org_unit === undefined ? "" : `, in the org unit ${whole(org_unit)}`}, with all its access. It ${COSTS}`
+  (
+    {
+      admin_now,
+      id,
+      org_unit,
+      ...user
+    }: OnUser & {
+      readonly admin_now: Admin | null;
+      readonly id: string;
+      readonly org_unit?: string | undefined;
+    },
+    _most,
+    isAmple
+  ) =>
+    `Bring back the deleted account of ${person(user, admin_now ?? "no")}, no. ${ending(id)}, in ${org_unit === undefined ? "an org unit Google picks" : `the org unit ${whole(org_unit)}`}, with all its access${admin_now === null ? "; Google does not say if they were an ADMIN" : ""}. It ${isAmple ? COSTS : MAY_COST}`
 );
 
 export const signOutLine = lineOf(
@@ -212,4 +264,9 @@ export const deleteAspLine = lineOf(
     readonly password_name_now: string | null;
   }) =>
     `Revoke the app password ${named(password_name_now)} (no. ${code_id}) of ${person(user)}: what signs in with it stops working`
+);
+
+export const invalidateCodesLine = lineOf(
+  (user: OnUser) =>
+    `Make every backup code of ${person(user)} stop working: whoever holds one can no longer sign in with it, they themselves included`
 );

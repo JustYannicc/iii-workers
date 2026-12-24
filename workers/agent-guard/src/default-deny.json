@@ -532,18 +532,6 @@
     "why": "A Workspace user's backup verification codes: each signs the user in once, in place of a second step. An administrator hands them to a user who is locked out; an agent never sees them."
   },
   {
-    "glob": "google-calendar::calendars::secret-address",
-    "why": "A calendar's secret iCal address: anyone holding it reads every event without signing in. The person adds it to another app themselves."
-  },
-  {
-    "glob": "audiobook-feed::feeds::revoke",
-    "why": "A calendar's secret iCal address: anyone holding it reads every event without signing in. The person adds it to another app themselves."
-  },
-  {
-    "glob": "aws::script::run",
-    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
-  },
-  {
     "glob": "google-admin::app-access::update",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, what an app may reach of everybody's data. It refuses every call."
   },
@@ -558,10 +546,6 @@
   {
     "glob": "google-admin::chromeos::take-over",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, wiping a device, or seeing and controlling somebody's screen. It refuses every call."
-  },
-  {
-    "glob": "google-admin::customer::update",
-    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, how Google reaches the organization. It refuses every call."
   },
   {
     "glob": "google-admin::data-export::start",
@@ -590,10 +574,6 @@
   {
     "glob": "google-admin::domains::verify",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, proof that a domain is the organization's. It refuses every call."
-  },
-  {
-    "glob": "google-admin::mobile-devices::wipe",
-    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, a phone erased, on some with everything personal. It refuses every call."
   },
   {
     "glob": "google-admin::org-units::move",
@@ -656,8 +636,16 @@
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, new codes that sign in as somebody else. It refuses every call."
   },
   {
-    "glob": "google-admin::verification-codes::invalidate",
-    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, the codes somebody gets back into their account with. It refuses every call."
+    "glob": "google-calendar::calendars::secret-address",
+    "why": "A calendar's secret iCal address: anyone holding it reads every event without signing in. The person adds it to another app themselves."
+  },
+  {
+    "glob": "audiobook-feed::feeds::revoke",
+    "why": "A calendar's secret iCal address: anyone holding it reads every event without signing in. The person adds it to another app themselves."
+  },
+  {
+    "glob": "aws::script::run",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },
   {
     "glob": "home::backups::restore",

@@ -125,11 +125,10 @@ const adminNow = [
 const NAME = { familyName: "Lovelace", givenName: "Ada" };
 /** What both a new user and a changed one take. */
 const USER_FIELDS = [
-  { archived: true },
-  { archived: false },
   { changePasswordAtNextLogin: true },
   { changePasswordAtNextLogin: false },
   { customSchemas: { Staff: { number: 7 } } },
+  { customSchemas: { Staff: { number: "7" } } },
   { customSchemas: { Staff: { number: null } } },
   { customSchemas: { Staff: { desk: 7 } } },
   { includeInGlobalAddressList: true },
@@ -170,7 +169,44 @@ fields(
   { ...user, admin_now: "no" },
   [...ofUser, ...adminNow]
 );
+fields(
+  admin.setArchived,
+  admin.describeSetArchived,
+  { ...user, admin_now: "no", archived: true },
+  [...ofUser, ...adminNow, { archived: false }]
+);
 fields(admin.signOut, admin.describeSignOut, user, ofUser);
+fields(
+  admin.invalidateVerificationCodes,
+  admin.describeInvalidateVerificationCodes,
+  user,
+  ofUser
+);
+fields(
+  admin.updateCustomer,
+  admin.describeUpdateCustomer,
+  { changes: { language: "en" }, domain_now: "example.com" },
+  [
+    { domain_now: "example.org" },
+    { domain_now: null },
+    ...[
+      { language: "de" },
+      { alternateEmail: "it@example.org" },
+      { phoneNumber: "+15555550100" },
+      ...[
+        { addressLine1: "x" },
+        { addressLine2: "x" },
+        { addressLine3: "x" },
+        { contactName: "x" },
+        { countryCode: "x" },
+        { locality: "x" },
+        { organizationName: "x" },
+        { postalCode: "x" },
+        { region: "x" },
+      ].map((postalAddress) => ({ postalAddress })),
+    ].map((changes) => ({ changes })),
+  ]
+);
 fields(
   admin.createGuest,
   admin.describeCreateGuest,
@@ -292,8 +328,14 @@ fields(admin.removeMember, admin.describeRemoveMember, inGroup, [
 fields(
   admin.undeleteUser,
   admin.describeUndeleteUser,
-  { ...user, id: "1001" },
-  [...ofUser, { id: "1002" }, { org_unit: "/Sales" }]
+  { ...user, admin_now: "no", id: "1001" },
+  [
+    ...ofUser,
+    ...adminNow,
+    { admin_now: null },
+    { id: "1002" },
+    { org_unit: "/Sales" },
+  ]
 );
 
 fields(
@@ -331,7 +373,7 @@ fields(
       { fieldType: "STRING" as const },
       { readAccessType: "ALL_DOMAIN_USERS" as const },
       { displayName: "No." },
-      { indexed: true },
+      // Searchable is what Google makes of a field that does not say.
       { indexed: false },
       { multiValued: true },
       { multiValued: false },
@@ -520,6 +562,12 @@ fields(
   ]
 );
 fields(admin.deleteMobile, admin.describeDeleteMobile, phone, ofPhone);
+fields(
+  admin.wipeMobile,
+  admin.describeWipeMobile,
+  { ...phone, last_sync_now: "2026-12-20T17:30:04.325Z", what: "device" },
+  [...ofPhone, { last_sync_now: null }, { what: "work_account" }]
+);
 
 const uri = "ipp://print.example.com:631";
 const named = { displayName: "Floor 2", uri };
@@ -626,6 +674,53 @@ fields(
   SEVERAL.map((print_servers) => ({ print_servers }))
 );
 
+test("an ordinary first day fits in the line, with all that can only be set then", async () => {
+  const ordinary = {
+    changePasswordAtNextLogin: true,
+    name: NAME,
+    orgUnitPath: "/Sales",
+    primaryEmail: "ada.lovelace@example.com",
+    recoveryEmail: "ada.lovelace@example.org",
+    recoveryPhone: "+15555550100",
+  };
+  const longer = {
+    ...ordinary,
+    name: { familyName: "Oberholzer", givenName: "Maximilian" },
+    orgUnitPath: "/Sales/Switzerland",
+    primaryEmail: "m.oberholzer@example.com",
+    recoveryEmail: "max.oberholzer@example.org",
+  };
+  const [line = "", other = ""] = await linesOf(admin.describeCreateUser, [
+    { account: "work", user: ordinary },
+    { account: "work", user: longer },
+  ]);
+  assert.equal(
+    line,
+    'Create "ada.lovelace@example.com", "Ada" "Lovelace", recovery "ada.lovelace@example.org", "+15555550100", org unit "/Sales", must change the password given on Connections; may cost a licence monthly, no price known. As account "work"'
+  );
+  assert.doesNotMatch(other, /refused/u);
+});
+
+const changing = (manager: string) => ({
+  ...user,
+  admin_now: "no" as const,
+  changes: { customSchemas: { Staff: { manager } } },
+});
+
+test("a value of the Workspace's own is said whole, or the call is refused", async () => {
+  const long =
+    "ada.with.a.very.long.name.that.goes.on.and.on.and.on.lovelace@example.com";
+  const [one = "", two = ""] = await linesOf(admin.describeUpdateUser, [
+    changing(long),
+    changing(long.replace(".com", ".org")),
+  ]);
+  assert.ok(one.includes(`"${long}"`), one);
+  assert.notEqual(one, two);
+  const isTaken = Schema.is(admin.updateUser.input);
+  assert.ok(isTaken(changing(long)));
+  assert.ok(!isTaken(changing(long.repeat(3))));
+});
+
 test("every function that asks, and can act, is gone through here", () => {
   const all = Object.values(admin).flatMap((each) =>
     "onBehalf" in each &&
@@ -634,6 +729,6 @@ test("every function that asks, and can act, is gone through here", () => {
       ? [each.id]
       : []
   );
-  assert.equal(all.length, 49);
+  assert.equal(all.length, 53);
   assert.deepEqual([...asked].toSorted(), all.toSorted());
 });

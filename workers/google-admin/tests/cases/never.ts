@@ -5,7 +5,6 @@ import type { PlannedCase } from "./planned.ts";
 export const neverCases: readonly PlannedCase[] = [
   { contract: admin.makeAdmin, input: { admin: true, user: "1001" } },
   { contract: admin.generateVerificationCodes, input: { user: "1001" } },
-  { contract: admin.invalidateVerificationCodes, input: { user: "1001" } },
   { contract: admin.turnOffTwoStep, input: { user: "1001" } },
   { contract: admin.createDomain, input: { domain: "example.org" } },
   { contract: admin.deleteDomain, input: { domain: "example.org" } },
@@ -36,7 +35,6 @@ export const neverCases: readonly PlannedCase[] = [
     input: { display_name: "Staff", schema: "s1" },
   },
   { contract: admin.deleteSchema, input: { schema: "s1" } },
-  { contract: admin.updateCustomer, input: { changes: { language: "de" } } },
   {
     contract: admin.createTransfer,
     input: {
@@ -71,7 +69,6 @@ export const neverCases: readonly PlannedCase[] = [
     },
   },
   { contract: admin.takeOver, input: { command: "WIPE_USERS", device: "d1" } },
-  { contract: admin.wipeMobile, input: { device: "m1", what: "work_account" } },
   {
     contract: admin.verifyDomain,
     input: { domain: "example.org", method: "DNS_CNAME" },
