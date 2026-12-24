@@ -36,6 +36,14 @@ export const settings = defineSettings({
       }),
       "new"
     ),
+    importBuckets: withDefault(
+      Schema.Array(Schema.NonEmptyString).annotate({
+        description:
+          "The storage buckets whose audio files can be added as books, with an empty list refusing every such import.",
+        title: "Storage buckets for imports",
+      }),
+      ["media"]
+    ),
     parallelCopies: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 8, minimum: 1 })).annotate({
         title: "Books copied at once",

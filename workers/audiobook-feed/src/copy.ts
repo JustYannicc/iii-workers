@@ -15,6 +15,7 @@ import type { IIIWorker } from "iii-effect";
 import { CopyFailed } from "./contracts.ts";
 import type { Book, Entry } from "./contracts.ts";
 import { saidOf } from "./copy-said.ts";
+import { hadOf, keeping } from "./kept.ts";
 import { bookFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
 import { entry, save } from "./store.ts";
@@ -34,6 +35,21 @@ export const NO_ACCOUNT_ID =
   "connect gave no id for the Audible account, so its copy cannot be kept apart from another's";
 export const OTHERS_UNDER_WAY =
   "a copy of this book for another account or marketplace is under way";
+
+/**
+ * Records how a copy went, unless the book was taken out while it ran: then it stays out. It keeps
+ * the finished book for when it is wanted again, but never in the place of one the feeds had.
+ */
+const saveUnlessTakenOut = (value: Entry) =>
+  Effect.gen(function* saving() {
+    const since = yield* entry(value.asin);
+    if (since?.status !== "skipped") {
+      return yield* save(value);
+    }
+    return value.status === "ready" && since.book === undefined
+      ? yield* save({ ...value, status: "skipped" })
+      : since;
+  });
 
 /**
  * Copy one book for exactly this account and marketplace, or look at its copy under way: ready,
@@ -61,6 +77,11 @@ export const copy = (asin: string, wait: number, whose: Whose | undefined) =>
       log.set({ copy: { asin, held: "another account's copy is under way" } });
       return yield* new CopyFailed({ asin, reason: OTHERS_UNDER_WAY });
     }
+    // Until there is a new copy, what the feeds had stays beside it: nothing is lost if none comes.
+    const trying = (value: Entry): Entry => ({
+      ...placed(value),
+      ...keeping(known),
+    });
     const placed = (value: Entry): Entry => ({
       ...value,
       account: whose.account,
@@ -87,8 +108,8 @@ export const copy = (asin: string, wait: number, whose: Whose | undefined) =>
           CallFailed | CopyFailed,
           KeyValueStore.KeyValueStore
         > =>
-          save(
-            placed({
+          saveUnlessTakenOut(
+            trying({
               asin,
               reason: saidOf(error),
               status: "failed",
@@ -108,8 +129,8 @@ export const copy = (asin: string, wait: number, whose: Whose | undefined) =>
     );
     log.set({ copy: { asin, status: answer.status } });
     if (answer.status === "working") {
-      return yield* save(
-        placed({
+      return yield* saveUnlessTakenOut(
+        trying({
           asin,
           status: "copying",
           title: known?.title ?? asin,
@@ -118,7 +139,7 @@ export const copy = (asin: string, wait: number, whose: Whose | undefined) =>
       );
     }
     const book: Book = {
-      added_at: known?.book?.added_at ?? now(),
+      added_at: hadOf(known)?.book.added_at ?? now(),
       asin,
       authors: answer.authors,
       chapters: answer.chapters,
@@ -139,7 +160,7 @@ export const copy = (asin: string, wait: number, whose: Whose | undefined) =>
         : {}),
     };
     // The audible worker's own word on whose copy it is, in case the name moved meanwhile.
-    const ready = yield* save({
+    const ready = yield* saveUnlessTakenOut({
       ...placed({
         asin,
         book,

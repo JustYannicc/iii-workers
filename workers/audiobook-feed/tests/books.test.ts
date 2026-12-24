@@ -9,7 +9,7 @@ import {
   ServiceRefused,
 } from "audible/contracts";
 import { getAccount } from "connect/contracts";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
@@ -25,16 +25,21 @@ import {
 } from "../src/books.ts";
 import {
   addBook,
+  AlreadyInFeed,
   CopyFailed,
   importBook,
   listBooks,
+  mintToken,
   MissingFile,
   onNewBook,
+  OtherBucket,
   removeBook,
+  revokeToken,
   sync,
+  WrongFile,
 } from "../src/contracts.ts";
 import { settings } from "../src/settings.ts";
-import { deleteObject, headObject } from "../src/storage.ts";
+import { headObject } from "../src/storage.ts";
 import { SCOPE } from "../src/store.ts";
 import { syncLive } from "../src/sync.ts";
 
@@ -42,11 +47,21 @@ const defaults = {
   account: "",
   checkEveryMinutes: 60,
   copy: "new" as "new" | "all" | "none",
+  importBuckets: ["media"],
   parallelCopies: 2,
   privateAddress: "https://localhost:8443",
   title: "Audiobooks",
   waitSeconds: 20,
 };
+
+/** The type storage has for a file, by its name. */
+const TYPES: readonly (readonly [string, string])[] = [
+  [".mp3", "audio/mpeg"],
+  [".jpg", "image/jpeg"],
+  [".zip", "application/zip"],
+];
+const typeOf = (key: string) =>
+  TYPES.find(([end]) => key.endsWith(end))?.[1] ?? "application/octet-stream";
 
 const copyOf = (asin: string, account: string, accountId: string) => ({
   account,
@@ -67,7 +82,11 @@ const copyOf = (asin: string, account: string, accountId: string) => ({
 interface World {
   /** Calls to download per ASIN; a book answers working until its count reaches `readyAfter`. */
   readonly downloads: Map<string, number>;
-  readonly readyAfter: number;
+  readyAfter: number;
+  /** When what `worker` was given runs: while a copy is made, the library read or connect asked. */
+  during: "connect" | "copy" | "library" | null;
+  /** Whether storage answers nothing. */
+  silent: boolean;
   readonly failing: Set<string>;
   /** Books whose copy Audible refuses outright, not as a DownloadFailed. */
   readonly refusing: Set<string>;
@@ -94,6 +113,8 @@ const world = (extra: Partial<World> = {}): World => ({
   breaking: new Set(),
   deleted: [],
   downloads: new Map(),
+  during: null,
+  silent: false,
   failing: new Set(),
   ids: new Map([["work", WORK_ID]]),
   refusing: new Set(),
@@ -104,7 +125,11 @@ const world = (extra: Partial<World> = {}): World => ({
   ...extra,
 });
 
-const worker = (state: World, options: Partial<typeof defaults> = {}) => {
+const worker = (
+  state: World,
+  options: Partial<typeof defaults> = {},
+  meanwhile: Effect.Effect<unknown, never, IIIWorker> = Effect.void
+) => {
   const standIns = serve(
     implement(getAccount, ({ account, service }) => {
       const found = {
@@ -121,7 +146,8 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
       };
       const id = state.ids.get(account ?? "work");
       // A connect from before ids answers none.
-      return Effect.succeed(
+      return Effect.as(
+        state.during === "connect" ? meanwhile : Effect.void,
         id === undefined ? found : { ...found, account_id: id }
       );
     }),
@@ -155,7 +181,8 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
           })
         );
       }
-      return Effect.succeed(
+      return Effect.as(
+        state.during === "copy" ? meanwhile : Effect.void,
         count >= state.readyAfter
           ? copyOf(
               asin,
@@ -171,7 +198,7 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
       );
     }),
     implement(listLibrary, ({ page }) =>
-      Effect.succeed({
+      Effect.as(state.during === "library" ? meanwhile : Effect.void, {
         items:
           (page ?? 1) === 1
             ? state.library.map((asin) => ({
@@ -187,17 +214,14 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
             : [],
       })
     ),
-    implement(headObject, ({ bucket, key }) =>
-      state.stored.has(`${bucket}/${key}`)
-        ? Effect.succeed({ content_type: "audio/mpeg", size: 4242 })
-        : Effect.die(new Error("OBJECT_NOT_FOUND"))
-    ),
-    implement(deleteObject, ({ bucket, key }) =>
-      Effect.sync(() => {
-        state.deleted.push(`${bucket}/${key}`);
-        return { deleted: true };
-      })
-    )
+    implement(headObject, ({ bucket, key }) => {
+      if (state.silent) {
+        return Effect.die(new Error("the storage worker broke"));
+      }
+      return state.stored.has(`${bucket}/${key}`)
+        ? Effect.succeed({ content_type: typeOf(key), size: 4242 })
+        : Effect.die(new Error("OBJECT_NOT_FOUND: no such object"));
+    })
   );
   const functions = serve(
     listBooksLive,
@@ -335,7 +359,7 @@ test("files already in storage come into the feeds without Audible; missing ones
 
   const bad = await run(
     call(importBook, {
-      asin: "B0EXAMPLE2",
+      asin: "B0EXAMPLE3",
       files: [{ bucket: "media", key: "imported/nothing.mp3" }],
       title: "Tidewater",
     })
@@ -343,7 +367,7 @@ test("files already in storage come into the feeds without Audible; missing ones
   assert.ok(bad._tag === "Failure" && bad.failure instanceof MissingFile);
 });
 
-test("a book brought over keeps the date it had, and a date that is none is refused", async () => {
+test("a book brought over keeps the date it had, imported again too, and a date that is none is refused", async () => {
   const run = worker(
     world({ stored: new Set(["media/imported/B0EXAMPLE2/000.mp3"]) })
   );
@@ -361,33 +385,377 @@ test("a book brought over keeps the date it had, and a date that is none is refu
     call(importBook, { ...book, added_at: "21 December" })
   );
   assert.equal(undated._tag, "Failure");
+
+  // Brought over a second time, once it was taken out: without a date it keeps the one it had.
+  const again = await run(
+    Effect.gen(function* twice() {
+      yield* call(importBook, { ...book, added_at });
+      yield* call(removeBook, { asin: book.asin });
+      const kept = yield* call(importBook, book);
+      yield* call(removeBook, { asin: book.asin });
+      const other = yield* call(importBook, {
+        ...book,
+        added_at: "2024-02-29T08:30:00Z",
+      });
+      const before = new Date().toISOString();
+      const fresh = yield* call(importBook, { ...book, asin: "B0EXAMPLE4" });
+      return { before, fresh, kept, other };
+    })
+  );
+  assert.ok(again._tag === "Success", JSON.stringify(again));
+  const { before, fresh, kept, other } = again.success;
+  assert.equal(kept.book?.added_at, added_at);
+  assert.equal(other.book?.added_at, "2024-02-29T08:30:00Z");
+  assert.ok((fresh.book?.added_at ?? "") >= before, "a new one is of now");
 });
 
-test("a book taken out stays out of the sync, and its files go only when asked", async () => {
+test("a book in the feeds is not imported over, and only audio with an image cover comes in", async () => {
+  const state = world({
+    stored: new Set([
+      "media/a.mp3",
+      "media/book.m4b",
+      "media/cover.jpg",
+      "media/export.zip",
+      "voices/note.mp3",
+    ]),
+  });
+  const run = worker(state);
+  const book = {
+    asin: "B0EXAMPLE2",
+    authors: ["Ada Author"],
+    cover: { bucket: "media", key: "cover.jpg" },
+    files: [{ bucket: "media", key: "a.mp3" }] as const,
+    title: "Tidewater",
+  };
+  const result = await run(
+    Effect.gen(function* importing() {
+      yield* call(importBook, book);
+      const again = yield* Effect.flip(
+        call(importBook, { ...book, authors: [], title: "Other" })
+      );
+      const removed = yield* call(removeBook, { asin: book.asin });
+      const back = yield* call(importBook, book);
+      const wrong = yield* Effect.all(
+        [
+          { files: [{ bucket: "media", key: "export.zip" }] as const },
+          { cover: { bucket: "media", key: "a.mp3" } },
+        ].map((other) =>
+          Effect.flip(
+            call(importBook, { ...book, asin: "B0EXAMPLE4", ...other })
+          )
+        )
+      );
+      const plain = yield* call(importBook, {
+        asin: "B0EXAMPLE5",
+        files: [{ bucket: "media", key: "book.m4b" }],
+        title: "No type in storage",
+      });
+      return { again, back, plain, removed, wrong };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { again, back, plain, removed, wrong } = result.success;
+  assert.ok(again instanceof AlreadyInFeed);
+  assert.deepEqual(removed.book?.authors, ["Ada Author"]);
+  assert.equal(back.status, "ready");
+  assert.equal(plain.status, "ready");
+  assert.deepEqual(
+    wrong.map((failure) => failure instanceof WrongFile && failure.wanted),
+    ["audio", "image"]
+  );
+});
+
+test("only buckets the setting names are imported from, and nothing is said of what another holds", async () => {
+  const state = world({
+    stored: new Set(["media/a.mp3", "voices/note.mp3", "voices/face.jpg"]),
+  });
+  const book = {
+    asin: "B0EXAMPLE2",
+    files: [{ bucket: "media", key: "a.mp3" }] as const,
+    title: "Tidewater",
+  };
+  const imports = [
+    { files: [{ bucket: "voices", key: "note.mp3" }] as const },
+    { files: [{ bucket: "voices", key: "no-such-file.mp3" }] as const },
+    { cover: { bucket: "voices", key: "face.jpg" } },
+  ].map((other) => Effect.flip(call(importBook, { ...book, ...other })));
+  const refused = await worker(state)(Effect.all(imports));
+  assert.ok(refused._tag === "Success", JSON.stringify(refused));
+  for (const failure of refused.success) {
+    assert.ok(failure instanceof OtherBucket, JSON.stringify(failure));
+    assert.equal(failure.bucket, "voices");
+    // The same words whether the file is there or not.
+    assert.equal(failure.message, refused.success[0]?.message);
+    assert.match(failure.message, /importBuckets/u);
+  }
+  const named = worker(state, { importBuckets: ["voices"] });
+  const taken = await named(
+    call(importBook, {
+      ...book,
+      files: [{ bucket: "voices", key: "note.mp3" }],
+    })
+  );
+  assert.equal(taken._tag, "Success");
+});
+
+const IMPORTED = {
+  asin: "B0EXAMPLE2",
+  authors: ["Ada Author"],
+  chapters: [{ length_ms: 1000, start_ms: 0, title: "One" }],
+  cover: { bucket: "media", key: "cover.jpg" },
+  files: [{ bucket: "media", key: "a.mp3", title: "Part One" }] as const,
+  summary: "By the sea.",
+  title: "Tidewater",
+};
+
+test("a book taken out is put in again as it was, an imported one too, without a new copy", async () => {
+  const state = world({
+    stored: new Set([
+      "media/a.mp3",
+      "media/cover.jpg",
+      "media/audible/B000000003/book.m4b",
+      "media/audible/B000000003/cover.jpg",
+    ]),
+  });
+  const result = await worker(state)(
+    Effect.gen(function* takingOut() {
+      const imported = yield* call(importBook, IMPORTED);
+      const copied = yield* call(addBook, { asin: "B000000003" });
+      const rounds = [];
+      for (const before of [imported, copied]) {
+        yield* call(removeBook, { asin: before.asin });
+        // Taken out twice, its record still has the book.
+        const removed = yield* call(removeBook, { asin: before.asin });
+        const back = yield* call(addBook, { asin: before.asin });
+        rounds.push({ back, before, removed });
+      }
+      return rounds;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  for (const { back, before, removed } of result.success) {
+    assert.equal(removed.status, "skipped");
+    assert.equal(removed.feed, undefined);
+    assert.deepEqual(removed.book, before.book);
+    assert.deepEqual(
+      { ...back, tried_at: null },
+      { ...before, tried_at: null }
+    );
+  }
+  assert.equal(state.downloads.get("B000000003"), 1, "not copied again");
+  assert.equal(state.downloads.has("B0EXAMPLE2"), false);
+});
+
+const FILES = [
+  "media/a.mp3",
+  "media/cover.jpg",
+  "media/other.mp3",
+  "media/audible/B000000003/book.m4b",
+  "media/audible/B000000003/cover.jpg",
+];
+
+test("an imported book whose files are away, or that storage says nothing of, stays on its record", async () => {
+  const state = world({ stored: new Set(FILES) });
+  const result = await worker(state)(
+    Effect.gen(function* away() {
+      const before = yield* call(importBook, IMPORTED);
+      yield* call(removeBook, { asin: before.asin });
+      state.stored.delete("media/a.mp3");
+      const missing = yield* Effect.flip(call(addBook, { asin: before.asin }));
+      state.stored.add("media/a.mp3");
+      state.silent = true;
+      const silent = yield* Effect.flip(call(addBook, { asin: before.asin }));
+      state.silent = false;
+      // Agents pass the marketplace, as the skill tells them: it names nobody's copy.
+      const back = yield* call(addBook, {
+        asin: before.asin,
+        marketplace: "us",
+      });
+      return { back, before, missing, silent };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { back, before, missing, silent } = result.success;
+  assert.ok(missing instanceof CopyFailed && silent instanceof CopyFailed);
+  assert.match(missing.reason, /storage does not have its files/u);
+  assert.match(silent.reason, /storage did not say/u);
+  assert.equal(back.status, "ready");
+  assert.deepEqual(back.book, before.book);
+  assert.equal(state.downloads.size, 0, "nothing came from Audible");
+});
+
+for (const ends of ["fails", "is not done"] as const) {
+  test(`another account's copy that ${ends} loses nothing of the book that was taken out`, async () => {
+    const state = world({
+      ids: new Map([
+        ["work", WORK_ID],
+        ["home", "7b1e0c52-9d3a-4f6b-8a47-5e2c9f1b0d63"],
+      ]),
+      stored: new Set(FILES),
+    });
+    const result = await worker(state)(
+      Effect.gen(function* trying() {
+        const imported = yield* call(importBook, IMPORTED);
+        const copied = yield* call(addBook, { asin: "B000000003" });
+        const rounds = [];
+        for (const before of [imported, copied]) {
+          const { asin } = before;
+          yield* call(removeBook, { asin });
+          if (ends === "fails") {
+            state.failing.add(asin);
+          } else {
+            state.readyAfter = 9;
+          }
+          yield* call(addBook, { account: "home", asin }).pipe(Effect.result);
+          const { books } = yield* call(listBooks, {});
+          const tried = books.find((each) => each.asin === asin);
+          // Taken out again while it is so, and wanted again.
+          const removed = yield* call(removeBook, { asin });
+          const back = yield* call(addBook, { asin });
+          rounds.push({ back, before, removed, tried });
+        }
+        return rounds;
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    for (const { back, before, removed, tried } of result.success) {
+      assert.equal(tried?.status, ends === "fails" ? "failed" : "copying");
+      assert.equal(tried.account, "home");
+      assert.deepEqual(tried.kept?.book, before.book);
+      assert.equal(tried.kept?.account_id, before.account_id);
+      assert.equal(removed.account_id, before.account_id);
+      assert.deepEqual(removed.book, before.book);
+      assert.deepEqual(
+        { ...back, tried_at: null },
+        { ...before, tried_at: null }
+      );
+    }
+  });
+}
+
+test("a new copy that fails because storage lost the files keeps the book, and one that is made replaces it", async () => {
+  const state = world({ stored: new Set(FILES) });
+  const asin = "B000000003";
+  const result = await worker(state)(
+    Effect.gen(function* lost() {
+      const before = yield* call(addBook, { asin });
+      yield* call(removeBook, { asin });
+      state.stored.delete("media/audible/B000000003/book.m4b");
+      state.failing.add(asin);
+      yield* Effect.flip(call(addBook, { asin }));
+      state.stored.add("media/audible/B000000003/book.m4b");
+      const back = yield* call(addBook, { asin });
+      yield* call(removeBook, { asin });
+      state.stored.delete("media/audible/B000000003/book.m4b");
+      state.failing.delete(asin);
+      const fresh = yield* call(addBook, { asin });
+      return { back, before, fresh };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { back, before, fresh } = result.success;
+  assert.deepEqual(back.book, before.book);
+  assert.equal(fresh.status, "ready");
+  assert.equal(fresh.kept, undefined);
+  assert.equal(fresh.book?.added_at, before.book?.added_at);
+});
+
+test("an import over a book that was taken out hands it back", async () => {
+  const state = world({ stored: new Set(FILES) });
+  const result = await worker(state)(
+    Effect.gen(function* replacing() {
+      const before = yield* call(importBook, IMPORTED);
+      yield* call(removeBook, { asin: before.asin });
+      const after = yield* call(importBook, {
+        asin: before.asin,
+        files: [{ bucket: "media", key: "other.mp3" }],
+        title: "Another edition",
+      });
+      return { after, before };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { after, before } = result.success;
+  assert.equal(before.before, undefined);
+  assert.deepEqual(after.before, before.book);
+  assert.equal(after.book?.title, "Another edition");
+});
+
+test("an imported book taken out while another account's copy is made is not replaced by it", async () => {
+  const state = world({ stored: new Set(FILES) });
+  const { asin } = IMPORTED;
+  const result = await worker(
+    state,
+    {},
+    call(removeBook, { asin }).pipe(Effect.ignore)
+  )(
+    Effect.gen(function* racing() {
+      const before = yield* call(importBook, IMPORTED);
+      state.during = "copy";
+      const ended = yield* call(addBook, { account: "work", asin });
+      state.during = null;
+      return { before, ended };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { before, ended } = result.success;
+  assert.equal(ended.status, "skipped");
+  assert.deepEqual(ended.book, before.book);
+});
+
+test("a copy that ends after its book was taken out does not bring it back, and is there when it is wanted", async () => {
+  const state = world({
+    stored: new Set([
+      "media/audible/B000000003/book.m4b",
+      "media/audible/B000000003/cover.jpg",
+    ]),
+  });
+  const result = await worker(
+    state,
+    {},
+    // While the audible worker makes the copy, the person takes the book out.
+    call(removeBook, { asin: "B000000003" }).pipe(Effect.ignore)
+  )(
+    Effect.gen(function* racing() {
+      state.readyAfter = 2;
+      yield* call(addBook, { asin: "B000000003" });
+      state.during = "copy";
+      const ended = yield* call(addBook, { asin: "B000000003" });
+      state.during = null;
+      const { books } = yield* call(listBooks, {});
+      const back = yield* call(addBook, { asin: "B000000003" });
+      return { back, books, ended };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { back, books, ended } = result.success;
+  assert.equal(ended.status, "skipped");
+  assert.equal(ended.feed, undefined);
+  assert.equal(books[0]?.status, "skipped");
+  assert.equal(back.status, "ready");
+  assert.equal(state.downloads.get("B000000003"), 2, "not copied again");
+});
+
+test("a book taken out stays out of the sync, is handed back, and keeps its files", async () => {
   const state = world({ library: ["B000000003"] });
   const run = worker(state, { copy: "all" });
   const result = await run(
     Effect.gen(function* removing() {
       yield* call(addBook, { asin: "B000000003" });
-      const removed = yield* call(removeBook, {
-        asin: "B000000003",
-        delete_files: true,
-      });
+      const refused = yield* Effect.flip(
+        call(removeBook, { asin: "B000000003", delete_files: true })
+      );
+      const removed = yield* call(removeBook, { asin: "B000000003" });
       const synced = yield* call(sync, {});
-      return { removed, synced };
+      return { refused, removed, synced };
     })
   );
-  assert.ok(
-    result._tag === "Success",
-    String(result._tag === "Failure" && result.failure)
-  );
-  assert.equal(result.success.removed.status, "skipped");
-  assert.equal(result.success.removed.book, undefined);
-  assert.deepEqual(state.deleted, [
-    "media/audible/B000000003/book.m4b",
-    "media/audible/B000000003/cover.jpg",
-  ]);
-  assert.deepEqual(result.success.synced.started, []);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { refused, removed, synced } = result.success;
+  assert.match(refused.message, /deletes no files/u);
+  assert.equal(removed.status, "skipped");
+  assert.equal(removed.book?.files.length, 1);
+  assert.deepEqual(synced.started, []);
   assert.equal(state.downloads.get("B000000003"), 1, "not copied again");
 });
 
@@ -785,4 +1153,90 @@ test("an unfinished copy started for home is resumed only for home, never comple
   assert.equal(left?.status, "copying");
   assert.equal(left?.account_id, HOME_ID);
   assert.deepEqual(state.askedFor.get(stranded), ["home"]);
+});
+
+/** What starts copies by itself, and what it waits for between looking at a book and copying it. */
+const BY_ITSELF = [
+  {
+    run: Effect.asVoid(call(sync, {})),
+    waits: "library" as const,
+    what: "a sync",
+  },
+  {
+    run: Effect.asVoid(
+      call(onNewBook, purchase("B000000003", "owned"), delivered)
+    ),
+    waits: "connect" as const,
+    what: "a purchase",
+  },
+];
+
+for (const { run, waits, what } of BY_ITSELF) {
+  test(`a book taken out while ${what} is under way stays out`, async () => {
+    const asin = "B000000003";
+    const state = world({
+      ids: new Map([
+        ["work", WORK_ID],
+        ["home", "7b1e0c52-9d3a-4f6b-8a47-5e2c9f1b0d63"],
+      ]),
+      library: [asin],
+      stored: new Set(FILES),
+    });
+    const result = await worker(
+      state,
+      { copy: "all" },
+      call(removeBook, { asin }).pipe(Effect.ignore)
+    )(
+      Effect.gen(function* racing() {
+        // The feeds have home's copy, so the default account would get its own.
+        yield* call(addBook, { account: "home", asin });
+        state.during = waits;
+        yield* run;
+        state.during = null;
+        const { books } = yield* call(listBooks, {});
+        return books;
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    const [book] = result.success;
+    assert.equal(book?.status, "skipped");
+    assert.equal(book.account, "home");
+    assert.equal(state.downloads.get(asin), 1);
+  });
+}
+
+test("a write refuses a field it does not take, by its name", () => {
+  // As an agent's call arrives: plain JSON. A feed's token named by a misspelt book would be the
+  // library's.
+  const asin = "B000000003";
+  const file = { bucket: "media", key: "one.mp3" };
+  const read = Schema.decodeUnknownSync;
+  const refused = [
+    [() => read(addBook.input)({ asin, force: true }), "force"],
+    [() => read(removeBook.input)({ asin, purge: true }), "purge"],
+    [
+      () =>
+        read(importBook.input)({
+          asin,
+          files: [{ ...file, bytes: 5 }],
+          title: "One",
+        }),
+      "files\\[0\\]\\.bytes",
+    ],
+    [() => read(sync.input)({ asin }), "asin"],
+    [() => read(mintToken.input)({ book: asin }), "book"],
+    [() => read(revokeToken.input)({ book: asin }), "book"],
+  ] as const;
+  for (const [asking, field] of refused) {
+    assert.throws(asking, new RegExp(`it takes no field ${field}`, "u"));
+  }
+});
+
+test("a purchase with a field this worker does not know yet is still read", () => {
+  const { input } = purchase("B000000003", "owned");
+  const read = Schema.decodeUnknownSync(onNewBook.input)({
+    input: { ...input, sample: true },
+    observer: "one",
+  });
+  assert.deepEqual(read, { input });
 });
