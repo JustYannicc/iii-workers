@@ -259,7 +259,7 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 | `AccountNotFound` | No GitLab account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | GitLab no longer takes the token: it expired or was revoked | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | GitLab or connect could not be reached | Try again later |
-| `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found` | Read its `reason` |
+| `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found`, or with a redirect: `gitlab::api` follows none | Read its `reason`. A change that was redirected to another host may have happened: look before sending it again |
 | `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `AnswerTooLarge` | An answer other than a download or a log is larger than connect hands on (10 MB unless set otherwise) | For a list or a diff, ask for a smaller page; otherwise raise connect's `most_answer_megabytes` |
 | `NeedsPersonApproval` | The person has not approved exactly this call | Ask them; `reason` says what is missing |

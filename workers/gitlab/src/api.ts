@@ -3,7 +3,7 @@
 // read, not a failure. Connect withholds the fields that hold a credential, and one inside a text or
 // an address is blanked here.
 import { request, ServiceUnavailable } from "connect/contracts";
-import { given, ServiceRefused } from "connect/service";
+import { given, ServiceRefused, statusMeant } from "connect/service";
 import type { ServiceCall } from "connect/service";
 import { Effect, pipe, Record, Schema } from "effect";
 import * as Predicate from "effect/Predicate";
@@ -47,13 +47,14 @@ interface Where {
 /** One request through connect, its answer as GitLab gave it, and where that sends it on to. */
 const sendOnce = Effect.fnUntraced(function* sendOnce(
   where: Where,
-  { account, body, method, query }: Sending
+  { account, body, method, query }: Sending,
+  redirects: "away" | "none"
 ) {
   const answer = yield* call(request, {
     ...where,
     ...given({ account, body, query }),
     method,
-    redirects: "away",
+    redirects,
     service: service.id,
   }).pipe(
     Effect.catchTags({
@@ -98,15 +99,24 @@ const sendOnce = Effect.fnUntraced(function* sendOnce(
 
 /** One request that is answered at the path it names, or not at all: a write, or a read before one. */
 const send = Effect.fnUntraced(function* send(where: Where, sending: Sending) {
-  const { redirect, said } = yield* sendOnce(where, sending);
-  return redirect === null
-    ? said
-    : yield* new ServiceRefused({
-        reason:
-          "GitLab has this under another address now, so nothing was sent on. Look up what the project or group is called, and ask again with that.",
+  const { redirect, said } = yield* sendOnce(where, sending, "none");
+  const { status } = said;
+  if (redirect !== null) {
+    return yield* new ServiceRefused({
+      reason:
+        "GitLab has this under another address now, so nothing was sent on. Look up what the project or group is called, and ask again with that.",
+      service: "GitLab",
+      status,
+    });
+  }
+  // To another host, or a 3xx that leads nowhere: no answer to a write, nor to a read before one.
+  return status >= 300 && status < 400
+    ? yield* new ServiceRefused({
+        reason: statusMeant(status, sending.method),
         service: "GitLab",
-        status: said.status,
-      });
+        status,
+      })
+    : said;
 });
 
 const isRead = Schema.is(apiGet.input);
@@ -126,11 +136,15 @@ export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
     let as = account;
     for (let sent = 0; sent <= MOST_REDIRECTS; sent += 1) {
       yield* holdsNoCredential(asked);
-      const answer = yield* sendOnce(asRaw(asked.path), {
-        account: as,
-        method: "GET",
-        query: asked.query,
-      });
+      const answer = yield* sendOnce(
+        asRaw(asked.path),
+        {
+          account: as,
+          method: "GET",
+          query: asked.query,
+        },
+        "away"
+      );
       if (answer.redirect === null) {
         return answer.said;
       }
