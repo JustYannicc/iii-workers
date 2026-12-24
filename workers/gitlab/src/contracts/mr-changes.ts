@@ -9,6 +9,7 @@ import {
   keepsFirst,
   keepsOneLabel,
   replacesLabels,
+  TARGETS_MRS,
   who,
 } from "../follows.ts";
 import {
@@ -75,29 +76,21 @@ const mr = {
   project: NamedProject,
   title_now: nameNow("merge request's title"),
 };
-/** Which merge request a call is about, as the person reads it. */
-const mrOf = (
-  {
-    iid,
-    project,
-    title_now,
-  }: {
-    readonly iid: number;
-    readonly project: string;
-    readonly title_now: string;
-  },
-  most: number,
-  say: Say
-) =>
+interface Which {
+  readonly iid: number;
+  readonly project: string;
+  readonly title_now: string;
+}
+/** Which merge request a call is about as GitLab writes it, for a line that has much else to say. */
+const mrBy = ({ iid, project, title_now }: Which, most: number) =>
+  `${project}!${iid} ${quoted(title_now, most)}`;
+/** The same as the person reads it where there is room. */
+const mrOf = (which: Which, most: number, say: Say) =>
   say({
-    brief: `${project}!${iid} ${quoted(title_now, most)}`,
-    full: `${say(GITLAB)}MR !${iid} ${quoted(title_now, most)} of ${project}`,
+    brief: mrBy(which, most),
+    full: `${say(GITLAB)}MR !${which.iid} ${quoted(which.title_now, most)} of ${which.project}`,
+    small: mrBy(which, most),
   });
-/** The same as GitLab writes it elsewhere, for a line that has much else to say. */
-const mrBy = (
-  { iid, project, title_now }: Parameters<typeof mrOf>[0],
-  most: number
-) => `${project}!${iid} ${quoted(title_now, most)}`;
 
 /** Which commits a merge or an approval covers. */
 const asOf = (say: Say, sha: string | undefined, tight = false) =>
@@ -334,6 +327,7 @@ const pushesOn = (squash: boolean | undefined): Phrase =>
   squash === undefined
     ? {
         ...PUSHES_ON,
+        small: "May squash, merge/cancel others, deploy, use paid CI, stop CI",
         spare:
           "May squash, merge/cancel others, deploy, use paid CI, stop old CI",
       }
@@ -384,7 +378,7 @@ export const { contract: mergeMr, describe: describeMergeMr } = asking({
     const closing = closes("It", merge_commit_message);
     const rest = [
       pushesOn(squash),
-      told(who("followers"), merge_commit_message),
+      told([...who("followers"), TARGETS_MRS], merge_commit_message),
     ];
     return fitted((most, say, room) => {
       const deletes = isTight(room) ? DELETES_TIGHT : DELETES;

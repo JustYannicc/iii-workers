@@ -454,8 +454,9 @@ const LONG = {
 const COMPANY = { account: "company" };
 const LONG_BRANCH = "feature/PLAT-1234-make-the-engine-start-much-faste";
 const TITLE = "Make the engine start faster than it did before";
-/** What a merge sets off takes half its line, so into a branch of 50 its project may have 52 characters. */
-const MERGED = "a-company-in-europe/platform-and-tooling/engine-boot";
+/** What a merge sets off takes half its line, so into a branch of 50 its project may have 47 characters; as may one
+ * opened from such a branch into one of 40. */
+const MERGED = "a-company-in-europe/platform-tools/engine-start";
 const onLongMr = { ...LONG, iid: 12_345, title_now: TITLE };
 const onLongRun = { ...LONG, ref: LONG_BRANCH };
 const ofApi = (path: string, now: Readonly<Record<string, string>>) => ({
@@ -576,7 +577,7 @@ test("a short line says all that a full one does", async () => {
   };
   assert.equal(
     await lineOf(describeMergeMr, { ...merge, sha: "ab12".repeat(10) }),
-    `Merge ${MERGED}!12345 "Make …"@ab12ab1 into feature/PLAT…-much-faste after CI, SQUASH?. ENDS BRANCH+ISSUES+ENVS, MOVES+CANCELS MRS, MAY MERGE/CANCEL OTHERS, DEPLOY, PAID CI, STOP CI, TELLS FOLLOWERS. As company`
+    `Merge ${MERGED}!12345 "Make …"@ab12ab1 into feature/PLAT…-much-faste after CI, SQUASH?. ENDS BRANCH+ISSUES+ENVS, MOVES+CANCELS MRS, MAY MERGE/CANCEL OTHERS, DEPLOY, PAID CI, STOP CI, TELLS FOLLOWERS, MRS. As company`
   );
   assert.match(await lineOf(describeMergeMr, merge), /LATER PUSHES into /u);
   assert.equal(
@@ -607,8 +608,6 @@ test("a merge says its branch whole while there is room, and a branch no id sett
   );
 });
 
-/** One opened from a branch of 50 characters into one of 40 may have 47. */
-const OPENED = "a-company-in-europe/platform-tools/engine-start";
 const called = (as: { readonly account?: string }) =>
   as.account ?? "the default";
 for (const as of ACCOUNTS) {
@@ -710,14 +709,14 @@ for (const as of ACCOUNTS) {
     const target_branch = LONG_BRANCH.slice(0, 40);
     const said = await lineOf(describeCreateMr, {
       ...as,
-      project: OPENED,
+      project: MERGED,
       source_branch: LONG_BRANCH,
       target_branch,
       title: TITLE,
     });
     assert.ok(
       said.includes(
-        ` in ${OPENED}: ${LONG_BRANCH} to ${target_branch}, SQUASH?, KEEPS BRANCH. MAY DEPLOY, PAID CI, ASK CODE OWNERS, TELLS WATCHERS. `
+        ` in ${MERGED}: ${LONG_BRANCH} to ${target_branch}, SQUASH?, KEEPS BRANCH. MAY DEPLOY, PAID CI, ASK CODE OWNERS, TELLS WATCHERS. `
       ),
       said
     );

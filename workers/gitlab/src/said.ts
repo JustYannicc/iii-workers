@@ -3,7 +3,7 @@ import { isString as isText } from "effect/Predicate";
 
 import { MADE } from "./phrases.ts";
 import { closesIn, mentionsIn } from "./texts.ts";
-import { BRIEF, FULL, listing, quoted, SPARE, whole } from "./words.ts";
+import { BRIEF, FULL, listing, quoted, SMALL, SPARE, whole } from "./words.ts";
 import type { Phrase, Say } from "./words.ts";
 
 /** People by username, whole: two may differ only in what a cut would leave out. */
@@ -126,6 +126,7 @@ export const told = (others: readonly Phrase[], ...texts: Texts): Phrase => {
   return {
     brief: tellsSaid(names(BRIEF), isMore).brief,
     full: tellsSaid(names(FULL), isMore).full,
+    small: tellsSaid(names(SMALL), isMore).full,
     spare: tellsSaid(names(SPARE), isMore).full,
   };
 };
@@ -194,6 +195,7 @@ export const PUSHES_NEW = {
 export const PUSHES_ON: Phrase = {
   brief: "MAY MERGE/CANCEL OTHERS, DEPLOY, PAID CI, STOP CI",
   full: "Other set merges into it may go or stop. May deploy, use paid CI, stop older pipelines",
+  small: "May merge/cancel others, deploy, use paid CI, stop CI",
   spare: "May merge/cancel others, deploy, use paid CI, stop old CI",
 };
 export const CANCELS: Phrase = {

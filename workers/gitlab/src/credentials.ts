@@ -1,5 +1,5 @@
-// Which REST requests would reach or carry a credential: judged from the request alone, before the
-// person is asked about it, so neither their line nor GitLab ever holds one. Pure.
+// Which REST requests would reach or carry a credential: judged from the request alone. Such a
+// call is refused, its line says so, and neither that line nor GitLab ever holds the credential. Pure.
 import * as Predicate from "effect/Predicate";
 
 import type { Plan } from "./contracts/planned.ts";

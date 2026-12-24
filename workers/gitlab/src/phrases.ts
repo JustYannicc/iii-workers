@@ -14,6 +14,7 @@ export const NOT_SQUASHED: Phrase = {
 export const SQUASHED: Phrase = {
   brief: "SQUASH ON?",
   full: "squashed unless a rule forbids it",
+  small: "squash on?",
   spare: "squashed if allowed",
 };
 /** The same for one that is only opened: a rule of its target branch, which GitLab does not tell, goes first. */
@@ -33,6 +34,7 @@ export const NOT_TO_SQUASH: Phrase = {
 export const DELETES: Phrase = {
   brief: "ENDS BRANCH+ISSUES+ENVS, RETARGETS+CANCELS OTHER MRS",
   full: "Deletes its branch, retargets up to 4 MRs into that, cancels set merges into it. Closes issues, stops environments",
+  small: "Ends branch, issues, envs, moves/cancels MRs",
   spare:
     "Deletes branch, retargets MRs, cancels set merges. Closes issues, stops environments",
 };
@@ -44,6 +46,7 @@ export const DELETES_TIGHT: Phrase = {
 export const KEEPS: Phrase = {
   brief: "KEEPS BRANCH, ENDS ISSUES+ENVS",
   full: "Keeps its branch. Closes issues, stops environments",
+  small: "Keeps branch, ends issues, envs",
 };
 /** What becomes of the branch of one that is only opened. */
 export const THEN_DELETES: Phrase = {
@@ -80,6 +83,7 @@ export const OPEN_TO_ALL: Phrase = {
 export const TEMPLATE: Phrase = {
   brief: "ADDS ANY TEMPLATE, MAY TELL PEOPLE, RUN COMMANDS",
   full: "Adds the project's own template, if any, which may tell people and run /commands",
+  small: "Adds any template, may tell people, run /commands",
   spare: "Adds any project template, may tell people, run /commands",
 };
 
@@ -90,7 +94,11 @@ export const LOST: Phrase = {
 };
 
 /** A label put on something: GitLab makes one that does not exist yet. */
-export const MADE: Phrase = { brief: " (NEW?)", full: " (made if missing)" };
+export const MADE: Phrase = {
+  brief: " (NEW?)",
+  full: " (made if missing)",
+  small: " (new?)",
+};
 
 /** Which branches' pipelines get a variable, what becomes of a $ in it, and who can read it in a log. */
 export const PROTECTED: Phrase = {

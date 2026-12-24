@@ -89,7 +89,7 @@ for (const { asked, mr, option, reads, runs, when } of SQUASHES) {
     const input = { ...MERGES, squash: asked };
     assert.match(
       await lineOf(describeMergeMr, input),
-      asked ? /, squashed if allowed\. /u : /, no squash\. /u
+      asked ? /, squash on\?\. /u : /, no squash\. /u
     );
     gate.allow(mergeMr, input, SESSION);
     const { run, sent } = gitlab((one) =>

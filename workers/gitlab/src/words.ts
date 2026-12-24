@@ -59,21 +59,25 @@ const asAccount = (account: string | undefined, say: Say) => {
       spare: "the default",
     });
   }
+  // A name in connect is letters, digits and -, so nothing in it could pass for the end of the line.
+  const bare = PLAIN.test(account) ? account : whole(account);
   return say({
-    // A name in connect is letters, digits and -, so nothing in it could pass for the end of the line.
-    brief: PLAIN.test(account) ? account : whole(account),
+    brief: bare,
     full: `account ${whole(account)}`,
+    small: bare,
     spare: whole(account),
   });
 };
 
 /**
- * Words of the line itself: in full, still in plain words but fewer where that has no room, and in
- * capitals where that has none either. Without `spare` the full words stand in for it.
+ * Words of the line itself: in full, in fewer words where that has no room, in the fewest small ones,
+ * and in capitals where those have none either. Without `small` the spare words stand in for it, and
+ * without `spare` the full ones.
  */
 export interface Phrase {
   readonly brief: string;
   readonly full: string;
+  readonly small?: string;
   readonly spare?: string;
 }
 /** Which of them a line is being written with. */
@@ -130,6 +134,7 @@ const WHOLE: Room = { names: Number.POSITIVE_INFINITY, texts: true };
 
 export const FULL: Say = ({ full }) => full;
 export const SPARE: Say = ({ full, spare }) => spare ?? full;
+export const SMALL: Say = ({ full, small, spare }) => small ?? spare ?? full;
 export const BRIEF: Say = ({ brief }) => brief;
 
 /** Whether the gate shows all of a line. */
@@ -137,8 +142,8 @@ export const isShown = (line: string) => line.length <= SHOWN;
 
 /**
  * The line a person approves: what the call does, then whose account it is. In full words with the
- * longest texts that leave the whole line shown; where even short texts do not, in fewer words, then in
- * the short ones the README explains. Then the names that may be are cut, and last what goes into files
+ * longest texts that leave the whole line shown; where even short texts do not, in fewer words, in the
+ * fewest small ones, then in the capitals the README explains. Then the names that may be are cut, and last what goes into files
  * is left out.
  */
 export const fitted = (
@@ -151,6 +156,7 @@ export const fitted = (
   const lines = [
     ...enough.map((most) => line(FULL, most, WHOLE)),
     ...enough.map((most) => line(SPARE, most, WHOLE)),
+    ...enough.map((most) => line(SMALL, most, WHOLE)),
     ...LENGTHS.map((most) => line(BRIEF, most, WHOLE)),
     ...[true, false].flatMap((texts) =>
       NAMES.map((names) => line(BRIEF, LEAST, { names, texts }))

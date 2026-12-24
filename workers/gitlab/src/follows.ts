@@ -9,12 +9,23 @@ const WATCHERS: Phrase = { brief: "WATCHERS", full: "watchers" };
 const BEFORE: Phrase = {
   brief: "FORMER",
   full: "whoever had it before",
+  small: "former",
   spare: "those before",
 };
 const LABEL_FOLLOWERS: Phrase = {
   brief: "LABEL'S",
   full: "the labels' followers",
   spare: "label followers",
+};
+/**
+ * A merge pushes to its target, so whoever takes part in a merge request from that branch is told, as
+ * of every push to it.
+ * https://docs.gitlab.com/user/profile/notifications/#issue-merge-request-and-epic-events
+ */
+export const TARGETS_MRS: Phrase = {
+  brief: "MRS",
+  full: "who is in MRs from the target",
+  spare: "MRs",
 };
 
 /**
@@ -68,6 +79,7 @@ export const replacesLabels = (
     : {
         brief: `MAY REPLACE ${said} LABELS`,
         full: `May take off other ${said} labels`,
+        small: `May replace ${said} labels`,
       };
 };
 /** The same for two of one scope in one call, of which such a plan keeps one. */
@@ -106,6 +118,7 @@ export const keepsFirst = (
 export const REMINDS: Phrase = {
   brief: "MAILS BEFORE DUE",
   full: "GitLab mails who takes part the day before it is due",
+  small: "Mails before due",
   spare: "Mails people before it is due",
 };
 export const reminds = (due: string | null | undefined) =>
@@ -131,6 +144,7 @@ export const letsRead = (
       confidential === true
         ? "Who is assigned can read it"
         : "If confidential, who is assigned can read it",
+    small: "They can read it",
     spare: "Assigned can read it",
   };
 

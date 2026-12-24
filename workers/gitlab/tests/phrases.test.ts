@@ -1,5 +1,5 @@
 // What a call sets off, and whom it reaches, stands in every length of its line: each phrase is held to
-// its facts in full words, in fewer, and in capitals. A phrase without facts here fails too.
+// its facts in full words, in fewer, in the fewest small ones and in capitals. A phrase without facts here fails too.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -32,7 +32,7 @@ const FACTS = {
   CANCELS: [/cancels a? ?set merge/iu],
   DELETES: [
     /deletes|ends branch/iu,
-    /retargets/iu,
+    /retargets|moves/iu,
     /cancels/iu,
     /issues/iu,
     /environments|envs/iu,
@@ -114,6 +114,7 @@ const FACTS = {
     /force/iu,
   ],
   SECRETS: [/fork/iu, /secrets/iu],
+  TARGETS_MRS: [/MRs/iu],
   SQUASHED: [/squash/iu, /unless|if allowed|\?/u],
   STOPS: [/stops/iu, /environments|envs/iu],
   TEMPLATE: [
@@ -164,6 +165,8 @@ const LENGTHS = {
   "in capitals": ({ brief }: Phrase) => brief,
   "in fewer words": ({ full, spare }: Phrase) => spare ?? full,
   "in full": ({ full }: Phrase) => full,
+  "in the fewest small words": ({ full, small, spare }: Phrase) =>
+    small ?? spare ?? full,
 } as const;
 const holds = (name: string, phrase: Phrase, facts: readonly RegExp[]) => {
   for (const [length, wordsOf] of Object.entries(LENGTHS)) {

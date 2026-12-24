@@ -50,6 +50,7 @@ const issueOf = (
   say({
     brief: `${project}#${iid} ${quoted(title_now, most)}`,
     full: `GitLab issue #${iid} ${quoted(title_now, most)} of ${project}`,
+    small: `${project}#${iid} ${quoted(title_now, most)}`,
   });
 
 const DueDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));

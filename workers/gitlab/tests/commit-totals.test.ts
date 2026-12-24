@@ -287,7 +287,7 @@ const holding = (each: number) => ({
   })),
 });
 
-test("a commit nobody can be shown whole is refused before anyone is asked, and says what to do", async () => {
+test("a commit nobody can be shown whole is refused, changes nothing, and says what to do", async () => {
   assert.match(await read(holding(2200)), /^40 files changed\. /u);
   assert.equal(Schema.is(commitFiles.input)(holding(2200)), true);
   assert.equal(
