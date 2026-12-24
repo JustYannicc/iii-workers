@@ -26,7 +26,6 @@ import {
   LABEL,
   LABEL_KEPT,
   ok,
-  OWN_PROJECT,
   PROJECT,
   PROJECT_KEPT,
   SECTION,
@@ -34,6 +33,7 @@ import {
   standIn,
   TASK,
   TEAM_PROJECT,
+  OWN_PROJECT,
 } from "./fixtures.ts";
 import type { Json } from "./fixtures.ts";
 
@@ -87,22 +87,19 @@ const simple: readonly (readonly [
     PROJECT,
     {
       ...PROJECT_KEPT,
-      before: { description: "Tasks for the launch plan", name: "Launch" },
+      before: {
+        description: "Tasks for the launch plan",
+        is_favorite: false,
+        name: "Launch",
+      },
     },
   ],
   [
-    call(updateProject, { ...project, is_favorite: true }),
-    [`POST ${AT_PROJECT}`],
-    { is_favorite: true },
+    call(updateProject, { ...project, color: "teal", view_style: "board" }),
+    [`GET ${AT_PROJECT}`, `POST ${AT_PROJECT}`],
+    { color: "teal", view_style: "board" },
     PROJECT,
-    PROJECT_KEPT,
-  ],
-  [
-    call(unarchiveProject, project),
-    [`GET ${AT_PROJECT}`, `POST ${AT_PROJECT}/unarchive`],
-    undefined,
-    PROJECT,
-    PROJECT_KEPT,
+    { ...PROJECT_KEPT, before: { color: "charcoal", view_style: "list" } },
   ],
   [
     call(createSection, { account, name: "Groceries", project_id: PROJECT.id }),
@@ -134,7 +131,7 @@ const simple: readonly (readonly [
     [`GET ${AT_SECTION}`, TASKS, `POST ${AT_SECTION}/archive`],
     undefined,
     SECTION,
-    { ...SECTION_KEPT, completed_tasks: [] },
+    SECTION_KEPT,
   ],
   [
     call(unarchiveSection, section),
@@ -149,6 +146,13 @@ const simple: readonly (readonly [
     { name: "Urgent" },
     LABEL,
     { ...LABEL_KEPT, before: { name: "Priority" } },
+  ],
+  [
+    call(updateLabel, { ...label, color: "red", is_favorite: true }),
+    [`GET ${AT_LABEL}`, `POST ${AT_LABEL}`],
+    { color: "red", is_favorite: true },
+    LABEL,
+    { ...LABEL_KEPT, before: { color: "berry_red", is_favorite: false } },
   ],
 ];
 
@@ -277,6 +281,16 @@ for (const [name, found] of NOT_PERSONAL) {
   });
 }
 
+test("a project Todoist does not say whose it is, with one below it, says what to archive first", async () => {
+  const below = { ...PROJECT, id: "p2", parent_id: PROJECT.id };
+  const { run, sent } = standIn(ok(list(UNSAID, below)));
+  const result = await run(call(archiveProject, project));
+  assert.ok(result._tag === "Failure");
+  assert.equal(refusedWith(result.failure)?.status, 409);
+  assert.match(result.failure.message, /archive those below it first/u);
+  assert.ok(sent.every(reads));
+});
+
 test("a project is not archived when Todoist refuses its list", async () => {
   const { run, sent } = standIn((one) => (reads(one) ? REFUSED : ok(PROJECT)));
   const result = await run(call(archiveProject, project));
@@ -306,9 +320,37 @@ for (const [name, projects] of [
 for (const [name, found] of NOT_PERSONAL) {
   test(`${name} is not brought back without asking`, async () => {
     assert.deepEqual(
-      await askedFirst(call(unarchiveProject, project), () => ok(found)),
+      await askedFirst(call(unarchiveProject, project), () =>
+        ok({ ...found, is_archived: true })
+      ),
       ["todoist::projects::unarchive-shared", "others_see_it"]
     );
+  });
+}
+
+test("an archived project of the person's own is brought back without asking", async () => {
+  const { run, sent } = standIn((one) =>
+    ok(reads(one) ? { ...PROJECT, is_archived: true } : PROJECT)
+  );
+  const result = await run(call(unarchiveProject, project));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, PROJECT_KEPT);
+  assert.deepEqual(sent.map(wentTo), [
+    `GET ${AT_PROJECT}`,
+    `POST ${AT_PROJECT}/unarchive`,
+  ]);
+});
+
+for (const [name, found] of [
+  ["the person's own", PROJECT],
+  ["a workspace's", TEAM_PROJECT],
+] as const) {
+  test(`a project that is not archived is not brought back, which would take it out of its place: ${name}`, async () => {
+    const { run, sent } = standIn(ok(found));
+    const result = await run(call(unarchiveProject, project));
+    assert.ok(result._tag === "Failure");
+    assert.equal(refusedWith(result.failure)?.status, 409);
+    assert.ok(sent.every(reads));
   });
 }
 
@@ -319,44 +361,23 @@ const OPEN = [
   { ...TASK, id: "t3", section_id: "another" },
   { ...TASK, id: "t4" },
 ];
-const withOpenTasks =
-  (inProject: Json) =>
-  ({ method, path }: Sent): Answer => {
-    if (path === "/api/v1/tasks") {
-      return ok(list(...OPEN));
-    }
-    const isProject = path.startsWith("/api/v1/projects/");
-    return ok(isProject && method === "GET" ? inProject : SECTION);
-  };
-
-test("archiving a section of the person's own names the tasks it completed", async () => {
-  const { run, sent } = standIn(withOpenTasks(OWN_PROJECT));
-  const result = await run(call(archiveSection, section));
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.deepEqual(result.success.completed_tasks, [
-    { content: "Buy Milk", id: "t1" },
-    { content: "Oat milk", id: "t2" },
-  ]);
-  assert.deepEqual(sent.map(wentTo), [
-    `GET ${AT_SECTION}`,
-    TASKS,
-    `GET ${AT_PROJECT}`,
-    `POST ${AT_SECTION}/archive`,
-  ]);
+/** Archiving completes them, and they do not come back with the section. */
+test("a section with open tasks is not archived without asking, whoever sees it", async () => {
+  assert.deepEqual(
+    await askedFirst(call(archiveSection, section), ({ path }) =>
+      ok(path === "/api/v1/tasks" ? list(...OPEN) : SECTION)
+    ),
+    ["todoist::sections::archive-whole", "tasks_open"]
+  );
 });
 
-for (const [name, inProject] of [
-  ["a shared project", PROJECT],
-  ["a workspace's project", TEAM_PROJECT],
-  ["a project Todoist does not say who sees", { ...OWN_PROJECT, access: null }],
-] as const) {
-  test(`a section with open tasks in ${name} is not archived without asking`, async () => {
-    assert.deepEqual(
-      await askedFirst(call(archiveSection, section), withOpenTasks(inProject)),
-      ["todoist::sections::archive-whole", "tasks_open"]
-    );
-  });
-}
+test("a section is archived without asking when its project's open tasks are elsewhere", async () => {
+  const { run } = standIn(({ path }) =>
+    ok(path === "/api/v1/tasks" ? list(...OPEN.slice(2)) : SECTION)
+  );
+  const result = await run(call(archiveSection, section));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+});
 
 test("a section is not archived when its open tasks cannot be read", async () => {
   const { run, sent } = standIn(({ path }) =>

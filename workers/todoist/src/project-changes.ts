@@ -11,7 +11,8 @@ import {
   isProject,
   lostInArchive,
   requireScope,
-  wordsBefore,
+  standsAlone,
+  was,
 } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
 import {
@@ -33,7 +34,7 @@ import {
   unarchiveSharedProject,
   updateProject,
 } from "./contracts.ts";
-import { isPersonal, placeAt } from "./places.ts";
+import { isPersonal, placeAt, refuse } from "./places.ts";
 import { projectAt } from "./projects.ts";
 import { todoist } from "./service.ts";
 import { fitted, listed, quoted, whole } from "./words.ts";
@@ -60,11 +61,7 @@ export const updateProjectLive = implement(
   updateProject,
   ({ account, id, ...fields }) =>
     Effect.gen(function* updating() {
-      const before = yield* wordsBefore(
-        fields,
-        ["name", "description"],
-        projectAt(account, id)
-      );
+      const now = yield* projectAt(account, id);
       const changed = yield* todoist
         .send({
           account,
@@ -74,7 +71,16 @@ export const updateProjectLive = implement(
           path: "/api/v1/projects/{project}",
         })
         .pipe(todoist.as(Project));
-      return { ...changed, ...before };
+      return {
+        ...changed,
+        before: given({
+          color: was(fields, "color", now.color),
+          description: was(fields, "description", now.description),
+          is_favorite: was(fields, "is_favorite", now.is_favorite),
+          name: was(fields, "name", now.name),
+          view_style: was(fields, "view_style", now.view_style),
+        }),
+      };
     })
 );
 
@@ -135,13 +141,7 @@ export const archiveSharedProjectLive = implement(
       const project = yield* isSeenAs(input);
       // A personal one would stay with the others in it, which is not what the person read.
       yield* heldTo("project", id, !isPersonal(project), "seen_by_others");
-      // A workspace's has none below it; one Todoist does not say it of may.
-      yield* hasSubProjects({
-        account,
-        archivedToo: false,
-        names: [],
-        project,
-      });
+      yield* standsAlone(account, project);
       return yield* sendArchive(account, id);
     })
 );
@@ -153,6 +153,7 @@ export const archiveWholeProjectLive = implement(
       yield* requirePersonApproval(archiveWholeProject);
       const project = yield* isProject({ account, id, name: name_now });
       if (!isPersonal(project)) {
+        yield* standsAlone(account, project);
         return yield* new AsksFirst({
           function_id: archiveSharedProject.id,
           id,
@@ -179,13 +180,26 @@ const sendUnarchive = (account: string | undefined, id: string) =>
     })
     .pipe(todoist.as(Project));
 
+/** Bringing back one that is in use would only take a sub-project out of its place. */
+const isArchived = ({ is_archived }: { readonly is_archived?: boolean }) =>
+  is_archived === true
+    ? Effect.void
+    : Effect.fail(
+        refuse(
+          409,
+          "Todoist does not have the project among the archived ones, so nothing was changed: todoist::projects::list-archived lists them"
+        )
+      );
+
 // "For personal projects, this will make the project visible again for the initiating user. For
 // workspace projects, … for all applicable workspace users": https://developer.todoist.com/openapi.json
 export const unarchiveProjectLive = implement(
   unarchiveProject,
   ({ account, id }) =>
     Effect.gen(function* unarchiving() {
-      if (!isPersonal(yield* placeAt(account, id))) {
+      const project = yield* placeAt(account, id);
+      yield* isArchived(project);
+      if (!isPersonal(project)) {
         return yield* new AsksFirst({
           function_id: unarchiveSharedProject.id,
           id,
@@ -201,7 +215,7 @@ export const unarchiveSharedProjectLive = implement(
   (input) =>
     Effect.gen(function* unarchiving() {
       yield* requirePersonApproval(unarchiveSharedProject);
-      yield* isSeenAs(input);
+      yield* isArchived(yield* isSeenAs(input));
       return yield* sendUnarchive(input.account, input.id);
     })
 );

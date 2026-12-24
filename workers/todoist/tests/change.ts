@@ -84,7 +84,7 @@ const TEXTS = new Set([
   "when_now",
 ]);
 const LONGEST = new Map<string, Json>([
-  ["account", "a".repeat(24)],
+  ["account", "a".repeat(32)],
   ["more_characters", 15_000],
   ["open_tasks", 12_345],
   ["sub_tasks", 12_345],

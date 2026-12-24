@@ -1,7 +1,7 @@
 // Sections. Everyone in a shared project sees them, and what can be taken back runs
 // (`onBehalf: "nobody_else"`). Archiving one completes its open tasks, which stay completed when it
-// comes back, and deleting one takes its tasks away for good: where others share them, only on the
-// person's approval of exactly that call (`onBehalf: "sends"`).
+// comes back, and deleting one takes its tasks away for good: both run only on the person's approval
+// of exactly that call (`onBehalf: "sends"`).
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -85,6 +85,7 @@ export const updateSection = defineFunction({
 });
 
 const ARCHIVE_WHOLE = "todoist::sections::archive-whole";
+const UNARCHIVE = "todoist::sections::unarchive";
 
 /** An archived section, and what archiving it did to the tasks in it. */
 const Archived = Schema.Struct({
@@ -98,12 +99,12 @@ const Archived = Schema.Struct({
 });
 
 export const archiveSection = defineFunction({
-  description: `Archives one section of a Todoist account, for everyone in the project, and completes its open tasks; the answer names those. todoist::sections::unarchive brings the section back, not the tasks. With open tasks in a project others may see it fails with AsksFirst, changing nothing: ${ARCHIVE_WHOLE} does that.`,
+  description: `Archives one section of a Todoist account that has no open tasks in it, for everyone in the project; ${UNARCHIVE} brings it back. Archiving completes open tasks, and they do not come back with the section, so with any in it this fails with AsksFirst, changing nothing: ${ARCHIVE_WHOLE} does that.`,
   error: Schema.Union([Failure, AsksFirst]),
   id: "todoist::sections::archive",
   input: ById,
   onBehalf: "nobody_else",
-  output: Archived,
+  output: Section,
 });
 
 export const archiveWholeSection = defineFunction({
@@ -128,7 +129,7 @@ export const unarchiveSection = defineFunction({
   description:
     "Brings one archived section of a Todoist account back, for everyone in the project. The tasks that archiving it completed stay completed: todoist::tasks::reopen opens each again.",
   error: Failure,
-  id: "todoist::sections::unarchive",
+  id: UNARCHIVE,
   input: ById,
   onBehalf: "nobody_else",
   output: Section,
@@ -137,7 +138,7 @@ export const unarchiveSection = defineFunction({
 export const deleteSection = defineFunction({
   approvalDescribe: describeId({ id: "todoist::sections::delete" }),
   description:
-    "Deletes one section of a Todoist account for good, with all its tasks, for everyone the project is shared with. It runs only after the person approves exactly this call. To put it away, use todoist::sections::archive, which completes its open tasks.",
+    "Deletes one section of a Todoist account for good, with all its tasks, for everyone the project is shared with. It runs only after the person approves exactly this call. To put it away, use todoist::sections::archive, or todoist::sections::archive-whole when it has open tasks.",
   error: SendFailure,
   id: "todoist::sections::delete",
   input: Schema.Struct({ ...ById.fields, name_now: nameNow("section") }),
