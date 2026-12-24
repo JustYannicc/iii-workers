@@ -12,7 +12,13 @@ const Listening = Schema.Struct({ port: Schema.Int });
 
 // The plugin's desktop socket against a real server that, as the engine does on its worker port,
 // refuses every upgrade that says which page it came from.
-const listening = async (autoPong = true) => {
+const listening = async (
+  autoPong = true,
+  /** What it says on each question, in place of or beside the answer. */
+  says?: string,
+  /** Takes at most this many bytes every 10 ms, as a slow line does. */
+  slowly?: number
+) => {
   const http = createServer();
   const sockets = new WebSocketServer({ autoPong, noServer: true });
   const asked: Record<"extensions" | "origin" | "path", string | undefined>[] =
@@ -32,15 +38,36 @@ const listening = async (autoPong = true) => {
       socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
+    if (slowly !== undefined) {
+      let taken = 0;
+      socket.on("data", (part: Buffer) => {
+        taken += part.length;
+        if (taken > slowly) {
+          taken = 0;
+          socket.pause();
+          setTimeout(() => {
+            socket.resume();
+          }, 10);
+        }
+      });
+    }
     sockets.handleUpgrade(request, socket, head, (open) => {
       open.on("ping", () => {
         heard += 1;
+        if (says !== undefined) {
+          open.send(says);
+        }
         if (heard === awaited.count) {
           awaited.resolve(null);
         }
       });
-      open.on("message", (data, isBinary) => {
-        open.send(data, { binary: isBinary });
+      open.binaryType = "nodebuffer";
+      open.on("message", (data: Buffer, isBinary) => {
+        if (slowly === undefined) {
+          open.send(data, { binary: isBinary });
+        } else {
+          open.send(`${data.length} arrived`);
+        }
       });
     });
   });
@@ -112,10 +139,37 @@ test("an engine that no longer answers is noticed: the socket closes by itself",
 });
 
 test("an engine that answers is left alone", async () => {
-  await connectAsProgram(20);
+  await connectAsProgram(100);
   const { pings, url } = await listening();
   const socket = new EngineSocket(url);
-  await pings(3);
+  await pings(5);
   assert.equal(socket.readyState, EngineSocket.OPEN);
+  socket.close();
+});
+
+test("an engine too busy to answer the question but still sending is left alone", async () => {
+  await connectAsProgram(100);
+  const { pings, url } = await listening(false, "still here");
+  const socket = new EngineSocket(url);
+  await pings(6);
+  assert.equal(socket.readyState, EngineSocket.OPEN);
+  socket.close();
+});
+
+test("a push that is slow to leave is not cut off, though no answer can come before it", async () => {
+  await connectAsProgram(50);
+  const { url } = await listening(true, undefined, 200_000);
+  const socket = new EngineSocket(url);
+  const arrived = Promise.withResolvers<string>();
+  socket.addEventListener("message", ({ data }) => {
+    arrived.resolve(String(data));
+  });
+  socket.addEventListener("close", () => {
+    arrived.resolve("cut off");
+  });
+  socket.addEventListener("open", () => {
+    socket.send("x".repeat(8_000_000));
+  });
+  assert.equal(await arrived.promise, "8000000 arrived");
   socket.close();
 });

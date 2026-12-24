@@ -1545,6 +1545,34 @@ test("a note against a folder of its name waits, and what was pushed with it lan
   assert.equal(phone.text("Plan.md"), "the note\n");
 });
 
+test("a conflict that cleared itself while its answer was lost holds nothing: the files go again", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Note.md": "title\nbody\n",
+  });
+  laptop.disk.set("Note.md", utf8("title\nfrom the laptop\n"));
+  await laptopSync.run();
+  const store = memoryStore();
+  await store.save(phoneSync.state());
+  phone.disk.set("Note.md", utf8("title\nfrom the phone\n"));
+  phone.disk.set("Side.md", utf8("side\n"));
+  const real = remoteOf(root);
+  const lost: Remote = {
+    ...real,
+    push: async (input) => {
+      await real.push(input);
+      throw new Error("the answer never arrived");
+    },
+  };
+  await assert.rejects(device(root, "phone", phone.vault, lost, store).run());
+  laptop.disk.set("Note.md", utf8("title\nbody\n"));
+  await laptopSync.run();
+  const recovering = device(root, "phone", phone.vault, real, store);
+  const report = await recovering.run();
+  assert.deepEqual([report.conflicts, report.waiting], [[], 0]);
+  assert.equal(await onDisk(root, "Side.md"), "side\n");
+  assert.equal(await onDisk(root, "Note.md"), "title\nfrom the phone\n");
+});
+
 test("a conflict on a name this device never sent holds its push once, and never repeats", async () => {
   const { laptop, laptopSync, phone, phoneSync } = await twoSynced({
     "Note.md": "1\n2\n3\n4\n5\n6\n7\n8\n",

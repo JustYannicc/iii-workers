@@ -204,8 +204,12 @@ export const settle = (
   if (landing.conflict !== null) {
     // Only the files both sides changed wait; the rest of the push stays changed here and goes
     // again without them. A conflict on names of which none was sent holds the whole push: sent
-    // again, it would only conflict again.
+    // again, it would only conflict again. One that names nothing has cleared itself since the
+    // push, whose answer was lost: nothing waits, and everything goes again.
     const { conflict, paths } = landing.conflict;
+    if (paths.length === 0) {
+      return { ...state, pending: null };
+    }
     const named = sent.filter(([identity]) =>
       paths.some((path) => isAbout(path, identity))
     );

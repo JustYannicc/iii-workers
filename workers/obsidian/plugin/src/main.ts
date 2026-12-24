@@ -288,13 +288,17 @@ export default class VaultSync extends Plugin {
       tell("not connected.");
       return;
     }
-    const { conflicts } = await engine.remote.conflicts();
-    const text =
-      conflicts.length === 0
-        ? "no conflicts wait."
-        : conflicts
-            .map(({ conflict, paths }) => `${conflict}: ${paths.join(", ")}`)
-            .join("\n");
-    tell(text, NOTICE_MS);
+    try {
+      const { conflicts } = await engine.remote.conflicts();
+      const text =
+        conflicts.length === 0
+          ? "no conflicts wait."
+          : conflicts
+              .map(({ conflict, paths }) => `${conflict}: ${paths.join(", ")}`)
+              .join("\n");
+      tell(text, NOTICE_MS);
+    } catch {
+      tell("the engine did not answer. Try again once it is synced.");
+    }
   }
 }
