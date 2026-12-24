@@ -41,22 +41,20 @@ const layerFailed = (file: string) => (failure: CallFailed | ImportGone) =>
   failed(
     file,
     failure._tag === "ImportGone"
-      ? "it was not finished: a later upload took its place, or chat-history restarted; upload it again"
+      ? "it was not finished: a later upload took its place, forget-all emptied the index, or chat-history restarted; upload it again"
       : `chat-history did not answer (${failure.code})`
   );
 
 const storageFailed = (file: string | null) => (failure: CallFailed) =>
   failed(file, `${failure.functionId} did not answer (${failure.code})`);
 
-/** Whether the bucket still holds that very upload. */
+/** Whether the bucket still holds that very upload, by the date storage gives it. */
 const isStillThere = (bucket: string, prefix: string, upload: Stored) =>
   exportsIn(bucket, prefix).pipe(
     Effect.map((found) =>
       found.some(
-        ({ key, modified, size }) =>
-          key === upload.key &&
-          modified === upload.modified &&
-          size === upload.size
+        ({ dated, key, size }) =>
+          key === upload.key && dated === upload.dated && size === upload.size
       )
     )
   );
@@ -89,6 +87,7 @@ export const importLive = implement(
   ({ file, keepMissing, notBefore }) =>
     Effect.scoped(
       Effect.gen(function* importChats() {
+        const startedAt = Date.now();
         const log = yield* EvlogLogger;
         const value = yield* settings.get;
         const found = yield* exportsIn(value.bucket, value.prefix).pipe(
@@ -126,21 +125,7 @@ export const importLive = implement(
         const handOver = (part: Part) =>
           Effect.gen(function* oneFile() {
             if (importId === null) {
-              const opened = yield* call(ingestBegin, {
-                file: name,
-                source: SOURCE,
-                // 0 when storage gave no date this worker can read.
-                uploadedAt: chosen.modified === 0 ? null : chosen.modified,
-              }).pipe(
-                // A newer export went in, or is going in, since this one was chosen.
-                Effect.mapError((failure) =>
-                  failure._tag === "OlderExport"
-                    ? failure
-                    : layerFailed(name)(failure)
-                )
-              );
-              // Looked at once it is open: whatever deletes the exports first, as forget-all does,
-              // is seen here, and what closes the open imports after that closes this one too.
+              // Looked at before it opens, so an export that is gone cuts no other import off.
               const isThere = yield* isStillThere(
                 value.bucket,
                 value.prefix,
@@ -152,7 +137,20 @@ export const importLive = implement(
                   "it was deleted, or uploaded again, while it was read"
                 );
               }
-              ({ importId } = opened);
+              ({ importId } = yield* call(ingestBegin, {
+                file: name,
+                source: SOURCE,
+                startedAt,
+                // 0 when storage gave no date this worker can read.
+                uploadedAt: chosen.modified === 0 ? null : chosen.modified,
+              }).pipe(
+                // A newer export went in, or is going in, since this one was chosen.
+                Effect.mapError((failure) =>
+                  failure._tag === "OlderExport"
+                    ? failure
+                    : layerFailed(name)(failure)
+                )
+              ));
             }
             const id = importId;
             conversations += part.conversations.length;
@@ -232,6 +230,10 @@ export const forgetExportsLive = implement(forgetExports, () =>
         Effect.mapError(storageFailed(null))
       );
     }
+    // Listed once more, so that no name of a deleted one stays in iii's state.
+    yield* exportsIn(value.bucket, value.prefix).pipe(
+      Effect.mapError(storageFailed(null))
+    );
     log.set({ forget: { deleted: found.length } });
     return { deleted: found.length };
   })

@@ -63,6 +63,8 @@ export const ObjectCreated = Schema.Struct({
 export const isExport = (key: string) => /\.(?:zip|json)$/iu.test(key);
 
 export interface Stored {
+  /** The date storage gives it (Unix milliseconds), 0 when this worker cannot read it. */
+  readonly dated: number;
   readonly key: string;
   /**
    * When it was uploaded (Unix milliseconds), or when this worker first saw it if storage's date lay
@@ -80,7 +82,7 @@ const decodeAhead = Schema.decodeUnknownOption(
 
 /**
  * The same uploads, one whose date lay ahead with when it was first seen: a clock that was wrong
- * must not make it the newest once that date has passed.
+ * must not make it the newest once that date has passed. One that is gone is not kept.
  */
 const asFirstSeen = (found: readonly Stored[]) =>
   Effect.gen(function* firstSeen() {
@@ -97,7 +99,10 @@ const asFirstSeen = (found: readonly Stored[]) =>
     const ahead = uploads.flatMap(({ id, seen }) =>
       seen === undefined ? [] : [[id, seen] as const]
     );
-    if (ahead.some(([id]) => known[id] === undefined)) {
+    if (
+      ahead.length !== Object.keys(known).length ||
+      ahead.some(([id]) => known[id] === undefined)
+    ) {
       yield* call(stateSet, { ...AHEAD, value: Object.fromEntries(ahead) });
     }
     return uploads.map(({ seen, stored }) => ({
@@ -120,9 +125,11 @@ export const exportsIn = (bucket: string, prefix: string) =>
       });
       for (const object of listed.objects) {
         if (isExport(object.key)) {
+          const dated = Date.parse(object.last_modified) || 0;
           found.push({
+            dated,
             key: object.key,
-            modified: Date.parse(object.last_modified) || 0,
+            modified: dated,
             size: object.size,
           });
         }
