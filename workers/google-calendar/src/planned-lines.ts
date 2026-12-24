@@ -4,7 +4,7 @@ import type { Hours } from "./calendar-lines.ts";
 import { textSaid } from "./event-parts.ts";
 import { inZone, spanOf } from "./span.ts";
 import type { Span } from "./span.ts";
-import { quoted, whole } from "./words.ts";
+import { plainly, quoted, whole } from "./words.ts";
 import type { Line } from "./words.ts";
 
 interface OneEvent {
@@ -32,7 +32,7 @@ export const proposeLine = (
   account: input.account,
   says: ({ most }) =>
     joined([
-      `Propose to the organizer of ${eventCalled(input)} another time: ${spanOf(input)}`,
+      `Propose to the organizer of ${eventCalled(input)} another time: ${plainly(spanOf(input))}`,
       textSaid("note", input.comment, most),
     ]),
 });
@@ -81,7 +81,7 @@ export const bookingLine = (input: {
     `${joined([
       `Make the booking page ${quoted(input.summary, most)}`,
       `${input.duration_minutes} min each`,
-      `${hoursSaid(input.availability)}${inZone(input.time_zone)}`,
+      `${hoursSaid(input.availability)}${plainly(inZone(input.time_zone))}`,
       input.buffer_minutes === undefined
         ? undefined
         : `${input.buffer_minutes} min between`,

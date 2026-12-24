@@ -2,7 +2,7 @@
 // and which labels it loses are never shortened. Who it is shared with: sharing-lines.ts.
 import { textSaid } from "./event-parts.ts";
 import { calendarCalled } from "./whose.ts";
-import { whole } from "./words.ts";
+import { plainly, whole } from "./words.ts";
 import type { Line } from "./words.ts";
 
 export interface OnCalendar {
@@ -12,7 +12,7 @@ export interface OnCalendar {
 }
 
 export const calendar = ({ calendar_id, calendar_name }: OnCalendar) =>
-  `the calendar ${calendarCalled(calendar_name, calendar_id)}`;
+  `the calendar ${plainly(calendarCalled(calendar_name, calendar_id))}`;
 
 /** Every label a change takes off, whole; null when Google does not say which there are. */
 const labelsLost = (labels: readonly string[] | null) => {

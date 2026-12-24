@@ -1,7 +1,23 @@
 // What an event is given beyond its time and guests, in the words of a line: each says what is sent,
 // and undefined for what a call leaves out.
-import { quoted, whole } from "./words.ts";
+import {
+  count,
+  cutSized,
+  exact,
+  joined,
+  line,
+  nothing,
+  own,
+  shorter,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
+
+import { quoted } from "./words.ts";
 import type { Room } from "./words.ts";
+
+/** A title or a text by how it begins, and how long all of it is when it was cut. */
+export const sized = (words: string) =>
+  cutSized(words, shorter(own(" characters"), nothing));
 
 /** A long text by its beginning and length; an empty one takes away what was there. */
 export const textSaid = (
@@ -20,8 +36,8 @@ export const repeatSaid = (recurrence: readonly string[] | undefined) => {
     return;
   }
   return recurrence.length === 0
-    ? "NOT repeating"
-    : `REPEATING ${whole(recurrence.join(" "))}`;
+    ? own("NOT repeating")
+    : line`REPEATING ${exact(recurrence.join(" "))}`;
 };
 
 export interface File {
@@ -30,30 +46,26 @@ export interface File {
 }
 
 /** The files, each by its address, whole, since a title may say anything. */
-export const filesSaid = (
-  attachments: readonly File[] | undefined,
-  most: number
-) => {
+export const filesSaid = (attachments: readonly File[] | undefined) => {
   if (attachments === undefined) {
     return;
   }
-  if (attachments.length === 0) {
-    return "NO files";
-  }
   const names = attachments.map(({ file_url, title }) =>
     title === undefined
-      ? whole(file_url)
-      : `${quoted(title, most)} ${whole(file_url)}`
+      ? exact(file_url)
+      : line`${sized(title)} ${exact(file_url)}`
   );
-  const count = names.length === 1 ? "1 file" : `${names.length} files`;
-  return `${count}: ${names.join(", ")}`;
+  return names.length === 0
+    ? own("NO files")
+    : line`${count(names.length, "file")}: ${joined(names)}`;
 };
 
 export interface Remind {
-  readonly method: string;
+  readonly method: "email" | "popup";
   readonly minutes: number;
 }
 
+const METHODS = { email: own("email"), popup: own("popup") };
 export const remindersSaid = (
   reminders: readonly Remind[] | null | undefined
 ) => {
@@ -61,11 +73,14 @@ export const remindersSaid = (
     return;
   }
   if (reminders === null) {
-    return "the calendar's reminders";
+    return own("the calendar's reminders");
   }
-  return reminders.length === 0
-    ? "NO reminders"
-    : `reminders ${reminders.map(({ method, minutes }) => `${method} ${minutes} min`).join(" and ")} before`;
+  const each = reminders.map(
+    ({ method, minutes }) => line`${METHODS[method]} ${minutes} min`
+  );
+  return each.length === 0
+    ? own("NO reminders")
+    : line`reminders ${joined(each, own(" and "))} before`;
 };
 
 export interface Look {
@@ -77,11 +92,13 @@ export interface Look {
 export const lookSaid = ({ color_id, label_id }: Look) => {
   const said = [
     color_id !== undefined &&
-      (color_id === "" ? "the calendar's colour" : `colour ${whole(color_id)}`),
+      (color_id === ""
+        ? own("the calendar's colour")
+        : line`colour ${exact(color_id)}`),
     label_id !== undefined &&
-      (label_id === "" ? "NO label" : `label ${whole(label_id)}`),
+      (label_id === "" ? own("NO label") : line`label ${exact(label_id)}`),
   ].filter((each) => each !== false);
-  return said.length === 0 ? undefined : said.join(", ");
+  return said.length === 0 ? undefined : joined(said);
 };
 
 export interface Rights {
@@ -103,10 +120,12 @@ const refusesOne = (input: Rights) =>
   );
 
 /** Rights in a row, the last after `word`: "invite others, change it or see each other". */
-const listed = (rights: readonly string[], word: "and" | "or") =>
-  rights.length < 2
-    ? rights.join("")
-    : `${rights.slice(0, -1).join(", ")} ${word} ${rights.at(-1)}`;
+const listed = (rights: readonly Said[], word: Said) => {
+  const last = rights.at(-1) ?? nothing;
+  return rights.length < 2
+    ? last
+    : line`${joined(rights.slice(0, -1))} ${word} ${last}`;
+};
 
 /**
  * What guests may do, and what they may not. With the right to change it given, those to invite others
@@ -114,20 +133,21 @@ const listed = (rights: readonly string[], word: "and" | "or") =>
  * (https://support.google.com/calendar/answer/72143): so too when guests may change it already and the
  * call refuses them one of those.
  */
-export const rightsSaid = (input: Rights & RightsNow, { isAmple }: Room) => {
+export const rightsSaid = (input: Rights & RightsNow) => {
   const isOpenNow =
     input.guests_can_modify === undefined &&
     input.guests_can_modify_now === true;
   const isOpen =
     input.guests_can_modify === true || (isOpenNow && refusesOne(input));
+  const [invite, see] = [own("invite others"), own("see each other")];
   const rights = [
     [
-      isOpen && !isAmple ? "invite" : "invite others",
+      isOpen ? shorter(invite, own("invite")) : invite,
       input.guests_can_invite_others,
     ],
-    ["change it", input.guests_can_modify],
+    [own("change it"), input.guests_can_modify],
     [
-      isOpen && !isAmple ? "see" : "see each other",
+      isOpen ? shorter(see, own("see")) : see,
       input.guests_can_see_other_guests,
     ],
   ] as const;
@@ -135,17 +155,16 @@ export const rightsSaid = (input: Rights & RightsNow, { isAmple }: Room) => {
     rights.flatMap(([right, may]) => (may === given ? [right] : []));
   const [may, mayNot] = [those(true), those(false)];
   if (isOpen) {
-    const whoMay = `guests may ${isOpenNow ? "already " : ""}change it, `;
-    const all = `${whoMay}${isAmple ? "invite others and see each other" : "invite, see each other"}`;
+    const all = line`guests may ${isOpenNow ? own("already ") : nothing}change it, ${shorter(own("invite others and see each other"), own("invite, see each other"))}`;
     return mayNot.length === 0
       ? all
-      : `${all}, ${isAmple ? "although" : "though"} set NOT to ${listed(mayNot, "or")}`;
+      : line`${all}, ${shorter(own("although"), own("though"))} set NOT to ${listed(mayNot, own("or"))}`;
   }
   const said = [
-    may.length > 0 && `guests may ${listed(may, "and")}`,
-    mayNot.length > 0 && `guests may NOT ${listed(mayNot, "or")}`,
+    may.length > 0 && line`guests may ${listed(may, own("and"))}`,
+    mayNot.length > 0 && line`guests may NOT ${listed(mayNot, own("or"))}`,
   ].filter((each) => each !== false);
-  return said.length === 0 ? undefined : said.join(", ");
+  return said.length === 0 ? undefined : joined(said);
 };
 
 /**
@@ -159,25 +178,26 @@ export const hasSpare = ({ isAmple, most }: Room) => isAmple || most >= 20;
  * others unless told not to
  * (https://developers.google.com/workspace/calendar/api/v3/reference/events#guestsCanInviteOthers).
  */
-export const spreads = (input: Rights & RightsNow, room: Room) => {
+export const spreads = (input: Rights & RightsNow): Said | undefined => {
   const {
     guests_can_invite_others,
     guests_can_invite_others_now = true,
     guests_can_modify,
     guests_can_modify_now,
   } = input;
-  if (!hasSpare(room) || guests_can_modify === true) {
-    return;
+  if (guests_can_modify === true) {
+    return undefined;
   }
   if (guests_can_modify === undefined && guests_can_modify_now === true) {
     // A right the call refuses them all the same is said with the others.
-    const said = room.isAmple
-      ? "change it and invite others"
-      : "change it and invite";
-    return refusesOne(input) ? undefined : said;
+    return refusesOne(input)
+      ? undefined
+      : shorter(
+          own("change it and invite others"),
+          own("change it and invite")
+        );
   }
-  const isLeft =
-    guests_can_invite_others === undefined && guests_can_invite_others_now;
-  const said = room.isAmple ? "invite others" : "invite";
-  return isLeft ? said : undefined;
+  return guests_can_invite_others === undefined && guests_can_invite_others_now
+    ? shorter(own("invite others"), own("invite"))
+    : undefined;
 };
