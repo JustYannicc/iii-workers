@@ -794,14 +794,20 @@ test("a grant kept apart goes once nothing of it is left on, and another person'
   );
 });
 
-test("what was handed on for a grant kept apart is taken back though the choice could not be kept after it went", async () => {
-  let fails = false;
+test("what was handed on for a grant kept apart is taken back though the store went away after it was gone", async () => {
+  let gone: boolean | undefined;
   const ofAda = Schema.is(Schema.Struct({ key: Schema.Literal("google:ada") }));
-  const made = makeWorld({}, ({ functionId, payload }, proceed) =>
-    fails && functionId === "state::compare-and-set" && ofAda(payload)
-      ? Effect.die(new Error("down"))
-      : proceed
+  const cloudOfAda = Schema.is(
+    Schema.Struct({ key: Schema.Literal("google-cloud:ada") })
   );
+  const made = makeWorld({}, ({ functionId, payload }, proceed) => {
+    if (functionId === "state::delete" && cloudOfAda(payload)) {
+      gone ??= true;
+    }
+    return gone === true && functionId === "state::get" && ofAda(payload)
+      ? Effect.die(new Error("down"))
+      : proceed;
+  });
   await world(made)(
     Effect.gen(function* halfway() {
       yield* pressAs("u-ada", "ada", ["mail", "projects"]);
@@ -816,12 +822,14 @@ test("what was handed on for a grant kept apart is taken back though the choice 
         worker: "reader",
         written: "nothing-connect-wrote",
       });
-      fails = true;
       const ended = yield* adaLeavesOut("projects").pipe(Effect.exit);
-      fails = false;
+      gone = false;
       assert.equal(ended._tag, "Failure");
       assert.deepEqual(yield* accountsOf("google-cloud"), []);
       assert.deepEqual(yield* deliveries.list, []);
+      // The choice was kept first.
+      const { left_out: kept } = yield* findAccount("google", "ada");
+      assert.deepEqual(kept, ["projects"]);
     })
   );
 });
@@ -1493,6 +1501,40 @@ test("a service that is on is not called withheld though its worker is stopped",
   );
 });
 
+test("a choice that could not be kept at first counts as new once it is, whatever sign-in is open", async () => {
+  let fails = false;
+  const ofAda = Schema.is(Schema.Struct({ key: Schema.Literal("google:ada") }));
+  const made = makeWorld({}, ({ functionId, payload }, proceed) =>
+    fails && functionId === "state::compare-and-set" && ofAda(payload)
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  await world(made)(
+    Effect.gen(function* pressedAgain() {
+      yield* pressAs("u-ada", "ada", ["apis", "projects"]);
+      // An old entry of the account's for what is on by now.
+      yield* updateAccount(yield* findAccount("google", "ada"), (current) => ({
+        ...current,
+        left_out: ["projects"],
+        left_out_marks: { projects: "an-older-time" },
+      }));
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(
+        member("google-cloud", "apis"),
+        "ada",
+        []
+      );
+      fails = true;
+      const ended = yield* adaLeavesOut("projects").pipe(Effect.exit);
+      fails = false;
+      assert.equal(ended._tag, "Failure");
+      yield* adaLeavesOut("projects");
+      yield* refusedAsChanged(late);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["apis"]);
+    })
+  );
+});
+
 test("a service taken out stays off though the account that said so was removed since", async () => {
   await world()(
     Effect.gen(function* choiceGone() {
@@ -1564,6 +1606,39 @@ test("a service taken out as a press writes its choice stays the person's choice
       const { left_out: kept } = yield* findAccount("google", "ada");
       assert.equal(kept?.includes("projects"), true);
       assert.deepEqual(yield* onIn("google-cloud", "ada"), ["apis"]);
+    })
+  );
+});
+
+test("what is left out on one account changes nothing of an account made anew under the other's name", async () => {
+  let swaps: Effect.Effect<unknown> | undefined;
+  const ofAda = Schema.is(Schema.Struct({ key: Schema.Literal("google:ada") }));
+  const made = makeWorld({}, ({ functionId, payload }, proceed) => {
+    if (swaps === undefined || functionId !== "state::get" || !ofAda(payload)) {
+      return proceed;
+    }
+    const meanwhile = swaps;
+    swaps = undefined;
+    return Effect.andThen(meanwhile, proceed);
+  });
+  await world(made)(
+    Effect.gen(function* madeAnew() {
+      yield* pressAs("u-ada", "ada", ["projects"]);
+      const google = yield* findAccount("google", "ada");
+      yield* updateAccount(google, (current) => ({
+        ...current,
+        withheld: ["apis"],
+      }));
+      const remade = updateAccount(google, (current) => ({
+        ...current,
+        account_id: "made-anew",
+      }));
+      const context = yield* Effect.context<Effect.Services<typeof remade>>();
+      swaps = remade.pipe(Effect.provide(context), Effect.orDie);
+      yield* cloudLeavesOut("apis");
+      const after = yield* findAccount("google", "ada");
+      assert.equal(after.account_id, "made-anew");
+      assert.deepEqual(after.withheld, ["apis"]);
     })
   );
 });
