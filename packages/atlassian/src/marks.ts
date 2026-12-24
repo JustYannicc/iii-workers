@@ -11,7 +11,7 @@ import type { Name, Names } from "./names.ts";
 import { isField, takingProblems } from "./narrow.ts";
 import { PEOPLE, peopleIn } from "./people.ts";
 import type { Show } from "./shows.ts";
-import { listing, whole, wholeList } from "./words.ts";
+import { listing, wholeList } from "./words.ts";
 
 /** What a line is made of: the call, and the names it carries. */
 export interface LineOf<K extends string> {
@@ -22,7 +22,9 @@ export interface LineOf<K extends string> {
   readonly name: (key: K) => string;
   /** The several names under `key`. */
   readonly names: (key: K) => readonly string[];
-  /** The name of somebody the call names by account id. */
+  /** What somebody is called, for a text: it may be cut, and `@Ada` in it need not be a mention. */
+  readonly called: (id: string) => string;
+  /** The name of somebody the call names by account id, shown whole. */
   readonly person: (id: string) => string;
   /** What stands at a path of the call (`body.name`), as text; empty when it has none. */
   readonly text: (path: string) => string;
@@ -70,12 +72,18 @@ export const asking =
       line: (given, most) => {
         const ids = everyone(given);
         const people = namesGiven(given, "people");
+        const shown = new Set<string>();
+        const called = (id: string) => people[ids.indexOf(id)] ?? id;
         const call: LineOf<string> = {
+          called,
           given,
           most,
           name: (key) => namesGiven(given, key)[0] ?? "",
           names: (key) => namesGiven(given, key),
-          person: (id) => people[ids.indexOf(id)] ?? id,
+          person: (id) => {
+            shown.add(id);
+            return called(id);
+          },
           text: (path) => textAt(given, ...path.split(".")) ?? "",
         };
         const parts: string[] = [];
@@ -90,8 +98,9 @@ export const asking =
         const rest = listing(...parts.filter((part) => part !== ""));
         const does = how.says(call);
         const says = rest === "" ? does : `${does}: ${rest}`;
-        // Whoever stands in a text that was cut, or in one that calls them otherwise.
-        const unnamed = people.filter((name) => !says.includes(whole(name)));
+        // Whoever only stands in a text is named here. Told by their ids: another text of the
+        // line can read like a name, and two people can share one.
+        const unnamed = ids.filter((id) => !shown.has(id)).map(called);
         return {
           says:
             unnamed.length === 0
