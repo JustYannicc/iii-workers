@@ -53,8 +53,12 @@ export const started = (words: string, most: number) => {
 
 const SAYS: unique symbol = Symbol("a piece of the line a person approves");
 
-/** How much room a line has: how long each text that may be cut is, and whether the id is in it. */
+/**
+ * How much room a line has: how long each text that may be cut is, whether the id is in it, and
+ * whether every name has to stand whole (`all`), because the call has another line for when they do not fit.
+ */
 export interface Room {
+  readonly all?: boolean;
   readonly id: boolean;
   readonly most: number;
 }
@@ -144,11 +148,18 @@ export const joined = (pieces: readonly Said[]): Said =>
 export const exactList = (names: readonly string[]): Said =>
   joined(names.map(exact));
 
-/** As many of the names as fit in three times `most`, at least one, and how many more there are. */
-export const cutList = (names: readonly string[]): Said =>
-  said(({ most }) => {
-    if (names.length === 0) {
-      return "none";
+/**
+ * As many of the names as fit in three times `most`, at least one, and how many more there are. In
+ * the full line of `elseTotals` it is `exactList`: where that does not fit, the totals say so.
+ */
+export const cutList = (names: readonly string[]): Said => {
+  // Written once, however many lengths a line is tried in.
+  let every: Said | undefined;
+  return said((room) => {
+    const { all = false, most } = room;
+    if (all || names.length === 0) {
+      every ??= exactList(names);
+      return every[SAYS](room);
     }
     const shown: string[] = [];
     let length = 0;
@@ -163,6 +174,7 @@ export const cutList = (names: readonly string[]): Said =>
     const more = names.length - shown.length;
     return `${shown.join(", ")}${more === 0 ? "" : ` and ${more} more`}`;
   });
+};
 
 /** A word whose plural is no plain `s` (entry, box, address), or may not be (day): it is given. */
 export type AddsS<S extends string> =
@@ -259,11 +271,11 @@ export const approvalLine = (what: Said, actsFor?: ActsFor): Said => {
   );
 };
 
-/** What the person reads of a line, or undefined when it cannot show them all of it. */
-export const shown = (says: Said): string | undefined => {
+/** A line in the most room there is; undefined when it does not fit, or, with `all`, leaves names out or cuts them. */
+export const fitting = (says: Said, all: boolean): string | undefined => {
   for (const most of LENGTHS) {
     for (const id of [true, false]) {
-      const text = says[SAYS]({ id, most });
+      const text = says[SAYS]({ all, id, most });
       if (text.length <= SHOWN) {
         return text;
       }
@@ -271,3 +283,6 @@ export const shown = (says: Said): string | undefined => {
   }
   return undefined;
 };
+
+/** What the person reads of a line, or undefined when it cannot show them all of it. */
+export const shown = (says: Said): string | undefined => fitting(says, false);

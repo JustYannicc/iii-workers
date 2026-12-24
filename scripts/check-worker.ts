@@ -84,6 +84,7 @@ import {
   servesLayer,
 } from "./layers.ts";
 import { askedOf, leftMain } from "./left-main.ts";
+import { lineHeldProblems } from "./line-held.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
 import { readBaseline } from "./on-behalf-baseline.ts";
 import {
@@ -725,6 +726,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...unnamedProjects(nestedProjects(dir), projects),
     ...functionProblems(registered, prefixes),
     ...onBehalfProblems(acts, source, context),
+    ...lineHeldProblems(specs, sources),
     // A contract defined elsewhere and served would escape every on-behalf rule.
     ...definedOutside(
       tsFiles(path.join(dir, "src")).map((file) => ({
