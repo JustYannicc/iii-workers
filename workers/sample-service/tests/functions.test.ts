@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 
 import { refusedWith, withConnect } from "connect/testing";
-import { call, serve } from "iii-effect";
+import { Schema } from "effect";
+import { call, defineFunction, serve } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
 
@@ -121,6 +122,38 @@ test("an order for another total than the one approved sends nothing", async () 
     result._tag === "Failure" &&
       result.failure instanceof NeedsPersonApproval &&
       result.failure.reason === "arguments_changed"
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("an order with a field it does not take is refused, and the person asked about it reads so", async () => {
+  // As an agent writes it and the gate shows it, which know the functions by their ids alone.
+  const more = {
+    account: "work",
+    item: "i1",
+    quantitiy: 2,
+    quantity: 1,
+    total: 1250,
+  };
+  const { run, sent } = standIn({ body: { id: "o1" }, status: 201 });
+  const result = await run(
+    call(
+      defineFunction({ ...placeOrder, input: Schema.Json }),
+      more,
+      fromSession
+    )
+  );
+  assert.ok(result._tag === "Failure" && result.failure._tag === "CallFailed");
+  assert.match(result.failure.message, /unknown field quantitiy$/u);
+  const line = await run(
+    call(defineFunction({ ...describeOrder, input: Schema.Json }), {
+      arguments: more,
+    })
+  );
+  assert.ok(line._tag === "Success");
+  assert.equal(
+    line.success.summary,
+    "This will be refused: unknown field quantitiy"
   );
   assert.deepEqual(sent, []);
 });

@@ -126,6 +126,20 @@ export const STOCK_ROUTER_IDS: ReadonlySet<string> = new Set([
   "minilm",
 ]);
 
+/** What iii's own workers call on a worker that a setting of theirs names, by the end of its id. */
+const STOCK_CALLS =
+  /::(?:browser::launch|secrets::(?:delete|get|put)|web::fetch)$/u;
+/** What llm-router calls on a provider: `provider::<id>::speak`, and no deeper name. */
+const ROUTER_CALLS = /^provider::[^:]+::[^:]+$/u;
+
+/**
+ * Whether a worker of iii's own calls this function of ours, by an id it knows: a slot, a model
+ * provider's, or a backend's that a stock worker's setting names. What it sends changes with iii's
+ * releases, not with ours.
+ */
+export const isCalledByStock = (id: string) =>
+  SLOTS.has(id) || ROUTER_CALLS.test(id) || STOCK_CALLS.test(id);
+
 /** `provider::<id>` for a worker named `provider-<id>`, the prefix llm-router calls it by. */
 export const routerPrefix = (name: string): string | undefined => {
   const id = ROUTER_PROVIDER.exec(name)?.groups?.id;

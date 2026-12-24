@@ -102,6 +102,7 @@ import pendingSettings from "./settings-pending.json" with { type: "json" };
 import { settingsProblems } from "./settings-problems.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
 import { isOwnId, ownerOf, ownPrefixes } from "./stock-workers.ts";
+import { strayFieldProblems } from "./stray-fields.ts";
 import {
   goneUnits,
   packageProblems,
@@ -720,6 +721,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...functionProblems(registered, prefixes),
     ...onBehalfProblems(acts, source, context),
     ...lineHeldProblems(specs, sources),
+    ...strayFieldProblems(named, sources),
     // A contract defined elsewhere and served would escape every on-behalf rule.
     ...definedOutside(
       tsFiles(path.join(dir, "src")).map((file) => ({

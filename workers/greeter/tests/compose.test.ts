@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { CallFailed, call, serve, testLayer } from "iii-effect";
+import { CallFailed, call, defineFunction, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
@@ -114,4 +114,19 @@ test("fails with ModelFailed, naming the router's reason, when the model does no
   assert.ok(result._tag === "Failure");
   assert.ok(result.failure._tag === "ModelFailed");
   assert.equal(result.failure.reason, "InvalidRequestError");
+});
+
+test("a field compose does not take is refused before a model is asked, and the caller reads which", async () => {
+  // As an agent sends it, which knows the function by its id alone.
+  const asAgent = defineFunction({ ...compose, input: Schema.Json });
+  const sent: SentRequest[] = [];
+  const { result } = await run(
+    call(asAgent, { name: "Ada", names: ["Ada", "Ben"] }),
+    "p/m",
+    sent
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof CallFailed);
+  assert.equal(result.failure.code, "invalid_input");
+  assert.match(result.failure.message, /unknown field names$/u);
+  assert.deepEqual(sent, []);
 });
