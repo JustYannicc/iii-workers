@@ -9,6 +9,7 @@ import { describeContract, describeId } from "person-approval/contract";
 import {
   ASKS,
   AsksFirst,
+  RecordsByItself,
   SendFailure,
   showsWhole,
   WriteFailure,
@@ -30,12 +31,12 @@ import {
 } from "./space-lines.ts";
 
 const MAKES =
-  "Makes a new Meet space with its own link, ready to join, with the settings given and the account's defaults for the rest: the answer says what they are.";
+  "Makes a new Meet space with its own link, ready to join, with the settings given. It does not record, transcribe or take notes by itself unless the call says so, whatever the account's default is; for the other settings the account's defaults hold. If Google keeps one of the three on all the same, it fails with RecordsByItself, which has the id of the meeting made.";
 
 export const createSpace = defineFunction({
   ...writes,
   description: `${MAKES} Nobody has the link until it is given to them. auto_recording, auto_transcription or auto_smart_notes ON fail with AsksFirst, making nothing: google-meet::spaces::create-any does those, once the person approved it.`,
-  error: Schema.Union([WriteFailure, AsksFirst]),
+  error: Schema.Union([WriteFailure, AsksFirst, RecordsByItself]),
   id: "google-meet::spaces::create",
   input: Schema.Struct({
     account,
@@ -59,7 +60,7 @@ export const createAnySpace = defineFunction({
   ...CREATE,
   approvalDescribe: describeId(CREATE),
   description: `${MAKES} It may record, transcribe or take notes by itself, which google-meet::spaces::create refuses: everyone who joins is recorded, and invited people may get the files without another question. ${ASKS}`,
-  error: SendFailure,
+  error: Schema.Union([SendFailure, RecordsByItself]),
   input: CreateInput.check(showsWhole(createSpaceLine)),
   onBehalf: "sends",
   output: Space,

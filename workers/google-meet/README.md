@@ -66,7 +66,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-meet::transcripts::list`, `google-meet::transcripts::get` | Transcripts and their Google Doc id |
 | `google-meet::transcript-entries::list`, `google-meet::transcript-entries::get` | What was said, entry by entry, each cut at `entryTextLimit` |
 | `google-meet::smart-notes::list`, `google-meet::smart-notes::get` | Gemini's notes and their Google Doc id |
-| `google-meet::spaces::create` | Makes a space with its own link, with the settings given; one that records, transcribes or takes notes by itself fails with `AsksFirst` |
+| `google-meet::spaces::create` | Makes a space with its own link, with the settings given; it never records, transcribes or takes notes by itself, and asked to it fails with `AsksFirst` |
 | `google-meet::spaces::create-any` | The same, and may record, transcribe or take notes by itself (**asks**) |
 | `google-meet::spaces::get` | A space by id or meeting code: link, dial-in numbers and PIN, settings, the conference going on |
 | `google-meet::spaces::update` | Changes only the settings given, at least one (**asks**) |
@@ -88,11 +88,12 @@ Google deletes a conference record, and everything under it, 30 days after the c
 
 A change that reaches someone, shows others what they could not see, or gives or takes rights is a send (`onBehalf: "sends"`, marked **asks**). It runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Put these functions in approval-gate's `always_ask`.
 
-- **Making a meeting runs**, open to anyone with the link or not: nobody has the link until it is given to them. One with `auto_recording`, `auto_transcription` or `auto_smart_notes` on asks, through `google-meet::spaces::create-any`: it records whoever joins, and Meet may share the files with the people invited without another question.
+- **Making a meeting runs**, open to anyone with the link or not: nobody has the link until it is given to them. Recording, transcribing and notes are sent as off unless the call gives them, since the account or its organisation may have them on by default; if Google's answer still says that one is on, the call fails with `RecordsByItself`. One with `auto_recording`, `auto_transcription` or `auto_smart_notes` on asks, through `google-meet::spaces::create-any`: it records whoever joins, and Meet may share the files with the people invited without another question.
 - **Everything on a meeting that exists asks.** Its link may be with anybody, and a space does not say whose it is.
 - **A call that asks carries what the person knows the meeting by**: `meeting_code_now`, the code its link ends with, since a Meet space has no title. A change of settings carries each one as it is now in `config_now`; ending a call its `conference_id` and `started_now`; a change of members their `email_now` and `role_now`. The person reads them in one line, and the worker checks each against Google before it changes anything. `NotWhatWasApproved` says which did not hold.
 - **Turning host controls off** (`moderation: "OFF"`) resets the limits on chat, sharing a screen, reactions and joining as a viewer. `config_now` names those four as they are, so the person reads what is lost.
 - **What Google leaves out is never read as off or as none.** A setting, an address or a role Google does not say fails with `NotWhatWasApproved` (`not_told`), and the person does it in Google Meet.
+- **A plain member may be out of reach.** Google's pages do not say whether it answers the role of a plain member (`ROLE_UNSPECIFIED`) or leaves it out. If it leaves it out, making them co-host or removing them fails with `not_told`, and the person does it in Google Meet. This is not proven on a real account.
 - **Members changed at once** are as many as the line can name whole, 256 characters; a call with more is refused.
 - **A field a write does not take is refused** by its name (`FieldNotTaken`), never left out in silence.
 
@@ -128,6 +129,7 @@ Scheduling a meeting with a Meet link is `google-calendar::events::create` with 
 | `ServiceRefused` | Meet answered with an error: 404 for an unknown id, 403 for a space this app did not make | Read its `reason` |
 | `UnexpectedAnswer` | Meet answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `AsksFirst` | The meeting would record, transcribe or take notes by itself; nothing was made | Call the function in `function_id`, which asks the person |
+| `RecordsByItself` | The meeting was made, but Google keeps recording, transcribing or notes on, although they were sent as off. `space_id` and `settings` say which | Give nobody its link before the person turned them off |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
 | `NotWhatWasApproved` | The meeting, its settings, its call or a member is not as the call says, or Google does not say; nothing was changed. `reason` says which | Read it again and ask with what it says now; with `not_told` the person does it in Google Meet |
 | `FieldNotTaken` | The call names a field the function does not take; nothing was changed. `fields` says which | Leave it out, or use the function that takes it |

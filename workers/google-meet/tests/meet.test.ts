@@ -245,8 +245,8 @@ const space = {
   name: "spaces/s1",
 };
 
-test("making a space sends only the settings given, nested as Google wants them", async () => {
-  const { run, sent } = meet(ok(space));
+test("making a space sends the settings given and recording as off, nested as Google wants them", async () => {
+  const { run, sent } = meet(ok({ ...space, config: {} }));
   const result = await run(
     call(createSpace, {
       config: { access_type: "TRUSTED", chat_restriction: "HOSTS_ONLY" },
@@ -255,13 +255,17 @@ test("making a space sends only the settings given, nested as Google wants them"
   assert.deepEqual(sent[0]?.body, {
     config: {
       accessType: "TRUSTED",
+      artifactConfig: {
+        recordingConfig: { autoRecordingGeneration: "OFF" },
+        smartNotesConfig: { autoSmartNotesGeneration: "OFF" },
+        transcriptionConfig: { autoTranscriptionGeneration: "OFF" },
+      },
       moderationRestrictions: { chatRestriction: "HOSTS_ONLY" },
     },
   });
   assert.equal(sent[0]?.method, "POST");
   assert.ok(result._tag === "Success");
   assert.equal(result.success.id, "s1");
-  assert.equal(result.success.config.auto_recording, "ON");
   assert.equal(result.success.config.moderation, null);
 });
 

@@ -17,7 +17,7 @@ import {
   listMembers,
   updateMember,
 } from "./contracts.ts";
-import { GoogleMember, memberOf } from "./google.ts";
+import { GoogleMember, memberOf, spaceOfMember } from "./google.ts";
 import { below, getOne, getPage, note, pageOf, paths } from "./request.ts";
 import { service } from "./service.ts";
 import {
@@ -33,16 +33,20 @@ import { describing, takesAll } from "./takes.ts";
 
 const Member = service.as(GoogleMember);
 
+/** Puts the space Google says a member is in on the wide event, never what the call gave. */
+const noteSpaceOf = (member: typeof GoogleMember.Type | undefined) => {
+  const space = member === undefined ? undefined : spaceOfMember(member);
+  return space === undefined ? Effect.void : note({ space });
+};
+
 export const listMembersLive = implement(listMembers, (input) =>
-  note({ space: input.space_id }).pipe(
-    Effect.andThen(
-      getPage(
-        input,
-        below(paths.space(input.space_id), "/members"),
-        "members",
-        GoogleMember
-      )
-    ),
+  getPage(
+    input,
+    below(paths.space(input.space_id), "/members"),
+    "members",
+    GoogleMember
+  ).pipe(
+    Effect.tap(({ items }) => noteSpaceOf(items[0])),
     Effect.map(({ items, next_page_token }) => ({
       members: items.map(memberOf),
       next_page_token,
@@ -53,9 +57,12 @@ export const listMembersLive = implement(listMembers, (input) =>
 export const getMemberLive = implement(
   getMember,
   ({ account, member_id, space_id }) =>
-    note({ member: member_id, space: space_id }).pipe(
-      Effect.andThen(
-        getOne(account, paths.member(space_id, member_id), GoogleMember)
+    getOne(account, paths.member(space_id, member_id), GoogleMember).pipe(
+      Effect.tap((member) =>
+        Effect.andThen(
+          note({ member: memberOf(member).id }),
+          noteSpaceOf(member)
+        )
       ),
       Effect.map(memberOf)
     )

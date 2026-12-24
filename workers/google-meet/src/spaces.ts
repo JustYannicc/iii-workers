@@ -4,7 +4,12 @@ import { Effect } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { AsksFirst, heldTo, NotWhatWasApproved } from "./asks.ts";
+import {
+  AsksFirst,
+  heldTo,
+  NotWhatWasApproved,
+  RecordsByItself,
+} from "./asks.ts";
 import {
   createAnySpace,
   createSpace,
@@ -23,6 +28,7 @@ import {
 } from "./google.ts";
 import { below, getOne, note, paths } from "./request.ts";
 import { service } from "./service.ts";
+import { BY_ITSELF, madeWith } from "./shared.ts";
 import type { SpaceConfigInput } from "./shared.ts";
 import {
   createSpaceLine,
@@ -89,19 +95,28 @@ export const configOf = (given: SpaceConfigInput) => {
 
 const Space = service.as(GoogleSpace);
 
-const make = (account: string | undefined, config?: SpaceConfigInput) =>
-  service
+const make = Effect.fnUntraced(function* make(
+  account: string | undefined,
+  given?: SpaceConfigInput
+) {
+  const config = madeWith(given);
+  const space = yield* service
     .send({
       account,
-      body: config === undefined ? {} : { config: configOf(config).config },
+      body: { config: configOf(config).config },
       method: "POST",
       path: "/v2/spaces",
     })
-    .pipe(
-      Space,
-      Effect.map(spaceOf),
-      Effect.tap((space) => note({ space: space.id }))
-    );
+    .pipe(Space, Effect.map(spaceOf));
+  yield* note({ space: space.id });
+  const settings = BY_ITSELF.filter(
+    (field) => config[field] !== "ON" && space.config[field] === "ON"
+  );
+  if (settings.length > 0) {
+    return yield* new RecordsByItself({ settings, space_id: space.id });
+  }
+  return space;
+});
 
 export const createSpaceLive = implement(createSpace, (input) =>
   Effect.gen(function* create() {
@@ -138,18 +153,19 @@ export interface OnMeeting {
   readonly space_id: string;
 }
 
-/** The space, once it has the code the person knows it by. */
+/** The space as Google has it, once it has the id given and the code the person knows it by. */
 export const readMeeting = Effect.fnUntraced(function* readMeeting({
   account,
   meeting_code_now,
   space_id,
 }: OnMeeting) {
-  yield* note({ space: space_id });
-  const space = yield* getOne(account, paths.space(space_id), GoogleSpace).pipe(
-    Effect.map(spaceOf)
-  );
-  yield* heldTo("other_meeting", space.meeting_code, meeting_code_now);
-  return space;
+  const now = yield* getOne(account, paths.space(space_id), GoogleSpace);
+  const { id, meeting_code } = spaceOf(now);
+  // What the call gave could be a code, so only Google's own id is logged.
+  yield* note({ space: id });
+  yield* heldTo("not_its_id", id, space_id);
+  yield* heldTo("other_meeting", meeting_code, meeting_code_now);
+  return now;
 });
 
 export const updateSpaceLive = implement(updateSpace, (input) =>
@@ -158,7 +174,7 @@ export const updateSpaceLive = implement(updateSpace, (input) =>
     yield* takesAll(updateSpace, input);
     const { account, config, config_now, space_id } = input;
     const space = yield* readMeeting(input);
-    const now = new Map(Object.entries(space.config));
+    const now = new Map(Object.entries(spaceOf(space).config));
     for (const [field, said] of Object.entries(config_now)) {
       yield* heldTo("other_settings", now.get(field), said);
     }
@@ -185,10 +201,14 @@ export const endConferenceLive = implement(endConference, (input) =>
     const space = yield* readMeeting(input);
     // Google leaves activeConference out when nobody is in the space, and ending nothing would
     // answer as if it had ended the call.
-    if (space.active_conference_id === null) {
+    if (space.activeConference === undefined) {
       return yield* new NotWhatWasApproved({ reason: "no_call" });
     }
-    yield* heldTo("other_call", space.active_conference_id, conference_id);
+    yield* heldTo(
+      "other_call",
+      spaceOf(space).active_conference_id,
+      conference_id
+    );
     const call = yield* getOne(
       account,
       paths.conference(conference_id),

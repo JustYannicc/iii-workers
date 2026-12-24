@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
+import type { WideEvent } from "evlog";
 import { call, serve } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -71,8 +72,21 @@ export const once = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
     return call(contract, input, fromSession);
   });
 
-const worker = (route: Route) =>
-  withConnect(Layer.mergeAll(served, gated), google(route), FROM_HARNESS);
+/** The worker, and what it logs of its calls: an event may come after the call's answer. */
+const worker = (route: Route) => {
+  const events: WideEvent[] = [];
+  const { run, sent } = withConnect(
+    Layer.mergeAll(served, gated),
+    google(route),
+    {
+      ...FROM_HARNESS,
+      onEvent: (event) => {
+        events.push(event);
+      },
+    }
+  );
+  return { events, run, sent };
+};
 
 /** What was changed at Google, and why it failed, if it did. */
 export const allowed = async <I, O, E extends Failed>(
@@ -80,10 +94,11 @@ export const allowed = async <I, O, E extends Failed>(
   input: I,
   route: Route
 ) => {
-  const { run, sent } = worker(route);
+  const { events, run, sent } = worker(route);
   const result = await run(once(contract, input));
   return {
     changes: sent.filter(({ method }) => method !== "GET"),
+    events,
     failure: result._tag === "Failure" ? result.failure : undefined,
     result,
     sent,
@@ -96,10 +111,11 @@ export const runs = async <I, O, E extends Failed>(
   input: I,
   route: Route
 ) => {
-  const { run, sent } = worker(route);
+  const { events, run, sent } = worker(route);
   const result = await run(call(contract, input));
   return {
     changes: sent.filter(({ method }) => method !== "GET"),
+    events,
     failure: result._tag === "Failure" ? result.failure : undefined,
     result,
     sent,

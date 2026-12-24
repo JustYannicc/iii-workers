@@ -251,6 +251,9 @@ export const GoogleMember = Schema.Struct({
   role: Text,
   user: Text,
 });
+/** The id of the space a member is in: `spaces/<id>/members/<id>`. */
+export const spaceOfMember = (member: typeof GoogleMember.Type) =>
+  member.name.split("/")[1];
 export const memberOf = (member: typeof GoogleMember.Type) => ({
   email: member.email ?? null,
   id: idOf(member.name),

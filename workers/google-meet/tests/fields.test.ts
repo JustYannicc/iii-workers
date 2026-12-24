@@ -153,7 +153,14 @@ const cases: readonly Case[] = [
     {
       account,
       config: [
-        ...settings.map((config) => ({ config })),
+        // Left out and OFF are the same call: a new meeting is made with these off.
+        ...settings.flatMap((config) =>
+          Object.entries(config).some(
+            ([name, value]) => name.startsWith("auto_") && value === "OFF"
+          )
+            ? []
+            : [{ config }]
+        ),
         { config: { moderation: "OFF" } },
       ],
     }

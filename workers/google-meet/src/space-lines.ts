@@ -1,6 +1,7 @@
 // The lines about meeting spaces and their members, as the person approving reads them. A meeting
 // has no title in Meet, so it comes by its code, which its link ends with. Whom a call lets in,
 // takes off or makes co-host is named whole.
+import { BY_ITSELF, madeWith } from "./shared.ts";
 import type { Role, SpaceConfigInput } from "./shared.ts";
 import { whole } from "./words.ts";
 import type { Line, Room } from "./words.ts";
@@ -142,11 +143,7 @@ const joined = (parts: readonly (string | undefined)[]) =>
 
 /** Whether the meeting would record, transcribe or take notes without anybody starting it. */
 export const recordsItself = (config: SpaceConfigInput = {}) =>
-  [
-    config.auto_recording,
-    config.auto_smart_notes,
-    config.auto_transcription,
-  ].includes("ON");
+  BY_ITSELF.some((field) => config[field] === "ON");
 
 /** What that means for whoever joins, and who may get the files without another question. */
 const recorded = (config: SpaceConfigInput, { isAmple }: Room) => {
@@ -171,7 +168,7 @@ export const createSpaceLine = (
 ): Line => ({
   account: input.account,
   says: (room) =>
-    `Make a Google Meet meeting: ${joined(Object.values(inWords(input.config, room)))}${recorded(input.config, room)}`,
+    `Make a Google Meet meeting: ${joined(Object.values(inWords(madeWith(input.config), room)))}${recorded(input.config, room)}`,
   tooLong: "Too many settings to show at once",
 });
 

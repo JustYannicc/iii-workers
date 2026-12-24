@@ -16,9 +16,18 @@ export const IdOf = (description: string) => Id.annotate({ description });
 export const ConferenceId = IdOf(
   "A conference's id, as google-meet::conferences::list answers it."
 );
-export const SpaceId = IdOf(
-  "A meeting space's id, as google-meet::spaces::create and google-meet::spaces::get answer it."
-);
+/** A meeting's code, which its link ends with. It is enough to join, so it is never logged. */
+const CODE = /^[a-z]+-[a-z]+-[a-z]+$/iu;
+export const SpaceId = Id.check(
+  Schema.makeFilter((id) =>
+    CODE.test(id)
+      ? "that is a meeting's code: give the id google-meet::spaces::get answers for it"
+      : true
+  )
+).annotate({
+  description:
+    "A meeting space's id, as google-meet::spaces::create and google-meet::spaces::get answer it; not its meeting code.",
+});
 /** Google takes a meeting code in place of the id only to read a space. */
 export const SpaceIdOrCode = IdOf(
   "A meeting space's id, or its meeting code such as abc-mnop-xyz."
@@ -135,7 +144,7 @@ export const TranscriptEntry = Schema.Struct({
 
 const Setting = (values: readonly [string, ...string[]], description: string) =>
   Schema.NullOr(Schema.String).annotate({
-    description: `${description} One of ${values.join(", ")}, or null for the account's default.`,
+    description: `${description} One of ${values.join(", ")}, or null when Google does not say.`,
   });
 
 const ON_OFF = ["ON", "OFF"] as const;
@@ -199,6 +208,24 @@ export const SpaceConfigInput = Schema.Struct({
   reaction_restriction: Pick(RESTRICTION, ABOUT.reaction_restriction),
 });
 export type SpaceConfigInput = typeof SpaceConfigInput.Type;
+
+/** The settings that record what is said without anybody starting it. */
+export const BY_ITSELF = [
+  "auto_recording",
+  "auto_smart_notes",
+  "auto_transcription",
+] as const satisfies readonly (keyof SpaceConfigInput)[];
+
+/**
+ * What a new meeting is made with: those three off unless given, since the account's or its
+ * organisation's own default could turn one on.
+ */
+export const madeWith = (given: SpaceConfigInput = {}): SpaceConfigInput => ({
+  auto_recording: "OFF",
+  auto_smart_notes: "OFF",
+  auto_transcription: "OFF",
+  ...given,
+});
 
 export const Space = Schema.Struct({
   active_conference_id: Schema.NullOr(Schema.String).annotate({
