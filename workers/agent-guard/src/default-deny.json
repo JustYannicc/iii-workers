@@ -804,6 +804,58 @@
     "why": "The person's choice of which functions agents may use, and the guard's own reading of the engine's functions: an agent that could call these would decide its own reach."
   },
   {
+    "glob": "chat-history::embed",
+    "why": "The background job that makes the index of old conversations searchable by meaning: it runs by itself after an import, and nobody calls it by hand."
+  },
+  {
+    "glob": "chat-history::ingest::begin",
+    "why": "Filling the index of a person's old conversations: sources call these in order, and finish removes what a whole import no longer has."
+  },
+  {
+    "glob": "chat-history::ingest::add",
+    "why": "Filling the index of a person's old conversations: sources call these in order, and finish removes what a whole import no longer has."
+  },
+  {
+    "glob": "chat-history::ingest::finish",
+    "why": "Filling the index of a person's old conversations: sources call these in order, and finish removes what a whole import no longer has."
+  },
+  {
+    "glob": "chat-history-chatgpt::import",
+    "why": "Reads a person's exported conversations and hands them to chat-history's index. chat-history calls it; an agent imports with chat-history::import, where a deployment lets it."
+  },
+  {
+    "glob": "chat-history-chatgpt::forget-exports",
+    "why": "Deletes a person's uploaded exports for good. Only chat-history::forget-all calls it."
+  },
+  {
+    "glob": "health::ingest",
+    "why": "Records and what they are filed under come from the worker that hands them in, so an agent's call would store data under the agent harness's name. The two that forget delete a person's health records for good."
+  },
+  {
+    "glob": "health::sources::forget",
+    "why": "Records and what they are filed under come from the worker that hands them in, so an agent's call would store data under the agent harness's name. The two that forget delete a person's health records for good."
+  },
+  {
+    "glob": "health::everything::forget",
+    "why": "Records and what they are filed under come from the worker that hands them in, so an agent's call would store data under the agent harness's name. The two that forget delete a person's health records for good."
+  },
+  {
+    "glob": "luma::account::change",
+    "why": "Changing the account itself: its email, how it signs in, or deleting it. Never an agent's; it refuses every call as well."
+  },
+  {
+    "glob": "mcp-apps::mcp",
+    "why": "The address MCP hosts reach an app at. iii's http worker calls it for a request from outside; an agent on the engine calls the app's functions themselves."
+  },
+  {
+    "glob": "obsidian::sync::hello",
+    "why": "How a person's devices keep their notes in step. A device announces itself and sends its edits; an agent changes notes with obsidian's other functions."
+  },
+  {
+    "glob": "obsidian::sync::push",
+    "why": "How a person's devices keep their notes in step. A device announces itself and sends its edits; an agent changes notes with obsidian's other functions."
+  },
+  {
     "glob": "*::failure-detail",
     "why": "Generated per worker for one bound call to read a full failure; agents already receive their own failures through the harness path."
   }
