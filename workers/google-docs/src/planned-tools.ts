@@ -174,7 +174,7 @@ export const { contract: addReaction, describe: describeAddReaction } =
     line: (input) =>
       fitted(
         (most) =>
-          `React with ${quoted(input.emoji, most)} to ${input.comment_id === undefined ? `characters ${input.start_index} to ${input.end_index}` : `the comment ${whole(input.comment_id)}`} of the Google Doc ${whole(input.document_title)}${input.tab_id === undefined ? "" : placed({ tab_id: input.tab_id })}: everyone who can open it sees that`,
+          `React with ${quoted(input.emoji, most)} to ${input.comment_id === undefined ? `characters ${input.start_index} to ${input.end_index}` : `the comment ${whole(input.comment_id)}`} of the Google Doc ${whole(input.document_title)}${input.tab_id === undefined ? "" : placed({ tab_id: input.tab_id })}: others in the document may see that`,
         input.account
       ),
     onBehalf: "sends",
