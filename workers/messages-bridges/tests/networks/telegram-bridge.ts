@@ -90,6 +90,8 @@ export const telegramBridge = (secret: string) => {
   const started: string[] = [];
   const submitted: Readonly<Record<string, string>>[] = [];
   const cancelled: string[] = [];
+  /** The logins signed out, by id, in the order the bridge was asked. */
+  const ended: string[] = [];
   /** The sessions open at Telegram, whether the bridge knows of them or not. */
   const sessions = new Set<string>();
   /** What the bridge holds while nothing is scripted. */
@@ -201,6 +203,7 @@ export const telegramBridge = (secret: string) => {
     const [, section, verb, id = ""] = path.split("/");
     if (section === "logout" && verb !== undefined && logins.delete(verb)) {
       sessions.delete(verb);
+      ended.push(verb);
       reply(response, {});
     } else if (verb === "start") {
       started.push(id);
@@ -258,6 +261,7 @@ export const telegramBridge = (secret: string) => {
     confirm: ({ id }: Identity) => {
       sessions.add(id);
     },
+    ended,
     handle,
     /** Whether the bridge is still answering a wait or a submitted field. */
     holds: () => held !== undefined,

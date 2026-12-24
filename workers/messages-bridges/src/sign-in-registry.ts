@@ -9,6 +9,7 @@
 // One messages-bridges runs per engine. Only browser hand-over ids and their age survive a restart.
 import {
   Clock,
+  Deferred,
   Duration,
   Effect,
   Fiber,
@@ -49,6 +50,13 @@ const KEPT_MS = 30 * 60 * 1000;
 const LOGOUT_RETRIES = 2;
 /** The wait before each of those tries. */
 const LOGOUT_RETRY_WAIT = "500 millis";
+/**
+ * How long what is on its way is waited for while the person waits too: a scan the phone has
+ * confirmed is with the bridge well within it.
+ */
+export const MOMENT_SECONDS = 2;
+/** How long a new sign-in waits for one being let go of at its bridge, a moment and its logout. */
+const FIRST_SECONDS = 15;
 
 /** Sign-ins in progress, by id. */
 const signIns = new Map<string, SignIn>();
@@ -214,10 +222,19 @@ export const abandoning = <A, E, R>(
   sign: SignIn,
   flow: Effect.Effect<A, E, R>
 ) =>
-  Effect.suspend(() => {
+  Effect.gen(function* endingIt() {
     signIns.delete(id);
     ending.set(id, sign);
-    return flow.pipe(Effect.ensuring(Effect.sync(() => ending.delete(id))));
+    const settled = yield* Deferred.make<undefined>();
+    sign.settled = settled;
+    return yield* flow.pipe(
+      Effect.ensuring(
+        Effect.suspend(() => {
+          ending.delete(id);
+          return Deferred.succeed(settled, undefined);
+        })
+      )
+    );
   });
 
 /** How long the sign-in's network has what is on its way answered before a stop, in seconds. */
@@ -243,7 +260,13 @@ export const letGo = (sign: SignIn, most = Number.POSITIVE_INFINITY) =>
     yield* letGoOfHandOver(sign);
     const first = Math.min(most, answersFirst(sign));
     if (waiting !== undefined && first > 0) {
+      const hurry = yield* Deferred.make<undefined>();
+      sign.hurry = hurry;
+      const moment = Deferred.await(hurry).pipe(
+        Effect.andThen(Effect.sleep(`${MOMENT_SECONDS} seconds`))
+      );
       yield* Fiber.await(waiting).pipe(
+        Effect.raceFirst(moment),
         Effect.timeoutOption(`${first} seconds`)
       );
     }
@@ -266,6 +289,29 @@ export const letGo = (sign: SignIn, most = Number.POSITIVE_INFINITY) =>
     if (stopped._tag === "Failure") {
       return yield* Effect.fail(stopped.failure);
     }
+  });
+
+/**
+ * Waits, before a new sign-in begins at the bridge, for those still being let go of there, and has
+ * them hurry, for a network whose stops wait for what is on its way (`answersFirst`). The same
+ * phone comes back under the same login id: a login the first one made has to be ended before the
+ * second can make it again, or it would be left there (endOwn).
+ */
+export const lettingGoFirst = (bridge: Bridge) =>
+  Effect.gen(function* waitingForThem() {
+    const theirs = [...ending.values()].filter(
+      (sign) => atBridge(sign.bridge, bridge) && answersFirst(sign) > 0
+    );
+    for (const { hurry } of theirs) {
+      if (hurry !== undefined) {
+        yield* Deferred.succeed(hurry, undefined);
+      }
+    }
+    yield* Effect.forEach(
+      theirs.flatMap(({ settled }) => (settled === undefined ? [] : [settled])),
+      (settled) => Deferred.await(settled),
+      { concurrency: "unbounded", discard: true }
+    ).pipe(Effect.timeoutOption(`${FIRST_SECONDS} seconds`));
   });
 
 /**
