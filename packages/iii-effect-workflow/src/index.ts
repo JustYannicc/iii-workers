@@ -132,7 +132,7 @@ export const layer = <E = never, R = never>(
   );
 
 export { History } from "./history.ts";
-export type { StepNames } from "./history.ts";
+export type { Forgotten, StepNames } from "./history.ts";
 export { sweepFunction } from "./sweep.ts";
 export type { Journal, JournalContext } from "./journal.ts";
 export { tables } from "./records.ts";

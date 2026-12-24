@@ -20,20 +20,28 @@ export interface StepNames {
   readonly deferreds?: readonly string[];
 }
 
-/** Deletes the history of executions that have ended. Provided by the engine's `layer`. */
+/**
+ * What became of asking to delete an execution's history: `gone`, every record of it; `not_ended`,
+ * nothing deleted, as it has not ended or is still being settled; `steps_left`, a step whose name
+ * was not given keeps its record, and the execution its own, until asked with every name.
+ */
+export type Forgotten = "gone" | "not_ended" | "steps_left";
+
+/** The history of executions: what is under way, and deleting what ended. From the engine's `layer`. */
 export class History extends Context.Service<
   History,
   {
     /**
-     * Deletes every record of an execution that has ended, and says whether they are gone: false,
-     * with nothing deleted, while it has not ended or is still being settled; false too when a step
-     * was left whose name was not given, which a later ask with the right names finishes. Safe to
-     * ask again, after a crash in the middle too. Executing the same payload afterwards starts it anew, so
-     * ask only once nobody will.
+     * Deletes the records of an execution that has ended. Safe to ask again, after a crash in the
+     * middle too. Executing the same payload afterwards starts it anew, so ask only once nobody will.
      */
     readonly forget: (
       executionId: string,
       steps: StepNames
+    ) => Effect.Effect<Forgotten, CallFailed>;
+    /** Whether a run of it is in flight, or a sweep will start one: something will still happen. */
+    readonly isRunning: (
+      executionId: string
     ) => Effect.Effect<boolean, CallFailed>;
   }
 >()("iii-effect-workflow/History") {}
@@ -67,7 +75,7 @@ export const makeHistory = (options: {
           slots.execution(id)
         );
         if (Option.isSome(execution) && !isComplete(execution.value.result)) {
-          return false;
+          return "not_ended" as const;
         }
         const pending = yield* journal.list(tables.attention, slots.attention);
         const now = yield* Clock.currentTimeMillis;
@@ -80,7 +88,7 @@ export const makeHistory = (options: {
             (row.kind === "parent" && row.child === id)
         );
         if (awaited || inflight.runs.has(id)) {
-          return false;
+          return "not_ended" as const;
         }
         // A clock it was interrupted before: one that fired later would write its deferred again.
         for (const row of pending) {
@@ -105,11 +113,18 @@ export const makeHistory = (options: {
           yield* Effect.logWarning(
             `the history of workflow execution ${id} stays: ${left} of its steps have names that were not given`
           );
-          return false;
+          return "steps_left" as const;
         }
         // The execution's own record last: until it is gone, asking again finds the rest.
         yield* journal.remove(slots.execution(id));
-        return true;
+        return "gone" as const;
       }),
+    isRunning: (id) =>
+      inflight.runs.has(id)
+        ? Effect.succeed(true)
+        : journal.get(tables.runs, slots.run(id)).pipe(
+            // A stuck one is started by nobody.
+            Effect.map(Option.exists((row) => row.stuck !== true))
+          ),
   };
 };
