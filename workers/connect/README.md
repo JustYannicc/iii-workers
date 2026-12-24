@@ -522,6 +522,8 @@ Tests use `import { mcpClientStandIn } from "connect/testing"`. Pass `{ deny: ["
 
 A refusal stands until something works, and a refused account is asked again every hour. Once a new sign-in has changed an account, nothing known before that sign-in began counts any more. When the machine's clock is set back, these times move back with it, and a working account is asked once more, since nobody knows how long ago it last worked.
 
+The page says **Connected** only of an account with such a proof, with when it was: "Checked 5 minutes ago", or "Couldn't check just now. Last checked 5 minutes ago." after a check without an answer. A refusal is an **Error** with connect's sentence and when it last worked, also while mcp-client is connecting or has lost the server. A server mcp-client has lost is an **Error** too, never Connected. One that is connected with nothing known of it has no state and says "This account hasn't been checked yet." **Check now** is there while mcp-client has the account connected, since connect asks no other; when nothing was asked, the row says so for a minute.
+
 An mcp-client without that function leaves accounts at the proof of their last connect. Such a client may also connect to a server that lists its tools to anyone after a sign-in ran out, and that reads as connected.
 
 ## Services whoever runs the engine declares

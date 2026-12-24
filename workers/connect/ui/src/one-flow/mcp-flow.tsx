@@ -18,6 +18,15 @@ import { useCalls, useMcpDialog } from "./mcp-sign-in.ts";
 import type { OnStart } from "./mcp-sign-in.ts";
 import type { AccountMenuEntry } from "./menu-dialog.tsx";
 
+/** By account, when a check asked for here was not made. */
+type Missed = Readonly<Record<string, number>>;
+
+const withMissed = (before: Missed, server: string, asked: boolean): Missed =>
+  Object.fromEntries([
+    ...Object.entries(before).filter(([each]) => each !== server),
+    ...(asked ? [] : [[server, Date.now()] as const]),
+  ]);
+
 /** An account's menu dialog, opened. */
 interface Menu {
   readonly account: string;
@@ -73,12 +82,15 @@ export const McpFlow = ({
   const { id, row } = shown;
   const readAgain = useAtomRefresh(mcpAccountRows);
   const [menu, setMenu] = useState<Menu>();
+  const [missed, setMissed] = useState<Missed>({});
   const calls = useCalls(id, reading);
   const settling = useSettling(wait, reading);
   const waitsFor = stillWaits(shown, wait);
   const service = mcpServiceFrom(shown, reading);
   const accounts = mcpAccountsFrom(shown, {
     busy: calls.busy,
+    missed,
+    now,
     settling: settling?.mcp?.server,
     waiting: waitsFor?.mcp?.server,
   });
@@ -104,6 +116,19 @@ export const McpFlow = ({
           ...props,
           // The first tab still waits when another did not open: both are said.
           about: flow?.step.at === "waiting" && <Said said={calls.said} />,
+        }}
+        checkOf={({ id: server }) => {
+          const label = row?.accounts.find(
+            (each) => each.server === server
+          )?.label;
+          return label === undefined
+            ? undefined
+            : {
+                mcp: { label, service: id },
+                onAsked: (asked) => {
+                  setMissed((before) => withMissed(before, server, asked));
+                },
+              };
         }}
         flow={flow}
         logo={logo}

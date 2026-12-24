@@ -90,9 +90,11 @@ export const workedWords = (
   const ago = workedAt === undefined ? undefined : agoOf(workedAt, now);
   if (unanswered === true) {
     // Two "just now" in one line would say both that it was checked and that it wasn't.
-    return ago === undefined || ago === JUST_NOW
-      ? "Couldn't check just now. We'll try again."
-      : `Couldn't check just now. Last checked ${ago}.`;
+    if (ago === undefined || ago === JUST_NOW) {
+      return "Couldn't check just now. We'll try again.";
+    }
+    // One that was refused has been checked since it last worked.
+    return `Couldn't check just now. Last ${state === "error" ? "worked" : "checked"} ${ago}.`;
   }
   if (ago === undefined || (stopped === true && ago === JUST_NOW)) {
     return;

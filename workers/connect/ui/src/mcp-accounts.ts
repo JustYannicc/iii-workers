@@ -168,9 +168,31 @@ const STANDS: ReadonlySet<McpAccountRow["state"]> = new Set([
   "unknown",
 ]);
 
+/** What connect's last check of an account showed; none while nobody knows, or it needs a person. */
+type Proven = Pick<McpAccountRow, "proof" | "proved_at">;
+
+/** Whether its server refuses it, or wants a payment first: that stays until somebody acts. */
+export const refuses = ({ proof }: Proven): boolean =>
+  proof === "refused" || proof === "unpaid";
+
+/**
+ * Whether an account counts as connected: its server answered it, and has not refused it since. One
+ * another put under a service has its client's word alone (from-mcp.ts).
+ */
+const worksNow = (
+  account: Proven &
+    Partial<Pick<McpAccountRow, "by">> &
+    Pick<McpAccountRow, "state">
+): boolean =>
+  account.state === "connected" &&
+  (account.by === "hand" ||
+    account.proof === "proved" ||
+    (account.proof === "unreachable" && account.proved_at !== undefined));
+
 /** Whether something of an account's is broken until somebody acts. */
 const broken = (account: McpAccountRow): boolean =>
   !STANDS.has(account.state) ||
+  refuses(account) ||
   account.by === "conflict" ||
   account.removal_incomplete !== undefined;
 
@@ -324,21 +346,19 @@ export const mcpUnder = (services: readonly McpServiceShown[], tab: Tab) => {
   return services.filter(({ row, notYet, manual }) => {
     if (manual !== undefined) {
       if (tab === "connected") {
-        return manual.state === "connected";
+        return worksNow(manual);
       }
       return (
         tab === "attention" &&
         (!STANDS.has(manual.state) ||
+          refuses(manual) ||
           manual.blocked !== undefined ||
           !manual.approved ||
           manual.pending)
       );
     }
     if (tab === "connected") {
-      return (
-        row !== undefined &&
-        row.accounts.some((account) => account.state === "connected")
-      );
+      return row !== undefined && row.accounts.some(worksNow);
     }
     if (notYet !== undefined) {
       return (

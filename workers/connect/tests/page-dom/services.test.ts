@@ -107,6 +107,8 @@ const page = (alternative = false, managed = false) => {
                 accounts: ["home", "work"].map((label) => ({
                   by: "connect" as const,
                   label,
+                  proof: "proved" as const,
+                  proved_at: "2026-01-01T00:00:00.000Z",
                   server: `cloudflare-${label}`,
                   state: "connected" as const,
                 })),

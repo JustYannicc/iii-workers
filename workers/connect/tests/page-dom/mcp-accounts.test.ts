@@ -20,6 +20,7 @@ import {
   listSiteIcons,
   McpAccountRefused,
   mcpAccountsAdd,
+  mcpAccountsCheck,
   mcpAccountsList,
   McpAccountState,
   McpAccountWhy,
@@ -79,6 +80,8 @@ const ROW: McpRow = {
     {
       by: "connect",
       label: "work",
+      proof: "proved",
+      proved_at: "2025-12-31T23:57:00.000Z",
       server: "cloudflare-work",
       state: "connected",
     },
@@ -317,6 +320,8 @@ const refusing =
     throw typedFailure(id, refusal);
   };
 
+const PROVED_AT = "2025-12-31T23:57:00.000Z";
+
 /** No account yet: the row a person first sees. */
 const EMPTY: McpRow = { ...ROW, accounts: [] };
 /** The one account Connect made, which nobody named. */
@@ -326,6 +331,8 @@ const own = (
 ): McpRow["accounts"][number] => ({
   by: "connect",
   label,
+  // As connect says it of one that connected; in any other state it knows less, or nothing.
+  ...(state === "connected" && { proof: "proved", proved_at: PROVED_AT }),
   server: `cloudflare-${label}`,
   state,
 });
@@ -349,12 +356,12 @@ test("each account says its state; only one added here has a menu, the same as e
   assert.match(text, /Cloudflare/u);
   assert.match(text, /labConnected.*Set up outside this page/u);
   assert.match(text, /opsError.*uses this account's name/u);
-  assert.match(text, /workConnected/u);
+  assert.match(text, /workConnectedChecked 3 minutes ago/u);
   assert.doesNotMatch(text, INNER);
   const labels = [...page.container.querySelectorAll("button")].map(
     (each) => each.getAttribute("aria-label") ?? each.textContent
   );
-  assert.deepEqual(labels, [ADD, "More for work"]);
+  assert.deepEqual(labels, [ADD, "Check now: work", "More for work"]);
   const entries = await menuOf(page.container, "work");
   assert.deepEqual(
     entries.map(({ name, off }) => [name, off]),
@@ -363,9 +370,106 @@ test("each account says its state; only one added here has a menu, the same as e
   assert.equal(has(page.container, "form, input"), false);
 });
 
-test("an account never says it was checked: nothing here asks its server", () => {
-  const { container } = draw(ROW, () => ({}));
-  assert.doesNotMatch(container.textContent, /Check(?:ed| now)/u);
+const checked = (page: ReturnType<typeof draw>) =>
+  page.calls.filter(({ functionId }) => functionId === mcpAccountsCheck.id);
+
+test("Check now asks connect for exactly that account, and reads the list again", async () => {
+  const answer = Promise.withResolvers<{ checked: boolean }>();
+  const page = draw(
+    { ...ROW, accounts: [own("connected", "work"), own("connected", "home")] },
+    async (id) => (id === mcpAccountsCheck.id ? await answer.promise : {})
+  );
+  const reads = () =>
+    page.client.calls.filter(
+      ({ functionId }) => functionId === mcpAccountsList.id
+    ).length;
+  const before = reads();
+  await pressIn(page.container, "Check now: work");
+  assert.deepEqual(checked(page), [
+    {
+      functionId: "connect::mcp-accounts::check",
+      payload: { label: "work", service: "cloudflare" },
+    },
+  ]);
+  // One press asks once, and the other account can be asked meanwhile.
+  assert.equal(page.button("Check now: work").disabled, true);
+  assert.equal(page.button("Check now: home").disabled, false);
+  await act(async () => {
+    answer.resolve({ checked: true });
+    await answer.promise;
+  });
+  await settled(() => {
+    assert.equal(page.button("Check now: work").disabled, false);
+    assert.ok(reads() > before);
+  });
+  assert.match(
+    page.line("work").textContent,
+    /ConnectedChecked 3 minutes ago/u
+  );
+});
+
+test.each([
+  ["connect asked nothing", () => ({ checked: false })],
+  [
+    "connect did not answer",
+    () => {
+      throw new Error("away");
+    },
+  ],
+])(
+  "a check that was not made ends its button and says so on that account alone: %s",
+  async (_what, answer) => {
+    const page = draw(
+      {
+        ...ROW,
+        accounts: [own("connected", "work"), own("connected", "home")],
+      },
+      (id) => (id === mcpAccountsCheck.id ? answer() : {})
+    );
+    await pressIn(page.container, "Check now: work");
+    await settled(() => {
+      assert.equal(page.button("Check now: work").disabled, false);
+      assert.match(
+        page.line("work").textContent,
+        /ConnectedCouldn't check just now\. Last checked 3 minutes ago\./u
+      );
+    });
+    assert.match(
+      page.line("home").textContent,
+      /ConnectedChecked 3 minutes ago/u
+    );
+    assert.equal(has(document, '[role="alert"]'), false);
+  }
+);
+
+test("an account its server refuses says why, when it last worked, and what to press", async () => {
+  const why =
+    "Cloudflare knows this account but doesn't allow what is needed with it.";
+  const page = draw(
+    {
+      ...ROW,
+      accounts: [
+        { ...own("connected", "work"), last_error: why, proof: "refused" },
+        {
+          ...own("connected", "home"),
+          last_error: "Cloudflare wants this account paid for.",
+          proof: "unpaid",
+        },
+      ],
+    },
+    (id) => (id === mcpAccountsCheck.id ? { checked: true } : {})
+  );
+  const refused = page.line("work").textContent;
+  assert.match(refused, /Error.*Last worked 3 minutes ago\./u);
+  assert.ok(refused.includes(why));
+  assert.match(refused, /Sign in again/u);
+  // Paid for elsewhere, it is asked once more here.
+  assert.equal(checked(page).length, 0);
+  await pressIn(page.container, "Check now: home");
+  assert.deepEqual(
+    checked(page).map(({ payload }) => payload),
+    [{ label: "home", service: "cloudflare" }]
+  );
 });
 
 test("an account that needs removal offers only Remove until it is added again", async () => {
