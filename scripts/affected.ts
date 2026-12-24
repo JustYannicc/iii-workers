@@ -3,7 +3,7 @@
 // everything that depends on them, as pnpm's `...[<ref>]` filter selects them; a change anywhere
 // else (the root manifest, a tsconfig, `scripts/`, `.github/`, the lint config) can affect every
 // package, so it selects everything, but for what no package reads (readByNoPackage) and a lockfile
-// that only links changed packages to others here (onlyLinks). The lander proves every package
+// that only links changed packages to others here (affected-lock.ts). The lander proves every package
 // whatever the change touches.
 //   node scripts/affected.ts                  everything
 //   node scripts/affected.ts --since <ref>    what changed since the merge base with <ref>
@@ -21,8 +21,6 @@ import {
   realpathSync,
 } from "node:fs";
 import path from "node:path";
-
-import { isMap, parseAllDocuments } from "yaml";
 
 import weights from "./test-weights.json" with { type: "json" };
 
@@ -75,44 +73,6 @@ export interface Plan {
 /** Whether a changed file lies outside every package, so the change can affect all of them. */
 export const touchesEverything = (files: readonly string[]): boolean =>
   files.some((file) => !INSIDE_A_PACKAGE.test(file));
-
-/** A lockfile's documents without the workspace's packages, and those packages' entries by document. */
-const lockParts = (text: string) => {
-  const importers = new Map<string, string>();
-  const rest = parseAllDocuments(text).map((document, index) => {
-    const listed: unknown = document.get("importers");
-    if (isMap(listed)) {
-      for (const { key, value } of listed.items) {
-        importers.set(`${index} ${String(key)}`, JSON.stringify(value));
-      }
-      document.delete("importers");
-    }
-    return JSON.stringify(document);
-  });
-  return { importers, rest: rest.join("\n") };
-};
-
-/**
- * Whether the lockfile changed only in the entries of packages the change touches anyway: a package
- * linked to another here, or a version the lockfile already had. Anything else, a new version among
- * them, can reach every package.
- */
-export const onlyLinks = (
-  before: string,
-  after: string,
-  changedDirs: ReadonlySet<string>
-): boolean => {
-  const was = lockParts(before);
-  const now = lockParts(after);
-  return (
-    was.rest === now.rest &&
-    [...new Set([...was.importers.keys(), ...now.importers.keys()])].every(
-      (key) =>
-        was.importers.get(key) === now.importers.get(key) ||
-        changedDirs.has(key.slice(key.indexOf(" ") + 1))
-    )
-  );
-};
 
 /**
  * Names dealt into at most MAX_SHARDS shards of about SHARD_SIZE (always one), the longest-running
@@ -226,7 +186,13 @@ const allWorkerFolders = (): Package[] =>
     .filter((entry) => entry.isDirectory())
     .map((entry) => ({ dir: `workers/${entry.name}`, name: entry.name }));
 
-const plan = (since: string | undefined): Plan => {
+type OnlyLinks = (
+  before: string,
+  after: string,
+  changedDirs: ReadonlySet<string>
+) => boolean;
+
+const plan = (since: string | undefined, onlyLinks: OnlyLinks): Plan => {
   if (since === undefined) {
     return {
       ...planFor(true, pnpmPackages()),
@@ -234,7 +200,7 @@ const plan = (since: string | undefined): Plan => {
     };
   }
   const base = git("merge-base", since, "HEAD");
-  const changed = git("diff", "--name-only", base)
+  const changed = git("diff", "--name-only", "--no-renames", base)
     .split("\n")
     .filter((file) => file !== "");
   const changedDirs = new Set(
@@ -251,7 +217,7 @@ const plan = (since: string | undefined): Plan => {
     (file) => !readByNoPackage(file) && !(linksOnly && file === LOCKFILE)
   );
   if (touchesEverything(reaching)) {
-    return plan(undefined);
+    return plan(undefined, onlyLinks);
   }
   return planFor(false, pnpmPackages([`...[${base}]`]));
 };
@@ -263,7 +229,9 @@ if (import.meta.main) {
     console.error("usage: node scripts/affected.ts [--since <ref>]");
     process.exit(2);
   }
-  const result = plan(since);
+  // Loaded here: scripts/scope.ts imports this file where no package is installed.
+  const { onlyLinks } = await import("./affected-lock.ts");
+  const result = plan(since, onlyLinks);
   console.log(
     result.everything
       ? "Everything: the change can reach every package, or there is no base."

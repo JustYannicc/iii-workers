@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { onlyLinks } from "./affected-lock.ts";
 import {
-  onlyLinks,
   planFor,
   readByNoPackage,
   shardsOf,
@@ -86,6 +86,14 @@ test("a lockfile that only links a changed package reaches nothing else", () => 
   const linked = lock("effect: 4.2.1, connect: 'link:../connect'");
   const gmail = new Set(["workers/gmail"]);
   assert.equal(onlyLinks(before, linked, gmail), true);
+  // A new package: some tests list every worker there is.
+  const added = before.replace(
+    "packages:",
+    "  workers/slack: { dependencies: { effect: 4.2.1 } }\npackages:"
+  );
+  const slack = new Set(["workers/slack"]);
+  assert.equal(onlyLinks(before, added, slack), false);
+  assert.equal(onlyLinks(added, before, slack), false);
   // An entry of a package the change does not touch, a new version, and the root's own.
   assert.equal(onlyLinks(before, linked, new Set(["workers/slack"])), false);
   assert.equal(
