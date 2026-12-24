@@ -454,6 +454,43 @@ test("of something made Jira is asked once more, and what it leaves out then is 
   }
 });
 
+test("a dashboard is shared when either answer lists somebody, though the other is empty", async () => {
+  const half = joined(dashboard, { editPermissions: null });
+  const runs = RUNS.filter(({ change }) =>
+    change.startsWith(`PUT ${DASHBOARD}`)
+  );
+  assert.ok(runs.length > 0);
+  const made = await make(
+    runs.map((each) =>
+      calling(each, {
+        ...searched("10000", {
+          editPermissions: [],
+          sharePermissions: [{ type: "global" }],
+        }),
+        [DASHBOARD]: half,
+      })
+    )
+  );
+  for (const { result, sent } of made) {
+    assert.ok(result._tag === "Failure", JSON.stringify(result));
+    assert.match(JSON.stringify(result.failure), /"reason":"shared"/u);
+    assert.deepEqual(changesOf(sent), []);
+  }
+});
+
+test("only the account itself stops watching", async () => {
+  const [made] = await make([
+    {
+      allowed: false,
+      contract: taking(unwatchIssue),
+      input: { key: "PROJ-1" },
+      there: HOME,
+    },
+  ]);
+  assert.equal(made?.result._tag, "Success", JSON.stringify(made?.result));
+  assert.equal(made?.queries.at(-1), `${WATCHERS}?accountId=${MINE.accountId}`);
+});
+
 test("a filter's query is not changed here, and the refusal says what changes it", async () => {
   const [made] = await make([
     {

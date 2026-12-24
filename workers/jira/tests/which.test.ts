@@ -678,6 +678,17 @@ test("whoever is given something has the end of their account id beside the name
     const line = lineOf(key, call);
     assert.ok(line.includes(says), line);
   }
+  const watching = { issueIdOrKey: "PROJ-1", names: { ...issue, people } };
+  assert.ok(
+    lineOf("api::add-watcher", { ...watching, body: id }).startsWith(
+      `Make ${who} watch PROJ-1`
+    )
+  );
+  assert.ok(
+    lineOf("api::remove-watcher", { ...watching, accountId: id }).startsWith(
+      `Stop ${who} watching PROJ-1`
+    )
+  );
   const line = byHand("issues::update", {
     assignee_id: id,
     key: "PROJ-1",
@@ -840,4 +851,55 @@ test("a new project's key stands in quotes", () => {
     }),
     /\("WEB\), for you alone \("\)/u
   );
+});
+
+test("who may change a filter is read from Jira's search, by its id, and comes back", async () => {
+  const contract = generated("api::update-filter");
+  const input = {
+    body: { editPermissions: [], name: "Ours" },
+    id: 10_001,
+    names: { editedBy: ["the group editors"], filter: "All of it" },
+  };
+  const FILTER = `${API}/filter/10001`;
+  const SEARCH = `${API}/filter/search`;
+  const editors = [{ group: { name: "editors" }, id: 1, type: "group" }];
+  // Asked for by its id, Jira leaves the editors out.
+  const mute = {
+    [FILTER]: { id: "10001", jql: "project = WEB", name: "All of it" },
+  };
+  const listing = (...values: readonly Schema.Json[]) => ({
+    ...THERE,
+    ...mute,
+    [SEARCH]: { isLast: true, values },
+  });
+  const theirs = { editPermissions: editors, id: "10001" };
+  const made = await make(
+    [
+      listing({ editPermissions: [], id: "10001000" }, theirs),
+      listing(),
+      listing({ id: "10001" }),
+      listing({ editPermissions: editors, id: "100011" }),
+      listing({ editPermissions: [], id: "10001" }),
+    ].map((there) => ({ allowed: true, contract, input, there }))
+  );
+  const [right, ...others] = made;
+  assert.ok(right?.result._tag === "Success", JSON.stringify(right));
+  assert.deepEqual(right.result.success, {
+    answer: {},
+    before: {
+      editPermissions: editors,
+      jql: "project = WEB",
+      name: "All of it",
+    },
+  });
+  assert.ok(
+    right.queries.includes(`${SEARCH}?expand=editPermissions&id=10001`)
+  );
+  for (const { result, sent } of others) {
+    assert.equal(result._tag, "Failure");
+    assert.ok(
+      sent.every((one) => one.startsWith("GET ")),
+      sent.join(", ")
+    );
+  }
 });

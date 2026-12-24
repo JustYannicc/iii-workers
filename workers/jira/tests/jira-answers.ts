@@ -160,6 +160,10 @@ export const THERE = {
     type: "group",
   },
   [`${API}/filter/defaultShareScope`]: { scope: "PRIVATE" },
+  [`${API}/filter/search`]: {
+    isLast: true,
+    values: [{ ...SHARED, id: "10001", name: "All of it", owner: BENTLEY }],
+  },
   [`${API}/issue/PROJ-1`]: titled("PROJ-1", "Fix the roof"),
   [`${API}/issue/PROJ-1/comment/100`]: {
     author: BENTLEY,
@@ -335,12 +339,12 @@ export const make = async (calls: readonly Asked[]) => {
   const answer = ({ body, method, path, query }: Sent) => {
     const asked = path.replace(PREFIX, "");
     sent.push(`${method} ${asked}`);
+    if (query !== undefined) {
+      queries.push(`${asked}?${said(query)}`);
+    }
     if (method !== "GET") {
       bodies.push(body);
       return { body: made ?? madeBy(asked), status: 200 };
-    }
-    if (query !== undefined) {
-      queries.push(`${asked}?${said(query)}`);
     }
     // A later page of a list is held under its own start.
     const held =

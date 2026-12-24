@@ -1,8 +1,9 @@
 // Whether a filter or a dashboard is the person's alone, read from Jira just before it is changed.
 // It is only when Jira says so: theirs, shared with nobody to see or to change, and no mail of it
 // to anybody else. Anything Jira leaves out counts as shared, and the function that asks does it.
-// Asked for one filter by its id, Jira's documentation shows no word of who may change it, and
-// offers none; its search does, for filters and for dashboards, so that is where this looks.
+// Asked for one filter by its id, Jira's documentation lists who may change it, but its example
+// leaves that out and no `expand` offers it; its search offers it, for filters and for dashboards,
+// so that is where this looks.
 import { Effect, Option, Schema } from "effect";
 
 import { AsksFirst, MadeNotPrivate } from "./contracts/own.ts";
@@ -122,10 +123,18 @@ const listedDashboard = Effect.fn("jira.listedDashboard")(
   }
 );
 
-/** Both lists as `said` has them, one it leaves out as `listed` has it. */
+/** Everybody either of two answers lists; null where neither has the list. */
+const anybodyIn = (
+  one: Lists["sharePermissions"],
+  other: Lists["sharePermissions"]
+) =>
+  (one ?? undefined) === undefined && (other ?? undefined) === undefined
+    ? null
+    : [...(one ?? []), ...(other ?? [])];
+/** Both lists by two answers of Jira: shared by one of them is shared, whatever the other says. */
 const either = (said: Lists, listed: Lists | undefined): Lists => ({
-  editPermissions: said.editPermissions ?? listed?.editPermissions ?? null,
-  sharePermissions: said.sharePermissions ?? listed?.sharePermissions ?? null,
+  editPermissions: anybodyIn(said.editPermissions, listed?.editPermissions),
+  sharePermissions: anybodyIn(said.sharePermissions, listed?.sharePermissions),
 });
 
 const ownedBy = (

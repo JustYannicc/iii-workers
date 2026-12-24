@@ -168,11 +168,53 @@ export const projectNames = (paths: readonly string[]): Reads => {
 
 const Shares = Schema.optionalKey(Schema.NullOr(Schema.Array(Share)));
 
+/**
+ * Who may change a filter, from Jira's search: asked for by its id, Jira may leave that out. It
+ * says nothing of one the search does not list, and nobody is asked to agree to that.
+ */
+export const listedWithEditors = (at: Site, id: string) =>
+  at
+    .send({
+      method: "GET",
+      path: `${API}/filter/search`,
+      query: { expand: "editPermissions", id },
+    })
+    .pipe(
+      service.as(
+        Schema.Struct({
+          values: Schema.Array(
+            Schema.Struct({
+              editPermissions: Schema.optionalKey(
+                Schema.NullOr(Schema.Array(Schema.Json))
+              ),
+              id: text,
+            })
+          ),
+        })
+      ),
+      Effect.map(({ values }) => ({
+        editPermissions:
+          values.find((each) => each.id === id)?.editPermissions ?? null,
+      }))
+    );
+
+const thingAt = (at: Site, kind: "dashboard" | "filter", id: string) =>
+  at.send({
+    method: "GET",
+    params: { thing: id },
+    path:
+      kind === "filter" ? `${API}/filter/{thing}` : `${API}/dashboard/{thing}`,
+  });
+
 /** Whom a filter or a dashboard is opened to now: what a call that replaces the list takes away. */
 const openedTo =
   (
     kind: "dashboard" | "filter",
-    field: "editPermissions" | "sharePermissions"
+    field: "editPermissions" | "sharePermissions",
+    from: (at: Site, id: string) => Effect.Effect<unknown, Fails, Needs> = (
+      at,
+      id
+    ) => thingAt(at, kind, id)
   ) =>
   (
     when: (given: Given) => boolean = () => true,
@@ -182,34 +224,29 @@ const openedTo =
       description: `Whom ${field} of jira::api::get-${kind} names now, each as in: ${EACH}; left out when the call leaves the list alone.`,
       of: [],
       read: (given, at) =>
-        at
-          .send({
-            method: "GET",
-            params: { thing: idIn(given) },
-            path:
-              kind === "filter"
-                ? `${API}/filter/{thing}`
-                : `${API}/dashboard/{thing}`,
-          })
-          .pipe(
-            service.as(
-              Schema.Struct({
-                editPermissions: Shares,
-                sharePermissions: Shares,
-              })
-            ),
-            Effect.map((found) => {
-              const shares = found[field] ?? undefined;
-              return shares && all(shares.map(sharedNow));
+        from(at, idIn(given)).pipe(
+          service.as(
+            Schema.Struct({
+              editPermissions: Shares,
+              sharePermissions: Shares,
             })
           ),
+          Effect.map((found) => {
+            const shares = found[field] ?? undefined;
+            return shares && all(shares.map(sharedNow));
+          })
+        ),
     });
     return { ...needs, needs: (given) => (when(given) ? undefined : 0) };
   };
 
 export const filterSharedWith = openedTo("filter", "sharePermissions");
 
-export const filterEditedBy = openedTo("filter", "editPermissions");
+export const filterEditedBy = openedTo(
+  "filter",
+  "editPermissions",
+  listedWithEditors
+);
 
 export const dashboardSharedWith = openedTo("dashboard", "sharePermissions");
 

@@ -198,7 +198,7 @@ export const talk: JiraMarks = {
       people: ["body"],
       said: ["body", "issueIdOrKey"],
       says: (call) =>
-        `Make ${whole(call.person(call.text("body")))} watch ${theIssue(call)}. Jira mails them about it from then on`,
+        `Make ${call.holder(call.text("body"))} watch ${theIssue(call)}. Jira mails them about it from then on`,
     }),
     mark: "sends",
     refusedFor: lacks("body", "has to say who: Jira takes nobody for you"),
@@ -383,7 +383,7 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle() },
       said: ["accountId", "issueIdOrKey"],
       says: (call) =>
-        `Stop ${whole(call.person(call.text("accountId")))} watching ${theIssue(call)}. Jira no longer mails them about it`,
+        `Stop ${call.holder(call.text("accountId"))} watching ${theIssue(call)}. Jira no longer mails them about it`,
     }),
     mark: "sends",
     refusedFor: lacks("accountId", "has to say who"),
