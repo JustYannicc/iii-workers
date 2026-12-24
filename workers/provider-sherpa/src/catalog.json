@@ -163,6 +163,43 @@
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2"
   },
   {
+    "family": "parakeet",
+    "languages": [
+      "bg",
+      "cs",
+      "da",
+      "de",
+      "el",
+      "en",
+      "es",
+      "et",
+      "fi",
+      "fr",
+      "hr",
+      "hu",
+      "it",
+      "lt",
+      "lv",
+      "mt",
+      "nl",
+      "pl",
+      "pt",
+      "ro",
+      "ru",
+      "sk",
+      "sl",
+      "sv",
+      "uk"
+    ],
+    "licence": "CC-BY-4.0",
+    "notes": "Speech to text. Moondream's Parakeet Ultra, int8: 25 languages, recognised by itself, with punctuation.",
+    "title": "Parakeet Ultra",
+    "bytes": 487134290,
+    "id": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8",
+    "sha256": "d216b71d7f628b3f2f2a20ee7ead39ff0b075984959eb4bf6ddf8dc8da737c09",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2"
+  },
+  {
     "family": "supertonic",
     "languages": [
       "ar",
@@ -5138,42 +5175,6 @@
     "id": "vits-piper-no_NO-talesyntese-medium-int8",
     "sha256": "de0fc89178fabf0636554af8ae131b4dfe034866458bb7daa7026ee0d0d8d2f7",
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-no_NO-talesyntese-medium-int8.tar.bz2"
-  },
-  {
-    "family": "piper",
-    "languages": ["pl-PL"],
-    "licence": "Per voice: the MODEL_CARD in its bundle",
-    "notes": "Piper voice bass, high, fp32: one language, usually one speaker.",
-    "title": "Piper pl-PL bass",
-    "quality": "high",
-    "bytes": 115576949,
-    "id": "vits-piper-pl_PL-bass-high",
-    "sha256": "6640efabebff64f6ad066fa2b048b091961d63c2f5abf75eaebe81ddeeaea1e6",
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-pl_PL-bass-high.tar.bz2"
-  },
-  {
-    "family": "piper",
-    "languages": ["pl-PL"],
-    "licence": "Per voice: the MODEL_CARD in its bundle",
-    "notes": "Piper voice bass, high, fp16: one language, usually one speaker.",
-    "title": "Piper pl-PL bass",
-    "quality": "high",
-    "bytes": 58512669,
-    "id": "vits-piper-pl_PL-bass-high-fp16",
-    "sha256": "364fc3c2c0455c268fedf6eee574bbff12dbdbe155c54ddfa04d747891d7304f",
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-pl_PL-bass-high-fp16.tar.bz2"
-  },
-  {
-    "family": "piper",
-    "languages": ["pl-PL"],
-    "licence": "Per voice: the MODEL_CARD in its bundle",
-    "notes": "Piper voice bass, high, int8: one language, usually one speaker.",
-    "title": "Piper pl-PL bass",
-    "quality": "high",
-    "bytes": 35321483,
-    "id": "vits-piper-pl_PL-bass-high-int8",
-    "sha256": "e6667ea284c15b90e5fd6350b8005a0a4d7c1ce1cc1ce647ee64d2650a57a12f",
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-pl_PL-bass-high-int8.tar.bz2"
   },
   {
     "family": "piper",

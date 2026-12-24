@@ -1,5 +1,5 @@
 // The handlers. Each puts the model and what it decided on its invocation's wide event; the text
-// to speak never goes there (only its length), nor do the audio's bytes.
+// spoken or heard never goes there (only its length), nor do the audio's bytes.
 import { rm } from "node:fs/promises";
 import path from "node:path";
 
@@ -16,6 +16,7 @@ import {
   refreshModels,
   SherpaFailed,
   speak,
+  transcribe,
   voices,
 } from "./contracts.ts";
 import { Engine } from "./engine.ts";
@@ -60,6 +61,13 @@ export const speakLive = implement(speak, (input) =>
       });
     }
     const installed = yield* (yield* Models).installed(model);
+    if (installed.entry.family === "parakeet") {
+      return yield* new SherpaFailed({
+        message: `${model} turns speech into text: use router::transcribe`,
+        model,
+        reason: "unknown_model",
+      });
+    }
     const language = input.language ?? undefined;
     const voice = chooseVoice(
       installed.voices,
@@ -129,6 +137,83 @@ export const speakLive = implement(speak, (input) =>
       model,
       sample_rate: spoken.sample_rate,
       voice: voice.id,
+    };
+  })
+);
+
+const Heard = Schema.Struct({
+  duration_secs: Schema.Finite,
+  segments: Schema.Array(
+    Schema.Struct({
+      end_secs: Schema.Finite,
+      start_secs: Schema.Finite,
+      text: Schema.String,
+    })
+  ),
+  transcription_ms: Schema.Finite,
+});
+
+export const transcribeLive = implement(transcribe, (input) =>
+  Effect.gen(function* transcribeHandler() {
+    const log = yield* EvlogLogger;
+    const models = yield* Models;
+    const wanted = input.model ?? undefined;
+    const installed =
+      wanted === undefined
+        ? (yield* models.all).find((one) => one.entry.family === "parakeet")
+        : yield* models.installed(wanted);
+    if (installed === undefined) {
+      return yield* new SherpaFailed({
+        message:
+          "No speech-to-text model is installed: provider::sherpa::models::list with family parakeet lists them",
+        model: null,
+        reason: "not_installed",
+      });
+    }
+    const model = installed.entry.id;
+    log.set({ sherpa: { model } });
+    if (installed.entry.family !== "parakeet") {
+      return yield* new SherpaFailed({
+        message: `${model} speaks: use router::speak`,
+        model,
+        reason: "unknown_model",
+      });
+    }
+    const { threads } = yield* settings.get;
+    const answer = yield* (yield* Engine).run(
+      "transcribe",
+      {
+        audio: input.audio_base64,
+        files: installed.layoutFor().files,
+        key: `${model}|${threads}`,
+        threads,
+      },
+      model
+    );
+    const heard = yield* Schema.decodeUnknownEffect(Heard)(answer).pipe(
+      Effect.mapError(
+        () =>
+          new SherpaFailed({
+            message: "sherpa-onnx answered without a transcript",
+            model,
+            reason: "transcription_failed",
+          })
+      )
+    );
+    const text = heard.segments.map((segment) => segment.text).join(" ");
+    log.set({
+      sherpa: {
+        characters: text.length,
+        duration_secs: heard.duration_secs,
+        real_time_factor: heard.transcription_ms / 1000 / heard.duration_secs,
+        transcription_ms: heard.transcription_ms,
+      },
+    });
+    return {
+      duration_secs: heard.duration_secs,
+      model,
+      segments: heard.segments,
+      text,
     };
   })
 );

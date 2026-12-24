@@ -21,9 +21,9 @@ const READY_MS = 60_000;
 export class Engine extends Context.Service<
   Engine,
   {
-    /** Run one operation of python/run.py: speak, unpack or forget (a no-op while none runs). */
+    /** Run one operation of python/run.py: speak, transcribe, unpack or forget (a no-op while none runs). */
     readonly run: (
-      op: "speak" | "unpack" | "forget",
+      op: "speak" | "transcribe" | "unpack" | "forget",
       args: EngineArgs,
       model: string | null
     ) => Effect.Effect<unknown, SherpaFailed>;
@@ -57,8 +57,17 @@ const Answer = Schema.Union([
 const failed = (reason: Reason, message: string, model: string | null) =>
   new SherpaFailed({ message, model, reason });
 
+/** Any other failure of an operation. */
+const OTHERWISE = {
+  forget: "engine_unavailable",
+  speak: "synthesis_failed",
+  transcribe: "transcription_failed",
+  unpack: "unpack_failed",
+} as const satisfies Record<string, Reason>;
+
 /** What python/run.py's failure kinds mean to a caller. */
 const REASONS = new Map<string, Reason>([
+  ["bad_audio", "invalid_audio"],
   ["bad_voice", "unknown_voice"],
   ["no_audio", "synthesis_failed"],
   ["not_installed", "not_installed"],
@@ -149,7 +158,7 @@ const start = (machine: Machine) =>
 
 const send = (
   running: Running,
-  op: string,
+  op: keyof typeof OTHERWISE,
   args: EngineArgs,
   model: string | null
 ) =>
@@ -182,8 +191,7 @@ const send = (
           ? Effect.succeed(reply.result)
           : Effect.fail(
               failed(
-                REASONS.get(reply.failure.kind) ??
-                  (op === "unpack" ? "unpack_failed" : "synthesis_failed"),
+                REASONS.get(reply.failure.kind) ?? OTHERWISE[op],
                 reply.failure.message,
                 model
               )

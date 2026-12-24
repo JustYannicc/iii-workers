@@ -1,8 +1,8 @@
-// The four kinds of model this worker runs, as k2-fsa's `tts-models` release names them: what a
+// The kinds of model this worker runs, as k2-fsa's `tts-models` and `asr-models` releases name them: what a
 // release id says about its model (catalog time), and which files of an unpacked bundle sherpa-onnx
 // is given (speaking time). Nothing here reads the disk; layout() is handed the bundle's file list.
 
-export type Family = "supertonic" | "kokoro" | "kitten" | "piper";
+export type Family = "supertonic" | "kokoro" | "kitten" | "piper" | "parakeet";
 
 /** One downloadable model of the catalog (src/catalog.json, written by scripts/catalog.ts). */
 export interface CatalogEntry {
@@ -75,6 +75,35 @@ export const KOKORO_LANGUAGES = {
 } satisfies Readonly<
   Record<string, { readonly language: string; readonly lang: string }>
 >;
+
+/** Parakeet TDT 0.6b v3's languages, which Ultra shares; it recognises them by itself. */
+export const PARAKEET_LANGUAGES = [
+  "bg",
+  "cs",
+  "da",
+  "de",
+  "el",
+  "en",
+  "es",
+  "et",
+  "fi",
+  "fr",
+  "hr",
+  "hu",
+  "it",
+  "lt",
+  "lv",
+  "mt",
+  "nl",
+  "pl",
+  "pt",
+  "ro",
+  "ru",
+  "sk",
+  "sl",
+  "sv",
+  "uk",
+] as const;
 
 const precision = (id: string) => {
   if (/-int8\b/u.test(id)) {
@@ -181,6 +210,15 @@ export const describe = (id: string): Described | undefined => {
       title: `Kitten ${id.split("-")[1] ?? ""} ${id.replace(/^.*-v/u, "v").replace(/-.*$/u, "").replace("_", ".")}`,
     };
   }
+  if (id === "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8") {
+    return {
+      family: "parakeet",
+      languages: PARAKEET_LANGUAGES,
+      licence: "CC-BY-4.0",
+      notes: `Speech to text. Moondream's Parakeet Ultra, ${precision(id)}: 25 languages, recognised by itself, with punctuation.`,
+      title: "Parakeet Ultra",
+    };
+  }
   const piper = PIPER.exec(id)?.groups;
   if (piper !== undefined) {
     return describePiper(id, piper);
@@ -190,7 +228,7 @@ export const describe = (id: string): Described | undefined => {
 
 /** What sherpa-onnx is given for one model: its family's fields, by path, and rule FSTs. */
 export interface Layout {
-  readonly family: "vits" | "kokoro" | "kitten" | "supertonic";
+  readonly family: "vits" | "kokoro" | "kitten" | "supertonic" | "parakeet";
   readonly files: Readonly<Record<string, string>>;
   readonly ruleFsts: string;
   /** The ONNX file whose metadata names the speakers, when the family keeps them there. */
@@ -300,6 +338,20 @@ export const layout = (
           tokens: join(dir, pick(files, /^tokens\.txt$/u)),
         },
         metadata: join(dir, onnx),
+        ruleFsts: "",
+        variant: "",
+      };
+    }
+    case "parakeet": {
+      return {
+        family: "parakeet",
+        files: {
+          decoder: join(dir, pick(files, /^decoder.*\.onnx$/u)),
+          encoder: join(dir, pick(files, /^encoder.*\.onnx$/u)),
+          joiner: join(dir, pick(files, /^joiner.*\.onnx$/u)),
+          tokens: join(dir, pick(files, /^tokens\.txt$/u)),
+        },
+        metadata: undefined,
         ruleFsts: "",
         variant: "",
       };

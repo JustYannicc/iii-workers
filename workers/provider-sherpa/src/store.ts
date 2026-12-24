@@ -20,7 +20,13 @@ export const MARKER = ".provider-sherpa-installed";
 
 const Entry = Schema.Struct({
   bytes: Schema.Int,
-  family: Schema.Literals(["supertonic", "kokoro", "kitten", "piper"]),
+  family: Schema.Literals([
+    "supertonic",
+    "kokoro",
+    "kitten",
+    "piper",
+    "parakeet",
+  ]),
   id: Schema.String,
   languages: Schema.Array(Schema.String),
   licence: Schema.String,
@@ -35,13 +41,14 @@ export const CATALOG: readonly CatalogEntry[] = Schema.decodeUnknownSync(
   Schema.Array(Entry)
 )(catalogJson);
 
-/** One installed model, ready to speak. */
+/** One installed model, ready to use. */
 export interface Installed {
   readonly entry: CatalogEntry;
   readonly dir: string;
+  /** Empty for a model that turns speech into text. */
   readonly voices: readonly Voice[];
   /** sherpa-onnx's files for a voice (Kokoro's espeak-ng languages need their `lang`). */
-  readonly layoutFor: (voice: Voice) => Layout;
+  readonly layoutFor: (voice?: Voice) => Layout;
 }
 
 export class Models extends Context.Service<
@@ -74,8 +81,8 @@ const read = async (entry: CatalogEntry, folder: string) => {
         entry.family,
         dir,
         files,
-        voice.lang,
-        voice.languages.includes("en-GB") ? "gb" : "us"
+        voice?.lang,
+        voice?.languages.includes("en-GB") === true ? "gb" : "us"
       ),
     voices,
   };

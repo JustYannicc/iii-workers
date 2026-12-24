@@ -12,6 +12,7 @@ import {
   onRouterReadyLive,
   refreshModelsLive,
   speakLive,
+  transcribeLive,
   voicesLive,
 } from "./handlers.ts";
 import { Installs, installsLive } from "./install.ts";
@@ -23,8 +24,7 @@ import { modelsLive } from "./store.ts";
 // The worker's name is the package name; the engine address comes from III_URL.
 const worker = layer({
   connections: manifest.connections,
-  description:
-    "Local text-to-speech on sherpa-onnx (Supertonic, Piper, Kokoro, Kitten) behind the model router.",
+  description: "Local speech on sherpa-onnx behind the model router.",
   name: manifest.name,
   version: manifest.version,
 });
@@ -72,6 +72,7 @@ runMain(
   Layer.mergeAll(
     serve(
       speakLive,
+      transcribeLive,
       voicesLive,
       modelsListLive,
       modelsInstallLive,

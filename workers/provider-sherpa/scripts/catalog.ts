@@ -1,5 +1,5 @@
-// Writes src/catalog.json from k2-fsa's `tts-models` release on GitHub: every Supertonic, Kokoro,
-// Kitten and Piper bundle, by the release's own name (the model ids sherpa-onnx's apps share),
+// Writes src/catalog.json from k2-fsa's `tts-models` and `asr-models` releases on GitHub: every
+// Supertonic, Kokoro, Kitten and Piper bundle and Parakeet Ultra, by the release's own name (the model ids sherpa-onnx's apps share),
 // with its size and SHA-256 as GitHub lists them. Run again when the release gains models:
 //   pnpm --filter provider-sherpa catalog
 import { execFileSync } from "node:child_process";
@@ -11,8 +11,10 @@ import { Schema } from "effect";
 import { describe } from "../src/families.ts";
 import type { CatalogEntry } from "../src/families.ts";
 
-const RELEASE =
-  "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/tts-models";
+const RELEASES = ["tts-models", "asr-models"].map(
+  (tag) =>
+    `https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/${tag}`
+);
 
 const Release = Schema.Struct({ id: Schema.Int });
 
@@ -52,15 +54,16 @@ const assetsFrom = async (
   return [...batch, ...(await assetsFrom(release, page + 1))];
 };
 
-const assets = async () => {
+const assets = async (url: string) => {
   const release = Schema.decodeUnknownSync(Schema.fromJsonString(Release))(
-    await getJson(RELEASE)
+    await getJson(url)
   );
   return await assetsFrom(release.id, 1);
 };
 
 const entries: CatalogEntry[] = [];
-for (const asset of await assets()) {
+const released = await Promise.all(RELEASES.map(assets));
+for (const asset of released.flat()) {
   const id = asset.name.replace(/\.tar\.bz2$/u, "");
   const sha256 = asset.digest?.replace(/^sha256:/u, "") ?? "";
   if (id === asset.name || !/^[0-9a-f]{64}$/u.test(sha256)) {

@@ -23,6 +23,7 @@ import {
   onRouterReadyLive,
   refreshModelsLive,
   speakLive,
+  transcribeLive,
   voicesLive,
 } from "../src/handlers.ts";
 import { installsLive } from "../src/install.ts";
@@ -95,6 +96,32 @@ export const modelFolder = (onFinished: (cleanup: () => void) => void) => {
   return folder;
 };
 
+export const PARAKEET: CatalogEntry = {
+  bytes: 0,
+  family: "parakeet",
+  id: "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8",
+  languages: ["de", "en"],
+  licence: "CC-BY-4.0",
+  notes: "A test bundle.",
+  sha256: "0".repeat(64),
+  title: "Parakeet Ultra",
+  url: "http://127.0.0.1:9/never",
+};
+
+export const installParakeet = (folder: string) => {
+  const dir = path.join(folder, PARAKEET.id);
+  mkdirSync(dir, { recursive: true });
+  for (const file of [
+    "decoder.int8.onnx",
+    "encoder.int8.onnx",
+    "joiner.int8.onnx",
+    "tokens.txt",
+  ]) {
+    writeFileSync(path.join(dir, file), "");
+  }
+  writeFileSync(path.join(dir, MARKER), "{}\n");
+};
+
 export const installKitten = (folder: string) => {
   const dir = path.join(folder, KITTEN.id);
   writeKitten(dir);
@@ -115,7 +142,17 @@ export const SECOND = {
   synthesis_ms: 250,
 };
 
-/** The engine, standing in for python/run.py: speaks a second of silence, unpacks a Kitten bundle. */
+/** What python/run.py hears in a recording of two pieces. */
+export const HEARD = {
+  duration_secs: 40,
+  segments: [
+    { end_secs: 25, start_secs: 0, text: "Milch kaufen." },
+    { end_secs: 40, start_secs: 25, text: "Call the garage." },
+  ],
+  transcription_ms: 4000,
+};
+
+/** The engine, standing in for python/run.py: speaks a second of silence, hears HEARD, unpacks a Kitten bundle. */
 export const engineStandIn = (calls: EngineCall[]) =>
   Layer.succeed(Engine, {
     run: (op, args, model) =>
@@ -123,6 +160,9 @@ export const engineStandIn = (calls: EngineCall[]) =>
         calls.push({ args, op });
         if (op === "speak") {
           return Effect.succeed(SECOND);
+        }
+        if (op === "transcribe") {
+          return Effect.succeed(HEARD);
         }
         if (op === "unpack") {
           const into = Schema.decodeUnknownSync(Schema.String)(args.into);
@@ -199,6 +239,7 @@ export const run = async <A, E>(
   );
   const worker = serve(
     speakLive,
+    transcribeLive,
     voicesLive,
     modelsListLive,
     modelsInstallLive,

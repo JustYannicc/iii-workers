@@ -164,6 +164,10 @@ export const readVoices = async (
         ? kokoro(entry, names)
         : kitten(entry, names);
     }
+    // It listens, so it has no voices.
+    case "parakeet": {
+      return [];
+    }
     default: {
       return entry.family satisfies never;
     }
