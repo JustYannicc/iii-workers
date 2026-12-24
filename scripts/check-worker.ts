@@ -830,6 +830,11 @@ const folders =
   given.length > 0
     ? given
     : [...new Set([...tracked, ...added])].filter((folder) => folder !== "");
+const unknown = (only ?? []).filter((worker) => !folders.includes(worker));
+if (unknown.length > 0) {
+  console.error(`No worker here is called ${unknown.join(", ")}.`);
+  process.exit(2);
+}
 const results = await Promise.all(
   folders.map(async (folder) => {
     const found = await checkWorker(folder);
@@ -926,9 +931,10 @@ const everyProblem = [
         ),
       ]),
 ];
-/** Whether a problem names one of these workers, by its folder, its name or a function's id. */
+/** Whether a problem, its fix left out, names one of these workers by folder, name or function id. */
 const names = (problem: string, workers: readonly string[]) => {
-  const words = new Set(problem.split(/[^\w-]+/u));
+  const [what = ""] = problem.split("Fix:");
+  const words = new Set(what.split(/[^\w-]+/u));
   return workers.some((worker) => words.has(worker));
 };
 const problems =

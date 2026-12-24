@@ -1,7 +1,8 @@
 // The proof that a new worker starts correct: scaffold one worker and one service from the
 // templates, exactly as a thread would, and run every check on the untouched copies. If a
 // template or a scaffold script drifts from the conventions, this fails before anyone copies it.
-// It judges the copies alone: the rest of the repository is for `pnpm check` and `pnpm check:worker`.
+// Lint, the lint counts and the worker rules judge the copies alone: the rest of the repository is
+// for `pnpm check` and `pnpm check:worker`.
 // The copies are removed afterwards, and the lockfile and README put back.
 //   pnpm check:templates
 import { execFileSync } from "node:child_process";
@@ -10,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { OXLINT_FLAGS } from "./lint-counts-core.ts";
+import { lintCap } from "./scope.ts";
 import { helperFirst, optOutReason } from "./trace-payloads.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -25,9 +27,20 @@ const begin = (what: string) => {
   step = what;
   console.log(`\n$ ${what}`);
 };
-const run = (command: string, ...args: string[]) => {
+const runWith = (
+  env: Readonly<Record<string, string>>,
+  command: string,
+  ...args: string[]
+) => {
   begin([command, ...args].join(" "));
-  execFileSync(command, args, { cwd: root, stdio: "inherit" });
+  execFileSync(command, args, {
+    cwd: root,
+    env: { ...process.env, ...env },
+    stdio: "inherit",
+  });
+};
+const run = (command: string, ...args: string[]) => {
+  runWith({}, command, ...args);
 };
 
 const dirty = execFileSync(
@@ -63,7 +76,17 @@ try {
     }
   }
   // What `pnpm check` runs, on the copies.
-  run("pnpm", "exec", "ultracite", "check", ...OXLINT_FLAGS, ...COPIES);
+  const { env, threads } = lintCap();
+  runWith(
+    env,
+    "pnpm",
+    "exec",
+    "ultracite",
+    "check",
+    ...OXLINT_FLAGS,
+    ...threads,
+    ...COPIES
+  );
   run("node", "scripts/lint-counts.ts", "--in", ...COPIES);
   // check:public reads git's objects: the copies, staged in an index of this run's own, are read
   // as they would be committed, and the checkout's own index is left alone.
@@ -123,8 +146,12 @@ try {
   run("node", "scripts/readme.ts", "--check");
 } catch (error) {
   failed = true;
-  // A command that failed has said why itself; an error thrown here has not.
-  if (error instanceof Error && !("status" in error)) {
+  // A command that ran and failed has said why itself; one that never started, or an error thrown
+  // here, has not.
+  if (
+    error instanceof Error &&
+    !("status" in error && Number.isInteger(error.status))
+  ) {
     console.error(`\n${error.message}`);
   }
 } finally {
