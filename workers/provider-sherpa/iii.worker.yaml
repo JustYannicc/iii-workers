@@ -1,7 +1,7 @@
 iii: v1
 name: provider-sherpa
 language: javascript
-description: Local text-to-speech on sherpa-onnx (Supertonic, Piper, Kokoro, Kitten) behind the model router.
+description: Local text-to-speech and speech-to-text on sherpa-onnx behind the model router.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0
@@ -10,6 +10,7 @@ tags:
   - provider
   - speech
   - tts
+  - stt
   - sherpa-onnx
 scripts:
   start: node dist/index.js

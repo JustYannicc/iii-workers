@@ -1,5 +1,5 @@
 // llm-router's side: this worker declares itself as provider `sherpa` with its installed models
-// (each a text-to-speech model with its languages), reconciles that list after every install or
+// (each speech model with its direction and languages), reconciles that list after every install or
 // removal, and declares again whenever the router starts. Its registration token is kept in
 // iii's state, where the stock providers keep theirs.
 import { randomUUID } from "node:crypto";
@@ -34,7 +34,7 @@ const SpeechModel = Schema.Struct({
   provider: Schema.String,
   speech: Schema.Struct({
     languages: Schema.Array(Schema.String),
-    modality: Schema.Literal("tts"),
+    modality: Schema.Literals(["stt", "tts"]),
     streaming: Schema.Boolean,
   }),
 });
@@ -79,7 +79,7 @@ export const modelRecord = (model: Installed): typeof SpeechModel.Type => ({
   provider: PROVIDER,
   speech: {
     languages: model.entry.languages,
-    modality: "tts",
+    modality: model.entry.family === "parakeet" ? "stt" : "tts",
     streaming: false,
   },
 });

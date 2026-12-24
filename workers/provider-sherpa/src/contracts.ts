@@ -1,7 +1,8 @@
 /* oxlint-disable no-redeclare -- a schema and its type share one name, as Effect schemas do */
-// What the worker offers. llm-router calls provider::sherpa::speak for router::speak; voices and
+// What the worker offers. llm-router calls provider::sherpa::speak for router::speak and
+// provider::sherpa::transcribe for router::transcribe; voices and
 // the models (::models::*) are for people, agents and a router that lists providers' voices. Model ids are
-// the names of k2-fsa's `tts-models` release (the ones every sherpa-onnx app shares); a voice is
+// the names of k2-fsa's `tts-models` and `asr-models` releases (the ones every sherpa-onnx app shares); a voice is
 // a speaker of a model, by name or number.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -14,6 +15,8 @@ export const Reason = Schema.Literals([
   "no_text",
   "engine_unavailable",
   "synthesis_failed",
+  "invalid_audio",
+  "transcription_failed",
   "download_failed",
   "checksum_mismatch",
   "unpack_failed",
@@ -104,6 +107,45 @@ export const speak = defineFunction({
   readOnly: true,
 });
 
+const optionalString = Schema.optionalKey(Schema.NullOr(Schema.String));
+
+export const transcribe = defineFunction({
+  description:
+    "Speech to text on a local sherpa-onnx model behind router::transcribe: a 16-bit PCM WAV in, its text and timed segments out. Long recordings are read in pieces of up to 30 seconds, cut where it is quiet.",
+  error: SherpaFailed,
+  id: "provider::sherpa::transcribe",
+  input: Schema.Struct({
+    audio_base64: Schema.String,
+    language: optionalString.annotate({
+      description: "Not used: the model recognises the language by itself",
+    }),
+    mime: optionalString,
+    model: Schema.optionalKey(
+      Schema.NullOr(ModelId).annotate({
+        description:
+          "An installed speech-to-text model; the first one when omitted",
+      })
+    ),
+    prompt: optionalString.annotate({
+      description: "Not used: the model takes no hints",
+    }),
+  }),
+  internal: true,
+  output: Schema.Struct({
+    duration_secs: Schema.Finite,
+    model: Schema.String,
+    segments: Schema.Array(
+      Schema.Struct({
+        end_secs: Schema.Finite,
+        start_secs: Schema.Finite,
+        text: Schema.String,
+      })
+    ),
+    text: Schema.String,
+  }),
+  readOnly: true,
+});
+
 export const VoiceRow = Schema.Struct({
   gender: Schema.optionalKey(Schema.Literals(["female", "male"])),
   id: Schema.String.annotate({ description: "What speak's voice takes" }),
@@ -127,7 +169,13 @@ export const voices = defineFunction({
 
 export const ModelRow = Schema.Struct({
   bytes: Schema.Int.annotate({ description: "Download size" }),
-  family: Schema.Literals(["supertonic", "kokoro", "kitten", "piper"]),
+  family: Schema.Literals([
+    "supertonic",
+    "kokoro",
+    "kitten",
+    "piper",
+    "parakeet",
+  ]),
   id: ModelId,
   installed: Schema.Boolean,
   installing: Schema.Boolean,
@@ -145,7 +193,7 @@ export const modelsList = defineFunction({
   input: Schema.Struct({
     family: Schema.optionalKey(
       Schema.NullOr(
-        Schema.Literals(["supertonic", "kokoro", "kitten", "piper"])
+        Schema.Literals(["supertonic", "kokoro", "kitten", "piper", "parakeet"])
       )
     ),
     installed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
