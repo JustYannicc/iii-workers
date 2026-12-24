@@ -78,6 +78,19 @@ test("several tools share a line, and one that fails is left out", () => {
   assert.deepEqual(said([tool("glab", "work", false)]).work, []);
 });
 
+test("an account signed out, or without the service, names no tool", () => {
+  assert.deepEqual(
+    said(
+      [tool("glab"), tool("glab", "home")],
+      [
+        account("work", { status: "needs_sign_in" }),
+        account("home", { services: [] }),
+      ]
+    ),
+    { home: [], work: [] }
+  );
+});
+
 test("the lines keep to the words the page uses", () => {
   const { work = [] } = said([tool("glab"), tool("lab")]);
   assert.equal(work.length, 1);

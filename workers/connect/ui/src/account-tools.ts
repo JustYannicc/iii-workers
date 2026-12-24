@@ -13,16 +13,21 @@ export const withTools = (
     return suites;
   }
   const inSuite = (suite: SuiteRow): SuiteRow => {
-    const ids = new Set(suite.services.map(({ id }) => id));
-    const own = tools.filter(({ service }) => ids.has(service));
+    const names = new Map(suite.services.map(({ id, name }) => [id, name]));
+    const own = tools.filter(({ service }) => names.has(service));
     const row =
       own.length === 0
         ? suite
         : {
             ...suite,
             accounts: suite.accounts.map((account) => {
+              // A tool loses a signed-out account and a service that is turned off at once, before
+              // it was tried again and its worker says so.
               const used = own.filter(
-                (tool) => tool.account === account.account
+                ({ account: name, service }) =>
+                  name === account.account &&
+                  !account.needsPerson &&
+                  account.on.includes(names.get(service) ?? "")
               );
               return used.length === 0 ? account : { ...account, tools: used };
             }),
