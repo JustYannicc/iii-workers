@@ -143,7 +143,7 @@ export const shardsOf = (
 // in the reverse direction would make a cycle.
 const testPackages = (packages: readonly Package[]) => {
   const names = new Set(packages.map((item) => item.name));
-  if (names.has("capture") || names.has("sample-service")) {
+  if (["aws", "capture", "sample-service"].some((name) => names.has(name))) {
     names.add("iii-effect-ui");
   }
   return [...names];
