@@ -3,7 +3,8 @@
 // answers), connect::request-secret, connect::accounts::check, and a delivery to another worker,
 // which auth::get_token answers from. Every other caller is refused before any account is read:
 // another worker, a call the engine names no worker for, a blank name, and a handler run outside
-// any invocation. A service without read_by is used as before, by any caller.
+// any invocation. A service without read_by is sent for by its own worker, by one whoever runs the
+// engine lists beside it (CONNECT_SENDERS) and by connect itself, and checked for any caller.
 import assert from "node:assert/strict";
 
 import { Effect, Exit, Option } from "effect";
@@ -14,15 +15,19 @@ import { onTestFinished, test } from "vitest";
 import { services } from "../src/accounts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
 import { configurationGet, configurationList } from "../src/callees.ts";
+import { CallingWorker } from "../src/calling-worker.ts";
 import type { Service } from "../src/contracts.ts";
 import { confirmDelivery, deliverAll } from "../src/deliver.ts";
+import { requestExactLive } from "../src/exact-account.ts";
 import {
   checkAccountLive,
   requestLive,
   requestSecretLive,
 } from "../src/functions.ts";
 import { link } from "../src/keys.ts";
+import { sendersBeside } from "../src/owner-only.ts";
 import { claim } from "../src/service-owners.ts";
+import { listServicesLive } from "../src/services.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -45,7 +50,7 @@ const home: Service = {
   name: "Home",
 };
 
-/** The same service without read_by: any caller, as before. */
+/** The same service without read_by: its own worker sends, and any listed beside it. */
 const { auth: _auth, ...rest } = home;
 const shared: Service = {
   ...rest,
@@ -88,8 +93,12 @@ const noSettings = serve(
 );
 
 /** A world with `service` described, owned by the worker home, and its key linked as main. */
-const world = async (service: Service) => {
+const world = async (
+  service: Service,
+  senders: Readonly<Record<string, readonly string[]>> = {}
+) => {
   const made = makeWorld({
+    senders,
     deliver_to: { home: ["slack"] },
     owner_reads: ["home"],
   });
@@ -150,6 +159,9 @@ const ANYONE = {
   owner: "ok",
 };
 
+/** A test runs a handler outside any invocation as connect itself (harness.ts). */
+const OWNER_AND_CONNECT = { ...ONLY_OWNER, outside: "ok" };
+
 const plain = () =>
   requestLive.handler({ method: "GET", path: "/api/me", service: "home" });
 
@@ -204,21 +216,95 @@ test("connect::accounts::check sends with a key only its owner reads when its ow
   assert.equal(provider.apiCalls.length - before, 1);
 });
 
-test("a service without read_by is sent for and checked for any caller, as before", async () => {
+const exact = () =>
+  requestExactLive.handler({
+    account: {
+      account_id: "none",
+      follow_redirects: false,
+      host: new URL(base).host,
+    },
+    path: "/api/me",
+    service: "home",
+  });
+
+test("a service without read_by is sent for when its own worker asks, and checked for any caller", async () => {
   const { run } = await world(shared);
+  const before = provider.apiCalls.length;
+  const sent = await run(
+    Effect.all({ download: byCaller(download), plain: byCaller(plain) })
+  );
+  assert.ok(Exit.isSuccess(sent), String(sent));
+  assert.deepEqual(sent.value, {
+    download: OWNER_AND_CONNECT,
+    plain: OWNER_AND_CONNECT,
+  });
+  // The refused ones never reached the service.
+  assert.equal(provider.apiCalls.length - before, 4);
+  const checked = await run(byCaller(check));
+  assert.ok(Exit.isSuccess(checked), String(checked));
+  assert.deepEqual(checked.value, ANYONE);
+});
+
+test("a worker listed beside a service sends for that service alone, and gets no key material", async () => {
+  const { run } = await world(shared, { home: ["gateway"], other: ["else"] });
   const exit = await run(
-    Effect.all({
-      check: byCaller(check),
-      download: byCaller(download),
-      plain: byCaller(plain),
+    Effect.gen(function* listed() {
+      const service = yield* services.get("home");
+      const rows = yield* listServicesLive.handler({});
+      return {
+        beside: yield* sendersBeside(Option.getOrThrow(service)),
+        plain: yield* byCaller(plain),
+        secret: yield* byCaller(() =>
+          requestSecretLive.handler({
+            method: "GET",
+            path: SECRET_PATH,
+            service: "home",
+          })
+        ),
+        shown: rows.services.map(({ also_sent_by: also, id }) => [id, also]),
+      };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, {
-    check: ANYONE,
-    download: ANYONE,
-    plain: ANYONE,
+    beside: ["gateway"],
+    plain: { ...OWNER_AND_CONNECT, other: "ok" },
+    secret: ONLY_OWNER,
+    shown: [["home", ["gateway"]]],
   });
+});
+
+test("the list opens nothing for a service only its owner reads", async () => {
+  const { run } = await world(home, { home: ["gateway"] });
+  const exit = await run(byCaller(plain));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, ONLY_OWNER);
+});
+
+test("connect::request-exact asks who calls before it looks for the account", async () => {
+  const { run } = await world(shared);
+  const exit = await run(byCaller(exact));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    ...ONLY_OWNER,
+    outside: "ExactAccountRefused",
+    owner: "ExactAccountRefused",
+  });
+});
+
+test("a request whose caller the engine cannot name now fails as one to try again", async () => {
+  const { run } = await world(shared);
+  const before = provider.apiCalls.length;
+  const exit = await run(
+    outcome(plain()).pipe(
+      Effect.provideService(CallingWorker, {
+        now: Effect.succeed({ _tag: "unknown" } as const),
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value, "ServiceUnavailable");
+  assert.equal(provider.apiCalls.length, before);
 });
 
 const TARGET = {

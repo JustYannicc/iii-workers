@@ -128,7 +128,7 @@ const check = async (
   const [service] = members;
   assert.ok(service);
   const api = await localService(read);
-  const { run, close } = open(makeWorld());
+  const { run, close } = open(makeWorld({ caller: { worker } }));
   onTestFinished(close);
   const result = await run(
     Effect.gen(function* firstUse() {

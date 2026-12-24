@@ -15,7 +15,12 @@ import {
 } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { createLogger } from "evlog";
-import { EvlogLogger, memoryState, testLayer } from "iii-effect";
+import {
+  CurrentInvocation,
+  EvlogLogger,
+  memoryState,
+  testLayer,
+} from "iii-effect";
 import type { MemoryState, TestLayerOptions } from "iii-effect";
 import {
   stateGet,
@@ -35,6 +40,7 @@ import {
 import { amazonSignInsLive } from "../src/amazon-sign-in.ts";
 import { amazonLayer } from "../src/amazon.ts";
 import { attemptsLive } from "../src/attempts.ts";
+import { CallingWorker } from "../src/calling-worker.ts";
 import type { AccountEvent, linkNewKey, Service } from "../src/contracts.ts";
 import { credentialsLive } from "../src/credentials.ts";
 import { declaredAttemptsLive } from "../src/declared-attempts.ts";
@@ -189,6 +195,24 @@ type StoreWorld = Pick<
   | "listsDown"
   | "writes"
 >;
+
+/**
+ * Who calls, by the name the invocation gives: the in-memory engine has no connections to look up.
+ * A handler a test runs outside any invocation is run by connect itself.
+ */
+const callerByName = Layer.succeed(CallingWorker, {
+  now: CurrentInvocation.pipe(
+    Effect.map((invocation) => {
+      const name =
+        invocation === undefined
+          ? "connect"
+          : (invocation.caller?.worker ?? "");
+      return name === ""
+        ? ({ _tag: "nobody" } as const)
+        : ({ _tag: "worker", name } as const);
+    })
+  ),
+});
 
 const makeLayer = (
   world: StoreWorld,
@@ -374,9 +398,11 @@ const makeLayer = (
       httpWorker: "http",
       mcpEndpoint: undefined,
       ownerReads: changed.owner_reads ?? [],
+      senders: changed.senders ?? {},
       signInHereLoopback: changed.sign_in_here_loopback ?? false,
       webKeepers: changed.web_keepers ?? ["web-sessions"],
     }),
+    callerByName,
     // Nothing fetches the engine's own address unless a test says so.
     Layer.succeed(SelfFetch, {
       check: Effect.succeed(Option.none()),
@@ -457,6 +483,8 @@ export type WorldOptions = Partial<Settings> & {
   readonly consoles?: readonly string[];
   /** The key services whose own worker may read their key (CONNECT_OWNER_READS). */
   readonly owner_reads?: readonly string[];
+  /** The workers besides a service's own that may send as its accounts (CONNECT_SENDERS). */
+  readonly senders?: Readonly<Record<string, readonly string[]>>;
   /** CONNECT_SIGN_IN_HERE_LOOPBACK: an http public_url on this machine may carry a sign-in. */
   readonly sign_in_here_loopback?: boolean;
   readonly web_keepers?: readonly string[];
@@ -489,6 +517,7 @@ const settingsOnly = ({
   deliver_to: _deliver,
   web_keepers: _keepers,
   owner_reads: _ownerReads,
+  senders: _senders,
   sign_in_here_loopback: _loopback,
   public_address: _publicAddress,
   ...rest

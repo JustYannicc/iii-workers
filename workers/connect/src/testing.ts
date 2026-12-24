@@ -358,12 +358,18 @@ export const withConnect = (
       }
       return yield* standIn(true)(input);
     });
-  // A service only its own worker reads is sent for only when that worker asks, as connect holds
-  // it, before anything is recorded.
+  // A service is sent for only when its own worker asks, as connect holds it, before anything is
+  // recorded. A test that calls from outside any function names no worker: refused only for a
+  // service only its own worker reads.
   const plain = (input: Sent) =>
     Effect.gen(function* plainAsks() {
       const caller = (yield* CurrentInvocation)?.caller?.worker;
-      if (service !== undefined && readByOwner(service) && caller !== owner) {
+      const named = caller !== undefined && caller !== "";
+      if (
+        service !== undefined &&
+        caller !== owner &&
+        (named || readByOwner(service))
+      ) {
         return yield* notOwner(input.service);
       }
       return yield* standIn(false)(input);

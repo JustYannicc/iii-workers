@@ -1,7 +1,7 @@
 // auth::get_token: the slot iii's own workers ask for a sign-in (email, the tailscale admin API, the
 // model providers), which nothing serves on a stock engine. Connect answers it only for an account
 // a person allowed that very worker on the Accounts page (a delivery, deliver.ts), by the engine's
-// name for the caller, exactly; everyone else, an agent's session included, gets null, as if no
+// word on the caller (calling-worker.ts), exactly; everyone else, an agent's session included, gets null, as if no
 // account were there. A service used only through a reviewed copy refuses every caller.
 // The token goes in the answer and nowhere else: not on the wide event, not in
 // a failure, and the engine keeps no payload of connect's (iii-effect/private).
@@ -9,14 +9,17 @@
 // Where a stock worker takes its credential by reference in its settings (secret://NAME), the
 // delivery itself is the route: connect keeps that secret current and the worker never asks.
 import { Effect, Option, Redacted } from "effect";
-import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement } from "iii-effect";
 
 import { chosenDefault, services, storedAccount, suiteOf } from "./accounts.ts";
+import { CallingWorker } from "./calling-worker.ts";
 import { authGetToken } from "./contracts.ts";
 import type { IssuedCredential, Service } from "./contracts.ts";
 import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
 import { deliveries, deliveryStates, freshToken } from "./deliver.ts";
+import { unavailable } from "./failures.ts";
 import { ownerAnswered, ownerRead } from "./owner-read.ts";
+import { say } from "./said.ts";
 
 type Issued = typeof IssuedCredential.Type;
 type Allowed = Effect.Success<typeof deliveries.list>[number];
@@ -89,7 +92,8 @@ const issued = (
 export const authGetTokenLive = implement(authGetToken, ({ provider }) =>
   Effect.gen(function* authGetTokenHandler() {
     const log = yield* EvlogLogger;
-    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    const calling = yield* CallingWorker.use((worker) => worker.now);
+    const caller = calling._tag === "worker" ? calling.name : undefined;
     log.set({ connect: { auth: { caller: caller ?? "unnamed", provider } } });
     const split = provider.lastIndexOf("::");
     const id = split === -1 ? provider : provider.slice(0, split);
@@ -97,6 +101,10 @@ export const authGetTokenLive = implement(authGetToken, ({ provider }) =>
     const named = known.find((each) => each.id === id || suiteOf(each) === id);
     if (named !== undefined && (yield* usedOnlyThroughCopy(named))) {
       return yield* copyOnlyRefusal(named);
+    }
+    // "Nothing is there" would be wrong of an account the caller may have: it asks again.
+    if (calling._tag === "unknown" && named !== undefined) {
+      return yield* unavailable(named.id, say("owner-only.caller-unknown"));
     }
     if (caller === undefined) {
       return null;

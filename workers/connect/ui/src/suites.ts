@@ -92,6 +92,8 @@ export interface ServiceChoice {
   readonly limitedTo?: string;
   /** What may keep it from working though it is on. */
   readonly knownLimit?: string;
+  /** The workers besides its own that may send as its accounts. */
+  readonly alsoSentBy?: readonly string[];
   /** Why it does not start ticked. */
   readonly untickedBecause?: string;
   /** A host outside the provider's own the account's access would go to. */
@@ -443,6 +445,7 @@ export interface SuiteRow {
   readonly services: readonly {
     readonly id: string;
     readonly name: string;
+    readonly alsoSentBy?: readonly string[];
     readonly plansUrl?: string;
   }[];
   readonly accounts: readonly AccountRow[];
@@ -818,6 +821,9 @@ const choicesOf = (
     }
     if (member.known_limit !== undefined) {
       choice.knownLimit = member.known_limit;
+    }
+    if (member.also_sent_by !== undefined) {
+      choice.alsoSentBy = member.also_sent_by;
     }
     if (member.unticked_because !== undefined) {
       choice.untickedBecause = member.unticked_because;
@@ -1279,11 +1285,18 @@ export const signInsOf = (
         connect: actionFor(first),
         id,
         name: first.suite_name,
-        services: sorted.map(({ id: service, name, connecting }) => {
-          const plansUrl = connecting?.plans_url;
-          return plansUrl === undefined
-            ? { id: service, name }
-            : { id: service, name, plansUrl };
+        services: sorted.map((member) => {
+          const listed: Mutable<SuiteRow["services"][number]> = {
+            id: member.id,
+            name: member.name,
+          };
+          if (member.connecting?.plans_url !== undefined) {
+            listed.plansUrl = member.connecting.plans_url;
+          }
+          if (member.also_sent_by !== undefined) {
+            listed.alsoSentBy = member.also_sent_by;
+          }
+          return listed;
         }),
         takes: first.takes,
         ...checksOf(sorted),

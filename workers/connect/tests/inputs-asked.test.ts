@@ -92,19 +92,21 @@ const world = () => {
   const onLog = (_level: string, message: string) => {
     logged.push(message);
   };
-  const made = makeWorld({ onLog }, ({ functionId, payload }, proceed) =>
-    Effect.suspend(() => {
-      const { run: first } = meanwhile;
-      if (
-        first !== undefined &&
-        functionId === stateSwap.id &&
-        inScope("connect.accounts")(payload)
-      ) {
-        meanwhile.run = undefined;
-        first();
-      }
-      return proceed;
-    })
+  const made = makeWorld(
+    { caller: { worker: "connect" }, onLog },
+    ({ functionId, payload }, proceed) =>
+      Effect.suspend(() => {
+        const { run: first } = meanwhile;
+        if (
+          first !== undefined &&
+          functionId === stateSwap.id &&
+          inScope("connect.accounts")(payload)
+        ) {
+          meanwhile.run = undefined;
+          first();
+        }
+        return proceed;
+      })
   );
   const live = serve(
     requestLive,

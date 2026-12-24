@@ -280,11 +280,12 @@ test("connect::request-secret answers only the worker that registered the servic
   assert.equal(failure(refused.exit)._tag, "NotOwner");
   assert.equal(refused.readToken, false, "no token was read");
   assert.equal(refused.reachedService, false, "the service saw no request");
-  // connect::request is no owner's: anyone may still send the ordinary paths.
+  // The ordinary paths are its own worker's too, unless whoever runs the engine lists another.
   const plain = await stranger.asked(
     call(request, { method: "GET", path: "/api/1.0/library", service: "books" })
   );
-  assert.ok(Exit.isSuccess(plain.exit), String(plain.exit));
+  assert.equal(failure(plain.exit)._tag, "NotOwner");
+  assert.equal(plain.readToken, false, "no token was read");
   const own = await doors();
   const answered = await own.asked(call(requestSecret, licence("B0BOOK0001")));
   assert.ok(Exit.isSuccess(answered.exit), String(answered.exit));

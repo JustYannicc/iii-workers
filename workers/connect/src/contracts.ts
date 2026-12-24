@@ -2315,6 +2315,12 @@ export const listServices = defineFunction({
               "For an OAuth service of a suite: a host outside the provider's own domains the account's token would be sent to. The page does not tick such a service by itself.",
           })
         ),
+        also_sent_by: Schema.optionalKey(
+          Schema.Array(Schema.String).annotate({
+            description:
+              "The workers besides its own that whoever runs the engine lets send requests as its accounts (CONNECT_SENDERS). Missing when there are none.",
+          })
+        ),
         owner: Schema.optionalKey(
           Schema.String.annotate({
             description:
@@ -5010,7 +5016,7 @@ export const RequestFailure = Schema.Union([
 export const request = defineFunction({
   callerBound: true,
   description:
-    "Sends one HTTP request to a service's API as one of its accounts and returns the response. The token is added here and never leaves this worker; an expired one is renewed first. Service workers build their functions on it. A service only its own worker reads (auth.read_by: owner) is sent for only when that worker asks (NotOwner, before any account is read).",
+    "Sends one HTTP request to a service's API as one of its accounts and returns the response. The token is added here and never leaves this worker; an expired one is renewed first. Service workers build their functions on it. Only the service's own worker may send, or one whoever runs the engine lists beside it (CONNECT_SENDERS); a service only its own worker reads (auth.read_by: owner) takes no list. Any other caller is refused (NotOwner, before any account is read).",
   error: Schema.Union([...RequestFailure.members, NotOwner]),
   id: "connect::request",
   input: Schema.Struct({
@@ -5166,7 +5172,7 @@ export const request = defineFunction({
 export const requestExact = defineFunction({
   callerBound: true,
   description:
-    "One GET as one exact account, named by its id, to one exact host, following no redirect, or a refusal (ExactAccountRefused): never as another account or to another host. Only for a service people sign in to, not one with a key or AWS Identity Center. The kit calls it for a worker that passes an ExactAccount. Not for agents.",
+    "One GET as one exact account, named by its id, to one exact host, following no redirect, or a refusal (ExactAccountRefused): never as another account or to another host. Only for a service people sign in to, not one with a key or AWS Identity Center. The kit calls it for a worker that passes an ExactAccount. The same workers may call it as connect::request. Not for agents.",
   error: Schema.Union([
     UnknownService,
     ServiceUnavailable,

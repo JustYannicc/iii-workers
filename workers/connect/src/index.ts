@@ -25,6 +25,7 @@ import { amazonStandIn } from "./amazon-sites.ts";
 import { amazonLayer } from "./amazon.ts";
 import { accountAttemptLive, attemptsLive } from "./attempts.ts";
 import { authGetTokenLive } from "./auth-token.ts";
+import { callingWorkerLayer } from "./calling-worker.ts";
 import {
   checkAsConnected,
   checksFinishedLive,
@@ -141,7 +142,7 @@ import {
 } from "./oauth-client-functions.ts";
 import { listClientsLive } from "./oauth-client-list.ts";
 import { oauthLive } from "./oauth.ts";
-import { operatorLayer } from "./operator.ts";
+import { operatorLayer, sendersChecked } from "./operator.ts";
 import { PAGE_ROUTES } from "./page-routes.ts";
 import { pinSignInsLive } from "./pin-sign-in.ts";
 import { refusalsLive } from "./refused-registrations.ts";
@@ -539,6 +540,7 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
       limitUpdates,
       publicUrl,
       operatorLayer(),
+      callingWorkerLayer,
       stepSignInsLayer,
       sharedAnswersLayer,
       workerChangesLayer,
@@ -561,6 +563,7 @@ runMain(
     recovery,
     consoleUiLayer,
     pinsChecked,
+    sendersChecked,
     // On a fiber of its own: it goes on for as long as connect runs, and holds nothing else up.
     Layer.effectDiscard(
       listenForRunners(

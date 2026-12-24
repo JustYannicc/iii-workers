@@ -56,7 +56,7 @@ const sendAsTheSelfTestReads = async (
   fields: Record<string, typeof Schema.Json.Type>,
   key: string
 ) => {
-  const made = makeWorld({});
+  const made = makeWorld({ caller: { worker: "connect" } });
   const live = serve(requestLive).pipe(Layer.provideMerge(made.layer));
   const { read, sent } = readAsTheSelfTest(fields, key);
   const exit = await Effect.runPromiseExit(

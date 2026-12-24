@@ -57,6 +57,7 @@ import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { whyNotMediaOrigins } from "./media.ts";
 import { newAppUrl } from "./new-app-link.ts";
 import { Operator } from "./operator.ts";
+import { sendersBeside } from "./owner-only.ts";
 import { checkCosts } from "./proof.ts";
 import { noteRegistration, refusedForPage } from "./refused-registrations.ts";
 import { registering } from "./registering.ts";
@@ -1088,6 +1089,9 @@ const ownedBy = (service: Service, owners: ReadonlyMap<string, string>) => {
   return owner === undefined ? {} : { owner, ...productHost(service) };
 };
 
+const alsoSentBy = (workers: readonly string[] | undefined) =>
+  workers === undefined ? {} : { also_sent_by: workers };
+
 /** A declared service's row, when it is one. */
 const declaredOf = <A>(row: A | undefined): { declared?: A } =>
   row === undefined ? {} : { declared: row };
@@ -1184,6 +1188,14 @@ export const listServicesLive = implement(listServices, () =>
         owners.set(service.id, owner.value);
       }
     }
+    // Who may send as its accounts besides its own worker, for the page to say.
+    const beside = new Map<string, readonly string[]>();
+    for (const service of known) {
+      const listed = yield* sendersBeside(service);
+      if (listed.length > 0) {
+        beside.set(service.id, listed);
+      }
+    }
     // Keys a person saved on the page and never connected: offered as one step on their row.
     const store = yield* TokenStore;
     // Offered only where connecting it is allowed (savedKeyUsable); elsewhere the row says to
@@ -1269,6 +1281,7 @@ export const listServicesLive = implement(listServices, () =>
           ...keyOf(service, named.get(service.id)),
           ...connectingOf(service, owners, known, base),
           ...ownedBy(service, named),
+          ...alsoSentBy(beside.get(service.id)),
           ...declaredOf(declaredRows.get(service.id)),
           ...savedKeyOf(service.id, saved),
           ...shownByUse(service),

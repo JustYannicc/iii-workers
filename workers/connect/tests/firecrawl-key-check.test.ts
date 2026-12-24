@@ -56,7 +56,7 @@ test("a zero-credit read checks only the selected Firecrawl key, once", async ()
   );
   const { service } = firecrawl;
   const api = { ...service.api, base_url: `http://127.0.0.1:${address.port}` };
-  const world = makeWorld();
+  const world = makeWorld({ caller: { worker: "firecrawl" } });
   const { run, close } = open(world);
   onTestFinished(close);
   const result = await run(
