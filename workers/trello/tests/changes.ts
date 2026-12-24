@@ -129,14 +129,15 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { ...CHANGED_BOARD, closed: true },
       body: { closed: true },
-      line: 'Archive the Trello board "Roadmap": it goes away for everyone on it. Nothing is deleted, and bringing it back asks you again. As account "work" (dQHqCohZ)',
+      line: 'Archive the Trello board "Roadmap": it goes away for its members (and a paid Workspace\'s admins). Nothing is deleted, and bringing it back asks you again. As account "work" (dQHqCohZ)',
       paths: [
         "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
+        "GET /1/boards/dQHqCohZ?fields=prefs",
         "PUT /1/boards/dQHqCohZ",
       ],
     },
 
-    input: board,
+    input: { ...board, visibility_now: "private" },
   }),
   change({
     answers: ok(BOARD),

@@ -18,6 +18,7 @@ import {
   setBoardVisibility,
 } from "./contracts.ts";
 import { GuestsAffected } from "./failures.ts";
+import { archiveLine, orRefused } from "./lines.ts";
 import { note, requireScope, service } from "./service.ts";
 import type { Seen } from "./visibility.ts";
 import { fitted, quoted } from "./words.ts";
@@ -102,11 +103,12 @@ export const setBoardVisibilityLive = implement(
 
 export const archiveSharedBoardLive = implement(
   archiveSharedBoard,
-  ({ account, board_id, board_name }) =>
+  ({ account, board_id, board_name, visibility_now }) =>
     Effect.gen(function* archiving() {
       yield* requirePersonApproval(archiveSharedBoard);
       yield* note({ board_id });
       yield* isBoard({ account, id: board_id, name: board_name });
+      yield* isSeenBy(account, board_id, visibility_now);
       return yield* sendChange(account, board_id, { closed: true });
     })
 );
@@ -208,13 +210,7 @@ export const describeSetBoardVisibilityLive = implementDescription(
 
 export const describeArchiveSharedBoardLive = implementDescription(
   describeArchiveSharedBoard,
-  ({ account, board_id, board_name }: typeof archiveSharedBoard.input.Type) =>
-    fitted(
-      (most) =>
-        `Archive the Trello board ${quoted(board_name, most)}: it goes away for everyone on it. Nothing is deleted, and bringing it back asks you again`,
-      account,
-      board_id
-    )
+  orRefused(archiveLine, "Too long a name")
 );
 
 const GUESTS =

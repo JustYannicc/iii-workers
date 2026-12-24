@@ -15,7 +15,7 @@ import {
   position,
   seenBy,
 } from "./fields.ts";
-import { setMembersLine, showsEveryone } from "./lines.ts";
+import { setMembersLine, showsWhole } from "./lines.ts";
 import { Card } from "./shapes.ts";
 
 /** The list a card goes to, by the names the person reads, and who sees its board. */
@@ -89,7 +89,7 @@ export const setCardMembers = defineFunction({
   description: `Puts exactly these members of the board on a Trello card and takes off whoever else is on it. Trello tells them. ${ASKS}`,
   error: ChangeFailure,
   id: "trello::cards::set-members",
-  input: MembersInput.check(showsEveryone(setMembersLine)),
+  input: MembersInput.check(showsWhole(setMembersLine)),
   onBehalf: "sends",
   output: Card,
 });
