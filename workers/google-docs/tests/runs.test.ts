@@ -134,7 +134,7 @@ test("a changed dropdown list comes back in the answer, and can be set back from
       replacements: { "dropdownItem.a1": "dropdownItem.b2" },
       title: "State",
     },
-    { there }
+    { there: { document: there } }
   );
   assert.deepEqual(changed.changes[0]?.body, {
     requests: [
@@ -164,7 +164,7 @@ test("a changed dropdown list comes back in the answer, and can be set back from
       options: before.options,
       title: before.title ?? "",
     },
-    { there }
+    { there: { document: there } }
   );
   assert.deepEqual(back.changes[0]?.body, {
     requests: [

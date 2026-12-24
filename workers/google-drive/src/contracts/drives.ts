@@ -151,7 +151,7 @@ const RULES = [
   [
     "copy_requires_writer",
     "viewers may not download, print or copy",
-    "viewers may download, print and copy",
+    "everyone who has its files may download, print and copy them",
   ],
   [
     "domain_users_only",
@@ -216,13 +216,29 @@ export const { contract: updateAnyDrive, describe: describeUpdateAnyDrive } =
     output: SharedDrive,
   });
 
+/** Drive wants it empty but for the bin, and says nothing of what is there. */
+const withItsBin = (files: number | undefined) => {
+  if (files === undefined) {
+    return " and EVERY FILE in its bin";
+  }
+  return files === 0
+    ? ", which is empty"
+    : ` and the ${files} files in its bin`;
+};
+
 export const { contract: deleteDrive, describe: describeDeleteDrive } = asking({
   description:
-    "Deletes a shared drive for good, for everyone in it. Drive refuses one that still holds files unless with_items is true, which deletes them too and needs as_admin.",
+    "Deletes a shared drive for good, for everyone in it. Drive refuses one that still holds files outside its bin unless with_items is true, which deletes them too and needs as_admin. What is in its bin goes either way.",
   error: Failure,
   id: "google-drive::drives::delete",
   input: Schema.Struct({
     ...named,
+    files_in_bin: Schema.optionalKey(
+      Schema.Int.annotate({
+        description:
+          "How many files are in its bin, as google-drive::files::empty-trash::preview gives them with drive_id; another number is refused. Not with as_admin, which need not see them.",
+      })
+    ),
     with_items: Schema.optionalKey(Schema.Boolean),
   }).check(
     Schema.makeFilter(
@@ -230,12 +246,17 @@ export const { contract: deleteDrive, describe: describeDeleteDrive } = asking({
         input.with_items !== true ||
         input.as_admin === true ||
         "with_items needs as_admin true"
+    ),
+    Schema.makeFilter(
+      (input) =>
+        (input.files_in_bin === undefined) === (input.as_admin === true) ||
+        "files_in_bin is given unless as_admin is true"
     )
   ),
   line: (input) =>
     fitted(
       () =>
-        `DELETE FOR GOOD the shared drive ${whole(input.name_now)}${input.with_items === true ? " with EVERY FILE in it" : ", which has to be empty"}, for everyone in it${asAdmin(input)}`,
+        `DELETE FOR GOOD the shared drive ${whole(input.name_now)}${input.with_items === true ? " with EVERY FILE in it, its bin included" : withItsBin(input.files_in_bin)}, for everyone in it${asAdmin(input)}`,
       input.account
     ),
   output: Deleted,

@@ -15,7 +15,16 @@ import { test } from "vitest";
 import * as contracts from "../src/contracts.ts";
 import { DETAIL_FIELDS } from "../src/drive.ts";
 import { handlers } from "../src/functions.ts";
-import { asked, asking, DOC, FOLDER, linesOf, PDF } from "./approvals.ts";
+import {
+  asked,
+  FINGERPRINT,
+  asking,
+  DOC,
+  FOLDER,
+  linesOf,
+  PDF,
+  THERE,
+} from "./approvals.ts";
 
 const LONG = "Road trip ".repeat(20);
 const AT = "2026-12-24T17:00:00Z";
@@ -58,6 +67,13 @@ const otherPermission = [
   { whom: ADA },
   { whom: "" },
 ];
+
+const ENDS = "2026-12-31T17:00:00.000Z";
+const giving = {
+  owner_now: ADA,
+  role: "owner",
+  transfer_ownership: true,
+} as const;
 
 const approval = { ...onFile, id: "a1", message: "Fine", started_by: ADA };
 const anApproval = {
@@ -153,7 +169,11 @@ const sharing: readonly Case[] = [
         { role: "fileOrganizer" },
         { role: "organizer" },
       ],
-      transfer_ownership: [{ role: "owner", transfer_ownership: true }],
+      owner_now: [
+        { ...giving, expires_at: undefined },
+        { ...giving, expires_at: undefined, owner_now: "cy@example.com" },
+      ],
+      transfer_ownership: [{ ...giving, message: undefined }],
       type: [
         { type: "group" },
         { email: undefined, message: undefined, type: "anyone" },
@@ -163,16 +183,18 @@ const sharing: readonly Case[] = [
   }),
   one(contracts.updatePermission, contracts.describeUpdatePermission, {
     body: { expirationTime: AT, role: "writer" },
-    elsewhere: otherPermission,
-    input: { ...permission, expires_at: AT, role: "writer" },
+    elsewhere: [...otherPermission, { expires_now: null }, { expires_now: AT }],
+    input: { ...permission, expires_at: AT, expires_now: ENDS, role: "writer" },
     keeps: NAME,
-    line: `Change what "${BO}" may do with the Drive file "report.pdf": read now, edit then, until ${AT}. As default account`,
+    line: `Change what "${BO}" may do with the Drive file "report.pdf": read now, until ${ENDS}; edit then, until ${AT}. As default account`,
     samples: {
       ...aPermission,
       expires_at: [{ expires_at: undefined }, { expires_at: MADE_AT }],
       remove_expiration: [{ expires_at: undefined, remove_expiration: true }],
       role: [{ role: undefined }, { role: "commenter" }],
-      transfer_ownership: [{ role: "owner", transfer_ownership: true }],
+      expires_now: [{ expires_now: null }, { expires_now: MADE_AT }],
+      owner_now: [{ ...giving, owner_now: "cy@example.com" }],
+      transfer_ownership: [giving],
     },
   }),
   one(contracts.deletePermission, contracts.describeDeletePermission, {
@@ -455,7 +477,11 @@ const versions: readonly Case[] = [
 const TEAM = { id: "team", name: "Team" };
 const EVERYONE = { id: "team", name: "Everyone" };
 const NO_FOLDER = { id: "doc1", name: "Garden plans" };
-const stays = { from_folder: undefined, to_folder: undefined };
+const stays = {
+  from_folder: undefined,
+  to_folder: undefined,
+  to_organisation: undefined,
+};
 const DETAILS = new URLSearchParams({ fields: DETAIL_FIELDS }).toString();
 const NAMED = {
   id: "file1",
@@ -510,7 +536,7 @@ const files: readonly Case[] = [
     },
   }),
   one(contracts.updateAnyFile, contracts.describeUpdateAnyFile, {
-    body: { writersCanShare: false },
+    body: {},
     crowd: { lock_reason: LONG, locked: true, ...stays },
     elsewhere: [
       ...otherFile,
@@ -518,21 +544,24 @@ const files: readonly Case[] = [
       { from_folder: null },
       { to_folder: EVERYONE },
       { to_folder: NO_FOLDER },
+      { to_organisation: true },
+      { to_folder: { id: "org", name: "Company" } },
+      { ...stays, restorable: false, trashed: true },
     ],
     input: {
       ...onFile,
-      editors_can_share: false,
       from_folder: "Plans",
       to_folder: TEAM,
+      to_organisation: false,
     },
     keeps: NAME,
-    line: 'For the Drive file "report.pdf": move it from "Plans" to "Team": who has that folder gets it, who had it only by the old one loses it; stop its editors sharing it. As default account',
+    line: 'For the Drive file "report.pdf": move it from "Plans" to "Team": who has that folder gets it, who had it only by the old one loses it. As default account',
     nested: { id: KNOWN_BY_ITS_NAME, name: KNOWN_BY_ITS_NAME },
     samples: {
       ...file,
       editors_can_share: [
         { editors_can_share: true },
-        { editors_can_share: undefined },
+        { editors_can_share: false },
       ],
       from_folder: [{ from_folder: "Old" }, { from_folder: null }],
       lock_reason: [{ ...stays, lock_reason: "Final", locked: true }],
@@ -540,8 +569,18 @@ const files: readonly Case[] = [
         { ...stays, locked: true },
         { ...stays, locked: false },
       ],
-      to_folder: [{ to_folder: EVERYONE }, stays],
-      trashed: [{ ...stays, trashed: true }],
+      to_folder: [
+        { to_folder: EVERYONE },
+        { ...stays, locked: true, viewers_can_copy: true },
+      ],
+      to_organisation: [{ to_organisation: true }],
+      restorable: [
+        { ...stays, restorable: true, trashed: true },
+        { ...stays, restorable: false, trashed: true },
+      ],
+      trashed: [
+        { ...stays, restorable: true, trashed: true, viewers_can_copy: true },
+      ],
       viewers_can_copy: [
         { ...stays, viewers_can_copy: true },
         { ...stays, viewers_can_copy: false },
@@ -576,18 +615,24 @@ const files: readonly Case[] = [
     crowd: { latest: [LONG, LONG, LONG] },
     elsewhere: [
       { files: 3 },
+      { fingerprint: "0".repeat(64) },
       { latest: ["Old plan"] },
       { latest: ["Draft", "Old plan", "Notes"] },
       { drive_id: "sd1", drive_name: "Everyone" },
     ],
-    input: { files: 4, latest: ["Old plan", "Draft", "Notes"] },
-    keeps: /and 1 more/u,
-    line: 'DELETE FOR GOOD all 4 files in the bin of My Drive: "Old plan", "Draft", "Notes" and 1 more. Whoever can still open one loses it. As default account',
+    input: {
+      files: 4,
+      fingerprint: FINGERPRINT,
+      latest: ["Old plan", "Draft", "Notes"],
+    },
+    keeps: /\d more/u,
+    line: 'DELETE FOR GOOD all 4 files in the bin of My Drive: "Old plan", "Draft", "Notes", 1 more. Whoever can still open one loses it. As default account',
     samples: {
       account,
       drive_id: KNOWN_BY_ITS_NAME,
       drive_name: [{ drive_id: "sd1", drive_name: "Team" }],
       files: [{ files: 5 }],
+      fingerprint: KNOWN_BY_ITS_NAME,
       latest: [{ latest: ["Old plan", "Draft", "List"] }],
     },
     went: "DELETE /drive/v3/files/trash",
@@ -706,7 +751,7 @@ const rest: readonly Case[] = [
       ],
     },
     keeps: NAME,
-    line: 'On the Drive file "report.pdf", by the ids Google gives: put on the label "l1", field "f1" "Q1", field "f2" emptied; take off the label "l2" and what it says. The organisation\'s rules for labels may act on that. As default account',
+    line: 'On the Drive file "report.pdf", by the ids Google gives: put on the label "l1", field "f1" the text "Q1", field "f2" emptied; take off the label "l2" and what it says. The organisation\'s rules for labels may act on that. As default account',
     nested: {
       dates: [field({ dates: ["2026-12-24"] })],
       field_id: [field({ field_id: "f9" })],
@@ -764,16 +809,23 @@ const rest: readonly Case[] = [
     },
   }),
   one(contracts.deleteDrive, contracts.describeDeleteDrive, {
-    elsewhere: [{ name_now: "Everyone" }],
-    input: { ...DRIVE, as_admin: true, with_items: true },
+    elsewhere: [
+      { name_now: "Everyone" },
+      { files_in_bin: 0 },
+      { files_in_bin: 5 },
+    ],
+    input: { ...DRIVE, files_in_bin: 4 },
     keeps: /"Team"/u,
-    line: 'DELETE FOR GOOD the shared drive "Team" with EVERY FILE in it, for everyone in it, as an administrator of the organisation. As default account',
+    line: 'DELETE FOR GOOD the shared drive "Team" and the 4 files in its bin, for everyone in it. As default account',
     samples: {
       ...aDrive,
-      as_admin: [{ as_admin: undefined, with_items: undefined }],
-      with_items: [{ with_items: false }],
+      as_admin: [{ as_admin: true, files_in_bin: undefined }],
+      files_in_bin: [{ files_in_bin: 0 }, { files_in_bin: 1 }],
+      with_items: [
+        { as_admin: true, files_in_bin: undefined, with_items: true },
+      ],
     },
-    went: "DELETE /drive/v3/drives/sd1?allowItemDeletion=true&useDomainAdminAccess=true",
+    went: "DELETE /drive/v3/drives/sd1",
   }),
 ];
 
@@ -818,6 +870,9 @@ test("people in a comment are named whole, however long it is", async () => {
   assert.match(line, /naming "\+?bo@example\.com", "\+?ada@example\.com"/u);
 });
 
+/** A private account's address, put together so that it is nobody's. */
+const PRIVATE_ACCOUNT = ["ada", "gmail.com"].join("@");
+
 test("a call that says two things that do not go together is refused before the approval is spent", async () => {
   const share = { ...onFile, email: BO, role: "reader", type: "user" };
   for (const [contract, input] of [
@@ -832,7 +887,41 @@ test("a call that says two things that do not go together is refused before the 
       contracts.createPermission,
       { ...share, role: "owner", transfer_ownership: true, type: "group" },
     ],
-    [contracts.updatePermission, permission],
+    [contracts.updatePermission, { ...permission, expires_now: ENDS }],
+    [
+      contracts.updatePermission,
+      {
+        ...permission,
+        // A looser reading takes words in brackets for no part of the time.
+        expires_now: "31 Dec 2026 17:00:00 GMT (it ends anyway)",
+        remove_expiration: true,
+      },
+    ],
+    [
+      contracts.updatePermission,
+      { ...permission, ...giving, expires_now: ENDS, owner_now: undefined },
+    ],
+    [
+      contracts.createPermission,
+      { ...share, ...giving, owner_now: PRIVATE_ACCOUNT },
+    ],
+    [
+      contracts.updatePermission,
+      {
+        ...permission,
+        ...giving,
+        expires_now: ENDS,
+        owner_now: PRIVATE_ACCOUNT,
+      },
+    ],
+    [contracts.updateAnyFile, { ...onFile, trashed: true }],
+    [
+      contracts.updateAnyFile,
+      { ...onFile, from_folder: "Plans", to_folder: TEAM },
+    ],
+    [contracts.deleteDrive, DRIVE],
+    [contracts.deleteDrive, { ...DRIVE, as_admin: true, files_in_bin: 4 }],
+    [contracts.createComment, { ...onFile, content: `${ADA}@example.org` }],
     [contracts.updateAnyRevision, version],
     [contracts.updateAnyRevision, { ...version, published: true }],
     [
@@ -842,8 +931,11 @@ test("a call that says two things that do not go together is refused before the 
     [contracts.updateAnyFile, onFile],
     [contracts.updateAnyFile, { ...onFile, to_folder: TEAM }],
     [contracts.reassignApproval, approval],
-    [contracts.emptyTrash, { files: 0, latest: [] }],
-    [contracts.emptyTrash, { drive_id: "sd1", files: 4, latest: [] }],
+    [contracts.emptyTrash, { files: 0, fingerprint: FINGERPRINT, latest: [] }],
+    [
+      contracts.emptyTrash,
+      { drive_id: "sd1", files: 4, fingerprint: FINGERPRINT, latest: [] },
+    ],
     [contracts.deleteDrive, { ...DRIVE, with_items: true }],
     [contracts.updateAnyDrive, DRIVE],
     [
@@ -861,4 +953,93 @@ test("a call that says two things that do not go together is refused before the 
     assert.ok(!(failure instanceof contracts.NeedsPersonApproval));
     assert.equal(sent.length, 0, JSON.stringify(input));
   }
+});
+
+test("what changes hands is said as it is: a folder without its files, a file to the organisation", async () => {
+  const folder = { ...onFile, file_name: "Plans", mime_type: FOLDER };
+  const lines = await linesOf(contracts.describeCreatePermission, [
+    { ...folder, ...giving, email: BO, type: "user" },
+  ]);
+  const moved = await linesOf(contracts.describeUpdateAnyFile, [
+    {
+      ...folder,
+      from_folder: "Home",
+      to_folder: { id: "org", name: "Company" },
+      to_organisation: true,
+    },
+  ]);
+  assert.deepEqual(
+    [...lines, ...moved],
+    [
+      `GIVE AWAY the folder "Plans" of "${ADA}" to "${BO}", who then owns it and can edit what is in it, whose files stay with their owners: only they can give it back. They get an email. As default account`,
+      'For the folder "Plans" with everything in it: move it from "Home" to "Company": it BELONGS TO THE ORGANISATION from then on, only a manager can move it out; who has that folder gets it, who had it only by the old one loses it. As default account',
+    ]
+  );
+});
+
+test("a file goes into a shared drive once the call says that the organisation owns it then", async () => {
+  const input = {
+    ...onFile,
+    from_folder: "Plans",
+    to_folder: { id: "org", name: "Company" },
+    to_organisation: true,
+  };
+  const { changes } = await asked(contracts.updateAnyFile, input);
+  assert.equal(changes[0]?.query?.addParents, "org");
+  // In the drive already, it is the organisation's already.
+  const within = {
+    there: { "files/file1": { ...THERE["files/file1"], driveId: "sd1" } },
+  };
+  const again = await asked(contracts.updateAnyFile, input, within);
+  assert.ok(again.failure instanceof contracts.NotWhatWasApproved);
+  const said = { ...input, to_organisation: false };
+  const done = await asked(contracts.updateAnyFile, said, within);
+  assert.equal(done.changes.length, 1);
+});
+
+test("a file already in the folder is not moved out of it", async () => {
+  const { changes, failure } = await asked(contracts.updateAnyFile, {
+    ...onFile,
+    from_folder: "Plans",
+    to_folder: { id: "mine", name: "Plans" },
+    to_organisation: false,
+  });
+  assert.match(String(failure), /in that folder already/u);
+  assert.equal(changes.length, 0);
+});
+
+test("a bin with other files than were counted is not emptied, though number and names are the same", async () => {
+  const names = ["Old plan", "Draft", "Notes", "Older"];
+  const { changes, failure } = await asked(
+    contracts.emptyTrash,
+    { files: 4, fingerprint: FINGERPRINT, latest: names.slice(0, 3) },
+    {
+      there: {
+        files: {
+          files: names.map((name, at) => ({
+            id: at === 3 ? "b5" : `b${at + 1}`,
+            name,
+          })),
+        },
+      },
+    }
+  );
+  assert.ok(failure instanceof contracts.NotWhatWasApproved);
+  assert.equal(changes.length, 0);
+});
+
+test("the line of a full bin leaves out names rather than make them say nothing", async () => {
+  const [line = ""] = await linesOf(contracts.describeEmptyTrash, [
+    {
+      account: "a".repeat(20),
+      drive_id: "sd1",
+      drive_name: "d".repeat(30),
+      files: 9,
+      fingerprint: FINGERPRINT,
+      latest: [LONG, LONG, LONG],
+    },
+  ]);
+  assert.match(line, /"Road trip Road trip/u);
+  assert.match(line, /[78] more/u);
+  assert.ok(line.length <= 256, line);
 });

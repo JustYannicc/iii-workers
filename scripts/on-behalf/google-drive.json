@@ -3,7 +3,7 @@
     {"id":"google-drive::drives::create","to":"nobody_else","why":"makes a shared drive with the account as its only member"},
     {"id":"google-drive::drives::hide","to":"nobody_else","why":"changes only the account's own view of its shared drives; google-drive::drives::unhide undoes it"},
     {"id":"google-drive::drives::unhide","to":"nobody_else","why":"changes only the account's own view of its shared drives; google-drive::drives::hide undoes it"},
-    {"id":"google-drive::drives::update","to":"nobody_else","why":"renames or recolors a shared drive and answers its name and color before; google-drive::drives::update-any changes its restrictions and asks"},
+    {"id":"google-drive::drives::update","to":"nobody_else","why":"renames or recolors a shared drive and answers what it changed as it was before; google-drive::drives::update-any changes its restrictions and asks"},
     {"id":"google-drive::files::copy","to":"nobody_else","why":"refuses a shared folder, a Google Sheet, a Google Form and a shortcut, so the copy is the person's alone; google-drive::files::copy-any asks"},
     {"id":"google-drive::files::create","to":"nobody_else","why":"makes a file of the account's own and refuses a shared folder; google-drive::files::create-any asks"},
     {"id":"google-drive::files::create-app","to":"nobody_else","why":"refuses every call for now; would make a file of the account's own"},

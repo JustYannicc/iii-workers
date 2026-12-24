@@ -76,11 +76,11 @@ const listed = (what: string, values: readonly string[] | undefined) =>
 const fieldChange = (field: typeof LabelField.Type) => {
   const sets = [
     ...(field.unset === true ? ["emptied"] : []),
-    ...listed("", field.texts),
+    ...listed("the text ", field.texts),
     ...listed("the number ", field.integers),
     ...listed("the day ", field.dates),
     ...listed("the choice ", field.selections),
-    ...listed("", field.users),
+    ...listed("the person ", field.users),
   ];
   return `field ${whole(field.field_id)} ${sets.length === 0 ? "as it is" : sets.join(" and ")}`;
 };

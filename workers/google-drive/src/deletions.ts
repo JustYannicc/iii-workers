@@ -1,4 +1,6 @@
 // Deleting for good, each once the person approved exactly that: a file, and everything in a bin.
+import { createHash } from "node:crypto";
+
 import { Effect, Schema } from "effect";
 import { heldTo } from "google-suite/asking";
 import { implement } from "iii-effect";
@@ -40,16 +42,19 @@ const MOST_PAGES = 10;
 const LATEST = 3;
 
 const Bin = Schema.Struct({
-  files: Schema.Array(Schema.Struct({ name: Schema.String })),
+  files: Schema.Array(
+    Schema.Struct({ id: Schema.String, name: Schema.String })
+  ),
   incompleteSearch: Schema.optionalKey(Schema.Boolean),
   nextPageToken: Schema.optionalKey(Schema.String),
 });
 
 /** Everything in a bin, counted to its end: a part of it would hide the rest from the person. */
-const inBin = Effect.fnUntraced(function* inBin(input: {
-  readonly account?: string;
-  readonly drive_id?: string;
+export const inBin = Effect.fnUntraced(function* inBin(input: {
+  readonly account?: string | undefined;
+  readonly drive_id?: string | undefined;
 }) {
+  const ids: string[] = [];
   const names: string[] = [];
   let token: string | undefined;
   let pages = 0;
@@ -67,7 +72,7 @@ const inBin = Effect.fnUntraced(function* inBin(input: {
       query: {
         corpora: input.drive_id === undefined ? "user" : "drive",
         driveId: input.drive_id,
-        fields: "nextPageToken,incompleteSearch,files(name)",
+        fields: "nextPageToken,incompleteSearch,files(id,name)",
         includeItemsFromAllDrives: input.drive_id !== undefined,
         orderBy: "modifiedTime desc",
         pageSize: PAGE,
@@ -85,11 +90,18 @@ const inBin = Effect.fnUntraced(function* inBin(input: {
         "Drive could not look through the whole bin, so what would go is not known"
       );
     }
+    ids.push(...page.files.map(({ id }) => id));
     names.push(...page.files.map(({ name }) => name));
     token = page.nextPageToken;
     pages += 1;
   } while (token !== undefined);
-  return { files: names.length, latest: names.slice(0, LATEST) };
+  return {
+    files: ids.length,
+    fingerprint: createHash("sha256")
+      .update(ids.toSorted().join("\n"))
+      .digest("hex"),
+    latest: names.slice(0, LATEST),
+  };
 });
 
 export const previewEmptyTrashLive = implement(previewEmptyTrash, (input) =>
@@ -112,6 +124,7 @@ export const emptyTrashLive = implement(emptyTrash, (input) =>
     yield* heldTo(
       "what is in the bin",
       now.files === input.files &&
+        now.fingerprint === input.fingerprint &&
         JSON.stringify(now.latest) === JSON.stringify(input.latest)
     );
     yield* ask(Schema.Unknown, {

@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { asking, change, closed } from "google-suite/asking";
 import { fitted, quoted, whole } from "google-suite/words";
 
-import { FileName, fileOf, NamedFolder, onFile } from "./asks.ts";
+import { FileName, fileOf, NamedFolder, onFile, withAll } from "./asks.ts";
 import { account, Failure, FileId, Id } from "./common.ts";
 import { FileDetails } from "./files.ts";
 
@@ -21,7 +21,8 @@ const editors_can_share = Schema.optionalKey(
 );
 const viewers_can_copy = Schema.optionalKey(
   Schema.Boolean.annotate({
-    description: "Commenters and viewers may download, print and copy it.",
+    description:
+      "Commenters and viewers may download, print and copy it. true also lifts such a limit on its editors.",
   })
 );
 const aReasonHasALock = Schema.makeFilter(
@@ -123,9 +124,21 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
       ),
       lock_reason,
       locked,
+      restorable: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "With trashed: whether this account may take it out of the bin again. google-drive::files::update puts it there without asking where it may. Said otherwise than Drive has it, the call is refused.",
+        })
+      ),
       to_folder: Schema.optionalKey(
         closed(NamedFolder).annotate({
           description: "The folder to move it to.",
+        })
+      ),
+      to_organisation: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "With to_folder: true when that folder is in a shared drive (drive_id in google-drive::files::get) and the file is in none yet, so that it belongs to the organisation from then on. Said otherwise, the call is refused.",
         })
       ),
       trashed: Schema.optionalKey(Schema.Literal(true)),
@@ -133,11 +146,15 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
     }).check(
       aReasonHasALock,
       Schema.makeFilter((input) => {
+        const moves = input.to_folder !== undefined;
         if (
-          (input.to_folder === undefined) !==
-          (input.from_folder === undefined)
+          moves !== (input.from_folder !== undefined) ||
+          moves !== (input.to_organisation !== undefined)
         ) {
-          return "to_folder and from_folder go together";
+          return "to_folder, from_folder and to_organisation go together";
+        }
+        if ((input.trashed === true) !== (input.restorable !== undefined)) {
+          return "restorable goes with trashed";
         }
         return [
           input.editors_can_share,
@@ -156,7 +173,7 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
           ...(input.to_folder === undefined
             ? []
             : [
-                `move it from ${whole(input.from_folder ?? "a folder Drive does not show")} to ${whole(input.to_folder.name)}: who has that folder gets it, who had it only by the old one loses it`,
+                `move it from ${whole(input.from_folder ?? "a folder Drive does not show")} to ${whole(input.to_folder.name)}: ${input.to_organisation === true ? "it BELONGS TO THE ORGANISATION from then on, only a manager can move it out; " : ""}who has that folder gets it, who had it only by the old one loses it`,
               ]),
           ...flagged(
             input.locked,
@@ -170,16 +187,18 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
           ),
           ...flagged(
             input.viewers_can_copy,
-            "let its viewers download, print and copy it",
+            "let everyone who has it download, print and copy it",
             "stop its viewers downloading, printing and copying it"
           ),
           ...flagged(
             input.trashed,
-            "put it in the bin, for everyone who has it there, where this account may not take it out again",
+            input.restorable === true
+              ? "put it in the bin, for everyone who has it, where this account can take it out again for 30 days"
+              : "put it in the bin, for everyone who has it, where this account can NOT take it out again: gone for good after 30 days",
             ""
           ),
         ];
-        return `For ${fileOf(input)}: ${does.join("; ")}`;
+        return `For ${fileOf(input)}${input.to_folder === undefined ? "" : withAll(input.mime_type)}: ${does.join("; ")}`;
       }, input.account),
     output: Changed,
   });
