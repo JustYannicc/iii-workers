@@ -10,7 +10,7 @@ import {
   mergeRequestEvents,
   pipelineEvents,
 } from "./events.ts";
-import { functions } from "./functions.ts";
+import { functions, watches } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -31,7 +31,8 @@ runMain(
       mergeRequestEvents.layer,
       issueEvents.layer,
       pipelineEvents.layer,
-      forgetting
+      forgetting,
+      watches
     ).pipe(Layer.provide(settings.layer)),
     service.registered
   ).pipe(Layer.provide(worker))

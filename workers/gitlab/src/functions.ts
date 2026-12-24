@@ -1,4 +1,5 @@
 // Every function the worker serves, in one layer the worker and the tests share.
+import { Layer } from "effect";
 import { serve } from "iii-effect";
 
 import * as api from "./api.ts";
@@ -9,11 +10,14 @@ import * as fileDownload from "./file-download.ts";
 import * as files from "./files.ts";
 import * as inbox from "./inbox.ts";
 import * as issueChanges from "./issue-changes.ts";
+import { issueWatching } from "./issue-watch.ts";
 import * as issues from "./issues.ts";
 import * as linked from "./linked.ts";
 import * as members from "./members.ts";
 import * as mrChanges from "./mr-changes.ts";
+import { mrWatching } from "./mr-watch.ts";
 import * as mrs from "./mrs.ts";
+import { pipelineWatching } from "./pipeline-watch.ts";
 import * as planned from "./planned.ts";
 import * as repoChanges from "./repo-changes.ts";
 import * as repos from "./repos.ts";
@@ -39,4 +43,11 @@ export const functions = serve(
   ...Object.values(variableChanges),
   ...Object.values(members),
   ...Object.values(describing)
+);
+
+/** One chat follows one merge request, issue or pipeline: the functions, and the clock behind them. */
+export const watches = Layer.mergeAll(
+  mrWatching.layer,
+  issueWatching.layer,
+  pipelineWatching.layer
 );

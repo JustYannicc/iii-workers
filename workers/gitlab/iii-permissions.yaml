@@ -35,6 +35,16 @@ rules:
   - "!gitlab::user::password"
   - "!gitlab::user::sign-in"
   - "!gitlab::user::two-factor"
+  # One chat follows one merge request, issue or pipeline: its look runs on the worker's own clock.
+  # watch and unwatch write only the worker's own record, so they keep the default. The three
+  # ::on-event have no rule: a deny would keep a chat from observing them. They are private, so only
+  # the worker calls them.
+  - "!gitlab::mr::watch-look"
+  - "!gitlab::issue::watch-look"
+  - "!gitlab::pipeline::watch-look"
+  - gitlab::mr::watch-status
+  - gitlab::issue::watch-status
+  - gitlab::pipeline::watch-status
   - gitlab::user::view
   - gitlab::repo::list
   - gitlab::repo::view

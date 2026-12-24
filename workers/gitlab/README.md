@@ -35,6 +35,7 @@ Compose uses `default-gitlab` in its `default` namespace, or `<namespace>-gitlab
 | `eventAccounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected GitLab account. When it cannot be read, none is, and the log says so |
 | `dueLimit` | `1000` | Changes that may wait to go out before a look is held |
 | `eventAttempts` | `5` | Tries at a change whose delivery may have landed, before it is passed over |
+| `watchSeconds` | `60` | How long the worker waits between two looks at a merge request, issue or pipeline a chat watches (30 to 3600). A look is one request, and one more when a merge request or an issue changed; gitlab.com allows an account 2,000 a minute |
 
 ```json
 { "id": "default-gitlab", "value": { "logLines": 500 } }
@@ -119,6 +120,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove` | Let somebody into a project in a role; change the role or the day it ends; take them out ([below](#who-is-in-a-project)). All ask |
 | `gitlab::variable::list` | CI/CD variables: names and flags, never values |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Set one that is not a secret (an existing masked or hidden one refuses); delete one for good, the one for all environments unless `environment_scope` is given. Both ask |
+| `gitlab::mr::watch`, `gitlab::issue::watch`, `gitlab::pipeline::watch` | Follow one of them for this chat until it is done ([Events](#events)); each has `::unwatch`, which stops it, and `::watch-status`, which says how it stands |
 | `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text |
 | `gitlab::api` | One REST write from the list below, such as a wiki page, a label or a release. Asks; any other refuses |
 
@@ -392,6 +394,8 @@ What another function here does refuses with that function's name; `repository/c
 
 GraphQL is not offered. The worker itself sends queries of its own, never a caller's (`src/folders-there.ts`, `src/linked.ts`).
 
+**To follow one thing, use the watch of that thing.** The three `gitlab::on-…` [events](#events) are for whatever changes among all that is the account's own.
+
 **What cannot be done yet.** Each is a function that fails with `NotOffered`, naming why and the route planned, and sends nothing:
 
 | Function | Why not yet | Planned route |
@@ -458,6 +462,18 @@ What a subscriber may rely on:
 
 `live/events.ts` proves it on a scratch engine against a GitLab in memory: changes in two accounts, and around a restart of the worker, each once, with no word of theirs in an event, the engine's logs or what is kept. How the lists behave is from GitLab's documentation, its source and public projects; no connected account was used.
 
+A watch follows one thing for one chat, until it is done:
+
+| Event of a watch | Reports |
+| --- | --- |
+| `gitlab::mr::on-event` | A watched merge request's newest pipeline failed (`pipeline_failed`, each failure once), it is in `conflict` or `needs_rebase` (again at a newer commit that still is), a reviewer asks for changes (`changes_requested`), somebody else `commented`, in a review thread too, or it can be merged now (`mergeable`). Last: `merged`, `closed` or `gone` |
+| `gitlab::issue::on-event` | A watched issue was `assigned` to the account, somebody else `commented`, or its due date changed (`rescheduled`). Last: `closed` or `gone` |
+| `gitlab::pipeline::on-event` | A watched pipeline waits for a person to start a manual job (`waits_for_person`). Last: `success`, `failed`, `canceled`, `skipped` or `gone` |
+
+Choose a `watch_id`, observe the event filtered on `input.watch_id`, then call the `::watch` function with it, the thing and `expires_at`. Each event carries `watch_id`, `items`, `final_event`, `stopped_because`, `snapshot` (ids, states and days) and `event_id`. The names above are the `kind` of an item, and each item has its own `event_id`: act once per item. Never a title, a comment, a person or a project's path: read them with the `::view` functions, `gitlab::mr::discussions` and `gitlab::issue::notes`.
+
+The account's own comments are no news, nor are GitLab's notes, a push, a label, a new title or a pipeline that passed. While GitLab tests a merge again or a pipeline runs, nothing is told, and `mergeable` does not come a second time for it. Comments alone, ten events in a row, end the watch as `no_progress`. News waits while nobody observes; an hour of that ends the watch. What a watch found and never told is `untold` in `::watch-status`, and in the answer of the `::watch` that starts it again.
+
 ## What never comes back
 
 Connect withholds GitLab's credentials from its answers, each field only on the endpoints that carry it, so a field that only shares a name comes back as it is (a DORA metric's `value`, a custom attribute's `value`, a `token` key inside a file):
@@ -498,7 +514,7 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 
 ## Permissions
 
-Reads may be called by agents without approval, and so may `gitlab::todo::done`: only the person sees their to-dos, and GitLab's Undo brings one back. So may the changes that run [in the person's own projects](#what-runs-in-the-persons-own-projects), each of which looks first. Every other change asks the person first (above). `gitlab::job::terminal` and the three functions about the account's own sign-in are marked `onBehalf: "administers"`: no agent reaches them, whatever a person allowed. `gitlab::on-config-change` re-reads the settings, `gitlab::on-account-removed` deletes what is kept about a removed account, and the events' polls ask GitLab on the worker's own clock; agents may call none of them. See `iii-permissions.yaml`.
+Reads may be called by agents without approval, and so may `gitlab::todo::done`: only the person sees their to-dos, and GitLab's Undo brings one back. So may the changes that run [in the person's own projects](#what-runs-in-the-persons-own-projects), each of which looks first. Starting or stopping a watch writes only this worker's own record and keeps the deployment's default. Every other change asks the person first (above). `gitlab::job::terminal` and the three functions about the account's own sign-in are marked `onBehalf: "administers"`: no agent reaches them, whatever a person allowed. `gitlab::on-config-change` re-reads the settings, `gitlab::on-account-removed` deletes what is kept about a removed account, and the events' polls ask GitLab on the worker's own clock; agents may call none of them. See `iii-permissions.yaml`.
 
 ## Observability
 
@@ -515,6 +531,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/api.ts`, `src/api-table.ts`, `src/api-writes.ts` | The rest of GitLab's API: its handlers, the writes it takes, and how one is checked and read |
 | `src/paths.ts`, `src/credentials.ts`, `src/tokens.ts` | The one form of a path; which reads would reach or carry a credential; tokens inside a text |
 | `src/texts.ts`, `src/words.ts`, `src/said.ts`, `src/describing.ts` | What GitLab reads out of a text, and the lines |
+| `src/mr-watch.ts`, `src/issue-watch.ts`, `src/pipeline-watch.ts` | What each watch reads and what counts as news; `src/watched.ts` holds what they share |
 | `src/planned.ts`, `src/contracts/planned.ts`, `src/contracts/impossible.ts` | What cannot be done: functions that refuse |
 | `src/heads.ts`, `src/posted.ts` | Which diff of a merge request was read, commented or approved; where a comment ended up |
 | `src/members.ts`, `src/through-groups.ts` | Who is in a project, and what its groups give somebody |
