@@ -312,8 +312,9 @@ const askOnce = (service: string, ask: StepInput) =>
     const phase = keptAcross(answer, before, ask);
     yield* setPhase(service, phase);
     // Nothing decided means connect could not reach the worker: read the rows again, so one
-    // whose worker went stops offering what it cannot do.
-    if (phase.kind === "away") {
+    // whose worker went stops offering what it cannot do. One that stopped may have left something its
+    // worker says of the row, such as a session at the service.
+    if (phase.kind === "away" || phase.kind === "stopped") {
       registry.refresh(stepRows);
     }
     if (signedIn !== undefined) {
