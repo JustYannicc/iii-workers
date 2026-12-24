@@ -10,6 +10,7 @@ import { test, vi } from "vitest";
 
 import {
   accountAttempt,
+  accountChanged,
   canSignInHereFn,
   replaceConsent,
   signInHereFn,
@@ -48,6 +49,7 @@ const draw = async (where: "iii's browser" | "a tab", kept = true) => {
   const asked: PromiseWithResolvers<{ consent: string }>[] = [];
   const started: (string | undefined)[] = [];
   const held: Promise<undefined>[] = [];
+  let over = false;
   const reply = answers([]);
   const board = service("board", "Board", "sign_in");
   const declared = {
@@ -128,7 +130,9 @@ const draw = async (where: "iii's browser" | "a tab", kept = true) => {
           };
         }
         case accountAttempt.id: {
-          return { service: "board", state: "waiting" };
+          return over
+            ? { account: "main", service: "board", state: "done" }
+            : { service: "board", state: "waiting" };
         }
         default: {
           return reply(id, payload);
@@ -156,7 +160,20 @@ const draw = async (where: "iii's browser" | "a tab", kept = true) => {
       assert.equal(asked.length, before + 1);
     });
   };
-  return { ...page, asked, begin, held, replace, started };
+  /** Connect says that the account of the sign-in that waits has connected. */
+  const connects = async () => {
+    over = true;
+    await act(async () => {
+      await client.fire(accountChanged.id, {
+        account: "main",
+        at: "2026-02-20T09:00:00Z",
+        message: "Board is connected.",
+        service: "board",
+        status: "connected",
+      });
+    });
+  };
+  return { ...page, asked, begin, connects, held, replace, started };
 };
 
 const answered = async (what: () => void) => {
@@ -258,3 +275,68 @@ for (const kept of [true, false]) {
     );
   });
 }
+
+test("a sign-in the person gave up opens nothing when its answer comes", async () => {
+  const page = await draw("a tab", false);
+  const slow = Promise.withResolvers<undefined>();
+  page.held.push(slow.promise);
+  await page.begin();
+  await vi.waitFor(() => {
+    assert.equal(page.started.length, 1);
+  });
+  await pressIn(dialog(), "Cancel");
+  await answered(() => {
+    slow.resolve(undefined);
+  });
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      page.tabs.map(({ closed, sent }) => [closed, sent]),
+      [[true, []]]
+    );
+  });
+  assert.equal(dialogIsOpen(), false);
+});
+
+test("one given up opens nothing either once the newer one has connected", async () => {
+  const page = await draw("a tab", false);
+  const slow = Promise.withResolvers<undefined>();
+  page.held.push(slow.promise);
+  await page.begin();
+  await vi.waitFor(() => {
+    assert.equal(page.started.length, 1);
+  });
+  await pressIn(dialog(), "Cancel");
+  await page.begin();
+  await vi.waitFor(() => {
+    assert.deepEqual(page.tabs[1]?.sent, [pageOf(2)]);
+  });
+  await page.connects();
+  await vi.waitFor(() => {
+    assert.match([...page.said.values()].at(-1) ?? "", /connected/u);
+  });
+  await answered(() => {
+    slow.resolve(undefined);
+  });
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      page.tabs.map(({ closed, sent }) => [closed, sent]),
+      [
+        [true, []],
+        [false, [pageOf(2)]],
+      ]
+    );
+  });
+});
+
+test("a private tab is offered only once there is a sign-in it can take the place of", async () => {
+  const page = await draw("iii's browser");
+  const offer = "Use a private tab for the Board sign-in";
+  await page.replace();
+  assert.throws(() => page.button(offer));
+  await answered(() => {
+    page.asked[0]?.resolve({ consent: FIRST });
+  });
+  await vi.waitFor(() => {
+    assert.equal(page.button(offer).disabled, false);
+  });
+});

@@ -658,13 +658,14 @@ export const openingNow = Atom.make((get) => {
     .map((each) => each.suite);
 });
 
-/** Whether a newer sign-in of the suite waits by now: what comes of this one is not said there. */
-const isReplaced = (registry: AtomRegistry, entry: Waiting): boolean =>
-  registry
-    .get(waitState)
-    .waiting.some((each) => each.suite === entry.suite && each !== entry);
+/**
+ * Whether the person gave this sign-in up, or began a newer one, which may have finished by now:
+ * nothing opens for it, and what comes of it is not said. Its wait changes only once it is answered.
+ */
+const isGivenUp = (registry: AtomRegistry, entry: Waiting): boolean =>
+  !registry.get(waitState).waiting.includes(entry);
 
-/** Asks connect for a sign-in's page. Once a newer sign-in took its place, nothing opens for it. */
+/** Asks connect for a sign-in's page. Once it is given up, nothing opens for it. */
 const askingFor =
   (
     registry: AtomRegistry,
@@ -677,7 +678,7 @@ const askingFor =
     const answer = await Effect.runPromiseWith(engine)(
       inWords(asked, entry.name)
     );
-    if (isReplaced(registry, entry)) {
+    if (isGivenUp(registry, entry)) {
       throw new SaidHere({ message: GENERIC });
     }
     return answer;
@@ -727,7 +728,7 @@ const notStarted = (
   entry: Waiting,
   message?: string
 ) => {
-  if (isReplaced(registry, entry)) {
+  if (isGivenUp(registry, entry)) {
     return;
   }
   const { suite } = entry;
@@ -1430,7 +1431,7 @@ const signInHerePanel = (
             );
       },
     }).pipe(Effect.result);
-    if (isReplaced(registry, entry)) {
+    if (isGivenUp(registry, entry)) {
       return Option.none<HereOpened>();
     }
     const refused = (message: string) => {

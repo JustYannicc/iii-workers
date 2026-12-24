@@ -79,10 +79,16 @@ export const triedBefore = (
   entry: Pick<Waiting, "account" | "suite">
 ): Pick<Waiting, "earlier"> => {
   const before = waiting.find((each) => each.suite === entry.suite);
-  return before?.attempt === undefined ||
+  if (
+    before === undefined ||
     (entry.account !== undefined && entry.account !== before.account)
-    ? {}
-    : { earlier: [...(before.earlier ?? []), before.attempt] };
+  ) {
+    return {};
+  }
+  const tries = [...(before.earlier ?? []), before.attempt].filter(
+    (attempt) => attempt !== undefined
+  );
+  return tries.length === 0 ? {} : { earlier: tries };
 };
 
 const registrationFields = (registration: Waiting["registration"]) =>
