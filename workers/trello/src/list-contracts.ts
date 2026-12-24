@@ -63,7 +63,7 @@ export const updateList = defineFunction({
 
 export const moveList = defineFunction({
   approvalDescribe: describeId({ id: MOVE }),
-  description: `Moves a list of a Trello board, with its cards, to another board, whose members then see them. ${ASKS}`,
+  description: `Moves a list of a Trello board, with its cards, to another board, whose members then see them. The cards' history stays behind, and members who are not on that board come off them. ${ASKS}`,
   error: ChangeFailure,
   id: MOVE,
   input: Schema.Struct({

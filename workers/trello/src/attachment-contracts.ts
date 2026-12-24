@@ -41,7 +41,7 @@ const link = {
 
 export const createAttachment = defineFunction({
   approvalDescribe: describeId({ id: "trello::attachments::create" }),
-  description: `Attaches a link to a Trello card, for everyone who sees the board. ${ASKS} On a private board only the person can see, trello::attachments::create-on-own-board does it without asking.`,
+  description: `Attaches a link to a Trello card, for everyone who sees the board; Trello tells whoever watches the card. ${ASKS} On a private board only the person can see, trello::attachments::create-on-own-board does it without asking.`,
   error: ChangeFailure,
   id: "trello::attachments::create",
   input: Schema.Struct({ ...onCard, ...link, ...seenBy }),

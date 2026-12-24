@@ -21,10 +21,16 @@ export const seenBy = ({
   return to_workspace_board ? "org" : "private";
 };
 
+// What Trello lets them do is in its help, `changing-the-visibility-of-a-board`: the Workspace may
+// join and change a board it sees unless the board's settings forbid it, and one that is public can
+// be commented on by whoever uses Trello, which another page (`changing-permissions-on-a-board`)
+// leaves to a setting: so the lines say "may". Every help page named in this worker is under
+// https://support.atlassian.com/trello/docs/.
+
 /** Those who see it, as the person reads it. */
 export const SEERS = {
   org: "everyone in its Workspace",
   // Whether its Workspace is a paid one, whose admins see its private boards, is not known here.
-  private: "its members (and a paid Workspace's admins)",
+  private: "its members (and paid Workspace admins)",
   public: "ANYONE on the internet",
 } as const;

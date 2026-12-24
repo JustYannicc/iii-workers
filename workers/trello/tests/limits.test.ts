@@ -231,28 +231,18 @@ test("a copy to another board is one the person read as such, comments and attac
   assert.ok(line._tag === "Success");
   assert.equal(
     line.success.summary,
-    'Copy Trello card "Quarterly report", board "Roadmap", to ANOTHER board, "Roadmap", list "To do", with comments, attachments, members: its members (and a paid Workspace\'s admins) can see it. As default account (AbCd1234)'
+    'Copy Trello card "Quarterly report", board "Roadmap", to ANOTHER board "Roadmap", list "To do", with comments, files, people: its members (and paid Workspace admins) see it, people, watchers told. As default account (AbCd1234)'
   );
 });
 
 for (const [level, right, wrong, words] of [
-  [
-    "public",
-    EVERYONE,
-    [MEMBERS, WORKSPACE_WIDE],
-    "ANYONE on the internet can then see",
-  ],
-  [
-    "org",
-    WORKSPACE_WIDE,
-    [MEMBERS, EVERYONE],
-    "everyone in its Workspace can then see",
-  ],
+  ["public", EVERYONE, [MEMBERS, WORKSPACE_WIDE], "ANYONE on the internet"],
+  ["org", WORKSPACE_WIDE, [MEMBERS, EVERYONE], "everyone in its Workspace"],
   [
     "private",
     MEMBERS,
     [EVERYONE, WORKSPACE_WIDE],
-    "its members (and a paid Workspace's admins) can then see",
+    "its members (and paid Workspace admins)",
   ],
 ] as const) {
   test(`a card is copied and a list moved to a board seen as ${level} only when the person read so`, async () => {
@@ -291,13 +281,11 @@ for (const [level, right, wrong, words] of [
     );
     assert.ok(copyLine._tag === "Success" && moveLine._tag === "Success");
     assert.ok(
-      copyLine.success.summary.includes(
-        `attachments, members: ${words.replace("then ", "")} it.`
-      )
+      copyLine.success.summary.includes(`files, people: ${words} see it, `)
     );
     assert.ok(
       moveLine.success.summary.includes(
-        `with its cards from the board "Roadmap" to the board "Roadmap": ${words} them.`
+        `with its cards, board "Roadmap", to board "Roadmap": ${words} see them, `
       )
     );
   });
@@ -545,10 +533,10 @@ test("a board is archived only while those the person read about see it", async 
 
 test("the line says who sees a board that moves, and who no longer does", async () => {
   const says = {
-    org: "everyone there can then see it, the rest of its Workspace now no longer",
+    org: "everyone there sees it and may change it, those here no longer",
     private:
-      "its members can then see it, and so can the admins there if it is a paid one",
-    public: "ANYONE on the internet can then see it",
+      "its members see it, and a paid Workspace's admins there, not here",
+    public: "ANYONE on the internet sees it, everyone there may change it",
   } as const;
   const { run } = standIn(ok(null));
   const lines = [
@@ -566,7 +554,7 @@ test("the line says who sees a board that moves, and who no longer does", async 
     lines.map((line) => line._tag === "Success" && line.success.summary),
     [says.org, says.private, says.public].map(
       (said) =>
-        `Move the Trello board "Roadmap" to the Workspace "Organization Name": ${said}. Not done if a guest would cost the Workspace money or lose the board. As default account (dQHqCohZ)`
+        `Move Trello board "Roadmap" to Workspace "Organization Name": ${said}. Refused if guests cost money or lose it; a free Workspace over 10 people goes view-only. As default account (dQHqCohZ)`
     )
   );
 });
@@ -585,17 +573,17 @@ const SEEN_LINES = [
   [
     "private",
     "public",
-    'Show the Trello board "Roadmap" with all its cards to ANYONE on the internet',
+    'Show the Trello board "Roadmap" with all its cards and files to ANYONE on the internet; whoever uses Trello may comment and vote on it',
   ],
   [
     "private",
     "org",
-    'Let everyone in the Workspace "Home" see the Trello board "Roadmap" with all its cards',
+    'Let everyone in the Workspace "Home" see the Trello board "Roadmap" with all its cards, and join and change it unless its settings forbid that',
   ],
   [
     "org",
     "public",
-    'Show the Trello board "Roadmap" with all its cards to ANYONE on the internet',
+    'Show the Trello board "Roadmap" with all its cards and files to ANYONE on the internet; whoever uses Trello may comment and vote on it',
   ],
   [
     "org",
@@ -605,7 +593,7 @@ const SEEN_LINES = [
   [
     "public",
     "org",
-    'Let everyone in the Workspace "Home" see the Trello board "Roadmap" with all its cards; others on the internet no longer can',
+    'Let everyone in the Workspace "Home" see the Trello board "Roadmap" with all its cards, and join and change it unless its settings forbid that; others on the internet no longer can',
   ],
   [
     "public",
@@ -1000,11 +988,11 @@ test("everyone is taken off a card, and an item from whoever has it, without loo
   assert.ok(cardLine._tag === "Success" && itemLine._tag === "Success");
   assert.equal(
     cardLine.success.summary,
-    'Take off "bentleycook". Then on the Trello card "Quarterly report" of the board "Roadmap": nobody. Those put on or taken off are told. As default account (AbCd1234)'
+    'Take off "bentleycook". Then on the Trello card "Quarterly report" of the board "Roadmap": nobody. Whoever comes off may be told. As default account (AbCd1234)'
   );
   assert.match(
     itemLine.success.summary,
-    /: take it from "bentleycook"\. They are told\./u
+    /: take it from "bentleycook"\. Whoever had it may be told\./u
   );
 });
 
