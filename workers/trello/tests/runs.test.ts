@@ -660,6 +660,32 @@ test("a card's old date, labels and list come back when they are replaced", asyn
   });
 });
 
+// Whose nine o'clock, and which hour of the day, Trello's reference does not say.
+test.each(["2026-12-24T09:00:00", "2026-12-24", "tomorrow"])(
+  "a due date that is no moment is refused before anything is sent: %s",
+  async (due) => {
+    const { run, sent } = standIn(ok(CARD));
+    const refused = await run(call(updateCard, { due, id: "AbCd1234" }));
+    assert.equal(refused._tag, "Failure");
+    assert.deepEqual(sent, []);
+  }
+);
+
+test("a due date given in another zone is the one Trello answers in UTC", async () => {
+  const { run } = standIn((asked) =>
+    ok(
+      asked.method === "GET"
+        ? there(asked)
+        : { ...CARD, due: "2026-12-24T17:00:00.000Z" }
+    )
+  );
+  const result = await run(
+    call(updateCard, { due: "2026-12-24T18:00:00+01:00", id: "AbCd1234" })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.not_as_asked, undefined);
+});
+
 test("an item Trello answers without a date is still reworded, and had none", async () => {
   const { due: _left, ...undated } = CHECK_ITEM_ANSWER;
   const { run } = standIn((asked) =>

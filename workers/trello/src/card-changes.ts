@@ -28,7 +28,7 @@ import { cardOf, orRefused, setMembersLine } from "./lines.ts";
 import { note, service } from "./service.ts";
 import { SEERS, seenBy } from "./visibility.ts";
 import { membersOn } from "./who.ts";
-import { fitted, isShown, quoted } from "./words.ts";
+import { fitted, quoted } from "./words.ts";
 
 export const copyCardLive = implement(
   copyCard,
@@ -215,13 +215,11 @@ const TELLING = ["comments", "attachments", "members"] as const;
 const taking = (keep: readonly string[] = TELLING) => {
   const taken = TELLING.filter((one) => keep.includes(one));
   return taken.length === 0
-    ? "without comments, attachments or members"
-    : `with its ${taken.join(", ")}`;
+    ? "no comments, attachments or members"
+    : `with ${taken.join(", ")}`;
 };
 
-const called = (name: string | undefined, most: number) =>
-  name === undefined ? "" : `, called ${quoted(name, most)}`;
-
+// Its words are few: five texts, all it can take along and who sees it then have to fit.
 export const describeCopyCardLive = implementDescription(
   describeCopyCard,
   ({
@@ -234,19 +232,13 @@ export const describeCopyCardLive = implementDescription(
     to_board_name,
     to_list_name,
     ...to
-  }: typeof copyCard.input.Type) => {
-    const seenThen = (seers: string) =>
-      fitted(
-        (most) =>
-          `Copy ${cardOf(to, most)} to ${to_another_board ? "ANOTHER" : "the same"} board, ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}${placed(pos)}${called(name, most)}, ${taking(keep)}: ${seers} can then see it`,
-        account,
-        card_id
-      );
-    const seen = seenBy(to);
-    const line = seenThen(SEERS[seen]);
-    // Five texts at their longest leave no room for the admins of a paid Workspace.
-    return isShown(line) || seen !== "private" ? line : seenThen("its members");
-  }
+  }: typeof copyCard.input.Type) =>
+    fitted(
+      (most) =>
+        `Copy Trello card ${quoted(to.card_name, most)}, board ${quoted(to.board_name, most)}, to ${to_another_board ? "ANOTHER" : "the same"} board, ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}${placed(pos)}${name === undefined ? "" : `, as ${quoted(name, most)}`}, ${taking(keep)}: ${SEERS[seenBy(to)]} can see it`,
+      account,
+      card_id
+    )
 );
 
 export const describeMoveCardLive = implementDescription(

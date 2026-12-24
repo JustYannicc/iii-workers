@@ -369,7 +369,7 @@ export const changes: readonly Change[] = [
         name: "Next report",
         pos: "top",
       },
-      line: 'Copy the Trello card "Quarterly report" of the board "Roadmap" to the same board, "Roadmap", list "To do", first, called "Next report", without comments, attachments or members: its members (and a paid Workspace\'s admins) can then see it. As account "work"',
+      line: 'Copy Trello card "Quarterly report", board "Roadmap", to the same board, "Roadmap", list "To do", first, as "Next report", no comments, attachments or members: its members (and a paid Workspace\'s admins) can see it. As account "work" (AbCd1234)',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
