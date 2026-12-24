@@ -48,7 +48,12 @@ const notConfigured = (): never => {
 };
 
 export const adminSignIn = (policy: Policy) => {
+  const { adminCallbackPort: port } = policy;
   if (policy.authorizationEndpoint === undefined) {
+    if (port !== undefined) {
+      // A fixed port without a sign-in to use it is a mistake in the policy.
+      throw new DeniedError(503);
+    }
     // No administrator sign-in configured: administrator routes refuse.
     return {
       configured: false,
@@ -93,9 +98,15 @@ export const adminSignIn = (policy: Policy) => {
     const now = Date.now();
     const state = secret();
     const nonce = secret();
+    // A fixed port overrides the client's. The client compares the address in
+    // the URL and holds that port before it opens the browser.
+    const redirect =
+      port === undefined
+        ? input.redirectUri
+        : `http://127.0.0.1:${port}/callback`;
     pending.set(state, {
       nonce,
-      redirect: input.redirectUri,
+      redirect,
       challenge: input.codeChallenge,
       expires: now + lifetime,
       revision,
@@ -104,7 +115,7 @@ export const adminSignIn = (policy: Policy) => {
     url.search = new URLSearchParams({
       response_type: "code",
       client_id: policy.clientId,
-      redirect_uri: input.redirectUri,
+      redirect_uri: redirect,
       scope: "openid",
       state,
       nonce,

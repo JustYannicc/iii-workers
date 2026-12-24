@@ -22,6 +22,8 @@ const complete = Schema.decodeUnknownSync(
 export const adminFixture = (
   options: {
     transform?: (url: URL) => void;
+    // The port a pool fixes in its Access policy, whatever the command offers.
+    fixedPort?: number;
     startReply?: Response;
     completeReply?: Response;
     lifetime?: number;
@@ -60,6 +62,12 @@ export const adminFixture = (
     const redirect = new URL(
       `https://issuer.example.org/oauth?${params.toString()}`
     );
+    if (options.fixedPort !== undefined) {
+      redirect.searchParams.set(
+        "redirect_uri",
+        `http://127.0.0.1:${options.fixedPort}/callback`
+      );
+    }
     options.transform?.(redirect);
     authorization = redirect.href;
     secrets.push(state, code, authorization);
