@@ -45,6 +45,7 @@ class Store:
         os.makedirs(os.path.join(folder, "backups"), exist_ok=True)
         # Copies a dry run left when the process died in the middle of one; only the worker's own.
         shutil.rmtree(os.path.join(folder, ".scratch"), ignore_errors=True)
+        backup.remove_unfinished(os.path.join(folder, "backups"))
         self.col = Collection(self.path_in(folder))
         self.folder = folder
         self.sync_configured = sync_configured

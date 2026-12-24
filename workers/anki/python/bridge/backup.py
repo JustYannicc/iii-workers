@@ -15,13 +15,26 @@ it makes is in one folder until the backup is whole, so nothing half made is eve
 from __future__ import annotations
 
 import contextlib
+import errno
+import glob
 import os
+import select
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+
+# What a backup's name ends with while it is copied to another disk: no backup to Anki or the worker.
+UNFINISHED = ".unfinished"
+
+
+def remove_unfinished(backups: str) -> None:
+    """Removes what a process that was killed left of a backup it copied to another disk."""
+    for path in glob.glob(os.path.join(glob.escape(backups), "backup-*.colpkg" + UNFINISHED)):
+        with contextlib.suppress(OSError):
+            os.remove(path)
 
 
 def make(collection: str, backups: str, scratch: str) -> None:
@@ -43,12 +56,15 @@ class Bridge(threading.Thread):
     def __init__(self, folder: str) -> None:
         super().__init__(daemon=True)
         self.folder = folder
-        self.gone = False
+
+    @staticmethod
+    def is_gone() -> bool:
+        """Asked of the pipe itself, on which nothing is ever sent: this thread may not have run yet."""
+        return bool(select.select([0], [], [], 0)[0])
 
     def run(self) -> None:
         while os.read(0, 1024):
             pass
-        self.gone = True
         # Anki may be writing a file into it, so once may not be enough; what stays all the same is
         # removed when the collection is opened next.
         for _ in range(100):
@@ -66,7 +82,7 @@ def main(collection: str, backups: str, folder: str) -> None:
         copy_and_back_up(collection, backups, folder)
     finally:
         # What failed because the folder was removed must not end this process before all of it is.
-        if bridge.gone:
+        if bridge.is_gone():
             bridge.join()
         # Nobody may be left to remove it: the bridge can go while this process is ending.
         shutil.rmtree(folder, ignore_errors=True)
@@ -97,13 +113,36 @@ def copy_and_back_up(collection: str, backups: str, folder: str) -> None:
     finally:
         col.close()
     after = set(os.listdir(made))
+    # When the bridge is gone, this folder is being emptied, by the thread or by a new bridge: what is
+    # missing in it then is not what Anki removed.
+    if Bridge.is_gone():
+        sys.exit("the bridge is gone")
     for name in after:
         # A backup made twice in one second has the name of the one before.
         if name not in before or os.path.getsize(os.path.join(made, name)):
-            shutil.move(os.path.join(made, name), os.path.join(backups, name))
+            put(os.path.join(made, name), os.path.join(backups, name))
     for name in before - after:
-        with contextlib.suppress(FileNotFoundError):
+        # As in Anki, one that cannot be removed stays: the new backup is there.
+        try:
             os.remove(os.path.join(backups, name))
+        except OSError as error:
+            print(f"an old backup could not be removed: {error.strerror}", file=sys.stderr)
+
+
+def put(made: str, backup: str) -> None:
+    """Moves a whole backup to its place, where it is never seen half, also on another disk."""
+    try:
+        os.replace(made, backup)
+        return
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+    try:
+        shutil.copyfile(made, backup + UNFINISHED)
+        os.replace(backup + UNFINISHED, backup)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(backup + UNFINISHED)
 
 
 if __name__ == "__main__":
