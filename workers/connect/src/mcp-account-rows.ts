@@ -233,7 +233,7 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
           ...proofFields(
             checks.get(row.server),
             seen(row.server, row.state),
-            whyByHand
+            whyByHand(row.auth)
           ),
         }))
         .toSorted((a, b) => a.server.localeCompare(b.server)),

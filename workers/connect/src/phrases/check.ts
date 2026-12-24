@@ -18,6 +18,12 @@ export const checkPhrases = {
     "{{service}} refused a check of this account. It is asked once more before that counts.",
   "check.unpaid":
     "{{service}} wants this account paid for before it can be used. Sort that out at {{service}}, then check it here.",
+  "check.mcp-refused":
+    "{{service}} knows this account but doesn't allow what is needed with it. Sign in again and allow that access.",
+  "check.mcp-unpaid":
+    "{{service}} wants this account paid for before it can be used. Sort that out at {{service}}.",
+  "check.server-key-refused":
+    "This server takes the saved key but doesn't allow what is needed with it. Change the key in its settings to one that has that access.",
   "check.server-refused":
     "This server takes the sign-in but doesn't allow what it needs. Sign in again and allow that access.",
   "check.server-unpaid":

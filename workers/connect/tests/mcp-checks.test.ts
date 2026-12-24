@@ -22,6 +22,7 @@ import {
   mcpLoginChangedLive,
   mcpRound,
   mcpSigningIn,
+  whyByHand,
 } from "../src/mcp-checks.ts";
 import { fingerprintOf } from "../src/testing/mcp-client.ts";
 import type { StandInServer } from "../src/testing/mcp-client.ts";
@@ -1169,6 +1170,36 @@ test("an entry set up by hand is checked the same way, by the row the page shows
       Object.assign(world.native.servers[0] ?? {}, { state: "needs_login" });
       yield* mcpRound();
       assert.deepEqual(yield* mcpChecks.list, []);
+    }),
+    world
+  );
+});
+
+test("what a refusal says is something its row offers", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* words() {
+      yield* added(world, "work");
+      const said = [];
+      for (const refusal of ["refused", "unpaid"] as const) {
+        yield* mcpChecks.set("cloudflare-work", {
+          refusal,
+          server: "cloudflare-work",
+          since: 0,
+        });
+        said.push((yield* rowOf("work")).last_error);
+      }
+      // It has no key, and Check now is there only while it is connected.
+      assert.deepEqual(said, [
+        "Cloudflare knows this account but doesn't allow what is needed with it. Sign in again and allow that access.",
+        "Cloudflare wants this account paid for before it can be used. Sort that out at Cloudflare.",
+      ]);
+      assert.match(whyByHand("oauth")("refused").text, /Sign in again/u);
+      for (const auth of ["bearer", "client_credentials", "header"] as const) {
+        const { text } = whyByHand(auth)("refused");
+        assert.match(text, /in its settings/u);
+        assert.doesNotMatch(text, /sign/iu);
+      }
     }),
     world
   );

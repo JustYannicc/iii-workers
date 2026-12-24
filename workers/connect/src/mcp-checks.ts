@@ -15,7 +15,7 @@ import {
   mcpAccountsCheck,
   mcpLoginChanged,
 } from "./contracts.ts";
-import type { McpAccountState, McpProof } from "./contracts.ts";
+import type { McpAccountState, McpManualAuth, McpProof } from "./contracts.ts";
 import { mcpService } from "./mcp-account-records.ts";
 import { refused } from "./mcp-client-calls.ts";
 import { inventory, seenNow } from "./mcp-inventory.ts";
@@ -644,13 +644,20 @@ export const checkMcpAccounts = Effect.gen(function* checkMcpAccounts() {
 /** The sentence for a declared service's account, which has a name to say. */
 export const whyAt =
   (service: Parameters<typeof nameOf>[0]) => (refusal: "refused" | "unpaid") =>
-    say(refusal === "unpaid" ? "check.unpaid" : "check.refused", {
+    say(refusal === "unpaid" ? "check.mcp-unpaid" : "check.mcp-refused", {
       service: nameOf(service),
     });
 
-/** The same for an entry set up by hand, which has none registered. */
-export const whyByHand = (refusal: "refused" | "unpaid") =>
-  say(refusal === "unpaid" ? "check.server-unpaid" : "check.server-refused");
+/** The same for an entry set up by hand, which has none registered and may have a key in its settings. */
+export const whyByHand =
+  (auth: typeof McpManualAuth.Type) => (refusal: "refused" | "unpaid") => {
+    if (refusal === "unpaid") {
+      return say("check.server-unpaid");
+    }
+    return say(
+      auth === "oauth" ? "check.server-refused" : "check.server-key-refused"
+    );
+  };
 
 export const mcpAccountsCheckLive = implement(mcpAccountsCheck, (input) =>
   Effect.gen(function* checkNow() {
