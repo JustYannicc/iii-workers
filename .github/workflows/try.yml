@@ -1,0 +1,100 @@
+name: The nightly clean-up, tried with made-up chats
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 86589c4f952d1a61e13d1705fb98e9ee2193c46b
+  # A run of this workflow that built the workers of COMMIT already; empty builds them.
+  BUILT_BY: ""
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [session-manager, harness, approval-gate, cron, state, queue, context-manager, iii-directory]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        if: env.BUILT_BY == ''
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build ${{ matrix.worker }}
+        if: env.BUILT_BY == ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          npm install -g pnpm@11.13.1
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$RUNNER_TEMP/bin" ${{ matrix.worker }}
+          sha256sum "$RUNNER_TEMP/bin/${{ matrix.worker }}"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: env.BUILT_BY == ''
+        with:
+          name: worker-${{ matrix.worker }}
+          path: ${{ runner.temp }}/bin/${{ matrix.worker }}
+          retention-days: 3
+          if-no-files-found: error
+  try:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: worker-*
+          path: ${{ runner.temp }}/bin
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILT_BY || github.run_id }}
+      - name: Install the engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          iii --version
+          npm install --prefix try --no-save --no-audit --no-fund iii-sdk@0.28.0
+          chmod +x "$RUNNER_TEMP"/bin/* && sha256sum "$RUNNER_TEMP"/bin/*
+          df -h / | tail -1; nproc; free -g | head -2
+      - name: Try it
+        timeout-minutes: 35
+        env:
+          III_TELEMETRY_ENABLED: "false"
+        run: |
+          sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true
+          export TRY_ROOT="$RUNNER_TEMP/try" TRY_BIN="$RUNNER_TEMP/bin"
+          mkdir -p "$TRY_ROOT"
+          set -o pipefail
+          node try/try.mjs 2>&1 | tee "$TRY_ROOT/try.txt"
+      - name: Set the clock right again
+        if: always()
+        run: sudo systemctl start chrony 2>/dev/null; sudo chronyc -a makestep || true; date -u
+      - name: The ends of the logs
+        if: failure()
+        run: |
+          for log in "$RUNNER_TEMP"/try/logs/*.log; do echo "==== $log"; tail -n 60 "$log" | cut -c1-600; done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: logs
+          path: |
+            ${{ runner.temp }}/try/logs
+            ${{ runner.temp }}/try/try.txt
+          retention-days: 3
