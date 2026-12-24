@@ -7,7 +7,9 @@ import { accountWords } from "./account-words.ts";
 import {
   canReconnect,
   cantCheck,
+  declaredAccountLine,
   declaredStanding,
+  takesNoKey,
   vouched,
   waitsOnPage,
 } from "./declared.ts";
@@ -151,6 +153,55 @@ export const appOf = (
   const own = clients.filter(({ accounts }) => accounts.includes(row.account));
   const [app, another] = own.length > 0 ? own : clients;
   return another === undefined ? app : undefined;
+};
+
+/** Where the client secret an account's app lost can be given again. */
+export type SecretPlace =
+  /** In the form of that app. */
+  | { readonly at: "app"; readonly app: OAuthApp }
+  /** Signing in again, which asks for an app first: none is left. */
+  | { readonly at: "sign-in" }
+  /** Among the OAuth apps, under a service's name: which of them it was is not known here. */
+  | { readonly at: "apps"; readonly of: string };
+
+/**
+ * Where to give the client secret an account waits for, if that is what it needs. None where
+ * something else keeps it from being used, or where nothing true can be said of where.
+ */
+export const secretPlace = (
+  suite: SuiteRow,
+  row: AccountRow
+): SecretPlace | undefined => {
+  if (
+    row.trouble !== "app_secret_missing" ||
+    row.siteBlocked === true ||
+    row.renewalBlocked === true ||
+    suite.notYet !== undefined ||
+    cantCheck(suite, row) ||
+    // Its row says what a declared one waits for first, such as to be allowed.
+    (!row.needsPerson && declaredAccountLine(suite, row) !== undefined)
+  ) {
+    return;
+  }
+  const app = appOf(suite, row);
+  if (app !== undefined) {
+    return { app, at: "app" };
+  }
+  if (suite.appSetupOn !== undefined) {
+    return { at: "apps", of: suite.appSetupOn };
+  }
+  if (
+    suite.needsApp !== undefined &&
+    suite.cannotStart === undefined &&
+    row.unconfirmed === undefined &&
+    !takesNoKey(suite)
+  ) {
+    return { at: "sign-in" };
+  }
+  // One that needs a sign-in can go through another app then.
+  return suite.clients === undefined || row.needsPerson
+    ? undefined
+    : { at: "apps", of: suite.name };
 };
 
 /** Said where none of what an account has on can be signed in now, and no other is asked for. */

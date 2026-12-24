@@ -4,7 +4,7 @@
 import { cantCheck } from "./declared.ts";
 import { endsLines } from "./ends-words.ts";
 import type { EndsAccount, Wants } from "./ends-words.ts";
-import { accountTitle } from "./look.ts";
+import { accountTitle, secretPlace } from "./look.ts";
 import {
   actsOn,
   chosenTitle,
@@ -18,7 +18,6 @@ import { FIX_WORDS } from "./one-flow/status.ts";
 import type { ServiceRow } from "./service-list.ts";
 import { accountCalled, IDLE, inProgress } from "./steps.ts";
 import type { Phase, StepAccountRow, StepRow } from "./steps.ts";
-import { proven } from "./suites.ts";
 import type { Account, AccountRow, Mutable, SuiteRow } from "./suites.ts";
 import type { Waiting } from "./waiting.ts";
 
@@ -30,6 +29,8 @@ export type ListedEnd = { readonly shown: EndsAccount } & (
       readonly row: AccountRow;
       /** A sign-in of the suite is being checked: its rows start no other meanwhile. */
       readonly checking: boolean;
+      /** Its button opens the form of its OAuth app, which its row's own does not. */
+      readonly opensForm: boolean;
     }
   | {
       readonly from: "step";
@@ -71,33 +72,28 @@ const isStuck = (suite: SuiteRow, row: AccountRow): boolean =>
  * gone is listed too: nothing but the secret renews it, so it stops by itself.
  */
 const wantsOf = (suite: SuiteRow, row: AccountRow): Wants | undefined => {
-  if (isStuck(suite, row)) {
-    return;
-  }
-  if (row.trouble !== "app_secret_missing") {
-    return row.proof === "unpaid" && !row.needsPerson
+  const place = secretPlace(suite, row);
+  if (place === undefined) {
+    return row.proof === "unpaid" && !row.needsPerson && !isStuck(suite, row)
       ? { what: "payment" }
       : undefined;
   }
-  const wants: Mutable<Extract<Wants, { what: "secret" }>> = { what: "secret" };
-  // Its row's own button, where that opens the app's form.
-  const { fix } = statusFrom(suite, row);
-  if (
-    fix?.does === "app" ||
-    (fix?.does === "sign-in" && suite.needsApp !== undefined)
-  ) {
-    wants.button = FIX_WORDS[fix.does];
-  } else if (suite.appSetupOn !== undefined) {
-    wants.on = suite.appSetupOn;
-  } else if (row.needsPerson) {
-    // Which app it was is not known: a new sign-in can go through another.
-    return;
-  }
-  if (proven(row) && !row.needsPerson) {
+  const wants: Mutable<Extract<Wants, { what: "secret" }>> = {
+    give:
+      place.at === "apps" ? { on: place.of } : { button: FIX_WORDS[place.at] },
+    what: "secret",
+  };
+  // As its row says it: one that waits for something else as well is an error there.
+  if (statusFrom(suite, row).state === "connected") {
     wants.works = true;
   }
   return wants;
 };
+
+/** Whether the list opens the app's form itself: the row's own button asks for something else. */
+const opensForm = (suite: SuiteRow, row: AccountRow): boolean =>
+  secretPlace(suite, row)?.at === "app" &&
+  statusFrom(suite, row).fix?.does !== "app";
 
 const ofSuite = (
   suite: SuiteRow,
@@ -109,6 +105,7 @@ const ofSuite = (
   return suite.accounts.map((row) => ({
     checking,
     from: "suite",
+    opensForm: opensForm(suite, row),
     row,
     shown: {
       account: row.account,

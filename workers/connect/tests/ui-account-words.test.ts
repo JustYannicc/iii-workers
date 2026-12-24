@@ -14,7 +14,9 @@ import { tokenStorePhrases } from "../src/phrases/token-store.ts";
 import { webAccountsPhrases } from "../src/phrases/web-accounts.ts";
 import { troubleOf } from "../src/proof.ts";
 import { cantCheck, canReconnect } from "../ui/src/declared.ts";
-import { canCheckNow, needsAttention, noteOf } from "../ui/src/look.ts";
+import { listedEnds } from "../ui/src/ends-accounts.ts";
+import { endsLines } from "../ui/src/ends-words.ts";
+import { appOf, canCheckNow, needsAttention, noteOf } from "../ui/src/look.ts";
 import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
 import { STATE_WORDS, workedWords } from "../ui/src/one-flow/status.ts";
 import { suitesOf } from "../ui/src/suites.ts";
@@ -446,6 +448,104 @@ test.each([
     );
     assert.ok(suite);
     assert.equal(needsAttention(suite), needs);
+  }
+);
+
+/** The apps an account may have been signed in through, as connect lists them. */
+const { client_id: _appId, client_ref: _appRef, ...noApp } = app;
+const other = { ...app, client_ref: "other", default: false, name: "Other" };
+const bound = { accounts_bound: ["exa"] };
+const APPS = {
+  "its app": [{ ...app, ...bound }],
+  "no app any more": [{ ...noApp, state: "needed" }],
+  "no app to speak of": [],
+  "one of two, not known which": [app, other],
+  "two of one name": [
+    { ...app, ...bound },
+    { ...other, ...bound },
+  ],
+} satisfies Readonly<Record<string, readonly ClientEntry[]>>;
+/** What else can be so of an account whose app lost its secret. */
+const BESIDE: readonly Partial<Account>[] = [
+  {},
+  { inputs_asked: [{ input: "exa:password" }] },
+  { delivery_pending: true },
+  { services: [] },
+  { site_blocked: true },
+  { not_confirmed: true, status: "needs_sign_in" },
+];
+const REVIEWED = { ...declared, review_accounts: [{ account: "exa" }] };
+const KINDS_OF_ROWS = {
+  ...KINDS,
+  "a declared sign-in": { entry: { ...signedIn, declared } },
+  "a declared sign-in not allowed yet": {
+    entry: { ...signedIn, declared: REVIEWED },
+  },
+  "a declared sign-in whose key can't be read": {
+    entry: { ...signedIn, declared: { ...declared, kept_unreadable: true } },
+  },
+} satisfies Readonly<Record<string, Kind>>;
+
+test.each(
+  Object.entries(KINDS_OF_ROWS).flatMap(([kind, { entry }]) =>
+    Object.entries<readonly ClientEntry[]>(APPS).map(
+      ([apps, clients]) => [kind, apps, entry, clients] as const
+    )
+  )
+)(
+  "every line that asks for %s's secret, with %s, has the button for it or says where",
+  (_kind, _apps, entry, clients) => {
+    const wrong = new Set<string>();
+    const withInput = {
+      ...entry,
+      inputs: [
+        {
+          kind: "text" as const,
+          label: "Password",
+          name: "password",
+          purpose: "Only for one thing.",
+        },
+      ],
+    };
+    for (const state of [...STATES, { status: "needs_sign_in" as const }]) {
+      for (const beside of BESIDE) {
+        const account: Account = {
+          ...ACCEPTED,
+          ...state,
+          ...beside,
+          trouble: "app_secret_missing",
+        };
+        const suites = [...suitesOf([withInput], [account], clients)];
+        const [suite] = suites;
+        const [row] = suite?.accounts ?? [];
+        assert.ok(suite && row);
+        const all = listedEnds(
+          [{ apps: [], mcp: [], name: "Exa", steps: [], suites, unserved: [] }],
+          { accounts: [account], phases: {}, waiting: [] }
+        );
+        const [line] = endsLines(all.map(({ shown: ends }) => ends));
+        const [listed] = accountsFrom(suite);
+        assert.ok(listed);
+        const { state: said } = listed.status;
+        if (line?.text.includes("client secret") !== true) {
+          continue;
+        }
+        const leads =
+          (line.button === "Give the secret" &&
+            appOf(suite, row) !== undefined) ||
+          (line.button === "Sign in again" && suite.needsApp !== undefined) ||
+          (line.button === undefined &&
+            suite.clients !== undefined &&
+            line.text.endsWith(" Give it for Exa, under OAuth apps."));
+        if (!leads) {
+          wrong.add(`${line.text} [${line.button ?? "no button"}]`);
+        }
+        if (line.text.includes("works for now") && said !== "connected") {
+          wrong.add(`${line.text} (its row: ${said ?? "no state"})`);
+        }
+      }
+    }
+    assert.deepEqual([...wrong], []);
   }
 );
 

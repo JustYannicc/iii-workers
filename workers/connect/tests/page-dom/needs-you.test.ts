@@ -596,6 +596,83 @@ test.each<{
   }
 );
 
+test("Give the secret opens the app's form where the row's own button asks for something else first", async () => {
+  const page = await mounted({
+    accounts: [
+      home("music", {
+        ...lostSecret,
+        inputs_asked: [{ input: "music:password" }],
+        proof: "proved",
+      }),
+    ],
+    clients: [appOf("music")],
+    services: [
+      {
+        ...service("music", "Music", "sign_in"),
+        inputs: [
+          {
+            kind: "text",
+            label: "Password",
+            name: "password",
+            purpose: "Only for shared lists.",
+          },
+        ],
+      },
+    ],
+  });
+  await page.listed(1);
+  // Its row is an error now, so it is not said to work.
+  assert.deepEqual(page.lines(), [
+    "Music (home) needs its app's client secret again.",
+  ]);
+  page.button("Give it: home");
+  await page.press(page.inBlock("Give the secret"));
+  assert.match(form() ?? "no dialog", /^Edit Work/u);
+  // Once the moment a second click is blocked for is over.
+  await vi.waitFor(async () => {
+    if (dialogNow() !== undefined) {
+      await pressInDialog("Cancel");
+    }
+    assert.equal(form(), undefined);
+  });
+});
+
+test("where nobody knows which of two apps lost its secret, the line says where they are", async () => {
+  const page = await mounted({
+    accounts: [home("music", { ...lostSecret, proof: "proved" })],
+    clients: [
+      appOf("music"),
+      { ...appOf("music"), client_ref: "other", default: false, name: "Other" },
+    ],
+    services: music,
+  });
+  await page.listed(1);
+  assert.deepEqual(page.lines(), [
+    "Music (home) works for now, but needs its app's client secret again. Give it for Music, under OAuth apps.",
+  ]);
+  assert.equal(page.block()?.querySelectorAll("li button").length, 1);
+});
+
+test("an account nothing may use yet is not said to work for now", async () => {
+  const page = await mounted({
+    accounts: [
+      home("music", { ...lostSecret, proof: "proved" }),
+      home("search"),
+    ],
+    clients: [appOf("music")],
+    services: [
+      {
+        ...service("music", "Music", "sign_in"),
+        declared: { ...declared, review_accounts: [{ account: "home" }] },
+      },
+      ...search,
+    ],
+  });
+  await page.listed(1);
+  assert.deepEqual(page.lines(), ["Search (home) needs a new key."]);
+  assert.match(page.container.textContent, /until you allow it/u);
+});
+
 test("an account whose app is gone altogether leads to the form for an app", async () => {
   const { client_id: _id, client_ref: _ref, ...none } = appOf("music");
   const page = await mounted({
