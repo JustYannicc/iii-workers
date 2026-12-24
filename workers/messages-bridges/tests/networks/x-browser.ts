@@ -524,6 +524,8 @@ export const xBrowser = async ({
     implement(handOverStart, (input) =>
       Effect.gen(function* starting() {
         started.push(input);
+        // Every hand-over has an id of its own.
+        status = { id: `hand-over-${started.length}`, state: "waiting" };
         if (
           opens !== "tab" &&
           opens !== "UnknownSite" &&

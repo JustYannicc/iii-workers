@@ -342,6 +342,10 @@ test("the worker starts its sign-in sweep and its looks at the connections", () 
     entry,
     /runMain\(\s*Layer\.mergeAll\([^)]+\)[^)]*\bwatchingHealth\s*,/u
   );
+  assert.match(
+    entry,
+    /runMain\(\s*Layer\.mergeAll\([^)]+\)[^)]*\bwatchingTabs\s*,/u
+  );
 });
 
 test("fresh settings give abandoned hand-overs 24 hours", () => {

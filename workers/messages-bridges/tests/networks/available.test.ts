@@ -180,10 +180,10 @@ const ask = async (world: Partial<World>, service = X, network = "twitter") => {
   );
   const started = Date.now();
   const answer = await Effect.runPromise(
-    (left === undefined ? Effect.void : sessionReached("earlier", left)).pipe(
-      Effect.andThen(call(available, { service })),
-      Effect.provide(served)
-    )
+    (left === undefined
+      ? Effect.void
+      : sessionReached("tab", "earlier", left)
+    ).pipe(Effect.andThen(call(available, { service })), Effect.provide(served))
   );
   return { answer, took: Date.now() - started };
 };

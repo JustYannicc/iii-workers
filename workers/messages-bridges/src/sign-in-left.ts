@@ -1,10 +1,11 @@
 // The browser sign-ins that got as far as the network's own session and then did not finish: a PIN
-// nobody typed, a network that refused what the tab handed over. The bridge stops such a login on
-// this machine only, and its tab is closed, so the network may go on listing that session. iii does
-// not end it: a network such as X may suspend an account for scripting its website. The person is
-// told instead, on connect's row, for a day. Kept in iii's state by sign-in from the moment the
-// session was handed over until a name keeps the login, so a restart in between still says so: the
-// time and the network only, never a cookie.
+// nobody typed, a tab left just as it was read, a network that refused what the tab handed over.
+// The bridge stops such a login on this machine only, and its tab is closed, so the network may go
+// on listing that session. iii does not end it: a network such as X may suspend an account for
+// scripting its website. The person is told instead, on connect's row, for a day. Kept in iii's
+// state by the tab's hand-over from the moment the session was there until a name keeps the login
+// it became, so a restart in between still says so: the time, the network and two ids of this
+// machine's own, never a cookie.
 import { Clock, Effect, Option, Schema } from "effect";
 import { call, saidOnce } from "iii-effect";
 import { stateList, stateSet, stateTake } from "iii-effect/state";
@@ -14,31 +15,44 @@ const SCOPE = "messages-bridges-sessions-left";
 /** How long the row says it: long enough to be read, and never for good, since iii cannot see it end. */
 const SAID_FOR_MS = 86_400_000;
 
+/** How long a sign-in waits for iii's state here: the note is worth no more. */
+const STATE_WITHIN = "2 seconds";
+
 const Left = Schema.Struct({
   at: Schema.Int,
+  hand_over: Schema.String,
   network: Schema.String,
   sign_in: Schema.String,
 });
 
-/** The network's session reached the bridge: it is left there unless this sign-in is kept. */
-export const sessionReached = (signIn: string, network: string) =>
+/**
+ * A tab of a sign-in had the network's session: it is left there unless the login it becomes is
+ * kept. Whether iii's state took that.
+ */
+export const sessionReached = (
+  handOver: string,
+  signIn: string,
+  network: string
+) =>
   Clock.currentTimeMillis.pipe(
     Effect.flatMap((at) =>
       call(stateSet, {
-        key: signIn,
+        key: handOver,
         scope: SCOPE,
-        value: { at, network, sign_in: signIn },
+        value: { at, hand_over: handOver, network, sign_in: signIn },
       })
     ),
+    Effect.timeout(STATE_WITHIN),
     saidOnce("messages-bridges noting a session a sign-in reached", {
       say: "kind",
     }),
-    Effect.asVoid
+    Effect.map(Option.isSome)
   );
 
-/** The sign-in was kept, or was said long enough: nothing of it is left to say. */
-export const sessionSettled = (signIn: string) =>
-  call(stateTake, { key: signIn, scope: SCOPE }).pipe(
+/** The session is in use by a kept login, or was said long enough: nothing of it is left to say. */
+export const sessionSettled = (handOver: string) =>
+  call(stateTake, { key: handOver, scope: SCOPE }).pipe(
+    Effect.timeout(STATE_WITHIN),
     saidOnce("messages-bridges forgetting a session a sign-in reached", {
       say: "kind",
     }),
@@ -70,9 +84,9 @@ export const isLeft = (network: string, goesOn: (signIn: string) => boolean) =>
 export const forgetOldLeft = Effect.gen(function* forgetting() {
   const now = yield* Clock.currentTimeMillis;
   const left = yield* allLeft;
-  for (const { at, sign_in } of left) {
+  for (const { at, hand_over } of left) {
     if (now - at >= SAID_FOR_MS) {
-      yield* sessionSettled(sign_in);
+      yield* sessionSettled(hand_over);
     }
   }
 }).pipe(

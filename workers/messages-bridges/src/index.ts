@@ -10,7 +10,7 @@ import { watchingHealth } from "./health.ts";
 import { machineLayer } from "./machine.ts";
 import { registered } from "./registration.ts";
 import { settings } from "./settings.ts";
-import { sweeping } from "./sign-in-registry.ts";
+import { sweeping, watchingTabs } from "./sign-in-registry.ts";
 import { sitesRegistered } from "./sites.ts";
 
 // It reaches the homeserver and the bridges on this machine's loopback, with the tokens named in
@@ -29,6 +29,7 @@ runMain(
     events,
     sweeping,
     watchingHealth,
+    watchingTabs,
     registered,
     sitesRegistered
   ).pipe(

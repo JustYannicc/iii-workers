@@ -4,16 +4,27 @@ import assert from "node:assert/strict";
 
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { eventText } from "iii-effect";
+import { call, eventText } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { test, vi } from "vitest";
 
 import { plain } from "../../../connect/src/steps-words.ts";
+import { notingReached } from "../../src/sign-in-browser.ts";
 import { isLeft } from "../../src/sign-in-left.ts";
-import { goesOn } from "../../src/sign-in-registry.ts";
+import { goesOn, lookAtTabs, signInFor } from "../../src/sign-in-registry.ts";
 import { X_SESSION_LEFT } from "../../src/sign-in-words.ts";
-import { COOKIE_MARKER, COOKIES, PIN, row, xBrowser } from "./x-browser.ts";
+import {
+  COOKIE_MARKER,
+  COOKIES,
+  LOGIN,
+  PIN,
+  row,
+  xBrowser,
+} from "./x-browser.ts";
 
 const HOUR = 3_600_000;
+/** Where the worker keeps which login a name has (sign-in-state.ts). */
+const KEPT_SCOPE = "messages-bridges-accounts";
 
 type X = Awaited<ReturnType<typeof xBrowser>>;
 
@@ -120,4 +131,78 @@ test("a worker that restarts at the PIN question still says it, for a day", asyn
   assert.equal(await at(25), false);
   // Forgotten for good, not only left out.
   assert.equal(await at(0), false);
+});
+
+test.each([
+  "the tab left the site's sign-in page before cookies were sent",
+  "missing or ambiguous cookie fields: ct0",
+  "the bridge could not be reached",
+])(
+  "a tab that had signed in at X leaves a session even where it ended with: %s",
+  async (reason) => {
+    const x = await xBrowser();
+    const first = await x.advance(row);
+    assert.ok("browser" in first);
+    x.web.settle({ id: "hand-over-1", reason, state: "refused" });
+    const ended = await x.advance({ ...row, sign_in_id: first.sign_in_id });
+    assert.ok("refused" in ended);
+    assert.equal(await says(x), true);
+  }
+);
+
+test("a sign-in as an account connected here already goes on with this very session, so nothing says to end it", async () => {
+  const x = await xBrowser();
+  await x.run(
+    call(stateSet, {
+      key: `${row.service}/work`,
+      scope: KEPT_SCOPE,
+      value: { login: LOGIN, network: "twitter" },
+    })
+  );
+  const { id, next } = await throughTheTab(x);
+  assert.ok("ask" in next);
+  const ended = await x.advance({
+    ...row,
+    input: { pin: PIN },
+    sign_in_id: id,
+  });
+  assert.ok("refused" in ended);
+  assert.match(ended.refused.why, /already connected here/u);
+  assert.equal(await says(x), false);
+});
+
+test("a tab finished after connect's page was closed is known before web-sessions forgets it", async () => {
+  const x = await xBrowser();
+  const first = await x.advance(row);
+  assert.ok("browser" in first);
+  await x.run(lookAtTabs);
+  const sign = signInFor(first.sign_in_id);
+  assert.ok(sign !== undefined);
+  assert.equal(sign.reached, undefined);
+  await x.web.submit();
+  await x.run(lookAtTabs);
+  x.web.vanish();
+  // Still held, so it might go on; once nobody can finish it any more, it is said without a sweep.
+  assert.equal(await says(x), false);
+  Object.assign(sign, { startedAt: Date.now() - HOUR });
+  assert.equal(await says(x), true);
+});
+
+test("a second tab of one sign-in leaves the first one's session, though the login is kept", async () => {
+  const x = await xBrowser();
+  const { id, next } = await throughTheTab(x);
+  assert.ok("ask" in next);
+  const sign = signInFor(id);
+  assert.ok(sign !== undefined);
+  // The bridge asked for its cookies again, and another tab brought them.
+  await x.run(
+    notingReached(
+      sign,
+      { id: "hand-over-2", signIn: id },
+      { id: "hand-over-2", state: "submitted" }
+    )
+  );
+  const done = await x.advance({ ...row, input: { pin: PIN }, sign_in_id: id });
+  assert.ok("done" in done);
+  assert.equal(await says(x), true);
 });
