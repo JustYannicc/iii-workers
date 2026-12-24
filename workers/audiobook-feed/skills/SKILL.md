@@ -14,10 +14,10 @@ A book copied from Audible is one episode with its chapters inside; a book broug
 
 - A person wants a book in their podcast app: `audiobook-feed::books::add` with its ASIN and `marketplace` (both from `audible::library::list`), then give them the `feed` address once `status` is `ready`, and tell them to mint its token themselves (`iii call audiobook-feed::feeds::mint asin=<asin>`): agents are denied minting, and a token is never asked for, repeated or guessed. An agent's call may wait for the person's yes, each call again too. A long book answers `copying` for minutes: call again with the same input, or let the scheduled sync finish it and read `audiobook-feed::books::list`.
 - A person asks for their feeds or what is in them: `audiobook-feed::books::list`; `library_feed` has every ready book.
-- A person wants a book gone from the feeds: `audiobook-feed::books::remove`; `delete_files: true` also deletes its copy.
-- Audio already in storage (brought over from another server): `audiobook-feed::books::import` with its files in order.
+- A person wants a book gone from the feeds: `audiobook-feed::books::remove`. Its files stay in storage, and `audiobook-feed::books::add` puts it in again as it was while they are there, until another copy or import replaces it. For an imported book leave `account` out.
+- Audio already in storage (brought over from another server): `audiobook-feed::books::import` with its files in order. `OtherBucket` means the files are in a bucket the person has not named for imports (setting `importBuckets`): tell them.
 - A book shows `failed`: its `reason` says why; the next sync tries again within the hour.
-- A person thinks a feed's token leaked: `audiobook-feed::feeds::revoke` (with its `asin`, or none for the library), then they mint a new one.
+- A person thinks a feed's token leaked: tell them to run `iii call audiobook-feed::feeds::mint` themselves (with its `asin`, or none for the library), which replaces the token, or `audiobook-feed::feeds::revoke` to close the feed; both are denied to agents. Every app that uses the feed needs the new token.
 
 ## Boundaries
 
@@ -28,10 +28,10 @@ A book copied from Audible is one episode with its chapters inside; a book broug
 ## Functions
 
 - `audiobook-feed::books::list` — the books in the feeds, their state and feed addresses
-- `audiobook-feed::books::add` — copy one owned book into the feeds
-- `audiobook-feed::books::remove` — take a book out of the feeds, optionally deleting its copy
-- `audiobook-feed::books::import` — put audio already in storage into the feeds
+- `audiobook-feed::books::add` — copy one owned book into the feeds, or put one back that was taken out
+- `audiobook-feed::books::remove` — take a book out of the feeds; its files stay
+- `audiobook-feed::books::import` — put audio already in storage into the feeds, as a book that is not there yet
 - `audiobook-feed::sync` — copy what is due now: books under way, failed ones, and with copy all the rest
 - `audiobook-feed::on-new-book` — observes `audible::on-purchase` to copy a new book at once; not for agents
 - `audiobook-feed::feeds::mint` — a new token for one feed, shown once; for the person, denied to agents
-- `audiobook-feed::feeds::revoke` — close one feed until a new token is minted
+- `audiobook-feed::feeds::revoke` — close one feed until a new token is minted; for the person, denied to agents

@@ -1,12 +1,14 @@
 # Agent permissions for the audiobook-feed worker. First match wins.
 #
 # Listing the books changes nothing, so an agent may call it; its answer holds no token.
-# audiobook-feed::feeds::mint returns a feed's token: it is for the person, and denied to agents.
-# Revoking a token closes a feed: it needs approval.
+# audiobook-feed::feeds::mint returns a feed's token and ends the one before, for every app that uses
+# it: it is for the person, and denied to agents.
+# Revoking one closes the feed until the person mints another: theirs too, and denied to agents.
 # Adding a book downloads it from Audible into storage, and a sync can start several such
 # downloads: both are left out, so an agent's copy waits for the person's yes. The schedule's sync
 # and the copy of a new purchase run on the person's own copy setting, outside the gate. Taking a
-# book out (and deleting its files) and importing files are left out, so they need approval.
+# book out keeps its files and what the feeds had of it, and importing takes a book that is not there
+# yet, only from the buckets the importBuckets setting names, so an agent may do both.
 # audiobook-feed::on-config-change is the settings reload hook
 # and audiobook-feed::on-new-book the observer of audible::on-purchase: agents may call neither,
 # and on-new-book itself acts only on its own observer's activation, so a direct call copies nothing.
@@ -20,6 +22,9 @@ rules:
   - "!audiobook-feed::on-config-change"
   - "!audiobook-feed::on-new-book"
   - "!audiobook-feed::feeds::mint"
+  - "!audiobook-feed::feeds::revoke"
   - audiobook-feed::books::list
+  - audiobook-feed::books::import
+  - audiobook-feed::books::remove
   # audiobook-feed::books::add and audiobook-feed::sync are left out on purpose: an agent's copy
   # waits for the person's yes at the gate.
