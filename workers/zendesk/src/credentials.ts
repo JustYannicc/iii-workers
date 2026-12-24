@@ -5,6 +5,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import {
+  dayOf,
   deleteApiToken,
   deleteOAuthClient,
   listApiTokens,
@@ -22,8 +23,12 @@ import { service } from "./service.ts";
 const read = <A>(
   account: string | undefined,
   path: string,
-  schema: Schema.Codec<A, unknown>
-) => service.send({ account, method: "GET", path }).pipe(service.as(schema));
+  schema: Schema.Codec<A, unknown>,
+  query?: Readonly<Record<string, string>>
+) =>
+  service
+    .send({ account, method: "GET", path, query })
+    .pipe(service.as(schema));
 
 /** Delete one credential by its id, at `path` (a template of `{id}`). */
 const remove = (account: string | undefined, path: string, id: number) =>
@@ -38,47 +43,57 @@ const ApiTokens = Schema.Struct({
   api_tokens: Schema.Array(
     Schema.Struct({
       active: maybe(Schema.Boolean),
+      assigned_user_id: maybe(Schema.Int),
       created_at: Schema.String,
       description: maybe(Schema.String),
       id: Schema.Int,
+      last_used: maybe(Schema.String),
+      user_email: maybe(Schema.String),
+      user_name: maybe(Schema.String),
     })
   ),
 });
+type ApiToken = (typeof ApiTokens.Type)["api_tokens"][number];
+
+/** Every API token of the account, with who made each. */
+const apiTokens = (account: string | undefined) =>
+  read(account, "/api/v2/api_tokens.json", ApiTokens, {
+    include_users: "true",
+  }).pipe(Effect.map(({ api_tokens: tokens }) => tokens));
+
+/** Who made a token, or null when Zendesk names nobody. */
+const makerOf = ({ user_email: email, user_name: name }: ApiToken) =>
+  [email, name].find((one) => (one ?? "") !== "") ?? null;
 
 export const listApiTokensLive = implement(listApiTokens, ({ account }) =>
-  read(account, "/api/v2/api_tokens.json", ApiTokens).pipe(
-    Effect.map(({ api_tokens: tokens }) => ({
+  apiTokens(account).pipe(
+    Effect.map((tokens) => ({
       tokens: tokens.map((raw) => ({
         active: raw.active ?? true,
+        assigned_user_id: raw.assigned_user_id ?? null,
         created_at: raw.created_at,
         description: raw.description ?? "",
         id: raw.id,
+        last_used_at: raw.last_used ?? null,
+        made_by: makerOf(raw),
       })),
     }))
   )
 );
 
-/** The API token of an id is the one the person read. */
-const isApiToken = Effect.fnUntraced(function* isApiToken(input: {
+/** The API token of an id, called what the person read. */
+const apiTokenNow = Effect.fnUntraced(function* apiTokenNow(input: {
   readonly account?: string | undefined;
-  readonly created_now?: string;
   readonly description_now: string;
   readonly id: number;
 }) {
-  const { api_tokens: all } = yield* read(
-    input.account,
-    "/api/v2/api_tokens.json",
-    ApiTokens
-  );
+  const all = yield* apiTokens(input.account);
   const now = all.find(({ id }) => id === input.id);
   if (now === undefined) {
     return yield* notFound("API token");
   }
-  return yield* heldTo(
-    "API token",
-    (now.description ?? "") === input.description_now &&
-      (input.created_now ?? now.created_at) === now.created_at
-  );
+  yield* heldTo("API token", (now.description ?? "") === input.description_now);
+  return now;
 });
 
 // Zendesk removes only a token that is off: an active one is turned off first.
@@ -86,7 +101,24 @@ export const deleteApiTokenLive = implement(deleteApiToken, (input) =>
   Effect.gen(function* deleteApiTokenHandler() {
     yield* requirePersonApproval(deleteApiToken);
     const { account, id } = input;
-    yield* isApiToken(input);
+    const now = yield* apiTokenNow(input);
+    if (now.last_used === undefined) {
+      // Not said is not never.
+      return yield* notFound("API token");
+    }
+    const { assigned_user_id: assignee = null } = now;
+    const [assigned = ""] = yield* peopleOf(
+      account,
+      "API token",
+      assignee === null ? [] : [assignee]
+    );
+    yield* heldTo(
+      "API token",
+      now.created_at === input.created_now &&
+        dayOf(now.last_used ?? "") === dayOf(input.last_used_now ?? "") &&
+        sameAddress(makerOf(now) ?? "", input.made_by_now ?? "") &&
+        sameAddress(assigned, input.assigned_to_now ?? "")
+    );
     yield* service.send({
       account,
       body: { api_token: { active: false } },
@@ -279,7 +311,7 @@ export const updateApiTokenLive = implement(updateApiToken, (input) =>
     yield* requirePersonApproval(updateApiToken);
     const log = yield* EvlogLogger;
     log.set({ zendesk: { api_token: input.id } });
-    yield* isApiToken(input);
+    yield* apiTokenNow(input);
     const { api_token: token } = yield* service
       .send({
         account: input.account,

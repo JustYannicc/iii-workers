@@ -54,7 +54,7 @@ const planned = {
   }),
   left_out: Schema.Array(Said).annotate({
     description:
-      "What the macro does that this worker cannot do. When there is anything, zendesk::macros::apply refuses, and a person applies the macro in Zendesk.",
+      "What the macro does that this worker cannot do, or that Zendesk does not say the outcome of, such as a side conversation. When there is anything, zendesk::macros::apply refuses, and a person applies the macro in Zendesk.",
   }),
   macro_name: Said.annotate({ description: "What the macro is called." }),
 };

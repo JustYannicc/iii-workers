@@ -10,8 +10,9 @@ import { requirePersonApproval } from "person-approval";
 
 import type { Named } from "./api-table.ts";
 import { plain } from "./api-table.ts";
-import { matched, peopleIn } from "./api-writes.ts";
+import { filesOf, matched, peopleIn } from "./api-writes.ts";
 import { apiRead, apiWrite } from "./contracts.ts";
+import { filesOn } from "./conversation.ts";
 import {
   heldTo,
   notFound,
@@ -150,10 +151,15 @@ const isNamed = Effect.fnUntraced(function* isNamed(
   account: string | undefined,
   one: Named,
   params: Readonly<Record<string, string>>,
-  now: Readonly<Record<string, string>>
+  { fields = {}, now = {} }: typeof apiWrite.input.Type
 ) {
   const what = "thing its path names";
   const { by, or, people, thing } = one;
+  const files = filesOf(one, fields);
+  if (files !== undefined) {
+    const there = yield* filesOn(account, Number(params[one.id]));
+    yield* heldTo(what, there === now[files]);
+  }
   if (people !== undefined) {
     const there = yield* ticketNow(account, Number(params[one.id]));
     return yield* heldTo(
@@ -189,7 +195,7 @@ export const apiWriteLive = implement(apiWrite, (input) =>
       return yield* notFound("thing its path names");
     }
     const { entry, params } = found;
-    const { account, fields = {}, now = {} } = input;
+    const { account, fields = {} } = input;
     log.set({ zendesk: { entry: entry.path, method: entry.method } });
     const ids = {
       ...params,
@@ -201,7 +207,7 @@ export const apiWriteLive = implement(apiWrite, (input) =>
     };
     yield* Effect.forEach(
       entry.named,
-      (one) => isNamed(account, one, ids, now),
+      (one) => isNamed(account, one, ids, input),
       { discard: true }
     );
     // A change or a deletion of what a GET of the same path answers hands that back.

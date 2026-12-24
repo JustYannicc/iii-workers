@@ -232,7 +232,7 @@ const everyFunction = async () => {
       "zendesk::api::write",
       {
         method: "DELETE",
-        now: { ticket: "Printer jam" },
+        now: { requester: "ada@example.com", ticket: "Printer jam" },
         path: "/api/v2/tickets/7",
       },
     ],
