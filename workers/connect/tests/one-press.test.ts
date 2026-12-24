@@ -1305,6 +1305,47 @@ test("a service taken out while a press is still starting stays off, and stays t
   );
 });
 
+test("a service just taken out stays the person's choice though what they have on cannot be read", async () => {
+  let away = false;
+  let missed = 0;
+  const made = makeWorld({}, ({ functionId, payload }, proceed) => {
+    if (
+      !away ||
+      functionId !== stateList.id ||
+      !inScope("connect.accounts")(payload)
+    ) {
+      return proceed;
+    }
+    missed += 1;
+    return Effect.die(new Error("down"));
+  });
+  await world(made)(
+    Effect.gen(function* unread() {
+      yield* pressAs("u-ada", "ada");
+      const { url } = yield* opens({
+        account: "ada",
+        service: "mail",
+        services: ["apis", "projects"],
+      });
+      yield* adaLeavesOut("projects");
+      const { left_out_marks: marks } = yield* findAccount("google", "ada");
+      assert.deepEqual(Object.keys(marks ?? {}), ["projects"]);
+      away = true;
+      yield* (yield* SignIns).finish({
+        error: "access_denied",
+        state: new URL(url).searchParams.get("state") ?? "",
+      });
+      away = false;
+      assert.equal(missed, 1);
+      const after = yield* findAccount("google", "ada");
+      assert.deepEqual(after.left_out, ["projects"]);
+      assert.deepEqual(after.left_out_marks, marks);
+      // The write went through: what was declined is noted.
+      assert.deepEqual(after.withheld, ["apis"]);
+    })
+  );
+});
+
 test("of two tabs that ask for the same, the one that declines does not call missing what the other turned on", async () => {
   const made = makeWorld();
   await world(made)(
