@@ -19,6 +19,8 @@ const Seen = Schema.Struct({
   checked_at: Schema.Int,
   lesson: Lesson,
   opening_raised: Schema.Boolean,
+  // The lesson as last told, while a change since then could not be raised.
+  untold: Schema.optionalKey(Lesson),
 });
 export type Seen = typeof Seen.Type;
 

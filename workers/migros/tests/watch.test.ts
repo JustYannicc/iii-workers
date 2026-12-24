@@ -5,6 +5,8 @@ import { call, CallFailed } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  addToCart,
+  listOrders,
   listWatches,
   onCartUnavailable,
   onOrderChanged,
@@ -124,51 +126,144 @@ const EVENTS = new Set([
   onSlotOpened.id,
 ]);
 
-/** A look whose every event fails on the way to the engine still succeeds. */
-const lookWithRaisesFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
-  const tried: string[] = [];
+for (const code of ["TIMEOUT", "FORBIDDEN"] as const) {
+  for (const failing of EVENTS) {
+    test(`${failing} is raised at the next look when its raise failed (${code}), not a third time`, async () => {
+      let fails = false;
+      let tried: string[] = [];
+      const result = await withShop(
+        (world) =>
+          Effect.gen(function* failingOnce() {
+            world.shop.control.fillSlot("d-20990602-18");
+            yield* call(watchSlots, {
+              days: 1,
+              from: "2099-06-02",
+              kind: "delivery",
+            });
+            const { expires: _, ...quote } = yield* call(prepareCheckout, {
+              account: ACCOUNT,
+              slot: SLOT,
+            });
+            const { order } = yield* placeApproved({
+              ...quote,
+              account: ACCOUNT,
+            });
+            yield* call(addToCart, { product: "100000001", quantity: 1 });
+            yield* lookNow;
+
+            // One change of each kind in one look; one of them does not land.
+            world.shop.control.setOrderStatus(order, "IN_DELIVERY");
+            world.shop.control.setAvailable("100000001", false);
+            world.shop.control.freeSlot("d-20990602-18");
+            tried = [];
+            fails = true;
+            yield* lookNow;
+            const first = tried;
+            const said = eventOf(world, watchCheck.id).at(-1);
+            tried = [];
+            fails = false;
+            yield* lookNow;
+            const second = tried;
+            tried = [];
+            yield* lookNow;
+            return { first, said, second, third: tried };
+          }),
+        {
+          intercept: (made, proceed) => {
+            if (!EVENTS.has(made.functionId)) {
+              return proceed;
+            }
+            // A raise always goes through the engine, even to a function this worker hosts.
+            assert.equal(made.dispatch, "remote");
+            tried.push(made.functionId);
+            return fails && made.functionId === failing
+              ? Effect.fail(
+                  new CallFailed({
+                    code,
+                    functionId: made.functionId,
+                    message: `the engine answered ${code}`,
+                  })
+                )
+              : proceed;
+          },
+        }
+      );
+      assert.ok(result._tag === "Success", JSON.stringify(result));
+      const { first, said, second, third } = result.success;
+      assert.deepEqual(new Set(first), EVENTS);
+      // The look's wide event counts what landed and says what did not, with the engine's code.
+      const landed = (id: string) => (id === failing ? 0 : 1);
+      assert.partialDeepStrictEqual(said, {
+        not_raised: { [failing]: code },
+        watch: {
+          default: {
+            cartUnavailable: landed(onCartUnavailable.id),
+            ordersChanged: landed(onOrderChanged.id),
+            slotsOpened: landed(onSlotOpened.id),
+          },
+        },
+      });
+      assert.deepEqual(second, [failing]);
+      assert.deepEqual(third, []);
+    });
+  }
+}
+
+test("a new order whose raise failed is told once, though it is finished by the next look", async () => {
+  let fails = true;
+  const tried: unknown[] = [];
   const result = await withShop(
     (world) =>
-      Effect.gen(function* failing() {
+      Effect.gen(function* failingOnce() {
+        const { expires: _, ...quote } = yield* call(prepareCheckout, {
+          account: ACCOUNT,
+          slot: SLOT,
+        });
+        // The record as it was kept before an order could be untold: read as it is.
+        world.state("state::set", {
+          key: "seen:",
+          scope: "migros",
+          value: {
+            orders: Object.fromEntries(
+              (yield* call(listOrders, {})).orders.map(({ id, state }) => [
+                id,
+                state,
+              ])
+            ),
+            slots: {},
+            unavailable: [],
+          },
+        });
+        const { order } = yield* placeApproved({ ...quote, account: ACCOUNT });
         yield* lookNow;
-        world.shop.control.setAvailable("100000001", false);
+        world.shop.control.setOrderStatus(order, "DELIVERED");
+        fails = false;
         yield* lookNow;
-        return {
-          look: eventOf(world, watchCheck.id).at(-1),
-          raised: raised(world, "cart-unavailable"),
-        };
+        yield* lookNow;
+        return order;
       }),
     {
       intercept: (made, proceed) => {
-        if (!EVENTS.has(made.functionId)) {
+        if (made.functionId !== onOrderChanged.id) {
           return proceed;
         }
-        // A raise always goes through the engine, even to a function this worker hosts.
-        assert.equal(made.dispatch, "remote");
-        tried.push(made.functionId);
-        return Effect.fail(
-          new CallFailed({
-            code,
-            functionId: made.functionId,
-            message: `the engine answered ${code}`,
-          })
-        );
+        tried.push(made.payload);
+        return fails
+          ? Effect.fail(
+              new CallFailed({
+                code: "TIMEOUT",
+                functionId: made.functionId,
+                message: "the engine answered TIMEOUT",
+              })
+            )
+          : proceed;
       },
     }
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.deepEqual(tried, [onCartUnavailable.id]);
-  assert.equal(result.success.raised, 0);
-  // The look's wide event says which event was not raised, with the engine's code.
-  assert.partialDeepStrictEqual(result.success.look, {
-    not_raised: { [onCartUnavailable.id]: code },
-  });
-};
-
-test("a look whose event times out on the way to the engine still succeeds", async () => {
-  await lookWithRaisesFailing("TIMEOUT");
-});
-
-test("a look whose event the engine refuses still succeeds", async () => {
-  await lookWithRaisesFailing("FORBIDDEN");
+  const order = result.success;
+  assert.deepEqual(tried, [
+    { order, to: "placed" },
+    { order, to: "delivered" },
+  ]);
 });

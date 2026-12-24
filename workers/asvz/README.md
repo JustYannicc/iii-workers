@@ -94,6 +94,8 @@ Beyond the site, the worker follows lessons and raises events for an automation 
 | `asvz::on-lesson-cancelled` | Event: ASVZ cancelled a followed lesson |
 | `asvz::on-lesson-moved` | Event: a followed lesson's time, facility or room changed |
 
+An event whose raise failed is raised again at every run, each minute, while it still holds as ASVZ was last read (an opening until a minute after enrolment opened). A raise that failed by timing out may have arrived all the same, so an event can come more than once: compare the lesson's id and what happened to it.
+
 The site's own calls behind each function, all under `https://schalter.asvz.ch/tn-api/api` unless they say otherwise: the timetable search is `GET https://www.asvz.ch/asvz_api/event_search`; a lesson is `GET Lessons/{id}`; enrolling and withdrawing are `POST` and `DELETE Lessons/{id}/Enrollment` with `{}`; one's own are `GET Enrollments`, `Lessons/{id}/MyEnrollment`, `memberships/my`, `Registrations`, `Registrations/Status/WaitList`, `MemberPerson` and `Lessons/{id}/livestream`; leaving a waitlist is `PUT Registrations/{id}/Deleted`; a profile change is `PUT MemberPerson` with the whole profile; the insurer confirmation is `POST Memberships/{id}/HealthInsuranceSummary/Request` with `{includeDetails}`.
 
 ## Writes, and who decides

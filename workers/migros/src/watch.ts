@@ -3,14 +3,15 @@
 // the watchMinutes setting) at each watched account's orders, cart and slot watches, compares
 // with what the last look saw (kept in iii's state worker), and raises an event for each change.
 // A look that cannot reach the shop raises nothing and says why on its wide event; the next look
-// tries again, never sooner.
+// tries again, never sooner. A change whose raise failed is not kept as seen, so the next look
+// finds and raises it again.
 import { DateTime, Duration, Effect, Layer, Schema } from "effect";
 import { EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import { cartOf } from "./cart.ts";
-import type { Failure } from "./contracts.ts";
+import type { Failure, Order } from "./contracts.ts";
 import {
   OPEN_STATES,
   listWatches,
@@ -38,6 +39,8 @@ const Seen = Schema.Struct({
   orders: Schema.Record(Schema.String, OrderState),
   slots: Schema.Record(Schema.String, Schema.Array(Schema.String)),
   unavailable: Schema.Array(Schema.String),
+  // New orders whose event could not be raised: told in whatever state they are next seen.
+  untold: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 type Seen = typeof Seen.Type;
 
@@ -84,18 +87,19 @@ export const listWatchesLive = implement(listWatches, () =>
 );
 
 /**
- * Raise an event; nobody observing is fine. A failed raise never fails the look: it is said on
- * the look's wide event with the engine's code, and logged.
+ * Raise an event, and whether that worked; nobody observing is fine. A failed raise never fails
+ * the look: it is said on the look's wide event with the engine's code, and logged.
  */
 const raise = <I, O>(spec: FunctionSpec<I, O, never>, event: I) =>
   raiseEvent(spec, event).pipe(
-    Effect.asVoid,
+    Effect.as(true),
     Effect.catchTag("CallFailed", ({ code, message }) =>
       Effect.gen(function* notRaised() {
         (yield* EvlogLogger).set({ not_raised: { [spec.id]: code } });
         yield* Effect.logWarning(
           `${spec.id} was not raised (${code}): ${message}`
         );
+        return false;
       })
     )
   );
@@ -127,7 +131,10 @@ const part = <A, R>(
     Effect.catch(skip(skipped, name))
   );
 
-/** The cart: raise once for products that went out of stock since the last look. */
+/**
+ * The cart: raise once for products that went out of stock since the last look. Answers what to
+ * keep as out of stock: not the new ones when that raise failed.
+ */
 const lookAtCart = (
   account: string | undefined,
   wasOut: readonly string[],
@@ -141,17 +148,24 @@ const lookAtCart = (
       (line) => !line.product.available && !wasOut.includes(line.product.id)
     );
     if (newlyOut.length > 0) {
-      counts.cartUnavailable = newlyOut.length;
-      yield* raise(onCartUnavailable, {
+      const landed = yield* raise(onCartUnavailable, {
         ...tag,
         products: newlyOut.map((line) => ({
           id: line.product.id,
           name: line.product.name,
         })),
       });
+      if (!landed) {
+        return wasOut.filter((id) => cart?.unavailable.includes(id) === true);
+      }
+      counts.cartUnavailable = newlyOut.length;
     }
-    return cart;
+    return cart?.unavailable ?? wasOut;
   });
+
+/** Whether an order not seen before is told: an open one, or one whose event failed when it was. */
+const isNew = ({ id, state }: Pick<Order, "id" | "state">, before: Seen) =>
+  OPEN_STATES.has(state) || before.untold?.includes(id) === true;
 
 /** One look at one account: what changed since the last, raised as events. */
 export const look = (
@@ -171,22 +185,31 @@ export const look = (
     const orders = yield* part("orders", skipped, ordersOf(account, 20));
     const seenOrders: Record<string, OrderState> =
       orders === undefined ? { ...before.orders } : {};
+    const untold = orders === undefined ? [...(before.untold ?? [])] : [];
     for (const order of orders ?? []) {
-      seenOrders[order.id] = order.state;
       const from = before.orders[order.id];
-      const fresh = from === undefined && OPEN_STATES.has(order.state);
+      const fresh = from === undefined && isNew(order, before);
       if (fresh || (from !== undefined && from !== order.state)) {
-        counts.ordersChanged += 1;
-        yield* raise(onOrderChanged, {
+        const landed = yield* raise(onOrderChanged, {
           ...tag,
           ...(from === undefined ? {} : { from }),
           order: order.id,
           to: order.state,
         });
+        if (!landed) {
+          if (from === undefined) {
+            untold.push(order.id);
+          } else {
+            seenOrders[order.id] = from;
+          }
+          continue;
+        }
+        counts.ordersChanged += 1;
       }
+      seenOrders[order.id] = order.state;
     }
 
-    const cart = yield* lookAtCart(
+    const unavailable = yield* lookAtCart(
       account,
       before.unavailable,
       skipped,
@@ -207,19 +230,29 @@ export const look = (
         continue;
       }
       const free = found.filter((slot) => slot.available);
-      seenSlots[watch.id] = free.map((slot) => slot.id);
-      for (const slot of free
+      const opened = free
         .filter((each) => !known.includes(each.id))
-        .slice(0, MOST_SLOTS)) {
-        counts.slotsOpened += 1;
-        yield* raise(onSlotOpened, { ...tag, slot, watch: watch.id });
-      }
+        .slice(0, MOST_SLOTS);
+      const raises = yield* Effect.forEach(
+        opened,
+        (slot) =>
+          raise(onSlotOpened, { ...tag, slot, watch: watch.id }).pipe(
+            Effect.map((landed) => (landed ? [] : [slot.id]))
+          ),
+        { concurrency: 1 }
+      );
+      const failed = raises.flat();
+      counts.slotsOpened += opened.length - failed.length;
+      seenSlots[watch.id] = free
+        .map((slot) => slot.id)
+        .filter((id) => !failed.includes(id));
     }
 
     yield* save(seenKey(account), Seen, {
       orders: seenOrders,
       slots: seenSlots,
-      unavailable: cart === undefined ? before.unavailable : cart.unavailable,
+      unavailable,
+      untold,
     });
     return {
       ...counts,
