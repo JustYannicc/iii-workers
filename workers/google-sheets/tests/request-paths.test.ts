@@ -48,6 +48,8 @@ const NAMED_SENT = "a.b%2Bc%40example.com";
 
 const BASE = `/v4/spreadsheets/${ID}`;
 // What a change of the tabs looks at first.
+/** The metadata that goes with a tab. */
+const SEARCH = `POST ${BASE}/developerMetadata:search`;
 const LOOK = `GET ${BASE}?includeGridData=false`;
 const FILTERS = [{ a1_range: DRAFT }];
 
@@ -112,7 +114,7 @@ const cases: readonly Case[] = [
       requests: [{ deleteSheet: { sheetId: 1 } }],
       spreadsheet_id: ID,
     }),
-    [LOOK, `POST ${BASE}:batchUpdate`],
+    [LOOK, SEARCH, `POST ${BASE}:batchUpdate`],
   ],
   [
     "adding a tab",
@@ -136,7 +138,7 @@ const cases: readonly Case[] = [
   [
     "deleting a tab",
     call(deleteTab, { account: "work", sheet_id: 7, spreadsheet_id: ID }),
-    [LOOK, `POST ${BASE}:batchUpdate`],
+    [LOOK, SEARCH, `POST ${BASE}:batchUpdate`],
   ],
   [
     "copying the first tab",

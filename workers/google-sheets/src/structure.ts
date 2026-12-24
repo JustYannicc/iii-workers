@@ -7,7 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { fetchSpreadsheet, theSpreadsheetNow, theTabNow } from "./as-read.ts";
-import { asItIs, beforeOf, metadataNow, namedIn, withTabs } from "./before.ts";
+import { beforeOf, lookBefore, withoutDatabase } from "./before.ts";
 import {
   addTab,
   batchUpdateSpreadsheet,
@@ -61,30 +61,6 @@ export const batchUpdate = Effect.fn("google-sheets.batchUpdate")(
   }
 );
 
-/**
- * Refuses when one of these tabs is a connected database's: it takes the connection along when it
- * goes, and whether the version history brings that back is not known.
- */
-const withoutDatabase = (
-  sheets: readonly { readonly properties: SheetProperties }[],
-  sheetIds: readonly number[]
-) =>
-  sheets.some(
-    ({ properties: { sheetId = 0, sheetType = "GRID" } }) =>
-      sheetIds.includes(sheetId) &&
-      sheetType !== "GRID" &&
-      sheetType !== "OBJECT"
-  )
-    ? Effect.fail(
-        new ServiceRefused({
-          reason:
-            "the tab is a connected database's, whose connection a person set up, and nothing was changed: change that tab in Google Sheets",
-          service: service.service.name,
-          status: 403,
-        })
-      )
-    : Effect.void;
-
 /** A protected range may be a named range or a table, and then moves with it. */
 const movesAName = (request: typeof GoogleRequest.Type) =>
   [
@@ -119,26 +95,15 @@ export const batchUpdateSpreadsheetLive = implement(
   (input) =>
     Effect.gen(function* batchUpdateHandler() {
       const { account, requests, spreadsheet_id } = input;
-      const names = namedIn(requests);
-      const was = names.isLookedAt
-        ? yield* asItIs(account, spreadsheet_id)
-        : undefined;
-      yield* withoutDatabase(was?.sheets ?? [], names.taken);
+      const look = yield* lookBefore(account, spreadsheet_id, requests);
       if (requests.some(movesAName)) {
         yield* withoutProtection(account, spreadsheet_id);
       }
-      const before = given({
-        ...(was === undefined ? undefined : beforeOf(was, names)),
-        developer_metadata: yield* metadataNow(
-          account,
-          spreadsheet_id,
-          requests
-        ),
-      });
       const answer = yield* batchUpdate(account, spreadsheet_id, requests);
+      const { replies = [] } = answer;
       return {
-        before,
-        replies: answer.replies ?? [],
+        before: yield* beforeOf(look, replies),
+        replies,
         spreadsheet_id: answer.spreadsheetId,
       };
     })
@@ -199,13 +164,15 @@ export const renameTabLive = implement(renameTab, (input) =>
 
 export const deleteTabLive = implement(deleteTab, (input) =>
   Effect.gen(function* remove() {
-    const { sheet_id, spreadsheet_id } = input;
-    const was = yield* asItIs(input.account, spreadsheet_id);
-    yield* withoutDatabase(was.sheets ?? [], [sheet_id]);
-    yield* batchUpdate(input.account, spreadsheet_id, [
-      { deleteSheet: { sheetId: sheet_id } },
-    ]);
-    return { before: withTabs(was, [sheet_id]), sheet_id, spreadsheet_id };
+    const { account, sheet_id, spreadsheet_id } = input;
+    const requests = [{ deleteSheet: { sheetId: sheet_id } }];
+    const look = yield* lookBefore(account, spreadsheet_id, requests);
+    const { replies = [] } = yield* batchUpdate(
+      account,
+      spreadsheet_id,
+      requests
+    );
+    return { before: yield* beforeOf(look, replies), sheet_id, spreadsheet_id };
   })
 );
 
