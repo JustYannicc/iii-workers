@@ -51,6 +51,7 @@ const world = () => {
   const back = Effect.runSync(PubSub.unbounded<undefined>());
   /** A second kind of record, which cannot be read or deleted while it is broken. */
   let broken = false;
+  let unreadable = false;
   const others: Owner[] = [];
   const keep = (name: string) => {
     const owner = ownerOf(connect.add(name));
@@ -82,7 +83,11 @@ const world = () => {
                 );
                 others.splice(0, others.length, ...left);
               }),
-        owners: Effect.sync(() => [...others]),
+        owners: Effect.suspend(() =>
+          unreadable
+            ? Effect.die(new Error("state does not answer"))
+            : Effect.succeed([...others])
+        ),
       },
     ],
     expire: Effect.suspend(() => {
@@ -152,6 +157,9 @@ const world = () => {
     othersKept: () => others.map(({ account }) => account),
     records,
     run,
+    setUnreadable: (now: boolean) => {
+      unreadable = now;
+    },
     setBroken: (now: boolean) => {
       broken = now;
     },
@@ -334,6 +342,67 @@ test("a clock that jumps a day ahead between two answers deletes nothing", async
   const jumped = await lookAt(at, START + 30 * HOUR);
   assert.equal(jumped.missing, 1);
   assert.deepEqual(at.kept(), ["work"]);
+});
+
+test("twelve answers are needed, a half hour or more apart, however long ago the first was", async () => {
+  const at = world();
+  at.keep("work");
+  at.connect.remove("work");
+  const later = START + 30 * HOUR;
+  await lookAt(at, START);
+  // The second counts; a minute apart, the twenty after it are one and the same.
+  for (let minute = 0; minute <= 20; minute += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each look follows the one before it
+    await lookAt(at, later + minute * 60_000);
+  }
+  // The third to the eleventh.
+  for (let half = 1; half <= 9; half += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each look follows the one before it
+    await lookAt(at, later + (half * HOUR) / 2);
+  }
+  assert.deepEqual(at.kept(), ["work"]);
+  await lookAt(at, later + 5 * HOUR);
+  assert.deepEqual(at.kept(), []);
+});
+
+test("a count goes on after connect did not answer", async () => {
+  const at = world();
+  at.keep("work");
+  at.connect.remove("work");
+  const later = START + 30 * HOUR;
+  await lookAt(at, START);
+  for (let half = 0; half < 11; half += 1) {
+    assert.deepEqual(at.kept(), ["work"], `after ${half + 1} answers`);
+    at.connect.setAway(true);
+    // oxlint-disable-next-line no-await-in-loop -- each look follows the one before it
+    const away = await lookAt(at, later + (half * HOUR) / 2 - 60_000);
+    assert.equal(away.waiting, 1);
+    at.connect.setAway(false);
+    // oxlint-disable-next-line no-await-in-loop -- each look follows the one before it
+    await lookAt(at, later + (half * HOUR) / 2);
+  }
+  assert.deepEqual(at.kept(), []);
+});
+
+test("a kind of record that cannot be read hides no other, and is asked about again without a second event", async () => {
+  const at = world();
+  at.keep("work");
+  for (const owner of at.records) {
+    at.keepOther(owner);
+  }
+  at.connect.remove("work");
+  at.setUnreadable(true);
+  at.setBroken(true);
+  const during = await at.run(told("work"));
+  assert.deepEqual(during, { forgotten: 0, missing: 0, waiting: 2 });
+  assert.deepEqual(at.kept(), [], "what could be read is gone");
+  assert.notEqual(at.ledger(), null, "that it was removed is remembered");
+  at.setUnreadable(false);
+  at.setBroken(false);
+  const after = await at.run(look);
+  assert.equal(after.forgotten, 1);
+  assert.deepEqual(at.othersKept(), []);
+  assert.equal(at.ledger(), null);
 });
 
 test("a clock set back begins the day again, which then has to pass whole", async () => {
