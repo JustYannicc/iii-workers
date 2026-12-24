@@ -200,6 +200,8 @@ export type Send = (url: URL, init: RequestInit) => Promise<Response>;
  */
 /** A page changing itself while it is open, as its own script would: text set on every match. */
 export interface LivePage {
+  /** Its address becomes this one, with what it shows left as it is. */
+  readonly moveTo: (address: string) => void;
   readonly set: (css: string, text: string) => void;
 }
 
@@ -222,8 +224,11 @@ export const fakeBrowser = (
     readonly beforeOpen?: (
       number: number
     ) => Effect.Effect<void, BrowserFailed>;
-    /** What lies over a target now, as the page script names it: this browser has no layout. */
-    readonly covers?: (target: Target) => string | undefined;
+    /**
+     * What lies over a target now, as the page script names it: this browser has no layout. Asked
+     * at each look for the target; the page can change itself meanwhile.
+     */
+    readonly covers?: (target: Target, page: LivePage) => string | undefined;
     /** Called after each read, with how many reads the tab has made: what the page does on its own. */
     readonly onRead?: ((reads: number, page: LivePage) => void) | undefined;
   } = {}
@@ -445,6 +450,18 @@ export const fakeBrowser = (
       );
     };
 
+    /** The open page, changing itself. */
+    const live: LivePage = {
+      moveTo: (address) => {
+        url = address;
+      },
+      set: (css, text) => {
+        for (const el of doc?.querySelectorAll(css) ?? []) {
+          el.textContent = text;
+        }
+      },
+    };
+
     const origin = () => (url === "about:blank" ? "null" : new URL(url).origin);
     const host = () => (url === "about:blank" ? "" : new URL(url).hostname);
 
@@ -634,7 +651,7 @@ export const fakeBrowser = (
           ) {
             return Option.some({ ...at, blocked: "disabled" });
           }
-          const over = through.covers?.(target);
+          const over = through.covers?.(target, live);
           return Option.some(
             over === undefined ? at : { ...at, blocked: `covered by ${over}` }
           );
@@ -706,14 +723,7 @@ export const fakeBrowser = (
               ? pick(fields, single)(doc)
               : [...doc.querySelectorAll(each)].map(pick(fields, single));
           reads += 1;
-          const page = doc;
-          through.onRead?.(reads, {
-            set: (css, text) => {
-              for (const el of page.querySelectorAll(css)) {
-                el.textContent = text;
-              }
-            },
-          });
+          through.onRead?.(reads, live);
           return value;
         }),
       setCookies: (cookies) =>

@@ -34,8 +34,8 @@ const find = (target) => {
  * The centre of the target in viewport pixels, scrolled into view, or null. `blocked` says why a
  * click there would not reach it, by the test iii's browser makes before it clicks an element by
  * its reference: it is disabled, or the page answers for that point with an element that is not
- * the target, inside it, around it or its label. What covers it is named by tag, id and first
- * class, never by its text.
+ * the target, inside it, around it or its label. What covers it is named by its tag, and by its id
+ * and first class where they are short plain names: a page can put a person's words in either.
  */
 export const locate = (target: Target, select: boolean): string =>
   withArgs(
@@ -43,7 +43,8 @@ export const locate = (target: Target, select: boolean): string =>
     `${FIND}
 const el = find(args.target);
 if (el === null) return null;
-el.scrollIntoView({ block: "center", inline: "center" });
+// At once, whatever the page's own scroll-behavior: the box and the hit test below are read now.
+el.scrollIntoView({ behavior: "instant", block: "center", inline: "center" });
 if (args.select) { el.focus(); if (typeof el.select === "function") el.select(); }
 const r = el.getBoundingClientRect();
 const at = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -53,7 +54,8 @@ const hit = document.elementFromPoint(at.x, at.y);
 if (hit === null) return { ...at, blocked: "outside the visible page" };
 if (el.contains(hit) || hit.contains(el) || [...(el.labels ?? [])].some((l) => l.contains(hit))) return at;
 const [first] = (hit.getAttribute("class") ?? "").trim().split(/\\s+/);
-return { ...at, blocked: "covered by " + hit.tagName.toLowerCase() + (hit.id ? "#" + hit.id : "") + (first ? "." + first : "") };`
+const plain = (mark, name) => (/^[A-Za-z0-9_-]{1,40}$/.test(name ?? "") ? mark + name : "");
+return { ...at, blocked: "covered by " + hit.tagName.toLowerCase() + plain("#", hit.getAttribute("id")) + plain(".", first) };`
   );
 
 /** Selects the option given by value or label in a native select; true when it did. */

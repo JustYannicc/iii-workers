@@ -527,7 +527,8 @@ interface BoxedPage {
 
 // Linkedom has no layout and so no elementFromPoint. This stands in for it: a window 100 pixels
 // high onto a page of full-width boxes, where a later element is painted over an earlier one and
-// `data-through` lets a click through (pointer-events: none), as Chromium's hit test answers.
+// `data-through` lets a click through (pointer-events: none), as Chromium's hit test answers. The
+// page scrolls smoothly (scroll-behavior: smooth): only an instant scroll has moved it by now.
 const locatedOn = async (
   html: string,
   target: Parameters<typeof locate>[0]
@@ -551,8 +552,10 @@ const locatedOn = async (
         value: [...document.querySelectorAll(`label[for="${el.id}"]`)],
       },
       scrollIntoView: {
-        value: () => {
-          scrollTo(el);
+        value: ({ behavior }: { readonly behavior?: string }) => {
+          if (behavior === "instant") {
+            scrollTo(el);
+          }
         },
       },
     });
@@ -612,6 +615,14 @@ for (const [blocked, html] of [
   [
     "covered by dialog",
     '<button data-box="500 20">Buy</button><dialog data-box="400 300">Ada</dialog>',
+  ],
+  [
+    "covered by div",
+    '<button data-box="500 20">Buy</button><div id="Ada Lovelace" class="für-ada" data-box="400 300"></div>',
+  ],
+  [
+    "covered by div.shade",
+    `<button data-box="500 20">Buy</button><div id="${"a".repeat(41)}" class="shade" data-box="400 300"></div>`,
   ],
   ["disabled", '<button data-box="500 20" disabled>Buy</button>'],
   [

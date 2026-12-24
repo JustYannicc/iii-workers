@@ -59,7 +59,7 @@ The site's owner can start a one-use hand-over when a bridge needs cookies from 
 
 - Never retry a call that failed with `NeedsPerson`. The account fails fast until the person signs in again. Tell them the `fix`. On a site whose origins each sign in on their own (one store per country), `never_signed_in` can name one origin while the account works on another: the person signs in for that origin on Connect's page.
 - `NeedsPerson` with `payment_confirmation` is about one order, not the account: tell the person to confirm the payment; do not place the order again.
-- `PageChanged` means the site changed and the service worker's steps need updating. Retrying doesn't help.
+- `PageChanged` means the site changed and the service worker's steps need updating. Retrying doesn't help, unless it says the approval is used up: something lay over the button at the click, nothing was done, and the person is asked again.
 - `TooFast` gives `retry_after_ms`. Wait at least that long, or don't retry. Nothing goes faster than one request a second per account.
 - `RouteUnavailable` means the person put the site or account on a route that is not available now (an egress route that is down or unproven, another device, a hosted browser); its reason names the route. Nothing was sent. The person changes the route in web-sessions' `routes` setting; an agent cannot.
 

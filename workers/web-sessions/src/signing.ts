@@ -199,15 +199,49 @@ export const fillCss = <E = never, R = never>(
     return true;
   });
 
-const click = (tab: Tab, css: string) =>
-  clickable(tab, { css }).pipe(
-    Effect.flatMap(
-      Option.match({
-        onNone: () => Effect.succeed(false),
-        onSome: (p) => tab.click(p).pipe(Effect.as(true)),
-      })
-    )
-  );
+/**
+ * Clicks a button of the form; false when it is not there. One that is disabled or covered, as a
+ * form's can be for a moment after typing, is waited for as a field is.
+ */
+const click = <E, R>(tab: Tab, css: string, guard: Effect.Effect<void, E, R>) =>
+  Effect.gen(function* press() {
+    const found = yield* tab.locate({ css }, false).pipe(
+      Effect.flatMap((seen) =>
+        Option.exists(seen, (point) => point.blocked !== undefined)
+          ? Effect.fail("blocked" as const)
+          : Effect.succeed(seen)
+      ),
+      Effect.retry({
+        schedule: Schedule.spaced(250),
+        times: 20,
+        while: (e) => e === "blocked",
+      }),
+      Effect.catchIf(
+        (e) => e === "blocked",
+        () => Effect.succeed(Option.none())
+      )
+    );
+    if (Option.isNone(found)) {
+      return false;
+    }
+    // As for a field: a redirect can land while it is waited for.
+    yield* guard;
+    yield* tab.click(found.value);
+    return true;
+  });
+
+/**
+ * Presses Enter for the code typed into `css`, while the site still shows that field: the page can
+ * have moved on by itself while its button was waited for.
+ */
+const enterIn = (tab: Tab, site: Site, css: string) =>
+  Effect.gen(function* enter() {
+    const { origin } = yield* tab.probe({});
+    const field = yield* tab.locate({ css }, true);
+    if (site.origins.includes(origin) && Option.isSome(field)) {
+      yield* tab.press("Enter");
+    }
+  });
 
 /**
  * Signs in on the site's form with the login the vault keeps, a one-time code included when the
@@ -282,7 +316,7 @@ export const vaultSignIn = (
     );
     // A form that asks for the user first shows the password field on its next screen.
     if (userTyped && form.next !== undefined) {
-      yield* click(tab, form.next);
+      yield* click(tab, form.next, stayOnSite);
       yield* stayOnSite;
     }
     const typed =
@@ -293,7 +327,7 @@ export const vaultSignIn = (
         Redacted.value(password),
         stayOnSite.pipe(Effect.andThen(intoForm(form.password, true)))
       ));
-    if (!typed || !(yield* click(tab, form.submit))) {
+    if (!typed || !(yield* click(tab, form.submit, stayOnSite))) {
       return yield* needsPerson(site, account, "sign_in_failed");
     }
 
@@ -322,9 +356,9 @@ export const vaultSignIn = (
         yield* fillCss(tab, form.code.css, code, stayOnSite);
         if (
           form.code.submit === undefined ||
-          !(yield* click(tab, form.code.submit))
+          !(yield* click(tab, form.code.submit, stayOnSite))
         ) {
-          yield* tab.press("Enter");
+          yield* enterIn(tab, site, form.code.css);
         }
         codeSent = true;
         continue;
