@@ -237,17 +237,25 @@ export const isPermission = Effect.fnUntraced(function* isPermission(
   });
 });
 
-interface Entry extends Pick<Approved, "account" | "id"> {
-  readonly date: string;
-  readonly employee?: string | undefined;
-}
+/** A time without its seconds: a call and Zoho may give them or not. */
+const toMinute = (time: string | undefined) => time?.slice(0, 16);
+
+/** What Zoho gives where there is nothing: null, empty, or the "-" it writes for it. */
+const NOTHING: ReadonlySet<unknown> = new Set([undefined, null, "", "-"]);
 
 /**
- * The attendance entry of that id, once Zoho said it is of that day and the employee's, or without
- * one the person's own.
+ * The attendance entry is of that day and the employee's, or without one the person's own, with the
+ * times the person read; hands those on. A time the call leaves out has to be missing at Zoho too.
  * https://www.zoho.com/people/api/v3/attendance/entries/get-specific.html
  */
-export const entryOf = Effect.fnUntraced(function* entryOf(entry: Entry) {
+export const isEntry = Effect.fnUntraced(function* isEntry(
+  entry: Pick<Approved, "account" | "id"> & {
+    readonly check_in_now?: string | undefined;
+    readonly check_out_now?: string | undefined;
+    readonly date: string;
+    readonly employee?: string | undefined;
+  }
+) {
   const { account, date, employee, id } = entry;
   const format = yield* formatFor(account);
   const email = yield* emailOf(account, employee);
@@ -269,26 +277,6 @@ export const entryOf = Effect.fnUntraced(function* entryOf(entry: Entry) {
     sameEmail(owner ?? "", email),
     employee === undefined ? "somebody_elses" : "reads_otherwise"
   );
-  return { data, format };
-});
-
-/** A time without its seconds: a call and Zoho may give them or not. */
-const toMinute = (time: string | undefined) => time?.slice(0, 16);
-
-/** What Zoho gives where there is nothing: null, empty, or the "-" it writes for it. */
-const NOTHING: ReadonlySet<unknown> = new Set([undefined, null, "", "-"]);
-
-/**
- * The attendance entry is the employee's, with the times the person read; hands those on. A time
- * the call leaves out has to be missing at Zoho too.
- */
-export const isEntry = Effect.fnUntraced(function* isEntry(
-  entry: Entry & {
-    readonly check_in_now?: string | undefined;
-    readonly check_out_now?: string | undefined;
-  }
-) {
-  const { data, format } = yield* entryOf(entry);
   const punched = (side: "punch_in" | "punch_out") => {
     const there = data[side];
     // Whatever is there and is no punch cannot be read: that is not "no time".

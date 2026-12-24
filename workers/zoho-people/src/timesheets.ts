@@ -8,6 +8,7 @@ import {
   createTimeLogFor,
   createTimesheet,
   decideTimesheet,
+  deleteTimeLogs,
   updateTimeLogFor,
 } from "./contracts/timesheets.ts";
 import { heldTo, isNamed, isTimesheet } from "./held.ts";
@@ -43,6 +44,35 @@ export const updateTimeLogForLive = implement(
       yield* isNamed("job", input.account, input.job_id, job_name);
       return { before, id: yield* change(input, employee) };
     })
+);
+
+export const deleteTimeLogsLive = implement(deleteTimeLogs, (input) =>
+  Effect.gen(function* deleteOwn() {
+    yield* requirePersonApproval(deleteTimeLogs);
+    const { account, time_logs: logs } = input;
+    const before = yield* Effect.all(
+      logs.map(({ date, hours, id, job_name }) =>
+        Effect.gen(function* isIt() {
+          const row = yield* timeLogOwnedBy({ account, id });
+          const there = yield* asItWas({ account, id }, row);
+          yield* heldTo(
+            "time log",
+            there.date === date &&
+              there.hours === hours &&
+              there.job.name === job_name
+          );
+          return there;
+        })
+      )
+    );
+    yield* ask({
+      account,
+      method: "POST",
+      path: "/people/api/timetracker/deletetimelog",
+      query: { timeLogId: logs.map(({ id }) => id).join(",") },
+    });
+    return { before, deleted: logs.length };
+  })
 );
 
 export const createTimesheetLive = implement(createTimesheet, (input) =>

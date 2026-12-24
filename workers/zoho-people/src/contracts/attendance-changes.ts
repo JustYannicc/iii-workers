@@ -1,29 +1,20 @@
 // Changing attendance, the employer's record of a person's working time: each runs only on the
 // person's approval of exactly that call, and says in one line what it does.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect/contract";
 import { NeedsPersonApproval } from "person-approval/contract";
 
 import {
   Clock,
   Day,
-  Failure,
   Id,
   LocalTime,
   account,
   employee,
   optional,
   text,
-  writes,
 } from "../shapes.ts";
 import { fitted, listing, whole } from "../words.ts";
-import {
-  AskFailure,
-  NotWhatWasApproved,
-  asking,
-  changesNothing,
-  closed,
-} from "./asking.ts";
+import { AskFailure, asking, changesNothing } from "./asking.ts";
 import { WebFailure } from "./pages.ts";
 import { forWhom, said, saying, whose } from "./said.ts";
 
@@ -92,6 +83,13 @@ export const { contract: addAttendance, describe: describeAddAttendance } =
         : "check_out must come after check_in",
   });
 
+const ChangedFrom = Schema.Struct({
+  ...Changed.fields,
+  before: Schema.Struct({
+    check_in: optional(LocalTime, "The check-in before."),
+    check_out: optional(LocalTime, "The check-out before."),
+  }),
+});
 const EntryRef = {
   date: Day.annotate({ description: "The day the entry counts for." }),
   id: Id.annotate({
@@ -132,13 +130,7 @@ export const {
         )}${input.check_in_note === undefined && input.check_out_note === undefined ? "" : ". Any old note is lost"}`,
       input.account
     ),
-  output: Schema.Struct({
-    ...Changed.fields,
-    before: Schema.Struct({
-      check_in: optional(LocalTime, "The check-in before."),
-      check_out: optional(LocalTime, "The check-out before."),
-    }),
-  }),
+  output: ChangedFrom,
   wrong: (input) =>
     changesNothing(Object.keys(input), [
       "account",
@@ -150,14 +142,28 @@ export const {
     ]),
 });
 
-export const deleteAttendance = defineFunction({
-  ...writes,
+export const {
+  contract: deleteAttendance,
+  describe: describeDeleteAttendance,
+} = asking({
   description:
-    "Deletes one attendance entry of the person's own, for good. The worker first reads whose it is and its day, and deletes nothing when either is otherwise (NotWhatWasApproved).",
-  error: Schema.Union([Failure, NotWhatWasApproved]),
+    "Deletes one attendance entry, for good. What its check-in and check-out were comes back in before.",
+  error: AskFailure,
   id: "zoho-people::attendance-entries::delete",
-  input: closed(Schema.Struct({ account, ...EntryRef })),
-  output: Changed,
+  input: Schema.Struct({
+    account,
+    ...EntryRef,
+    check_in_now: optional(LocalTime, `The check-in now, ${NOW}`),
+    check_out_now: optional(LocalTime, `The check-out now, ${NOW}`),
+    employee,
+  }),
+  line: (input) =>
+    fitted(
+      () =>
+        `Delete FOR GOOD ${whose(input.employee)} attendance entry of ${input.date} in Zoho People (${input.id}): in ${input.check_in_now ?? "none"}, out ${input.check_out_now ?? "none"}, and its notes. Payroll may read it`,
+      input.account
+    ),
+  output: ChangedFrom,
 });
 
 export const { contract: regularize, describe: describeRegularize } = asking({
