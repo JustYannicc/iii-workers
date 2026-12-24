@@ -95,11 +95,11 @@ const GOOGLE_REPEATED: readonly Repeated[] = [
           address.formatted,
           address.street,
           address.city,
-          "",
+          address.po_box,
           address.region,
           address.postal_code,
           address.country,
-          "",
+          address.extended,
         ].map((part) => part ?? "")
       ),
     fields: [

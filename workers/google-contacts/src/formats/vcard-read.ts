@@ -203,11 +203,11 @@ const HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>([
       context.draft.addresses.push({
         city,
         country,
+        extended,
+        po_box: box,
         postal_code,
         region,
-        street: [street, extended, box]
-          .filter((part) => part !== undefined && part !== "")
-          .join("\n"),
+        street,
         type: typeFor(context, property, "address"),
       });
     },

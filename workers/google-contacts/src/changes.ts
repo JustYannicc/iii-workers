@@ -299,11 +299,14 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
           (failure) => !NOT_SENT.has(failure._tag),
           (failure) =>
             Effect.succeed({
-              batch_failure: {
-                failure: failure._tag,
-                status:
-                  failure._tag === "ServiceRefused" ? failure.status : null,
-              },
+              batch_failure:
+                failure._tag === "ServiceRefused"
+                  ? {
+                      code: failure.code ?? null,
+                      failure: failure._tag,
+                      status: failure.status,
+                    }
+                  : { code: null, failure: failure._tag, status: null },
               updateResult: {},
             })
         )
@@ -319,7 +322,7 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
       ].map((person) => [person.resource_name, person])
     );
     const results = changing.map(({ before, name }) => ({
-      before: { fields: before, resource_name: name },
+      before: { ...before, resource_name: name },
       name,
       ...resultOf(updated.get(name)),
     }));
@@ -330,7 +333,11 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
       result === "unknown" ? [name] : []
     );
     log.set({
-      people: { refused: refused.length, unknown: unknown.length },
+      people: {
+        batch_failure: answer.batch_failure,
+        refused: refused.length,
+        unknown: unknown.length,
+      },
     });
     return {
       batch_failure: answer.batch_failure,

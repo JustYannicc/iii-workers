@@ -153,11 +153,15 @@ const putAddresses = (cells: Cells, person: PersonDetails) => {
     const block = [preferred, "Other"].find((each) => !used.has(each));
     if (block !== undefined) {
       used.add(block);
-      const [first, second, ...rest] = (address.street ?? "").split("\n");
+      // Outlook has no column for a second line of its own: it is the next line of the street.
+      const [first, second, ...rest] = [address.street, address.extended]
+        .flatMap((part) => part?.split("\n") ?? [])
+        .filter((line) => line !== "");
       set(cells, `${block} Address`, address.formatted);
       set(cells, `${block} Street`, first);
       set(cells, `${block} Street 2`, second);
       set(cells, `${block} Street 3`, rest.join(", "));
+      set(cells, `${block} Address PO Box`, address.po_box);
       set(cells, `${block} City`, address.city);
       set(cells, `${block} State`, address.region);
       set(cells, `${block} Postal Code`, address.postal_code);

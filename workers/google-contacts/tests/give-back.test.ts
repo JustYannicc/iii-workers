@@ -223,6 +223,12 @@ test("what could not be put back is not replaced, and is named", async () => {
     ["biographies", [{ contentType: "TEXT_NEW", value: "x" }], ["notes"]],
     ["phoneNumbers", [{ type: "work" }], ["phones"]],
     ["memberships", [], ["labels"]],
+    ["names", [{ displayName: "Ada" }], ["name: displayName"]],
+    [
+      "memberships",
+      [GROUP, { contactGroupMembership: { contactGroupId: "a1" } }],
+      ["labels: a group without a name"],
+    ],
   ] as const) {
     const { run, sent } = withConnect(
       functions(),
@@ -253,6 +259,45 @@ test("what could not be put back is not replaced, and is named", async () => {
   }
 });
 
+test("what an update of several hands back is given again as it is", async () => {
+  const { run, sent } = withConnect(functions(), (asked) =>
+    isRead(asked)
+      ? {
+          body: contact(WHOLE, asked.path.slice("/v1/".length)),
+          status: 200,
+        }
+      : { body: { updateResult: {} }, status: 200 }
+  );
+  const contacts = [
+    { phones: [], resource_name: "people/c1" },
+    { name: null, notes: "New", resource_name: "people/c2" },
+  ];
+  const changed = await run(call(updatePeople, { contacts }));
+  assert.ok(changed._tag === "Success", JSON.stringify(changed));
+  const undone = await run(
+    call(updatePeople, { contacts: changed.success.before })
+  );
+  assert.ok(undone._tag === "Success", JSON.stringify(undone));
+  const written = partsOf(
+    partsOf(sent.findLast((each) => !isRead(each))?.body).contacts
+  );
+  assert.deepEqual(
+    partsOf(written["people/c1"]).phoneNumbers,
+    WHOLE.phoneNumbers
+  );
+  const second = partsOf(written["people/c2"]);
+  assert.deepEqual(second.names, WHOLE.names);
+  assert.deepEqual(second.biographies, WHOLE.biographies);
+});
+
+test("a contact of the person's own organization keeps its labels", async () => {
+  const domain = { domainMembership: { inViewerDomain: true } };
+  assert.deepEqual(
+    await givenBack("memberships", { memberships: [GROUP, domain] }),
+    [GROUP]
+  );
+});
+
 test("reading a contact shows the parts a change would have to send along", async () => {
   const { run } = withConnect(functions(), google(WHOLE));
   const result = await run(call(getPerson, { resource_name: "people/c7" }));
@@ -272,14 +317,15 @@ test("reading a contact shows the parts a change would have to send along", asyn
 });
 
 test("a batch refused as a whole, or without an answer, still says what was there", async () => {
-  for (const [body, status, failure] of [
+  for (const [body, status, failure, code] of [
     [
       { error: { code: 400, status: "FAILED_PRECONDITION" } },
       400,
       "ServiceRefused",
+      "FAILED_PRECONDITION",
     ],
-    [{ error: { code: 503 } }, 503, "ServiceRefused"],
-    ["?", 200, "UnexpectedAnswer"],
+    [{ error: { code: 503 } }, 503, "ServiceRefused", "other"],
+    ["?", 200, "UnexpectedAnswer", null],
   ] as const) {
     const { run } = withConnect(functions(), (asked) =>
       isRead(asked)
@@ -298,6 +344,7 @@ test("a batch refused as a whole, or without an answer, still says what was ther
     );
     assert.ok(result._tag === "Success", JSON.stringify(result));
     assert.deepEqual(result.success.batch_failure, {
+      code,
       failure,
       status: status === 200 ? null : status,
     });
@@ -306,7 +353,7 @@ test("a batch refused as a whole, or without an answer, still says what was ther
     assert.deepEqual(
       result.success.before,
       names.map((resource_name) => ({
-        fields: { phones: [{ type: "mobile", value: "+1 555 0100" }] },
+        phones: [{ type: "mobile", value: "+1 555 0100" }],
         resource_name,
       }))
     );

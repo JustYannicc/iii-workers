@@ -236,10 +236,10 @@ test("updating many sends one mask for all, each contact keeping what it does no
   assert.equal(result.success.people.length, 2);
   assert.deepEqual(result.success.before, [
     {
-      fields: { name: { given: "Person" } },
+      name: { given: "Person" },
       resource_name: "people/c1",
     },
-    { fields: { notes: null }, resource_name: "people/c2" },
+    { notes: null, resource_name: "people/c2" },
   ]);
 });
 

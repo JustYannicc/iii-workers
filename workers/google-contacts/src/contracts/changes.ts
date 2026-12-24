@@ -19,7 +19,7 @@ import { ContactFields, PersonDetails } from "./person.ts";
 import { account, Changed, ContactName } from "./shared.ts";
 
 const REPLACED =
-  "Its answer hands back what the fields it replaced held as before, in this function's own fields: give before again with the resource_name to undo it. A field that holds something this function could not write back fails with PartNotKept, and taking a contact out of an old group of Google's own with NoWayBack; both change nothing.";
+  "Its answer hands back what the fields it replaced held as before, in this function's own fields: give those again beside the resource_name to undo it. A field that holds something this function could not write back fails with PartNotKept, and taking a contact out of an old group of Google's own with NoWayBack; both change nothing.";
 
 const Replaced = ContactFields.annotate({
   description:
@@ -104,6 +104,10 @@ export const updatePeople = defineFunction({
   output: Schema.Struct({
     batch_failure: Schema.NullOr(
       Schema.Struct({
+        code: Schema.NullOr(Schema.String).annotate({
+          description:
+            "Google's own code when it gave one: FAILED_PRECONDITION when a contact changed meanwhile, for which reading it again and asking anew helps; other for one this worker does not know.",
+        }),
         failure: Schema.String.annotate({
           description: "The failure's tag, such as ServiceRefused.",
         }),
@@ -116,9 +120,10 @@ export const updatePeople = defineFunction({
         "Why Google did not answer for each contact; null when it did. Any of those in unknown may have been written: read them before trying again.",
     }),
     before: Schema.Array(
-      Schema.Struct({ fields: Replaced, resource_name: ContactName })
+      Schema.Struct({ resource_name: ContactName, ...ContactFields.fields })
     ).annotate({
-      description: "One for each contact that was changed or may have been.",
+      description:
+        "One for each contact that was changed or may have been: give the list again as contacts to undo it.",
     }),
     people: Schema.Array(PersonDetails),
     refused: Schema.Array(
