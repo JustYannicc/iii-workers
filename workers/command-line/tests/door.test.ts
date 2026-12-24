@@ -41,7 +41,7 @@ test("a tool gets nothing of the worker's environment and no sign-in", async () 
   const env = Schema.decodeUnknownSync(
     Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
   )(result.success.stdout);
-  assert.equal(env.GITLAB_TOKEN, "placeholder-not-a-sign-in");
+  assert.equal(env.GITLAB_TOKEN, "placeholderNotASignIn");
   assert.match(env.GITLAB_HOST ?? "", /^127\.0\.0\.1:\d+$/u);
   assert.equal(env.COMMAND_LINE_TEST_ONLY, undefined);
 });
