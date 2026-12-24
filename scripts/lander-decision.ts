@@ -503,8 +503,8 @@ export const breaker = (
 //   after the merges 10 calls: the one after them, read as for a merge (4), its verdict re-read
 //                              (pull request, comments, access: 3) and said (comment or not: 1),
 //                              then is anything queued, and start the lander again (2)
-// Not counted: dissolving a GitHub stack made since the pick, one call before that merge, which the
-// spare minute covers; and giving `main` to what was on a landed branch (lander-stack.ts), which
+// Not counted: dissolving a GitHub stack made since the pick, after which the time left is asked
+// again before that merge; and giving `main` to what was on a landed branch (lander-stack.ts), which
 // comes last and only while the time left covers it.
 // The job's timeout is 45 minutes: 5 for checkout and install, 4 + 2 × 12 + 10 = 38 calls at their
 // limit, so two merges even when every call hangs, and 1 to spare for the job's own end; when
