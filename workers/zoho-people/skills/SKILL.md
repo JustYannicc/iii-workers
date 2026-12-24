@@ -30,6 +30,7 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - Every write acts in the person's name on their employer's records and needs approval. Confirm the values with the person before writing, and read back after.
 - Zoho applies its own rules: future days, weekends, holidays, more than the attendance hours, a role without the right to edit entries. Its refusal comes back as `ServiceRefused` with its status and code, not Zoho's words; do not retry it unchanged.
 - Time logs are read at most 31 days at a time.
+- Changing or deleting a time log, and pausing or resuming a timer, act only on the person's own: another's id fails with `NotTheirTime` and changes nothing. Use `zoho-people::time-logs::update-for` for another employee's.
 - Some things Zoho's API cannot do have functions that fail with `NeedsAnotherRoute`, naming the route that will do them: breaks, approving leave or regularization, withdrawing a timesheet, cancelling some days of a leave, organisation settings. On that failure, tell the person to do it in Zoho People's web app; `zoho-people::pages::read` shows what waits on the approvals page.
 - Only Zoho People: other Zoho products (Mail, CRM, Projects) are not reached by it.
 
@@ -47,9 +48,9 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - `zoho-people::attendance::break-end` — end the running break (refuses until its route is built).
 - `zoho-people::time-logs::list` — time logged against jobs, at most 31 days at a time.
 - `zoho-people::time-logs::create` — log time against a job, as hours or a range of the day.
-- `zoho-people::time-logs::update` — change a time log.
+- `zoho-people::time-logs::update` — change a time log of the person's own.
 - `zoho-people::time-logs::create-for`, `zoho-people::time-logs::update-for` — the same for another employee, once the person approves the call.
-- `zoho-people::time-logs::delete` — remove time logs.
+- `zoho-people::time-logs::delete` — remove up to 50 of the person's own time logs, for good.
 - `zoho-people::timers::get` — the timer running now, if any.
 - `zoho-people::timers::start` — start a timer on a job.
 - `zoho-people::timers::pause` — pause a running timer, which is how Zoho stops one.

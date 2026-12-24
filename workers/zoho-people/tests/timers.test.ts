@@ -20,7 +20,7 @@ import {
   startTimer,
   withdrawTimesheet,
 } from "../src/contracts.ts";
-import { standIn, zoho } from "./stand-in.ts";
+import { DETAILS, standIn, timeLogDetails, zoho } from "./stand-in.ts";
 
 test("the running timer is read with its job, its time log and how long it has run", async () => {
   const { run, sent } = standIn(
@@ -72,16 +72,20 @@ test("no timer running is an empty answer, not a failure", async () => {
 });
 
 test("a timer starts for the signed-in person on a job, and pauses and resumes by its time log", async () => {
-  const { run, sent } = standIn((request) =>
-    request.query?.timer === "start" && request.query.timeLogId === undefined
+  const { run, sent } = standIn((request) => {
+    if (request.path === DETAILS) {
+      return timeLogDetails(request, "Ada@Example.com");
+    }
+    return request.query?.timer === "start" &&
+      request.query.timeLogId === undefined
       ? zoho({
           response: {
             result: [{ timeLogId: "900000000000000018" }],
             status: 0,
           },
         })
-      : zoho({ response: { message: "Timer Paused successfully", status: 0 } })
-  );
+      : zoho({ response: { message: "Timer Paused successfully", status: 0 } });
+  });
   const started = await run(
     call(startTimer, {
       date: "2026-03-05",
@@ -105,7 +109,9 @@ test("a timer starts for the signed-in person on a job, and pauses and resumes b
   assert.deepEqual(
     sent.slice(1).map((each) => each.query),
     [
+      { timelogId: "900000000000000018" },
       { timeLogId: "900000000000000018", timer: "stop" },
+      { timelogId: "900000000000000018" },
       { timeLogId: "900000000000000018", timer: "start" },
     ]
   );

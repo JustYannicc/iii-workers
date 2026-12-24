@@ -38,6 +38,43 @@ export const zoho = (body: unknown, status = 200): Answer => ({
   status,
 });
 
+/**
+ * Zoho's answer about one time log, shaped as its own sample; an owner left undefined is not in it:
+ * https://www.zoho.com/people/api/timesheet/timelog-details.html
+ */
+export const timeLogDetails = (
+  sent: Sent,
+  owner: string | undefined,
+  more: {
+    readonly timelogId?: string;
+    readonly timerLog?: boolean;
+    readonly type?: string;
+  } = {}
+): Answer =>
+  zoho({
+    response: {
+      message: "Data fetched successfully",
+      result: [
+        {
+          approvalStatus: "notsubmitted",
+          employeeMailId: owner,
+          erecno: "900000000000000001",
+          isEditAllowed: true,
+          jobId: "900000000000000002",
+          jobName: "Release",
+          timelogId: sent.query?.timelogId,
+          timerLog: true,
+          type: "2",
+          ...more,
+        },
+      ],
+      status: 0,
+      uri: "/api/timetracker/gettimelogdetails",
+    },
+  });
+
+export const DETAILS = "/people/api/timetracker/gettimelogdetails";
+
 /** What a request sent as a form. */
 export const formOf = (sent: Sent | undefined): Record<string, string> =>
   Object.fromEntries(

@@ -16,6 +16,7 @@ import {
   Hours,
   Id,
   Named,
+  OwnedFailure,
   account,
   employee,
   limit,
@@ -212,8 +213,8 @@ const relogged = {
 export const updateTimeLog = defineFunction({
   ...writes,
   description:
-    "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description.",
-  error: Failure,
+    "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description. The worker first reads whose the time log is, and refuses anybody else's with NotTheirTime.",
+  error: OwnedFailure,
   id: "zoho-people::time-logs::update",
   input: Schema.Struct({ ...relogged, employee: updateElsewhere.field }).check(
     oneWay,
@@ -225,8 +226,8 @@ export const updateTimeLog = defineFunction({
 export const updateTimeLogFor = defineFunction({
   approvalDescribe: describeId({ id: UPDATE_FOR }),
   description:
-    "Changes another employee's time log in Zoho People, where the account may. It changes their record, so it runs only after the person approves exactly this call.",
-  error: Schema.Union([Failure, NeedsPersonApproval]),
+    "Changes another employee's time log in Zoho People, where the account may. It changes their record, so it runs only after the person approves exactly this call, and only on a time log that is that employee's.",
+  error: Schema.Union([OwnedFailure, NeedsPersonApproval]),
   id: UPDATE_FOR,
   input: Schema.Struct({ ...relogged, employee: theirs }).check(oneWay),
   onBehalf: "sends",
@@ -234,16 +235,22 @@ export const updateTimeLogFor = defineFunction({
 });
 export const describeUpdateFor = describeContract(updateTimeLogFor);
 
+// Each is read first, and Zoho locks that read for five minutes after 100 in a minute.
+const MOST_DELETED = 50;
+
 export const deleteTimeLogs = defineFunction({
   ...writes,
-  description: "Deletes time logs.",
-  error: Failure,
+  description:
+    "Deletes time logs of the person's own, for good. The worker first reads whose each one is, and deletes none when one is anybody else's (NotTheirTime).",
+  error: OwnedFailure,
   id: "zoho-people::time-logs::delete",
   input: Schema.Struct({
     account,
-    ids: Schema.NonEmptyArray(Id).annotate({
-      description: "The time logs to delete.",
-    }),
+    ids: Schema.NonEmptyArray(Id)
+      .check(Schema.isMaxLength(MOST_DELETED))
+      .annotate({
+        description: `The time logs to delete, at most ${MOST_DELETED} at a time.`,
+      }),
   }),
   output: Schema.Struct({ deleted: Schema.Int }),
 });

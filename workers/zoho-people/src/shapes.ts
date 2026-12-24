@@ -9,6 +9,28 @@ export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 /** What any Zoho People function can fail with. The first two say what a person has to do. */
 export const { Failure, account } = service;
 
+const NOT_THEIRS = {
+  not_a_timer: "was not made by a timer",
+  owner_not_said: "was not found, or Zoho did not say whose it is",
+  somebody_else: "belongs to somebody else",
+} as const;
+
+/** The time log is not the employee's it was taken for, or that could not be told. */
+export class NotTheirTime extends Schema.TaggedError<NotTheirTime>()(
+  "NotTheirTime",
+  {
+    time_log_id: Schema.String,
+    why: Schema.Literals(["somebody_else", "owner_not_said", "not_a_timer"]),
+  }
+) {
+  override get message() {
+    return `Time log ${this.time_log_id} in Zoho People ${NOT_THEIRS[this.why]}, so nothing was changed.`;
+  }
+}
+
+/** What a function fails with that reads whose a time log is before it changes it. */
+export const OwnedFailure = Schema.Union([Failure, NotTheirTime]);
+
 export const optional = <S extends Schema.Top>(
   schema: S,
   description: string

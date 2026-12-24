@@ -17,7 +17,7 @@ import {
   updateTimeLog,
   updateTimeLogFor,
 } from "../src/contracts.ts";
-import { standIn, zoho } from "./stand-in.ts";
+import { DETAILS, standIn, timeLogDetails, zoho } from "./stand-in.ts";
 
 const TIME_LOGS = {
   response: {
@@ -192,10 +192,13 @@ test("the person's own functions refuse another employee, and log nothing", asyn
 
 test("another employee's time is logged and changed only once the person approved exactly that", async () => {
   gate.clear();
-  const { run, sent } = standIn(LOGGED, {
-    caller: "harness",
-    others: serve(gate.consume),
-  });
+  const { run, sent } = standIn(
+    (request) =>
+      request.path === DETAILS
+        ? timeLogDetails(request, "grace@example.com")
+        : LOGGED,
+    { caller: "harness", others: serve(gate.consume) }
+  );
   const refused = [
     await run(call(createTimeLogFor, theirs, fromSession)),
     await run(call(updateTimeLogFor, change, fromSession)),
@@ -217,7 +220,9 @@ test("another employee's time is logged and changed only once the person approve
     ["Success", "Success"]
   );
   assert.deepEqual(
-    sent.map((each) => each.query?.user),
+    sent
+      .filter((each) => each.method === "POST")
+      .map((each) => each.query?.user),
     ["grace@example.com", "grace@example.com"]
   );
 });
@@ -237,15 +242,20 @@ test("the person approving a change to another's time reads what changes", async
 });
 
 test("deleting time logs sends their ids in one request", async () => {
-  const { run, sent } = standIn(
-    zoho({
-      response: { message: "Timelog(s) deleted successfully", status: 0 },
-    })
+  const { run, sent } = standIn((request) =>
+    request.path === DETAILS
+      ? timeLogDetails(request, "ada@example.com")
+      : zoho({
+          response: { message: "Timelog(s) deleted successfully", status: 0 },
+        })
   );
-  const result = await run(call(deleteTimeLogs, { ids: ["1", "2"] }));
+  const result = await run(call(deleteTimeLogs, { ids: ["1", "2", "1"] }));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { deleted: 2 });
-  assert.deepEqual(sent[0]?.query, { timeLogId: "1,2" });
+  assert.deepEqual(
+    sent.map((each) => each.query),
+    [{ timelogId: "1" }, { timelogId: "2" }, { timeLogId: "1,2" }]
+  );
 });
 
 test("jobs come with their project and client, and say when there are more", async () => {

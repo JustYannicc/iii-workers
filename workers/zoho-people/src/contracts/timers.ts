@@ -10,6 +10,7 @@ import {
   Hours,
   Id,
   Named,
+  OwnedFailure,
   account,
   optional,
   reads,
@@ -88,8 +89,8 @@ const TimerRef = Schema.Struct({
 export const pauseTimer = defineFunction({
   ...writes,
   description:
-    "Pauses a running timer, which is how Zoho stops one: the time so far stays on its time log.",
-  error: Failure,
+    "Pauses a running timer of the person's own, which is how Zoho stops one: the time so far stays on its time log. The worker first reads whose the time log is, and refuses anybody else's with NotTheirTime.",
+  error: OwnedFailure,
   id: "zoho-people::timers::pause",
   input: TimerRef,
   output: Schema.Struct({ ok: Schema.Literal(true) }),
@@ -97,8 +98,9 @@ export const pauseTimer = defineFunction({
 
 export const resumeTimer = defineFunction({
   ...writes,
-  description: "Runs a paused timer again on the same time log.",
-  error: Failure,
+  description:
+    "Runs a paused timer of the person's own again on the same time log. The worker first reads whose the time log is, and refuses anybody else's with NotTheirTime.",
+  error: OwnedFailure,
   id: "zoho-people::timers::resume",
   input: TimerRef,
   output: Schema.Struct({ ok: Schema.Literal(true) }),

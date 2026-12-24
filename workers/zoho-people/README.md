@@ -120,9 +120,9 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `zoho-people::attendance::break-start`, `::break-end` | Start or end a break (refuses until its route is built) |
 | `zoho-people::time-logs::list` | Time logged over at most 31 days |
 | `zoho-people::time-logs::create` | Log the person's own time |
-| `zoho-people::time-logs::update`, `::delete` | Change or remove a time log by its id. `::update` names the person to Zoho; whether Zoho then refuses the id of somebody else's log is not documented, so a deployment that lets agents log time without asking should still ask before these two |
-| `zoho-people::time-logs::create-for`, `::update-for` | Log or change another employee's time, where the account may; each call runs only once the person approved exactly it |
-| `zoho-people::timers::get`, `::start`, `::pause`, `::resume` | The running timer, and running one; Zoho's stop is a pause |
+| `zoho-people::time-logs::update`, `::delete` | Change a time log of the person's own, or remove up to 50 for good. Whether Zoho refuses the id of somebody else's log is not documented, so the worker reads whose each one is first and refuses any other with `NotTheirTime` |
+| `zoho-people::time-logs::create-for`, `::update-for` | Log or change another employee's time, where the account may; each call runs only once the person approved exactly it, and `::update-for` only on a time log that is that employee's |
+| `zoho-people::timers::get`, `::start`, `::pause`, `::resume` | The running timer, and running one; Zoho's stop is a pause. `::pause` and `::resume` read whose the timer is first and refuse any but the person's own with `NotTheirTime` |
 | `zoho-people::jobs::list`, `zoho-people::projects::list`, `zoho-people::clients::list` | What time is logged against |
 | `zoho-people::timesheets::list`, `::create` | Timesheets, and sending a period for approval |
 | `zoho-people::timesheets::decide` | Approve or reject a timesheet, whole or per time log |
@@ -151,6 +151,7 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `ServiceUnavailable` | Zoho or connect could not be reached | Try again later |
 | `ServiceRefused` | Zoho refused: no permission, a rule (future day, holiday, over the attendance hours), or its rate limit. Zoho's own words are not passed on: its `status`, and as `code` a permission code (7037 to 7040, 9000) or `other` | Ask the person what Zoho's page says; Zoho locks an endpoint for 2 to 10 minutes after its per-minute limit |
 | `UnexpectedAnswer` | Zoho answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `NotTheirTime` | The time log is somebody else's, was not made by a timer (`timers::pause`, `::resume`), or Zoho did not say whose it is (`why`); nothing was changed | Take the id from `time-logs::list` or `timers::get`; another employee's log is changed with `time-logs::update-for` |
 | `NeedsAnotherRoute` | Zoho's API cannot do this; its route is named and not built yet | The person does it in Zoho People's web app |
 | `BrowserUnavailable` | The browser worker is not running or could not open the page | Start `browser`; try again |
 | `WebSignInRequired` | The browser worker is not signed in to Zoho as this account | The person runs `pages::sign-in` once |
@@ -193,6 +194,7 @@ pnpm engine stop
 | `src/attendance.ts`, `src/time.ts`, `src/timers.ts`, `src/leave.ts`, `src/requests.ts` | The handlers on Zoho's API |
 | `src/pages.ts`, `src/web/browser.ts` | The handlers on the web app, through iii's browser worker |
 | `src/routes.ts` | The functions that wait for another route |
+| `src/owner.ts` | Whose a time log is, read before one is changed |
 | `src/people.ts`, `src/answers.ts`, `src/dates.ts` | One request, Zoho's answers with their 18-digit ids kept exact, dates both ways |
 | `src/settings.ts` | The settings |
 | `tests/` | Every handler against a stand-in for connect, Zoho and the browser |

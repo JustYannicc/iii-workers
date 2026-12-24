@@ -99,4 +99,9 @@ export {
   listRemoteWork,
 } from "./contracts/requests.ts";
 export { NeedsPersonApproval } from "person-approval/contract";
-export { Failure, ServiceRefused, UnexpectedAnswer } from "./shapes.ts";
+export {
+  Failure,
+  NotTheirTime,
+  ServiceRefused,
+  UnexpectedAnswer,
+} from "./shapes.ts";
