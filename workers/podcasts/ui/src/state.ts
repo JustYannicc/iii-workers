@@ -76,7 +76,8 @@ const BLANK: TypedAddress = {
 export const typed = Atom.make(BLANK);
 
 /** What is said when the person called an address open and it was kept as private all the same. */
-const KEPT_PRIVATE = " Its address holds a key, so it is kept private.";
+const KEPT_PRIVATE =
+  " Its address holds a key or leads to one, so it is kept private.";
 
 /** Sends what is typed. It stays in the form when that fails, and is gone once it worked. */
 const sendTyped = <E, R>(

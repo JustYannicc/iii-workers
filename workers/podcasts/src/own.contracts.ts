@@ -94,7 +94,7 @@ export const follow = defineFunction({
     anyway,
     public: optional(
       Schema.Boolean,
-      "True when anybody can have the address, as when it came from podcasts::search. Without it the feed is private: its address is kept secret, no link in it is shown, and its titles stay out of events."
+      "True when anybody can have the address, as when it came from podcasts::search. Without it, or when the address leads to one that plainly holds a key, the feed is private: its address is kept secret, no link in it is shown, and its titles stay out of events."
     ),
     secret: optional(
       Schema.String.check(
@@ -118,7 +118,7 @@ export const follow = defineFunction({
 
 const open = optional(
   Schema.Boolean,
-  "True when anybody can have this address. It is kept secret, and the links in the feed with it, unless this is true; and always for a feed that is private already, one with a sign-in, or an address that plainly holds a key."
+  "True when anybody can have this address. It is kept secret, and the links in the feed with it, unless this is true; and always for a feed that is private already, one with a sign-in, or an address that plainly holds a key or leads to one that does."
 );
 
 // The page's own way in, where the person types the address: a call from anywhere else would have
@@ -166,7 +166,7 @@ export const move = defineFunction({
 export const openFeed = defineFunction({
   callers: "app",
   description:
-    "Makes a private feed public, once the person said that anyone can have its address: the address, its links and its titles are shown from now on. One with a sign-in, or whose address plainly holds a key, stays private.",
+    "Makes a private feed public, once the person said that anyone can have its address: the address, its links and its titles are shown from now on. One with a sign-in, or whose address plainly holds a key or leads to one that does, stays private.",
   error: Schema.Union([
     FeedRefused,
     NoSuchFeed,

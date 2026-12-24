@@ -105,7 +105,7 @@ const PLAIN = new Map([
   ],
   [
     "PrivateAddress",
-    "This address holds a key or a sign-in, so it stays private.",
+    "This address holds a key or a sign-in, or leads to one, so it stays private.",
   ],
 ]);
 

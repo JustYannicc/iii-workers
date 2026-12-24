@@ -15,8 +15,12 @@ export type Mark = (...parts: readonly unknown[]) => string;
 export const digestOf: Mark = (...parts) =>
   createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
+/** What a private mark starts with, so that one is never signed again. */
+const SIGNED = "~";
 const signed = (key: string) => (digest: string) =>
-  createHmac("sha256", key).update(digest).digest("hex");
+  digest.startsWith(SIGNED)
+    ? digest
+    : `${SIGNED}${createHmac("sha256", key).update(digest).digest("hex")}`;
 
 /** Of a digest, so what a feed was known by while public becomes what it is known by as private. */
 const keyed =
@@ -32,7 +36,7 @@ const marksKey = Effect.gen(function* keyOfMarks() {
     : yield* keepNew(NAME, randomBytes(32).toString("hex"));
 });
 
-/** Turns a public mark into the private one of the same thing. */
+/** Turns a public mark into the private one of the same thing, and leaves a private one alone. */
 export const keyedDigest = marksKey.pipe(Effect.map(signed));
 
 /** The mark a feed's things are known by. */

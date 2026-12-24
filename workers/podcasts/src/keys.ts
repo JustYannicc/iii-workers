@@ -52,6 +52,8 @@ const piecesOf = ({ named, text }: Part) =>
 const isOpaque = ({ named, text }: Part) =>
   text.length >= (named ? 4 : 5) && !isWord(plainly(text));
 
+const isLong = ({ text }: Part) => plainly(text).length >= LONG_WORD;
+
 /** The parts of one address that could be its key: those that are no word, and those that may be. */
 const keysIn = (address: Address) => {
   const parts = partsOf(address);
@@ -62,11 +64,16 @@ const keysIn = (address: Address) => {
       isOpaque(piece) && (piece.named || piece.text.length >= SURELY_KEY)
   );
   const words = [
-    ...parts.filter(
-      ({ named, text }) => named || (!said && plainly(text).length >= LONG_WORD)
-    ),
-    // Of a value that is called a key but is no word as a whole, each word may be the key.
-    ...parts.filter((part) => part.named && isOpaque(part)).flatMap(piecesOf),
+    ...parts.filter(({ named }) => named),
+    // With a plainer key beside them, the other words are only names.
+    ...(said
+      ? []
+      : [
+          ...[...parts, ...pieces].filter(isLong),
+          ...parts
+            .filter((part) => part.named && isOpaque(part))
+            .flatMap(piecesOf),
+        ]),
   ].filter(({ text }) => text.length >= 4 && isWord(plainly(text)));
   return {
     opaque: [
@@ -117,14 +124,16 @@ export const keysOf = (addresses: readonly Address[]) => {
 
 type Kind = "digit" | "lower" | "upper";
 const kindOf = (character: string): Kind => {
-  if (/\p{N}/u.test(character)) {
+  if (character <= "9") {
     return "digit";
   }
-  return /\p{Lu}/u.test(character) ? "upper" : "lower";
+  return character <= "Z" ? "upper" : "lower";
 };
 
 /** Changes between letters and digits, or between cases, past which no word or name goes. */
 const MOST_CHANGES = 5;
+/** S01E02, or E03 of a range: no part of a key. */
+const EPISODE = /^(?:s\d{1,3})?e\d{1,4}$/iu;
 
 /**
  * Whether a text looks like a key by itself, whosever it is: a long number, or letters, digits and
@@ -134,7 +143,10 @@ const looksLikeKey = (text: string) => {
   let changes = 0;
   let before: Kind | undefined;
   let run = 0;
-  for (const character of text.replaceAll(/[^\p{L}\p{N}]/gu, "")) {
+  const pieces = text.split(/[^A-Za-z0-9]/u);
+  for (const character of pieces
+    .filter((piece) => !EPISODE.test(piece))
+    .join("")) {
     const kind = kindOf(character);
     if (kind === before) {
       run += 1;
@@ -150,7 +162,8 @@ const looksLikeKey = (text: string) => {
   return changes >= MOST_CHANGES || /\d{10}/u.test(text);
 };
 
-const TOKEN = /[\p{L}\p{N}][\p{L}\p{N}_+=%~-]{9,}/gu;
+/** Keys are written in these. Scripts without spaces write a date and its sentence in one. */
+const TOKEN = /[A-Za-z0-9][\w+=%~-]{9,}/gu;
 
 /**
  * A private feed's text without its key: what its addresses hold of one, and whatever looks like a

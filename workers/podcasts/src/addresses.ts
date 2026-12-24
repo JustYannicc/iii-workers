@@ -43,6 +43,23 @@ export const holdsKey = (url: URL) =>
   KEY_PATHS.test(url.pathname) ||
   [...url.searchParams.keys()].some(namesKey);
 
+/** Fields by which a link stops working after a while, as storage and delivery networks sign them. */
+const EXPIRES = new Set(["exp", "expires", "policy", "se"]);
+const ends = (name: string) =>
+  EXPIRES.has(name.toLowerCase().replace(/^x-(?:amz|goog)-/u, ""));
+
+/**
+ * Whether an address a host redirects to plainly holds a key. A link signed for a while is made for
+ * whoever asks, so nothing in its query is the listener's.
+ */
+export const leadsToKey = (address: string) => {
+  const url = new URL(address);
+  if ([...url.searchParams.keys()].some(ends)) {
+    url.search = "";
+  }
+  return holdsKey(url);
+};
+
 /** Long, or long and mixed, enough to be a key rather than a site's name. */
 const isOpaque = (label: string) =>
   label.length >= 16 ||
@@ -55,7 +72,9 @@ const isOpaque = (label: string) =>
 export const splitHost = (hostname: string) => {
   const labels = hostname.split(".").filter((label) => label !== "");
   // Told by the Public Suffix List; a host without one, such as a number, has nothing to hide.
-  const registered = getDomain(hostname)?.split(".").length ?? labels.length;
+  const registered =
+    getDomain(hostname, { validateHostname: false })?.split(".").length ??
+    labels.length;
   const isHidden = (label: string, at: number) =>
     at < labels.length - registered && isOpaque(label);
   return {
