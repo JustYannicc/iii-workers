@@ -8,6 +8,7 @@ import { requirePersonApproval } from "person-approval";
 import {
   areIncidents,
   areNamed,
+  exactly,
   heldTo,
   isTicket,
   notFound,
@@ -49,35 +50,33 @@ export const createTicketLive = implement(createTicket, (input) =>
         now.toLowerCase() === requester.called.toLowerCase()
       );
     }
-    const { ticket } = yield* service
-      .send({
-        account: input.account,
-        body: {
-          ticket: given({
-            assignee_id: input.assignee_id,
-            comment: { body: input.body, public: input.public ?? true },
-            custom_fields: valuesOf(input.custom_fields),
-            group_id: input.group_id,
-            priority: input.priority,
-            // An id names a user Zendesk has; an email address finds or adds one.
-            requester:
-              requester !== undefined && "email" in requester
-                ? requester
-                : undefined,
-            requester_id:
-              requester !== undefined && "id" in requester
-                ? requester.id
-                : undefined,
-            status: input.status,
-            subject: input.subject,
-            tags: input.tags,
-            type: input.type,
-          }),
-        },
-        method: "POST",
-        path: "/api/v2/tickets.json",
-      })
-      .pipe(service.as(OneTicket));
+    const { ticket } = yield* exactly({
+      account: input.account,
+      body: {
+        ticket: given({
+          assignee_id: input.assignee_id,
+          comment: { body: input.body, public: input.public ?? true },
+          custom_fields: valuesOf(input.custom_fields),
+          group_id: input.group_id,
+          priority: input.priority,
+          // An id names a user Zendesk has; an email address finds or adds one.
+          requester:
+            requester !== undefined && "email" in requester
+              ? requester
+              : undefined,
+          requester_id:
+            requester !== undefined && "id" in requester
+              ? requester.id
+              : undefined,
+          status: input.status,
+          subject: input.subject,
+          tags: input.tags,
+          type: input.type,
+        }),
+      },
+      method: "POST",
+      path: "/api/v2/tickets.json",
+    }).pipe(service.as(OneTicket));
     log.set({ zendesk: { ticket: ticket.id } });
     return ticketOf(ticket);
   })
@@ -120,30 +119,28 @@ export const updateTicketLive = implement(updateTicket, (input) =>
     yield* areIncidents(input, before, input.status === "solved");
     yield* areNamed(input);
     yield* areTheirOptions(input.custom_fields, before.custom_fields);
-    const { ticket } = yield* service
-      .send({
-        account: input.account,
-        body: {
-          ticket: given({
-            additional_tags: input.add_tags,
-            assignee_id: input.assignee_id,
-            custom_fields: valuesOf(input.custom_fields),
-            due_at: input.due_at,
-            group_id: input.group_id,
-            priority: input.priority,
-            remove_tags: input.remove_tags,
-            // Refused (409) if anybody changed the ticket since it was read above.
-            safe_update: true,
-            status: input.status,
-            subject: input.subject,
-            type: input.type,
-            updated_stamp: before.updated_at,
-          }),
-        },
-        method: "PUT",
-        ...ticketAt(input.id),
-      })
-      .pipe(service.as(OneTicket));
+    const { ticket } = yield* exactly({
+      account: input.account,
+      body: {
+        ticket: given({
+          additional_tags: input.add_tags,
+          assignee_id: input.assignee_id,
+          custom_fields: valuesOf(input.custom_fields),
+          due_at: input.due_at,
+          group_id: input.group_id,
+          priority: input.priority,
+          remove_tags: input.remove_tags,
+          // Refused (409) if anybody changed the ticket since it was read above.
+          safe_update: true,
+          status: input.status,
+          subject: input.subject,
+          type: input.type,
+          updated_stamp: before.updated_at,
+        }),
+      },
+      method: "PUT",
+      ...ticketAt(input.id),
+    }).pipe(service.as(OneTicket));
     return { ...ticketOf(ticket), before: ticketOf(before) };
   })
 );
@@ -177,26 +174,24 @@ export const createCommentLive = implement(createComment, (input) =>
     );
     const now = yield* isTicket(input.ticket_id, input);
     yield* areIncidents(input, now, input.status === "solved");
-    const { ticket } = yield* service
-      .send({
-        account: input.account,
-        body: {
-          ticket: given({
-            comment: given({
-              body: input.body,
-              public: input.public,
-              uploads: input.uploads?.map(({ upload }) => upload),
-            }),
-            // Refused (409) if anybody changed the ticket since it was read above.
-            safe_update: true,
-            status: input.status,
-            updated_stamp: now.updated_at,
+    const { ticket } = yield* exactly({
+      account: input.account,
+      body: {
+        ticket: given({
+          comment: given({
+            body: input.body,
+            public: input.public,
+            uploads: input.uploads?.map(({ upload }) => upload),
           }),
-        },
-        method: "PUT",
-        ...ticketAt(input.ticket_id),
-      })
-      .pipe(service.as(OneTicket));
+          // Refused (409) if anybody changed the ticket since it was read above.
+          safe_update: true,
+          status: input.status,
+          updated_stamp: now.updated_at,
+        }),
+      },
+      method: "PUT",
+      ...ticketAt(input.ticket_id),
+    }).pipe(service.as(OneTicket));
     return ticketOf(ticket);
   })
 );
@@ -209,15 +204,13 @@ export const createUploadLive = implement(createUpload, (input) =>
   Effect.gen(function* createUploadHandler() {
     yield* requirePersonApproval(createUpload);
     const log = yield* EvlogLogger;
-    const { upload } = yield* service
-      .send({
-        account: input.account,
-        bytes: { base64: input.base64, content_type: input.content_type },
-        method: "POST",
-        path: "/api/v2/uploads.json",
-        query: { filename: input.file_name },
-      })
-      .pipe(service.as(Upload));
+    const { upload } = yield* exactly({
+      account: input.account,
+      bytes: { base64: input.base64, content_type: input.content_type },
+      method: "POST",
+      path: "/api/v2/uploads.json",
+      query: { filename: input.file_name },
+    }).pipe(service.as(Upload));
     log.set({ zendesk: { attachment: upload.attachment.id } });
     const attachment = attachmentOf(upload.attachment);
     const name =

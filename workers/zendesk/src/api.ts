@@ -68,7 +68,7 @@ const asRaw = (path: string) => ({
 
 const isApiPath = Schema.is(apiRead.input);
 
-/** A redirect within Zendesk is followed only where the caller could have gone. */
+/** A redirect is followed only within Zendesk, and only where the caller could have gone. */
 const readableAt = ({ path }: RedirectedTo) =>
   isApiPath({ path }) && !isOwnCredential(path) ? asRaw(path) : undefined;
 
@@ -83,7 +83,7 @@ export const apiReadLive = implement(apiRead, ({ account, path, query }) =>
       );
     }
     const body = yield* service.sendHeld(
-      { account, method: "GET", ...asRaw(path), query },
+      { account, method: "GET", redirects: "none", ...asRaw(path), query },
       readableAt
     );
     return { body: body ?? null };

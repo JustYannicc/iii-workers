@@ -7,7 +7,12 @@ import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { apiRead, apiWrite, NotOffered } from "../src/contracts.ts";
+import {
+  apiRead,
+  apiWrite,
+  createUpload,
+  NotOffered,
+} from "../src/contracts.ts";
 import { service } from "../src/service.ts";
 import { allowed, unasked, untyped } from "./gate.ts";
 import { ok, zendesk } from "./harness.ts";
@@ -63,6 +68,28 @@ test("a redirect within Zendesk is held to the same rules as the first address",
   );
   assert.equal(ended._tag, "Failure");
   assert.equal(circle.sent.length, 6);
+});
+
+test("a redirect to another host fails with that host, for a read and for a change", async () => {
+  const elsewhere = moved("https://login.example.com/sign-in");
+  const { run, sent } = zendesk({
+    "GET /api/v2/organizations.json": elsewhere,
+  });
+  const read = await run(call(apiRead, { path: "/api/v2/organizations.json" }));
+  assert.ok(read._tag === "Failure" && read.failure instanceof ServiceRefused);
+  assert.equal(read.failure.redirected_to, "login.example.com");
+  assert.deepEqual(
+    sent.map(({ redirects }) => redirects),
+    ["none"]
+  );
+  const uploaded = await allowed(
+    createUpload,
+    { base64: "eA==", content_type: "text/plain", file_name: "x.txt" },
+    () => elsewhere
+  );
+  assert.equal(uploaded.failure, "ServiceRefused");
+  assert.match(uploaded.said, /Nobody can tell whether the change was made/u);
+  assert.match(uploaded.said, /login\.example\.com/u);
 });
 
 /** A change of an organization, with one of its three requests redirected: how many were sent. */

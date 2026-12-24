@@ -34,7 +34,7 @@ for (const one of changes) {
     const ran = await one.approved();
     assert.equal(ran.failure, undefined, ran.said);
     assert.deepEqual(ran.paths, one.expected.paths);
-    assert.ok(ran.readsStay);
+    assert.ok(ran.stays);
     assert.deepEqual(ran.changes[0]?.body, one.expected.body);
   });
 

@@ -1,8 +1,8 @@
 // What every change goes through once the person approved it: that the ids in the call still name
 // what they read. A number says nothing to a person, so a call carries the subject, the people and
 // the names too, and nothing is changed when Zendesk has it otherwise, or does not say.
+import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
-import { constUndefined } from "effect/Function";
 
 import { NotWhatWasApproved } from "./asking.ts";
 import { listAll } from "./paging.ts";
@@ -12,11 +12,11 @@ import { service } from "./service.ts";
 type What = NotWhatWasApproved["what"];
 
 /**
- * How a change a person approved in api::write, and every read a change is held to, is sent: a
- * redirect within Zendesk is the answer, since nobody can say that where it leads is what they read.
+ * How a change a person approved, and every read it is held to, is sent: a redirect is the answer,
+ * since nobody can say that where it leads is what they read.
  */
-export const exactly = (input: Parameters<typeof service.sendHeld>[0]) =>
-  service.sendHeld(input, constUndefined);
+export const exactly = (input: Omit<ServiceCall, "redirects">) =>
+  service.send({ ...input, redirects: "none" });
 
 export const notFound = (what: What) =>
   Effect.fail(new NotWhatWasApproved({ reason: "not_found", what }));
