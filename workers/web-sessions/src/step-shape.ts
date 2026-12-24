@@ -92,7 +92,7 @@ export const Step = Schema.Union([
     commits: Schema.optionalKey(
       Schema.Literal(true).annotate({
         description:
-          "Opening this page is what makes the write happen (a confirmation link the site sends): it counts as acting, as the commit, and never runs in a run without an approval. A go is never a preparing step",
+          "Opening this page is what makes the write happen (a confirmation link the site sends): it counts as acting, as the commit, and no run opens it, since nothing compares the address with what the person approved: click the link on the page that shows it instead. A go is never a preparing step",
       })
     ),
     do: Schema.Literal("go"),

@@ -163,7 +163,7 @@ test("a total the page changes on its own after the preview read it stops the or
   assert.deepEqual(orders, [], "nothing was ordered");
 });
 
-test("a page opened as the commit (a confirmation link) is the write: it never opens without the approval, nor in a read", async () => {
+test("a page opened as the commit (a confirmation link) is the write, and no run opens it: not a preview, a read or an approved one", async () => {
   const { pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   const confirm = [
@@ -176,7 +176,6 @@ test("a page opened as the commit (a confirmation link) is the write: it never o
     shop.run({ intent: { write: words }, steps: confirm })
   );
   const read = await h.run(shop.run({ intent: "read", steps: confirm }));
-  const doneBefore = h.seen.filter((r) => r.path === "/done").length;
   const approved = await h.run(
     approvedIntent(
       shop.site.id,
@@ -193,13 +192,12 @@ test("a page opened as the commit (a confirmation link) is the write: it never o
   assert.ok(unapproved._tag === "Success", String(unapproved));
   assert.equal(unapproved.success.stopped, "preview");
   assert.ok(read._tag === "Failure" && read.failure._tag === "NotAllowed");
-  assert.equal(
-    doneBefore,
-    0,
-    "the confirmation was not opened before the approval"
+  // Nothing compares the address with what the person approved.
+  assert.ok(
+    approved._tag === "Failure" && approved.failure._tag === "NotAllowed"
   );
-  assert.ok(approved._tag === "Success", String(approved));
-  assert.equal(h.seen.filter((r) => r.path === "/done").length, 1);
+  assert.match(approved.failure.reason, /step 3 sends a request/u);
+  assert.equal(h.seen.filter((r) => r.path === "/done").length, 0);
 });
 
 test("an approved write runs once: the same approval again is refused before anything is ordered", async () => {
