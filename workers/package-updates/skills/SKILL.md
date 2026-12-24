@@ -23,4 +23,22 @@ The updater writes its latest report and recent activity to iii state. Read the 
 ## Functions
 
 - `package-updates::history` reads recent outcomes from inclusive `from` to exclusive `to` in Unix milliseconds, up to seven days.
+- `package-updates::on-changed` is the event for a changed report. Observe it; only this worker calls it.
 - `package-updates::status` gives the last check time, a message and the pending versions with reasons. Call with an empty object.
+
+## Observing events
+
+`package-updates::on-changed` is called when the report changed, and once when a new observer arrives. `cause` is `report` or `observer`. It does not say what changed, so read `package-updates::status` again. An observer that was away does not get what it missed.
+
+```ts
+worker.registerFunction("notes::on-updates-changed", async () => {
+  await refresh(
+    await worker.call({ function_id: "package-updates::status", payload: {} })
+  );
+  return null;
+});
+worker.observe(
+  { function_id: "package-updates::on-changed", capture: [] },
+  "notes::on-updates-changed"
+);
+```
