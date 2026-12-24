@@ -53,10 +53,7 @@ test("a state read failure keeps its private text out of the balancing failure a
   assert.ok(result._tag === "Failure");
   const events = await stub.eventsOf(balanceRun.id);
   noFileName(JSON.stringify([result.failure, ...events]));
-  assert.match(
-    result.failure.message,
-    /read the balancing issue: state_failed$/u
-  );
+  assert.match(result.failure.message, /read what was applied: state_failed$/u);
   assert.match(JSON.stringify(events), /"failure":"BalanceFailed"/u);
 });
 

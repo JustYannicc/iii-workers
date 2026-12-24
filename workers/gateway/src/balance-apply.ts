@@ -3,109 +3,83 @@
 // setting. The record holds what the proxy had before and every weight the gateway may have
 // written, and it is saved before the proxy is touched: a value that is not in it is somebody
 // else's and stays as it is, also after a crash between two writes.
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import type { Mutable } from "effect/Types";
 
-import { labelOf, readAccounts } from "./accounts.ts";
+import { labelOf } from "./accounts.ts";
 import type { RawEntry } from "./accounts.ts";
 import { BalanceFailed } from "./balance-contract.ts";
 import type { AccountShare, SharesOfVendor } from "./balance-contract.ts";
+import {
+  listAccounts,
+  readAffinity,
+  readStrategy,
+  WEIGHTED,
+  writeAffinity,
+  writeStrategy,
+  writeWeight,
+} from "./balance-proxy.ts";
 import type { BalanceValues } from "./balance-settings.ts";
 import type { AppliedRecord, AppliedStore } from "./balance-store.ts";
-import { UnexpectedAnswer } from "./failures.ts";
-import type { InstanceUnreachable, ManagementRefused } from "./failures.ts";
 import { present } from "./fields.ts";
 import type { Connection } from "./management.ts";
+import type { Instance } from "./settings.ts";
 
-type Written = AppliedRecord["weights"][string];
-type ManagementFailure =
-  | InstanceUnreachable
-  | ManagementRefused
-  | UnexpectedAnswer;
+type Held = AppliedRecord["weights"][string];
+type HeldWeights = AppliedRecord["weights"];
 
-/** The one strategy of the proxy that reads weights; under the others they do nothing. */
-const WEIGHTED = "weighted-round-robin";
-const AFFINITY = "config/routing/session-affinity";
+/** The strategies the proxy takes back when they are written; its file may name another. */
+const STRATEGIES = new Set(["fill-first", "round-robin", WEIGHTED]);
 /** What an account without a weight counts as in the proxy. */
 const DEFAULT_WEIGHT = 1;
-
-const Anything = Schema.Unknown;
-const Strategy = Schema.Struct({ strategy: Schema.String });
-
-/** A failed call as its kind and status: the proxy's own words can hold an account's file name. */
-const failing =
-  (connection: Connection, step: string) =>
-  <A, R>(effect: Effect.Effect<A, ManagementFailure, R>) =>
-    effect.pipe(
-      Effect.mapError((failure) => {
-        const details = {
-          instance: connection.instance.name,
-          reason: failure._tag,
-          step,
-        };
-        return new BalanceFailed(
-          "status" in failure ? { ...details, status: failure.status } : details
-        );
-      })
-    );
-
-const readStrategy = (connection: Connection) =>
-  connection.read("routing/strategy", Strategy).pipe(
-    Effect.map(({ body }) => body.strategy),
-    failing(connection, "read the routing strategy")
-  );
-
-const writeStrategy = (connection: Connection, value: string) =>
-  connection
-    .write("PUT", "routing/strategy", Anything, { body: { value } })
-    .pipe(failing(connection, "write the routing strategy"));
-
-/** Whether conversations stay on their account; null when the proxy's file does not say. */
-const readAffinity = (connection: Connection) =>
-  connection.read(AFFINITY, Schema.Boolean, {}, "v8").pipe(
-    Effect.map(({ body }): boolean | null => body),
-    Effect.catchIf(
-      (failure) =>
-        failure instanceof UnexpectedAnswer && failure.status === 404,
-      () => Effect.succeed(null)
-    ),
-    failing(connection, "read whether conversations stay")
-  );
-
-const writeAffinity = (connection: Connection, value: boolean | null) =>
-  (value === null
-    ? connection.write("DELETE", AFFINITY, Anything, { api: "v8" })
-    : connection.write("PATCH", AFFINITY, Anything, { api: "v8", body: value })
-  ).pipe(failing(connection, "write whether conversations stay"));
-
-/** One account's weight; null takes it out. The proxy knows an account by its file name. */
-const writeWeight = (
-  connection: Connection,
-  entry: RawEntry,
-  weight: number | null
-) =>
-  connection
-    .write("PATCH", "auth-files/fields", Anything, {
-      body: { name: entry.name ?? "", weight },
-    })
-    .pipe(failing(connection, "write a weight"));
 
 const weightOf = (entry: RawEntry) =>
   entry.weight === undefined ? null : Math.round(entry.weight);
 
-/** Whether a weight the proxy has is the gateway's own, a write that never arrived included. */
-const isOurs = ({ from, written }: Written, current: number | null) =>
-  current === written || (from !== undefined && current === from);
+const entryOf = (entries: readonly RawEntry[], index: string) =>
+  entries.find(({ auth_index }) => auth_index === index);
 
-const listAccounts = (connection: Connection) =>
-  readAccounts(connection).pipe(failing(connection, "read accounts"));
+/** What became of a write under way, by the weight the proxy has; undefined when it never arrived. */
+const settledOf = (held: Held, current: number | null): Held | undefined => {
+  const { before, kind, next, written } = held;
+  if (next === undefined) {
+    return held;
+  }
+  if (current === next) {
+    return { before, kind, written: next };
+  }
+  if (written === undefined) {
+    // Still the weight from before: nothing was written. Another one is somebody else's.
+    return current === before ? undefined : { before, kind, written: next };
+  }
+  return { before, kind, written };
+};
 
-/**
- * The weight to write for a share. 0 means never in the proxy, so it is only for an account a
- * person excluded: an old or missing reading must not lock one out.
- */
-export const weightFor = ({ reason, weight }: AccountShare) =>
-  reason === "skipped" ? 0 : Math.max(1, weight);
+/** The record's weights with no write left open. An account the proxy no longer lists stays held. */
+const settled = (weights: HeldWeights, entries: readonly RawEntry[]) =>
+  Object.fromEntries(
+    Object.entries(weights).flatMap(([index, held]) => {
+      const entry = entryOf(entries, index);
+      const known =
+        entry === undefined ? held : settledOf(held, weightOf(entry));
+      return known === undefined ? [] : [[index, known] as const];
+    })
+  );
+
+const STRATEGY_CHANGED =
+  "The proxy no longer spreads conversations by weight, because its strategy was changed outside the gateway. Switch the shares on again to continue.";
+const STRATEGY_LEFT =
+  "The proxy's strategy was changed outside the gateway, so it stays as it is.";
+const AFFINITY_CHANGED =
+  "Whether conversations stay on their account was changed outside the gateway, so it stays as it is.";
+const weightChanged = (label: string) =>
+  `The weight of ${label} was changed outside the gateway, so it stays as it is.`;
+const weightLost = (label: string) =>
+  `${label} is no longer in the proxy's list, so its weight could not be put back.`;
+
+/** An account's name for a person when the proxy no longer lists it. */
+const nameOf = (instance: Instance, index: string, kind: string) =>
+  labelOf(instance, { auth_index: index, provider: kind });
 
 export interface WeightWrite {
   readonly entry: RawEntry;
@@ -113,43 +87,61 @@ export interface WeightWrite {
   readonly to: number;
 }
 
-/** Which weights to write now, and whose the gateway leaves alone. Pure. */
+/**
+ * Which weights to write now, and whose the gateway leaves alone. Pure. 0 means never in the
+ * proxy, so it is for the accounts a person set to skip and for no other, whatever a rule or a
+ * reading says; and those keep it while they cool down.
+ */
 export const planWeights = (input: {
   readonly accounts: readonly AccountShare[];
   readonly entries: readonly RawEntry[];
-  readonly written: AppliedRecord["weights"];
-  readonly minChange: number;
+  readonly held: HeldWeights;
+  readonly settings: Pick<BalanceValues, "minChange" | "pins">;
 }) => {
+  const { minChange, pins } = input.settings;
   const writes: WeightWrite[] = [];
   const changedElsewhere: RawEntry[] = [];
-  for (const share of input.accounts) {
-    const entry = input.entries.find(
-      ({ auth_index }) => auth_index === share.index
-    );
+  for (const { index, weight } of input.accounts) {
+    const entry = entryOf(input.entries, index);
     if (entry === undefined || (entry.name ?? "") === "") {
       continue;
     }
     const from = weightOf(entry);
-    const held = input.written[share.index];
-    if (held !== undefined && !isOurs(held, from)) {
+    const held = input.held[index];
+    if (held !== undefined && held.written !== from) {
       changedElsewhere.push(entry);
       continue;
     }
-    const to = weightFor(share);
+    const to = pins[index] === "skip" ? 0 : Math.max(1, weight);
     const now = from ?? DEFAULT_WEIGHT;
     // Never and once in a while are different things, however close the numbers are.
     const crossesNever = (to === 0) !== (now === 0);
-    if (crossesNever || Math.abs(to - now) >= input.minChange) {
+    if (crossesNever || Math.abs(to - now) >= minChange) {
       writes.push({ entry, from, to });
     }
   }
   return { changedElsewhere, writes };
 };
 
-const STRATEGY_CHANGED =
-  "The proxy no longer spreads conversations by weight, because its strategy was changed outside the gateway. Switch the shares on again to continue.";
-const weightChanged = (label: string) =>
-  `The weight of ${label} was changed outside the gateway, so it stays as it is.`;
+/** The weights with these writes under way. */
+const reserved = (
+  weights: HeldWeights,
+  kind: string,
+  writes: readonly WeightWrite[]
+): HeldWeights => ({
+  ...weights,
+  ...Object.fromEntries(
+    writes.map(({ entry, from, to }) => {
+      const held = weights[entry.auth_index];
+      return [
+        entry.auth_index,
+        held === undefined
+          ? { before: from, kind, next: to }
+          : { ...held, next: to },
+      ];
+    })
+  ),
+});
 
 /** What a run did with the switch on: the weights now in the proxy, and when a held one is due. */
 export interface Followed {
@@ -157,57 +149,84 @@ export interface Followed {
   readonly dueAt?: number;
 }
 
-const keepNotes = (
+const keep = (store: AppliedStore, saved: AppliedRecord, next: AppliedRecord) =>
+  JSON.stringify(saved) === JSON.stringify(next)
+    ? Effect.void
+    : store.save(next);
+
+/** Put back the weights of `kinds` that are still the gateway's own, and note the others. */
+const restoreWeights = (
+  connection: Connection,
   store: AppliedStore,
   applied: AppliedRecord,
-  notes: readonly string[]
+  entries: readonly RawEntry[],
+  kinds: (kind: string) => boolean
 ) =>
-  JSON.stringify(notes) === JSON.stringify(applied.notes)
-    ? Effect.void
-    : store.save({ ...applied, notes });
+  Effect.gen(function* restore() {
+    const left = new Map(Object.entries(settled(applied.weights, entries)));
+    const notes = [...applied.notes];
+    let record: AppliedRecord = {
+      ...applied,
+      weights: Object.fromEntries(left),
+    };
+    yield* keep(store, applied, record);
+    for (const [index, held] of [...left].filter(([, { kind }]) =>
+      kinds(kind)
+    )) {
+      const entry = entryOf(entries, index);
+      const label = nameOf(connection.instance, index, held.kind);
+      const current = entry === undefined ? null : weightOf(entry);
+      if (entry === undefined) {
+        notes.push(weightLost(label));
+      } else if (current === held.written) {
+        yield* writeWeight(connection, entry, held.before);
+      } else if (current !== held.before) {
+        notes.push(weightChanged(label));
+      }
+      left.delete(index);
+      record = {
+        ...applied,
+        notes: [...notes],
+        weights: Object.fromEntries(left),
+      };
+      yield* store.save(record);
+    }
+    return record;
+  });
 
-/** The record with these writes in it: under way, or done. */
-const withWrites = (
-  record: AppliedRecord,
-  kind: string,
-  writes: readonly WeightWrite[],
-  underWay: boolean
-): Mutable<AppliedRecord> => ({
-  ...record,
-  weights: {
-    ...record.weights,
-    ...Object.fromEntries(
-      writes.map(({ entry, from, to }) => {
-        const held = record.weights[entry.auth_index];
-        const before = held === undefined ? from : held.before;
-        const done = { before, kind, written: to };
-        return [entry.auth_index, underWay ? { ...done, from } : done];
-      })
-    ),
-  },
-});
-
-/** With the switch on, bring the proxy's weights to the shares a run worked out. */
+/** While the switch is on, bring the proxy's weights to the shares a run worked out. */
 export const followShares = (input: {
   readonly connection: Connection;
   readonly store: AppliedStore;
-  readonly applied: AppliedRecord;
+  readonly applied: AppliedRecord | undefined;
   readonly vendors: readonly SharesOfVendor[];
   readonly settings: BalanceValues;
   readonly now: number;
 }) =>
   Effect.gen(function* follow() {
     const { applied, connection, now, settings, store, vendors } = input;
-    if ((yield* readStrategy(connection)) !== WEIGHTED) {
-      yield* keepNotes(store, applied, [STRATEGY_CHANGED]);
-      return { weights: {} } satisfies Followed;
+    const followed: Mutable<Followed> = { weights: {} };
+    if (applied?.state !== "on") {
+      return followed;
     }
+    if ((yield* readStrategy(connection)) !== WEIGHTED) {
+      yield* keep(store, applied, { ...applied, notes: [STRATEGY_CHANGED] });
+      return followed;
+    }
+    const notes =
+      (yield* readAffinity(connection)) === true ? [] : [AFFINITY_CHANGED];
     // Read again right before writing: a replaced rule may have taken its time.
     const { entries } = yield* listAccounts(connection);
-    const followed: Mutable<Followed> = { weights: {} };
+    // A provider that was taken off the switch, when putting it back was cut short.
+    let record = yield* restoreWeights(
+      connection,
+      store,
+      { ...applied, notes },
+      entries,
+      (kind) => !applied.providers.includes(kind)
+    );
+    const said = [...record.notes];
     const weights = new Map<string, number>();
-    const notes: string[] = [];
-    let record = applied;
     for (const { accounts, kind } of vendors) {
       if (!applied.providers.includes(kind)) {
         continue;
@@ -215,10 +234,10 @@ export const followShares = (input: {
       const { changedElsewhere, writes } = planWeights({
         accounts,
         entries,
-        minChange: settings.minChange,
-        written: record.weights,
+        held: record.weights,
+        settings,
       });
-      notes.push(
+      said.push(
         ...changedElsewhere.map((entry) =>
           weightChanged(labelOf(connection.instance, entry))
         )
@@ -229,55 +248,33 @@ export const followShares = (input: {
       if (writes.length > 0 && due > now) {
         followed.dueAt = Math.min(followed.dueAt ?? due, due);
       } else if (writes.length > 0) {
-        const started = withWrites(record, kind, writes, true);
+        const started: Mutable<AppliedRecord> = {
+          ...record,
+          weights: reserved(record.weights, kind, writes),
+        };
         started.wroteAt = { ...started.wroteAt, [kind]: now };
         yield* store.save(started);
         for (const { entry, to } of writes) {
           yield* writeWeight(connection, entry, to);
           weights.set(entry.auth_index, to);
         }
-        record = withWrites(started, kind, writes, false);
+        const written = entries.map((entry) => {
+          const weight = weights.get(entry.auth_index);
+          return weight === undefined ? entry : { ...entry, weight };
+        });
+        record = { ...started, weights: settled(started.weights, written) };
         yield* store.save(record);
       }
     }
-    yield* keepNotes(store, record, notes);
+    yield* keep(store, { ...applied, notes }, { ...record, notes: said });
     followed.weights = Object.fromEntries(weights);
     return followed;
   });
 
-/** Put back the weights of `kinds` that are still the gateway's own, and say which are not. */
-const restoreWeights = (
-  connection: Connection,
-  store: AppliedStore,
-  applied: AppliedRecord,
-  kinds: (kind: string) => boolean
-) =>
-  Effect.gen(function* restore() {
-    const notes: string[] = [];
-    const { entries } = yield* listAccounts(connection);
-    const left = new Map(Object.entries(applied.weights));
-    for (const [index, held] of Object.entries(applied.weights)) {
-      if (!kinds(held.kind)) {
-        continue;
-      }
-      const entry = entries.find(({ auth_index }) => auth_index === index);
-      const current = entry === undefined ? held.before : weightOf(entry);
-      if (entry !== undefined && current !== held.before) {
-        if (isOurs(held, current)) {
-          yield* writeWeight(connection, entry, held.before);
-        } else {
-          notes.push(weightChanged(labelOf(connection.instance, entry)));
-        }
-      }
-      left.delete(index);
-      yield* store.save({ ...applied, weights: Object.fromEntries(left) });
-    }
-    return notes;
-  });
-
 /**
  * Put back everything the gateway wrote: the strategy first, so weights stop counting at once.
- * Each step looks at what the proxy has now, so an interrupted one is simply run again.
+ * A step that is done leaves the record, so an interrupted one goes on where it stopped and never
+ * repeats a step over what a person chose since. What was left alone stays noted.
  */
 export const putBack = (
   connection: Connection,
@@ -285,32 +282,59 @@ export const putBack = (
   applied: AppliedRecord
 ) =>
   Effect.gen(function* undo() {
-    // Off from here on: a run that finds this record continues with putting back.
-    const off = { ...applied, notes: [], providers: [] };
-    yield* store.save(off);
-    const notes: string[] = [];
-    if (applied.strategy !== undefined) {
+    let record: AppliedRecord =
+      applied.state === "leaving"
+        ? applied
+        : { ...applied, notes: [], state: "leaving" };
+    yield* keep(store, applied, record);
+    if (record.strategy !== undefined) {
+      const { strategy: before, ...rest } = record;
       const strategy = yield* readStrategy(connection);
       if (strategy === WEIGHTED) {
-        yield* writeStrategy(connection, applied.strategy);
-      } else if (strategy !== applied.strategy) {
-        notes.push(
-          "The proxy's strategy was changed outside the gateway, so it stays as it is."
-        );
+        yield* writeStrategy(connection, before);
       }
+      record =
+        strategy === WEIGHTED || strategy === before
+          ? rest
+          : { ...rest, notes: [...rest.notes, STRATEGY_LEFT] };
+      yield* store.save(record);
     }
-    notes.push(...(yield* restoreWeights(connection, store, off, () => true)));
-    if (
-      applied.affinity !== undefined &&
-      (yield* readAffinity(connection)) === true
-    ) {
-      yield* writeAffinity(connection, applied.affinity);
+    const { entries } = yield* listAccounts(connection);
+    record = yield* restoreWeights(
+      connection,
+      store,
+      record,
+      entries,
+      () => true
+    );
+    if (record.affinity !== undefined) {
+      const { affinity: before, ...rest } = record;
+      const affinity = yield* readAffinity(connection);
+      if (affinity === true) {
+        yield* writeAffinity(connection, before);
+      }
+      record =
+        affinity === true || affinity === before
+          ? rest
+          : { ...rest, notes: [...rest.notes, AFFINITY_CHANGED] };
     }
-    yield* store.forget;
-    return notes;
+    yield* record.notes.length === 0
+      ? store.forget
+      : store.save({ ...record, providers: [], state: "off" });
+    return record.notes;
   });
 
-/** Switch the writing on for `providers`: weights of one that leaves go back, the rest follow. */
+const refuse = (connection: Connection, reason: string) =>
+  new BalanceFailed({
+    instance: connection.instance.name,
+    reason,
+    step: "switch the shares on",
+  });
+
+/**
+ * Switch the writing on for `providers`. Until the proxy has taken both settings the record says
+ * leaving, so a switch-on that failed or was cut is put back by the next run, never half on.
+ */
 export const switchOn = (
   connection: Connection,
   store: AppliedStore,
@@ -320,19 +344,38 @@ export const switchOn = (
 ) =>
   Effect.gen(function* enter() {
     const strategy = yield* readStrategy(connection);
+    if (!STRATEGIES.has(strategy)) {
+      return yield* refuse(connection, "unknown_strategy");
+    }
     const affinity = yield* readAffinity(connection);
     const { entries } = yield* listAccounts(connection);
+    // The strategy counts for the whole proxy: a 0 that did nothing so far would now lock one out.
+    const wakes = entries.find(
+      (entry) =>
+        strategy !== WEIGHTED &&
+        weightOf(entry) === 0 &&
+        !providers.includes(entry.provider)
+    );
+    if (wakes !== undefined) {
+      return yield* refuse(
+        connection,
+        `weight_0_on_${labelOf(connection.instance, wakes)}`
+      );
+    }
     // Switching on again takes over what somebody changed meanwhile, as the value to go back to.
     const weights = Object.fromEntries(
-      Object.entries(prior?.weights ?? {}).filter(([index, held]) => {
-        const entry = entries.find(({ auth_index }) => auth_index === index);
-        return entry !== undefined && isOurs(held, weightOf(entry));
-      })
+      Object.entries(settled(prior?.weights ?? {}, entries)).filter(
+        ([index, { written }]) => {
+          const entry = entryOf(entries, index);
+          return entry !== undefined && weightOf(entry) === written;
+        }
+      )
     );
-    const record: AppliedRecord = {
+    const entering: AppliedRecord = {
       at,
       notes: [],
       providers,
+      state: "leaving",
       weights,
       wroteAt: {},
       // What the gateway changed itself is no value to go back to: the one before it is.
@@ -341,18 +384,22 @@ export const switchOn = (
         strategy: strategy === WEIGHTED ? prior?.strategy : strategy,
       }),
     };
-    yield* store.save(record);
-    // Conversations stay first. Then the strategy, while every weight is still the old one.
+    yield* store.save(entering);
+    // The strategy last, while every weight is still the old one.
     if (affinity !== true) {
       yield* writeAffinity(connection, true);
     }
     if (strategy !== WEIGHTED) {
       yield* writeStrategy(connection, WEIGHTED);
     }
-    return yield* restoreWeights(
+    const on: AppliedRecord = { ...entering, state: "on" };
+    yield* store.save(on);
+    const { notes } = yield* restoreWeights(
       connection,
       store,
-      record,
+      on,
+      entries,
       (kind) => !providers.includes(kind)
     );
+    return notes;
   });

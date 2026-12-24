@@ -41,7 +41,7 @@ export const balanceRunLive = implement(
         )
       );
       const instance = connection.instance.name;
-      return yield* balanceLock(instance).withPermit(
+      return yield* balanceLock(connection.instance.url).withPermit(
         Effect.gen(function* runLocked() {
           const { balance } = yield* settings.get;
           const rules = yield* BalanceRules;
@@ -52,6 +52,12 @@ export const balanceRunLive = implement(
             : "The configured balancing rule is outside GATEWAY_BALANCE_RULES. The built-in rule was used.";
           const store = yield* balanceStore(instance);
           log.set({ balance: { trigger } });
+          const switched = yield* appliedStore(connection.instance);
+          const applied = yield* switched.read;
+          // An undo that was cut comes before anything the rule or a reading can hold up.
+          if (applied?.state === "leaving") {
+            yield* putBack(connection, switched, applied);
+          }
           const { entries } = yield* readAccounts(connection).pipe(
             Effect.mapError((failure) => {
               const details = {
@@ -153,30 +159,21 @@ export const balanceRunLive = implement(
               workedOutAt,
             })),
           ];
-          const switched = yield* appliedStore(connection.instance);
-          const applied = yield* switched.read;
-          const follow = (): Effect.Effect<Followed, BalanceFailed> => {
-            if (applied === undefined) {
-              return Effect.succeed({ weights: {} });
-            }
-            return applied.providers.length === 0
-              ? putBack(connection, switched, applied).pipe(
-                  Effect.as({ weights: {} })
-                )
-              : followShares({
-                  applied,
-                  connection,
-                  now,
-                  settings: balance,
-                  store: switched,
-                  vendors: answer.success,
-                });
-          };
           // The shares are kept for the page even when the proxy did not take them.
-          const followed = yield* Effect.result(follow());
-          const written = Result.isSuccess(followed)
-            ? followed.success.weights
-            : {};
+          const followed = yield* Effect.result(
+            followShares({
+              applied,
+              connection,
+              now,
+              settings: balance,
+              store: switched,
+              vendors: answer.success,
+            })
+          );
+          const { dueAt, weights: written } = Result.getOrElse(
+            followed,
+            (): Followed => ({ weights: {} })
+          );
           yield* store.saveLatest(
             vendors.map((vendor) => ({
               ...vendor,
@@ -193,7 +190,6 @@ export const balanceRunLive = implement(
           }
 
           const reset = nextReset(vendors, now);
-          const { dueAt } = followed.success;
           const next =
             dueAt !== undefined &&
             (reset === undefined || dueAt < Date.parse(reset))

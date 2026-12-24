@@ -171,6 +171,10 @@ const Applying = Schema.Struct({
     description:
       "The providers whose shares are written to the proxy; empty when none is",
   }),
+  unfinished: Schema.Boolean.annotate({
+    description:
+      "Putting back was cut short and goes on with the next run; until then the proxy may still have some of the shares",
+  }),
 });
 
 export const balanceApply = defineFunction({
