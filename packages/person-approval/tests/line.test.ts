@@ -95,6 +95,27 @@ test("a text that is cut says how long it is, and one that is not does not", () 
   );
 });
 
+test("a text is never cut inside the host of a link in it", () => {
+  const link = "https://google.com.example.net/session/new";
+  for (const says of [cut, cutSized, (words: string) => cutList([words])]) {
+    // Wherever the cut falls, the host is whole or not there.
+    const lines = Array.from({ length: 130 }, (_, at) => {
+      const text = `${"x".repeat(at)} ${link} ${"Road trip ".repeat(60)}`;
+      return told(line`Send ${says(text)}`) ?? "";
+    });
+    for (const text of lines) {
+      assert.ok(
+        !text.includes("://") ||
+          text.includes("https://google.com.example.net"),
+        text
+      );
+      assert.match(text, /^Send ".*…"/u);
+    }
+    assert.ok(lines.some((text) => text.includes("://")));
+    assert.ok(lines.some((text) => !text.includes("://")));
+  }
+});
+
 test("a line over a thousand things is written at once", () => {
   const names = Array.from({ length: 1000 }, (_, at) => `picture-${at}.png`);
   const write = () => {

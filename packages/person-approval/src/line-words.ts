@@ -28,7 +28,10 @@ export const SHOWN = 256;
 const whole = (words: string) =>
   JSON.stringify(words).replaceAll(UNSEEN, numbered);
 
-/** The start of a text in quotes, at most `most` characters as shown, cut between characters. */
+/**
+ * The start of a text in quotes, at most `most` characters as shown, cut between characters and never
+ * inside the host of a link.
+ */
 export const started = (words: string, most: number) => {
   if (words.length <= most && whole(words).length <= most) {
     return whole(words);
@@ -40,6 +43,10 @@ export const started = (words: string, most: number) => {
       break;
     }
     start += segment;
+  }
+  // A link is cut after its host or before it: the start of a host can read as another one.
+  if (/^[^\s/?#]/u.test(words.slice(start.length))) {
+    start = start.replace(/https?:\/\/[^\s/?#]*$/iu, "");
   }
   return whole(`${start}…`);
 };
