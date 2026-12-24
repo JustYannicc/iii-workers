@@ -522,9 +522,9 @@ const panelProblems = async (
       "Export settings from src/settings.ts so the console form can be checked.",
     ];
   }
-  const exceptions =
-    Object.entries(pendingSettings).find(([worker]) => worker === name)?.[1] ??
-    [];
+  // Typed here, since an empty list has no type of its own.
+  const excused: Readonly<Record<string, readonly string[]>> = pendingSettings;
+  const exceptions = excused[name] ?? [];
   return settingsProblems(settingsFormat(settings.schema, {}), exceptions);
 };
 
