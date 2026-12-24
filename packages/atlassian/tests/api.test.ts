@@ -335,7 +335,8 @@ test("an operation only a later right opens asks whether the account has it, bef
   let has = false;
   const build = (name: string) => {
     const [built] = apiFunctions({
-      at,
+      // The site was chosen while "work" was the default account; another may be by now.
+      at: () => at().pipe(Effect.map((site) => ({ ...site, account: "work" }))),
       failure: Refused,
       later: {
         granted: (account) => {
@@ -361,7 +362,7 @@ test("an operation only a later right opens asks whether the account has it, bef
   assert.deepEqual(asked, []);
   sent.length = 0;
   const write = build("delete-issue");
-  const input = { account: "work", issueIdOrKey: "PROJ-1" };
+  const input = { issueIdOrKey: "PROJ-1" };
   const without = await run(write, call(write.spec, input));
   assert.ok(without._tag === "Failure" && without.failure instanceof Refused);
   assert.deepEqual([asked, sent], [["work"], []]);

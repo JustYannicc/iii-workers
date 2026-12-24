@@ -69,6 +69,8 @@ export interface OperationTable {
 export interface Sender<F, R> {
   /** The site's prefix every document's paths go under, `/ex/jira/<cloud id>`. */
   readonly root: string;
+  /** The account the site was chosen for, by its name on connect: `send` and `download` act as it. */
+  readonly account?: string | undefined;
   /** One request as the account the site was chosen for. */
   readonly send: (
     request: Omit<ServiceCall, "account">
