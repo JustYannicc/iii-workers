@@ -8,7 +8,7 @@ description: >-
 
 This worker turns ASVZ into functions. The timetable functions read what anyone can see on asvz.ch. The member functions act as a signed-in member, through web-sessions; pass the name from Connections as `account`. Omit it only when there is one account. Every request goes through web-sessions at no more than one a second, so a search across many weeks takes seconds.
 
-ASVZ's terms restrict automated booking, and a member who enrols and doesn't come gets a reminder, then a warning, then an eight-day suspension. Enrol only when the person asked for that lesson; the events tell a person, who decides. The worker never enrols by itself. Enrolling automatically on an event is the operator's own decision, and not what this skill shows.
+ASVZ's terms forbid booking by bots or scripts and allow a suspension for it, and a member who enrols and doesn't come gets a reminder, then a warning, then an eight-day suspension. Enrol only when the person asked for that lesson; the events tell a person, who decides. The worker never enrols by itself. Enrolling automatically on an event is the operator's own decision, and not what this skill shows.
 
 ## When to Use
 
@@ -40,7 +40,7 @@ ASVZ's terms restrict automated booking, and a member who enrols and doesn't com
 - `asvz::memberships::list` — the member's memberships and their validity
 - `asvz::registrations::list` — the member's course registrations
 - `asvz::registrations::waitlist` — the courses the member waits on, with places free now
-- `asvz::registrations::leave-waitlist` — leave a course's waitlist for good, by the id, title and start `asvz::registrations::waitlist` gives (any other is `NotOnWaitlist`), only on the person's approval of exactly that call
+- `asvz::registrations::leave-waitlist` — leave a course's waitlist, which this worker cannot join again, by the id, title and start `asvz::registrations::waitlist` gives (any other is `NotOnWaitlist`), only on the person's approval of exactly that call
 - `asvz::profile::get` — the member's profile as ASVZ keeps it
 - `asvz::profile::update` — change fields of the profile, each with what it holds now and after, and `kept` (a text field that stays, such as email) when none of them gets a text; unknown fields are refused, and so is a field that holds something else now (`ProfileChanged`); only on the person's approval of exactly that call
 - `asvz::profile::picture` — the profile picture; refuses with `NotOffered`, naming the route it needs

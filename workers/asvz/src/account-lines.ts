@@ -81,7 +81,7 @@ export const leaveWaitlistLine = (
       ? nothing
       : line`, which starts ${moment(input.starts)}`;
   return approvalLine(
-    line`Leave the ASVZ waiting list for ${course}${starts}. The place in the queue is gone for good`,
+    line`Leave the ASVZ waiting list for ${course}${starts}. ASVZ then no longer emails when a place is free. This worker cannot join the list again`,
     { account: input.account, id: input.registration_id }
   );
 };
