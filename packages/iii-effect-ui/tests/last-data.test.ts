@@ -371,6 +371,19 @@ test("an answer nobody looks at goes after an hour, however often another page i
   assert.deepEqual(visit(engine, Page).first, NOTHING);
 });
 
+test("looking at an answer that cannot be read again does not keep it for longer", async () => {
+  clock();
+  const { engine, Page } = await readOnce(query(list, {}));
+  engine.answers(fails("TIMEOUT"));
+  vi.advanceTimersByTime(40 * MINUTE);
+  const back = visit(engine, Page);
+  assert.equal(back.first.words, "one");
+  await back.until({ locked: true, words: "one" });
+  back.leave();
+  vi.advanceTimersByTime(40 * MINUTE);
+  assert.deepEqual(visit(engine, Page).first, NOTHING);
+});
+
 test("a page open for hours keeps what it shows", async () => {
   clock();
   const { engine, Page } = await readOnce(query(list, {}));
@@ -463,6 +476,24 @@ test("a call that points the worker elsewhere clears everything, with the page c
   assert.deepEqual(visit(engine, Page, options).first, NOTHING);
 });
 
+test("an answer that lands as the page closes is not kept where nothing listens for such a call", async () => {
+  const options = { forgetOn: [pointedElsewhere] };
+  const engine = tab(waits);
+  const ends = Deferred.makeUnsafe<typeof Words.Type>();
+  engine.answers(async () => await Effect.runPromise(Deferred.await(ends)));
+  const Page = page(query(list, {}));
+  const first = visit(engine, Page, options);
+  await vi.waitFor(() => {
+    assert.equal(engine.host.calls.length, 1);
+  });
+  first.leave();
+  Deferred.doneUnsafe(ends, Effect.succeed({ words: ["one"] }));
+  await Effect.runPromise(Effect.yieldNow);
+  await engine.host.fire(pointedElsewhere);
+  engine.answers(waits);
+  assert.deepEqual(visit(engine, Page, options).first, NOTHING);
+});
+
 test("a lost connection may have hidden such a call, so nothing from before it is shown", async () => {
   const options = { forgetOn: [pointedElsewhere] };
   const { engine, Page } = await readOnce(query(list, {}), options);
@@ -491,6 +522,14 @@ test("a read may say itself which failures leave its last answer", async () => {
   engine.answers(fails("TIMEOUT"));
   await visit(engine, Page).until(NOTHING);
 });
+
+for (const code of ["undecodable_failure", "redacted_failure"]) {
+  test(`a failure the function meant but the page cannot read (${code}) may be a refusal, so it clears`, async () => {
+    const { engine, Page } = await readOnce(query(list, {}));
+    engine.answers(fails(code));
+    await visit(engine, Page).until(NOTHING);
+  });
+}
 
 for (const code of ["invalid_output", "SOMETHING_NEW"]) {
   test(`a read that ends with ${code} says nothing of what may be seen, so the last answer stays`, async () => {

@@ -483,7 +483,9 @@ const kept = <A, E>(
       get(clearings);
       const reading = readingOf(get);
       if (reading?.remember === true) {
-        get.addFinalizer(answers.use(reading.memory, reading.key));
+        get.addFinalizer(
+          answers.use(reading.memory, reading.key, reading.visit)
+        );
       }
       const answered = get(current);
       const result =
