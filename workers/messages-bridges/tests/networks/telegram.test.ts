@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { call, eventText } from "iii-effect";
 import { test, vi } from "vitest";
@@ -497,8 +497,9 @@ test("a new sign-in does not begin while the one before is still being stopped, 
         yield* TestClock.adjust("20 seconds");
         return yield* Fiber.join(again);
       }).pipe(
-        Effect.provide(w.layer("connect")),
-        Effect.provide(TestClock.layer())
+        Effect.provide(
+          Layer.provideMerge(w.layer("connect"), TestClock.layer())
+        )
       )
     );
     assert.ok(answer._tag === "StepUnavailable", answer._tag);
