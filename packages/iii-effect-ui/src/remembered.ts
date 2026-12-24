@@ -12,7 +12,7 @@ import { CallFailed } from "iii-effect/contract";
 
 import { randomId } from "./random-id.ts";
 
-/** How long an answer is kept once nothing shows it any more. */
+/** How long an answer is kept once the visit that read it is over. */
 const KEPT_FOR_MS = 60 * 60 * 1000;
 /**
  * How often what is kept is held against the clock. Not one timer per answer: a timer stands still
@@ -28,11 +28,11 @@ interface Held {
   readonly inUse: () => boolean;
   /** The atom it belongs to: an `Atom.family` keeps its members only while something holds them. */
   readonly owner: Atom.Atom<unknown>;
-  /** When something last showed it, in epoch milliseconds. */
+  /** When the visit that read it last showed it, in epoch milliseconds. */
   usedAt: number;
 }
 
-/** Whether nothing has shown it for too long. A clock set back by more than a sweep counts too. */
+/** Whether it is too old, and not on screen. A clock set back by more than a sweep counts too. */
 const isExpired = ({ inUse, usedAt }: Held): boolean => {
   const idle = Date.now() - usedAt;
   return !inUse() && (idle >= KEPT_FOR_MS || idle < -SWEEP_MS);
@@ -124,6 +124,8 @@ export const makeMemory = (): Memory => {
   let everything = 0;
   let cleared = 0;
   let open = 0;
+  /** Whether a page asked for `watch`: then nothing is kept that nobody watches. */
+  let watched = false;
   let sweeper: ReturnType<typeof setInterval> | undefined;
   let unwatch: (() => void) | undefined;
   const changed = (functionId: string) => {
@@ -180,6 +182,7 @@ export const makeMemory = (): Memory => {
       sweep();
       open += 1;
       if (watch !== undefined) {
+        watched = true;
         unwatch ??= observing(watch, clear, outdate);
       }
       return () => {
@@ -192,6 +195,11 @@ export const makeMemory = (): Memory => {
       };
     },
     keep: (held) => {
+      if (open === 0 && watched && unwatch === undefined) {
+        // It landed as the page closed: a call that makes it another thing's would go unheard.
+        forget(held);
+        return;
+      }
       kept.delete(held);
       kept.add(held);
       sweeper ??= setInterval(sweep, SWEEP_MS);
@@ -265,8 +273,8 @@ export interface Answers<A> {
   ) => void;
   /** Rises when something the read depends on ran. */
   readonly stamp: (memory: Memory) => number;
-  /** The answer under `key` is on screen until the returned function is called. */
-  readonly use: (memory: Memory, key: string) => () => void;
+  /** The answer under `key` is on screen, in the visit `now`, until the returned function is called. */
+  readonly use: (memory: Memory, key: string, now: Visit) => () => void;
 }
 
 /** One memory's answers of one read. */
@@ -326,7 +334,7 @@ export const makeAnswers = <A>(
       memory.keep(held);
     },
     stamp,
-    use: (memory, key) => {
+    use: (memory, key, now) => {
       const { kept, users } = shelfOf(memory);
       const before = kept.get(key);
       if (before !== undefined && isExpired(before)) {
@@ -342,7 +350,10 @@ export const makeAnswers = <A>(
         }
         const answer = kept.get(key);
         if (answer !== undefined) {
-          answer.usedAt = Date.now();
+          // Looking at an earlier visit's answer does not make it younger.
+          if (answer.at >= now.began) {
+            answer.usedAt = Date.now();
+          }
           memory.keep(answer);
         }
       };
@@ -376,12 +387,18 @@ export const clearings = Atom.make((get) => {
   return memory?.clearings() ?? 0;
 });
 
-/** The codes of a call that was refused: what it reads is not, or no longer, the person's to see. */
+/**
+ * The codes of a call that was refused: what it reads is not, or no longer, the person's to see. The
+ * last two are a failure the function meant, which this page cannot read, so it may be a refusal: a
+ * worker newer than the open page has reasons the page does not know.
+ */
 const REFUSED: ReadonlySet<string> = new Set([
   "FORBIDDEN",
   "NAMESPACE_FORBIDDEN",
   "denied",
   "held",
+  "redacted_failure",
+  "undecodable_failure",
 ]);
 
 /**
