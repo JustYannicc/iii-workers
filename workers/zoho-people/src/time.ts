@@ -23,8 +23,8 @@ import {
   updateTimeLog,
 } from "./contracts/time.ts";
 import type { Job, Project, TimeLog, Timesheet } from "./contracts/time.ts";
-import { clockOf, clockOfMinutes, dayOf, hoursOf } from "./dates.ts";
-import { ownOpenTimeLog } from "./owner.ts";
+import { clockOf, clockOfMinutes, dayOf, hoursOf, inMinutes } from "./dates.ts";
+import { dayNotSubmitted, isTimed, ownOpenTimeLog } from "./owner.ts";
 import { ask, emailOf, formatFor } from "./people.ts";
 import { service } from "./service.ts";
 import { NotTheirTime } from "./shapes.ts";
@@ -139,7 +139,7 @@ const LoggedAnswer = Result(
 
 const howLong = (input: { hours?: number; from?: string; to?: string }) => ({
   fromTime: input.from,
-  hours: input.hours,
+  hours: input.hours === undefined ? undefined : inMinutes(input.hours),
   toTime: input.to,
 });
 
@@ -182,6 +182,15 @@ const isWhole = (row: typeof Row.Type, read: TimeLog) =>
   BILLINGS.has(string(row.billingStatus)?.toLowerCase()) &&
   (String(row.type) !== "1" ||
     (read.from !== undefined && read.to !== undefined));
+
+/** Fails when a change is to the day or length of a time log a timer made. */
+export const keepsStretches = (
+  row: typeof Row.Type,
+  { date, from, hours, id }: typeof updateTimeLog.input.Type
+) =>
+  isTimed(row) && (date ?? from ?? hours) !== undefined
+    ? Effect.fail(new NotTheirTime({ time_log_id: id, why: "made_by_a_timer" }))
+    : Effect.void;
 
 /** The time log as it is before a change, to hand back; fails when it could not be set back. */
 export const asItWas = Effect.fnUntraced(function* asItWas(
@@ -226,14 +235,25 @@ export const change = (
 
 // The contract refuses an employee here, so this is always the person's own time.
 export const createTimeLogLive = implement(createTimeLog, (input) =>
-  create(input, undefined)
+  Effect.gen(function* logOwn() {
+    const { account, date } = input;
+    const user = yield* emailOf(account, undefined);
+    yield* dayNotSubmitted({ account, date, user });
+    return yield* create(input, user);
+  })
 );
 
 export const updateTimeLogLive = implement(updateTimeLog, (input) =>
   Effect.gen(function* changeOwn() {
-    const row = yield* ownOpenTimeLog(input.account, input.id);
+    const { account, date, id } = input;
+    const row = yield* ownOpenTimeLog(account, id);
+    yield* keepsStretches(row, input);
     const before = yield* asItWas(input, row);
-    return { before, id: yield* change(input, undefined) };
+    const user = yield* emailOf(account, undefined);
+    if (date !== undefined && date !== before.date) {
+      yield* dayNotSubmitted({ account, date, user });
+    }
+    return { before, id: yield* change(input, user) };
   })
 );
 

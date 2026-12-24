@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
+import type { TimeLog } from "./contracts/time.ts";
 import {
   createTimeLogFor,
   createTimesheet,
@@ -15,9 +16,17 @@ import { heldTo, isNamed, isTimesheet } from "./held.ts";
 import { timeLogOwnedBy } from "./owner.ts";
 import { ask, emailOf } from "./people.ts";
 import { service } from "./service.ts";
-import { Result, asItWas, change, create } from "./time.ts";
+import { Result, asItWas, change, create, keepsStretches } from "./time.ts";
 
 const ISO = "yyyy-MM-dd";
+
+/** The time log is as far in its approval as the person read. */
+const isInState = ({ approval }: TimeLog, asked: string) =>
+  heldTo(
+    "time log",
+    approval?.toLowerCase() === asked,
+    approval === undefined ? "not_found" : "reads_otherwise"
+  );
 
 export const createTimeLogForLive = implement(
   createTimeLogFor,
@@ -31,12 +40,14 @@ export const createTimeLogForLive = implement(
 
 export const updateTimeLogForLive = implement(
   updateTimeLogFor,
-  ({ date_now, employee, job_name, job_name_now, ...input }) =>
+  ({ approval_now, date_now, employee, job_name, job_name_now, ...input }) =>
     Effect.gen(function* changeTheirs() {
       yield* requirePersonApproval(updateTimeLogFor);
       const { account, id } = input;
       const row = yield* timeLogOwnedBy({ account, employee, id });
+      yield* keepsStretches(row, input);
       const before = yield* asItWas(input, row);
+      yield* isInState(before, approval_now);
       yield* heldTo(
         "time log",
         before.date === date_now && before.job.name === job_name_now
@@ -51,10 +62,11 @@ export const deleteTimeLogsLive = implement(deleteTimeLogs, (input) =>
     yield* requirePersonApproval(deleteTimeLogs);
     const { account, time_logs: logs } = input;
     const before = yield* Effect.all(
-      logs.map(({ date, hours, id, job_name }) =>
+      logs.map(({ approval_now, date, hours, id, job_name }) =>
         Effect.gen(function* isIt() {
           const row = yield* timeLogOwnedBy({ account, id });
           const there = yield* asItWas({ account, id }, row);
+          yield* isInState(there, approval_now);
           yield* heldTo(
             "time log",
             there.date === date &&

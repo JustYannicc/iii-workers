@@ -1,6 +1,8 @@
 // Dates between callers and Zoho People. Callers always use ISO dates (2026-03-05) and local
 // times (2026-03-05T09:30); Zoho wants many dates in the organisation's own format, which only
 // its settings show (dd-MMM-yyyy unless an admin changed it), and answers in it too.
+import { numberOf } from "./answers.ts";
+
 const MONTHS = [
   "Jan",
   "Feb",
@@ -164,12 +166,18 @@ export const clockOf = (text: unknown): string | undefined => {
 
 /** Minutes since midnight as HH:MM: Zoho's 600 is 10:00. */
 export const clockOfMinutes = (minutes: unknown): string | undefined => {
-  const value = Number(minutes);
+  const value = numberOf(minutes) ?? Number.NaN;
   if (!Number.isInteger(value) || value < 0 || value >= 24 * 60) {
     return undefined;
   }
   const hours = String(Math.floor(value / 60)).padStart(2, "0");
   return `${hours}:${String(value % 60).padStart(2, "0")}`;
+};
+
+/** Hours as Zoho takes them, to the minute: 1.33 is 1:20, which 1:20 is answered as. */
+export const inMinutes = (hours: number): string => {
+  const minutes = Math.round(hours * 60);
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 };
 
 /** HH:MM as minutes since midnight, as Zoho's regularization takes them. */

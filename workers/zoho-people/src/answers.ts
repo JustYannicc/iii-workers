@@ -142,7 +142,11 @@ export const idOf = (value: unknown): string | undefined => {
 
 /** A number Zoho wrote as a number or as text; undefined for anything else. Its -0 is 0. */
 export const numberOf = (value: unknown): number | undefined => {
-  const parsed = typeof value === "number" ? value : Number(string(value));
+  const written = typeof value === "number" ? value : string(value)?.trim();
+  if (written === undefined || written === "") {
+    return undefined;
+  }
+  const parsed = Number(written);
   return Number.isFinite(parsed) ? parsed + 0 : undefined;
 };
 
