@@ -42,6 +42,8 @@ export {
   deleteAccount,
   deletePoints,
   describeCommunity,
+  describeDeleteAccount,
+  describeDeletePoints,
   describeSendToFriends,
   describeSharing,
   editPoint,

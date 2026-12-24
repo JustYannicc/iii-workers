@@ -1,8 +1,9 @@
 // What runs only on the person's approval of exactly that call (person-approval), and does run
-// once it holds: rating a video, an opinion in the person's name that others are shown, and
-// subscribing, which the channel's owner sees. Each asks first, with nothing before it; then
-// checks that the id still names what the person read when approving (the video's title, the
-// channel's name), and changes nothing when it does not; then acts. A stock approval-gate keeps no
+// once it holds: rating a video, an opinion in the person's name that others are shown,
+// subscribing, which the channel's owner sees, and deleting a playlist, which others may have
+// saved. Each asks first, with nothing before it; then checks that the id still names what the
+// person read when approving (the video's title, the channel's or playlist's name), and changes
+// nothing when it does not; then acts. A stock approval-gate keeps no
 // receipt of a person's decision, so on an engine without a receipt-issuing gate each refuses.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
@@ -10,16 +11,24 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { rate as rateVideo, read, requireChannel, write } from "./api.ts";
 import {
+  deletePlaylist,
+  describeDeletePlaylist,
   describeRate,
   describeSubscribe,
+  playlistDeletion,
   rate,
   subscribe,
 } from "./contracts.ts";
 import type { Rating } from "./contracts.ts";
 import { accountWords } from "./elsewhere.ts";
-import { NotWhatWasApproved } from "./errors.ts";
+import { NotThatPlaylist, NotWhatWasApproved } from "./errors.ts";
 import { manage } from "./service.ts";
-import { pageOf, SubscriptionAnswer, subscriptionOf } from "./shapes.ts";
+import {
+  pageOf,
+  Playlists,
+  SubscriptionAnswer,
+  subscriptionOf,
+} from "./shapes.ts";
 
 const Titled = pageOf(
   Schema.Struct({
@@ -114,10 +123,44 @@ export const describeSubscribeLive = implementDescription(
     `Subscribe ${accountWords(account)} to the YouTube channel ${name} (${channel_id}); its owner sees a new subscriber`
 );
 
-/** Rating and subscribing, with what the person reads deciding. */
+/** Delete a playlist, on the person's approval of exactly this deletion. 52 units. */
+export const deletePlaylistLive = implement(
+  deletePlaylist,
+  ({ account, id, name_now, privacy_now }) =>
+    Effect.gen(function* deletingPlaylist() {
+      yield* requirePersonApproval(deletePlaylist);
+      yield* requireChannel(account);
+      const { items } = yield* read(
+        account,
+        "playlists",
+        { id, part: "snippet,status" },
+        Playlists
+      );
+      const found = items.find((item) => item.id === id);
+      if (
+        found?.snippet.title !== name_now ||
+        found.status?.privacyStatus !== privacy_now
+      ) {
+        return yield* new NotThatPlaylist({ id });
+      }
+      yield* write(account, "DELETE", "playlists", { id });
+      yield* note({ units: 52 });
+      return {};
+    })
+);
+
+/** What the person approving a deletion reads: which playlist, by its name, and who can see it. */
+export const describeDeletePlaylistLive = implementDescription(
+  describeDeletePlaylist,
+  playlistDeletion.line
+);
+
+/** Rating, subscribing and deleting a playlist, with what the person reads deciding. */
 export const approved = [
   rateLive,
   describeRateLive,
   subscribeLive,
   describeSubscribeLive,
+  deletePlaylistLive,
+  describeDeletePlaylistLive,
 ] as const;

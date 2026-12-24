@@ -8,6 +8,12 @@
 # at the next sync. That includes the bulk writes, whose dry run is the default, and
 # review::answer, which records a review in their history.
 #
+# Those Anki cannot give back the worker itself refuses without the person's approval of exactly
+# that call (package person-approval). Keep them in approval-gate's always_ask: anki::notes::delete,
+# ::notes::change-type, ::notes::find-replace, ::tags::remove, ::cards::reschedule, ::cards::forget,
+# ::decks::delete, ::note-types::delete, ::media::delete and ::sync::full-download. Their previews
+# change nothing and are open; their ::describe functions are what the person reads there.
+#
 # The events and the tick are the worker's own: only it raises them, and the cron runs the tick.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
@@ -39,3 +45,13 @@ rules:
   - anki::media::get
   - anki::media::list
   - anki::export
+  - anki::sync::full-download::preview
+  - anki::decks::delete::preview
+  - anki::note-types::delete::preview
+  - anki::notes::delete::preview
+  - anki::notes::change-type::preview
+  - anki::notes::find-replace::preview
+  - anki::tags::remove::preview
+  - anki::cards::reschedule::preview
+  - anki::cards::forget::preview
+  - anki::media::delete::preview

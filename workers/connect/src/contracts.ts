@@ -1927,6 +1927,8 @@ export const replaceConsent = defineFunction({
     "For connect's own page: a consent to replace the key kept, by someone other than connect, where one declared copy goes, for the service and the account (the default when none is named). Usable once, within five minutes, by the paste or sign-in that presents it, for that copy's name alone. Answers only its id, never the name.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::replace-consent",
+  keeps:
+    "It deletes nothing: it keeps a consent for five minutes, and the paste that uses it replaces the key.",
   input: Schema.Struct({
     account: Schema.optionalKey(AccountLabel),
     service: ServiceId,
@@ -2110,6 +2112,7 @@ export const removeService = defineFunction({
     "Forgets a registered service's description, to clear one no worker serves any more. The id stays with the worker it belongs to, which may register it again; accounts stay, and what it delivered is taken back. An id with no stored owner whose suite has accounts is kept (ServiceKept) until its worker has registered it; a pin does not count. Only connect's page and the service's own worker may (NotOwner for any other caller); not for agents.",
   error: Schema.Union([UnknownService, ServiceKept, NotOwner]),
   id: "connect::services::remove",
+  keeps: "Its accounts stay, and the worker it belongs to registers it again.",
   onBehalf: "nobody_else",
   input: Schema.Struct({ service: ServiceId }),
   output: Schema.Struct({ service: ServiceId }),
@@ -2844,7 +2847,9 @@ export const removeAccount = defineFunction({
   id: "connect::accounts::remove",
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
   callers: "app",
-  onBehalf: "nobody_else",
+  calledBy:
+    "The person, by a button on the Connections page, which no agent is",
+  onBehalf: "deletes_for_good",
   input: Schema.Struct({ account: AccountLabel, service: ServiceId }),
   output: Schema.Struct({
     account: AccountLabel,
@@ -2907,7 +2912,9 @@ export const removeInput = defineFunction({
   id: "connect::inputs::remove",
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
   callers: "app",
-  onBehalf: "nobody_else",
+  calledBy:
+    "The person, by a button on the Connections page, which no agent is",
+  onBehalf: "deletes_for_good",
   input: Schema.Struct({
     ...AccountRef.fields,
     asked_only: Schema.optionalKey(Schema.Literal(true)),
@@ -3186,7 +3193,9 @@ export const mcpClientsRevoke = defineFunction({
   id: "connect::mcp-clients::revoke",
   input: Schema.Struct({ id: slug("The client's id.") }),
   internal: true,
-  onBehalf: "nobody_else",
+  calledBy:
+    "The person, by a button on the Connections page, which no agent is",
+  onBehalf: "deletes_for_good",
   output: Schema.Struct({ revoked: Schema.Boolean }),
   visibility: ["app"],
 });
@@ -3427,7 +3436,9 @@ export const engineClientsRevoke = defineFunction({
   id: "connect::engine-clients::revoke",
   input: Schema.Struct({ id: slug("The client's id.") }),
   internal: true,
-  onBehalf: "nobody_else",
+  calledBy:
+    "Only connect's own page, which has no button for it yet; every other caller, an agent among them, is refused",
+  onBehalf: "deletes_for_good",
   output: Schema.Struct({ revoked: Schema.Boolean }),
   visibility: ["app"],
 });
@@ -3907,7 +3918,9 @@ export const mcpAccountsRemove = defineFunction({
   input: McpAccountRef,
   internal: true,
   // Removes the person's own entry in mcp-client; reaches nobody else.
-  onBehalf: "nobody_else",
+  calledBy:
+    "The person, by a button on the Connections page, which no agent is",
+  onBehalf: "deletes_for_good",
   output: Schema.Struct({ removed: Schema.Literal(true) }),
   visibility: ["app"],
 });
@@ -4452,6 +4465,8 @@ export const removeClient = defineFunction({
   error: Schema.Union([UnknownService, ServiceRejected]),
   id: "connect::clients::remove",
   input: Schema.Struct({ client_ref: ClientRef, suite: ClientSuite }),
+  keeps:
+    "Its secret stays in the secret store, no account signs in with it, and it can be set again.",
   onBehalf: "nobody_else",
   output: Schema.Struct({ client_ref: ClientRef, suite: ServiceId }),
   visibility: ["app"],
@@ -4675,6 +4690,8 @@ export const webDiscardFn = defineFunction({
   input: AccountAt,
   internal: true,
   // Drops the person's own unfinished sign-in; it reaches nobody else.
+  keeps:
+    "Only a sign-in the site never confirmed goes; the account's own session stays.",
   onBehalf: "nobody_else",
   output: Schema.Struct({
     discarded: Schema.Boolean.annotate({
@@ -4698,6 +4715,8 @@ export const webCancelFn = defineFunction({
     }),
   }),
   internal: true,
+  keeps:
+    "Only a sign-in that never finished ends; an account that ever had a session stays.",
   // Ends the person's own unfinished sign-in; it reaches nobody else.
   onBehalf: "nobody_else",
   output: Schema.Struct({
@@ -5683,7 +5702,9 @@ export const stepsForget = defineFunction({
     service: ServiceId,
   }),
   internal: true,
-  onBehalf: "nobody_else",
+  calledBy:
+    "The person, by a button on the Connections page, which no agent is",
+  onBehalf: "deletes_for_good",
   output: Schema.Struct({
     removed: Schema.Boolean,
     why: Schema.optionalKey(

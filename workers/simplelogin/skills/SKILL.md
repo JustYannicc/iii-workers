@@ -25,7 +25,7 @@ It holds no mail. Mail sent to an alias arrives in the person's mailbox, where `
 ## Boundaries
 
 - It cannot connect an account; a person links a key on connect's page. Never ask anyone to paste a key into a chat.
-- `simplelogin::aliases::delete` is for good: SimpleLogin never gives the address out again. To stop mail but keep the address, turn the alias off.
+- `simplelogin::aliases::delete`, `simplelogin::contacts::delete` and `simplelogin::mailboxes::delete` run only once the person approved exactly that call. Each takes the addresses as they are now, which the person reads (`email_now`, `contact_now`, `alias_now`, and `aliases_now`, how many aliases a mailbox has); `NotWhatWasApproved` when one does not hold. To stop mail but keep an address, turn the alias off.
 - `for-site` keys a site by its exact host name: `www.shop.example` and `shop.example` are two sites. Pass the address the sign-up page is on.
 - Every function that changes something needs the person's approval; the reads do not.
 - Lists come 20 at a time: pass `next_page` back as `page` until it is null.
@@ -43,16 +43,16 @@ It holds no mail. Mail sent to an alias arrives in the person's mailbox, where `
 - `simplelogin::aliases::create-custom` — a new alias with a chosen prefix and suffix.
 - `simplelogin::aliases::update` — an alias's note, display name, pin, PGP or mailboxes.
 - `simplelogin::aliases::set-enabled` — turn an alias on or off.
-- `simplelogin::aliases::delete` — delete an alias for good.
+- `simplelogin::aliases::delete` — delete an alias; asks the person.
 - `simplelogin::aliases::import` — import aliases from CSV; refuses with `NotOffered`.
 - `simplelogin::contacts::list` — who an alias has exchanged mail with, and their reverse aliases.
 - `simplelogin::contacts::create` — add a contact to write to from an alias; returns its reverse alias.
 - `simplelogin::contacts::set-blocked` — block or unblock one contact.
-- `simplelogin::contacts::delete` — remove a contact.
+- `simplelogin::contacts::delete` — remove a contact and its reverse alias for good; asks the person.
 - `simplelogin::mailboxes::list` — the real addresses aliases forward to, and the default.
 - `simplelogin::mailboxes::create` — add a mailbox; SimpleLogin mails it a link to verify. Runs only on the person's approval of exactly that call (`NeedsPersonApproval` otherwise).
 - `simplelogin::mailboxes::update` — make a mailbox the default, or change its address. Runs only on the person's approval of exactly that call.
-- `simplelogin::mailboxes::delete` — remove a mailbox, moving its aliases to another or deleting them.
+- `simplelogin::mailboxes::delete` — remove a mailbox, moving its aliases to another (`transfer_aliases_to`), or letting those without another mailbox go with it; asks the person.
 - `simplelogin::mailboxes::set-pgp` — a mailbox's PGP key; refuses with `NotOffered`.
 - `simplelogin::domains::list` — the person's own domains.
 - `simplelogin::domains::update` — a domain's catch-all, random prefixes, display name or mailboxes.

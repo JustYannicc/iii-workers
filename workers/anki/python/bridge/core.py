@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import html
+import json
 import re
 import time
 from datetime import datetime, timezone
@@ -102,6 +104,87 @@ def page(items: list[Any], args: dict[str, Any], default: int = 50) -> tuple[lis
 
 
 SAMPLE = 20
+EXAMPLES = 3
+EXAMPLE_CHARS = 80
+
+
+_IMAGE = re.compile(r"<img[^>]*?src=[\"']?([^\"'>]+)", re.I)
+
+
+def label(fields: list[str]) -> str:
+    """What a person knows a note by: the first field that reads as something, else its picture."""
+    for field in fields:
+        text = text_of(field)
+        if text:
+            return text[:EXAMPLE_CHARS]
+    picture = _IMAGE.search(" ".join(fields))
+    return f"picture {html.unescape(picture.group(1))}"[:EXAMPLE_CHARS] if picture else "nothing in it"
+
+
+def among(ids: list[int]) -> str:
+    """Ids for an `in (…)`; they are integers, so nothing of a caller's words gets into the SQL."""
+    return ",".join(str(int(each)) for each in ids) or "0"
+
+
+def cards_of(col: Any, notes: list[int]) -> int:
+    return int(col.db.scalar(f"select count() from cards where nid in ({among(notes)})") or 0)  # noqa: S608
+
+
+def selected(col: Any, args: dict[str, Any], *, notes: bool) -> list[int]:
+    """The notes or cards a change that asks acts on, each once and every one of them there."""
+    ids = list(dict.fromkeys(ids_or_query(col, args, notes=notes)))
+    table = "notes" if notes else "cards"
+    there = {int(each) for each in col.db.list(f"select id from {table} where id in ({among(ids)})")}  # noqa: S608
+    for each in ids:
+        if each not in there:
+            raise not_found("note" if notes else "card", each)
+    return ids
+
+
+def fingerprint(col: Any, ids: list[int], *, notes: bool) -> str:
+    """What these notes or cards are and say: another one, or another word in any field, changes it.
+    When a card is due is left out, since that changes as the person studies."""
+    if notes:
+        rows = col.db.execute(f"select id, mid, flds from notes where id in ({among(ids)}) order by id")  # noqa: S608
+        cards = col.db.execute(f"select id, nid from cards where nid in ({among(ids)}) order by id")  # noqa: S608
+    else:
+        cards = col.db.execute(f"select id, nid from cards where id in ({among(ids)}) order by id")  # noqa: S608
+        rows = col.db.execute(f"select id, mid, flds from notes where id in ({among([nid for _, nid in cards])}) order by id")  # noqa: S608
+    digest = hashlib.sha256()
+    for row in [*rows, *cards]:
+        digest.update(json.dumps(list(row)).encode() + b"\n")
+    return digest.hexdigest()[:16]
+
+
+def seen(col: Any, ids: list[int], *, notes: bool) -> dict[str, Any]:
+    """What a person reads of a selection before it is deleted or overwritten: how many, the start
+    of the first ones, and a fingerprint of all of them, their text included."""
+    first = "id from notes" if notes else "nid from cards"
+    shown = col.db.list(f"select {first} where id in ({among(ids)}) order by id limit {EXAMPLES}")  # noqa: S608
+    return {
+        "matched": len(ids),
+        "examples": [label(list(col.get_note(each).fields)) for each in shown],
+        "selection": fingerprint(col, ids, notes=notes),
+    }
+
+
+def not_approved(what: str) -> Fail:
+    return Fail("NotWhatWasApproved", what=what)
+
+
+def hold(col: Any, ids: list[int], args: dict[str, Any], *, notes: bool) -> None:
+    """Refuses unless the selection is the one the person read about, as the preview gave it."""
+    if args.get("seen") != seen(col, ids, notes=notes):
+        raise not_approved("notes" if notes else "cards")
+
+
+def previewed(col: Any, ids: list[int], *, notes: bool, **extra: Any) -> dict[str, Any]:
+    """What a preview says of a selection; `seen` is what the call that changes it takes back."""
+    return {"matched": len(ids), "sample": ids[:SAMPLE], "seen": seen(col, ids, notes=notes), **extra}
+
+
+def changed(ids: list[int], count: int, **extra: Any) -> dict[str, Any]:
+    return {"matched": len(ids), "changed": count, "sample": ids[:SAMPLE], **extra}
 
 
 def dry(matched: list[int], **extra: Any) -> dict[str, Any]:

@@ -11,7 +11,7 @@ import {
 } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { implementDescription } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { heldTo, was } from "./approved.ts";
 import {
@@ -23,8 +23,8 @@ import {
   updateFilter,
 } from "./contracts.ts";
 import { NotWhatWasApproved } from "./fields.ts";
+import { filterDeletion } from "./filter-contracts.ts";
 import { todoist } from "./service.ts";
-import { fitted, quoted } from "./words.ts";
 
 const FiltersAnswer = Schema.Struct({
   filters: Schema.optionalKey(
@@ -179,6 +179,7 @@ export const deleteFilterLive = implement(
   deleteFilter,
   ({ account, id, name_now }) =>
     Effect.gen(function* deleting() {
+      yield* requirePersonApproval(deleteFilter);
       const { name } = yield* filterAt(account, id);
       yield* heldTo("filter", id, name === name_now);
       yield* todoist.send({
@@ -191,16 +192,10 @@ export const deleteFilterLive = implement(
     })
 );
 
-/** What the person reads where the deployment asks before a deletion. */
+/** What the person approving a deletion reads. */
 export const describeDeleteFilterLive = implementDescription(
   describeDeleteFilter,
-  ({ account, id, name_now }: typeof deleteFilter.input.Type) =>
-    fitted(
-      (most) =>
-        `Delete your saved Todoist filter ${quoted(name_now, most)} for good; the tasks it showed stay`,
-      account,
-      id
-    )
+  filterDeletion.line
 );
 
 export const filtersLive = [

@@ -10,6 +10,7 @@ import {
   createDirectory,
   createDomain,
   deleteAccount,
+  describeDeleteAccount,
   describeUpgradePlan,
   importAliases,
   NotOffered,
@@ -62,4 +63,10 @@ export const describeUpgradePlanLive = implementDescription(
   describeUpgradePlan,
   ({ account }: typeof upgradePlan.input.Type) =>
     `Buy or change the plan of ${accountName(account)}`
+);
+
+export const describeDeleteAccountLive = implementDescription(
+  describeDeleteAccount,
+  ({ account }: typeof deleteAccount.input.Type) =>
+    `Delete ${accountName(account)} and every alias in it for good`
 );

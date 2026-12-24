@@ -9,7 +9,7 @@ from anki.cards import Card
 from anki.collection import Collection
 from anki.errors import NotFoundError
 
-from .core import bad, deck_names, done, dry, ids_or_query, iso, not_found, page, text_of
+from .core import bad, changed, deck_names, done, dry, hold, ids_or_query, iso, not_found, page, previewed, selected, text_of
 from .decks import deck_id
 from .store import STORE
 
@@ -143,15 +143,34 @@ def flag(args: dict[str, Any]) -> dict[str, Any]:
     return bulk("cards::flag", args, lambda col, ids: col.set_user_flag_for_cards(value, ids))
 
 
+def overwrite(name: str, args: dict[str, Any], act: Any) -> dict[str, Any]:
+    """A card action that loses the cards' schedule: only on the cards the person read about."""
+    col = STORE.need()
+    ids = selected(col, args, notes=False)
+    hold(col, ids, args, notes=False)
+
+    def run(col: Collection) -> dict[str, Any]:
+        out = act(col, ids)
+        count = getattr(out, "count", None)
+        return changed(ids, int(count) if count is not None else len(ids))
+
+    return STORE.write(name, run)
+
+
+def overwrite_preview(args: dict[str, Any]) -> dict[str, Any]:
+    col = STORE.need()
+    return previewed(col, selected(col, args, notes=False), notes=False)
+
+
 def reschedule(args: dict[str, Any]) -> dict[str, Any]:
     days = str(args["days"])
-    return bulk("cards::reschedule", args, lambda col, ids: col.sched.set_due_date(ids, days))
+    return overwrite("cards::reschedule", args, lambda col, ids: col.sched.set_due_date(ids, days))
 
 
 def forget(args: dict[str, Any]) -> dict[str, Any]:
     keep_position = bool(args.get("restore_position", True))
     reset_counts = bool(args.get("reset_counts", False))
-    return bulk(
+    return overwrite(
         "cards::forget",
         args,
         lambda col, ids: col.sched.schedule_cards_as_new(ids, restore_position=keep_position, reset_counts=reset_counts),

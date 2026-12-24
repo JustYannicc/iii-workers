@@ -4,7 +4,8 @@
 // carries it. Its writes say whom they act for: those to the person's own library reach nobody
 // else ("nobody_else"); sharing, partner sharing, renaming or deleting an album (which its members
 // see) and joining or leaving a shared album reach other people as the person ("sends", with the
-// approval they will ask for). Every write says why it refuses (`refuses`) and is answered by
+// approval they will ask for); deleting past the trash is for good ("deletes_for_good", with that
+// approval too). Every write says why it refuses (`refuses`) and is answered by
 // person-approval's `refusing`, asking nobody.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -137,6 +138,7 @@ export const trash = defineFunction({
   ),
   error: Failure,
   id: "photos::trash",
+  keeps: "The library's trash keeps the photos, and restore brings them back.",
   input: Schema.Struct({
     photo_ids: PhotoIds,
     restore: Schema.optionalKey(Schema.Boolean),
@@ -144,27 +146,40 @@ export const trash = defineFunction({
   output: Count,
 });
 
+/**
+ * A deletion past the trash: it runs only on the person's approval of exactly that call, and
+ * refuses before asking while no library carries it.
+ */
+const forGood = (id: string) => ({
+  ...writes,
+  approvalDescribe: describeId({ id }),
+  error: Schema.Union([Failure, NeedsPersonApproval]),
+  id,
+  onBehalf: "deletes_for_good" as const,
+  refuses: REFUSES,
+});
+
 export const deleteForGood = defineFunction({
-  ...ownWrite,
+  ...forGood("photos::delete"),
   description: notCarried(
     "Deletes photos for good, past the trash; they cannot be restored."
   ),
-  error: Failure,
-  id: "photos::delete",
   input: Schema.Struct({ photo_ids: PhotoIds }),
   output: Count,
 });
 
 export const emptyTrash = defineFunction({
-  ...ownWrite,
+  ...forGood("photos::trash::empty"),
   description: notCarried(
     "Empties the library's trash: what is in it is deleted for good."
   ),
-  error: Failure,
-  id: "photos::trash::empty",
   input: Schema.Struct({ library }),
   output: Count,
 });
+
+/** What the person approving a deletion for good would read. They change nothing. */
+export const describeDeleteForGood = describeContract(deleteForGood);
+export const describeEmptyTrash = describeContract(emptyTrash);
 
 export const update = defineFunction({
   ...ownWrite,

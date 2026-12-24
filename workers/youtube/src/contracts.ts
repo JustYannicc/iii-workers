@@ -13,6 +13,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { approvalLine, asked, cutSized, line, own } from "person-approval/line";
 import {
   backendContracts,
   Instant,
@@ -24,6 +25,7 @@ import {
 
 import {
   NoChannel,
+  NotThatPlaylist,
   NotWhatWasApproved,
   QuotaBudgetSpent,
   QuotaExceeded,
@@ -34,6 +36,7 @@ export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
   clearHistory,
+  describeClearHistory,
   deleteVideo,
   describeComment,
   describeDelete,
@@ -59,6 +62,7 @@ export {
 export { Happened, onLive, onUpload } from "./events.contracts.ts";
 export {
   NoChannel,
+  NotThatPlaylist,
   NotWhatWasApproved,
   QuotaBudgetSpent,
   QuotaExceeded,
@@ -222,15 +226,62 @@ export const updatePlaylist = defineFunction({
   output: List,
 });
 
+export const getPlaylist = defineFunction({
+  ...reads,
+  description:
+    "Reads one of the person's playlists: its name, who can see it (privacy) and how many videos are on it. youtube::playlists::delete takes the first two as they are now.",
+  error: Failure,
+  id: "youtube::playlists::get",
+  input: Schema.Struct({ account, id: PlaylistId }),
+  output: Schema.Struct({ ...List.fields, privacy: Privacy }),
+});
+
+const DELETE_PLAYLIST = "youtube::playlists::delete";
+
+const SEEN_BY = {
+  private: "Only you can see it",
+  public: "Everyone can see it, and whoever saved it loses it",
+  unlisted: "Whoever has its link can see it, and whoever saved it loses it",
+} as const;
+
+/** The input of the change, held to the line the person reads. */
+export const playlistDeletion = asked(
+  Schema.Struct({
+    account,
+    id: PlaylistId,
+    name_now: Schema.NonEmptyString.annotate({
+      description:
+        "The playlist's name as it is now (youtube::playlists::get). The person approving reads it, and nothing is deleted when it is called otherwise.",
+    }),
+    privacy_now: Privacy.annotate({
+      description:
+        "Who can see it now (youtube::playlists::get). The person approving reads it, and nothing is deleted when it is another.",
+    }),
+  }),
+  ({ account: named, id, name_now, privacy_now }) =>
+    approvalLine(
+      line`Delete your YouTube playlist ${cutSized(name_now)} for good. ${own(SEEN_BY[privacy_now])}. The videos stay`,
+      { account: named, id }
+    )
+);
+
+// YouTube names no way to bring a playlist back, and others may have saved one they can see: a send.
 export const deletePlaylist = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: DELETE_PLAYLIST }),
   description:
-    "Deletes one of the person's playlists. The videos on it are not touched.",
-  error: NeedsChannel,
-  id: "youtube::playlists::delete",
-  onBehalf: "nobody_else",
-  input: Schema.Struct({ account, id: PlaylistId }),
+    "Deletes one of the person's playlists for good, also for whoever saved it; the videos on it are not touched. Runs only on the person's approval of exactly this call, which names the playlist and who can see it.",
+  error: Schema.Union([NeedsChannel, NeedsPersonApproval, NotThatPlaylist]),
+  id: DELETE_PLAYLIST,
+  onBehalf: "sends",
+  input: playlistDeletion.input,
   output: Schema.Struct({}),
+});
+
+/** What the person approving a deletion reads; approval-gate calls it. It changes nothing. */
+export const describeDeletePlaylist = describeContract({
+  ...deletePlaylist,
+  input: playlistDeletion.described,
 });
 
 const SUBSCRIBE = "youtube::subscriptions::create";
@@ -263,22 +314,29 @@ export const unsubscribe = defineFunction({
     "Unsubscribes the person from a channel. Fails with ServiceRefused (404) when they are not subscribed.",
   error: NeedsChannel,
   id: "youtube::subscriptions::delete",
+  keeps: "The person can subscribe to the channel again.",
   onBehalf: "nobody_else",
   input: Schema.Struct({ account, channel_id: ChannelId }),
   output: Schema.Struct({}),
 });
 
+const REMOVE_FROM_HISTORY = "youtube::history::remove";
+
 export const removeFromHistory = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: REMOVE_FROM_HISTORY }),
   description:
     "Removes a video from the person's YouTube watch history. YouTube's API has no history, so it fails with NotOffered, naming the route that reaches it.",
-  error: Schema.Union([Failure, NotOffered]),
-  id: "youtube::history::remove",
-  onBehalf: "nobody_else",
+  error: Schema.Union([Failure, NeedsPersonApproval, NotOffered]),
+  id: REMOVE_FROM_HISTORY,
+  onBehalf: "deletes_for_good",
   refuses: "YouTube's Data API cannot read or change the watch history.",
   input: Schema.Struct({ account, id: VideoId }),
   output: Schema.Struct({}),
 });
+
+/** What the person approving a removal would read; approval-gate calls it. It changes nothing. */
+export const describeRemoveFromHistory = describeContract(removeFromHistory);
 
 export const movePlaylistItem = defineFunction({
   ...writes,

@@ -12,6 +12,7 @@ import {
   createDomain,
   createMailbox,
   domainTrash,
+  deleteAccount,
   deleteMailbox,
   getAccount,
   getSettings,
@@ -26,7 +27,13 @@ import {
   updateSettings,
   upgradePlan,
 } from "../src/contracts.ts";
-import { fromSession, gate, standIn, success } from "./support.ts";
+import {
+  approvedCall,
+  fromSession,
+  gate,
+  standIn,
+  success,
+} from "./support.ts";
 
 test("the account says who it is, its plan and limits, and its totals", async () => {
   const { run } = standIn();
@@ -85,13 +92,26 @@ test("a mailbox is added unverified, made the default, and the old default can t
   assert.equal(made.default, true);
   assert.deepEqual(
     success(
-      await run(call(deleteMailbox, { id: 1, transfer_aliases_to: added.id }))
+      await run(
+        approvedCall(deleteMailbox, {
+          aliases_now: 0,
+          email_now: "me@example.com",
+          id: 1,
+          transfer_aliases_to: { email_now: "new@example.com", id: added.id },
+        })
+      )
     ),
     { id: 1 }
   );
   assert.deepEqual(sent.at(-1)?.body, { transfer_aliases_to: added.id });
 
-  const kept = await run(call(deleteMailbox, { id: added.id }));
+  const kept = await run(
+    approvedCall(deleteMailbox, {
+      aliases_now: 0,
+      email_now: "new@example.com",
+      id: added.id,
+    })
+  );
   assert.ok(
     kept._tag === "Failure" && kept.failure instanceof ServiceRefused,
     "the default mailbox stays"
@@ -138,6 +158,7 @@ test("what the API cannot do refuses with its route, and what only the person do
   const refusals = await Promise.all([
     run(call(changePassword, {})),
     run(call(upgradePlan, {})),
+    run(call(deleteAccount, {})),
   ]);
   for (const result of refusals) {
     assert.ok(

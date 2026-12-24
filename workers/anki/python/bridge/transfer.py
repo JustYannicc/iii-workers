@@ -44,6 +44,18 @@ def scratch(folder: str) -> Iterator[str]:
         shutil.rmtree(path, ignore_errors=True)
 
 
+@contextlib.contextmanager
+def trial() -> Iterator[Collection]:
+    """A copy of the collection to make a change on, so that what it does is Anki's own answer and
+    the collection itself is never touched."""
+    with scratch(STORE.folder) as folder:
+        copy = STORE.copy(os.path.join(folder, "copy.anki2"))
+        try:
+            yield copy
+        finally:
+            copy.close()
+
+
 def limit_of(col: Collection, args: dict[str, Any]) -> Any:
     if args.get("deck") and args.get("query"):
         raise bad("give a deck or a query, not both")
@@ -164,13 +176,3 @@ def backups_list(_: dict[str, Any]) -> dict[str, Any]:
 def backups_create(_: dict[str, Any]) -> dict[str, Any]:
     created = STORE.backup()
     return {"created": created, **backups_list({})}
-
-
-def backups_restore(_: dict[str, Any]) -> dict[str, Any]:
-    raise Fail(
-        "NotOffered",
-        reason=(
-            "restoring a backup replaces the whole collection, so the next sync would have to overwrite the server and every"
-            " device; restore it in Anki on a computer (File > Switch Profile > Open Backup), which asks before it uploads"
-        ),
-    )

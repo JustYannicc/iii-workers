@@ -201,7 +201,9 @@ export const workerSteps = (worker: string) => ({
     input: Schema.Struct({ account: AccountLabel, service: RowService }),
     internal: true,
     observable: false,
-    onBehalf: "nobody_else",
+    calledBy:
+      "Connect, once the person removed the account on its page or a sign-in was refused; agents are denied it",
+    onBehalf: "deletes_for_good",
     output: Schema.Struct({ forgotten: Schema.Boolean }),
   }),
   step: defineFunction({

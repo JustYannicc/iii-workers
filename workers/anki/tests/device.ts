@@ -11,7 +11,8 @@ import { Schema } from "effect";
 
 import { machine, pythonCommand } from "../src/machine.ts";
 
-const RUN = fileURLToPath(new URL("../python/run.py", import.meta.url));
+const here = (name: string) => fileURLToPath(new URL(name, import.meta.url));
+const RUN = here("../python/run.py");
 
 /** The Python with Anki's library, as the worker runs it: ANKI_PYTHON, else uv fetching anki. */
 export const { python } = machine();
@@ -21,6 +22,7 @@ const Reply = Schema.Struct({
   failure: Schema.optionalKey(Schema.Struct({ _tag: Schema.String })),
   ok: Schema.Boolean,
   result: Schema.optionalKey(Schema.Unknown),
+  wrote: Schema.optionalKey(Schema.Boolean),
 });
 const decodeReply = Schema.decodeUnknownSync(Schema.fromJsonString(Reply));
 
@@ -57,6 +59,28 @@ export const device = async () => {
     await exited;
   };
   return { ask, close, must };
+};
+
+/** What tests/undisturbed.py finds of each operation that says it changes nothing, by its name. */
+export const undisturbed = (folder: string) => {
+  const [command, argv] = pythonCommand(python, [
+    "-I",
+    here("undisturbed.py"),
+    here("../python"),
+    folder,
+  ]);
+  return Schema.decodeUnknownSync(
+    Schema.fromJsonString(
+      Schema.Struct({
+        found: Schema.Record(
+          Schema.String,
+          Schema.Record(Schema.String, Schema.Boolean)
+        ),
+        owed: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+        refused: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+      })
+    )
+  )(execFileSync(command, argv, { encoding: "utf-8" }));
 };
 
 /**

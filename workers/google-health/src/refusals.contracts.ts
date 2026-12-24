@@ -9,9 +9,10 @@
 //
 // Each is declared as what it would be if it acted (`effect`): a read is readOnly and open to
 // agents; a write to the person's own record is `onBehalf: "nobody_else"`; a send in the person's
-// name is `onBehalf: "sends"`, with its NeedsPersonApproval failure and its describe line. Every
-// write and send says why it refuses (`refuses`) and is served by person-approval's `refusing`. Writes and sends are not
-// readOnly and are left out of iii-permissions.yaml.
+// name is `onBehalf: "sends"` and a deletion `onBehalf: "deletes_for_good"`, each with its
+// NeedsPersonApproval failure and its describe line. All but the reads say why they refuse
+// (`refuses`), are served by person-approval's `refusing` and are left out of
+// iii-permissions.yaml.
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { NotOffered } from "health/backend";
@@ -36,8 +37,8 @@ export interface Refusal {
   readonly reason: string;
   /** The route, as it reads after "It needs". */
   readonly route: string;
-  /** What the function would do if it acted: read, write the person's own record, or send. */
-  readonly effect: "read" | "write" | "send";
+  /** What it would do if it acted: read, write the person's own record, delete for good, or send. */
+  readonly effect: "read" | "write" | "deletion" | "send";
   /** The API offers it, but this worker has not run it against Google's service. */
   readonly unverified?: true;
   /** How the API offers it, when it does but not to this worker. */
@@ -51,7 +52,7 @@ export const REFUSALS = {
   account: {
     capability: "deleting all of a person's data or their account",
     does: "Deleting all of the person's data, or their Google Health account.",
-    effect: "write",
+    effect: "deletion",
     id: "google-health::account::delete",
     reason:
       "The Google Health API has no method that deletes all of a person's data or their account; its batchDelete takes points by id.",
@@ -108,7 +109,7 @@ export const REFUSALS = {
   deletePoints: {
     capability: "deleting a logged point",
     does: "Deleting a weigh-in, a workout, a night, a food or drink, a period, a test, a mood, symptoms or a session.",
-    effect: "write",
+    effect: "deletion",
     id: "google-health::data-points::delete",
     reason:
       "This worker has not run Google Health's batchDelete against a real account. A delete cannot be undone, and whether a write-only scope reaches only the points this app wrote, or also those other devices recorded, is not established.",
@@ -295,12 +296,24 @@ const refusingSend = (refusal: Refusal & { readonly effect: "send" }) =>
     refuses: refusal.reason,
   });
 
-export const deleteAccount = refusingWrite(REFUSALS.account);
+/** A deletion for good that refuses before it asks anyone (person-approval's `refusing`). */
+const refusingDeletion = (refusal: Refusal & { readonly effect: "deletion" }) =>
+  defineFunction({
+    ...writes,
+    ...contractOf(refusal),
+    approvalDescribe: describeId(refusal),
+    description: `${describe(refusal)} It would delete for good, so it is marked to ask the person.`,
+    error: Schema.Union([NotOffered, NeedsPersonApproval]),
+    onBehalf: "deletes_for_good",
+    refuses: refusal.reason,
+  });
+
+export const deleteAccount = refusingDeletion(REFUSALS.account);
 export const cardioLoad = refusingRead(REFUSALS.cardioLoad);
 export const challenges = refusingRead(REFUSALS.challenges);
 export const watchChanges = refusingWrite(REFUSALS.changes);
 export const community = refusingSend(REFUSALS.community);
-export const deletePoints = refusingWrite(REFUSALS.deletePoints);
+export const deletePoints = refusingDeletion(REFUSALS.deletePoints);
 export const editPoint = refusingWrite(REFUSALS.editPoint);
 export const exportAll = refusingWrite(REFUSALS.export);
 export const friends = refusingRead(REFUSALS.friends);
@@ -318,7 +331,9 @@ export const sleepScore = refusingRead(REFUSALS.sleepScore);
 export const stress = refusingRead(REFUSALS.stress);
 export const setTimeZone = refusingWrite(REFUSALS.timeZone);
 
-/** What the person approving a send would read; approval-gate calls them. They change nothing. */
+/** What the person approving one would read; approval-gate calls them. They change nothing. */
 export const describeCommunity = describeContract(community);
 export const describeSendToFriends = describeContract(sendToFriends);
 export const describeSharing = describeContract(sharing);
+export const describeDeleteAccount = describeContract(deleteAccount);
+export const describeDeletePoints = describeContract(deletePoints);

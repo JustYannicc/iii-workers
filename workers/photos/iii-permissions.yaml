@@ -5,7 +5,8 @@
 # Not listed, so each call needs approval: reading photos (get, list, search, albums::list) shows
 # a person's own pictures, and adding a photo or changing an album acts in their name. Sharing,
 # partner sharing, renaming or deleting an album and joining or leaving a shared album reach other people (onBehalf: "sends") and
-# refuse until a library carries them; the deployment puts them in approval-gate's always_ask.
+# refuse until a library carries them, and so do the two that delete past the trash
+# (onBehalf: "deletes_for_good"); the deployment puts them in approval-gate's always_ask.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

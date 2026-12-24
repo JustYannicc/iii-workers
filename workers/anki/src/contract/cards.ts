@@ -1,17 +1,33 @@
 // Cards, studying them, what is due, the review history and statistics, and the due events.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract } from "person-approval/contract";
+import {
+  approvalLine,
+  asked,
+  count,
+  line,
+  nothing,
+  own,
+} from "person-approval/line";
 
 import { AnkiFailure } from "./failures.ts";
 import {
+  APPROVED,
   Bulk,
   Card,
+  Changed,
   DeckName,
   DryRun,
+  forGood,
   Paging,
+  Previewed,
+  previewOf,
   Query,
   Rendered,
+  Seen,
   selection,
+  these,
   Time,
 } from "./shared.ts";
 
@@ -90,32 +106,97 @@ export const cardsFlag = bulkCards(
   "Sets a flag on cards: 0 none, 1 red, 2 orange, 3 green, 4 blue, 5 pink, 6 turquoise, 7 purple.",
   { flag: Schema.Int.check(Schema.isBetween({ maximum: 7, minimum: 0 })) }
 );
-export const cardsReschedule = bulkCards(
-  "anki::cards::reschedule",
-  "Sets cards' due date, as Anki's Set Due Date: 0 is today, 3 in three days, 3-7 a random day in that range, and a ! (7!) also makes it the interval.",
-  {
-    days: Schema.String.check(Schema.isPattern(/^\d+(?:-\d+)?!?$/u)).annotate({
-      description: "Such as 0, 3, 3-7 or 7!",
-    }),
-  }
-);
-export const cardsForget = bulkCards(
-  "anki::cards::forget",
-  "Resets cards to new, as Anki's Forget. Their review history stays.",
-  {
-    reset_counts: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Also zero reviews and lapses; false when absent",
-      })
-    ),
-    restore_position: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Put them back where they were among new cards; true when absent",
-      })
-    ),
-  }
-);
+const RESCHEDULE = "anki::cards::reschedule";
+const FORGET = "anki::cards::forget";
+
+export const cardsReschedulePreview = defineFunction({
+  ...previewOf(RESCHEDULE),
+  description:
+    "Which cards anki::cards::reschedule would act on. It changes nothing; hand its seen to that function.",
+  input: Schema.Struct(selection("cards")),
+  output: Schema.Struct(Previewed),
+});
+
+const RescheduleInput = Schema.Struct({
+  ...selection("cards"),
+  days: Schema.String.check(
+    Schema.isPattern(/^\d{1,5}(?:-\d{1,5})?!?$/u)
+  ).annotate({ description: "Such as 0, 3, 3-7 or 7!" }),
+  seen: Seen,
+});
+
+const rescheduleLine = ({ days, seen }: typeof RescheduleInput.Type) => {
+  const [first = 0, last = first] = days
+    .replace("!", "")
+    .split("-")
+    .map(Number);
+  return approvalLine(
+    line`Set ${count(seen.matched, "Anki card")} due in ${first}${last === first ? nothing : line` to ${last}`} days${days.endsWith("!") ? line`, as their interval too` : nothing}${these(seen)}. When each was due is lost`
+  );
+};
+
+/** The input of the change, held to the line the person reads. */
+export const rescheduling = asked(RescheduleInput, rescheduleLine);
+
+export const cardsReschedule = defineFunction({
+  ...forGood(RESCHEDULE),
+  description: `Sets cards' due date, as Anki's Set Due Date: 0 is today, 3 in three days, 3-7 a random day in that range, and a ! (7!) also makes it the interval. When each was due before is lost. ${APPROVED}`,
+  input: rescheduling.input,
+  output: Schema.Struct(Changed),
+});
+
+export const describeCardsReschedule = describeContract({
+  ...cardsReschedule,
+  input: rescheduling.described,
+});
+
+export const cardsForgetPreview = defineFunction({
+  ...previewOf(FORGET),
+  description:
+    "Which cards anki::cards::forget would reset. It changes nothing; hand its seen to that function.",
+  input: Schema.Struct(selection("cards")),
+  output: Schema.Struct(Previewed),
+});
+
+const ForgetInput = Schema.Struct({
+  ...selection("cards"),
+  reset_counts: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: "Also zero reviews and lapses; false when absent",
+    })
+  ),
+  restore_position: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Put them back where they were among new cards; true when absent",
+    })
+  ),
+  seen: Seen,
+});
+
+const forgetLine = ({
+  reset_counts,
+  restore_position,
+  seen,
+}: typeof ForgetInput.Type) =>
+  approvalLine(
+    line`Reset ${count(seen.matched, "Anki card")} to new, ${own(restore_position === false ? "after the other new ones" : "in their old place among the new ones")}${these(seen)}. When each was due is lost${reset_counts === true ? line`, and how often each was reviewed and forgotten` : nothing}`
+  );
+
+/** The input of the change, held to the line the person reads. */
+export const forgetting = asked(ForgetInput, forgetLine);
+
+export const cardsForget = defineFunction({
+  ...forGood(FORGET),
+  description: `Resets cards to new, as Anki's Forget. Their review history stays; when each was due is lost. ${APPROVED}`,
+  input: forgetting.input,
+  output: Schema.Struct(Changed),
+});
+
+export const describeCardsForget = describeContract({
+  ...cardsForget,
+  input: forgetting.described,
+});
 
 const Remaining = Schema.Struct({
   learning: Schema.Int,
