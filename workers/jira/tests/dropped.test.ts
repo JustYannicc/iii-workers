@@ -102,7 +102,7 @@ const CASES: readonly Case[] = [
       body: {
         update: {
           customfield_10023: [{ set: [{ value: "Red" }] }],
-          labels: [{ set: ["roof"] }, { add: "wet" }],
+          labels: [{ set: ["roof", "wet"] }],
         },
       },
     },
@@ -215,7 +215,7 @@ test("a call that replaces a list and does not say what goes asks nobody", () =>
   for (const { call, lineOf, name, names } of CASES) {
     assert.match(
       lineOf(joined(call, { names })),
-      /^This will be refused: names\.dropped has to say which .*an empty list when nothing goes/u,
+      /^This will be refused: names\.dropped has to say (?:which .*an empty list when nothing goes|what .*an empty list when it holds nothing)/u,
       name
     );
   }
@@ -315,6 +315,8 @@ const NOTE = {
   type: "doc",
   version: 1,
 };
+/** A formatted text with nothing in it, as an editor sends one that was cleared. */
+const BLANK = { content: [{ type: "paragraph" }], type: "doc", version: 1 };
 /** A custom field of each kind: what it holds, how it is called, and what goes when it is emptied. */
 interface Kind {
   readonly name: string;
@@ -393,7 +395,30 @@ const KINDS: readonly Kind[] = [
     held: [sprint(4, "closed"), sprint(5, "active")],
     name: "a sprint",
   },
+  {
+    // Service Management takes bare ids and answers the organisations, each with its id as a text.
+    emptied: [`${F}: Acme`, `${F}: 11`],
+    given: [
+      [[10, 11], [`${F}: 11`]],
+      [[10, 12], []],
+      [[11], [`${F}: Acme`, `${F}: 11`]],
+    ],
+    held: [
+      { id: "10", name: "Acme" },
+      // Called what another one's id is: a number means the id alone.
+      { id: "12", name: "11" },
+    ],
+    name: "organisations",
+  },
+  {
+    // JavaScript counts an emoji as two.
+    emptied: [`${F}: a text of 42 characters`],
+    given: [["by the door", []]],
+    held: "🏠".repeat(21),
+    name: "a text of emoji",
+  },
   { emptied: [], given: [[5, []]], held: null, name: "nothing" },
+  { emptied: [], given: [], held: BLANK, name: "a text without words" },
 ];
 const FIELD_ID = "customfield_10060";
 const fieldThere = (held: Schema.Json) => ({
@@ -414,7 +439,13 @@ const givenAs = (value: Schema.Json, dropped: readonly string[]) =>
 test("a field of any kind that is emptied or replaced says what goes, and nothing more or less", async () => {
   const { contract, lineOf } = generated("api::edit-issue");
   const tries = KINDS.flatMap(({ emptied, given, held, name }) =>
-    ([[null, emptied], ...given] as const).flatMap(([value, goes]) =>
+    (
+      [
+        // Jira empties a field by a text without words as it does by null.
+        ...[null, "", " ", BLANK].map((empty) => [empty, emptied] as const),
+        ...given,
+      ] as const
+    ).flatMap(([value, goes]) =>
       [
         { dropped: goes, isTrue: true },
         // The other way round: nothing where something goes, and something where nothing does.
@@ -473,26 +504,66 @@ test("a field of any kind that is emptied or replaced says what goes, and nothin
 const refusedLine = (given: Schema.JsonObject) =>
   generated("api::edit-issue").lineOf(joined({ ...by, names: issue }, given));
 
-test("a set after another change of its field is refused, one ahead of them is not", () => {
+test("a set beside other changes of its field is refused, and alone is not", () => {
   for (const labels of [
     [{ add: "wet" }, { set: ["roof"] }],
     [{ remove: "wet" }, { set: ["roof"] }],
     [{ set: ["roof", "wet"] }, { set: ["roof"] }],
+    [{ set: ["roof"] }, { add: "wet" }],
+    [{ set: ["roof", "wet"] }, { remove: "wet" }],
   ]) {
     assert.match(
       refusedLine({
         body: { update: { labels } },
         names: { ...issue, dropped: [] },
       }),
-      /refused: body\.update\.labels can have one set, ahead of every add and remove/u
+      /refused: body\.update\.labels can have a set only alone: .* a set can take away what an add puts there/u
     );
   }
   assert.match(
     refusedLine({
-      body: { update: { labels: [{ set: ["roof"] }, { remove: "wet" }] } },
+      body: { update: { labels: [{ set: ["roof"] }] } },
       names: { ...issue, dropped: ["labels: wet"] },
     }),
-    /^Change PROJ-1 .*TAKING AWAY "labels: wet": labels set "roof", remove "wet"/u
+    /^Change PROJ-1 .*TAKING AWAY "labels: wet": labels set "roof"/u
+  );
+});
+
+test("a long label that goes is named whole, and where it is too long the refusal says what does it", async () => {
+  const { contract } = generated("api::edit-issue");
+  const label = "customer-reported-regression-in-release-2026-12";
+  const input = {
+    ...by,
+    body: { fields: { labels: ["roof"] } },
+    names: { ...issue, dropped: [`labels: ${label}`] },
+  };
+  assert.ok(refusedLine(input).includes(`TAKING AWAY "labels: ${label}"`));
+  const tries = [
+    input,
+    joined(input, {
+      names: {
+        ...issue,
+        dropped: [`labels: a text of ${label.length} characters`],
+      },
+    }),
+  ];
+  const [whole, byLength] = await make(
+    tries.map((each) => ({
+      allowed: true,
+      contract,
+      input: each,
+      there: holding({ labels: ["roof", label] }),
+    }))
+  );
+  assert.equal(whole?.result._tag, "Success", JSON.stringify(whole?.result));
+  assert.equal(byLength?.result._tag, "Failure");
+  assert.match(
+    refusedLine(
+      joined(input, {
+        names: { ...issue, dropped: [`labels: ${"x".repeat(255)}`] },
+      })
+    ),
+    /take single values away by remove in body\.update of jira::api::edit-issue$/u
   );
 });
 
@@ -508,8 +579,19 @@ test("a refusal says how to name what goes, and what does it where it is too muc
         body: { fields: { [FIELD_ID]: value } },
         names: { ...issue, fields: ["Field"] },
       }),
-      /what else goes of customfield_10060.*as in: Sprint \(id 10060\): Sprint 5 \(id 5\).*move-issues-to-sprint-and-rank/u
+      /what else goes of customfield_10060.*as in: Sprint \(id 10060\): Sprint 5 \(id 5\).*move-issues-to-sprint-and-rank moves issues to a sprint by its id/u
     );
+  }
+  for (const value of [null, ""]) {
+    const line = refusedLine({
+      body: { fields: { [FIELD_ID]: value } },
+      names: { ...issue, fields: ["Field"] },
+    });
+    assert.match(
+      line,
+      /has to say what customfield_10060 holds now, since the call empties it, as in: Colour \(id 10060\): Red, or an empty list when it holds nothing/u
+    );
+    assert.doesNotMatch(line, /new list|adds or removes/u);
   }
   for (const [field, said] of [
     ["labels", "wet"],

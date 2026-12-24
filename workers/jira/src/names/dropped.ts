@@ -41,7 +41,28 @@ interface Replaced {
    * than the value tells: a number can be a sprint, a choice can have a second step.
    */
   readonly isOne?: boolean;
+  /** Nothing at all, where the field may have held one value. */
+  readonly isEmptied?: boolean;
 }
+
+/** What a formatted text can have around its words and say nothing by. */
+const AROUND = new Set(["doc", "paragraph"]);
+/** Whether a value says nothing: Jira empties a text field by it, as it does by null. */
+const isBlank = (value: Value): boolean => {
+  if (isList(value)) {
+    return value.every(isBlank);
+  }
+  if (!isRecord(value)) {
+    return (
+      value === undefined ||
+      value === null ||
+      (Predicate.isString(value) && value.trim() === "")
+    );
+  }
+  return value.type === "text"
+    ? isBlank(value.text)
+    : AROUND.has(textAt(value, "type") ?? "") && isBlank(value.content);
+};
 
 const listOf = (value: Value): readonly Schema.Json[] =>
   isList(value) ? value : [];
@@ -54,10 +75,18 @@ const canHideMore = (field: string, value: Value) =>
 
 /** What giving `field` the value `value` replaces; nothing for an ordinary change. */
 const replacedBy = (field: string, value: Value): readonly Replaced[] => {
-  if (isList(value) || (value === null && !SINGLE.has(field))) {
-    return [{ field, next: listOf(value) }];
+  if (value === undefined) {
+    return [];
   }
-  return value !== undefined && canHideMore(field, value)
+  if (isList(value)) {
+    return [{ field, next: value }];
+  }
+  if (
+    CUSTOM.test(field) ? isBlank(value) : value === null && !SINGLE.has(field)
+  ) {
+    return [{ field, isEmptied: true, next: [] }];
+  }
+  return canHideMore(field, value)
     ? [{ field, isOne: true, next: [value] }]
     : [];
 };
@@ -67,30 +96,24 @@ const inFields = (fields: Value): readonly Replaced[] =>
   );
 /** The same by `update`: a `set` replaces; `add` and `remove` say themselves what they do. */
 const inUpdate = (update: Value): readonly Replaced[] =>
-  Object.entries(isRecord(update) ? update : {}).flatMap(([field, changes]) => {
-    const [first, ...more] = listOf(changes);
-    const added = more.flatMap((change) => valueAt(change, "add") ?? []);
-    return replacedBy(field, valueAt(first, "set")).map((each) => ({
-      ...each,
-      next: [...each.next, ...added],
-    }));
-  });
+  Object.entries(isRecord(update) ? update : {}).flatMap(([field, changes]) =>
+    replacedBy(field, valueAt(listOf(changes)[0], "set"))
+  );
 
 /**
- * Why a call whose changes of one field cannot be told is refused: Jira does not say in which order
- * it makes them, and a `set` after an `add` takes away what was added.
+ * Why a call with a `set` beside other changes of one field is refused: Atlassian does not say in
+ * which order Jira makes them, so nobody could tell what is there afterwards.
  */
-const setLater = (given: Given) => {
+const setBeside = (given: Given) => {
   const update = valueAt(given, "body", "update");
   const wrong = Object.entries(isRecord(update) ? update : {}).find(
     ([, changes]) =>
-      listOf(changes).some(
-        (change, at) => at > 0 && valueAt(change, "set") !== undefined
-      )
+      listOf(changes).length > 1 &&
+      listOf(changes).some((change) => valueAt(change, "set") !== undefined)
   );
   return wrong === undefined
     ? undefined
-    : `body.update.${wrong[0]} can have one set, ahead of every add and remove: a later one takes away what stands before it`;
+    : `body.update.${wrong[0]} can have a set only alone: Atlassian does not say in which order Jira makes several changes, and a set can take away what an add puts there. Give all of it in the set, or only add and remove`;
 };
 
 /** Every value a call replaces on its issue, by the inputs of both kinds of function. */
@@ -141,8 +164,11 @@ const sprintIn = (value: Schema.Json) => {
 };
 const childOf = (value: Schema.Json) => textAt(value, "child", "value");
 
-/** What the line calls one value: a person or a sprint by the name and the id. */
-const called = (value: Schema.Json) => {
+/**
+ * What the line calls one value: a person or a sprint by the name and the id. A long text is said by
+ * its length where it is all the field holds; a label, or any other of several, stands whole.
+ */
+const called = (value: Schema.Json, isAll: boolean) => {
   const sprint = sprintIn(value);
   if (sprint !== undefined) {
     return `${sprint.name} (id ${sprint.id})`;
@@ -157,7 +183,7 @@ const called = (value: Schema.Json) => {
   if (valueAt(value, "type") === "doc") {
     return `a formatted text of ${wordsIn(value).length} characters`;
   }
-  if (Predicate.isString(value) && value.length > SHORT) {
+  if (isAll && Predicate.isString(value) && value.length > SHORT) {
     return `a text of ${value.length} characters`;
   }
   const child = childOf(value);
@@ -169,21 +195,28 @@ const called = (value: Schema.Json) => {
 /** What a field holds, one by one. A closed sprint stays whatever a call gives: Jira edits only the one an issue is in. */
 const heldIn = (held: Schema.Json): readonly Schema.Json[] =>
   (isList(held) ? held : [held]).filter(
-    (value) =>
-      value !== null && value !== "" && sprintIn(value)?.state !== "closed"
+    (value) => !isBlank(value) && sprintIn(value)?.state !== "closed"
   );
+/** Whether `next`, as a call gives it, is the value a field holds. A number stands for an id. */
+const isSame = (held: Schema.Json, next: Schema.Json) => {
+  const isId =
+    Predicate.isNumber(next) ||
+    (sprintIn(held) !== undefined && Predicate.isString(next));
+  if (isRecord(held) && isId) {
+    return textAt(held, "id") === String(next);
+  }
+  const words = new Set(wordsOf(next));
+  return wordsOf(held).some((word) => words.has(word));
+};
 /** Those of what a field holds that it no longer does. */
 const gone = (held: Schema.Json, { isOne = false, next }: Replaced) => {
-  const kept = new Set(next.flatMap(wordsOf));
   if (isOne && !isList(held)) {
     // One value in place of one other; a second step the new one does not say goes with the first.
     return heldIn(held).filter((value) => childOf(value) !== undefined);
   }
-  return heldIn(held).filter((value) => {
-    const sprint = sprintIn(value);
-    const words = sprint === undefined ? wordsOf(value) : [sprint.id];
-    return !words.some((word) => kept.has(word));
-  });
+  return heldIn(held).filter(
+    (value) => !next.some((each) => isSame(value, each))
+  );
 };
 
 const customNames = (at: Site, fields: readonly string[]) =>
@@ -207,7 +240,7 @@ const dropped = (
 
 /** The values an issue has now in a field whose list the call replaces, and no longer has then. */
 export const valuesDropped = dropped(
-  `Each value the issue has now, in a field the call gives a new list or empties, that is gone then: the field, then the value, as in: labels: roof, or for a custom field: Colour (id 10023): Red, or for a person: Reviewers (id 10040): Ada Lovelace (id …7d4ef5), with the last six characters of the account id (jira::api::get-issue). A second step stands behind the first, as in: Region (id 10060): Germany > Bavaria; a sprint has its id, as in: Sprint (id 10020): Sprint 5 (id 5), and a closed one stays and is not named. A text of more than ${SHORT} characters is said by its length, as in: Note (id 10050): a text of 840 characters, or: a formatted text of 840 characters, counting every text of the document together. A custom field given a number or one { value } needs it too: name the sprint an issue leaves, or the choice whose second step goes; one value in place of another is no loss. ${NONE}; left out when the call replaces nothing. jira::api::edit-issue and jira::api::do-transition need none for body.update with add and remove, which change single values.`,
+  `Each value the issue has now, in a field the call gives a new list or empties (null, or for a custom field an empty text), that is gone then: the field, then the value, as in: labels: roof, or for a custom field: Colour (id 10023): Red, or for a person: Reviewers (id 10040): Ada Lovelace (id …7d4ef5), with the last six characters of the account id (jira::api::get-issue). A second step stands behind the first, as in: Region (id 10060): Germany > Bavaria; a sprint has its id, as in: Sprint (id 10020): Sprint 5 (id 5), and a closed one is not named, since Jira edits only the active or future one; a project has its name, not its key. A text that is all the field holds is said by its length when it has more than ${SHORT} characters, as in: Note (id 10050): a text of 840 characters, or: a formatted text of 840 characters, whatever its length. Characters are counted as JavaScript does (UTF-16 units: an emoji is mostly two), and of a formatted text only what its text nodes hold, no line breaks, mentions or emoji nodes. A label, or any one of several values, stands whole. A custom field given a number or one { value } needs it too: name the sprint an issue leaves, or the choice whose second step goes; one value in place of another is no loss. ${NONE}; left out when the call replaces nothing. jira::api::edit-issue and jira::api::do-transition need none for body.update with add and remove, which change single values.`,
   (given) => replacedIn(given).length > 0,
   (given, at) =>
     Effect.gen(function* readsDropped() {
@@ -242,7 +275,7 @@ export const valuesDropped = dropped(
               : `${name} (id ${id})`;
           const label = id === undefined ? field : custom;
           return gone(held, each).map((value) => {
-            const said = called(value);
+            const said = called(value, !isList(held));
             return label === undefined || said === undefined
               ? undefined
               : `${label}: ${said}`;
@@ -265,20 +298,28 @@ const example = (field: string) =>
 const SINGLE_ONES =
   "jira::api::edit-issue adds or removes single ones by body.update";
 
+/** Why a call that does not say what goes is refused, by what it does to the field. */
+const notSaid = ({ field, isEmptied, isOne }: Replaced) => {
+  if (isEmptied === true) {
+    return `names.dropped has to say what ${field} holds now, since the call empties it, as in: ${example(field)}, or an empty list when it holds nothing`;
+  }
+  return isOne === true
+    ? `names.dropped has to say what else goes of ${field}, the sprint an issue leaves or a choice's second step, as in: Sprint (${field.replace("customfield_", "id ")}): Sprint 5 (id 5), or ${NONE}. jira::agile::move-issues-to-sprint-and-rank moves issues to a sprint by its id, and its line has the sprint's name`
+    : `${NOT_SAID(`which values of ${field} go, since the new list replaces what the issue has, as in: ${example(field)}, or`)}. ${SINGLE_ONES}`;
+};
+
 /** Refuses a call that replaces a value and does not say what goes, or not in a way Jira could be asked. */
 export const unsaidValues = (given: Given) => {
-  const later = setLater(given);
+  const beside = setBeside(given);
   const replaced = replacedIn(given);
   const [first] = replaced;
-  if (later !== undefined || first === undefined) {
-    return later;
+  if (beside !== undefined || first === undefined) {
+    return beside;
   }
-  const { field, isOne = false } = first;
   if (valueAt(given, "names", "dropped") === undefined) {
-    return isOne
-      ? `names.dropped has to say what else goes of ${field}, the sprint an issue leaves or a choice's second step, as in: Sprint (${field.replace("customfield_", "id ")}): Sprint 5 (id 5), or ${NONE}. jira::agile::move-issues-to-sprint-and-rank moves issues to a sprint by its name`
-      : `${NOT_SAID(`which values of ${field} go, since the new list replaces what the issue has, as in: ${example(field)}, or`)}. ${SINGLE_ONES}`;
+    return notSaid(first);
   }
+  const { field } = first;
   return textsAt(given, "names", "dropped").every((said) =>
     replaced.some((each) => beginsWith(said, each.field))
   )
