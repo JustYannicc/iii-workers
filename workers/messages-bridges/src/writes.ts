@@ -13,6 +13,7 @@ import { relation } from "./history-map.ts";
 import { BACKEND } from "./http.ts";
 import { Machine } from "./machine.ts";
 import {
+  event,
   messages,
   reactionsTo,
   readUpTo,
@@ -98,16 +99,50 @@ export const sendLive = implement(send, (input) =>
   })
 );
 
+/**
+ * The kinds of message an edit replaces as plain text, keeping the kind. An image, a video, audio,
+ * a file or a sticker would lose what it carries: its replacement holds text alone.
+ */
+const TEXT_KINDS: ReadonlySet<unknown> = new Set([
+  "m.text",
+  "m.notice",
+  "m.emote",
+]);
+
 export const editLive = implement(edit, (input) =>
   Effect.gen(function* editing() {
     yield* fromHub("bridges");
     yield* writeAs(
       input,
-      sendEvent(input.chat, "m.room.message", {
-        body: `* ${input.text}`,
-        "m.new_content": { body: input.text, msgtype: "m.text" },
-        "m.relates_to": { event_id: input.message, rel_type: "m.replace" },
-        msgtype: "m.text",
+      Effect.gen(function* replacing() {
+        // Read on the homeserver, which reaches nobody: what the edit would replace.
+        const original = yield* event(input.chat, input.message);
+        const kind = original.content.msgtype;
+        if (original.unsigned?.redacted_because !== undefined) {
+          const portal = yield* onePortal(input.chat);
+          return yield* refuse(
+            "edit",
+            "not_possible",
+            "the message was deleted",
+            portal.info.network
+          );
+        }
+        if (original.type !== "m.room.message" || !TEXT_KINDS.has(kind)) {
+          const portal = yield* onePortal(input.chat);
+          return yield* refuse(
+            "edit",
+            "another_route",
+            "a message with a file is edited in the network's own app; here an edit replaces it with text alone",
+            portal.info.network
+          );
+        }
+        const msgtype = String(kind);
+        return yield* sendEvent(input.chat, "m.room.message", {
+          body: `* ${input.text}`,
+          "m.new_content": { body: input.text, msgtype },
+          "m.relates_to": { event_id: input.message, rel_type: "m.replace" },
+          msgtype,
+        });
       })
     );
     return DONE;

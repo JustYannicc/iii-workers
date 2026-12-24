@@ -383,7 +383,7 @@ export const send = defineFunction({
 export const edit = defineFunction({
   ...sends("messages::edit"),
   description:
-    "Changes the text of a message the person sent, where the network allows it.",
+    "Changes the text of a message the person sent, where the network allows it. The new text replaces the old as plain text, so formatting is not kept; a message that carries a file (a picture, a video, a voice note) may be refused, to be edited in the network's own app.",
   input: shown(op.EditInput.fields),
   output: op.Done,
 });
