@@ -1,0 +1,164 @@
+// The one way out for a tool: each request it makes comes here, is judged, and is sent through
+// connect as the account of this run. What the tool put in place of a sign-in is dropped inside its
+// container and never arrives; connect adds the real one, and it never comes back here.
+import { request } from "connect/contracts";
+import { ServiceUnavailable } from "connect/service-contract";
+import type { AccountNotFound, SignInRequired } from "connect/service-contract";
+import { Effect, Predicate } from "effect";
+import { call } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import { ToolNotRun } from "./contracts.ts";
+import type { read, ToolName } from "./contracts.ts";
+import type { Ask, Reply } from "./frames.ts";
+import { maskedBody } from "./masking.ts";
+import { decoded, TEMPLATES, TOOLS } from "./tools.ts";
+
+export type Stopped = (typeof read.output.Type)["stopped"][number]["why"];
+
+/** Connect did not answer: nothing a caller can fix, and it says nothing about the account. */
+export const connectSilent = (service: string) =>
+  new ServiceUnavailable({
+    reason: "iii's part that keeps the accounts did not answer.",
+    service,
+  });
+
+/** What ends a run: only a person, or whoever runs the machine, can do something about it. */
+export type Broken =
+  | AccountNotFound
+  | ServiceUnavailable
+  | SignInRequired
+  | ToolNotRun;
+
+const WHY: Readonly<Record<Stopped, string>> = {
+  holds_credentials:
+    "iii did not send this request: its answer would hold a key or a token.",
+  not_passed: "iii cannot pass this form of request on.",
+  too_large:
+    "The request was sent, but its answer is larger than iii passes on.",
+  would_change:
+    "iii did not send this request: this run may only read, and it would change something.",
+};
+
+const refusal = (why: Stopped) => ({
+  reply: {
+    body: Buffer.from(
+      JSON.stringify({ error: { message: WHY[why] }, message: WHY[why] })
+    ).toString("base64"),
+    headers: { "content-type": "application/json" },
+    status: 403,
+  } satisfies Reply,
+  stopped: why,
+});
+
+const METHODS = {
+  DELETE: "DELETE",
+  GET: "GET",
+  // Answered as the GET it stands for; the container's side sends no body back for it.
+  HEAD: "GET",
+  PATCH: "PATCH",
+  POST: "POST",
+  PUT: "PUT",
+} as const;
+const isMethod = (method: string): method is keyof typeof METHODS =>
+  Object.hasOwn(METHODS, method);
+
+/** A part that says more than one name once it is read again: a step up, or another encoding. */
+const isPlain = (part: string) =>
+  !/%[0-9a-f]{2}/iu.test(part) &&
+  !part.split(/[/\\]/u).some((piece) => piece === "." || piece === "..");
+
+// A base only to read the address by; nothing is fetched from it.
+const INSIDE = "http://127.0.0.1";
+
+/** The query as connect takes it: every name once. */
+const queryOf = (search: URLSearchParams) => {
+  const names = [...search.keys()];
+  return new Set(names).size === names.length
+    ? Object.fromEntries(search)
+    : undefined;
+};
+
+/** A request, filled one field at a time. */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+export interface Passed {
+  readonly reply: Reply;
+  readonly stopped?: Stopped;
+}
+
+export interface Run {
+  readonly account: string;
+  /** Whether a person approved this command, so that it may change something. */
+  readonly mayChange: boolean;
+  readonly tool: ToolName;
+}
+
+/** One request of a tool, sent as the run's account or answered here with why it was not. */
+export const passOn = (
+  run: Run,
+  ask: Ask
+): Effect.Effect<Passed, Broken, IIIWorker> => {
+  const tool = TOOLS[run.tool];
+  const { method } = ask;
+  if (!isMethod(method) || !URL.canParse(ask.url, INSIDE)) {
+    return Effect.succeed(refusal("not_passed"));
+  }
+  const { origin, pathname, searchParams } = new URL(ask.url, INSIDE);
+  const at = tool.at(pathname);
+  const query = queryOf(searchParams);
+  const parts = pathname.split("/").map(decoded);
+  if (
+    origin !== INSIDE ||
+    at === undefined ||
+    query === undefined ||
+    !parts.every(isPlain)
+  ) {
+    return Effect.succeed(refusal("not_passed"));
+  }
+  if (tool.holdsCredentials(parts)) {
+    return Effect.succeed(refusal("holds_credentials"));
+  }
+  if (!run.mayChange && METHODS[method] !== "GET") {
+    return Effect.succeed(refusal("would_change"));
+  }
+  const asked: Mutable<typeof request.input.Type> = {
+    account: run.account,
+    answer: "base64",
+    method: METHODS[method],
+    params: at.params,
+    path: TEMPLATES[at.template],
+    query,
+    service: tool.service,
+  };
+  if (ask.accept !== "") {
+    asked.accept = ask.accept;
+  }
+  if (ask.body !== "" && METHODS[method] !== "GET") {
+    asked.body_base64 = ask.body;
+    asked.content_type = ask.content_type || "application/octet-stream";
+  }
+  return call(request, asked).pipe(
+    Effect.map(({ body, content_type: type, headers, status }): Passed => ({
+      reply: {
+        body: Predicate.isString(body) ? maskedBody(body) : "",
+        headers:
+          type === undefined || type === null
+            ? { ...headers }
+            : { ...headers, "content-type": type },
+        status,
+      },
+    })),
+    // Swallowed on purpose: the tool is told in its answer, and the run lists it under stopped.
+    Effect.catchTags({
+      AnswerTooLarge: () => Effect.succeed(refusal("too_large")),
+      CallFailed: () => Effect.fail(connectSilent(tool.serviceName)),
+      // Whoever runs the engine has not listed this worker beside the service.
+      NotOwner: () =>
+        Effect.fail(new ToolNotRun({ reason: "not_set_up", tool: run.tool })),
+      RequestRefused: () => Effect.succeed(refusal("not_passed")),
+      UnknownService: () =>
+        Effect.fail(new ToolNotRun({ reason: "not_set_up", tool: run.tool })),
+    })
+  );
+};

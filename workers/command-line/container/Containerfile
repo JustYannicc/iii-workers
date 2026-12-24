@@ -1,0 +1,45 @@
+# The vendors' own command-line tools the command-line worker runs, each as its vendor publishes it.
+# No worker code but the small program that passes a tool's requests on, and no sign-in: a run gets
+# no network, and what a tool holds in place of a token opens nothing.
+#
+#   podman build -t command-line:1 workers/command-line/container    (from a clone of the repository)
+#   podman build -t command-line:1 <the installed worker's folder>/container
+#
+# Every download is pinned by checksum. To move a version, change it and its checksums together.
+ARG NODE_IMAGE=docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+FROM ${NODE_IMAGE}
+
+ARG GLAB_VERSION=1.141.0
+ARG PSCALE_VERSION=0.367.0
+ARG VERCEL_VERSION=69.10.0
+
+RUN set -eu; \
+    apt-get update; apt-get install -y --no-install-recommends ca-certificates curl; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) arch=amd64; node_arch=x64; \
+        glab=0147da1669cc0833533cc31d444294a9cac14577637eb181a327383c7a063893; \
+        pscale=5c697517aaa46679cb8528da6a022a21c39dee1d12892bf58b9948b85ec7e9d2; \
+        vercel=g1AJXR62oV2bGto2FSTbmG5i37fRkyakpjqyFRF1OKO2sVw1s1W4hqxLVrUjJHkwXp79t2loyhpiV/CzENy+tA== ;; \
+      arm64) arch=arm64; node_arch=arm64; \
+        glab=0ecd71faac5a744fbf0abd35224d2bda3a008f6211effd7190020c1f461d0e5e; \
+        pscale=5ed1eeb027da0c3b2d2d666be8a6fc81103afd58d471d40c53c0b60896700d3c; \
+        vercel=MEl15B5oSaW3jc0R8GR0/u2wnAbWrsoI/6P8rI9j3RlLW4ougzxvk1oD8tdx73BK5Ii/ME1M9dGe3sSAWa0DfA== ;; \
+      *) echo "no tools for this processor" >&2; exit 1 ;; \
+    esac; \
+    get() { curl -fsSL --retry 5 --retry-all-errors -o "$2" "$1"; }; \
+    mkdir /tmp/get; cd /tmp/get; \
+    get "https://gitlab.com/gitlab-org/cli/-/releases/v${GLAB_VERSION}/downloads/glab_${GLAB_VERSION}_linux_${arch}.tar.gz" glab.tgz; \
+    echo "${glab}  glab.tgz" | sha256sum -c -; \
+    get "https://github.com/planetscale/cli/releases/download/v${PSCALE_VERSION}/pscale_${PSCALE_VERSION}_linux_${arch}.tar.gz" pscale.tgz; \
+    echo "${pscale}  pscale.tgz" | sha256sum -c -; \
+    get "https://registry.npmjs.org/@vercel/vc-native-linux-${node_arch}/-/vc-native-linux-${node_arch}-${VERCEL_VERSION}.tgz" vercel.tgz; \
+    test "$(openssl dgst -sha512 -binary vercel.tgz | base64 -w0)" = "${vercel}"; \
+    for each in glab pscale vercel; do mkdir "$each"; tar -xzf "$each.tgz" -C "$each"; done; \
+    install -m 755 "$(find glab -type f -name glab)" "$(find pscale -type f -name pscale)" "$(find vercel -type f -name vercel)" /usr/local/bin/; \
+    cd /; rm -rf /tmp/get /var/lib/apt/lists/*; \
+    glab --version; pscale version; vercel --version; npm --version
+
+COPY inside.ts /opt/command-line/inside.ts
+USER node
+WORKDIR /work
+CMD ["node", "/opt/command-line/inside.ts"]

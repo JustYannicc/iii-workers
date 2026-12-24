@@ -1,0 +1,72 @@
+# command-line
+
+Vendors' own command-line tools on the engine, each run as an account that is already connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): `glab` for GitLab, `npm`, `pscale` for PlanetScale and `vercel`. There is no second sign-in, and a tool never holds the real one. The Connections page names a tool on the line of each account it uses, once the tool itself answered as that account.
+
+## Install
+
+The tools run in rootless [Podman](https://podman.io), one container per command, without a network. The machine needs Podman and the image, built from the recipe that ships with the worker. From the repository root:
+
+```sh
+podman build -t localhost/command-line:1 workers/command-line/container
+connect_bundle="$(pnpm pack-worker connect)"
+tools_bundle="$(pnpm pack-worker command-line)"
+dir="$(mktemp -d)"
+mkdir "$dir/connect" "$dir/command-line"
+tar -xzf "$connect_bundle" -C "$dir/connect"
+tar -xzf "$tools_bundle" -C "$dir/command-line"
+CONNECT_SENDERS='{"gitlab":["command-line"],"npm":["command-line"],"planetscale":["command-line"],"vercel":["command-line"]}' \
+  pnpm engine --with cron --with "$dir/connect" --with "$dir/command-line"
+```
+
+`CONNECT_SENDERS` is connect's own setting on the machine: it lists the workers that may send as a service's accounts beside the service's own worker. A tool whose service is not listed answers `ToolNotRun` with `not_set_up`. Each service is described to connect by its own worker (`gitlab`, `npm`, `planetscale`, `vercel`), so run those too.
+
+## Quickstart
+
+```sh
+pnpm call command-line::tools::list
+pnpm call command-line::read '{"tool":"vercel","args":["project","ls"]}'
+```
+
+`args` are the words after the tool's name, one per entry. The answer has the tool's exit code, what it printed, the account it ran as, and under `stopped` each request that did not go through and why.
+
+## Configuration
+
+On the worker's page in iii's settings: **Try the tools every (hours)**, **Longest run (seconds)** and **Most output (kilobytes)**.
+
+What decides what runs on the machine is in the worker's environment, never a setting:
+
+| Variable | Default | What it is |
+| --- | --- | --- |
+| `COMMAND_LINE_CONTAINER_COMMAND` | `podman` | The container program, or its path |
+| `COMMAND_LINE_IMAGE` | `localhost/command-line:1` | The image built from `container/` |
+| `COMMAND_LINE_CONCURRENCY` | `2` | How many commands run at once |
+
+## How a tool is kept from the sign-in
+
+1. The tool starts in a container with no network, no folder of the machine and no privilege. Where it wants a token it gets a placeholder that opens nothing.
+2. It is pointed at an address inside its own container. A small program there (`container/inside.ts`) hands each request to the worker over the container's own input and output, without the placeholder.
+3. The worker judges the request and sends it with `connect::request` as the account of this run. Connect adds the sign-in and never returns it.
+
+So a tool that prints its own token prints the placeholder, and nothing in a process list, a log or the tool's output holds a sign-in.
+
+**What a request may do** is judged on the request, not on the command's name:
+
+- `command-line::read` sends reads (`GET`) and stops everything else.
+- `command-line::run` sends changes too, after a person approved exactly that command. One command may make several changes.
+- An address whose answer is a key or a token is closed for both, such as GitLab's CI/CD variables. So are GitLab's GraphQL, which can rename a field, and an address that could be read two ways.
+- In every JSON answer a field named like a credential is blanked, beside what connect withholds itself. A credential under a name that does not say so, or inside a text, would pass.
+- `npm` runs only the commands that talk to the registry, none that install or run a package.
+
+**What it does not do.** A tool sees no files of yours, so commands that deploy or publish a folder have nothing to work on. Answers above connect's limit, live streams and other hosts of a vendor (a log service, a database) are not reached. The command and what it printed are the caller's to read; the worker's events hold the tool, the account, the exit code and counts.
+
+**`gh`** runs in iii's own [`github`](https://github.com/iii-hq/workers/tree/main/github) worker, with the sign-in connect hands that worker. This worker only asks it who it is signed in as, for the same line on the Connections page.
+
+## Functions
+
+| Function | What it does |
+| --- | --- |
+| `command-line::tools::list` | The tools, and the accounts each was tried with |
+| `command-line::read` | One command that only reads |
+| `command-line::run` | One command that may change something, after a person's approval |
+
+`command-line::run` acts in the person's name: put it in the approval gate's `always_ask`.

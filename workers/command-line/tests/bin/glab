@@ -1,0 +1,24 @@
+#!/usr/bin/env node
+// A stand-in for a vendor's tool: it asks for what its arguments say, with the token it was given,
+// and prints the answers. `GET /api/v4/user`, or `POST /api/v4/projects {"name":"x"}`.
+const [command, ...rest] = process.argv.slice(2);
+if (command === "env") {
+  console.log(JSON.stringify(process.env));
+} else if (command === "hang") {
+  setInterval(() => null, 1000);
+} else {
+  const base = `http://${process.env.GITLAB_HOST}`;
+  const asked = command === "api" ? ["GET", "/api/v4/user"] : [command, ...rest];
+  const [method, path, body] = asked;
+  const response = await fetch(base + path, {
+    headers: {
+      "content-type": "application/json",
+      "private-token": process.env.GITLAB_TOKEN,
+    },
+    method,
+    ...(body === undefined ? {} : { body }),
+  });
+  console.log(await response.text());
+  console.error(response.headers.get("link") ?? "");
+  process.exitCode = response.ok ? 0 : 1;
+}
