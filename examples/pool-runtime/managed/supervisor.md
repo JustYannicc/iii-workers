@@ -119,7 +119,7 @@ When a service exits, the supervisor prints `Managed service exit <service> <rea
 
 | Managed Access exit | Reason | Check before restarting |
 | --- | --- | --- |
-| 100 | `configuration_refused` | Private configuration, owner file, permissions and database transport |
+| 100 | `configuration_refused` | Private configuration, sign-in addresses in the Access policy, owner file, permissions and database transport |
 | 101 | `database_unavailable` | PostgreSQL connectivity, login and permission to read the lease |
 | 102 | `lease_refused` | Current writer and unexpired task owner. Never copy another owner's file. |
 | 103 | `directory_initialization_failed` | Directory schema, issuer, grants and writer continuity |

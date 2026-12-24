@@ -342,6 +342,15 @@ export const listeners = (
 ) =>
   Effect.gen(function* servePrivate() {
     const sql = yield* SqlClient.SqlClient;
+    // Both judge the policy. Storing a changed one ends every session and key,
+    // so a policy they refuse must stop here, before the store opens.
+    const { flow, admin } = yield* Effect.try({
+      try: () => ({
+        flow: devices(settings.policy),
+        admin: adminSignIn(settings.policy),
+      }),
+      catch: () => new StartupRefusalError("configuration"),
+    });
     const store = createStore(settings.policy, check(token));
     const ready = store.ready.pipe(
       Effect.provideService(SqlClient.SqlClient, sql)
@@ -372,8 +381,6 @@ export const listeners = (
     yield* store.initialize.pipe(
       Effect.mapError(() => new StartupRefusalError("directory"))
     );
-    const flow = devices(settings.policy);
-    const admin = adminSignIn(settings.policy);
     const api = yield* listen(
       port,
       false,
