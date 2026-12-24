@@ -169,12 +169,13 @@ const putReach = (card: Card, person: PersonDetails) => {
     putTyped(card, { kind: "phone", name: "TEL" }, escaped(value), type);
   }
   for (const address of person.addresses) {
-    // Post office box and extended address are not kept apart by Google's API answer.
-    const street =
-      address.street ?? (address.city === null ? address.formatted : null);
+    const { extended, po_box } = address;
+    const isOneText =
+      address.city === null && extended === undefined && po_box === undefined;
+    const street = address.street ?? (isOneText ? address.formatted : null);
     const parts = [
-      "",
-      "",
+      po_box,
+      extended,
       street,
       address.city,
       address.region,

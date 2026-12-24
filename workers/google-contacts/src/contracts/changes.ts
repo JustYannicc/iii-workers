@@ -23,7 +23,7 @@ const KEEPS =
   "A list given is all of that field: an entry left out goes. An entry given is laid over the one it stands for and keeps the parts it does not name; null takes a part away. A job is known by its company, an address by its street, any other entry by its value, username, person or date; of two with the same company or street, the title or the city decides. The only job or address of a contact, given alone without its company or street, is laid over the one there. Where an entry goes and another comes, the new one has to speak of every part the old one has (a corrected number of its label too), and with several entries whether it is the main one. An address given with another city is another address: give every part the old one has. With a changed country, give its country_code, and the other way round; with a changed birthday all of its parts. A whole text (formatted, unstructured, phonetic_full, a birthday's text) given back as it was while a part it says changes counts as not given. What a call leaves open fails with PartsNotNamed, which names it, and nothing is written.";
 
 const REPLACED =
-  "Its answer hands back what the fields it replaced held as before, in this function's own fields: give before again with the resource_name to undo it, and with the etag of the answer, so that a change somebody made in between is refused, not overwritten. A field that holds something this function could not write back fails with PartNotKept, and taking a contact out of an old group of Google's own with NoWayBack; both change nothing.";
+  "Its answer hands back what the fields it replaced held as before, in this function's own fields: give those again beside the resource_name to undo it, and the etag of the answer, so that a change somebody made in between is refused, not overwritten. A field that holds something this function could not write back fails with PartNotKept, and taking a contact out of an old group of Google's own with NoWayBack; both change nothing.";
 
 const Replaced = ContactFields.annotate({
   description:
@@ -116,6 +116,10 @@ export const updatePeople = defineFunction({
   output: Schema.Struct({
     batch_failure: Schema.NullOr(
       Schema.Struct({
+        code: Schema.NullOr(Schema.String).annotate({
+          description:
+            "Google's own code when it gave one: FAILED_PRECONDITION when a contact changed meanwhile, for which reading it again and asking anew helps; other for one this worker does not know.",
+        }),
         failure: Schema.String.annotate({
           description: "The failure's tag, such as ServiceRefused.",
         }),
@@ -128,9 +132,10 @@ export const updatePeople = defineFunction({
         "Why Google did not answer for each contact; null when it did. Any of those in unknown may have been written: read them before trying again.",
     }),
     before: Schema.Array(
-      Schema.Struct({ fields: Replaced, resource_name: ContactName })
+      Schema.Struct({ resource_name: ContactName, ...ContactFields.fields })
     ).annotate({
-      description: "One for each contact that was changed or may have been.",
+      description:
+        "One for each contact that was changed or may have been: give the list again as contacts to undo it.",
     }),
     people: Schema.Array(PersonDetails),
     refused: Schema.Array(

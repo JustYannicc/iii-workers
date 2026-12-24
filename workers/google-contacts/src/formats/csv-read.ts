@@ -84,15 +84,21 @@ const readPerson = (draft: Draft, fields: Fields) => {
 };
 
 const readAddress = (draft: Draft, fields: Fields) => {
-  const lines = ["street", "street2", "street3", "extended", "pobox"]
+  const [extended, po_box] = [fields.get("extended"), fields.get("pobox")];
+  const lines = ["street", "street2", "street3"]
     .flatMap((part) => fields.get(part) ?? [])
     .join("\n");
   draft.addresses.push({
     city: fields.get("city"),
     country: fields.get("country"),
+    extended,
+    po_box,
     postal_code: fields.get("postal_code"),
     region: fields.get("region"),
-    street: lines === "" ? fields.get("formatted") : lines,
+    street:
+      `${lines}${extended ?? ""}${po_box ?? ""}` === ""
+        ? fields.get("formatted")
+        : lines,
     type: typeOf("address", fields.get("label")),
   });
 };
