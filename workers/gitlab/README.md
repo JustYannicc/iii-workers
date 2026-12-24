@@ -81,6 +81,7 @@ Merge request and commit diffs keep the Git file modes before and after the chan
 | `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff (`line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both ask |
 | `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
 | `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment. All ask |
+| `gitlab::file::download` | One file by its `kind`: from a package, an upload, an LFS file, a finished export, an avatar, or the latest artifacts of a branch ([below](#downloading-a-file)) |
 | `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there. Asks |
 | `gitlab::pipeline::list`, `gitlab::pipeline::view` | A project's or merge request's pipelines; one with all its jobs |
 | `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` | Start one on a ref with variables; retry its failed jobs; cancel it. All ask |
@@ -93,8 +94,27 @@ Merge request and commit diffs keep the Git file modes before and after the chan
 | `gitlab::event::list` | Activity: the account's, or a project's |
 | `gitlab::variable::list` | CI/CD variables: names and flags, never values |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Set one that is not a secret (an existing masked or hidden one refuses); delete one for good, the one for all environments unless `environment_scope` is given. Both ask |
-| `gitlab::api::get` | Any REST read the functions above do not cover |
+| `gitlab::api::get` | Any REST read the functions above do not cover. A file that is no text refuses with `NotOffered`, naming `gitlab::file::download` |
 | `gitlab::api` | One REST write from the list below, such as a wiki page, a label or a release. Asks; any other refuses |
+
+### Downloading a file
+
+`gitlab::file::download` takes a `kind` and the fields that kind is found by. It answers `content`, `content_type` and `encoding`: text as `text`, anything else as `base64`. It only reads, so it asks nobody.
+
+| `kind` | Fields | Which file |
+| --- | --- | --- |
+| `package_file` | `project`, `package_id`, `file_id` | A file of a package of any type. `gitlab::api::get` lists them under `/packages/{id}/package_files` |
+| `generic_package_file` | `project`, `package`, `version`, `path` | A file of a generic package, by its names |
+| `upload` | `project` or `group`, `secret`, `filename` | A file attached to a text or a comment, whose link there is `/uploads/{secret}/{filename}` |
+| `upload_by_id` | `project` or `group`, `upload_id` | The same by its number, for maintainers and owners |
+| `lfs_file` | `project`, `path`, `ref` | A file Git LFS keeps, not its pointer; a file LFS does not keep comes as it is. The default branch without `ref` |
+| `export` | `project` or `group` | The export that is finished; `ServiceRefused` with 404 when there is none. A person starts one in GitLab, which mails them about it |
+| `avatar` | `project` or `group` | Its picture |
+| `job_artifacts` | `project`, `ref`, `job`, `path` | The artifacts of the job called `job` in the latest pipeline of the branch or tag that passed: all as one zip, or the file at `path` |
+
+GitLab says that an export holds no CI/CD variables, webhooks, integrations or tokens. What people wrote into the repository, the issues and the comments is in it as it stands.
+
+Where GitLab keeps files in an object store it sends the request on there. Connect follows over HTTPS, without anything of the account's; a store without HTTPS refuses with `NotOffered`.
 
 ### What asks first
 
@@ -223,7 +243,7 @@ GraphQL is not offered.
 | `gitlab::job::terminal` | A job's terminal is a WebSocket session, connect carries one request and its answer, and a command in it does whatever the job may, with its secrets | None for an agent: a person opens the terminal in GitLab |
 | `gitlab::token::create` | GitLab shows a new token once, and connect blanks it rather than keeping it | connect writing that field to the secret store and answering with its `secret://` name |
 | `gitlab::variable::set` with `masked` | A secret never passes through a function | connect filling a body field from a `secret://` name as it sends |
-| `gitlab::job::log`, `gitlab::job::artifact`, `gitlab::job::artifacts`, `gitlab::repo::archive` above 10 MB | Larger than connect hands on | raise connect's `most_answer_megabytes`; a `Range` header per call for logs |
+| `gitlab::file::download`, `gitlab::job::log`, `gitlab::job::artifact`, `gitlab::job::artifacts`, `gitlab::repo::archive` above 10 MB | Larger than connect hands on | raise connect's `most_answer_megabytes`; a `Range` header per call for logs |
 
 **What no route will do for an agent.** These fail with `NotPossible`, saying why: they hand over or change the account itself, which only the person does, on GitLab's own pages.
 
@@ -284,7 +304,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | --- | --- |
 | `src/service.ts` | How GitLab is reached, where its API lives, and what connect withholds where |
 | `src/contracts.ts`, `src/contracts/` | The contracts, by area; `*-changes.ts` hold those that ask, each with the line the person reads |
-| `src/repos.ts`, `src/mrs.ts`, `src/issues.ts`, `src/ci.ts`, `src/search.ts`, `src/files.ts`, `src/inbox.ts` | The handlers that read, and `gitlab::todo::done` |
+| `src/repos.ts`, `src/mrs.ts`, `src/issues.ts`, `src/ci.ts`, `src/search.ts`, `src/files.ts`, `src/file-download.ts`, `src/inbox.ts` | The handlers that read, and `gitlab::todo::done` |
 | `src/*-changes.ts`, `src/held.ts` | The handlers that ask, and the check that a thing is still what the person read |
 | `src/api.ts`, `src/api-table.ts`, `src/api-writes.ts` | The rest of GitLab's API: its handlers, the writes it takes, and how one is checked and read |
 | `src/paths.ts`, `src/credentials.ts`, `src/tokens.ts` | The one form of a path; which reads would reach or carry a credential; tokens inside a text |

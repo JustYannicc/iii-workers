@@ -190,6 +190,18 @@ export const textOrBase64 = (base64: string) => {
   return { content: base64, encoding: "base64" as const };
 };
 
+const TEXT = /^(?:text\/|application\/(?:[\w.+-]+\+)?json\b)/iu;
+/**
+ * Whether an answer read as text was none: it holds a NUL, or the sign that stands where bytes were no
+ * character, which a text or a log in another encoding may hold too.
+ */
+export const isNoText = (
+  text: string,
+  content_type: string | null | undefined
+) =>
+  text.includes("\0") ||
+  (text.includes("\uFFFD") && !TEXT.test(content_type ?? ""));
+
 // eslint-disable-next-line no-control-regex -- terminal colour codes are what is removed
 const COLOURS = /\u001B\[[0-9;?]*[A-Za-z]/gu;
 // GitLab's collapsible sections: section_start:<time>:<name>[options]\r before the header.

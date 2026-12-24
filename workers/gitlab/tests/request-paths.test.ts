@@ -17,6 +17,7 @@ import {
   listMrCommits,
   doneTodo,
   downloadArtifacts,
+  downloadFile,
   downloadRepo,
   jobArtifact,
   jobLog,
@@ -333,6 +334,89 @@ const cases: readonly (readonly [
     "downloading a job's artifacts",
     call(downloadArtifacts, { job_id: 5001, project: PROJECT }),
     [`GET ${P}/jobs/5001/artifacts`],
+  ],
+  [
+    "downloading a package's file",
+    call(downloadFile, {
+      file_id: 9,
+      kind: "package_file",
+      package_id: 7,
+      project: PROJECT,
+    }),
+    [`GET ${P}/packages/7/package_files/9/download`],
+  ],
+  [
+    "downloading a generic package's file",
+    call(downloadFile, {
+      kind: "generic_package_file",
+      package: "engine",
+      path: "linux/engine Q3+a.zip",
+      project: PROJECT,
+      version: "1.2.0+b",
+    }),
+    [`GET ${P}/packages/generic/engine/1.2.0%2Bb/linux/engine%20Q3%2Ba.zip`],
+  ],
+  [
+    "downloading an upload by its link",
+    call(downloadFile, {
+      filename: "Q3 plan+a.png",
+      kind: "upload",
+      project: PROJECT,
+      secret: "ab12".repeat(8),
+    }),
+    [`GET ${P}/uploads/${"ab12".repeat(8)}/Q3%20plan%2Ba.png`],
+  ],
+  [
+    "downloading a group's upload by its number",
+    call(downloadFile, { group: GROUP, kind: "upload_by_id", upload_id: 3 }),
+    [`GET ${G}/uploads/3`],
+  ],
+  [
+    "downloading an LFS file",
+    call(downloadFile, {
+      kind: "lfs_file",
+      path: FILE,
+      project: PROJECT,
+      ref: BRANCH,
+    }),
+    [
+      `GET ${P}/repository/files/docs%2FQ3%20plan%2Ba%40.md/raw?lfs=true&ref=fix%2FQ3+plan%2Ba%40b`,
+    ],
+  ],
+  [
+    "downloading a project's export",
+    call(downloadFile, { kind: "export", project: PROJECT }),
+    [`GET ${P}/export/download`],
+  ],
+  [
+    "downloading a group's avatar",
+    call(downloadFile, { group: GROUP, kind: "avatar" }),
+    [`GET ${G}/avatar`],
+  ],
+  [
+    "downloading the latest artifacts of a branch",
+    call(downloadFile, {
+      job: "test: unit",
+      kind: "job_artifacts",
+      project: PROJECT,
+      ref: BRANCH,
+    }),
+    [
+      `GET ${P}/jobs/artifacts/fix%2FQ3%20plan%2Ba%40b/download?job=test%3A+unit`,
+    ],
+  ],
+  [
+    "downloading one file of the latest artifacts of a branch",
+    call(downloadFile, {
+      job: "test",
+      kind: "job_artifacts",
+      path: "coverage/Q3 plan+a@b/index.html",
+      project: PROJECT,
+      ref: BRANCH,
+    }),
+    [
+      `GET ${P}/jobs/artifacts/fix%2FQ3%20plan%2Ba%40b/raw/coverage/Q3%20plan%2Ba%40b/index.html?job=test`,
+    ],
   ],
   // To-dos, events and variables.
   [

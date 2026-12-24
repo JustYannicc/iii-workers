@@ -19,6 +19,7 @@ import { heldTo } from "./held.ts";
 import { isFields } from "./json.ts";
 import type { Json } from "./json.ts";
 import { MOST_REDIRECTS, redirectedRead } from "./redirects.ts";
+import { isNoText } from "./requests.ts";
 import { API, note, pagingHeaders, service } from "./service.ts";
 import { blanked, blankedText } from "./tokens.ts";
 
@@ -93,7 +94,10 @@ const sendOnce = Effect.fnUntraced(function* sendOnce(
     ),
     status: answer.status,
   };
-  return { account: answer.account, redirect: answer.redirect, said };
+  const isFile =
+    Predicate.isString(answer.body) &&
+    isNoText(answer.body, answer.content_type);
+  return { account: answer.account, isFile, redirect: answer.redirect, said };
 });
 
 /** One request that is answered at the path it names, or not at all: a write, or a read before one. */
@@ -132,7 +136,14 @@ export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
         query: asked.query,
       });
       if (answer.redirect === null) {
-        return answer.said;
+        return answer.isFile
+          ? yield* new NotOffered({
+              capability: "Reading a file that is no text here",
+              reason: "its bytes would arrive damaged.",
+              route:
+                "use gitlab::file::download, or for a repository gitlab::repo::archive and for a job's artifacts gitlab::job::artifacts.",
+            })
+          : answer.said;
       }
       const next = redirectedRead(answer.redirect);
       if (next === undefined || !isRead(next)) {
