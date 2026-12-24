@@ -110,11 +110,10 @@ const fields = <I extends object, O, E>(
   }
 };
 
-// The id of a form says nothing to a person: they read its title or name, which is held against
-// Google before anything changes.
-const ID = ["id"];
 const LONG = "Road trip ".repeat(25);
 const account = { account: "work" };
+// Two forms can be called the same: the end of the id tells them apart.
+const id = { id: "1FAIpQL_other-form" };
 
 fields(
   contracts.setPublishSettings,
@@ -128,6 +127,7 @@ fields(
   { title_now: LONG },
   [
     account,
+    id,
     { accepting_responses: false },
     { may_answer_now: null },
     { may_answer_now: { anyone: false, domains: [], named: 0 } },
@@ -137,8 +137,7 @@ fields(
     { published: false },
     { title_now: "Trip" },
     { title_now: "" },
-  ],
-  ID
+  ]
 );
 
 fields(
@@ -148,12 +147,12 @@ fields(
   { name_now: LONG },
   [
     account,
+    id,
     { name_now: "Trip" },
     { published_now: null },
     { published_now: false },
     { restore: true },
-  ],
-  ID
+  ]
 );
 
 fields(
@@ -169,6 +168,7 @@ fields(
   { name_now: LONG },
   [
     account,
+    id,
     { email: "bo@example.com" },
     { message: "For the plans" },
     { name_now: "Trip" },
@@ -176,7 +176,7 @@ fields(
     { type: "group" },
   ],
   // A domain takes no email, so it has a test of its own, below; to let someone answer is refused.
-  [...ID, "domain", "role"]
+  ["domain", "role"]
 );
 
 test("sharing with a domain and with anyone says so", async () => {
@@ -186,8 +186,8 @@ test("sharing with a domain and with anyone says so", async () => {
     { ...on, type: "anyone" },
   ]);
   assert.deepEqual(lines, [
-    'Let everyone at "b.example" edit the Google Form "Party" and read everyone\'s answers. As default account',
-    'Let ANYONE with the link edit the Google Form "Party" and read everyone\'s answers. As default account',
+    'Let everyone at "b.example" edit the Google Form "Party" (…f1) and read everyone\'s answers. As default account',
+    'Let ANYONE with the link edit the Google Form "Party" (…f1) and read everyone\'s answers. As default account',
   ]);
 });
 
@@ -217,6 +217,7 @@ fields(
   { item_title_now: LONG, title_now: LONG },
   [
     account,
+    id,
     { index_now: 2 },
     { item_kind: "image" },
     { item_kind: "video" },
@@ -226,7 +227,7 @@ fields(
     { published_now: false },
     { title_now: "Trip" },
   ],
-  [...ID, "item_id"]
+  ["item_id"]
 );
 
 type KeyOf<One> = One extends NamedRequest ? keyof One : never;
@@ -401,6 +402,7 @@ fields(
   { title_now: LONG },
   [
     account,
+    id,
     { published_now: false },
     { title_now: "Trip" },
     adding({ textItem: {} }),
@@ -463,8 +465,7 @@ fields(
     settings({ emailCollectionType: "RESPONDER_INPUT" }, COLLECTION),
     settings({ emailCollectionType: "DO_NOT_COLLECT" }, COLLECTION),
     { requests: [...moving(0, 1, "Food?").requests, ...option({}).requests] },
-  ],
-  ID
+  ]
 );
 
 test("a call too long for its line is refused", () => {
@@ -491,11 +492,11 @@ test("the lines say what a person would ask", async () => {
       published: true,
       title_now: "Summer party",
     }),
-    'Publish the Google Form "Summer party" and take answers: ANYONE with its link can open and answer it. As account "work"'
+    'Publish the Google Form "Summer party" (…f1) and take answers: ANYONE with its link can open and answer it. As account "work"'
   );
   assert.equal(
     await lineOf(contracts.describeDeleteItem, item),
-    'Delete the question no. 2 "Food?" from the Google Form "Party" (published: whoever answers it sees this) for good, with all that is set on it; answers to it may no longer show. As default account'
+    'Delete the question no. 2 "Food?" from the Google Form "Party" (…f1) (published: whoever answers it sees this) for good, with all that is set on it; answers to it may no longer show. As default account'
   );
   assert.equal(
     await lineOf(contracts.describeBatchUpdateAny, {
@@ -504,6 +505,6 @@ test("the lines say what a person would ask", async () => {
       title_now: "Party",
       ...choice({ options: [{ value: "Yes" }, { value: "No" }] }),
     }),
-    'Change the Google Form "Party" (published: whoever answers it sees this): add as no. 1: untitled, one of "Yes" / "No". As default account'
+    'Change the Google Form "Party" (…f1) (published: whoever answers it sees this): add as no. 1: untitled, one of "Yes" / "No". As default account'
   );
 });
