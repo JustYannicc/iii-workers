@@ -39,8 +39,13 @@ interface Placing {
   readonly raw: string;
 }
 
+// https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/insert posts to
+// the collection itself; import has a path of its own.
+const IMPORT = `${ME}/messages/import`;
+const INSERT = `${ME}/messages`;
+
 /** A message put into the mailbox by import or insert; `raw` checked here, never logged. */
-const place = (verb: "import" | "insert") => (input: Placing) =>
+const place = (path: typeof IMPORT | typeof INSERT) => (input: Placing) =>
   Effect.gen(function* placed() {
     const log = yield* EvlogLogger;
     const data = input.raw.replaceAll(/\s/gu, "");
@@ -63,8 +68,7 @@ const place = (verb: "import" | "insert") => (input: Placing) =>
           json: (encoded) => ({ ...labels, raw: encoded }),
           metadata: labels,
           method: "POST",
-          params: { verb },
-          path: `${ME}/messages/{verb}`,
+          path,
           query: {
             internalDateSource: input.internal_date_source,
             neverMarkSpam: input.never_mark_spam,
@@ -144,8 +148,8 @@ export const mailboxFunctions = [
       })),
     })
   ),
-  implement(importMessage, place("import")),
-  implement(insertMessage, place("insert")),
+  implement(importMessage, place(IMPORT)),
+  implement(insertMessage, place(INSERT)),
   thin(
     startWatch,
     ({ account: _, ...body }) => ({

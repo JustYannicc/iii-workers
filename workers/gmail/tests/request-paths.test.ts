@@ -315,7 +315,7 @@ const cases: readonly Case[] = [
   [
     "inserting a message",
     call(insertMessage, { account: "work", raw: "aGk" }),
-    ["POST /gmail/v1/users/me/messages/insert"],
+    ["POST /gmail/v1/users/me/messages"],
   ],
   [
     "changing messages' labels",

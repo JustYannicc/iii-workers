@@ -20,6 +20,7 @@ import {
   UnknownService,
 } from "connect/contracts";
 import type { Account } from "connect/contracts";
+import { asSent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
 import {
   call,
@@ -82,7 +83,9 @@ const accounts: Account[] = names.map((name, index) => ({
 // What registered, as connect keeps it: a request for any other service is UnknownService.
 const registered = new Set<string>();
 
-const requestLive = implement(request, (sent) => {
+const requestLive = implement(request, (given) => {
+  // The path filled in from its template, as connect sends it.
+  const sent = asSent(given);
   const fake = fakes.find((each) => each.service === sent.service);
   if (fake === undefined || !registered.has(sent.service)) {
     return Effect.fail(
