@@ -3,7 +3,7 @@
 // can be run again without doing anything twice. A service may ask the person in the middle of a
 // function; the function then runs once more from its start. So a tool that must happen once comes
 // last in it and alone: anything else is a fault of the worker, and dies before it is sent.
-import { Context, Effect, Exit, Option } from "effect";
+import { Context, Effect, Exit, Option, Schema } from "effect";
 import type { Cause } from "effect";
 import * as CauseOf from "effect/Cause";
 import { call, CurrentInvocation, EvlogLogger, neverLanded } from "iii-effect";
@@ -11,7 +11,12 @@ import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { callTool } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
-import { noClearAnswer, readFailed, unavailable } from "./failures.ts";
+import {
+  noClearAnswer,
+  readFailed,
+  unavailable,
+  unexpectedAnswer,
+} from "./failures.ts";
 import { say } from "./said.ts";
 
 /**
@@ -66,16 +71,13 @@ const whyNotNow = (mark: Mark, { going, spent }: Running) => {
     : undefined;
 };
 
-const MAYBE_DONE = new Set(["AnswerTooLarge", "UnexpectedAnswer"]);
-
 /** Whether a call that ended this way left nothing done: only a failure that says so. */
 const leftNothing = (
   cause: Cause.Cause<{ readonly _tag: string; readonly may_have_run?: true }>
 ): boolean =>
   Option.match(CauseOf.findErrorOption(cause), {
     onNone: () => false,
-    onSome: ({ _tag, may_have_run }) =>
-      may_have_run !== true && !MAYBE_DONE.has(_tag),
+    onSome: ({ may_have_run }) => may_have_run !== true,
   });
 
 /** One call of a tool. */
@@ -100,11 +102,13 @@ export const defineTools = <const Name extends string>(
     );
   }
   return {
-    /** Calls one tool as an account. Its failures say whether anything can have been done. */
-    callTool: Effect.fn(`${service.id}.tool`)(function* callOne(
-      tool: Name,
-      input: ToolInput
-    ) {
+    /**
+     * Calls one tool as an account and reads its answer's data by `answer`. Its failures say whether
+     * anything can have been done, an answer that cannot be read included: the tool has run by then.
+     */
+    callTool: Effect.fn(`${service.id}.tool`)(function* callOne<
+      A extends object,
+    >(tool: Name, input: ToolInput, answer: Schema.Codec<A, unknown>) {
       if (!payloadsOffTraces()) {
         return yield* atFault(PAYLOADS_ON);
       }
@@ -132,6 +136,20 @@ export const defineTools = <const Name extends string>(
           RequestRefused: Effect.die,
           UnknownService: Effect.die,
         }),
+        Effect.flatMap(({ structured }) =>
+          Schema.decodeUnknownEffect(answer)(structured).pipe(
+            // The decode's message quotes the answer, so only the fact is said.
+            Effect.mapError(() => {
+              const unread = say("kit.not-expected");
+              return mark === "reads"
+                ? unexpectedAnswer(service.name, unread)
+                : noClearAnswer(
+                    service.id,
+                    say("tools.unclear", { kind: unread })
+                  );
+            })
+          )
+        ),
         Effect.mapError((failure) =>
           mark === "reads" ? readFailed(failure) : failure
         )

@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-import { Effect, Exit, Fiber, Redacted, Schema } from "effect";
+import { Effect, Exit, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { waitFor } from "iii-effect";
+import { memoryState, waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { callTool } from "../src/contracts.ts";
@@ -22,8 +22,11 @@ import {
   FIRST,
   notes,
   PRIVATE,
+  published,
   SECOND,
+  signInOf,
   TOOLS_URL,
+  turnOff,
   world,
 } from "./tool-world.ts";
 import type { WorldOptions } from "./tool-world.ts";
@@ -73,6 +76,8 @@ interface Row {
   readonly is: Omit<typeof Said.Type, "may_have_run">;
   /** Whether it says that it may have been done. */
   readonly maybe: boolean;
+  /** The server's list lacks the tool, though it answers the call. */
+  readonly unlisted?: true;
   readonly withdrawn?: readonly string[];
 }
 
@@ -175,7 +180,9 @@ const ROWS: readonly Row[] = [
     is: failed(403, "PERMISSION_DENIED"),
     maybe: false,
     name: "HTTP 403 with the API's own error",
-    reply: toolReply.http(403, { error: { status: "PERMISSION_DENIED" } }),
+    reply: toolReply.http(403, {
+      error: { code: 403, status: "PERMISSION_DENIED" },
+    }),
   },
   {
     is: failed(403),
@@ -210,6 +217,43 @@ const ROWS: readonly Row[] = [
     maybe: true,
     name: "a JSON-RPC error that says the tool broke, with a refusal's status",
     reply: toolReply.rpcError(-32_603, 400),
+  },
+  {
+    is: UNCLEAR,
+    maybe: true,
+    name: "a result and an error in one answer",
+    reply: toolReply.http(200, {
+      error: { code: -32_602, message: "server words" },
+      id: 1,
+      jsonrpc: "2.0",
+      result: { content: [], structuredContent: { id: "m1" } },
+    }),
+  },
+  {
+    is: failed(404),
+    maybe: true,
+    name: "HTTP 404 with an error that says it broke, though the tool is no longer listed",
+    reply: toolReply.rpcError(-32_603, 404),
+    unlisted: true,
+  },
+  {
+    is: refusedBy("gone"),
+    maybe: false,
+    name: "HTTP 404 for a tool that is no longer listed",
+    reply: toolReply.http(404),
+    unlisted: true,
+  },
+  {
+    is: failed(400),
+    maybe: true,
+    name: "HTTP 400 with a JSON-RPC code nobody declared",
+    reply: toolReply.rpcError(-32_050, 400),
+  },
+  {
+    is: failed(401),
+    maybe: true,
+    name: "HTTP 401 with an error that says it broke, which is not sent again",
+    reply: toolReply.rpcError(-32_603, 401),
   },
   {
     is: UNCLEAR,
@@ -259,16 +303,16 @@ const ROWS: readonly Row[] = [
   },
 ];
 
-test.each(ROWS)("$name", async ({ is, maybe, reply, withdrawn }) => {
+test.each(ROWS)("$name", async ({ is, maybe, reply, unlisted, withdrawn }) => {
   const { exit, server } = await sending({
     answer: () => reply,
+    unlisted: unlisted === true ? ["send"] : [],
     withdrawn: withdrawn ?? [],
   });
   const failure = failureOf(exit);
   const said = saidOf(failure);
   assert.deepEqual(said.is, is);
-  // An answer that is too large says it by what it is.
-  assert.equal(said.maybe || failure._tag === "AnswerTooLarge", maybe);
+  assert.equal(said.maybe, maybe);
   assert.match(
     failure.message,
     maybe ? /may have (?:been done|taken effect)/u : /./u
@@ -317,7 +361,11 @@ test("over real sockets no redirect is followed, neither away nor within the ser
   };
   const redirectedTo = async (to: string) => {
     location = to;
-    const { exit } = await sending({ fetch: globalThis.fetch, service });
+    const { exit } = await sending({
+      fetch: globalThis.fetch,
+      service,
+      signIn: signInOf(FIRST, { madeFor: { origin: at, service: "notes" } }),
+    });
     assert.deepEqual(saidOf(failureOf(exit)), {
       is: { _tag: "ServiceRefused", code: "other", status: 307 },
       maybe: true,
@@ -387,10 +435,90 @@ test("a second 401 ends the sign-in for tools, and nothing was done", async () =
   assert.deepEqual(ended, [SECOND]);
 });
 
+const answered = () => toolReply.answers({ id: "m1" });
+
+const API = "https://notes.example.com";
+const movedTools = (url: string) => {
+  const { tools } = notes.api;
+  assert.ok(tools !== undefined);
+  return { ...notes, api: { ...notes.api, tools: { ...tools, url } } };
+};
+
+test.each([
+  { on: {}, reason: /not turned on/u, what: "the service is switched off" },
+  {
+    on: { notes: "https://before.example.com" },
+    reason: /moved to another address/u,
+    what: "base_url moved",
+  },
+  {
+    on: { notes: API },
+    reason: /moved to another address/u,
+    service: movedTools("https://elsewhere.example.com/mcp/v1"),
+    what: "tools.url moved",
+  },
+])("nothing is sent once $what", async ({ on, reason, service }) => {
+  const asked: string[] = [];
+  const { exit } = await sending({
+    fetch: async (input) => {
+      await Promise.resolve();
+      asked.push(new Request(input).url);
+      return Response.json({});
+    },
+    on,
+    service: service ?? notes,
+  });
+  const failure = failureOf(exit);
+  assert.ok(failure._tag === "SignInRequired");
+  assert.match(failure.reason, reason);
+  assert.deepEqual(asked, []);
+});
+
+test("a tools.url at another path of the same origin stays agreed to", async () => {
+  const url = "https://tools.example.com/mcp/v2";
+  const { exit } = await sending({
+    answer: answered,
+    published: { ...published, url },
+    service: movedTools(url),
+  });
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test.each([
+  {
+    madeFor: { origin: "https://elsewhere.example.com", service: "notes" },
+    what: "another address",
+  },
+  {
+    madeFor: { origin: "https://tools.example.com", service: "other" },
+    what: "another service",
+  },
+])("a renewed sign-in made for $what is not sent", async ({ madeFor }) => {
+  const { exit, server } = await sending({
+    answer: () => toolReply.http(401),
+    renewed: signInOf(SECOND, { madeFor }),
+  });
+  assert.equal(failureOf(exit)._tag, "SignInRequired");
+  assert.equal(server.seen.length, 1);
+});
+
+test("a service switched off while its sign-in is renewed gets no second call", async () => {
+  const state = memoryState();
+  const { exit, server } = await sending({
+    answer: () => {
+      turnOff(state);
+      return toolReply.http(401);
+    },
+    state,
+  });
+  assert.equal(failureOf(exit)._tag, "SignInRequired");
+  assert.equal(server.seen.length, 1);
+});
+
 test("a call is not sent again as another sign-in that finished meanwhile", async () => {
   const { exit, server } = await sending({
     answer: () => toolReply.http(401),
-    renewed: { id: "two", token: Redacted.make(SECOND) },
+    renewed: signInOf(SECOND, { id: "two" }),
   });
   const failure = failureOf(exit);
   assert.ok(failure._tag === "ServiceUnavailable");
@@ -472,8 +600,6 @@ test("only a tool the description names is sent, and a service without tools has
   assert.equal(failureOf(none.exit)._tag, "RequestRefused");
   assert.deepEqual([...made.server.seen, ...none.server.seen], []);
 });
-
-const answered = () => toolReply.answers({ id: "m1" });
 
 const asked = async (options: WorldOptions) => {
   const { exit, server } = await sending({ answer: answered, ...options });
@@ -578,4 +704,5 @@ test("a description whose tools connect cannot hold to is not registered", () =>
     /^api\.tools/u
   );
   assert.match(refused({}, { withhold: ["secret"] }), /^api\.tools/u);
+  assert.match(refused({}, { secret_answers: ["/keys"] }), /^api\.tools/u);
 });

@@ -18,6 +18,12 @@ import type { ServiceUnavailable, SignInRequired } from "./service-contract.ts";
 /** A token of one sign-in, and which sign-in that is: another one of the same account has another id. */
 export interface ToolSignIn {
   readonly id: string;
+  /** What the person agreed to when they made it. It is sent nowhere else (tool-call.ts). */
+  readonly madeFor: {
+    /** The origin of the service's `api.tools.url` then. */
+    readonly origin: string;
+    readonly service: string;
+  };
   readonly token: Redacted.Redacted;
 }
 

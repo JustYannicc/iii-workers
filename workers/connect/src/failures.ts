@@ -20,6 +20,7 @@ import type { Saying } from "./said-spec.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Code, Said } from "./said.ts";
 import {
+  AnswerTooLarge,
   ServiceRefused,
   ServiceUnavailable,
   SignInRequired,
@@ -166,7 +167,11 @@ export const toolRefused = (
 /** A failure of a tool that only reads: it changes nothing, so nothing is left open. */
 export const readFailed = <E extends { readonly _tag: string }>(
   failure: E
-): E | ServiceRefused | ServiceUnavailable | ToolRefused => {
+): AnswerTooLarge | E | ServiceRefused | ServiceUnavailable | ToolRefused => {
+  if (failure instanceof AnswerTooLarge) {
+    const { bytes, most, service } = failure;
+    return new AnswerTooLarge({ bytes, most, service });
+  }
   if (failure instanceof ServiceUnavailable) {
     const { reason, service } = failure;
     return kept(

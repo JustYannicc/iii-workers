@@ -117,7 +117,18 @@ const record: AccountRecord = {
 /** What no log, span or event may hold. */
 export const PRIVATE = [ACCOUNT, PERSON, FIRST, SECOND];
 
+/** The person switches notes off, straight in what connect keeps. */
+export const turnOff = (state: MemoryState) => {
+  state(stateSet.id, {
+    key: keyOf("notes", ACCOUNT),
+    scope: "connect.accounts",
+    value: { ...record, on: {} },
+  });
+};
+
 export interface WorldOptions extends Partial<ToolServerOptions> {
+  /** What the stored account has turned on. */
+  readonly on?: Readonly<Record<string, string>>;
   readonly calling?: Calling;
   readonly fetch?: typeof globalThis.fetch;
   readonly megabytes?: number;
@@ -125,14 +136,27 @@ export interface WorldOptions extends Partial<ToolServerOptions> {
   readonly renewed?: ToolSignIn;
   readonly senders?: Readonly<Record<string, readonly string[]>>;
   readonly service?: Service;
+  /** The account's sign-in for tools: one made for notes at its address unless given. */
+  readonly signIn?: ToolSignIn;
   readonly signIns?: "none";
   readonly state?: MemoryState;
   readonly tracer?: Tracer.Tracer;
 }
 
-const signedIn = (renewed: ToolSignIn, ended: string[]) =>
+/** A sign-in for the tools of notes at their address, whatever the description says since. */
+export const signInOf = (
+  token: string,
+  changed: Partial<ToolSignIn> = {}
+): ToolSignIn => ({
+  id: "one",
+  madeFor: { origin: new URL(TOOLS_URL).origin, service: "notes" },
+  token: Redacted.make(token),
+  ...changed,
+});
+
+const signedIn = (current: ToolSignIn, renewed: ToolSignIn, ended: string[]) =>
   Layer.succeed(ToolSignIns, {
-    current: () => Effect.succeed({ id: "one", token: Redacted.make(FIRST) }),
+    current: () => Effect.succeed(current),
     ended: (service, account, { token }) => {
       ended.push(Redacted.value(token));
       return toolSignInRequired(
@@ -149,6 +173,7 @@ export const world = (options: WorldOptions = {}) => {
   const server = toolServer({
     answer: options.answer ?? (() => ({ _tag: "silent" })),
     published: options.published ?? published,
+    unlisted: options.unlisted ?? [],
     withdrawn: options.withdrawn ?? [],
   });
   const state = options.state ?? memoryState();
@@ -160,16 +185,15 @@ export const world = (options: WorldOptions = {}) => {
   state(stateSet.id, {
     key: keyOf("notes", ACCOUNT),
     scope: "connect.accounts",
-    value: record,
+    value: { ...record, on: options.on ?? record.on },
   });
   const events: WideEvent[] = [];
   const ended: string[] = [];
-  const renewed = options.renewed ?? {
-    id: "one",
-    token: Redacted.make(SECOND),
-  };
+  const renewed = options.renewed ?? signInOf(SECOND);
   const seams = Layer.mergeAll(
-    options.signIns === "none" ? noToolSignIns : signedIn(renewed, ended),
+    options.signIns === "none"
+      ? noToolSignIns
+      : signedIn(options.signIn ?? signInOf(FIRST), renewed, ended),
     Layer.succeed(CallingWorker, {
       now: Effect.succeed(
         options.calling ?? ({ _tag: "worker", name: "notes" } as const)

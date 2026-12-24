@@ -86,7 +86,7 @@ export const ServiceTools = Schema.Struct({
     }),
   url: Schema.String.annotate({
     description:
-      "The service's MCP server (stateless, protocol 2026-07-28): one HTTPS address, the only one the sign-in for tools is sent to. No redirect from it is followed.",
+      "The service's MCP server (stateless, protocol 2026-07-28): one HTTPS address, or plain HTTP on this machine, as base_url may be. The sign-in for tools is sent to no other. No redirect from it is followed.",
   }),
 }).annotate({
   description:
