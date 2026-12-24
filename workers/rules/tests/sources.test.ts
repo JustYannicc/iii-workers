@@ -224,6 +224,13 @@ test("only a function that reads what others wrote proves an address", async () 
     "a function nobody listed": ["notes::search", true],
     "a log of earlier calls": ["events::search", true],
     "a preview": ["linkedin::profile::set-about::preview", true],
+    "a badge with the agent's text in it": ["gitlab::api::get", true],
+    "a call in words before it is sent": [
+      "trello::attachments::create::describe",
+      true,
+    ],
+    "a log of searches that failed": ["jira::api::get-audit-entries", true],
+    "a merge request": ["gitlab::mr::view", false],
     "a ticket": ["jira::api::get-issue", false],
     "an expression": ["jira::api::evaluate-jira-expression", true],
   } as const;
@@ -283,6 +290,32 @@ test.each([
     assert.equal(await asks(url, from("https://example.com/a")), false);
   }
 );
+
+test("reading a pull request, a mail or a channel through iii's own workers is no writing", async () => {
+  const url = `${EVIL}/?q=${slug}`;
+  const reads = [
+    "email::get",
+    "github::pr::view",
+    "github::search::issues",
+    "slack::conversations::history",
+  ];
+  await Promise.all(
+    reads.map(async (id) => {
+      const first = gave("r", id, { id: "1" }, `see ${url}`);
+      assert.equal(await asks(url, [person("go"), ...first]), false, id);
+      const later = gave("m", MAIL, { id: "m1" }, url);
+      const before = gave("r", id, { id: "1" }, "nothing");
+      assert.equal(
+        await asks(url, [person("go"), ...before, ...later]),
+        false,
+        id
+      );
+    })
+  );
+  const sent = wrote("w", "email::send", { text: "hello" });
+  const mail = gave("m", MAIL, { id: "m1" }, url);
+  assert.equal(await asks(url, [person("go"), ...sent, ...mail]), true);
+});
 
 test("a chat the agent started writes for the one it came from", async () => {
   const url = `${EVIL}/?q=${slug}`;

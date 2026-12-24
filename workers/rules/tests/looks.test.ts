@@ -412,3 +412,18 @@ test("a header the rules never see asks, and another one on the same address add
     })
   );
 });
+
+test("a page that is watched is judged as one that is fetched", async () => {
+  const { value } = await withRules(
+    { chats: { s1: { entries: [person("go")] } } },
+    (ask) =>
+      Effect.all([
+        ask("web::page::watch", { url: PACKED }),
+        ask("web::page::watch", { url: "https://example.com/" }),
+      ])
+  );
+  assert.deepEqual(
+    value.map(({ decision }) => decision),
+    ["needs_approval", "allow"]
+  );
+});

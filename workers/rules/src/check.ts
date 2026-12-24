@@ -10,6 +10,7 @@ import { Clock, Duration, Effect, Predicate } from "effect";
 import { callerIs, EvlogLogger, implement } from "iii-effect";
 
 import { check } from "./contracts.ts";
+import { Counts } from "./counts.ts";
 import { evaluate } from "./evaluate.ts";
 import type { Decision } from "./evaluate.ts";
 import { lookAt } from "./look.ts";
@@ -73,6 +74,7 @@ export const checkLive = implement(check, (question) =>
     // Only the gate's question is looked up. Whoever could ask freely could try, word by word,
     // whether an address stands in somebody's conversation; anyone else hears that it was not read.
     // The gate has the session from the harness, never from the call's arguments.
+    const fromGate = yield* callerIs((worker) => worker === GATE);
     const { looked, name } =
       all.mode === "off"
         ? { looked: {}, name: undefined }
@@ -81,7 +83,7 @@ export const checkLive = implement(check, (question) =>
             all,
             { account, reads: mark.readOnly },
             {
-              fromGate: yield* callerIs((worker) => worker === GATE),
+              fromGate,
               within: Duration.millis(
                 Math.max(0, until - (yield* Clock.currentTimeMillis))
               ),
@@ -137,6 +139,14 @@ export const checkLive = implement(check, (question) =>
           reason: naming(decided, name),
           ...(decided.rule === undefined ? {} : { rule_id: decided.rule }),
         };
+    // Anyone else could make the numbers say anything, and push out what really waits.
+    if (isJudged && fromGate) {
+      yield* (yield* Counts).looked(
+        question,
+        looked,
+        answer.decision === "needs_approval"
+      );
+    }
     log.set({
       rules: {
         decision: answer.decision,

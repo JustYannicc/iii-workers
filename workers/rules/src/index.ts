@@ -6,6 +6,12 @@ import { layer, runMain, serve } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import { checkLive } from "./check.ts";
 import { conversations } from "./conversations.ts";
+import {
+  countAnswerLive,
+  countsKept,
+  countsLive,
+  hearingAnswers,
+} from "./counts.ts";
 import { decideLive, listLive, rulesLive } from "./decide.ts";
 import { readOnlyMarks } from "./marks.ts";
 import { settings } from "./settings.ts";
@@ -21,8 +27,20 @@ const worker = layer({
 });
 
 runMain(
-  serve(decideLive, checkLive, listLive, ...rulesLive).pipe(
-    Layer.provide(Layer.mergeAll(settings.layer, readOnlyMarks, conversations)),
+  Layer.mergeAll(
+    serve(
+      decideLive,
+      checkLive,
+      countAnswerLive,
+      countsLive,
+      listLive,
+      ...rulesLive
+    ),
+    hearingAnswers
+  ).pipe(
+    Layer.provide(
+      Layer.mergeAll(settings.layer, readOnlyMarks, conversations, countsKept)
+    ),
     Layer.provide(worker)
   )
 );

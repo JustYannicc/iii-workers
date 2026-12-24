@@ -10,6 +10,10 @@ version: 1
 
 rules:
   - "!rules::on-config-change"
+  # The target of the worker's observer of the gate's answers.
+  - "!rules::count-answer"
+  # How often a person said yes is the person's to read.
+  - "!rules::counts"
   - rules::list
   - rules::check
   - rules::decide
