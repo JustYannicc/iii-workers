@@ -16,6 +16,7 @@ import {
   fileToken,
   hashOf,
   isPrivateHost,
+  namedPrivate,
   LIBRARY,
   matches,
   presented,
@@ -131,6 +132,24 @@ test("only names a private network reaches are private", () => {
   ]) {
     assert.ok(!isPrivateHost(host), host);
   }
+});
+
+test("a name of the operator's own domain is private only when the environment names it, whole", () => {
+  const named = namedPrivate(" Books.example.com ,, other.example.com");
+  assert.ok(isPrivateHost("books.example.com", named));
+  assert.ok(isPrivateHost("BOOKS.example.com:443", named));
+  for (const host of [
+    "example.com",
+    "a.books.example.com",
+    "books.example.com.evil.example",
+    "books.example.com.",
+  ]) {
+    assert.ok(!isPrivateHost(host, named), host);
+  }
+  // An address is judged by its number, whatever the list says.
+  assert.ok(!isPrivateHost("8.8.8.8", namedPrivate("8.8.8.8")));
+  assert.deepEqual(namedPrivate(""), []);
+  assert.ok(!isPrivateHost("books.example.com", namedPrivate("")));
 });
 
 const book = (asin: string, keys: readonly string[] = ["k"]) => ({
