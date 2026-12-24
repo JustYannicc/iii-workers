@@ -14,9 +14,10 @@
 # approval-gate's always_ask, where no mode or grant lifts it. Its ::describe function is what the
 # person reads there; it changes nothing.
 #
-# Keep spotify::playlist-items::replace and spotify::library::remove there too: the first swaps a whole
-# playlist and the second loses for good when each thing was saved, so the worker refuses them without
-# that approval as well.
+# Keep spotify::playlist-items::replace, spotify::library::remove and spotify::playlists::remove-followed
+# there too: the first swaps a whole playlist, the second loses for good when each thing was saved, and
+# the third takes out somebody else's playlist, which Spotify does not promise to give back. The worker
+# refuses them without that approval as well.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -40,5 +41,6 @@ rules:
   - spotify::top-tracks::list
   - spotify::top-artists::list
   - spotify::playlists::set-access::describe
+  - spotify::playlists::remove-followed::describe
   - spotify::playlist-items::replace::describe
   - spotify::library::remove::describe

@@ -4,11 +4,11 @@
 // Functions that change nothing say so (`readOnly`); the rest act in the person's name.
 // This file has the catalog and the playlists; playback.contracts.ts has devices, playback and
 // the queue, saved.contracts.ts the library, listening.contracts.ts what the person listens to,
-// and approved.contracts.ts who can open and change a playlist, which waits for the person. The rest
-// changes only what is theirs and runs (`onBehalf: "nobody_else"`), though not all of it can be taken
-// back here: items taken out of a playlist come back only from Spotify's own history of it, by the
-// person's hand. Swapping all of a playlist's items and taking things out of the library, which loses
-// when they were saved, carry a line for the gate to ask with.
+// and approved.contracts.ts who can open and change a playlist, and removing somebody else's, which
+// wait for the person. The rest changes only what is theirs and runs (`onBehalf: "nobody_else"`),
+// though not all of it can be taken back here: items taken out of a playlist come back only from
+// Spotify's own history of it, by the person's hand. Swapping all of a playlist's items and taking
+// things out of the library, which loses when they were saved, ask too.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -19,7 +19,7 @@ import {
 import { approvalLine, asked, cutSized, line } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
-import { AsksFirst, SET_ACCESS } from "./access.ts";
+import { AsksFirst, REMOVE_FOLLOWED, SET_ACCESS } from "./access.ts";
 import { NotWhatWasApproved } from "./approved.contracts.ts";
 import { OtherAccess } from "./other-access.ts";
 import { service } from "./service.ts";
@@ -42,8 +42,10 @@ import {
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
+  describeRemoveFollowedPlaylist,
   describeSetPlaylistAccess,
   NotWhatWasApproved,
+  removeFollowedPlaylist,
   setPlaylistAccess,
 } from "./approved.contracts.ts";
 export { AsksFirst } from "./access.ts";
@@ -153,13 +155,24 @@ export const search = defineFunction({
   readOnly: true,
 });
 
+/** How many playlists Spotify gives in a page when the call names no number. */
+export const USUAL_PLAYLISTS = 20;
+
 export const listPlaylists = defineFunction({
   description:
-    "Lists the playlists in a Spotify account's library: the ones the person made and the ones they follow.",
+    "Lists the playlists in a Spotify account's library: the ones the person made and the ones they follow. A page can be empty though more follow: go on until next_offset is null.",
   error: Failure,
   id: "spotify::playlists::list",
-  input: Schema.Struct({ account, limit: limitUpTo(50, 20), offset }),
+  input: Schema.Struct({
+    account,
+    limit: limitUpTo(50, USUAL_PLAYLISTS),
+    offset,
+  }),
   output: Schema.Struct({
+    left_out: Schema.Int.annotate({
+      description:
+        "How many entries of this page are not among playlists, since Spotify leaves them empty. They count in total.",
+    }),
     next_offset: NextOffset,
     playlists: Schema.Array(Playlist),
     total: Schema.Int,
@@ -241,13 +254,12 @@ export const updatePlaylist = defineFunction({
 });
 
 export const removePlaylist = defineFunction({
-  description:
-    "Removes a playlist from a Spotify account's library, as Delete does in Spotify's apps. Spotify keeps the playlist for anyone else who follows it, and gives the person their own back for 90 days, on the account page of its website.",
-  error: Failure,
+  description: `Removes one of the person's own playlists from a Spotify account's library, as Delete does in Spotify's apps. Spotify keeps it for anyone else who follows it, and gives it back to the person for 90 days, on the account page of its website. Somebody else's, or one Spotify does not name to apps, fails with AsksFirst, changing nothing: ${REMOVE_FOLLOWED} does that.`,
+  error: RunsOrAsks,
   id: "spotify::playlists::remove",
   input: Schema.Struct({ account, id: playlistId }),
   keeps:
-    "Spotify gives the person their own playlist back for 90 days, and one of somebody else's can be saved again.",
+    "Spotify gives the person their own playlist back for 90 days, on its website.",
   onBehalf: "nobody_else",
   output: Schema.Struct({ id: SpotifyId }),
 });

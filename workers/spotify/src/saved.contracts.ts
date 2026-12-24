@@ -11,7 +11,14 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { approvalLine, asked, cutList, line } from "person-approval/line";
+import {
+  approvalLine,
+  asked,
+  count,
+  cutList,
+  joined,
+  line,
+} from "person-approval/line";
 
 import { NotWhatWasApproved } from "./approved.contracts.ts";
 import { LATER_RIGHT, service } from "./service.ts";
@@ -26,6 +33,7 @@ import {
   Show,
   SpotifyId,
   Track,
+  uriOf,
 } from "./shapes.ts";
 
 const { account, Failure } = service;
@@ -59,31 +67,66 @@ export const saveToLibrary = defineFunction({
 
 const REMOVE = { id: "spotify::library::remove" };
 
+const KINDS = ["track", "album", "show", "episode"] as const;
+export type Kind = (typeof KINDS)[number];
+
+/** What a URI of something savable names; the contract takes no other kind. */
+const kindOf = (uri: string) =>
+  KINDS.find((kind) => uri.startsWith(`spotify:${kind}:`)) ?? "track";
+
+const Items = Schema.Array(
+  Schema.Struct({
+    name_now: Schema.String.annotate({
+      description:
+        "What it is called, as Spotify's lists and search give it. The person reads it when asked, and nothing is removed when one is called otherwise.",
+    }),
+    uri: SavableRef,
+  })
+)
+  .check(Schema.isMinLength(1), Schema.isMaxLength(MOST))
+  .annotate({
+    description:
+      "What to remove: up to 40 tracks, albums, shows or episodes, each with its name.",
+  });
+type Removing = typeof Items.Type;
+
+/** Those things by kind, only the kinds there are. */
+export const byKind = (items: Removing) =>
+  KINDS.flatMap((what) => {
+    const things = items.flatMap(({ name_now: name, uri: ref }) => {
+      const uri = uriOf(ref);
+      const id = uri.slice(uri.lastIndexOf(":") + 1);
+      return kindOf(uri) === what ? [{ id, name }] : [];
+    });
+    return things.length === 0 ? [] : [{ things, what }];
+  });
+
+/** What a person calls each kind. */
+const WORDS = {
+  album: "album",
+  episode: "episode",
+  show: "show",
+  track: "song",
+} as const;
+
+/** How many of each kind: `2 songs, 1 album`. */
+const counted = (items: Removing) =>
+  joined(
+    byKind(items).map(({ things, what }) => count(things.length, WORDS[what]))
+  );
+
 /** The input of the change, held to the line the person reads. */
 export const removal = asked(
   Schema.Struct({
     account,
-    items: Schema.Array(
-      Schema.Struct({
-        name_now: Schema.String.annotate({
-          description:
-            "What it is called, as Spotify's lists and search give it. The person reads it when asked, and nothing is removed when one is called otherwise.",
-        }),
-        uri: SavableRef,
-      })
-    )
-      .check(Schema.isMinLength(1), Schema.isMaxLength(MOST))
-      .annotate({
-        description:
-          "What to remove: up to 40 tracks, albums, shows or episodes, each with its name.",
-      }),
+    items: Items,
   }),
   ({ account: named, items }) => {
     const names = cutList(items.map(({ name_now }) => name_now));
     return approvalLine(
       items.length === 1
-        ? line`Take ${names} out of your Spotify library. When it was saved is lost: saving it again gives it a new date`
-        : line`Take ${items.length} things out of your Spotify library: ${names}. When they were saved is lost: saving them again gives them a new date`,
+        ? line`Take ${counted(items)} out of your Spotify library: ${names}. When it was saved is lost: saving it again gives it a new date`
+        : line`Take ${counted(items)} out of your Spotify library: ${names}. When they were saved is lost: saving them again gives them a new date`,
       { account: named }
     );
   }
@@ -93,7 +136,7 @@ export const removeFromLibrary = defineFunction({
   ...REMOVE,
   approvalDescribe: describeId(REMOVE),
   description:
-    "Takes tracks, albums, shows or episodes out of a Spotify account's library, once the person approved exactly this call. When each was saved is lost for good: Spotify takes no date with what is saved, so saving one again gives it a new one and another place, such as in Liked Songs.",
+    "Takes tracks, albums, shows or episodes out of a Spotify account's library, once the person approved exactly this call. When each was saved is lost for good: Spotify takes no date with what is saved, so saving one again gives it a new one and another place, such as in Liked Songs. When it fails with ServiceUnavailable or UnexpectedAnswer it may have happened all the same: look with spotify::library::check before asking again.",
   error: Schema.Union([Failure, NeedsPersonApproval, NotWhatWasApproved]),
   input: removal.input,
   onBehalf: "deletes_for_good",
