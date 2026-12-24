@@ -48,6 +48,7 @@ const saved = (resourceName: string, notes: readonly string[] = []) => ({
   etag: `%${resourceName}`,
   metadata: { sources: [{ etag: "e1", id: "1", type: "CONTACT" }] },
   names: [{ displayName: resourceName }],
+  photos: [{ default: true, url: "https://example.com/default.png" }],
   resourceName,
 });
 
@@ -142,7 +143,10 @@ const cases: readonly Case[] = [
   [
     "setting a contact's photo",
     call(updatePhoto, { photo: "iVBORw0K+/8=", resource_name: PERSON }),
-    ["PATCH /v1/people/cAb_1-x:updateContactPhoto"],
+    [
+      `GET /v1/people/cAb_1-x?personFields=names%2Cphotos&${CONTACT}`,
+      "PATCH /v1/people/cAb_1-x:updateContactPhoto",
+    ],
   ],
   [
     "removing a contact's photo",
@@ -196,7 +200,10 @@ const cases: readonly Case[] = [
   [
     "changing a group's members",
     call(modifyMembers, { add: [PERSON], group: GROUP, remove: [OTHER] }),
-    ["POST /v1/contactGroups/Fr_1-a/members:modify"],
+    [
+      `GET /v1/contactGroups/Fr_1-a?${GROUP_FIELDS}&maxMembers=25000`,
+      "POST /v1/contactGroups/Fr_1-a/members:modify",
+    ],
   ],
   [
     "saving an other contact",

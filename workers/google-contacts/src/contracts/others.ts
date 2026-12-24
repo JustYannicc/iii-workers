@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
+import { WriteFailure } from "../asks.ts";
 import { Person, PersonDetails } from "./person.ts";
 import {
   account,
@@ -39,8 +40,9 @@ export const copyOtherContact = defineFunction({
   ...writes,
   description:
     "Saves an other contact as a contact of the Google account, copying its name, email addresses and phone numbers. Answers the new saved contact.",
-  error: Failure,
+  error: WriteFailure,
   id: "google-contacts::other-contacts::copy",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, resource_name: OtherContactName }),
   output: PersonDetails,
 });
