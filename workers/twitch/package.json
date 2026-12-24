@@ -19,6 +19,7 @@
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
     "person-approval": "workspace:*",
+    "removed-accounts": "workspace:*",
     "watching": "workspace:*"
   },
   "devDependencies": {

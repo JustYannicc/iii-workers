@@ -4,8 +4,10 @@
 // mail; the notification event reads the notifications, unread first, newest first.
 import { Effect } from "effect";
 import { changes, refusedPoll } from "iii-effect-adapters/changes";
+import { forgetsRemoved } from "removed-accounts";
 
 import {
+  onAccountRemoved,
   onAliasActivity,
   onAliasCreated,
   onContactCreated,
@@ -20,6 +22,7 @@ import {
   contactsPage,
   notificationsPage,
 } from "./requests.ts";
+import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { nextPage } from "./shapes.ts";
 import type { Alias } from "./shapes.ts";
@@ -52,7 +55,7 @@ const aliasPoll =
   ) =>
   (stored: string | undefined) =>
     Effect.gen(function* pollAliases() {
-      const { account, mark, restarted } = yield* begin(stored);
+      const { account, mark, owner, restarted } = yield* begin(stored);
       const page = (index: number) =>
         aliasesPage(account, { page: index }).pipe(
           Effect.map(({ aliases }) => byTwenty(aliases))
@@ -65,13 +68,24 @@ const aliasPoll =
       const read = aliases.map(recency);
       if (mark === undefined) {
         const now = { account, at: Math.max(0, ...read), seen: null };
-        return yield* answer<C>(event, now, [], true, restarted);
+        return yield* answer<C>(
+          event,
+          { mark: now, owner },
+          [],
+          true,
+          restarted
+        );
       }
       const found = yield* collect(account, mark.at, aliases).pipe(
         Effect.mapError(refusedPoll)
       );
       const next = advance(mark, found, read);
-      return yield* answer(event, next.mark, next.changes, false);
+      return yield* answer(
+        event,
+        { mark: next.mark, owner },
+        next.changes,
+        false
+      );
     });
 
 // SimpleLogin's action, and the kind the event names; any other action is left out.
@@ -171,7 +185,7 @@ export const pollContactCreated = aliasPoll(
  */
 export const pollNotifications = (stored: string | undefined) =>
   Effect.gen(function* pollNotes() {
-    const { account, mark, restarted } = yield* begin(stored);
+    const { account, mark, owner, restarted } = yield* begin(stored);
     const page = (index: number) =>
       notificationsPage(account, index).pipe(
         Effect.map(({ more, notifications }) => ({
@@ -199,10 +213,21 @@ export const pollNotifications = (stored: string | undefined) =>
         at: Math.max(0, ...found.map(({ ts }) => ts)),
         seen: null,
       };
-      return yield* answer(onNotification.id, now, [], true, restarted);
+      return yield* answer(
+        onNotification.id,
+        { mark: now, owner },
+        [],
+        true,
+        restarted
+      );
     }
     const next = advance(mark, found);
-    return yield* answer(onNotification.id, next.mark, next.changes, false);
+    return yield* answer(
+      onNotification.id,
+      { mark: next.mark, owner },
+      next.changes,
+      false
+    );
   });
 
 // How often, how many tries a change gets, and how many may wait: settings, shared by the four.
@@ -223,3 +248,10 @@ export const events = [
   changes({ event: onContactCreated, ...looks, poll: pollContactCreated }),
   changes({ event: onNotification, ...looks, poll: pollNotifications }),
 ];
+
+/** What is kept about an account goes when the person removes it on Connections. */
+export const forgetting = forgetsRemoved({
+  contract: onAccountRemoved,
+  kept: events.map(({ kept }) => kept),
+  service: service.service,
+});

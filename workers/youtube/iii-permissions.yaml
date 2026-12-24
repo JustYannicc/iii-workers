@@ -26,6 +26,8 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!youtube::on-config-change"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!youtube::on-account-removed"
   # The events: observed, never called. Their poll asks YouTube on the worker's own clock.
   - "!youtube::on-upload"
   - "!youtube::on-live"

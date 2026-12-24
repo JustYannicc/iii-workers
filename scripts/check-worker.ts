@@ -60,6 +60,7 @@ import {
 } from "./credentials.ts";
 import type { Allowed } from "./credentials.ts";
 import { doorOfferProblems } from "./door-offer.ts";
+import { forgetsRemovedProblems } from "./forgets-removed.ts";
 import {
   keepsPendingAt,
   keepsProblems,
@@ -771,6 +772,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...refusingMarkProblems(sources),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...sweepProblems(sweeps, read("iii-permissions.yaml")),
+    ...forgetsRemovedProblems(sources),
     ...credentialProblems({
       allowed,
       contracts: answers,

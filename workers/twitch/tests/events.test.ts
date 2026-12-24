@@ -6,8 +6,11 @@
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
+import { ownedIn } from "removed-accounts";
 import { test } from "vitest";
 
+import { followedEvents } from "../src/events.ts";
+import { RELEASES_SCOPE } from "../src/releases.ts";
 import { harness, liveAt, pastBroadcast } from "./events-harness.ts";
 import { alpha, beta, video } from "./fixtures.ts";
 
@@ -119,6 +122,15 @@ test("a walk kept younger than release_cache_seconds answers the look without as
       const cached = yield* look();
       const asked = sent.length;
       const fresh = yield* look(5 * MINUTE);
+      // Whose the cursor and the kept walk are, so they go when the person removes that account.
+      const owners = yield* Effect.all([
+        followedEvents.kept.owners,
+        ownedIn(RELEASES_SCOPE).owners,
+      ]);
+      assert.deepEqual(
+        owners.flat().map(({ account }) => account),
+        ["work", "work"]
+      );
       return { asked, cached, fresh, read };
     })
   );

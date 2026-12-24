@@ -12,14 +12,16 @@ import { call, EvlogLogger } from "iii-effect";
 import { changes, PollFailed, pollId } from "iii-effect-adapters/changes";
 import type { Poll, RestartReason } from "iii-effect-adapters/changes";
 import { stateGet } from "iii-effect/state";
+import { forgetsRemoved, ownerOf } from "removed-accounts";
 
 import { CursorJson, diff } from "./changes.ts";
 import type { Cursor } from "./changes.ts";
+import { onAccountRemoved } from "./contracts.ts";
 import { onMembership } from "./events.ts";
 import type { MembershipEvent } from "./events.ts";
 import { readIdentity } from "./identity.ts";
+import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { accountUsed } from "./watching.ts";
 
 const resetId = `${pollId(onMembership.id)}::reset`;
 
@@ -50,7 +52,7 @@ const oldRecords = (account: string) =>
 /** The account the settings name, as connect names it; connect not knowing Patreon yet fails. */
 const accountNamed = Effect.gen(function* named() {
   const { account } = yield* settings.get;
-  return yield* accountUsed(account === "" ? undefined : account).pipe(
+  return yield* service.find(account === "" ? undefined : account).pipe(
     // connect not knowing the service yet, as at a fresh start, is a defect of its kit.
     Effect.catchDefect(() =>
       Effect.fail(
@@ -66,7 +68,8 @@ const lookAt = (stored: Cursor | undefined) =>
     const log = yield* EvlogLogger;
     const { lapse_days } = yield* settings.get;
     // The account first, so the memberships read and the cursor compared are the same account's.
-    const account = yield* accountNamed;
+    const connected = yield* accountNamed;
+    const { account } = connected;
     // Another account's cursor says nothing about this one: start again from now.
     const restarted: RestartReason | undefined =
       stored === undefined || stored.account === account
@@ -106,6 +109,7 @@ const lookAt = (stored: Cursor | undefined) =>
       cursor: yield* Schema.encodeEffect(CursorJson)(found.cursor).pipe(
         Effect.orDie
       ),
+      owner: ownerOf(connected),
       restarted,
       said: [...said, ...unknown],
       unreadable: skipped.map((id) => `membership ${id}`),
@@ -157,4 +161,11 @@ export const membershipEvents = changes({
   raisesPerLook: settings.get.pipe(
     Effect.map(({ raises_per_look }) => raises_per_look)
   ),
+});
+
+/** What is kept about an account goes when the person removes it on Connections. */
+export const forgetting = forgetsRemoved({
+  contract: onAccountRemoved,
+  kept: [membershipEvents.kept],
+  service: service.service,
 });

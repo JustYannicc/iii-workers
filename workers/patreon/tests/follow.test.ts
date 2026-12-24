@@ -135,6 +135,7 @@ const harness = (tuned: Tuned = {}) => {
       }
       return Effect.succeed({
         account: input.account ?? "personal",
+        account_id: "00000000-0000-4000-8000-000000000001",
         connected_at: "2026-01-01T00:00:00.000Z",
         default: input.account === undefined,
         identity: { id: "u1", name: "A Patron" },
@@ -253,9 +254,15 @@ const changesOf = (raised: readonly MembershipEvent[]) =>
   raised.map(({ change, membership_id }) => `${membership_id}:${change}`);
 
 test("the first look raises nothing; a change is raised once, through the engine, with what identifies it and nothing it costs", async () => {
-  const { engine, look, world } = harness();
+  const { engine, look, run, world } = harness();
   const first = await look();
   assert.deepEqual(first.codes, ["starting_point"]);
+  // Whose the record is, so it goes when the person removes that account.
+  const owners = success(await run(membershipEvents.kept.owners));
+  assert.deepEqual(
+    owners.map(({ account }) => account),
+    ["personal"]
+  );
   world.answer = identity(true, changedFree);
   const changed = await look();
   assert.equal(changed.emitted, 1);

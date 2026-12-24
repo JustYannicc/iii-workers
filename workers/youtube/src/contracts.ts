@@ -13,6 +13,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { accountRemoved } from "removed-accounts/contract";
 import {
   backendContracts,
   Instant,
@@ -355,3 +356,6 @@ export const reportVideo = defineFunction({
 
 /** What the person approving a report reads; approval-gate calls it. It changes nothing. */
 export const describeReport = describeContract(reportVideo);
+
+/** Deletes what the worker keeps about removed accounts. */
+export const onAccountRemoved = accountRemoved("youtube");

@@ -2,6 +2,7 @@
 // who of them is live, a channel's videos. Each is one or a few requests through connect.
 import { SignInRequired } from "connect/contracts";
 import { Effect, Schema } from "effect";
+import { ownerOf } from "removed-accounts";
 
 import { WrongChannel } from "./contracts-social.ts";
 import { send } from "./helix.ts";
@@ -70,6 +71,7 @@ export const whoIs = (account: string | undefined) =>
   service.find(account).pipe(
     Effect.map((found) => ({
       account: found.account,
+      owner: ownerOf(found),
       scopes: found.scopes,
       signInUrl: found.sign_in_url,
       userId: found.identity.id,

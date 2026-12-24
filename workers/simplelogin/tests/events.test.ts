@@ -8,6 +8,7 @@ import type { Answer, Sent } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { PollFailed } from "iii-effect-adapters/changes";
+import { Owner } from "iii-effect-adapters/owner";
 import { test } from "vitest";
 
 import {
@@ -39,6 +40,7 @@ const pollOnce = defineFunction({
   output: Schema.Struct({
     changes: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
     cursor: Schema.String,
+    owner: Schema.optional(Owner),
     restarted: Schema.optionalKey(Schema.String),
   }),
 });
@@ -228,6 +230,8 @@ const standIn = (eventsAccount = "") => {
         )
       );
       ({ cursor } = result);
+      // Whose the cursor is, so it goes when the person removes that account.
+      assert.equal(result.owner?.account, eventsAccount || "work");
       return result.changes;
     };
   };
@@ -465,7 +469,8 @@ test("two copies sharing a cursor, the later write the older, lose nothing and r
       `${which}: every change B saw, under the same ids, and nothing else`
     );
     assert.equal(new Set(sent).size, 3, `${which}: three changes, none lost`);
-    assert.deepEqual(await poll(which, b.cursor), {
+    const { owner: _, ...last } = await poll(which, b.cursor);
+    assert.deepEqual(last, {
       changes: [],
       cursor: b.cursor,
     });

@@ -9,6 +9,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { accountRemoved } from "removed-accounts/contract";
 
 export {
   AccountNotFound,
@@ -106,3 +107,6 @@ export const itemChanged = defineFunction({
   output: ItemChange,
   private: true,
 });
+
+/** Deletes what the worker keeps about removed accounts. */
+export const onAccountRemoved = accountRemoved("sample-service");

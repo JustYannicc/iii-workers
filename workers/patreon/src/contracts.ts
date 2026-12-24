@@ -5,6 +5,7 @@
 // it the default account is used.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { accountRemoved } from "removed-accounts/contract";
 import { backendContracts } from "watching/backend";
 
 import { POSTS } from "./refusals.ts";
@@ -168,3 +169,6 @@ export const watchingProgress = watching.progress;
 export const watchingSetProgress = watching.setProgress;
 export const watchingSetWatched = watching.setWatched;
 export const watchingHistory = watching.history;
+
+/** Deletes what the worker keeps about removed accounts. */
+export const onAccountRemoved = accountRemoved("patreon");

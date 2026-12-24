@@ -12,6 +12,7 @@
 // default without it.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { accountRemoved } from "removed-accounts/contract";
 import { backendContracts } from "watching/backend";
 
 import { service } from "./service.ts";
@@ -265,3 +266,6 @@ export const topCategories = defineFunction({
   }),
   readOnly: true,
 });
+
+/** Deletes what the worker keeps about removed accounts. */
+export const onAccountRemoved = accountRemoved("twitch");

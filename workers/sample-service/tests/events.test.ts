@@ -6,6 +6,7 @@ import { withConnect } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { PollFailed } from "iii-effect-adapters/changes";
+import { Owner } from "iii-effect-adapters/owner";
 import { test } from "vitest";
 
 import { ItemChange } from "../src/contracts.ts";
@@ -22,6 +23,7 @@ const pollOnce = defineFunction({
   output: Schema.Struct({
     changes: Schema.Array(ItemChange),
     cursor: Schema.String,
+    owner: Schema.optional(Owner),
   }),
 });
 
@@ -50,7 +52,10 @@ test("a poll asks for the changes since the cursor and reports ids and kinds", a
     [{ method: "GET", path: "/v1/items/changes", query: { cursor: "c1" } }]
   );
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
+  // Whose the cursor is, so it goes when the person removes that account.
+  const { owner, ...found } = result.success;
+  assert.equal(owner?.account, "work");
+  assert.deepEqual(found, {
     changes: [
       {
         at: "2026-12-10T10:00:00Z",

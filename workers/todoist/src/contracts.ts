@@ -9,6 +9,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { accountRemoved } from "removed-accounts/contract";
 
 import {
   account,
@@ -479,3 +480,6 @@ export const taskChanged = defineFunction({
   output: TaskChange,
   private: true,
 });
+
+/** Deletes what the worker keeps about removed accounts. */
+export const onAccountRemoved = accountRemoved("todoist");

@@ -13,6 +13,8 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!sample-service::on-config-change"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!sample-service::on-account-removed"
   # The item event: observed, never called. Its poll asks the service on the worker's own clock.
   - "!sample-service::on-item-changed"
   - "!sample-service::on-item-changed::poll"

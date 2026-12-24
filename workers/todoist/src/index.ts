@@ -6,7 +6,7 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { commentChangesLive } from "./comment-changes.ts";
-import { taskEvents } from "./events.ts";
+import { taskEvents, forgetting } from "./events.ts";
 import { filtersLive } from "./filters.ts";
 import { labelChangesLive } from "./label-changes.ts";
 import { projectChangesLive } from "./project-changes.ts";
@@ -67,8 +67,10 @@ const functions = serve(
 );
 
 runMain(
-  Layer.mergeAll(functions, taskEvents.layer, todoist.registered).pipe(
-    Layer.provide(settings.layer),
-    Layer.provide(worker)
-  )
+  Layer.mergeAll(
+    functions,
+    taskEvents.layer,
+    forgetting,
+    todoist.registered
+  ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

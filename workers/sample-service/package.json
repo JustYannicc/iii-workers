@@ -21,7 +21,8 @@
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
     "iii-effect-ui": "workspace:*",
-    "person-approval": "workspace:*"
+    "person-approval": "workspace:*",
+    "removed-accounts": "workspace:*"
   },
   "devDependencies": {
     "@iii-dev/console-ui": "0.5.0",

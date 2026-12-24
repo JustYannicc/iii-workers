@@ -27,6 +27,8 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!todoist::on-config-change"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!todoist::on-account-removed"
   # The task event: observed, never called. Its poll asks Todoist on the worker's own clock.
   - "!todoist::on-task-changed"
   - "!todoist::on-task-changed::poll"
