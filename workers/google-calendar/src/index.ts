@@ -5,6 +5,7 @@ import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { eventWatching } from "./event-watch-one.ts";
 import { eventWatch, forgetting } from "./event-watch.ts";
 import { functions } from "./served.ts";
 import { service } from "./service.ts";
@@ -21,9 +22,12 @@ const worker = layer({
 // The functions, and the description connect needs, registered when the worker starts.
 runMain(
   Layer.mergeAll(
-    Layer.mergeAll(functions, eventWatch.layer, forgetting).pipe(
-      Layer.provide(settings.layer)
-    ),
+    Layer.mergeAll(
+      functions,
+      eventWatch.layer,
+      forgetting,
+      eventWatching.layer
+    ).pipe(Layer.provide(settings.layer)),
     service.registered
   ).pipe(Layer.provide(worker))
 );

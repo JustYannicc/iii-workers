@@ -197,6 +197,7 @@ A Meet link is made by Google in the background: a new event may come back with 
 | Event | Reports |
 | --- | --- |
 | `google-calendar::on-event-changed` | An event created, changed or cancelled in a calendar `watchCalendars` names: `kind`, `calendar` (its label there, never the calendar's id, which for a shared calendar is often an email address), `calendar_event_id`, `recurring_event_id` (for an occurrence of a repeating event), `account`, `at` and `event_id`. Never its title, place, guests or description: read it with `google-calendar::events::get`. |
+| `google-calendar::event::on-event` | An event one chat watches (`google-calendar::event::watch`) changed, or its watch ended: `watch_id`, `items`, `final_event`, `stopped_because`, `snapshot` and `event_id`. Each item has its own `event_id` and a `kind`: `moved`, `guest_accepted`, `guest_declined`, `guest_tentative`, `guests_changed` (one was added or removed), and at the end `cancelled` or `over`. Times and counts, never a title or a guest |
 
 ```ts
 worker.registerFunction("planner::on-meeting-added", async ({ input }) => {

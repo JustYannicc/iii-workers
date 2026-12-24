@@ -27,11 +27,16 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!google-calendar::on-config-change"
-  # The event: observed, never called. Its poll asks Calendar on the worker's own clock.
-  - "!google-calendar::on-event-changed"
+  # The event's poll asks Calendar on the worker's own clock. The event itself has no rule: a deny
+  # would keep a chat from observing it. It is private, so only the worker calls it.
   - "!google-calendar::on-event-changed::poll"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!google-calendar::on-account-removed"
+  # One chat follows one event: its look runs on the worker's own clock. watch and unwatch write
+  # only the worker's own record, so they keep the default. google-calendar::event::on-event has no
+  # rule either.
+  - "!google-calendar::event::watch-look"
+  - google-calendar::event::watch-status
   # A calendar's secret iCal address opens all its events without signing in: a credential, for
   # the person adding it to another app, never an agent (agent-guard's default denies it too).
   - "!google-calendar::calendars::secret-address"

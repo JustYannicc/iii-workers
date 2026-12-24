@@ -65,8 +65,17 @@ It needs `connect` running on the same engine and a Google account with Calendar
 - `google-calendar::events::restore`, `google-calendar::events::propose-time`, `google-calendar::events::change-owner`, `google-calendar::events::email-guests`, `google-calendar::calendars::print`, `google-calendar::appointment-schedules::create`, `google-calendar::settings::update`, `google-calendar::calendar-list::subscribe-url`, `google-calendar::calendars::secret-address`, `google-calendar::rooms::list`, `google-calendar::tasks::list`, `google-calendar::tasks::create` — not offered by Google's API: each refuses with `NeedsAnotherRoute`, naming the planned route.
 - `google-calendar::events::watch`, `google-calendar::acl::watch`, `google-calendar::calendar-list::watch`, `google-calendar::settings::watch`, `google-calendar::channels::stop` — being told of changes as they happen; each refuses with `NeedsAnotherRoute` until a public address takes Google's notices.
 - `google-calendar::on-event-changed` — the calendar event: observe it, never call it (only google-calendar does).
+- `google-calendar::event::watch` — follow one event for this chat until it is over or cancelled; `google-calendar::event::unwatch` stops, `google-calendar::event::watch-status` says how it stands. Observe `google-calendar::event::on-event` first.
 
 ## Observing events
+
+To follow one event ("tell me when they answer the invitation"), use its watch. What the calls take and say is in their live descriptions; the order matters:
+
+1. Observe `google-calendar::event::on-event` first, with the filter `input.watch_id` on an id you make up, or a change right after the start is lost.
+2. Call `google-calendar::event::watch` with the same `watch_id`. If it fails, nothing was started: remove the observer.
+3. When you are notified, act on each of `items` you have not seen. An event never says who answered: read it with `google-calendar::events::get`. Unless `final_event` is true, observe again the same way before your turn ends, then call `google-calendar::event::watch-status`.
+4. If the watch has ended meanwhile, act on what is in `untold`. After `no_observer` you were away too long: call `watch` again with the same `watch_id`, and skip what it names once more.
+5. After changing the event yourself, call `watch` again with the same `watch_id`, so your own change does not come back as an event.
 
 `google-calendar::on-event-changed` is called once per event created, changed or cancelled in each calendar the worker's `watchCalendars` setting names (`primary` of the default account unless set). It carries `kind`, `calendar` (the person's label for the calendar, from that setting), `calendar_event_id`, `recurring_event_id` (an occurrence's series), `account`, `at` and `event_id`, never the event's title, place or guests: read it with `google-calendar::events::get`. Filter on `input.kind` (`created`, `changed`, `cancelled`). It arrives up to `pollSeconds` (60) after the change, can come twice (act once per `event_id`), and a subscriber that was away while others observed misses what they got: read the agenda after a long absence. Observe it rather than polling `google-calendar::events::list`; the `::watch` functions still refuse.
 
