@@ -1,7 +1,6 @@
 // The developer metadata a batch changes, or that goes with the tabs, rows and columns it deletes, as
 // it was. An earlier request of the same batch may move cells, so what is found before it is held to
 // what Google says of it afterwards.
-import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { idOf, isThing, Thing } from "./google-things.ts";
@@ -132,7 +131,7 @@ export const metadataWas = Effect.fnUntraced(function* metadataWas(
   replies: readonly GoogleThing[]
 ) {
   if (filters.length === 0 && deletedTabs.length === 0 && !losesLines) {
-    return {};
+    return { missing: [] };
   }
   const updated = repliedIds(
     replies,
@@ -145,7 +144,11 @@ export const metadataWas = Effect.fnUntraced(function* metadataWas(
     "deleteDeveloperMetadata",
     "deletedDeveloperMetadata"
   );
-  const changed = (changing ?? []).filter((entry) =>
+  // An entry on a tab, a row or a column was found with those, wherever the batch's own filter looked.
+  const seen = new Map(
+    [...placed, ...(changing ?? [])].map((entry) => [metadataId(entry), entry])
+  );
+  const changed = [...seen.values()].filter((entry) =>
     updated.has(metadataId(entry))
   );
   const known = new Set(changed.map(metadataId));
@@ -168,14 +171,11 @@ export const metadataWas = Effect.fnUntraced(function* metadataWas(
     ...(unknown.length === 0
       ? []
       : [
-          `how the developer metadata ${unknown.join(", ")} was: an earlier request of the batch made it, or moved the cells it was found by`,
+          `how the developer metadata ${unknown.join(", ")} was, for example because an earlier request of the batch made it or moved the cells it was found by`,
         ]),
     ...(withLines === undefined
       ? ["which developer metadata went with the deleted rows or columns"]
       : []),
   ];
-  return given({
-    developer_metadata: [...changed, ...gone],
-    missing: missing.length === 0 ? undefined : missing.join("; "),
-  });
+  return { developer_metadata: [...changed, ...gone], missing };
 });
