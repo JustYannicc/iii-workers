@@ -21,7 +21,7 @@ const repository = (change: Partial<Repository> = {}): Repository => ({
   awaiting: null,
   failing: null,
   held: null,
-  inherited: false,
+  inheritedUntil: 0,
   lastJob: null,
   notBefore: 0,
   over: new Set(),
@@ -78,9 +78,9 @@ test("there is room for one job, and only where the machine is", () => {
   const now = state({ a: repository(), b: repository() }, { holder: "a" });
   assert.deepEqual(
     [
-      roomFor(now, "a", true),
-      roomFor(now, "b", true),
-      roomFor(now, "a", false),
+      roomFor(now, "a", { now: 1000, takeJobs: true }),
+      roomFor(now, "b", { now: 1000, takeJobs: true }),
+      roomFor(now, "a", { now: 1000, takeJobs: false }),
     ],
     [1, 0, 0]
   );
@@ -98,7 +98,7 @@ test("a running job is shown as running, whatever else is wrong", () => {
     { holder: "a" }
   );
   assert.deepEqual(
-    shown(now, true).map(({ state: is, why }) => [is, why]),
+    shown(now, true, 1000).map(({ state: is, why }) => [is, why]),
     [
       ["running", null],
       ["held", "no memory"],
@@ -107,32 +107,40 @@ test("a running job is shown as running, whatever else is wrong", () => {
       ["starting", null],
     ]
   );
-  assert.equal(shown(now, false)[1]?.state, "paused");
+  assert.equal(shown(now, false, 1000)[1]?.state, "paused");
 });
 
-test("a job from before a restart keeps the machine: nobody else has room or a turn", () => {
-  const now = state({
-    a: repository({ inherited: true, waiting: 0 }),
-    b: repository(),
-  });
+test("a job from before a restart keeps the machine, until GitHub or the clock says otherwise", () => {
+  const old = { inheritedUntil: 5000, waiting: 0 };
+  const now = state({ a: repository(old), b: repository() });
   assert.equal(turnOf(now, 1000), null);
-  assert.deepEqual([roomFor(now, "a", true), roomFor(now, "b", true)], [1, 0]);
   assert.deepEqual(
-    shown(now, true).map(({ state: is }) => is),
+    ["a", "b"].map((name) => roomFor(now, name, { now: 1000, takeJobs: true })),
+    [1, 0]
+  );
+  assert.deepEqual(
+    shown(now, true, 1000).map(({ state: is }) => is),
     ["running", "waiting"]
   );
-  const over = countsOf(repository({ inherited: true }), {
-    running: 0,
-    waiting: 1,
-  });
-  assert.equal(over.inherited, false);
+  assert.equal(turnOf(now, 5000), "b");
+  // Nobody listens for its end any more: it holds nobody up, and why is shown.
+  const alone = { ...old, failing: "The repository is public", queue: null };
+  const deaf = state({ a: repository(alone), b: repository() });
+  assert.equal(turnOf(deaf, 1000), "b");
+  assert.equal(shown(deaf, true, 1000)[0]?.state, "failing");
+  const known = repository(old);
+  assert.equal(countsOf(known, { running: 0, waiting: 1 }).inheritedUntil, 0);
+  assert.equal(
+    countsOf(known, { running: 1, waiting: 0 }).inheritedUntil,
+    5000
+  );
 });
 
 test("a cancelled job leaves no pause for the next one", () => {
   const held = repository({ held: "x", notBefore: 9000, pause: 240_000 });
   assert.deepEqual(countsOf(held, { running: 0, waiting: 0 }), {
     held: null,
-    inherited: false,
+    inheritedUntil: 0,
     notBefore: 0,
     pause: 30_000,
     waiting: 0,
