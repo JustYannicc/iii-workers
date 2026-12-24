@@ -71,7 +71,7 @@ export const tsrsHere = (): TsrsHere => {
   );
   if (!shipsTsrs(target)) {
     return {
-      skip: `tsrs skipped on ${target}, for which @effect/tsgo ships no tsrs; tsc still checks.`,
+      skip: `tsrs skipped on ${target}, for which @effect/tsgo ships no tsrs; tsc checks alone, without Effect's diagnostics.`,
     };
   }
   const platformPackage = `@effect/tsgo-${process.platform}-${process.arch}`;

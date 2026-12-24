@@ -28,6 +28,9 @@ test("packages at once times workers each, and typecheck's projects, stay within
     const { packages, workers } = testSplit(cores);
     assert.ok(packages >= 1 && workers >= 1, `${cores}`);
     assert.ok(packages * workers <= Math.max(cores, 1), `${cores}`);
-    assert.ok(typecheckProjects(cores) * 2 <= Math.max(cores, 2), `${cores}`);
+    for (const checkers of [1, 2]) {
+      const running = typecheckProjects(cores, checkers) * checkers;
+      assert.ok(running <= Math.max(cores, checkers), `${cores} ${checkers}`);
+    }
   }
 });
