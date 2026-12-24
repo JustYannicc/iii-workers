@@ -106,3 +106,25 @@ test("a history sync drops the usage and leaves the accounts", async () => {
   assert.equal(back.usage(), "");
   assert.match(back.row(AMBER), /58% left/u);
 });
+
+test("a refused history takes the figures of every range away, not only the one on screen", async () => {
+  const { answers, hold, visit } = engine();
+  const first = await visit();
+  await first.press("7 days");
+  await settle();
+  first.leave();
+  answers(usageOverview, () => {
+    throw typedFailure(usageOverview.id, {
+      _tag: "HistoryReadFailure",
+      message: "no longer allowed",
+    });
+  });
+  const refused = await visit();
+  assert.equal(refused.usage(), "");
+  refused.leave();
+  hold();
+  const back = await visit();
+  await back.press("7 days");
+  await settle();
+  assert.equal(back.usage(), "");
+});

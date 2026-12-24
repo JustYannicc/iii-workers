@@ -39,6 +39,14 @@ export const timeText = (at: string, timeZone = here) =>
     { hour: "2-digit", minute: "2-digit" }
   );
 
+/** When a count was read: "14:46", with the day when that was not today. */
+export const readText = (at: string, now: number, timeZone = here) => {
+  const day = (moment: string) => dayText(moment, timeZone).split(",", 1)[0];
+  return day(at) === day(new Date(now).toISOString())
+    ? timeText(at, timeZone)
+    : dayText(at, timeZone);
+};
+
 const vendorName = (provider: ResetProvider) =>
   provider === "claude" ? "Claude" : "OpenAI";
 

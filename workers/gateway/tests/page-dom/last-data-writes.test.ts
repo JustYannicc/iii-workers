@@ -25,6 +25,8 @@ import { code, engine, settle, waits } from "./returning.ts";
 
 const AMBER = "amber@example.com";
 const index = "fixture-1";
+/** The count of resets the fixture's first account has. */
+const COUNT = /2 · refills week/u;
 
 type Tab = ReturnType<typeof engine>;
 const sent = async (work: Promise<unknown>) => {
@@ -224,7 +226,7 @@ test("a lost answer is not covered by the count from before it, nor by a refused
   await page.press("Use the reset");
   await settle();
   assert.match(page.row(AMBER), /The reset may have been used/u);
-  assert.doesNotMatch(page.row(AMBER), /2 · refills week/u);
+  assert.doesNotMatch(page.row(AMBER), COUNT);
   answers(accountsList, () => {
     throw typedFailure(accountsList.id, {
       _tag: "ManagementRefused",
@@ -239,4 +241,51 @@ test("a lost answer is not covered by the count from before it, nor by a refused
   answersAgain([accountsList]);
   await settle(60_000);
   assert.match(page.row(AMBER), /The reset may have been used/u);
+});
+
+test("a use heard from another tab takes the count away when the resets cannot be read after it", async () => {
+  const { answers, host, visit } = engine();
+  const page = await visit();
+  assert.match(page.row(AMBER), COUNT);
+  answers(resetsList, code("TIMEOUT"));
+  await page.press("Read resets again");
+  await settle();
+  // Nothing was used: the count stands, with when it was read.
+  assert.match(page.row(AMBER), COUNT);
+  assert.match(page.row(AMBER), /As of \d\d:\d\d/u);
+  assert.ok(page.locked("Use one").every(Boolean));
+  await act(async () => {
+    await host.fire(resetUse.id);
+  });
+  await settle();
+  assert.doesNotMatch(page.row(AMBER), COUNT);
+  assert.match(page.row(AMBER), /Unknown: the gateway could not read them\./u);
+});
+
+test("Use one waits for this visit's accounts too, not only for the resets", async () => {
+  const { answersAgain, hold, visit } = engine();
+  const first = await visit();
+  first.leave();
+  hold([accountsList]);
+  const back = await visit();
+  assert.match(back.row(AMBER), COUNT);
+  assert.ok(back.locked("Use one").length > 0);
+  assert.ok(back.locked("Use one").every(Boolean));
+  back.leave();
+  answersAgain([accountsList]);
+  const fresh = await visit();
+  assert.ok(fresh.locked("Use one").some((locked) => !locked));
+});
+
+test("changed settings empty the open page, so nothing acts on another proxy's accounts", async () => {
+  const { hold, host, visit } = engine();
+  const page = await visit();
+  assert.ok(page.locked("Remove").some((locked) => !locked));
+  hold();
+  await act(async () => {
+    await host.fire("gateway::on-config-change");
+  });
+  await settle();
+  assert.equal(page.row(AMBER), "");
+  assert.deepEqual(page.locked("Remove"), []);
 });

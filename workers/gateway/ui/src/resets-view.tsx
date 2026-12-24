@@ -2,7 +2,12 @@ import { Button } from "@iii-dev/console-ui";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { ConsoleNotConnected, failureOf, visit } from "iii-effect-ui";
+import {
+  clearings,
+  ConsoleNotConnected,
+  failureOf,
+  visit,
+} from "iii-effect-ui";
 import { useAtom, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
 import { CallFailed } from "iii-effect/contract";
 import { RefreshCw } from "lucide-react";
@@ -22,6 +27,7 @@ import type { Confirm } from "./resets-question.tsx";
 import {
   dayText,
   outcomeText,
+  readText,
   refusedText,
   resetText,
   unansweredText,
@@ -127,6 +133,8 @@ const useResetList = () => {
   return {
     current: AsyncResult.isSuccess(list) && !list.waiting && !old,
     failed: AsyncResult.isFailure(list) && !list.waiting,
+    /** The count is from an earlier visit, or could not be read again. */
+    old: old || AsyncResult.isFailure(list),
     shown: Option.getOrUndefined(AsyncResult.value(list)),
     waiting: list.waiting,
   };
@@ -186,25 +194,28 @@ export const useResets = ({
   account,
   announce,
   confirm,
+  locked,
 }: {
   account: Account;
   announce: Announce;
   confirm: Confirm;
+  /** The account itself is from an earlier visit, so nothing may act on it yet. */
+  locked: boolean;
 }) => {
   const list = useResetList();
-  const [result, send] = useAtom(State.useReset(account.index), {
-    mode: "promise",
-  });
+  const now = useAtomValue(State.now);
+  const [result, send] = useAtom(
+    State.useReset(`${useAtomValue(clearings)} ${account.index}`),
+    { mode: "promise" }
+  );
   const asking = useQuestion(account, confirm);
   const busy = result.waiting;
   const used = busy
     ? undefined
     : Option.getOrUndefined(AsyncResult.value(result));
-  // A count from before a use here says nothing once the read after it failed.
-  const outdated = list.failed && !AsyncResult.isInitial(result);
-  const entry = outdated
-    ? undefined
-    : list.shown?.accounts.find(({ index }) => index === account.index);
+  const entry = list.shown?.accounts.find(
+    ({ index }) => index === account.index
+  );
   const name = accountName(account);
 
   const askAndUse = async (offer: string) => {
@@ -231,7 +242,7 @@ export const useResets = ({
   // An API key has no resets, and the gateway lists none for it.
   const listed =
     REFILLABLE.has(account.kind) &&
-    (entry !== undefined || outdated || list.shown === undefined);
+    (entry !== undefined || list.shown === undefined);
   return {
     limits: newerLimits(account, used),
     line: listed && (
@@ -241,12 +252,17 @@ export const useResets = ({
           <Status entry={entry} failed={list.failed} />
           {entry?.state === "read" && (
             <Lines
-              disabled={busy || asking.reading || !list.current}
+              disabled={busy || locked || asking.reading || !list.current}
               entry={entry}
               onUse={(offer) => {
                 void askAndUse(offer);
               }}
             />
+          )}
+          {entry?.state === "read" && list.old && list.shown !== undefined && (
+            <p className="gateway-ui-quiet">
+              As of {readText(list.shown.readAt, now)}
+            </p>
           )}
           {asking.reading && (
             <p className="gateway-ui-quiet">Reading its limits…</p>
