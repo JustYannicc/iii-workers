@@ -34,9 +34,9 @@ Entry `default-withings` in the default Compose namespace (`withings` when start
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `requestsPerPull` | `20` | The most requests one pull sends to Withings |
-| `nightsPerPull` | `7` | Nights whose stages one pull reads from Sleep Get (a request each, two for a night over 24 hours) |
+| `nightsPerPull` | `7` | Nights whose stages one pull reads from Sleep Get (a request each, two for a night over 24 hours); the nights of `recentDays` come on top |
 | `recentDays` | `3` | Recent days every pull reads again whole and declares complete, so a deletion in Withings reaches the layer; `0` turns it off |
-| `backfillFrom` | `""` | The first day an account's first pull reads, `YYYY-MM-DD`; empty for the account's whole history |
+| `backfillFrom` | `""` | The first day an account's first pull reads, `YYYY-MM-DD`; empty for the account's whole history. Read once, when an account's history is first read: to use another day after that, `health::sources::forget provider=withings` deletes what was handed in and the next sync starts over |
 
 ```json
 { "id": "default-withings", "value": { "requestsPerPull": 40 } }

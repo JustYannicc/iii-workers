@@ -39,10 +39,10 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 | Setting | Default | For |
 | --- | --- | --- |
 | `privateAddress` | empty | The address podcast apps reach the engine's `http` worker at on a private network: an HTTPS tailnet name, a local name or a private address. A public name is refused, and nothing is served while one is set. Empty: the http worker's own address, which works only on its machine |
-| `copy` | `new` | `new`: copy each book `audible::on-purchase` reports. `all`: every book in the library, a large download the first time. `none`: only books added by hand |
-| `account` | empty | The Audible account copied from, by its name in connect; empty for the default |
-| `parallelCopies` | 2 | Books copied at a time; the rest wait for the next sync |
-| `checkEveryMinutes` | 60 | How often the sync runs; every five minutes while a copy is under way. The five-minute tick, the schedule's function, runs a sync only on a tick the engine delivered: a direct call does nothing, since agents are denied `audiobook-feed::sync` itself |
+| `copy` | `new` | `new`: copy each book `audible::on-purchase` reports. `all`: every book in the library, a large download the first time. `none`: only books added by hand. Plus titles are never copied by themselves |
+| `account` | empty | The Audible account copied from, by its name in connect. Empty: the default for `all` and for books added by hand, and with `new` or `all` also the purchases `audible` reports for any account it watches |
+| `parallelCopies` | 2 | Books a sync copies at a time; the rest wait for the next sync. A new purchase and a book added by hand start at once, whatever is under way |
+| `checkEveryMinutes` | 60 | How often the sync runs; every five minutes while a copy is under way. It tries failed copies again after an hour and, with `copy: all`, reads the library for missing books. The five-minute tick, the schedule's function, runs a sync only on a tick the engine delivered: a direct call does nothing, since agents are denied `audiobook-feed::sync` itself |
 | `title` | `Audiobooks` | The library feed's title |
 | `waitSeconds` | 20 | How long `audiobook-feed::books::add` waits before answering `copying` |
 

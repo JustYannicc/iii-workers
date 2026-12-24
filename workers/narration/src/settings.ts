@@ -14,17 +14,16 @@ export const settings = defineSettings({
       Schema.String.check(
         Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,62}$/u)
       ).annotate({
+        title: "Storage bucket",
         description:
-          "The bucket in iii's storage worker the clips go into, as <job>/<render>-<voice>/<clip>.<ext>. It must exist there.",
-        title: "Bucket",
+          "The storage bucket clips go into, which must already exist.",
       }),
       "narration"
     ),
     concurrency: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 32, minimum: 1 })).annotate({
-        description:
-          "How many clips of a batch are rendered at once. Lower it when a provider rate-limits.",
         title: "Clips at once",
+        description: "How many clips of a batch are rendered at the same time.",
       }),
       4
     ),
@@ -32,8 +31,8 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 5000, minimum: 1 })
       ).annotate({
-        description: "The most clips one batch may have. More are refused.",
-        title: "Clips per batch (most)",
+        title: "Largest batch (clips)",
+        description: "Refuse batches with more clips than this.",
       }),
       500
     ),
@@ -51,9 +50,9 @@ export const settings = defineSettings({
       Schema.Finite.check(
         Schema.isBetween({ maximum: 240, minimum: 0.01 })
       ).annotate({
-        description:
-          "The longest a batch may take in all, every voice of the chain included. It fails with timeout after this.",
         title: "Batch time limit (minutes)",
+        description:
+          "How long a batch may take before it fails and its clips are deleted, although a provider may still charge for the ones already made.",
       }),
       30
     ),
@@ -61,9 +60,9 @@ export const settings = defineSettings({
       Schema.Finite.check(
         Schema.isBetween({ maximum: 3600, minimum: 0 })
       ).annotate({
+        title: "Longest wait for a result (seconds)",
         description:
-          "How long a call waits before answering status working, when the caller does not say. Keep it under callers' call timeout (30 seconds by default in iii).",
-        title: "Wait before working (seconds)",
+          "How long a call waits for a batch before answering that it is still being worked on.",
       }),
       20
     ),

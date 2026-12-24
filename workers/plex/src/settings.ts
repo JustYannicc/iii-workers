@@ -7,34 +7,38 @@ export const settings = defineSettings({
     "Which Plex server the worker uses, which plays it follows and how often it looks.",
   schema: Schema.Struct({
     account: Schema.String.annotate({
+      title: "Account to watch",
       description:
-        "The connected Plex account whose server is followed for plays; empty for the default account.",
+        "The account used to check Plex for plays, or empty for the default account.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     server: Schema.String.annotate({
       title: "Server",
       description:
-        "Which of the servers the Plex account reaches the worker uses, by name or by id (plex::servers::list shows them); empty for the only one, or the one the account owns when it reaches several.",
+        "The Plex server to use, by name or ID, or empty for the only one your account reaches or else the one it owns.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     catch_up_hours: Schema.Int.check(
       Schema.isBetween({ maximum: 8760, minimum: 0 })
     )
       .annotate({
+        title: "Catch-up at start (hours)",
         description:
-          "At start, how far back the server's own history is read into the watch history, to catch plays made while the worker was away.",
+          "How many hours of finished plays are read into your watch history when the worker starts, to cover the time it was away.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(24))),
     poll_seconds: Schema.Int.check(
       Schema.isBetween({ maximum: 3600, minimum: 0 })
     )
       .annotate({
+        title: "Check interval (seconds)",
         description:
-          "How often the server is asked what plays now and what was finished, in seconds; 0 turns following off. A Plex webhook pointed at /plex/webhook makes it look at once.",
+          "How often to check Plex for plays, with 0 leaving only the checks a Plex webhook asks for.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
     users: Schema.Array(Schema.String)
       .annotate({
+        title: "People to follow",
         description:
-          "Whose plays on the server are followed, by Plex user id or name; empty for the server's owner (user id 1) only.",
+          "The Plex users whose plays on your server go into the watch history, by exact name or user id, or empty for only the server's owner.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   }),

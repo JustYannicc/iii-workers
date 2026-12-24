@@ -37,10 +37,10 @@ Entry `default-chat-history` in the default Compose namespace (`chat-history` wh
 | `embeddingProvider` | empty | The `llm-router` provider that embeds; empty lets the router pick. Your conversations go to it. |
 | `embeddingModel` | empty | The embedding model; empty for the provider's default. Changing it, or the provider, re-embeds everything. |
 | `embedBatch` | `32` | Passages per `router::embed` call. |
-| `passageCharacters` | `1500` | Length of an embedded passage. Applies to conversations imported after a change. |
+| `passageCharacters` | `1500` | Length of an embedded passage. Applies to conversations that are new or changed when next imported; an unchanged one keeps its passages. |
 | `searchLimit` | `10` | Conversations a search returns unless asked. |
 | `readLimit` | `40` | Messages a read returns unless asked. |
-| `snippetWords` | `24` | Words in a search snippet. |
+| `snippetWords` | `24` | Words in a search snippet. A hit found only by meaning shows the first 300 characters of its passage instead. |
 
 Where the index lives is the host's business, read once at start: `CHAT_HISTORY_DATA_DIR` (default `data/chat-history`) holds `index.sqlite`.
 

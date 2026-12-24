@@ -24,12 +24,12 @@ iii call todoist::tasks::create content='Water the plants' due_string=tomorrow
 
 ## Configuration
 
-Two settings, both for the task event (changed with `configuration::set` on the entry `default-todoist` in the default Compose namespace (`todoist` when started directly)):
+Four settings, all for the task event (changed with `configuration::set` on the entry `default-todoist` in the default Compose namespace (`todoist` when started directly)):
 
 | Setting | Default | Means |
 | --- | --- | --- |
 | `poll_seconds` | `60` | Seconds between two questions to Todoist while something observes `todoist::on-task-changed` (10 to 3600). Todoist allows 1000 a quarter hour per person. |
-| `event_attempts` | `5` | Looks a task change may stay due (its call timed out, or it was sent and its record not saved) before it is passed over with `gave_up` on the poll's wide event (1 to 100) |
+| `event_attempts` | `5` | Looks a task change may stay due (its call timed out, or it was sent and its record not saved) before it is passed over with `gave_up` on the poll's wide event; a call the engine refused does not count (1 to 100) |
 | `due_limit` | `1000` | How many task changes may wait to be sent before a look is held: the cursor stays and the poll's wide event says `due_full` until they go out (1 to 100000) |
 | `events_account` | `""` | The connected account whose tasks the event reports; empty for the default account. |
 

@@ -6,10 +6,11 @@ import { defineSettings } from "iii-effect";
 const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
   schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)));
 
-const between = (minimum: number, maximum: number, description: string) =>
-  Schema.Int.check(Schema.isBetween({ maximum, minimum })).annotate({
-    description,
-  });
+const between = (
+  minimum: number,
+  maximum: number,
+  words: { readonly description: string; readonly title: string }
+) => Schema.Int.check(Schema.isBetween({ maximum, minimum })).annotate(words);
 
 export const settings = defineSettings({
   description:
@@ -20,28 +21,33 @@ export const settings = defineSettings({
         Schema.isPattern(/^(?:\d{4}-\d{2}-\d{2})?$/u)
       ).annotate({
         description:
-          "The first day the first pull reads, YYYY-MM-DD; empty for the account's whole history.",
+          "The earliest day to go back to when an account's history is first read, as YYYY-MM-DD, or empty for the whole history.",
+        title: "History start date",
       }),
       ""
     ),
     nightsPerPull: withDefault(
-      between(
-        1,
-        50,
-        "Nights whose sleep stages one pull reads; each takes a request or two."
-      ),
+      between(1, 50, {
+        description:
+          "How many new or changed nights one batch adds with their sleep stages, leaving the rest for the next one.",
+        title: "Nights per batch",
+      }),
       7
     ),
     recentDays: withDefault(
-      between(
-        0,
-        30,
-        "Recent days every pull reads again whole, so data deleted in Withings is deleted in the layer too; 0 turns that off."
-      ),
+      between(0, 30, {
+        description:
+          "How many recent days to read again in full, so what was deleted in Withings is deleted here too, with 0 stopping that.",
+        title: "Recent days read again",
+      }),
       3
     ),
     requestsPerPull: withDefault(
-      between(4, 200, "The most requests one pull sends to Withings."),
+      between(4, 200, {
+        description:
+          "How many requests one batch of data may send to Withings, with more of them loading a long history sooner.",
+        title: "Requests per batch",
+      }),
       20
     ),
   }),

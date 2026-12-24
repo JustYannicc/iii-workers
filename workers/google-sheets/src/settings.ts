@@ -10,8 +10,9 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 1_000_000, minimum: 100 })
     )
       .annotate({
+        title: "Cells per answer",
         description:
-          "Most cells one read returns, over all its ranges. Whole rows are kept up to it (at least one), the answer says truncated, and rest_range names what was left out.",
+          "How many cells of a spreadsheet one answer holds before the rest are cut off.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10_000))),
   }),

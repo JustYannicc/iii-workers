@@ -10,8 +10,8 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 60, minimum: 1 })
     )
       .annotate({
-        description:
-          "How many minutes a quote from sbb::tickets::quote, sbb::parking::quote or sbb::refunds::quote holds. After it, ask for a new one.",
+        title: "Quote valid for (minutes)",
+        description: "How long a quote can be used before you need a new one.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
   }),

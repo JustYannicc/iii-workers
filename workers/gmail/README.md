@@ -31,8 +31,8 @@ iii call gmail::messages::read account=work id=<id>
 | Setting | Default | For |
 | --- | --- | --- |
 | `maxBodyChars` | 20000 | Characters of a message's text, a text attachment or Show original returned; longer ones are cut and say `truncated` |
-| `maxAttachmentMegabytes` | 10 | The largest attachment whose bytes `gmail::attachments::get` returns |
-| `maxMessageMegabytes` | 10 | The largest message a draft, import or insert may be; Gmail takes up to 25 |
+| `maxAttachmentMegabytes` | 10 | The largest attachment, in MiB, whose bytes `gmail::attachments::get` returns; a larger one answers its size and, for a text file, its text. The bytes cross the engine as base64, a third larger |
+| `maxMessageMegabytes` | 10 | The largest message a draft, import or insert may be, in MB; Gmail takes up to 25. Raise it only where the uplink to Google is fast, since a message has to go out within connect's 30-second call |
 | `searchLimit` | 20 | Messages a search returns from each account when the caller gives no `limit` |
 
 Change them with `configuration::set` on the entry `default-gmail` in the default Compose namespace (`gmail` when started directly).

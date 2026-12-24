@@ -34,7 +34,7 @@ Changed while the worker runs with `configuration::set` on the entry `default-go
 
 | Setting | Default | For |
 | --- | --- | --- |
-| `entryTextLimit` | 5000 | The most characters of one transcript entry returned; longer ones are cut and marked `truncated` |
+| `entryTextLimit` | 5000 | The most characters of one transcript entry returned; longer ones are cut and marked `truncated`. Google allows up to 10,000 words in one entry |
 
 ### Connect an account
 

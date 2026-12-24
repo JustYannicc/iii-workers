@@ -5,8 +5,7 @@
 import { Effect, Schema } from "effect";
 import { Answer, defineSettings, RulesNotReady } from "iii-effect";
 
-import { CallerKindSchema, HARNESS, RuleMode, WHO } from "./rule.ts";
-import type { CallerKind } from "./rule.ts";
+import { CallerKindSchema, HARNESS, RuleMode } from "./rule.ts";
 import {
   heldAccountWrites,
   neverRun,
@@ -14,10 +13,19 @@ import {
   readsGoAhead,
 } from "./rules/index.ts";
 
-const Fallback = (kind: CallerKind, answer: typeof Answer.Type, note = "") =>
-  Answer.annotate({
-    description: `A call from ${WHO[kind]} that no rule answers.${note}`,
-  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(answer)));
+/** The answer for one kind of caller when no rule has one. */
+const Fallback = (
+  answer: typeof Answer.Type,
+  title: string,
+  description: string
+) =>
+  Answer.annotate({ description, title }).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(answer))
+  );
+
+/** The help for a kind of caller only the guard sees: it cannot wait, so a hold refuses too. */
+const cannotWait = (call: string) =>
+  `When no rule answers ${call}, continue runs it unasked, deny refuses it, and hold also refuses it, saying a person is needed.`;
 
 /** How the engine's caller names map to kinds of caller; the first line that fits decides. */
 export const DEFAULT_CALLER_KINDS = [
@@ -36,22 +44,29 @@ export const DEFAULT_CALLER_KINDS = [
 const CallerKindLine = Schema.Struct({
   function: Schema.optionalKey(
     Schema.String.annotate({
+      title: "Calling function",
       description:
-        "Only when the call comes from this function; a timer's tick comes from cron::on-tick. * stands for any run of characters.",
+        "Fit only calls made from this function, with * for any text, or leave it out to fit every call from the program.",
     })
   ),
-  kind: CallerKindSchema,
-  worker: Schema.String.annotate({
+  kind: CallerKindSchema.annotate({
+    title: "Kind of caller",
     description:
-      "The name of the program making the call. * stands for any run of characters.",
+      "Count the caller as an agent, an automation, a schedule (a timer or queued message), web (a web request), a program you run by hand, a worker (another of your apps), unknown, or unidentified (no name yet).",
+  }),
+  worker: Schema.String.annotate({
+    title: "Program name",
+    description:
+      "The name of the calling program this line fits, with * for any text.",
   }),
 });
 
 const Settings = Schema.Struct({
   callerKinds: Schema.Array(CallerKindLine)
     .annotate({
+      title: "Who is calling",
       description:
-        "How the rules tell who is asking, from the name of the program making the call. Checked top to bottom; the first line that fits wins. Workers have plain names, so add a line for each of your own workers that calls guarded functions (worker: reader, kind: worker), or their calls count as unknown and are held. A program chooses its own name, and a call that passes through one of our apps counts as that app, not as whoever started it: the rules that protect something do not depend on this.",
+        "Tell the rules what kind of caller a program is by the name it gives itself, with the first fitting line deciding whether its calls run unasked when no rule answers them.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(
@@ -59,8 +74,9 @@ const Settings = Schema.Struct({
       )
     ),
   mode: RuleMode.annotate({
+    title: "Rules mode",
     description:
-      "on: the rules decide. watch: nothing is stopped; the log records what the rules would have done. off: no rule is asked and nothing is stopped by the rules. For an agent, approval-gate then asks a person about every call it would have asked the rules about. While the rules are not running, the guard runs only what runWhenRulesAway lists, and approval-gate refuses every agent call it would have asked them about.",
+      "on applies the rules, while watch only logs what they would do and off skips them, both letting calls run unasked except agents' calls the approval gate leaves to the rules, which then wait for you.",
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("on" as const))),
   rules: Schema.Struct({
     "held-account-writes": heldAccountWrites.params.pipe(
@@ -76,22 +92,29 @@ const Settings = Schema.Struct({
       Schema.withDecodingDefaultKey(Effect.succeed({}))
     ),
   })
-    .annotate({ description: "Each rule's own settings, under its name." })
+    .annotate({
+      title: "Rules",
+      description: "Turn each rule on or off and choose what it covers.",
+    })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   decidedByGate: Schema.Array(
     Schema.Struct({
       function: Schema.String.annotate({
+        title: "Calling function",
         description:
-          "The function the call comes from. * stands for any run of characters.",
+          "Fit only calls made from this function, with * for any text.",
       }),
       worker: Schema.String.annotate({
-        description: "The name of the program making the call.",
+        title: "Program name",
+        description:
+          "The name of the calling program this line fits, with * for any text, so a broad pattern lets more programs past every hold.",
       }),
     })
   )
     .annotate({
+      title: "Callers the approval gate decides",
       description:
-        "Calls approval-gate has already decided: the agent harness's. A rule that refuses still refuses them; what a rule or a default would hold goes ahead, because the gate asked a person before the call was made. If approval-gate is not running the harness does not wait for it, and a program that connects under this name is treated the same. Leave this as the harness. Emptied, an agent's call you approved in approval-gate is refused here when a rule holds it, because the guard cannot wait for you.",
+        "Let calls under these names past every hold, though not past a refusal, even if the approval gate was not running or never asked you, or another program took the name.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(
@@ -100,29 +123,55 @@ const Settings = Schema.Struct({
     ),
   runWhenRulesAway: Schema.Array(Schema.String)
     .annotate({
+      title: "Functions to run while the rules are away",
       description:
-        "Functions that may run, with no rule asked, while the rules are stopped or not answering. Everything else is refused until they are back. This includes anything on the never-run list, so use exact names (mail::read), and mail::* only if every mail function may run unchecked. Only the guard reads this list; it never lets an agent's call through.",
+        "Let these functions run for any caller with no rule asked while the rules are stopped or not answering, even ones on the never-run list, with * for any text.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   whenNoRuleApplies: Schema.Struct({
-    agent: Fallback("agent", "hold"),
-    automation: Fallback("automation", "continue"),
-    program: Fallback("program", "continue"),
-    schedule: Fallback("schedule", "continue"),
+    agent: Fallback(
+      "hold",
+      "AI agents",
+      "When no rule answers an agent's call, continue runs it unasked, deny refuses it, and hold waits for you where the approval gate can ask and refuses it elsewhere."
+    ),
+    automation: Fallback(
+      "continue",
+      "Automations",
+      cannotWait("a call from a program you list as an automation")
+    ),
+    program: Fallback(
+      "continue",
+      "Programs you run by hand",
+      cannotWait("a call from a program you run by hand")
+    ),
+    schedule: Fallback(
+      "continue",
+      "Timers and queued messages",
+      cannotWait("a call from a timer or a queued message")
+    ),
     unidentified: Fallback(
-      "unidentified",
       "deny",
-      " Only right after it connects; deny tells it to try again."
+      "Callers without a name yet",
+      "When no rule answers a call from a program that just connected and has no name yet, continue runs it unasked, deny tells it to try again, and hold refuses it, saying a person is needed."
     ),
     // A name no line matches is held: a program picks its own name, and an observer an agent
     // created delivers as the engine. A deployment names its own workers in callerKinds.
-    unknown: Fallback("unknown", "hold"),
-    web: Fallback("web", "continue"),
-    worker: Fallback("worker", "continue"),
+    unknown: Fallback(
+      "hold",
+      "Unknown callers",
+      cannotWait("a call from a program your list of callers does not name")
+    ),
+    web: Fallback("continue", "Web requests", cannotWait("a web request")),
+    worker: Fallback(
+      "continue",
+      "Your other apps",
+      cannotWait("a call from an app you list as a worker")
+    ),
   })
     .annotate({
+      title: "When no rule answers",
       description:
-        "What happens to a call no rule has an answer for, by who is asking. continue: it runs. deny: it is refused. hold: a person decides. An agent's call waits for a person in approval-gate; any other call is refused, saying a person is needed.",
+        "Choose for each kind of caller whether a call no rule answers runs unasked, is refused, or is held for you, which also refuses it when the caller cannot wait.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 });

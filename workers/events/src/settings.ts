@@ -20,27 +20,32 @@ const NEVER_STORED = [
 const Settings = Schema.Struct({
   catchUp: Schema.Boolean.annotate({
     description:
-      "After a start, a reconnect, or when the engine reports it dropped records, read the engine's recent logs for wide events that did not arrive. The engine keeps only its newest records (1000, for an hour, by default).",
+      "Read the engine's recent logs after a restart or a lost connection to store events that did not arrive.",
+    title: "Recover missed events",
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   maxMegabytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(16))
     .annotate({
       description:
-        "How much disk the stored events and their index may take. At the limit the oldest events are removed to make room for new ones.",
+        "How much disk space stored events can use before the oldest are deleted.",
+      title: "Storage limit (MiB)",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(2048))),
   neverStore: Schema.Array(Schema.String)
     .annotate({
       description:
-        "Fields that are taken out of every event before it is stored, with everything under them. A dotted path; * stands for any run of characters; case is ignored. user.email is that field only, *password* any field with password in its path.",
+        "The fields removed from each new event before it is stored, such as user.email, with * standing for any text.",
+      title: "Fields never stored",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(NEVER_STORED))),
   record: Schema.Boolean.annotate({
     description:
-      "Store wide events as they arrive. false stops storing; what is stored stays searchable until it ages out.",
+      "Store events as they arrive, with those already stored staying searchable after you turn this off.",
+    title: "Store new events",
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   retentionDays: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
     .annotate({
-      description: "Events older than this many days are removed.",
+      description: "How long an event is kept before it is deleted.",
+      title: "Events kept for (days)",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
   searchSeconds: Schema.Finite.check(
@@ -48,7 +53,8 @@ const Settings = Schema.Struct({
   )
     .annotate({
       description:
-        "How long one search may look before it returns what it found, with where to continue.",
+        "How long one search runs before it returns what it found so far and where to continue.",
+      title: "Longest search (seconds)",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(2))),
 });

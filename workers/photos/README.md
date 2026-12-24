@@ -35,8 +35,8 @@ Entry `default-photos` in the default Compose namespace (`photos` when started d
 | --- | --- | --- |
 | `libraries` | `{"google-photos": {"backend": "google-photos"}}` | Each library by name: the worker behind it (`backend`) and, optionally, its `account` |
 | `default` | `google-photos` | The library a call goes to when it names none |
-| `callSeconds` | 18 | How long a call waits for a library; with the version check and the few seconds `photos::add` then takes to announce and record a photo, keep it under 20 so an add answers within the 30 seconds a caller waits by default |
-| `watchSeconds` | 300 | How often libraries are looked at for photos added elsewhere, while something observes `photos::on-added`; 0 turns it off |
+| `callSeconds` | 18 | How long a call waits for a library; with the version check and the few seconds `photos::add` then takes to announce and record a photo, keep it under 20 so an add answers within the 30 seconds a caller waits by default; adding a large video takes longest |
+| `watchSeconds` | 300 | How often libraries are looked at for photos added elsewhere, while something observes `photos::on-added`, rounded up to whole minutes; 0 turns it off |
 | `raiseAttempts` | 5 | How many times one `photos::on-added` event is raised when each raise may have landed, before it is given up and reported (`gave_up`); a raise the engine refused is not counted |
 | `maxDue` | 1000 | The most events that wait to be raised for one library: a look takes in what there is room for, oldest first, and holds its place above the rest (`due_full`); `photos::add` raises once without waiting there |
 

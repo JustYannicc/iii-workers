@@ -27,7 +27,8 @@ export const settings = defineSettings({
         Schema.isBetween({ maximum: 1000, minimum: 1 })
       ).annotate({
         description:
-          "Most pulls of one source in one sync; a source with more history goes on at the next sync.",
+          "How many batches of data one check takes from each source, leaving the rest for the next one.",
+        title: "Batches per check",
       }),
       20
     ),
@@ -36,14 +37,16 @@ export const settings = defineSettings({
         Schema.isBetween({ maximum: 10_000, minimum: 1 })
       ).annotate({
         description:
-          "How many samples or changes one page holds unless the caller says.",
+          "How many measurements or changes a list returns when a call does not say.",
+        title: "Results per page",
       }),
       1000
     ),
     priority: withDefault(
       Schema.Record(Schema.String, Schema.Array(Provider)).annotate({
         description:
-          "Per kind (or sleep, workout), the providers whose value a day takes, first wins; default for the rest. A provider not named comes last.",
+          "Which workers a day's value comes from, first choice first, listed under a measurement such as steps, under sleep, or under default for all the rest.",
+        title: "Preferred sources",
       }),
       DEFAULT_PRIORITY
     ),
@@ -52,7 +55,8 @@ export const settings = defineSettings({
         Schema.isBetween({ maximum: 900, minimum: 180 })
       ).annotate({
         description:
-          "How much sleep the person needs a night, in minutes; health::sleep::stats counts debt against it.",
+          "How much sleep you need a night, which your sleep debt is counted against.",
+        title: "Sleep needed per night (minutes)",
       }),
       480
     ),
@@ -60,7 +64,8 @@ export const settings = defineSettings({
       Schema.Int.check(Schema.isBetween({ maximum: 600, minimum: 0 })).annotate(
         {
           description:
-            "The most sleep debt one night of extra sleep can repay, in minutes.",
+            "The largest amount of sleep debt one long night can repay, with 0 meaning debt is never repaid.",
+          title: "Most debt repaid per night (minutes)",
         }
       ),
       60
@@ -70,7 +75,8 @@ export const settings = defineSettings({
         Schema.isBetween({ maximum: 1, minimum: 0 })
       ).annotate({
         description:
-          "How much of a night's extra sleep repays debt: 0.7 repays 42 of 60 extra minutes.",
+          "How much of a night's extra sleep repays your sleep debt, where 0.7 repays 42 of 60 extra minutes and 0 repays none.",
+        title: "Share of extra sleep that repays debt",
       }),
       0.7
     ),
@@ -79,7 +85,8 @@ export const settings = defineSettings({
         Schema.isBetween({ maximum: 10_080, minimum: 0 })
       ).annotate({
         description:
-          "How often each source is pulled, checked every 15 minutes; 0 stops the schedule.",
+          "How often to check each source for new data, with 0 stopping the checks.",
+        title: "Check interval (minutes)",
       }),
       60
     ),
@@ -88,7 +95,8 @@ export const settings = defineSettings({
         Schema.isPattern(/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)*$/u)
       ).annotate({
         description:
-          "The IANA time zone a record is taken to be in when it names no offset and no zone, such as Europe/Berlin.",
+          "The time zone used for new data that comes without one, such as Europe/Berlin.",
+        title: "Time zone",
       }),
       "UTC"
     ),

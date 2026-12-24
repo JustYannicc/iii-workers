@@ -35,11 +35,11 @@ Entry `default-google-health` in the default Compose namespace (`google-health` 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `requestsPerPull` | `30` | The most requests one pull, or one `google-health::origins::list`, sends to Google (1 to 250) |
-| `pageSize` | `1000` | Data points asked for in one request (100 to 5000); sleep and exercise come 25 at a time whatever it says. A pull stops before a page that could take its answer past 5000 records |
+| `pageSize` | `1000` | Data points asked for in one request (100 to 5000); sleep and exercise come 25 at a time whatever it says, heart-rate variability half as many. A pull stops before a page that could take its answer past 5000 records |
 | `rereadDays` | `3` | Recent days every pass reads again in full, a day at a time, and declares complete, so a change or deletion at Google reaches the layer (1 to 14) |
 | `lateDays` | `7` | Recent days a pass reads again once a day, for data a tracker or app uploads late (1 to 30) |
 | `rereadEveryMinutes` | `60` | While history is still being read, how often a pass reads the recent days again; once history is done, every pull does (0 to 1440) |
-| `backfillFrom` | `""` | The earliest day, `YYYY-MM-DD`, the pull reaches back to; empty for as far back as Google Health has data |
+| `backfillFrom` | `""` | The earliest day, `YYYY-MM-DD`, the pull reaches back to; empty for as far back as Google Health has data. The days of `rereadDays` and `lateDays` are read whatever it says. A type whose history is done is not read further back when this changes: `health::sources::forget provider=google-health` deletes what was handed in and the next sync starts over |
 
 ```json
 { "id": "default-google-health", "value": { "requestsPerPull": 60 } }

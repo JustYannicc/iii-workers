@@ -109,19 +109,22 @@ export const playsFromOwnStorage = defineRule({
     },
   ],
   functions: [PLAY_FROM_STORAGE],
-  functionsMean: `Which functions this rule checks; normally ${PLAY_FROM_STORAGE}, the only one it answers for. Take it out and the rule is not asked, so nothing plays from storage: home plays a stored file only on this rule's continue.`,
+  functionsMean: `Keep ${PLAY_FROM_STORAGE} here, the only function this rule decides, or no stored file plays at all.`,
+  modeMeans:
+    "on lets stored files play where the lists allow it, while watch only logs what this rule would say and off skips it, both stopping every stored file from playing.",
   id: "plays-from-own-storage",
   params: {
     buckets: listed(
-      "Buckets",
-      "Storage buckets whose files may be played without a person, by their exact name in iii's storage. Empty: none."
+      "Storage buckets",
+      "Let files from storage buckets with exactly these names play unasked on the listed players, with an empty list refusing them all."
     ),
     players: listed(
       "Players",
-      "Media players a stored file may be played on without a person, by home's ids (ha:media_player.kitchen), exactly; * does not work here. Every player of a call must be listed. Empty: none."
+      "Let stored files play unasked on players with exactly these ids, such as ha:media_player.kitchen, refusing a call that names any other player and every call when the list is empty."
     ),
   },
   title: "Play stored files on these players",
+  help: "Let files from the storage buckets you list play on the players you list without asking you, whoever asks, and refuse any other bucket or player.",
   sentence:
     "A file from one of these storage buckets may be played on these media players without a person, whoever asks; any other bucket or player is refused.",
 });

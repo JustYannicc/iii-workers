@@ -14,7 +14,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "An AWS account whose name has one of these words as a word of its own (set apart by anything but a letter or digit, or by a change of case, as in ShopProd) starts marked as production. A mark set by a person wins, whatever the name.",
+          "Mark an AWS account as production when its name has one of these as a separate word, unless you set the mark yourself.",
+        title: "Words that mark production",
       })
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed(["prod", "production"]))
@@ -24,7 +25,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How long a call to AWS's MCP server (a script, a read) may take before the worker stops waiting. A call that runs out may still have run in AWS, and says so.",
+          "How long to wait for one of AWS's own tools before giving up, though it may still finish at AWS.",
+        title: "AWS tool timeout (minutes)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
     check_every_hours: Schema.Int.check(
@@ -32,7 +34,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How often each sign-in's accounts and roles are read again from AWS, raising aws::on-accounts-changed for what changed.",
+          "How often to check AWS for changes to your accounts and roles.",
+        title: "Check interval (hours)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(6))),
   }),

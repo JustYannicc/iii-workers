@@ -76,7 +76,7 @@ The hook reads two fields of a call's arguments for this, `session_id` and `atta
 
 ## Limits on agents' calls
 
-`rateLimits` bounds how often agents may call a function, in either mode: entries of `{ functions, perMinute?, perDay? }`, `functions` a function id or a glob like `deny`'s; the first entry that matches a call is its limit.
+`rateLimits` bounds how often agents may call a function, in either mode: entries of `{ functions, perMinute?, perDay? }`, `functions` a function id or a glob like `deny`'s; the first entry that matches a call is its limit, and all functions one entry matches share its count.
 
 - A call counts when the guard lets it through, after every other rule has: one the guard refuses does not count, and one that then fails does. A call one limit refuses gives back what another counted.
 - The counts are per engine, kept in iii's state beside the person's choices (`rate/minute/<glob>` and `rate/day/<glob>`), so a restart of the guard keeps the day's count. A minute and a day are UTC: the day starts at 00:00 UTC.

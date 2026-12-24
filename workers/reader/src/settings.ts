@@ -21,48 +21,57 @@ export const settings = defineSettings({
       Schema.Finite.check(
         Schema.isBetween({ maximum: 60, minimum: 0 })
       ).annotate({
+        title: "Extra time in the browser (seconds)",
         description:
-          "How long a page gets in the browser after it loaded, for what its scripts fetch and draw.",
+          "How long to wait after a page has loaded in the browser, so that its scripts can finish drawing it.",
       }),
       3
     ),
     browserTimeoutSeconds: withDefault(
       positive.annotate({
-        description: "How long a page may take to render in the browser.",
+        title: "Browser timeout (seconds)",
+        description:
+          "How long to wait for a page to load in the browser before giving up on the browser.",
       }),
       45
     ),
     fetchTimeoutSeconds: withDefault(
       positive.annotate({
-        description: "How long a site may take to answer a plain request.",
+        title: "Site timeout (seconds)",
+        description:
+          "How long to wait for a site before giving up on a request.",
       }),
       30
     ),
     keepMostMb: withDefault(
       positive.annotate({
+        title: "Space for kept text (MiB)",
         description:
-          "The most the kept reads may take on disk, in MB. Past it, the oldest go first.",
+          "The largest amount of disk space kept text may use before the oldest is deleted.",
       }),
       1024
     ),
     keepMediaHours: withDefault(
       count.annotate({
+        title: "Video and audio text kept for (hours)",
         description:
-          "How long the text of a video or audio is kept. It does not change, so long is fine. 0 keeps nothing.",
+          "How long the text of a video or audio is kept before it is read again, with 0 keeping none.",
       }),
       8760
     ),
     keepPageHours: withDefault(
       count.annotate({
+        title: "Pages and documents kept for (hours)",
         description:
-          "How long the text of a page, PDF or document is kept before it is read again. 0 keeps nothing.",
+          "How long the text of a page, PDF or other document is kept before it is read again, with 0 keeping none.",
       }),
       24
     ),
     keepPostHours: withDefault(
       count.annotate({
+        title: "Posts kept for (hours)",
         description:
-          "How long a post and its thread are kept. Threads grow, so short. 0 keeps nothing.",
+          "How long a post on X and its thread are kept before they are read again, with 0 keeping none.",
       }),
       1
     ),
@@ -70,43 +79,49 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 2_000_000, minimum: 500 })
       ).annotate({
+        title: "Text per answer (characters)",
         description:
-          "Characters of text one answer returns when the caller does not say. The rest follows through next_offset.",
+          "How much text one answer holds when a call does not say, leaving the rest for the next call.",
       }),
       60_000
     ),
     maxDownloadMb: withDefault(
       positive.annotate({
+        title: "Largest page or file (MiB)",
         description:
-          "The largest page or file fetched, in megabytes. The web worker's own max_response_bytes also applies.",
+          "The largest page or file to fetch, with bigger documents refused and longer pages cut off.",
       }),
       40
     ),
     mediaSites: withDefault(
       Schema.Array(Schema.String).annotate({
+        title: "More video and audio sites",
         description:
-          "More sites whose links are video or audio, by host name, beside the built-in list.",
+          "More sites whose links are read as video or audio, each by its host name, such as example.com.",
       }),
       []
     ),
     minWords: withDefault(
       count.annotate({
+        title: "Shortest page without the browser (words)",
         description:
-          "A page with fewer words than this from a plain request is opened in the browser as well.",
+          "How many words a page must have, or it is also opened in the browser to look for more text.",
       }),
       120
     ),
     stealth: withDefault(
       Schema.Boolean.annotate({
+        title: "Hide that the browser is automated",
         description:
-          "When a site answers the browser with a bot check, try the browser worker's stealthy tier.",
+          "Try a page once more in a browser that hides that it is automated, when the normal browser is refused or finds too little text.",
       }),
       false
     ),
     useBrowser: withDefault(
       Schema.Boolean.annotate({
+        title: "Use the browser",
         description:
-          "Open pages that a plain request cannot read in the browser worker.",
+          "Open a page in the browser when a plain request is refused or finds too little text.",
       }),
       true
     ),
@@ -114,8 +129,9 @@ export const settings = defineSettings({
       Schema.Finite.check(
         Schema.isBetween({ maximum: 60, minimum: 0 })
       ).annotate({
+        title: "Wait before retrying a failure (seconds)",
         description:
-          "How long a failed read of a link is answered as it is, even to a caller that asks for a fresh one: fresh tries a failure again only once it is this old. At most 60, the least time a failure is remembered.",
+          "How long a failed read is answered from memory before a call that asks for a fresh read can try the link again.",
       }),
       30
     ),
@@ -123,8 +139,9 @@ export const settings = defineSettings({
       Schema.Finite.check(
         Schema.isBetween({ maximum: 3600, minimum: 0 })
       ).annotate({
+        title: "Longest wait for a result (seconds)",
         description:
-          "How long reader::read waits before answering with status working, when the caller does not say. Keep it under the callers' call timeout (30 seconds by default in iii).",
+          "How long a call waits for a link to be read before answering that it is still being worked on.",
       }),
       20
     ),

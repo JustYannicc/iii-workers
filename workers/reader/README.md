@@ -33,12 +33,12 @@ Every setting can be changed while the worker runs, with `configuration::set` on
 
 | Setting | Default | For |
 | --- | --- | --- |
-| `waitSeconds` | 20 | How long `reader::read` waits before answering `working` |
-| `maxChars` | 60000 | Characters one answer returns |
+| `waitSeconds` | 20 | How long `reader::read` waits before answering `working`, when it does not say. Keep it under the callers' call timeout (30 seconds by default in iii) |
+| `maxChars` | 60000 | Characters one answer returns when a call does not say; the rest follows through `next_offset` |
 | `keepPageHours`, `keepMediaHours`, `keepPostHours` | 24, 8760, 1 | How long a read is kept, by kind; 0 keeps nothing. The media worker keeps its transcripts too, by its own `keepTextHours` |
 | `keepMostMb` | 1024 | The most the kept reads may take on disk; past it the oldest go first, whenever a read is kept and in the hourly sweep |
 | `useBrowser` | true | Open pages a plain request cannot read in the browser |
-| `stealth` | false | Also try the browser worker's stealthy tier on a bot check |
+| `stealth` | false | Also try the browser worker's stealthy tier when its normal one is refused (a bot check, a sign-in page, an error) or gives fewer than `minWords` words; needs `useBrowser` |
 | `minWords` | 120 | Fewer words than this from a plain request sends the page to the browser; fewer still after that, and the answer warns |
 | `fetchTimeoutSeconds`, `browserTimeoutSeconds`, `browserSettleSeconds` | 30, 45, 3 | Time for a request, for a page to load, and for its scripts after that |
 | `maxDownloadMb` | 40 | The largest page or file fetched. The `web` worker's `max_response_bytes` (5 MiB by default) applies too: raise both for large PDFs |

@@ -66,9 +66,9 @@ export const historySettings = {
     Schema.isBetween({ minimum: 1024 * 1024, maximum: 32 * 1024 * 1024 })
   )
     .annotate({
-      title: "History page byte limit",
+      title: "History page size limit (bytes)",
       description:
-        "Maximum response bytes read from one Manager Plus history request before JSON parsing.",
+        "The largest answer read from Manager Plus in one history request.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(
@@ -81,7 +81,7 @@ export const historySettings = {
     .annotate({
       title: "History sync request limit",
       description:
-        "Maximum Manager Plus history requests in one sync, including event pages, counts and previews. The next sync resumes the saved cursor.",
+        "How many requests one history import sends to Manager Plus before the rest waits for the next import.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(
@@ -95,9 +95,9 @@ export const historySettings = {
     })
   )
     .annotate({
-      title: "History database size limit",
+      title: "History database size limit (bytes)",
       description:
-        "Maximum size of the gateway's history database and SQLite sidecar files. When exceeded, the oldest rows are pruned.",
+        "How much disk space the usage history can use before its oldest requests are deleted.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(

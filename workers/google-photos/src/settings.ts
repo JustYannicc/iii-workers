@@ -9,8 +9,9 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 50, minimum: 1 })
     )
       .annotate({
+        title: "Photos read at once",
         description:
-          "How many items google-photos::library-items::batch-get reads from Google at once. Each item is one request against the project's Library quota.",
+          "How many photos and videos are read from Google at the same time when a call asks for several.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
     exportBucket: Schema.NonEmptyString.annotate({
@@ -22,9 +23,9 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 4096, minimum: 1 })
     )
       .annotate({
-        title: "Largest Takeout file copied (MB)",
+        title: "Largest Takeout file copied (MiB)",
         description:
-          "The largest file of a Takeout archive one google-photos::exports::read call copies into storage, in MB. Each 4 MB is one ranged read through google-drive, one after another within the call, so a caller should wait at least a second for each 4 MB.",
+          "Refuse to copy files larger than this from a Takeout archive into storage.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(64))),
   }),

@@ -41,38 +41,62 @@ export const settings = defineSettings({
   description:
     "What exa::web::search, exa::web::answer and exa::pages::read do when the caller does not say, and the most pages one call may ask for.",
   schema: Schema.Struct({
-    answerModel: withDefault(AnswerModel, "exa"),
+    answerModel: withDefault(
+      AnswerModel.annotate({
+        title: "Answer model",
+        description:
+          "Choose what writes an answer when a call does not say: exa is quicker and cheaper, while exa-pro searches more widely.",
+      }),
+      "exa"
+    ),
     pagesMost: withDefault(
       resultCount.annotate({
-        description:
-          "The most pages one call may ask for, as search results or as pages to read. Exa charges for each, so a call asking more is refused before Exa is called.",
         title: "Most pages per call",
+        description:
+          "Refuse calls that ask for more search results or pages than this, since Exa charges for every page read and every search result past 10.",
       }),
       10
     ),
     pageCharacters: withDefault(
       characters.annotate({
+        title: "Text per page (characters)",
         description:
-          "Most characters of text exa::pages::read returns per page.",
+          "How much text of each page a call that reads pages gets before the rest is cut off.",
       }),
       20_000
     ),
     results: withDefault(
       resultCount.annotate({
+        title: "Search results",
         description:
-          "How many results a search returns when the call does not say, never more than Most pages per call.",
+          "How many pages a search returns when a call does not say, with Exa charging extra for each one past 10.",
       }),
       10
     ),
-    searchContents: withDefault(Contents, "highlights"),
+    searchContents: withDefault(
+      Contents.annotate({
+        title: "Text with search results",
+        description:
+          "Choose what each search result carries besides its title and address: none adds nothing, highlights the passages that fit best, and text the page's text.",
+      }),
+      "highlights"
+    ),
     searchTextCharacters: withDefault(
       characters.annotate({
+        title: "Text per search result (characters)",
         description:
-          "Most characters of text per result when a search asks for text.",
+          "How much text of each search result is returned before the rest is cut off, when a search asks for text.",
       }),
       4000
     ),
-    searchType: withDefault(SearchType, "auto"),
+    searchType: withDefault(
+      SearchType.annotate({
+        title: "Search type",
+        description:
+          "Choose how a search works: lite is the cheapest and fastest, auto balances quality and speed, while deep-lite and deep cost more, take several steps and also write a summary.",
+      }),
+      "auto"
+    ),
   }),
   // A call in the worker's first seconds must not run on a limit a person lowered.
   wait: "10 seconds",

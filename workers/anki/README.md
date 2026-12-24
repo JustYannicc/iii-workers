@@ -63,8 +63,8 @@ The worker reads that secret only inside its sync client and its sync server; no
 | `serve` | `false` | Run Anki's sync server for the account, on loopback by default (`ANKI_SERVE_LISTEN`), behind an HTTPS front that serves the account's address on a private network. Never on a public address: it speaks plain HTTP |
 | `syncEveryMinutes` | `10` | How often the worker syncs on its own; `0` only on demand and after writes |
 | `syncAfterWrites` | `true` | Sync within a minute after a write |
-| `checkEveryMinutes` | `5` | How often what is due is compared, for the events; `0` never |
-| `maxFileMegabytes` | `20` | The largest media file, import or export handed over in one call |
+| `checkEveryMinutes` | `5` | How often what is due is compared, for the events; `0` only after `anki::sync` and after each answer here |
+| `maxFileMegabytes` | `20` | The largest media file, import or export handed over in one call, in MiB (1,048,576 bytes); each travels through the engine as one message |
 
 ## What it covers
 

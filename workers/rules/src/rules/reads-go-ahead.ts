@@ -26,10 +26,13 @@ export const readsGoAhead = defineRule({
   ],
   functions: ["*"],
   functionsMean:
-    "Which functions this rule lets through when they only read; normally every one (*). Take a function out here to have even its reads asked.",
+    "Let only these functions run unasked when they say they only read, with * for any text, leaving all other reads to the remaining rules and defaults.",
+  modeMeans:
+    "on lets reads run unasked, while watch only logs them and off skips this rule, both leaving reads to the other rules and, if none answers, to the default for that caller.",
   id: "reads-go-ahead",
   params: {},
   title: "Reads go ahead",
+  help: "Let functions that say they only read run unasked, whoever calls them, unless another rule stops them.",
   sentence:
     "Anything that only reads goes ahead, whoever asks, unless another rule refuses or holds it. Only reads means the function marks itself read-only.",
 });

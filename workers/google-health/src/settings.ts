@@ -13,37 +13,43 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The earliest day (YYYY-MM-DD) google-health::health::pull reaches back to; empty for as far back as Google Health has data.",
+          "The earliest day to go back to when an account's history is first read, as YYYY-MM-DD, or empty for the whole history.",
+        title: "History start date",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     pageSize: between(100, 5000)
       .annotate({
         description:
-          "Data points asked for in one request. A pull answers at most 5000 records, so it stops before a page that could pass that; a type's day is declared complete only when all its pages fit in one answer. Sleep and exercise come 25 at a time whatever this says.",
+          "The largest number of readings a batch asks Google for in one request, except that sleep and workouts always come 25 at a time.",
+        title: "Readings per request",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
     lateDays: between(1, 30)
       .annotate({
         description:
-          "How many recent days google-health::health::pull reads again once a day, for data a tracker uploads late. Data that reaches Google Health more than this many days after the day it belongs to is not read.",
+          "How many recent days to read again once a day for data your tracker uploaded late, with anything uploaded later than that missed.",
+        title: "Days checked for late uploads",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(7))),
     rereadDays: between(1, 14)
       .annotate({
         description:
-          "How many recent days each pass of google-health::health::pull reads again in full, one day at a time, so changes and deletions at Google reach the health layer. The pull asks Google for no change notifications. A pass also reaches back to where the last one ended, however long ago.",
+          "How many recent days to read again in full, so what was changed or deleted in Google Health is changed or deleted here too.",
+        title: "Recent days read again",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))),
     rereadEveryMinutes: between(0, 1440)
       .annotate({
         description:
-          "While history is still being read, how often the recent days are read again; once history is done, every pull reads them.",
+          "How often recent days are read again while your history is still loading, with 0 doing it in every batch, which slows the history down.",
+        title: "Recent days interval (minutes)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
     requestsPerPull: between(1, 250)
       .annotate({
         description:
-          "Most requests to Google one google-health::health::pull or google-health::origins::list sends. Google allows 300 a minute per person by default, 150 for an app it has not verified.",
+          "How many requests one batch of data may send to Google, with more of them loading a long history sooner.",
+        title: "Requests per batch",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
   }),

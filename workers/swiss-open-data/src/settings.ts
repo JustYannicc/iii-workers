@@ -17,51 +17,60 @@ export const settings = defineSettings({
     cache_megabytes: count(1, 512)
       .annotate({
         description:
-          "How much memory answers kept for reuse may take. The least recently used go first.",
+          "How much memory recent answers may take, so a repeated question is answered without asking the service again.",
+        title: "Memory for recent answers (MiB)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(64))),
     client_name: Schema.NonEmptyString.annotate({
       description:
-        "The name the public services see in the User-Agent: what this software is.",
+        "The name public services see for this software when it asks them for data.",
+      title: "Name shown to public services",
     }).pipe(
       Schema.withDecodingDefaultKey(Effect.succeed("iii-swiss-open-data/0.1"))
     ),
     contact: Schema.String.annotate({
       description:
-        "How a public service's operator can reach whoever runs this worker, such as an email address or a web page, added to the User-Agent. Empty sends none.",
+        "The email address or web page where public services can reach you, sent to them with every request, or empty to send none.",
+      title: "Contact for service operators",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     language: Language.annotate({
       description:
-        "The language of names, titles and descriptions where a source has several: de, fr, it or en. A call's own language wins.",
+        "The language of names and texts when a call does not say: de for German, fr for French, it for Italian or en for English.",
+      title: "Language",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("en" as const))),
     most_download_megabytes: count(1, 64)
       .annotate({
         description:
-          "The largest file swiss-open-data::datasets::fetch downloads. Larger files fail with TooLarge and their size.",
+          "Refuse dataset files larger than this, or than the web worker's own limit when that is lower.",
+        title: "Largest download (MiB)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
     most_rows: count(1, 5000)
       .annotate({
         description:
-          "The most rows swiss-open-data::datasets::fetch returns in one call, whatever the call asks for. Page with offset.",
+          "How many rows of a dataset one answer can hold, even when a call asks for more.",
+        title: "Most rows per answer",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(500))),
     watch_disruptions_minutes: count(0, 1440)
       .annotate({
         description:
-          "How often SBB's disruptions are checked for swiss-open-data::on-disruption, in minutes. 0 stops watching. A check is one small request.",
+          "How often to check SBB for disruptions, with 0 stopping the checks.",
+        title: "Disruption check interval (minutes)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     watch_warnings_minutes: count(0, 1440)
       .annotate({
         description:
-          "How often MeteoSwiss's warnings are checked for swiss-open-data::on-warning, in minutes. 0 stops watching. A check downloads the whole Swiss feed, about 9 MB, so it is off unless set.",
+          "How often to check MeteoSwiss for weather warnings, downloading about 9 MB each time, with 0 stopping the checks.",
+        title: "Weather warning check interval (minutes)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
     requests_per_host: count(1, 16)
       .annotate({
         description:
-          "How many requests may be open to one public service at once. The rest wait their turn.",
+          "How many requests are open to one public service at the same time, with the rest waiting their turn.",
+        title: "Requests per service at once",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(4))),
   }),

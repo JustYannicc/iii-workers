@@ -62,40 +62,45 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 1440, minimum: 0 })
       ).annotate({
+        title: "Check interval (minutes)",
         description:
-          "Minutes between two looks for changes; 0 stops looking (luma::watch::check still runs when called). Luma allows 200 API requests a minute per calendar.",
+          "How often to check Luma for changes to events and guests, with 0 stopping the checks.",
       }),
       10
     ),
     eventAttempts: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
         {
+          title: "Delivery attempts",
           description:
-            "How many times a look raises a luma::on-change whose raise may have landed (it timed out) before it gives up on it and says gave_up; a raise the engine refused is raised again without bound.",
+            "Stop retrying a change after this many attempts with an uncertain result.",
         }
       ),
       5
     ),
     hostAccounts: withDefault(
       Schema.Array(Schema.NonEmptyString).annotate({
+        title: "Accounts to watch",
         description:
-          "Which connected Luma calendars (connect account names) to watch for guests and changes to their events. Empty: the default account, when one is connected.",
+          "The Luma Plus calendar accounts whose events and guests are checked for changes, or empty for the default account.",
       }),
       []
     ),
     quoteMinutes: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 120, minimum: 1 })).annotate(
         {
+          title: "Quote valid for (minutes)",
           description:
-            "How long a quote from luma::prepare holds before the action must be prepared again.",
+            "How long a quote can be used before you need a new one.",
         }
       ),
       15
     ),
     mostHostedEvents: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 0 })).annotate({
+        title: "Events checked for guests",
         description:
-          "How many events of each hosted calendar, running or to come, a look reads the guests of, soonest first.",
+          "How many current and coming events of each hosted calendar have their guests checked, soonest first, with 0 checking no guests.",
       }),
       20
     ),

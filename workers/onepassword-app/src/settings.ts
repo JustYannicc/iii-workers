@@ -8,7 +8,7 @@ export const settings = defineSettings({
     account: Schema.String.annotate({
       title: "1Password account",
       description:
-        "The account's name as the 1Password app shows it at the top of its sidebar. Leave empty to suggest no logins.",
+        "The account's name as the 1Password app shows it at the top of its sidebar, or empty to suggest no logins.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   }),
 });

@@ -35,11 +35,11 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 
 | Setting | Default | For |
 | --- | --- | --- |
-| `pageSize` | 20 | Items on one page of a list when the caller does not say |
-| `bucket`, `prefix` | `media`, `audible/` | Where copies go: `<bucket>/<prefix><account>/<marketplace>/<asin>/` |
-| `maxDownloadMb` | 4096 | The largest book copied |
+| `pageSize` | 20 | Items on one page of a list when the caller does not say; a library list over several marketplaces holds up to this many from each |
+| `bucket`, `prefix` | `media`, `audible/` | Where copies go: `<bucket>/<prefix>id/<account_id>/<marketplace>/<asin>/`. After a change, books copied before stay where they were and are copied again when asked for |
+| `maxDownloadMb` | 4096 | The largest book copied, in MiB (1,048,576 bytes) |
 | `waitSeconds` | 20 | How long `audible::book::download` waits before answering `working` |
-| `checkEveryMinutes` | 60 | How often the library, orders and wishlist are checked for events; 0 never |
+| `checkEveryMinutes` | 60 | How often the library, orders and wishlist are checked for events, on a five-minute schedule; 0 never |
 | `watchAccounts` | `[]` | The accounts checked, by name; empty checks the default account |
 | `eventAttempts` | 5 | Tries an event whose raise may have landed gets before the check gives it up (`gave_up`); a refused raise is tried without bound |
 | `reachHours` | 24 | How long the marketplaces an account reaches are remembered before they are asked again ([Accounts](#accounts)) |
