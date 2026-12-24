@@ -41,15 +41,16 @@ export const howLongIs = (input: {
     : `${inMinutes(input.hours)} hours`;
 
 /**
- * Where a request goes: to an approver only where the organisation set one, and else it is approved
- * by itself.
+ * Where a request goes: to an approver only where the organisation set one, and else it may be
+ * approved by itself, as Zoho says of some requests and implies of others.
  * https://help.zoho.com/portal/en/kb/people/administrator-guide/common-settings/articles/approvals-overview-use-cases
  * https://help.zoho.com/portal/en/kb/people/zoho-people-4-0/employee-handbook-zoho-people-4-0/employee-attendance/articles/zoho-people-employee-attendance
+ * https://help.zoho.com/portal/en/kb/people/employee-guide/employee-leave/articles/zoho-people-employee-leave
  */
 export const goesTo = (isBrief: boolean) =>
   isBrief
     ? "It goes to the approver, if any"
-    : "The approver gets it, or it counts at once where none is set";
+    : "The approver gets it, or it may count at once where none is set";
 
 /**
  * What cancelling a request may wait for, where the organisation has cancellations approved.

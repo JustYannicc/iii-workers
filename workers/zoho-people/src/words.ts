@@ -67,7 +67,7 @@ export const fitted = (
 
 /**
  * `fitted`, and in brief where the person would not be shown all of it: what follows from a call is
- * no reason to refuse it.
+ * no reason to refuse it. Whom it reaches is never what the brief one leaves out.
  */
 export const fittedOrBrief = (
   says: (most: number, isBrief: boolean) => string,

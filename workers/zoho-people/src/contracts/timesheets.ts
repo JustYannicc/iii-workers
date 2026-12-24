@@ -236,7 +236,7 @@ export const { contract: createTimesheet, describe: describeCreateTimesheet } =
             saying("described", input.description, most),
           ].join(
             ""
-          )}${isBrief ? "" : ", of the time not submitted yet"}, ${input.submit === true ? "and SEND it to the approver" : "as a draft"}`,
+          )}${isBrief ? "" : ", of the time not submitted yet"}, ${input.submit === true ? "and SEND it for approval" : "as a draft"}`,
         input.account
       ),
     output: Schema.Struct({ ids: Schema.Array(Id) }),
@@ -315,21 +315,51 @@ export const { contract: deleteTimesheet, describe: describeDeleteTimesheet } =
   });
 
 const Decision = Schema.Literals(["approved", "rejected"]);
+interface Decided {
+  readonly decision: typeof Decision.Type;
+  readonly time_logs?:
+    | readonly {
+        readonly date: string;
+        readonly decision: typeof Decision.Type;
+        readonly id: string;
+        readonly job_name: string;
+      }[]
+    | undefined;
+}
 
 /**
  * What a decision leaves to others: it is that of one level of approvers, unless Zoho is told
- * otherwise, and a rejected timesheet has to be sent again.
+ * otherwise, and what is rejected, whole or a time log of it, has to be sent again.
  * https://www.zoho.com/people/api/timesheet/approve-timesheets.html
  * https://help.zoho.com/portal/en/kb/people/administrator-guide/timesheets/settings/articles/timesheets-settings
  */
-const decided = (decision: typeof Decision.Type, isBrief: boolean) => {
-  if (decision === "rejected") {
-    return "They have to send it again";
+const decided = (
+  { decision, time_logs: logs = [] }: Decided,
+  isBrief: boolean
+) => {
+  const pay = isBrief ? "" : "; pay may depend on it";
+  if (decision === "approved") {
+    return `${isBrief ? "Later approvers may still decide" : "Later approvers, if any, still decide"}${pay}`;
   }
-  return isBrief
-    ? "Later approvers may still decide"
-    : "Later approvers, if any, still decide; pay may depend on it";
+  const isAll = logs.every((log) => log.decision === "rejected");
+  return `They have to send ${isAll ? "it" : "the rejected time"} again${pay}`;
 };
+
+/** The time logs decided on their own, those of one decision together. */
+const apart = ({ decision: rest, time_logs: logs = [] }: Decided) =>
+  Decision.literals
+    .map((decision) => ({
+      decision,
+      ones: logs
+        .filter((log) => log.decision === decision)
+        .map((log) => `${log.date} ${called(log.job_name, log.id)}`),
+    }))
+    .filter(({ ones }) => ones.length > 0)
+    .map(
+      ({ decision, ones }) =>
+        `, but ${decision}${rest === "approved" && decision === "rejected" ? ", to be sent again" : ""}: ${ones.join(", ")}`
+    )
+    .join("");
 
 export const { contract: decideTimesheet, describe: describeDecideTimesheet } =
   asking({
@@ -365,16 +395,7 @@ export const { contract: decideTimesheet, describe: describeDecideTimesheet } =
     line: (input) =>
       fittedOrBrief(
         (most, isBrief) =>
-          `${input.decision === "approved" ? "APPROVE" : "REJECT"} the timesheet ${called(input.name, input.id)} of ${forWhom(input.employee)}, ${days(input)}${(
-            input.time_logs ?? []
-          )
-            .map(
-              (log) =>
-                `, but ${log.decision}: ${log.date} ${called(log.job_name, log.id)}`
-            )
-            .join(
-              ""
-            )}${saying("comment", input.comment, most)}. ${decided(input.decision, isBrief)}`,
+          `${input.decision === "approved" ? "APPROVE" : "REJECT"} the timesheet ${called(input.name, input.id)} of ${forWhom(input.employee)}, ${days(input)}${apart(input)}${saying("comment", input.comment, most)}. ${decided(input, isBrief)}`,
         input.account
       ),
     output: Schema.Struct({ id: Id }),
