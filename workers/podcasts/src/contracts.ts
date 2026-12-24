@@ -19,6 +19,7 @@ export {
   NoSuchEpisode,
   NoSuchFeed,
   onEpisode,
+  onFeedsChange,
   PrivateAddress,
   refresh,
   remove,

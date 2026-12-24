@@ -18,6 +18,8 @@ export const FeedProblem = Schema.Literals([
   "nothing_to_play",
   "address_missing",
   "secrets_unavailable",
+  "not_kept",
+  "same_show",
 ]);
 export type FeedProblem = typeof FeedProblem.Type;
 
@@ -29,9 +31,11 @@ const WORDS = {
   busy: "the host asked to be left alone for a while",
   gone: "the host says the feed is gone for good",
   not_a_feed: "what the host sent is not a podcast feed",
+  not_kept: "what it sent could not be kept just now",
   not_found: "there is no feed at that address",
   nothing_to_play: "the feed has no episode with audio or video",
   refused: "the host refused the request",
+  same_show: "the same show is followed already under another address",
   secrets_unavailable: "its private address could not be read or kept just now",
   sign_in_refused: "the host did not accept the address's key or password",
   timeout: "the host did not answer in time",

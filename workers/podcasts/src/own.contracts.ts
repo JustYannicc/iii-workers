@@ -105,6 +105,11 @@ export const follow = defineFunction({
   output: Feed,
 });
 
+const open = optional(
+  Schema.Boolean,
+  "True when anybody can have this address. It is kept secret, and the links in the feed with it, unless this is true."
+);
+
 // The page's own way in, where the person types the address: a call from anywhere else would have
 // put a private one into a chat or another worker's traces first.
 export const add = defineFunction({
@@ -113,9 +118,12 @@ export const add = defineFunction({
     "Follows a feed whose address the person typed on the Podcasts page, private ones included, with its user name and password when it asks for them.",
   error: Schema.Union([AlreadyFollowed, FeedRefused, StoreUnavailable]),
   id: "podcasts::feeds::add",
+  // Its input holds an address that may be the person's key: nobody observes it.
+  observable: false,
   input: Schema.Struct({
     address: Schema.NonEmptyString,
     password: Schema.optionalKey(Schema.String),
+    public: open,
     username: Schema.optionalKey(Schema.String),
   }),
   onBehalf: "nobody_else",
@@ -129,10 +137,13 @@ export const move = defineFunction({
     "Reads a followed feed from another address from now on, such as a paid show's new private one. Its episodes and where the person is in them stay.",
   error: Reading,
   id: "podcasts::feeds::move",
+  // Its input holds an address that may be the person's key: nobody observes it.
+  observable: false,
   input: Schema.Struct({
     address: Schema.NonEmptyString,
     id: FeedId,
     password: Schema.optionalKey(Schema.String),
+    public: open,
     username: Schema.optionalKey(Schema.String),
   }),
   onBehalf: "nobody_else",
@@ -146,6 +157,8 @@ export const importFeeds = defineFunction({
     "Follows every feed of an OPML file, the list podcast apps export. Each is read within minutes; its old episodes are not reported as new.",
   error: Schema.Union([FeedRefused, StoreUnavailable]),
   id: "podcasts::feeds::import",
+  // Its input holds an address that may be the person's key: nobody observes it.
+  observable: false,
   input: Schema.Struct({
     opml: Schema.NonEmptyString.check(Schema.isMaxLength(5_000_000)),
   }),
@@ -297,5 +310,19 @@ export const onEpisode = defineFunction({
   id: "podcasts::on-episode",
   input: NewEpisode,
   output: NewEpisode,
+  private: true,
+});
+
+const FeedsChange = Schema.Struct({
+  change: Schema.Literals(["added", "moved", "imported"]),
+});
+export type FeedsChange = typeof FeedsChange.Type;
+
+export const onFeedsChange = defineFunction({
+  description:
+    "Raised when feeds were added, moved or imported on the Podcasts page, whose functions nobody can observe since they take private addresses. It says only which. Observe it to read podcasts::feeds::list again; never call it.",
+  id: "podcasts::on-feeds-change",
+  input: FeedsChange,
+  output: FeedsChange,
   private: true,
 });

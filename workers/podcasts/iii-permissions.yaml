@@ -12,8 +12,9 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!podcasts::on-config-change"
-  # The event: observed, never called; only podcasts raises it.
+  # The events: observed, never called; only podcasts raises them.
   - "!podcasts::on-episode"
+  - "!podcasts::on-feeds-change"
   # The page's own: it refuses every other caller too.
   - "!podcasts::feeds::add"
   - "!podcasts::feeds::move"

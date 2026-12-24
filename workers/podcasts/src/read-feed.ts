@@ -126,20 +126,70 @@ const webAddress = (value: string | undefined, base: string) => {
     : undefined;
 };
 
+/** A whole number an answer can carry; a feed can write any. */
+const safe = (value: number) =>
+  Number.isSafeInteger(value) ? value : undefined;
+
 const whole = (value: number | undefined) =>
   value !== undefined && Number.isFinite(value) && value > 0
-    ? Math.round(value)
+    ? safe(Math.round(value))
     : undefined;
 
-/** Text without its markup, for a title or a summary a person reads. */
+/**
+ * The start of a text, cut between two words: a key cut in half would no longer be known for one
+ * where keys are taken out (episode-row.ts).
+ */
+const cut = (text: string, most: number) => {
+  if (text.length <= most) {
+    return text;
+  }
+  let end = most;
+  while (end > 0 && !/\s/u.test(text.charAt(end))) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};
+
+/**
+ * Text without its markup, for a title or a summary a person reads. Cut before its markup is looked
+ * for, so a feed cannot make that long, and never left with half a character, which the database
+ * worker does not answer.
+ */
 const plain = (value: string | undefined, most: number) =>
-  (value ?? "")
-    .replaceAll(/<(?:br|\/p|\/li|\/div)\b[^>]*>/giu, "\n")
-    .replaceAll(/<[^>]*>/gu, "")
-    .replaceAll(/[^\S\n]+/gu, " ")
-    .replaceAll(/\s*\n\s*/gu, "\n")
-    .trim()
-    .slice(0, most);
+  cut(
+    cut(value ?? "", most * 5)
+      .replaceAll(/<(?:br|\/p|\/li|\/div)\b[^<>]*>/giu, "\n")
+      .replaceAll(/<[^<>]*>/gu, "")
+      .replaceAll(/[^\S\n]+/gu, " ")
+      .replaceAll(/ ?\n[ \n]*/gu, "\n")
+      .trim(),
+    most
+  ).toWellFormed();
+
+/** One of the words a field may hold; anything else a feed writes there is left out. */
+const oneOf = (value: string | undefined, words: ReadonlySet<string>) => {
+  const said = value?.trim().toLowerCase() ?? "";
+  return words.has(said) ? said : undefined;
+};
+const EPISODE_TYPES = new Set(["full", "trailer", "bonus"]);
+/** What the Podcasting 2.0 medium tag may say, lists of them left aside. */
+const MEDIUMS = new Set([
+  "audiobook",
+  "blog",
+  "course",
+  "film",
+  "music",
+  "newsletter",
+  "podcast",
+  "video",
+]);
+
+const languageOf = (value: string | undefined) =>
+  /^[a-z]{2,3}(?:-[a-z0-9]{2,4}){0,2}$/iu.exec(value?.trim() ?? "")?.at(0);
+const typeOf = (value: string | undefined) =>
+  /^[a-z]{1,12}\/[a-z0-9.+-]{1,40}/u
+    .exec(value?.trim().toLowerCase() ?? "")
+    ?.at(0);
 
 const EXTENSION = /\.(?<ext>[a-z0-9]{2,4})$/iu;
 
@@ -152,7 +202,7 @@ const mediumOf = (
     return undefined;
   }
   const extension = EXTENSION.exec(new URL(address).pathname)?.groups?.ext;
-  const said = type?.split(";")[0]?.trim().toLowerCase() ?? "";
+  const said = typeOf(type) ?? "";
   // Many feeds name no type, or a generic one: the file's own ending says it then.
   const real = /^(?:audio|video)\//u.test(said)
     ? said
@@ -176,7 +226,11 @@ const linkedOf = (
   const url = webAddress(linked?.url, base);
   return url === undefined
     ? undefined
-    : { language: linked?.language, type: linked?.type?.trim() ?? "", url };
+    : {
+        language: languageOf(linked?.language),
+        type: typeOf(linked?.type) ?? "",
+        url,
+      };
 };
 
 /** An address without what a host changes in it from one day to the next. */
@@ -198,7 +252,7 @@ const episodeOf = (found: Found, base: string): ReadEpisode | undefined => {
   return {
     chapters: linkedOf(found.chapters, base),
     durationSeconds: whole(found.durationSeconds),
-    guid: guid === "" ? withoutQuery(first.url) : guid,
+    guid,
     image: webAddress(found.image, base),
     media: [first, ...others],
     number: whole(found.number),
@@ -209,9 +263,30 @@ const episodeOf = (found: Found, base: string): ReadEpisode | undefined => {
     transcripts: (found.transcripts ?? []).flatMap(
       (each) => linkedOf(each, base) ?? []
     ),
-    type: found.type?.toLowerCase(),
+    type: oneOf(found.type, EPISODE_TYPES),
     website: webAddress(found.website, base),
   };
+};
+
+/**
+ * Episodes without an id of their own are known by their recording's address, whose query a host
+ * may change each day; only where that leaves two alike does the query count.
+ */
+const named = (episodes: readonly ReadEpisode[]) => {
+  const paths = new Map<string, number>();
+  for (const { guid, media } of episodes) {
+    if (guid === "") {
+      const path = withoutQuery(media[0].url);
+      paths.set(path, (paths.get(path) ?? 0) + 1);
+    }
+  }
+  return episodes.map((episode) => {
+    const [{ url }] = episode.media;
+    const path = withoutQuery(url);
+    return episode.guid === ""
+      ? { ...episode, guid: paths.get(path) === 1 ? path : url }
+      : episode;
+  });
 };
 
 /** The recording itself, then the feed's other forms of it: a video, a smaller file. */
@@ -287,19 +362,21 @@ const fromJsonItem = (item: JsonItem): Found => ({
 const newestFirst = (a: ReadEpisode, b: ReadEpisode) =>
   (b.publishedMs ?? 0) - (a.publishedMs ?? 0);
 
+/** Most episodes kept of one feed, its newest: more than a daily show makes in 25 years. */
+const MOST_EPISODES = 10_000;
+
 const collected = (found: readonly Found[], base: string) => {
   const seen = new Set<string>();
-  const episodes = found.flatMap((each) => {
-    const episode = episodeOf(each, base);
-    if (episode === undefined || seen.has(episode.guid)) {
-      return [];
-    }
-    seen.add(episode.guid);
-    return [episode];
+  const episodes = named(
+    found.flatMap((each) => episodeOf(each, base) ?? [])
+  ).filter(({ guid }) => {
+    const first = !seen.has(guid);
+    seen.add(guid);
+    return first;
   });
   return {
-    episodes: episodes.toSorted(newestFirst),
-    skipped: found.length - episodes.length,
+    episodes: episodes.toSorted(newestFirst).slice(0, MOST_EPISODES),
+    skipped: found.length - Math.min(episodes.length, MOST_EPISODES),
   };
 };
 
@@ -311,12 +388,12 @@ const fromRss = (feed: Of<"rss">, base: string): ReadFeed => {
   const guid = podcast.guid?.trim().toLowerCase() ?? "";
   return {
     ...collected((feed.items ?? []).map(fromRssItem), base),
-    author: itunes.author,
+    author: plain(itunes.author, MOST_TITLE),
     description: plain(feed.description, MOST_SUMMARY),
     guid: UUID.test(guid) ? guid : undefined,
     image: webAddress(itunes.image ?? feed.image?.url, base),
-    language: feed.language,
-    medium: podcast.medium?.trim().toLowerCase() ?? PODCAST,
+    language: languageOf(feed.language),
+    medium: oneOf(podcast.medium, MEDIUMS) ?? PODCAST,
     movedTo: webAddress(itunes.newFeedUrl, base),
     self: webAddress(
       feed.atom?.links?.find(({ rel }) => rel === "self")?.href,
@@ -329,7 +406,7 @@ const fromRss = (feed: Of<"rss">, base: string): ReadFeed => {
 
 const fromAtom = (feed: Of<"atom">, base: string): ReadFeed => ({
   ...collected((feed.entries ?? []).map(fromAtomEntry), base),
-  author: feed.authors?.[0]?.name,
+  author: plain(feed.authors?.[0]?.name, MOST_TITLE),
   description: plain(feed.subtitle?.value, MOST_SUMMARY),
   image: webAddress(feed.logo ?? feed.icon, base),
   medium: PODCAST,
@@ -339,10 +416,10 @@ const fromAtom = (feed: Of<"atom">, base: string): ReadFeed => ({
 
 const fromJson = (feed: Of<"json">, base: string): ReadFeed => ({
   ...collected((feed.items ?? []).map(fromJsonItem), base),
-  author: feed.authors?.[0]?.name,
+  author: plain(feed.authors?.[0]?.name, MOST_TITLE),
   description: plain(feed.description, MOST_SUMMARY),
   image: webAddress(feed.icon ?? feed.favicon, base),
-  language: feed.language,
+  language: languageOf(feed.language),
   medium: PODCAST,
   title: plain(feed.title, MOST_TITLE),
   website: webAddress(feed.home_page_url, base),

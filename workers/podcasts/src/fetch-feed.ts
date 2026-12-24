@@ -11,6 +11,7 @@ import { Context, Effect, Layer, Redacted, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
+import { siteOf } from "./addresses.ts";
 import { FeedRefused } from "./errors.ts";
 import type { FeedProblem } from "./errors.ts";
 
@@ -164,7 +165,7 @@ const make = Effect.gen(function* makeFetcher() {
       let url = new URL(address.url);
       let forGood = true;
       for (let hop = 0; hop <= MAX_HOPS; hop += 1) {
-        const host = url.hostname;
+        const host = siteOf(url.href);
         yield* checkAddress(url, privateAllowed).pipe(
           Effect.mapError(
             ({ reason }) =>
@@ -208,7 +209,7 @@ const make = Effect.gen(function* makeFetcher() {
         } as const;
       }
       return yield* new FeedRefused({
-        host: url.hostname,
+        host: siteOf(url.href),
         reason: "unreachable",
       });
     });
@@ -216,7 +217,7 @@ const make = Effect.gen(function* makeFetcher() {
   return Fetcher.of({
     fetch: (redacted, { mostBytes, seconds }, validators = {}) => {
       const address = Redacted.value(redacted);
-      const host = new URL(address.url).hostname;
+      const host = siteOf(address.url);
       return follow(address, mostBytes, validators).pipe(
         Effect.scoped,
         // What the client says of a failure holds the request, and so the address: only that it
