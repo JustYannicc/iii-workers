@@ -114,7 +114,7 @@ test("connect::request-secret answers a client only its owner uses for its owner
   assert.deepEqual(exit.value, ONLY_OWNER);
 });
 
-test("a client without read_by is sent for and checked for any caller, as before", async () => {
+test("a client without read_by is sent for when its own worker asks, and checked for any caller", async () => {
   const { run } = await world(sharedFleet);
   const exit = await run(
     Effect.all({
@@ -126,8 +126,9 @@ test("a client without read_by is sent for and checked for any caller, as before
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, {
     check: ANYONE,
-    download: ANYONE,
-    plain: ANYONE,
+    // A test runs a handler outside any invocation as connect itself (harness.ts).
+    download: { ...ONLY_OWNER, outside: "ok" },
+    plain: { ...ONLY_OWNER, outside: "ok" },
   });
 });
 
