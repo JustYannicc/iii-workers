@@ -1,12 +1,19 @@
 // The lines that name people, whole, as the person approving reads them. The contracts hold a call
-// to them, and to the name of a board that others lose: one the gate would cut off is refused. The person may be asked about it
-// before that, so its line says that it will be.
+// to them, to the name of a board that others lose and to where a link leads: one the gate would cut
+// off is refused. The person may be asked about it before that, so its line says that it will be.
 import { Schema } from "effect";
 
 import { mentionsIn } from "./mentions.ts";
-import { SEERS, seenBy } from "./visibility.ts";
+import { seenAs, SEERS, seenBy } from "./visibility.ts";
 import type { Audience, Seen } from "./visibility.ts";
-import { addressSaid, fitted, isShown, quoted, whole } from "./words.ts";
+import {
+  addressSaid,
+  fitted,
+  isShown,
+  linkSaid,
+  quoted,
+  whole,
+} from "./words.ts";
 
 /** Refuses a call whose line would not show everyone it names, or what else it never cuts. */
 export const showsWhole = <I>(
@@ -61,6 +68,24 @@ export const cardOf = (
 ) =>
   `the Trello card ${quoted(card_name, most)} of the board ${quoted(board_name, most)}`;
 
+/**
+ * Attaching a link, where it leads always whole to its host. Trello tells whoever watches the card, its
+ * list or its board (`receiving-trello-notifications`).
+ */
+export const attachLine = ({
+  account,
+  name,
+  url,
+  ...card
+}: Audience &
+  OnCard & { readonly name?: string | undefined; readonly url: string }) =>
+  fitted(
+    (most) =>
+      `Attach the link ${linkSaid(url, most)}${name === undefined ? "" : `, called ${quoted(name, most)},`} to ${cardOf(card, most)}: ${seenAs(seenBy(card), "it")}, all watchers are told`,
+    account,
+    card.card_id
+  );
+
 /** What a call changes, as the person reads it, only what was given: `rename it to "Home"`. */
 export const listing = (...parts: readonly (string | false | undefined)[]) =>
   parts.filter((part) => part !== undefined && part !== false).join(", ");
@@ -114,7 +139,7 @@ export const removeMemberLine = ({
 }: OnBoard & { readonly username: string }) =>
   fitted(
     (most) =>
-      `Take the Trello member ${whole(username)} off the Trello board ${quoted(board_name, most)} and all its cards, with the automations they made there: a private board closes to them`,
+      `Take the Trello member ${whole(username)} off the Trello board ${quoted(board_name, most)} and all its cards, with their automations there: a private board closes to them, unless an admin of its paid Workspace`,
     account,
     board_id
   );
@@ -208,7 +233,9 @@ const toldOf = ({
 /** Whom an item is taken from and given to. */
 const handed = (from: string | undefined, to: string | undefined) => {
   if (from === undefined) {
-    return to === undefined ? undefined : `give it to ${whole(to)}`;
+    return to === undefined
+      ? "leave it with nobody"
+      : `give it to ${whole(to)}`;
   }
   return to === undefined
     ? `take it from ${whole(from)}`
@@ -246,7 +273,8 @@ export const checkItemLine = ({
     fitted(
       (most) =>
         `Trello check item ${quoted(name_now, most)}, card ${quoted(card.card_name, most)}, board ${quoted(card.board_name, most)}: ${listing(
-          handed(username_now ?? undefined, username ?? undefined),
+          username !== undefined &&
+            handed(username_now ?? undefined, username ?? undefined),
           name !== undefined && `reword it to ${quoted(name, most)}`,
           due !== undefined && (due === null ? "no date" : `due ${whole(due)}`)
         )}${who === "" ? "" : `. ${who}`}`,
@@ -305,7 +333,7 @@ export const rewordCommentLine = ({
 const toldOfComment = (text: string, watchers: string) => {
   const named = mentioned(text);
   const only = named.some((one) => one.startsWith("@"))
-    ? " (the named if they can see the board)"
+    ? " (those not on the board maybe not)"
     : "";
   const line = `${andLast([...named, watchers])} are told${only}`;
   return `${line.charAt(0).toUpperCase()}${line.slice(1)}`;
@@ -316,7 +344,7 @@ export const commentLine = ({
   text,
   ...card
 }: Audience & OnCard & { readonly text: string }) => {
-  const lines = ["watchers of the card, list or board", "its watchers"].map(
+  const lines = ["watchers of the card, list or board", "all watchers"].map(
     (watchers) =>
       fitted(
         (most) =>

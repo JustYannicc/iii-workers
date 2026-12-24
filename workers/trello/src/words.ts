@@ -35,6 +35,10 @@ export const quoted = (words: string, most: number) => {
     }
     start += segment;
   }
+  // A link is cut after its host or before it.
+  if (/^[^\s/?#]/u.test(words.slice(start.length))) {
+    start = start.replace(/https?:\/\/[^\s/?#]*$/iu, "");
+  }
   return whole(`${start}…`);
 };
 
@@ -53,9 +57,15 @@ const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
 /** An address the person judges by, whole, with what is odd about it in words behind it. */
 export const addressSaid = (words: string, most: number) =>
   atLength(address(words), most);
-/** The same of a link, whose path may be cut; its host never is. */
+/** A name, and a password, before the host of a link. */
+const NAMED = /^(?<scheme>https?:\/\/)[^/\\?#]*@/iu;
+/**
+ * The same of a link: where it leads. Its path may be cut, its scheme and host never are, since the start
+ * of a host reads as another one. A name before an @ is no host and could pass for one, so only its place
+ * is shown.
+ */
 export const linkSaid = (url: string, most: number) =>
-  atLength(cutAddress(url), most);
+  atLength(cutAddress(url.replace(NAMED, "$<scheme>…@")), most);
 
 /** Whether the gate shows all of a line. */
 export const isShown = (line: string) => line.length <= SHOWN;

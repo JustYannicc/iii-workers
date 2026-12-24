@@ -18,6 +18,7 @@ import {
   optional,
   seenBy,
 } from "./fields.ts";
+import { attachLine, showsWhole } from "./lines.ts";
 import { Attachment } from "./shapes.ts";
 
 export const listAttachments = defineFunction({
@@ -34,17 +35,28 @@ const link = {
     Schema.NonEmptyString.check(Schema.isMaxLength(256)),
     "What the link is called on the card; its address unless given."
   ),
-  url: Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u)).annotate({
+  url: Schema.String.check(
+    Schema.isPattern(/^https?:\/\/\S+$/u),
+    Schema.makeFilter((url) => URL.canParse(url) || "it is no web address")
+  ).annotate({
     description: "The whole web address, its http or https included.",
   }),
 };
 
+/** What it takes, whether or not its line can show where the link leads. */
+const LinkInput = Schema.Struct({ ...onCard, ...link, ...seenBy });
+
 export const createAttachment = defineFunction({
   approvalDescribe: describeId({ id: "trello::attachments::create" }),
-  description: `Attaches a link to a Trello card, for everyone who sees the board; Trello tells whoever watches the card. ${ASKS} On a private board only the person can see, trello::attachments::create-on-own-board does it without asking.`,
+  description: `Attaches a link to a Trello card, for everyone who sees the board; Trello tells whoever watches the card, its list or its board. ${ASKS} On a private board only the person can see, trello::attachments::create-on-own-board does it without asking.`,
   error: ChangeFailure,
   id: "trello::attachments::create",
-  input: Schema.Struct({ ...onCard, ...link, ...seenBy }),
+  input: LinkInput.check(
+    showsWhole(
+      attachLine,
+      "the link's host is too long for the person to read whole, so they attach this one in Trello"
+    )
+  ),
   onBehalf: "sends",
   output: Attachment,
 });
@@ -75,5 +87,8 @@ export const deleteAttachment = defineFunction({
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeCreateAttachment = describeContract(createAttachment);
+export const describeCreateAttachment = describeContract({
+  ...createAttachment,
+  input: LinkInput,
+});
 export const describeDeleteAttachment = describeContract(deleteAttachment);

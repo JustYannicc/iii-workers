@@ -116,7 +116,7 @@ const visibility_now = Visibility.annotate({
 
 export const setBoardVisibility = defineFunction({
   approvalDescribe: describeId({ id: SET_VISIBILITY }),
-  description: `Sets who sees a Trello board: its members, its whole Workspace, or anyone on the internet. The Workspace may also join and change a board it sees, unless the board's settings forbid it; on a public one whoever uses Trello may comment and vote, as its settings say, and its files open without an account. ${ASKS} For a board in a Workspace: ${LATER_RIGHT}`,
+  description: `Sets who sees a Trello board: its members, its whole Workspace, or anyone on the internet. The Workspace may also join and change a board it sees, unless the board's settings forbid it; on a public one whoever uses Trello may comment and vote, as its settings say, and its files open without an account; its Workspace may still join and change it. ${ASKS} For a board in a Workspace: ${LATER_RIGHT}`,
   error: ChangeFailure,
   id: SET_VISIBILITY,
   input: Schema.Struct({
@@ -178,7 +178,7 @@ export const reopenBoard = defineFunction({
 
 export const moveBoard = defineFunction({
   approvalDescribe: describeId({ id: MOVE }),
-  description: `Moves a Trello board to another Workspace the person is in too; Trello lets only its admins do that. Its people become guests there, and count towards the 10 of a free Workspace, above which every board there can only be looked at. What the new Workspace's plan lacks, such as custom fields, cannot be used there. ${GUESTS} ${ASKS} ${LATER_RIGHT}`,
+  description: `Moves a Trello board to another Workspace the person is in too; Trello lets only its admins do that. Those of its people who are not in that Workspace become guests there, and count towards the 10 of a free Workspace, above which every board there can only be looked at. What the new Workspace's plan lacks, such as custom fields, cannot be used there. ${GUESTS} ${ASKS} ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, GuestsAffected]),
   id: MOVE,
   input: Schema.Struct({
@@ -248,7 +248,7 @@ const InviteInput = Schema.Struct({
   ),
   role: optional(
     Role,
-    "What they may do: normal (change cards, and add or remove people unless the board leaves that to its admins; unless given), observer (look, and comment where the board allows it; only in a Premium Workspace) or admin (everything, other members included)."
+    "What they may do: normal (change cards, and add or remove people unless the board leaves that to its admins; unless given), observer (look, and comment where the board allows it; only in a Premium or Enterprise Workspace) or admin (everything, other members included)."
   ),
   username: optional(
     Username,
@@ -264,7 +264,7 @@ const InviteInput = Schema.Struct({
 
 export const invite = defineFunction({
   approvalDescribe: describeId({ id: "trello::board-members::invite" }),
-  description: `Invites someone to a Trello board, by email or by their Trello username: they are told, and can see the whole board; an address without a Trello account is mailed an invitation to make one. Trello makes an admin of the Workspace an admin of the board. By username, someone who is on the board already is refused with AlreadyOnBoard; by email Trello gives no way to tell beforehand, so theirs would change to the role given. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
+  description: `Invites someone to a Trello board, by email or by their Trello username: they are told, and can see the whole board; an address without a Trello account is mailed an invitation to make one. Trello makes an admin of the Workspace an admin of the board by default. By username, someone who is on the board already is refused with AlreadyOnBoard; by email Trello gives no way to tell beforehand, so theirs would change to the role given. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, AlreadyOnBoard]),
   id: "trello::board-members::invite",
   input: InviteInput.check(showsWhole(inviteLine)),
@@ -294,7 +294,7 @@ const RemoveInput = Schema.Struct({
 
 export const removeBoardMember = defineFunction({
   approvalDescribe: describeId({ id: "trello::board-members::remove" }),
-  description: `Takes someone off a Trello board, by their Trello username, and off every card there; the automations they made there go, their comments stay. A private board closes to them. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
+  description: `Takes someone off a Trello board, by their Trello username, and off every card there; the automations they made there go, their comments stay. A private board closes to them, unless they are an admin of its paid Workspace. It runs only after the person approves exactly this call. ${LATER_RIGHT}`,
   error: SendFailure,
   id: "trello::board-members::remove",
   input: RemoveInput.check(showsWhole(removeMemberLine)),
