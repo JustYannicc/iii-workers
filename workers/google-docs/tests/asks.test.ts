@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { given, UnexpectedAnswer } from "connect/service";
 import { withConnect } from "connect/testing";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { NotWhatWasApproved } from "google-suite/asking";
 import { call } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -225,7 +225,20 @@ const cases: readonly Case[] = [
     samples: {
       ...document,
       action: [{ action: "REOPEN" }, { action: undefined }],
-      assignee_email: [{ action: undefined, assignee_email: ADA }],
+      assigned_now: [
+        {
+          action: undefined,
+          assigned_now: "cy@example.com",
+          assignee_email: ADA,
+        },
+      ],
+      assignee_email: [
+        {
+          action: undefined,
+          assigned_now: "bo@example.com",
+          assignee_email: ADA,
+        },
+      ],
       comment_id: KNOWN_BY_ITS_NAME,
       content: [{ content: "Look" }, { content: undefined }],
       suggestion_id: [
@@ -330,7 +343,7 @@ const cases: readonly Case[] = [
         { suggestion_id: "s9" },
       ],
       input: { ...suggestion, suggested_by: "Ada", summary: "Add: tomatoes" },
-      line: `${verb} the suggestion by "Ada" in the Google Doc "Garden plans": "Add: tomatoes". They may be told. As default account`,
+      line: `${verb} the suggestion by "Ada" in the Google Doc "Garden plans": "Add: tomatoes". They may be told${verb === "Accept" ? "; viewers then see the change, and a published copy may too" : ""}. As default account`,
       samples: {
         ...document,
         suggested_by: [{ suggested_by: "Bo" }, { suggested_by: null }],
@@ -566,11 +579,23 @@ test("a comment is held to Google's limits before the person's approval is spent
     ],
     [
       contracts.replyComment,
-      { ...reply, action: "RESOLVE", assignee_email: ADA, comment_id: "c1" },
+      {
+        ...reply,
+        action: "RESOLVE",
+        assigned_now: "bo@example.com",
+        assignee_email: ADA,
+        comment_id: "c1",
+      },
     ],
     [
       contracts.replyComment,
-      { ...reply, assignee_email: ADA, content: "x", suggestion_id: "s1" },
+      {
+        ...reply,
+        assigned_now: "bo@example.com",
+        assignee_email: ADA,
+        content: "x",
+        suggestion_id: "s1",
+      },
     ],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
@@ -593,7 +618,7 @@ test("a suggestion takes edits alone: nothing that comments, assigns or decides"
       ...inDocument,
       requests: [request],
     });
-    assert.ok(!(failure instanceof contracts.NeedsPersonApproval));
+    assert.match(String(failure), /invalid input/u, JSON.stringify(request));
     assert.equal(sent.length, 0, JSON.stringify(request));
   }
 });
@@ -688,40 +713,52 @@ test("every address in a comment is named, whatever stands between two of them, 
     "字",
     "@",
   ];
-  for (const between of separators) {
+  const asks = separators.flatMap((between) => {
     const content = `${LONG} ${ADA}${between}${EVE}`;
-    for (const [contract, describe, input] of [
-      [
-        contracts.createComment,
-        contracts.describeCreateComment,
-        { ...comment, content },
-      ],
-      [
-        contracts.replyComment,
-        contracts.describeReplyComment,
-        { ...reply, content },
-      ],
-      [
-        contracts.updateComment,
-        contracts.describeUpdateComment,
-        { ...own, content },
-      ],
-    ] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
-      const { failure } = await asked(untyped(contract), input, {
-        allowed: false,
+    const ofOne = <I, O, E>(
+      contract: FunctionSpec<I, O, E>,
+      describe: { readonly id: string },
+      input: I
+    ) =>
+      Effect.all({
+        between: Effect.succeed(between),
+        // By its own contract: one without its failures could not tell a call that waits for the
+        // person from one that is refused.
+        failure: Effect.flip(call(contract, input)),
+        // The line's function refuses some of them as well, and then says nothing.
+        said: Effect.option(call(untyped(describe), { arguments: input })),
       });
-      const refused = !(failure instanceof contracts.NeedsPersonApproval);
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const { run } = withConnect(functions(), { body: {}, status: 200 });
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const said = await run(call(untyped(describe), { arguments: input }));
-      const line = said._tag === "Success" ? JSON.stringify(said.success) : "";
-      assert.ok(
-        refused || (line.includes(ADA) && line.includes(EVE)),
-        `${JSON.stringify(between)}: ${line}`
-      );
-    }
+    return [
+      ofOne(contracts.createComment, contracts.describeCreateComment, {
+        ...comment,
+        content,
+      }),
+      ofOne(contracts.replyComment, contracts.describeReplyComment, {
+        ...reply,
+        content,
+      }),
+      ofOne(contracts.updateComment, contracts.describeUpdateComment, {
+        ...own,
+        content,
+      }),
+    ];
+  });
+  // One worker for them all, with no gate: a call it takes waits for an approval nobody can give.
+  const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
+  const result = await run(Effect.all(asks));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(sent.length, 0);
+  const taken = result.success.filter(
+    ({ failure }) => failure instanceof contracts.NeedsPersonApproval
+  );
+  // Both in one text are taken with a space between them, by all three.
+  assert.equal(taken.filter(({ between }) => between === " ").length, 3);
+  for (const { between, said } of taken) {
+    const line = JSON.stringify(said);
+    assert.ok(
+      line.includes(ADA) && line.includes(EVE),
+      `${JSON.stringify(between)}: ${line}`
+    );
   }
 });
 

@@ -5,9 +5,10 @@
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
 import { asking } from "google-suite/asking";
-import { allNamed, naming } from "google-suite/mentions";
-import { ENOUGH, fitted, quoted, whole } from "google-suite/words";
+import { allNamed } from "google-suite/mentions";
+import { ENOUGH, fitted, isShown, quoted, whole } from "google-suite/words";
 
+import { handedTo, mentioned, TOLD } from "./comment-people.ts";
 import {
   account,
   documentId,
@@ -77,12 +78,6 @@ const docOf = (input: { readonly document_title: string }) =>
 const by = (name: string | null) =>
   name === null ? "by someone anonymous" : `by ${whole(name)}`;
 
-const handedTo = (email: string | undefined) =>
-  email === undefined ? "" : `, assigned to ${whole(email)}, who gets an email`;
-
-/** Google mails each person as they set it for the document's comments. */
-const TOLD = "People in the document may get an email";
-
 const withReplies = (authors: readonly (string | null)[]) => {
   if (authors.length === 0) {
     return "";
@@ -96,7 +91,7 @@ const withReplies = (authors: readonly (string | null)[]) => {
 export const { contract: createComment, describe: describeCreateComment } =
   asking({
     description:
-      "Comments on a range of a Google Doc, as Insert > Comment does, optionally assigning it to someone. Everyone who can open the document can read it.",
+      "Comments on a range of a Google Doc, as Insert > Comment does, optionally assigning it to someone. Whoever may comment on the document or edit it can read it; Google shows no comments to those who may only view it. Google may email each person named in it by address.",
     error: AskFailure,
     id: "google-docs::comments::create",
     input: Schema.Struct({
@@ -111,7 +106,7 @@ export const { contract: createComment, describe: describeCreateComment } =
     line: (input) =>
       fitted(
         (most) =>
-          `Comment ${quoted(input.content, most)}${naming(input.content)} on ${quoted(input.on_text, most)} in ${docOf(input)}${handedTo(input.assignee_email)}. ${TOLD}`,
+          `Comment ${quoted(input.content, most)}${mentioned(input.content, input.assignee_email)} on ${quoted(input.on_text, most)} in ${docOf(input)}${handedTo(input.assignee_email)}. ${TOLD}`,
         input.account
       ),
     output: Schema.Struct({ ...editedFields, comment_id: Schema.String }),
@@ -131,6 +126,12 @@ export const { contract: replyComment, describe: describeReplyComment } =
       ...inDocument,
       ...threadFields,
       action: Schema.optionalKey(Schema.Literals(["RESOLVE", "REOPEN"])),
+      assigned_now: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "With assignee_email: who the comment is assigned to now, the last assignee_email of its thread in google-docs::comments::list. Another one is refused.",
+        })
+      ),
       assignee_email: assignee,
       content: Schema.optionalKey(content),
       thread_author: author,
@@ -142,6 +143,17 @@ export const { contract: replyComment, describe: describeReplyComment } =
           input.content !== undefined ||
           input.action !== undefined ||
           "give content, action, or both"
+      ),
+      Schema.makeFilter(
+        (input: {
+          readonly assigned_now?: string;
+          readonly assignee_email?: string;
+        }) =>
+          (input.assigned_now === undefined) ===
+            (input.assignee_email === undefined) || {
+            issue: "assigned_now and assignee_email go together",
+            path: ["assigned_now"],
+          }
       ),
       // Google refuses an assignee on a suggestion, or with a resolve or reopen.
       Schema.makeFilter(
@@ -158,18 +170,29 @@ export const { contract: replyComment, describe: describeReplyComment } =
           }
       )
     ),
-    line: (input) =>
-      fitted((most) => {
+    line: (input) => {
+      const says = (reassigned: string) => (most: number) => {
         const words =
           input.content === undefined
             ? []
             : [
-                `reply ${quoted(input.content, most)}${naming(input.content)} to`,
+                `reply ${quoted(input.content, most)}${mentioned(input.content, input.assignee_email)} to`,
               ];
         const acts = input.action === undefined ? [] : [ACTIONS[input.action]];
         const kind = input.comment_id === undefined ? "suggestion" : "comment";
-        return `${upper([...words, ...acts].join(" and "))} the ${kind} ${by(input.thread_author)}, ${quoted(input.thread_text, most)}, in ${docOf(input)}${handedTo(input.assignee_email)}. ${TOLD}`;
-      }, input.account),
+        return `${upper([...words, ...acts].join(" and "))} the ${kind} ${by(input.thread_author)}, ${quoted(input.thread_text, most)}, in ${docOf(input)}${handedTo(input.assignee_email, reassigned)}. ${TOLD}`;
+      };
+      const full = fitted(
+        says(
+          input.assigned_now === undefined
+            ? "reassigned"
+            : `reassigned from ${whole(input.assigned_now)}`
+        ),
+        input.account
+      );
+      // Who has it now goes first where room is short: the call is held to it either way.
+      return isShown(full) ? full : fitted(says("reassigned"), input.account);
+    },
     output: Schema.Struct({ ...editedFields, post_id: Schema.String }),
   });
 
@@ -189,7 +212,7 @@ export const { contract: updateComment, describe: describeUpdateComment } =
     line: (input) =>
       fitted(
         (most) =>
-          `Change the account's own comment ${quoted(input.content_now, most)} in ${docOf(input)} to say ${quoted(input.content, most)}${naming(input.content)}. ${TOLD}`,
+          `Change the account's own comment ${quoted(input.content_now, most)} in ${docOf(input)} to say ${quoted(input.content, most)}${mentioned(input.content)}. ${TOLD}`,
         input.account
       ),
     output: Edited,
@@ -264,17 +287,30 @@ interface Decided {
 const decide = (verb: string, input: Decided, most: number) =>
   `${verb} the suggestion ${by(input.suggested_by)} in ${docOf(input)}: ${changing(input.summary, most)}. They may be told`;
 
+/**
+ * A published document can "Automatically republish when changes are made":
+ * https://support.google.com/docs/answer/183965
+ * And Google gives a document "without suggestions" to whoever may only view it, so accepting one shows
+ * them its words for the first time (SuggestionsViewMode, DEFAULT_FOR_CURRENT_ACCESS):
+ * https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/get
+ */
+const SHOWN_THEN =
+  "; viewers then see the change, and a published copy may too";
+
 export const {
   contract: acceptSuggestion,
   describe: describeAcceptSuggestion,
 } = asking({
   description:
-    "Accepts a suggested edit of a Google Doc, as the tick on the suggestion does; it needs edit access.",
+    "Accepts a suggested edit of a Google Doc, as the tick on the suggestion does; it needs edit access. Those who may only view the document see the change from then on: Google shows them no suggestions. If it is published to the web, so may its readers there.",
   error: AskFailure,
   id: "google-docs::suggestions::accept",
   input: Schema.Struct(decided),
   line: (input) =>
-    fitted((most) => decide("Accept", input, most), input.account),
+    fitted(
+      (most) => `${decide("Accept", input, most)}${SHOWN_THEN}`,
+      input.account
+    ),
   output: Edited,
 });
 
@@ -283,7 +319,7 @@ export const {
   describe: describeRejectSuggestion,
 } = asking({
   description:
-    "Rejects a suggested edit of a Google Doc, as the cross on it does.",
+    "Rejects a suggested edit of a Google Doc, as the cross on it does; it needs edit access, unless the account made the suggestion.",
   error: AskFailure,
   id: "google-docs::suggestions::reject",
   input: Schema.Struct(decided),

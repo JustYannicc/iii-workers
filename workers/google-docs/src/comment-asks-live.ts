@@ -19,6 +19,7 @@ import {
 import { createSuggestion } from "./suggesting.ts";
 import {
   isAllThatGoes,
+  isAssignedTo,
   isBegunBy,
   isOnText,
   isPost,
@@ -69,6 +70,7 @@ export const replyCommentLive = implement(replyComment, (input) =>
     yield* requirePersonApproval(replyComment);
     const now = yield* theThreadNow(input);
     yield* isBegunBy(now, input.thread_text, input.thread_author);
+    yield* isAssignedTo(now, input.assigned_now);
     const { edited, replies } = yield* edit(now.target, [
       {
         addCommentReply: {

@@ -187,7 +187,7 @@ export const suggestionLine = (input: {
 export const { contract: createSuggestion, describe: describeSuggestion } =
   asking({
     description:
-      "Proposes edits to a Google Doc as suggestions, as in Suggesting mode, for its editors to accept or reject; all or none. Google may email the document's owner. Requests are Google's own, such as { insertText: { text, location: { index } } }. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
+      "Proposes edits to a Google Doc as suggestions, as in Suggesting mode, for its editors to accept or reject; all or none. Those who may only view the document do not see them until one is accepted. Google may email the document's owner. Requests are Google's own, such as { insertText: { text, location: { index } } }. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
     error: Schema.Union([Failure, TabNotFound]),
     id: "google-docs::suggestions::create",
     input: Schema.Struct({
