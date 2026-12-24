@@ -1,0 +1,24 @@
+name: Proof of a public commit
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: tests, run: "cargo test --locked --all-features --no-fail-fast --lib --test cleanup --test surface" }
+          - { name: clippy, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 42e6278c33a99daa6319405dac0c0f8058468211 && git checkout -q FETCH_HEAD
+          sudo apt-get update -qq && sudo apt-get install -y -qq cmake g++ libvulkan-dev glslc spirv-headers
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir voice/ui build
+      - working-directory: voice
+        run: |
+          rustup toolchain install && rustup component add clippy rustfmt
+          ${{ matrix.run }}
