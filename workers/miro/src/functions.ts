@@ -115,17 +115,23 @@ export const listItemsLive = implement(listItems, (input) =>
   })
 );
 
+const fetchItem = (
+  account: string | undefined,
+  boardId: string,
+  itemId: string
+) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      params: { ...boardPath(boardId).params, item_id: itemId },
+      path: `${boardPath(boardId).path}/items/{item_id}`,
+    })
+    .pipe(service.as(MiroItem), Effect.map(item));
+
 export const getItemLive = implement(
   getItem,
-  ({ account, board_id, item_id }) =>
-    service
-      .send({
-        account,
-        method: "GET",
-        params: { ...boardPath(board_id).params, item_id },
-        path: `${boardPath(board_id).path}/items/{item_id}`,
-      })
-      .pipe(service.as(MiroItem), Effect.map(item))
+  ({ account, board_id, item_id }) => fetchItem(account, board_id, item_id)
 );
 
 export const readBoardLive = implement(readBoard, (input) =>
@@ -200,23 +206,38 @@ const created = (
     return made;
   });
 
-/** That the board is still called what the person read. */
-const isBoard = (input: {
+/** That the board, and the frame on it, are still called what the person read. */
+const isAsRead = ({
+  account,
+  board_id,
+  board_name,
+  frame_id,
+  frame_title,
+}: {
   readonly account?: string | undefined;
   readonly board_id: string;
   readonly board_name: string;
+  readonly frame_id?: string | undefined;
+  readonly frame_title?: string | undefined;
 }) =>
-  fetchBoard(input.account, input.board_id).pipe(
-    Effect.filterOrFail(
-      ({ name }) => name === input.board_name,
-      () => new NotAsApproved({ board_id: input.board_id })
-    )
-  );
+  Effect.gen(function* isAsReadCheck() {
+    const { name } = yield* fetchBoard(account, board_id);
+    if (name !== board_name) {
+      return yield* new NotAsApproved({ board_id });
+    }
+    if (frame_id === undefined) {
+      return;
+    }
+    const frame = yield* fetchItem(account, board_id, frame_id);
+    if (frame.type !== "frame" || frame.text !== (frame_title ?? null)) {
+      return yield* new NotAsApproved({ board_id, frame_id });
+    }
+  });
 
 export const createStickyNoteLive = implement(createStickyNote, (input) =>
   Effect.gen(function* noting() {
     yield* requirePersonApproval(createStickyNote);
-    yield* isBoard(input);
+    yield* isAsRead(input);
     return yield* created(input.account, input.board_id, "sticky_notes", {
       data: { content: html(input.content) },
       ...(input.color === undefined
@@ -234,7 +255,7 @@ export const describeStickyNoteLive = implementDescription(
 export const createTextLive = implement(createText, (input) =>
   Effect.gen(function* writing() {
     yield* requirePersonApproval(createText);
-    yield* isBoard(input);
+    yield* isAsRead(input);
     return yield* created(input.account, input.board_id, "texts", {
       data: { content: html(input.content) },
       ...placed(input),

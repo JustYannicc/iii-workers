@@ -26,6 +26,6 @@ export const deleteBranchLine = (
   input: InDatabase & { readonly branch: string; readonly production: boolean }
 ) =>
   approvalLine(
-    line`Delete the ${input.production ? own("PRODUCTION") : own("development")} branch ${exact(input.branch)} of ${databaseOf(input)} for good, with its data, for everyone who uses it`,
+    line`Delete the ${input.production ? own("PRODUCTION") : own("development")} branch ${exact(input.branch)} of ${databaseOf(input)} for good, with its data and access to its backups, for everyone who uses it`,
     { account: input.account }
   );

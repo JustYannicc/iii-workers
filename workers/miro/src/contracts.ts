@@ -184,10 +184,16 @@ export const getItem = defineFunction({
 /** The board is called otherwise than the person read, so nothing was put on it. */
 export class NotAsApproved extends Schema.TaggedError<NotAsApproved>()(
   "NotAsApproved",
-  { board_id: Schema.String }
+  { board_id: Schema.String, frame_id: Schema.optionalKey(Schema.String) }
 ) {
   override get message() {
-    return `Nothing was put on it: the board ${this.board_id} is not called what the call says. Read it again with miro::boards::get and ask with its name now.`;
+    const what =
+      this.frame_id === undefined
+        ? `the board ${this.board_id}`
+        : `the frame ${this.frame_id} of the board ${this.board_id}`;
+    const read =
+      this.frame_id === undefined ? "miro::boards::get" : "miro::items::get";
+    return `Nothing was put on it: ${what} is not called what the call says. Read it again with ${read} and ask with its name now.`;
   }
 }
 
@@ -206,16 +212,29 @@ const onBoard = {
   }),
 };
 const ASKS =
-  "It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when the board is called otherwise now (NotAsApproved). This worker cannot remove it again.";
+  "It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when the board, or the frame, is called otherwise now (NotAsApproved). This worker cannot remove it again.";
 
 const placement = {
   frame_id: optional(
     ItemId,
     "A frame to put it in; x and y are then inside it."
   ),
+  frame_title: optional(
+    Schema.NonEmptyString,
+    "The frame's title now, the `text` of miro::items::get; the person reads it. Leave it out only for a frame without one."
+  ),
   x: optional(Schema.Finite, "Where across, 0 at the board's centre."),
   y: optional(Schema.Finite, "Where down, 0 at the board's centre."),
 };
+
+/** A title says which frame, and there is none. */
+const noFrame = (input: {
+  readonly frame_id?: string | undefined;
+  readonly frame_title?: string | undefined;
+}) =>
+  input.frame_title !== undefined && input.frame_id === undefined
+    ? "it names a frame's title without the frame_id"
+    : undefined;
 
 /** The input of createStickyNote, and the line the person reads. */
 export const stickyNote = asked(
@@ -230,7 +249,8 @@ export const stickyNote = asked(
     }),
     ...placement,
   }),
-  stickyNoteLine
+  stickyNoteLine,
+  noFrame
 );
 
 export const createStickyNote = defineFunction({
@@ -249,7 +269,8 @@ export const boardText = asked(
     }),
     ...placement,
   }),
-  textLine
+  textLine,
+  noFrame
 );
 
 export const createText = defineFunction({

@@ -47,7 +47,14 @@ export const startCrawlLive = implement(startCrawl, (input) =>
           includePaths: input.include_paths,
           limit,
           maxDiscoveryDepth: input.depth,
-          scrapeOptions: MARKDOWN,
+          scrapeOptions: given({
+            ...MARKDOWN,
+            // A list turns off what it leaves out, so images stay in it.
+            parsers:
+              input.pdf_pages === undefined
+                ? undefined
+                : [{ maxPages: input.pdf_pages, type: "pdf" }, "image"],
+          }),
           sitemap: input.sitemap,
           url: input.url,
         }),

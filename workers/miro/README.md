@@ -75,7 +75,7 @@ pnpm call miro::boards::read '{"board_id":"uXjVOD6Lu8c="}'
 | `ServiceUnavailable` | Miro or connect could not be reached | Try again later |
 | `ServiceRefused` | Miro answered with an error, such as a board the account cannot see | Read its `reason` |
 | `NeedsPersonApproval` | A note or text without the person's approval of exactly this call; nothing was sent | Ask in a way the person can approve |
-| `NotAsApproved` | The board is not called what the call says any more; nothing was put on it | Read it again with `miro::boards::get` and ask with its name now |
+| `NotAsApproved` | The board, or the frame, is not called what the call says any more; nothing was put on it | Read it again with `miro::boards::get`, a frame with `miro::items::get`, and ask with its name now |
 | `UnexpectedAnswer` | Miro answered with something this worker cannot read | For a note or text, look at the board before sending it again: it may be there |
 
 ## Permissions

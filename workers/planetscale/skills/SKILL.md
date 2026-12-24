@@ -34,7 +34,7 @@ It needs `connect` running on the same engine and at least one connected PlanetS
 - `planetscale::organizations::list` — the organizations the account can see.
 - `planetscale::databases::list`, `planetscale::databases::get` — an organization's databases, and one database.
 - `planetscale::branches::list`, `planetscale::branches::get` — a database's branches, and one branch with its state, size and region.
-- `planetscale::branches::create`, `planetscale::branches::delete` — make a development branch, or delete one for good.
+- `planetscale::branches::create`, `planetscale::branches::delete` — make a development branch, or delete one for good, with access to its backups.
 - `planetscale::metrics::get` — a branch's metrics over a period, as time series.
 - `planetscale::metrics::instant` — a branch's current values, such as disk use and connections, per pod.
 - `planetscale::metrics::queries` — time series for one query pattern, or the top patterns.
