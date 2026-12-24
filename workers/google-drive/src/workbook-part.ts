@@ -25,7 +25,7 @@ const ESCAPED = /_x[0-9a-f]{4}_/iu;
 /** Text, or the name of a tab in its quotes. */
 const QUOTED = /"(?:[^"]|"")*"|'(?:[^']|'')*'/gu;
 /** Signs no tab's name may have: it is another workbook's, or an address. */
-const NO_TAB = /[[\]\\/:]/u;
+const NO_TAB = /[[\]\\/]|^'[a-z]:/iu;
 /** A cell of another workbook by its number, `[1]Sheet1!A1`, or by its name. */
 const OTHER_BOOK = /\][^[\](){},;+\-*/^&=<>\s]*!/u;
 
@@ -95,10 +95,16 @@ const contentTypeIsPlain = ({
   PartName,
 }: Attributes) => isKnownType(ContentType, PartName ?? `.${Extension}`);
 
+interface Part {
+  /** One of the old kind, in VML. */
+  readonly isDrawing: boolean;
+  readonly links: ReadonlySet<string>;
+}
+
 const attributeIsPlain = (
   element: string,
   [key, value]: readonly [string, string],
-  links: ReadonlySet<string>
+  { isDrawing, links }: Part
 ) => {
   const own = localName(key);
   const isFormula =
@@ -109,6 +115,8 @@ const attributeIsPlain = (
     !isTwicePrefixed(key) &&
     (!isFormula || formulaIsPlain(value)) &&
     (!ADDRESS_ATTRIBUTE.test(own) || INSIDE.test(value)) &&
+    // An old drawing may be read as a page, in which more attributes than these can fetch.
+    (!isDrawing || isNamespace(key) || !value.includes("//")) &&
     // Where every other address in the part would start from.
     key !== "xml:base" &&
     // In a style's text a sign can be written by its number, or a word be cut by a note.
@@ -120,14 +128,11 @@ const attributeIsPlain = (
   );
 };
 
-const elementIsPlain = (
-  name: string,
-  attributes: Attributes,
-  links: ReadonlySet<string>
-) => {
+const elementIsPlain = (name: string, attributes: Attributes, part: Part) => {
   const element = localName(name);
   if (
     isTwicePrefixed(name) ||
+    (part.isDrawing && element === "style") ||
     (element === "relationship" && !relationIsPlain(attributes)) ||
     ((element === "default" || element === "override") &&
       !contentTypeIsPlain(attributes))
@@ -138,7 +143,7 @@ const elementIsPlain = (
     // A data query, kept as text no reader of cells opens.
     element !== "datamashup" &&
     Object.entries(attributes).every((attribute) =>
-      attributeIsPlain(element, attribute, links)
+      attributeIsPlain(element, attribute, part)
     )
   );
 };
@@ -162,6 +167,11 @@ class TooMuchError extends Error {
 
 /** Read at once: some 25 milliseconds' worth, so that the worker's other calls go on in between. */
 const AT_ONCE = 256 * 1024;
+/**
+ * So many of these without the start or end of an element, some 2 MB, are one text or value far
+ * longer than a cell's 32,767 characters. The parser keeps such a one in many small pieces.
+ */
+const LONGEST_PIECES = 8;
 
 /**
  * Whether every formula in one part stays in the workbook and nothing in it is fetched. `links`
@@ -179,6 +189,13 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
     const found = { plain: true };
     let depth = 0;
     let attributesHere = 0;
+    let piecesSince = 0;
+    const part = { isDrawing: root === "xml", links };
+    // What a formula's text is around any of these is each reader's own.
+    const between = () => {
+      piecesSince = 0;
+      found.plain &&= formulas.length === 0;
+    };
     const hyperlinks = new Set<string>();
     const formulas: Formula[] = [];
     const parser = new SaxesParser();
@@ -195,11 +212,13 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
       found.plain = false;
     });
     parser.on("processinginstruction", ({ target }) => {
+      between();
       // SharePoint's note of what kind of document its properties are of.
       found.plain &&= target === "mso-contentType";
     });
     parser.on("opentagstart", () => {
       attributesHere = 0;
+      piecesSince = 0;
       depth += 1;
       if (depth > DEEPEST) {
         throw new TooMuchError("elements within elements");
@@ -211,16 +230,11 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
         throw new TooMuchError("attributes on one element");
       }
     });
-    // Whether the text around a comment is one text is each reader's own.
-    parser.on("comment", () => {
-      found.plain &&= formulas.length === 0;
-    });
+    parser.on("comment", between);
     parser.on("opentag", ({ attributes, name }) => {
       found.plain &&=
-        elementIsPlain(name, attributes, links) &&
-        (depth > 1 || root === undefined || localName(name) === root) &&
-        // An old drawing is a page of its own, and its styles can fetch.
-        (root !== "xml" || localName(name) !== "style");
+        elementIsPlain(name, attributes, part) &&
+        (depth > 1 || root === undefined || localName(name) === root);
       if (
         localName(name) === "relationship" &&
         HYPERLINKS.has(attributes.Type ?? "")
@@ -249,9 +263,13 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
       }
     };
     parser.on("text", text);
-    parser.on("cdata", text);
+    parser.on("cdata", () => {
+      // No mark between two pieces: many of these make one long text.
+      found.plain &&= formulas.length === 0;
+    });
     parser.on("closetag", ({ name }) => {
       depth -= 1;
+      piecesSince = 0;
       const formula = formulas.at(-1);
       if (formula?.name === name) {
         formulas.pop();
@@ -260,8 +278,18 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
           : formulaIsPlain(formula.text);
       }
     });
+    const read = (piece: string) => {
+      piecesSince += 1;
+      if (piecesSince > LONGEST_PIECES) {
+        throw new TooMuchError("one text");
+      }
+      parser.write(piece);
+    };
     for (let at = 0; found.plain && at < xml.length; at += AT_ONCE) {
-      yield* Effect.try(() => parser.write(xml.slice(at, at + AT_ONCE)));
+      const piece = xml.slice(at, at + AT_ONCE);
+      yield* Effect.try(() => {
+        read(piece);
+      });
       yield* Effect.yieldNow;
     }
     if (found.plain) {
