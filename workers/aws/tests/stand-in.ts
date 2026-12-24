@@ -539,12 +539,13 @@ export const standIn = (
     /** Run an effect, usually a `call` of one of the functions, and get its result. */
     run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
       await Effect.runPromise(
-        options.starts === true
-          ? Effect.result(effect).pipe(
-              Effect.provide(layer),
-              Effect.provide(TestClock.layer())
-            )
-          : Effect.result(effect).pipe(Effect.provide(layer))
+        Effect.result(effect).pipe(
+          Effect.provide(
+            options.starts === true
+              ? layer.pipe(Layer.provideMerge(TestClock.layer()))
+              : layer
+          )
+        )
       ),
     sent,
     /** iii's state worker as the functions see it. */
