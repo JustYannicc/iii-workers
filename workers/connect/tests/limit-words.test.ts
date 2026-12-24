@@ -193,6 +193,19 @@ test("the row says one thing, and only while there is something to say", () => {
     row({ ...base, readings: [credits] }, now + 86_400_000),
     undefined
   );
+  // Most often a limit of a minute.
+  const undated = { limit: 60, name: "requests", observed_at: now } as const;
+  assert.equal(
+    row({
+      ...base,
+      readings: [{ ...undated, remaining: 2, unit: "requests" }],
+    }),
+    undefined
+  );
+  assert.equal(
+    row({ ...base, readings: [{ ...undated, remaining: 2, unit: "credits" }] }),
+    "2 of 60 credits left."
+  );
   // Whole again before anybody reads it.
   const burst = { every_seconds: 10, name: "requests", observed_at: now };
   assert.equal(

@@ -2,6 +2,7 @@
 import type { listLimits } from "../../src/contracts.ts";
 import {
   isLow,
+  isUndated,
   renewsAt,
   shareLeft,
   stillTrue,
@@ -207,6 +208,7 @@ export const firstStop = (
       return remaining !== undefined &&
         share !== undefined &&
         isLow(reading, lowPercent, now) &&
+        !isUndated(reading) &&
         now - at < DAY &&
         (renewsAt(reading) ?? Infinity) - at >= SOON
         ? [{ reading, remaining, share }]
@@ -219,7 +221,10 @@ export const firstStop = (
   const { reading, remaining, share } = least;
   return {
     left: share,
-    text: `${[amountLeft(reading, remaining), ...aboutLimit(reading, now)].join(" · ")}.`,
+    // A date can end with a full stop of its own: 20. Jan.
+    text: [amountLeft(reading, remaining), ...aboutLimit(reading, now)]
+      .join(" · ")
+      .replace(/\.?$/u, "."),
   };
 };
 
