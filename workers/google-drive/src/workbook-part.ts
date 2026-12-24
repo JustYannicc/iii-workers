@@ -2,47 +2,65 @@
 // relationship that is opened by itself, or through an address written where a picture's goes.
 // Readers differ in how much they forgive, so what only a careless one would follow is a no too.
 import { Effect } from "effect";
-import { staysInside } from "google-suite/formulas";
+import { LONGEST_FORMULA, staysInside } from "google-suite/formulas";
 import { SaxesParser } from "saxes";
+
+import { HYPERLINKS, isKnownRelation, isKnownType } from "./workbook-kinds.ts";
 
 /**
  * The elements whose text Excel reads as a formula: a cell's and a chart's `f`, a rule's
  * `formula`, `formula1` and `formula2`, a table's column formulas, a drawing's `fmlaLink` and
  * others, and a name's `definedName`.
  */
-const FORMULA_ELEMENT = /^f$|formula|^fmla|^definedname$/iu;
-/** Attributes that hold one: a picture's `macro` or a text box's `textlink`. */
-const FORMULA_ATTRIBUTE = /^(?:macro|textlink)$|^fmla/iu;
+const FORMULA_ELEMENT = /^f$|formula(?!s$)|^fmla|^definedname$/iu;
+/**
+ * Attributes that hold one: a picture's `macro`, a text box's `textlink`, a form control's cells.
+ */
+const FORMULA_ATTRIBUTE =
+  /^(?:formula|linkedcell|listfillrange|macro|textlink)$|^fmla/iu;
 /** Excel's mark before a function newer than the file format; the function is the same. */
 const NEWER = /_xlfn\.|_xlws\./giu;
 /** A sign written by its number, which some readers turn back into the sign. */
 const ESCAPED = /_x[0-9a-f]{4}_/iu;
-/** A cell of another workbook, `[1]Sheet1!A1`, or of another program, `cmd|'/c calc'!A0`. */
-const ELSEWHERE = /\[[^[\]]+\](?:[\p{L}\p{N}_.]*|[^']*')!|\|[^"]*!/u;
+/** Text, or the name of a tab in its quotes. */
+const QUOTED = /"(?:[^"]|"")*"|'(?:[^']|'')*'/gu;
+/** Signs no tab's name may have: it is another workbook's, or an address. */
+const NO_TAB = /[[\]\\/]/u;
+/** A cell of another workbook by its number, `[1]Sheet1!A1`. */
+const OTHER_BOOK = /\[[^[\]]+\][\p{L}\p{N}_.']*!/u;
+
+/** Whether it names another workbook, or another program: `cmd|'/c calc'!A0`. */
+const namesOthers = (formula: string) => {
+  let isOther = false;
+  const rest = formula.replaceAll(QUOTED, (quoted) => {
+    isOther ||= quoted.startsWith("'") && NO_TAB.test(quoted);
+    return quoted.slice(0, 1).repeat(2);
+  });
+  return isOther || rest.includes("|") || OTHER_BOOK.test(rest);
+};
 
 const formulaIsPlain = (text: string) =>
   text.trim() === "" ||
-  (!ESCAPED.test(text) &&
-    !ELSEWHERE.test(text) &&
-    staysInside(`=${text.replaceAll(NEWER, "")}`));
+  (text.length <= LONGEST_FORMULA &&
+    !ESCAPED.test(text) &&
+    !namesOthers(text) &&
+    staysInside(`=${text.replace(/^\s*=/u, "").replaceAll(NEWER, "")}`));
 
 const localName = (name: string) =>
   name.slice(name.indexOf(":") + 1).toLowerCase();
+/** No name has two prefixes, and readers differ in what is left of one that does. */
+const isTwicePrefixed = (name: string) => /:.*:/u.test(name);
 
 /** A place inside the workbook: no scheme, no other host, nothing escaped. */
 const INSIDE = /^(?!.*\/\/)[#\w./ -]*$/u;
 /** Attributes a picture or an included file is named in. */
 const ADDRESS_ATTRIBUTE = /^(?:althref|href|src)$/u;
 
-const XML_NAME = /\.(?:xml|rels|vml)$/iu;
 type Attributes = Readonly<Record<string, string>>;
 
 const RELATION = new Set(["Id", "Target", "TargetMode", "Type"]);
 const isNamespace = (key: string) =>
   key === "xmlns" || key.startsWith("xmlns:");
-
-/** A hyperlink waits for a click; anything else a relationship names is opened by itself. */
-const isHyperlink = ({ Type = "" }: Attributes) => Type.endsWith("/hyperlink");
 
 const relationIsPlain = (attributes: Attributes) => {
   const {
@@ -62,21 +80,42 @@ const relationIsPlain = (attributes: Attributes) => {
     return false;
   }
   return (
-    isHyperlink(attributes) ||
+    // A hyperlink waits for a click; anything else a relationship names is opened by itself.
+    HYPERLINKS.has(Type) ||
     (TargetMode === "Internal" &&
       INSIDE.test(Target) &&
-      // What is no XML is never read as cells.
-      (XML_NAME.test(Target) ||
-        /\/(?:image|printerSettings|thumbnail)$/u.test(Type)))
+      isKnownRelation(Type, Target))
   );
 };
 
 /** `[Content_Types].xml` says how a part is read, whatever its name. */
-const contentTypeIsPlain = (attributes: Attributes) => {
-  const { ContentType = "", Extension, PartName } = attributes;
+const contentTypeIsPlain = ({
+  ContentType = "",
+  Extension = "",
+  PartName,
+}: Attributes) => isKnownType(ContentType, PartName ?? `.${Extension}`);
+
+const attributeIsPlain = (
+  element: string,
+  [key, value]: readonly [string, string],
+  links: ReadonlySet<string>
+) => {
+  const own = localName(key);
+  const isFormula =
+    FORMULA_ATTRIBUTE.test(own) ||
+    // The ends of a colour scale and of a data bar.
+    (element === "cfvo" && own === "val");
   return (
-    XML_NAME.test(PartName ?? `.${Extension ?? ""}`) ||
-    /^image\/|\.printerSettings$/u.test(ContentType)
+    !isTwicePrefixed(key) &&
+    (!isFormula || formulaIsPlain(value)) &&
+    (!ADDRESS_ATTRIBUTE.test(own) || INSIDE.test(value)) &&
+    // Where every other address in the part would start from.
+    key !== "xml:base" &&
+    (own !== "style" || !/url\s*\(/iu.test(value)) &&
+    // Only what is clicked may use a hyperlink's id: a picture that does is fetched.
+    (element === "relationship" ||
+      /^(?:hyperlink|hlink.*)$/u.test(element) ||
+      !links.has(value.trim()))
   );
 };
 
@@ -86,29 +125,20 @@ const elementIsPlain = (
   links: ReadonlySet<string>
 ) => {
   const element = localName(name);
-  if (element === "relationship" && !relationIsPlain(attributes)) {
-    return false;
-  }
   if (
-    (element === "default" || element === "override") &&
-    !contentTypeIsPlain(attributes)
+    isTwicePrefixed(name) ||
+    (element === "relationship" && !relationIsPlain(attributes)) ||
+    ((element === "default" || element === "override") &&
+      !contentTypeIsPlain(attributes))
   ) {
     return false;
   }
   return (
     // A data query, kept as text no reader of cells opens.
     element !== "datamashup" &&
-    Object.entries(attributes).every(([key, value]) => {
-      const own = localName(key);
-      return (
-        (!FORMULA_ATTRIBUTE.test(own) || formulaIsPlain(value)) &&
-        (!ADDRESS_ATTRIBUTE.test(own) || INSIDE.test(value)) &&
-        // Only what is clicked may use a hyperlink's id: a picture that does is fetched.
-        (element === "relationship" ||
-          /^(?:hyperlink|hlink.*)$/u.test(element) ||
-          !links.has(value.trim()))
-      );
-    })
+    Object.entries(attributes).every((attribute) =>
+      attributeIsPlain(element, attribute, links)
+    )
   );
 };
 
@@ -119,17 +149,24 @@ interface Formula {
   holds: boolean;
 }
 
-/** Read at once: a few milliseconds' worth, so that the worker's other calls go on in between. */
-const AT_ONCE = 64 * 1024;
+/** Read at once: some 25 milliseconds' worth, so that the worker's other calls go on in between. */
+const AT_ONCE = 256 * 1024;
 
 /**
  * Whether every formula in one part stays in the workbook and nothing in it is fetched. `links`
- * are the ids of its hyperlinks, which the part of its relationships answered with. Fails on what
- * is no XML.
+ * are the ids of its hyperlinks, which the part of its relationships answered with, and `root` is
+ * the element it has to begin with. Fails on what is no XML.
  */
 export const readPart = Effect.fn("google-drive.readWorkbookPart")(
-  function* readPart(xml: string, links: ReadonlySet<string> = new Set()) {
+  function* readPart(
+    xml: string,
+    {
+      links = new Set(),
+      root,
+    }: { links?: ReadonlySet<string> | undefined; root: string | undefined }
+  ) {
     const found = { plain: true };
+    let isFirst = true;
     const hyperlinks = new Set<string>();
     const formulas: Formula[] = [];
     const parser = new SaxesParser();
@@ -145,12 +182,19 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
     parser.on("doctype", () => {
       found.plain = false;
     });
-    parser.on("processinginstruction", () => {
-      found.plain = false;
+    parser.on("processinginstruction", ({ target }) => {
+      // SharePoint's note of what kind of document its properties are of.
+      found.plain &&= target === "mso-contentType";
     });
     parser.on("opentag", ({ attributes, name }) => {
-      found.plain &&= elementIsPlain(name, attributes, links);
-      if (localName(name) === "relationship" && isHyperlink(attributes)) {
+      found.plain &&=
+        elementIsPlain(name, attributes, links) &&
+        (!isFirst || root === undefined || localName(name) === root);
+      isFirst = false;
+      if (
+        localName(name) === "relationship" &&
+        HYPERLINKS.has(attributes.Type ?? "")
+      ) {
         hyperlinks.add(attributes.Id ?? "");
       }
       const outer = formulas.at(-1);
