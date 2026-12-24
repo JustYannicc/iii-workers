@@ -135,7 +135,16 @@ export const { contract: updateAnyFormula, describe: describeAnyFormula } =
     input: Schema.Struct({
       account,
       major_dimension,
-      range: Range,
+      // Google takes the first tab for cells without one, which the line could not name.
+      range: Range.check(
+        Schema.isPattern(/.!./u, {
+          message:
+            "name the tab the cells are on, such as Costs!B2: without one it is the first tab that shows, which the person approving it would not read",
+        })
+      ).annotate({
+        description:
+          "The tab and its cells, such as Sheet1!A1:D20 or 'My tab'!B2 (quote a tab name with spaces).",
+      }),
       rows: WrittenRows,
       spreadsheet_id: edited_spreadsheet_id,
       spreadsheet_title,

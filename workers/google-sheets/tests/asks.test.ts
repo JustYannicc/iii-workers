@@ -276,6 +276,11 @@ test("a call that contradicts itself, or cannot be read whole, is refused before
       contracts.updateAnyFormula,
       { ...inBudget, range: "Costs!B2", rows: [[url]] },
     ],
+    [contracts.updateAnyFormula, { ...inBudget, range: "B2", rows: [[FETCH]] }],
+    [
+      contracts.updateAnyFormula,
+      { ...inBudget, range: "Costs", rows: [[FETCH]] },
+    ],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
     const { failure, sent } = await asked(untyped(contract), given(input));
