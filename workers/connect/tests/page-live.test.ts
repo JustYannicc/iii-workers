@@ -123,6 +123,7 @@ const open = async () => {
   const blocked = new Map<string, object>();
   const browser: Away = {};
   const lists: Slow = {};
+  const offered = [...services];
   const apps: string[] = [];
   const steps = [{ ...chat, accounts: [...chat.accounts] }];
   const servers: string[] = [];
@@ -177,7 +178,7 @@ const open = async () => {
         };
       }
       case listServices.id: {
-        return { services, unserved: [] };
+        return { services: [...offered], unserved: [] };
       }
       case listClients.id: {
         return {
@@ -253,6 +254,7 @@ const open = async () => {
     down,
     lists,
     names,
+    offered,
     registry,
     servers,
     steps,
@@ -443,6 +445,55 @@ for (const { id } of [accountChanged, checksFinished]) {
     assert.equal(readiness(page).web, 5);
   });
 }
+
+/** Registers a service again with other terms, and lets the page read what follows. */
+const registeredAgain = async (
+  { console, offered }: Page,
+  id: string,
+  terms: Partial<(typeof services)[number]>
+) => {
+  const at = offered.findIndex((each) => each.id === id);
+  const first = services.find((each) => each.id === id);
+  assert.ok(first);
+  offered[at] = { ...first, ...terms };
+  console.calls.length = 0;
+  await console.fire(registerService.id, {});
+  await vi.advanceTimersByTimeAsync(60_000);
+};
+const NOT_YET = { connecting: { not_yet: "It isn't open to everybody yet." } };
+
+test("a website that comes back able to sign in can start one without a reload", async () => {
+  const page = await open();
+  await registeredAgain(page, SLOW_SITE, NOT_YET);
+  // Connect gives its reason and no code, so nothing asks again on its own.
+  page.blocked.set(SLOW_SITE, { ready: false, reason: "Not yet." });
+  await page.console.fire(stepsWorkersChanged.id, {});
+  await vi.advanceTimersByTimeAsync(60_000);
+  assert.equal(readiness(page).web, 4);
+  page.blocked.clear();
+  await registeredAgain(page, SLOW_SITE, {});
+  assert.equal(readiness(page).web, 5);
+});
+
+test.each([
+  ["can't be connected yet", SLOW_SITE, NOT_YET],
+  ["signs in by a code", "service-2", { sign_in_by_code: true }],
+] as const)(
+  "a service that %s once registered again is asked about once, and not while it stays so",
+  async (_what, id, terms) => {
+    const page = await open();
+    const asked = () => page.calls()[signInReadiness.id] ?? 0;
+    const read = () => page.calls()[listServices.id];
+    await registeredAgain(page, id, terms);
+    assert.equal(asked(), 2);
+    await registeredAgain(page, id, terms);
+    assert.deepEqual([read(), asked()], [1, 0]);
+    await registeredAgain(page, id, {});
+    assert.equal(asked(), 2);
+    await registeredAgain(page, id, {});
+    assert.deepEqual([read(), asked()], [1, 0]);
+  }
+);
 
 test("reading the list again by hand asks readiness again too", async () => {
   const page = await open();
