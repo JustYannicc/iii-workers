@@ -17,7 +17,7 @@ const Fields = Schema.Struct({
   check_every_hours: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
-        "How often each account is checked against its service, in hours, so a revoked sign-in is noticed before something needs it.",
+        "How often each account is checked against its service, so a revoked sign-in is noticed before something needs it, leaving out services that charge for the check.",
       title: "Account check interval (hours)",
     }),
     6

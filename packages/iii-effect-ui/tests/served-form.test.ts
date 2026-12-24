@@ -51,7 +51,7 @@ const kit = (content: string) => {
     .map((name) => name.trim().split(" as ")[0])
     .map(
       (name) =>
-        `export const ${name} = ({ icon, label, description, children }) => createElement("div", null, icon, label, description, children);`
+        `export const ${name} = ({ icon, label, description, meta, control, children }) => createElement("div", null, icon, label, description, meta, control, children);`
     )
     .join("\n");
 };
@@ -139,5 +139,5 @@ test("a key shows its title, its help and whether one is selected", async () => 
   ]) {
     assert.ok(markup.includes(shown), shown);
   }
-  assert.ok(!markup.includes("secret://"));
+  assert.ok(!markup.includes("SHOP"));
 });

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 
+import { Schema } from "effect";
 import { test } from "vitest";
 
+import { settingsFormat } from "../packages/iii-effect/src/settings-entry.ts";
 import { addedSettings } from "./settings-pending.ts";
 import { settingsProblems } from "./settings-problems.ts";
 
@@ -47,6 +49,19 @@ test("a field in a tuple or behind a key pattern is checked too", () => {
     problems.map((problem) => problem.split(" ")[1]),
     ["pair.*.port", "named.*.port"]
   );
+});
+
+test("a named schema is refused, since the form cannot draw what it points to", () => {
+  class Rule extends Schema.Class<Rule>("Rule")({ limit: Schema.Int }) {}
+  const covered = { description: "Choose a value.", title: "Value" };
+  const problems = settingsProblems(
+    settingsFormat(
+      Schema.Struct({ rules: Schema.Array(Rule).annotate(covered) }),
+      {}
+    )
+  );
+  assert.equal(problems.length, 1);
+  assert.match(problems[0] ?? "", /^Setting rules\.\* uses a named schema/u);
 });
 
 test("exceptions disappear with the missing help and cannot move to another worker", () => {
