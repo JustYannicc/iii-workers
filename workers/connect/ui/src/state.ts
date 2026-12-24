@@ -2,6 +2,7 @@
 // Every call goes through connect's own contracts (src/contracts.ts), typed failures included;
 // the pure modules (suites.ts, waiting.ts, sign-in-tab.ts) say what is shown and what a click does.
 import type { LiveAnnouncement } from "@iii-dev/console-ui";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { constUndefined } from "effect/Function";
 import * as Option from "effect/Option";
@@ -639,19 +640,48 @@ export const problems = Atom.make<Readonly<Record<string, string>>>({}).pipe(
   Atom.keepAlive
 );
 
-/** Suites whose sign-in is opening a tab or a panel now: one at a time per suite. */
-const opening = Atom.make<readonly string[]>([]).pipe(Atom.keepAlive);
+/** The sign-ins opening a tab or a panel now, each by the wait its click began. */
+const opening = Atom.make<readonly Waiting[]>([]).pipe(Atom.keepAlive);
 
 /**
- * Suites whose sign-in is opening now: a second click on one does nothing. A sign-in by code opens
- * for as long as its row waits for the code, so once the person stops waiting they can start again.
+ * Suites whose sign-in is opening now: a second click on one does nothing. It opens for as long as
+ * its row waits for the page or the code, so once the person stops waiting they can start again.
  */
-export const openingNow = Atom.make((get) => [
-  ...get(opening),
-  ...get(currentWaits)
-    .waiting.filter((each) => each.byCode === true && each.code === undefined)
-    .map((each) => each.suite),
-]);
+export const openingNow = Atom.make((get) => {
+  const opens = get(opening);
+  return get(currentWaits)
+    .waiting.filter(
+      (each) =>
+        opens.includes(each) ||
+        (each.byCode === true && each.code === undefined)
+    )
+    .map((each) => each.suite);
+});
+
+/** Whether a newer sign-in of the suite waits by now: what comes of this one is not said there. */
+const isReplaced = (registry: AtomRegistry, entry: Waiting): boolean =>
+  registry
+    .get(waitState)
+    .waiting.some((each) => each.suite === entry.suite && each !== entry);
+
+/** Asks connect for a sign-in's page. Once a newer sign-in took its place, nothing opens for it. */
+const askingFor =
+  (
+    registry: AtomRegistry,
+    engine: Context.Context<IIIWorker>,
+    entry: Waiting
+  ) =>
+  async <A, E extends Failure>(
+    asked: Effect.Effect<A, E, IIIWorker>
+  ): Promise<A> => {
+    const answer = await Effect.runPromiseWith(engine)(
+      inWords(asked, entry.name)
+    );
+    if (isReplaced(registry, entry)) {
+      throw new SaidHere({ message: GENERIC });
+    }
+    return answer;
+  };
 
 /**
  * Suites whose last sign-in in iii's browser was refused or ran out: the row then offers the same
@@ -691,14 +721,20 @@ export interface SignInStart {
 const NO_TAB =
   "The browser did not open a new tab. Allow this console to open tabs and try again.";
 
-/** A click's sign-in did not start: nothing waits any more, and the row says why. */
+/** A click's sign-in did not start: nothing waits any more, and the row says why where it failed. */
 const notStarted = (
   registry: AtomRegistry,
-  suite: SuiteRow,
-  message: string
+  entry: Waiting,
+  message?: string
 ) => {
-  registry.set(waitState, { suite: suite.id, type: "stop" });
-  registry.set(problems, { ...registry.get(problems), [suite.id]: message });
+  if (isReplaced(registry, entry)) {
+    return;
+  }
+  const { suite } = entry;
+  registry.set(waitState, { suite, type: "stop" });
+  if (message !== undefined) {
+    registry.set(problems, { ...registry.get(problems), [suite]: message });
+  }
 };
 
 /**
@@ -709,21 +745,18 @@ const notStarted = (
 const signInInPanel = (
   suite: SuiteRow,
   input: WebSignInInput,
-  panels: Panels | undefined
+  panels: Panels | undefined,
+  entry: Waiting
 ) =>
   Effect.gen(function* signInPanel() {
     const registry = yield* AtomRegistry;
     // openWebSignIn (sign-in-tab.ts) is promise-shaped, tested on its own; its call to connect
     // runs here, on this atom's engine.
     const engine = yield* Effect.context<IIIWorker>();
+    const ask = askingFor(registry, engine, entry);
     const api: WebSignIns = {
       signIn: async (given) =>
-        await Effect.runPromiseWith(engine)(
-          inWords(
-            call(webSignInFn, given, { timeout: SIGN_IN_TIMEOUT }),
-            suite.name
-          )
-        ),
+        await ask(call(webSignInFn, given, { timeout: SIGN_IN_TIMEOUT })),
     };
     yield* Effect.tryPromise({
       // connect's refusal comes in words already (inWords); anything else is the generic one.
@@ -732,7 +765,7 @@ const signInInPanel = (
     }).pipe(
       Effect.match({
         onFailure: (message) => {
-          notStarted(registry, suite, message);
+          notStarted(registry, entry, message);
         },
         onSuccess: ({ account, state, attempt }) => {
           const said =
@@ -792,7 +825,7 @@ const signInByCode = (
       Effect.match({
         onFailure: ({ message }) => {
           if (registry.get(waitState).waiting.includes(wait)) {
-            notStarted(registry, suite, message);
+            notStarted(registry, wait, message);
           }
         },
         onSuccess: ({ account, attempt, code, link, use }) => {
@@ -1365,21 +1398,18 @@ const signInHerePanel = (
   input: SignInHereInput,
   clicked: Action,
   panels: Panels | undefined,
-  provider: ProviderCheck | undefined
+  provider: ProviderCheck | undefined,
+  entry: Waiting
 ) =>
   Effect.gen(function* signInHere() {
     const registry = yield* AtomRegistry;
     // openSignInHere (sign-in-tab.ts) is promise-shaped, tested on its own; its call to connect
     // runs here, on this atom's engine.
     const engine = yield* Effect.context<IIIWorker>();
+    const ask = askingFor(registry, engine, entry);
     const api: HereSignIns = {
       signIn: async (given) =>
-        await Effect.runPromiseWith(engine)(
-          inWords(
-            call(signInHereFn, given, { timeout: SIGN_IN_TIMEOUT }),
-            suite.name
-          )
-        ),
+        await ask(call(signInHereFn, given, { timeout: SIGN_IN_TIMEOUT })),
     };
     const answer = yield* Effect.tryPromise({
       catch: (error) => (error instanceof SaidHere ? error.message : GENERIC),
@@ -1400,8 +1430,11 @@ const signInHerePanel = (
             );
       },
     }).pipe(Effect.result);
+    if (isReplaced(registry, entry)) {
+      return Option.none<HereOpened>();
+    }
     const refused = (message: string) => {
-      notStarted(registry, suite, message);
+      notStarted(registry, entry, message);
       // Until the page is read again, this suite's sign-in opens in a new tab, and says why: a
       // button that only refuses is never left on the row. The others are asked again.
       registry.set(hereRefused, {
@@ -1418,7 +1451,7 @@ const signInHerePanel = (
       return Option.none<HereOpened>();
     }
     if (answer.success === undefined) {
-      registry.set(waitState, { suite: suite.id, type: "stop" });
+      notStarted(registry, entry);
       return Option.none<HereOpened>();
     }
     if (answer.success.outcome === "elsewhere") {
@@ -1581,7 +1614,8 @@ const askedNow = (
  * Opens a sign-in in a tab of its own: waiting from the click on (so an event that comes before
  * the tab is on its way counts), connect::accounts::sign-in called through its contract when the
  * click needs a link, and why it could not open kept for the suite. A second click on a suite
- * while its sign-in opens does nothing; sign-ins of different suites run side by side.
+ * while its sign-in opens does nothing; one while it still waits for its consent, or after the
+ * person stopped waiting, takes its place. Sign-ins of different suites run side by side.
  */
 export const startSignIn = consoleRuntime.fn<SignInStart>()(
   ({ action: click, browser, confirm, console, inBrowser, panels, suite }) =>
@@ -1592,9 +1626,6 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         registry.get(openingNow).includes(suite.id)
       ) {
         return;
-      }
-      if (suite.byCode !== true) {
-        registry.set(opening, [...registry.get(opening), suite.id]);
       }
       registry.set(
         askedLast,
@@ -1629,15 +1660,8 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         entry.byCode = true;
       }
       registry.set(waitState, { entry, type: "start" });
-      const done = Effect.sync(() => {
-        registry.set(
-          opening,
-          registry.get(opening).filter((each) => each !== suite.id)
-        );
-      });
       const clicked = yield* stillClicked(registry, entry, click);
       if (clicked === undefined) {
-        yield* done;
         return;
       }
       if (suite.byCode === true) {
@@ -1648,8 +1672,17 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         );
         return;
       }
+      registry.set(opening, [...registry.get(opening), entry]);
+      const done = Effect.sync(() => {
+        registry.set(
+          opening,
+          registry.get(opening).filter((each) => each !== entry)
+        );
+      });
       if (web !== undefined) {
-        yield* signInInPanel(suite, web, panels).pipe(Effect.ensuring(done));
+        yield* signInInPanel(suite, web, panels, entry).pipe(
+          Effect.ensuring(done)
+        );
         return;
       }
       // Where it opens is the page's choice, made in the click from canSignInHere: a tab of the
@@ -1665,6 +1698,7 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
             )
           : undefined;
       const engine = yield* Effect.context<IIIWorker>();
+      const ask = askingFor(registry, engine, entry);
       const provider: ProviderCheck | undefined =
         suite.providerTab === true && confirm !== undefined
           ? {
@@ -1672,12 +1706,7 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
               suite: suite.id,
               who: rowTitle(suite, clicked.input.account),
               ask: async (input) =>
-                await Effect.runPromiseWith(engine)(
-                  inWords(
-                    call(signInTab, input, { timeout: SIGN_IN_TIMEOUT }),
-                    suite.name
-                  )
-                ),
+                await ask(call(signInTab, input, { timeout: SIGN_IN_TIMEOUT })),
             }
           : undefined;
       if (here !== undefined) {
@@ -1686,7 +1715,8 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
           here,
           clicked,
           panels,
-          provider
+          provider,
+          entry
         ).pipe(Effect.ensuring(done));
         if (Option.isSome(opened)) {
           // Waits on its own, so the click is done once the tab opened.
@@ -1703,12 +1733,7 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       // click for an external link. Neither flow keeps the authorization URL in an atom.
       const links: SignInLinks = {
         signIn: async (input) =>
-          await Effect.runPromiseWith(engine)(
-            inWords(
-              call(signIn, input, { timeout: SIGN_IN_TIMEOUT }),
-              suite.name
-            )
-          ),
+          await ask(call(signIn, input, { timeout: SIGN_IN_TIMEOUT })),
       };
       yield* Effect.tryPromise({
         // connect's refusal comes in the page's words already (inWords), and the flow's own
@@ -1730,11 +1755,11 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       }).pipe(
         Effect.match({
           onFailure: (message) => {
-            notStarted(registry, suite, message);
+            notStarted(registry, entry, message);
           },
           onSuccess: (started) => {
             if (started === undefined) {
-              registry.set(waitState, { suite: suite.id, type: "stop" });
+              notStarted(registry, entry);
               return;
             }
             clicked.onClientUsed?.();
