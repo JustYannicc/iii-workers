@@ -50,6 +50,10 @@ const ended = async (code: string) => {
 test.each([
   ["function_not_found", "ServiceUnavailable", "ServiceUnavailable"],
   ["invalid_input", "ServiceRefused", "ServiceRefused"],
+  ["FORBIDDEN", "ServiceRefused", "ServiceRefused"],
+  ["denied", "ServiceRefused", "ServiceRefused"],
+  ["held", "ServiceRefused", "ServiceRefused"],
+  ["rules_unavailable", "ServiceRefused", "ServiceRefused"],
   // From here on Drive may have done what the change asked.
   ["TIMEOUT", "UnexpectedAnswer", "ServiceUnavailable"],
   ["invocation_stopped", "UnexpectedAnswer", "UnexpectedAnswer"],

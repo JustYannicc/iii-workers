@@ -16,7 +16,7 @@
 # person reads there; they change nothing.
 #
 # Every other write is an edit a person can take back in the document's version history, or answers
-# what it removed, and gives nobody access, so it runs without asking.
+# what it removed or replaced, and gives nobody access, so it runs without asking.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

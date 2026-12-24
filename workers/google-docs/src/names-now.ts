@@ -1,4 +1,6 @@
-// The named ranges and dropdown lists of a document, read before one is deleted, so the answer can
+import { ServiceRefused } from "connect/service";
+// The named ranges and dropdown lists of a document, read before one is deleted or
+// replaced, so the answer can
 // hand back what a person needs to make it again: Google does not say that a document's version
 // history keeps them. The deletion then goes out at the revision read.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#DocumentTab
@@ -18,7 +20,13 @@ const Names = Schema.Struct({
           Schema.Struct({
             options: Schema.optionalKey(
               Schema.Array(
-                Schema.Struct({ displayValue: Text, optionId: Schema.String })
+                Schema.Struct({
+                  displayValue: Text,
+                  optionId: Schema.String,
+                  textStyle: Schema.optionalKey(
+                    Schema.Record(Schema.String, Schema.Json)
+                  ),
+                })
               )
             ),
             title: Text,
@@ -84,6 +92,7 @@ const namesOf = ({ documentTab, tabProperties }: NamedTab) => {
           (option) => ({
             display_value: option.displayValue ?? "",
             option_id: option.optionId,
+            text_style: option.textStyle ?? null,
           })
         ),
         title: dropdownDefinitionProperties?.title ?? null,
@@ -128,3 +137,29 @@ export const namesNow = (input: {
         tabs: flat(tabs).map(namesOf),
       }))
     );
+
+/** A dropdown list of a tab as it is now, and the revision to change. */
+export const theDropdownNow = Effect.fnUntraced(function* theDropdownNow(
+  input: Parameters<typeof namesNow>[0] & {
+    readonly definition_id: string;
+    readonly tab_id?: string | undefined;
+  }
+) {
+  const { required_revision_id, tabs } = yield* namesNow(input);
+  const tab =
+    input.tab_id === undefined
+      ? tabs[0]
+      : tabs.find(({ id }) => id === input.tab_id);
+  const before = tab?.dropdowns.find(
+    ({ definition_id }) => definition_id === input.definition_id
+  );
+  if (before === undefined) {
+    return yield* new ServiceRefused({
+      reason:
+        "the tab has no dropdown definition of that id, and nothing was changed",
+      service: service.service.name,
+      status: 404,
+    });
+  }
+  return { before, target: { ...input, required_revision_id } };
+});

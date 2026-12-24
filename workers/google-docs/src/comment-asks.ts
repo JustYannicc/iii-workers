@@ -5,6 +5,7 @@
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
 import { asking } from "google-suite/asking";
+import { allNamed, naming } from "google-suite/mentions";
 import { ENOUGH, fitted, quoted, whole } from "google-suite/words";
 
 import {
@@ -44,7 +45,11 @@ const utf8 = (most: number) =>
       `longer than ${most} bytes of UTF-8`
   );
 
-const content = Schema.String.check(Schema.isMinLength(1), utf8(2048));
+const content = Schema.String.check(
+  Schema.isMinLength(1),
+  utf8(2048),
+  allNamed
+);
 
 const assignee = Schema.optionalKey(
   Schema.String.check(
@@ -65,18 +70,6 @@ const replyAuthors = Schema.Array(Schema.NullOr(Schema.String)).annotate({
   description:
     "Who wrote each reply that goes with it, in order, as google-docs::comments::list or google-docs::suggestions::list answers them (null when anonymous), deleted ones left out; empty when it has none. Others are refused.",
 });
-
-/** The addresses in a text: Google tells those a comment names, as it does in the editor. */
-const addressesIn = (text: string) => [
-  ...new Set(
-    text.match(/[^\s@<>()[\]",;:]+@[^\s@<>()[\]",;:]+\.[^\s@<>()[\]",;:]+/gu)
-  ),
-];
-
-const naming = (text: string) => {
-  const named = addressesIn(text).map(whole);
-  return named.length === 0 ? "" : `, naming ${named.join(", ")}`;
-};
 
 const docOf = (input: { readonly document_title: string }) =>
   `the Google Doc ${whole(input.document_title)}`;

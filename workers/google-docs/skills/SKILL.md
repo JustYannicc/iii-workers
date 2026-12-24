@@ -31,7 +31,9 @@ It needs `connect` running on the same engine and a Google account with Google D
 - An image must be at a public address; Google fetches it once. Images from Drive or Photos are not offered yet.
 - A table is named by its `table_start_index` from the `tables` of `google-docs::documents::text`; rows and columns count from 0. Cell text is written with `google-docs::text::insert` at the indexes `documents::text` shows for that cell.
 - What reaches others waits for the person's approval of exactly that call: every function that comments, replies, edits or deletes a comment, creates, accepts, rejects or withdraws a suggestion, and `google-docs::person-chips::insert`. Give `document_title` and the thread's words, author and reply authors exactly as `google-docs::comments::list` or `google-docs::suggestions::list` answers them, a text longer than 200 characters by its first 150 to 200. `NotWhatWasApproved` means the document has moved on: read again, then ask again.
-- An edit gives nobody access and can be taken back by a person in the document's version history, not by a function here. Removing a named range or a dropdown list answers it in `before`.
+- A document published to the web shows an edit there by itself, unless whoever published it turned that off.
+- An edit gives nobody access and can be taken back by a person in the document's version history, not by a function here. Removing a named range, and removing or changing a dropdown list, answers it in `before`.
+- In a comment, write each address with a space on both sides: one that could be missed is refused.
 - A field a function does not take is refused by name.
 - Only the author may edit or delete a comment or reply, or withdraw a suggestion; accepting a suggestion needs edit access.
 - `google-docs::documents::get` answers the body's elements, named ranges, header, footer and footnote ids and the page setup, not lists or inline objects.

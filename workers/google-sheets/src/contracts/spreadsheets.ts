@@ -144,7 +144,7 @@ export const createSpreadsheet = defineFunction({
     locale: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "Such as en_US or de_DE. Without it the account's own applies, which decides how numbers and dates are read and what separates a formula's arguments; the answer says which one it is.",
+          "Such as en_US or de_DE. Without it Google picks one, as a rule the account's own, which decides how numbers and dates are read and what separates a formula's arguments; the answer says which one it is.",
       })
     ),
     tabs: Schema.optionalKey(
@@ -165,7 +165,7 @@ export const createSpreadsheet = defineFunction({
     time_zone: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "Such as America/Chicago. Without it the account's own applies; the answer says which.",
+          "Such as America/Chicago. Without it Google picks one, as a rule the account's own; the answer says which.",
       })
     ),
     title: Schema.String.check(Schema.isMinLength(1)),

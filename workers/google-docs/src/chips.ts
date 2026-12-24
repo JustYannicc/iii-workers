@@ -7,7 +7,7 @@ import { fitted, quoted, whole } from "google-suite/words";
 
 import {
   account,
-  documentId,
+  editedDocumentId,
   documentTitle,
   Edited,
   editedFields,
@@ -21,6 +21,7 @@ import {
   TabNotFound,
   target,
 } from "./fields.ts";
+import { googleObject } from "./google-fields.ts";
 
 export const { contract: insertPerson, describe: describeInsertPerson } =
   asking({
@@ -30,7 +31,7 @@ export const { contract: insertPerson, describe: describeInsertPerson } =
     id: "google-docs::person-chips::insert",
     input: Schema.Struct({
       account,
-      document_id: documentId,
+      document_id: editedDocumentId,
       document_title: documentTitle,
       email: Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u)),
       index: insertAt,
@@ -118,6 +119,25 @@ const DropdownOption = Schema.Struct({
         "Its id, as dropdownItem. and 2 to 14 letters, digits, - or _; Google makes one when left out.",
     })
   ),
+  text_style: Schema.optionalKey(
+    Schema.NullOr(googleObject("TextStyle")).annotate({
+      description:
+        "Its colours in Google's own words, as before answers them, null for none; Google takes only foregroundColor and backgroundColor.",
+    })
+  ),
+});
+
+/** A dropdown list as it was, which google-docs::dropdowns::define makes again. */
+const DefinitionBefore = Schema.Struct({
+  definition_id: Schema.String,
+  options: Schema.Array(
+    Schema.Struct({
+      display_value: Schema.String,
+      option_id: Schema.String,
+      text_style: Schema.NullOr(Schema.Record(Schema.String, Schema.Json)),
+    })
+  ),
+  title: Schema.NullOr(Schema.String),
 });
 
 const options = Schema.Array(closed(DropdownOption)).check(
@@ -149,7 +169,7 @@ export const createDropdownDefinition = change({
 
 export const updateDropdownDefinition = change({
   description:
-    "Changes a dropdown's title or options in a Google Doc. options is the whole new list; a chip showing a removed option needs a replacement in replacements.",
+    "Changes a dropdown's title or options in a Google Doc. options is the whole new list; a chip showing a removed option needs a replacement in replacements, and which chips showed it is not answered. It answers the title and options it replaced in before.",
   error: Failure,
   id: "google-docs::dropdowns::update-definition",
   input: Schema.Struct({
@@ -170,7 +190,7 @@ export const updateDropdownDefinition = change({
         "give title or options"
     )
   ),
-  output: Edited,
+  output: Schema.Struct({ ...editedFields, before: DefinitionBefore }),
 });
 
 export const deleteDropdownDefinition = change({
@@ -181,16 +201,7 @@ export const deleteDropdownDefinition = change({
   input: Schema.Struct({ ...plain, definition_id: Schema.String }),
   output: Schema.Struct({
     ...editedFields,
-    before: Schema.Struct({
-      definition_id: Schema.String,
-      options: Schema.Array(
-        Schema.Struct({
-          display_value: Schema.String,
-          option_id: Schema.String,
-        })
-      ),
-      title: Schema.NullOr(Schema.String),
-    }),
+    before: DefinitionBefore,
   }),
 });
 
