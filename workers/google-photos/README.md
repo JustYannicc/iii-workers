@@ -95,15 +95,15 @@ Every function but `google-photos::photos::version` takes `account`, the name of
 | `google-photos::library-items::update`: sets an item's description |  |  |
 | `google-photos::exports::list`: the person's own Google Takeout archives in their Drive (Drive's API, through `google-drive`) |  |  |
 | `google-photos::exports::read`: inside one Takeout archive, a page at a time by folder (an album or a year), or one of its files copied into storage; the archive is read in byte ranges through `google-drive`, so a part of any size is never downloaded whole |  |  |
-| `google-photos::photos::version`: the backend contract it serves, `photos-backend/1` (for the layer) |  |  |
+| `google-photos::photos::version`: the backend contract it serves, `photos-backend/2` (for the layer) |  |  |
 | `google-photos::photos::list`: this app's photos, or an album's (for the layer) |  |  |
 | `google-photos::photos::search`: by kind and days taken; by words it refuses, the route being web-sessions (for the layer) |  |  |
 | `google-photos::photos::get`: one photo (for the layer) |  |  |
 | `google-photos::photos::albums::list`: this app's albums (for the layer) |  |  |
 | `google-photos::photos::albums::create`: makes an album (for the layer) |  |  |
-| `google-photos::photos::albums::add`: puts photos into an album (for the layer) |  |  |
-| `google-photos::photos::albums::remove`: takes photos out of an album (for the layer) |  |  |
-| `google-photos::photos::add` adds a photo or video for the layer, optionally to an app-created album |  |  |
+| `google-photos::photos::albums::add`: puts photos into an album (for the layer alone, which asks the person) |  |  |
+| `google-photos::photos::albums::remove`: takes photos out of an album (for the layer alone, which asks the person) |  |  |
+| `google-photos::photos::add` adds a photo or video for the layer |  |  |
 |  | `google-photos::library::trash`: move photos to the trash, or restore them; web-sessions |  |
 |  | `google-photos::library::update`: favourite, archive, change date, time or location; web-sessions |  |
 |  | `google-photos::library::edit`: rotate, crop, apply a filter; web-sessions |  |
@@ -169,15 +169,15 @@ The web-sessions route is Google Photos' own pages at photos.google.com, signed 
 
 ## Behind the photos layer
 
-`google-photos` serves the [`photos` backend contract](https://github.com/JustYannicc/iii-workers/tree/main/workers/photos#the-backend-contract), `photos-backend/1`, as `google-photos::photos::*`, marked internal so callers see `photos::*`; `google-photos::photos::version` says the version, which the layer asks before calling the others. Lists page with `limit` and `cursor`, Google's own page token inside. Each is built over the Library API and answers what Google allows:
+`google-photos` serves the [`photos` backend contract](https://github.com/JustYannicc/iii-workers/tree/main/workers/photos#the-backend-contract), `photos-backend/2`, as `google-photos::photos::*`, marked internal so callers see `photos::*`; `google-photos::photos::version` says the version, which the layer asks before calling the others. Lists page with `limit` and `cursor`, Google's own page token inside. Each is built over the Library API and answers what Google allows:
 
 | Function | Does | Through |
 | --- | --- | --- |
 | `google-photos::photos::list` | Photos, or an album's; `partial` says only this app's are seen | `mediaItems.list`, or `mediaItems:search` by album |
 | `google-photos::photos::search` | By kind and days taken; by words it fails with `NotOffered` (not in the API; route: web-sessions) | `mediaItems:search` with filters |
 | `google-photos::photos::get` | One photo | `mediaItems.get` |
-| `google-photos::photos::add` | One photo or video, optionally in an album made by this app | [Raw upload](https://developers.google.com/photos/library/guides/upload-media), then [`mediaItems.batchCreate`](https://developers.google.com/photos/library/reference/rest/v1/mediaItems/batchCreate) |
-| `google-photos::photos::albums::list`, `::create`, `::add`, `::remove` | Albums this app made; `partial` on the list | `albums.*` |
+| `google-photos::photos::add` | One photo or video | [Raw upload](https://developers.google.com/photos/library/guides/upload-media), then [`mediaItems.batchCreate`](https://developers.google.com/photos/library/reference/rest/v1/mediaItems/batchCreate) |
+| `google-photos::photos::albums::list`, `::create`, `::add`, `::remove` | Albums this app made; `partial` on the list; the last two compare the names they are given before they change anything | `albums.*` |
 
 Use `photos::add` with a filename of up to 255 characters and either canonical base64 with an image or video content type, or a bucket and key whose object has that type. Both paths take one complete file up to 10 MiB. An optional description must be written by the person and shorter than 1,000 characters. Google takes capture metadata from the file. Explicit `taken_at` or `location` overrides return `NotOffered` before upload.
 

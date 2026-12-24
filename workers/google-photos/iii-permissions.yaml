@@ -15,7 +15,8 @@
 # Not listed, so each call needs approval: google-photos::media::download and
 # google-photos::exports::read (copies into storage), google-photos::exports::list, which reads the
 # person's Drive (approval, as Drive's own reads); and google-photos::photos::*, which the photos
-# layer calls under its own rules.
+# layer calls under its own rules; of these, albums::add and ::remove answer that layer alone,
+# which asked the person.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

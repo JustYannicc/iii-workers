@@ -25,7 +25,7 @@ Each function acts in one Google account connected through `connect`; the worker
 ## Boundaries
 
 - It sees only what the person picked in a session, and what this app made. Browsing and searching go through `photos::list` and `photos::search`, which answer `partial` or `NotOffered` with the route. Their own albums, sharing, people, memories, edits, prints and settings are not built yet: the functions marked "not built yet" below fail with `NotOffered`, which names the planned route. Offer picking instead, or tell the person the route.
-- Use `photos::add` to upload an image or video up to 10 MiB from inline base64 or storage. Use only the person’s own words for a description. An optional album must belong to this app. A Picker id cannot be added directly.
+- Use `photos::add` to upload an image or video up to 10 MiB from inline base64 or storage. Use only the person’s own words for a description. `photos::albums::add` then puts it into an album this app made, once the person says yes. A Picker id cannot be added directly.
 - Google reads capture time and location from the file. Explicit overrides return `NotOffered`. On `OutcomeUnknown`, check the library before trying again.
 - Download with the same account, item id and type as the listing. Use `source: "picked"` with `session_id`, or `source: "library"` without a session for an item the app created. Each download writes a new copy that survives session deletion. Pass the returned bucket and key to other workers. Google’s base URL stays private.
 - Use width or height only for photo previews. On `AnswerTooLarge`, request a smaller photo or use Takeout. On `MediaUnavailable`, check the selection and type or wait for video processing.

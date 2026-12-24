@@ -44,7 +44,7 @@ import type { Named } from "./worker-contracts.ts";
 export const GUARDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["fromConnect", ["connect/removal-costs", "connect/worker-steps"]],
   ["fromHub", ["messages/hub-only"]],
-  ["fromLayer", ["home/backend"]],
+  ["fromLayer", ["home/backend", "photos/layer-only"]],
 ]);
 
 /** The connection id the engine writes into every object payload. */
