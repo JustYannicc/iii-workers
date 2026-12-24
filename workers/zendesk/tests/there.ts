@@ -145,8 +145,8 @@ const routes = ({ address, name, subject }: World) => {
     "/api/v2/tickets/8/comments.json": () =>
       ok({
         comments: [
-          comment(1, true, [{ file_name: "jam.png", id: 31 }]),
-          comment(2, false, [{ file_name: "prices.pdf", id: 32 }]),
+          comment(1, true, [{ file_name: "a.png", id: 31 }]),
+          comment(2, false, [{ file_name: "a.pdf", id: 32 }]),
         ],
         meta: { has_more: false },
       }),

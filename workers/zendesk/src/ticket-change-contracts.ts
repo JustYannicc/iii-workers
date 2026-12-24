@@ -12,11 +12,13 @@ import {
   noPlaceholder,
   onTicket,
   saying,
+  solvesNone,
+  solvesToo,
   ticketId,
 } from "./on-ticket.ts";
 import { service } from "./service.ts";
 import { Ticket, ZendeskId } from "./shapes.ts";
-import { fitted, listing, quoted, whole } from "./words.ts";
+import { fitted, fittedOrBrief, listing, quoted, whole } from "./words.ts";
 
 const { account } = service;
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
@@ -146,13 +148,16 @@ const Requester = Schema.Union([
   }).annotate({ parseOptions: { onExcessProperty: "error" } }),
 ]);
 
-const requesterOf = (requester: typeof Requester.Type | undefined) => {
+const requesterOf = (
+  requester: typeof Requester.Type | undefined,
+  isBrief: boolean
+) => {
   if (requester === undefined) {
     return "you";
   }
   return "id" in requester
     ? `${whole(requester.called)} (${requester.id})`
-    : `${whole(requester.email)}${requester.name === undefined ? "" : ` (${whole(requester.name)})`}`;
+    : `${whole(requester.email)}${requester.name === undefined ? "" : ` (${whole(requester.name)})`}${isBrief ? "" : " (added if new)"}`;
 };
 
 export const { contract: createTicket, describe: describeCreateTicket } =
@@ -182,13 +187,15 @@ export const { contract: createTicket, describe: describeCreateTicket } =
       tags: optional(Tags, "Tags to put on it."),
       type: optional(Kind, "What kind of ticket it is."),
     }),
+    // A requester Zendesk does not have gets a profile:
+    // https://developer.zendesk.com/documentation/ticketing/managing-tickets/creating-and-updating-tickets#creating-a-ticket-with-a-new-requester
     line: (input) =>
-      fitted((most) => {
+      fittedOrBrief((most, isBrief) => {
         const more = listing(
           setting(input, most),
           input.tags !== undefined && `tags ${named(input.tags)}`
         );
-        return `Open the Zendesk ticket ${quoted(input.subject, most)} for ${requesterOf(input.requester)}, ${input.public === false ? "with the internal note" : "saying in PUBLIC"} ${saying(input.body, most)}${more === "" ? "" : `; ${more}`}. Zendesk may mail them and its agents`;
+        return `Open the Zendesk ticket ${quoted(input.subject, most)} for ${requesterOf(input.requester, isBrief)}, ${input.public === false ? "with the internal note" : "saying in PUBLIC"} ${saying(input.body, most)}${more === "" ? "" : `; ${more}`}. Zendesk may mail them and its agents`;
       }, input.account),
     output: Ticket,
     wrong: (input) =>
@@ -207,7 +214,7 @@ export const { contract: createTicket, describe: describeCreateTicket } =
 export const { contract: updateTicket, describe: describeUpdateTicket } =
   asking({
     description:
-      "Changes a Zendesk ticket's fields: status, priority, type, assignee, group, tags, subject, due date and custom fields. Any change can make Zendesk mail the requester, those copied in, the assignee or a group. What the ticket was comes back in before. To reply or add a note, use zendesk::comments::create.",
+      "Changes a Zendesk ticket's fields: status, priority, type, assignee, group, tags, subject, due date and custom fields. Any change can make Zendesk mail the requester, those copied in, the assignee or a group. Solving a problem ticket solves its incidents too: give incidents_now. What the ticket was comes back in before. To reply or add a note, use zendesk::comments::create.",
     error: AskFailure,
     id: "zendesk::tickets::update",
     input: Schema.Struct({
@@ -253,7 +260,7 @@ export const { contract: updateTicket, describe: describeUpdateTicket } =
             input.add_tags !== undefined && `add tags ${named(input.add_tags)}`,
             input.remove_tags !== undefined &&
               `take off tags ${named(input.remove_tags)}`
-          )}${input.updated_at === undefined ? "" : `, if unchanged since ${whole(input.updated_at)}`}. They and agents may be mailed`,
+          )}${input.updated_at === undefined ? "" : `, if unchanged since ${whole(input.updated_at)}`}. ${solvesToo(input.incidents_now, false)}They and agents may be mailed`,
         input.account
       ),
     output: Schema.Struct({
@@ -268,11 +275,13 @@ export const { contract: updateTicket, describe: describeUpdateTicket } =
         "cc_now",
         "followers_now",
         "id",
+        "incidents_now",
         "requester_now",
         "subject_now",
         "updated_at",
       ]) ??
       together(input) ??
+      solvesNone(input) ??
       noPlaceholder(
         input.subject,
         ...(input.add_tags ?? []),
@@ -283,7 +292,7 @@ export const { contract: updateTicket, describe: describeUpdateTicket } =
 export const { contract: createComment, describe: describeCreateComment } =
   asking({
     description:
-      "Replies on a Zendesk ticket, or adds an internal note: public true sends the requester and those copied in an email, public false is seen by agents only, who may be mailed. It may set the status in the same update, as Submit as Solved does.",
+      "Replies on a Zendesk ticket, or adds an internal note: public true sends the requester and those copied in an email, public false is seen by agents only, who may be mailed. It may set the status in the same update, as Submit as Solved does; solving a problem ticket solves its incidents too, with this comment on each: give incidents_now.",
     error: AskFailure,
     id: "zendesk::comments::create",
     input: Schema.Struct({
@@ -313,15 +322,15 @@ export const { contract: createComment, describe: describeCreateComment } =
       ),
     }),
     line: (input) =>
-      fitted(
-        (most) =>
+      fittedOrBrief(
+        (most, isBrief) =>
           `${input.public ? "Reply in PUBLIC on" : "Add an internal note to"} ${about(input.ticket_id, input, most)}${copied(input)}: ${saying(input.body, most)}${
             (input.uploads ?? []).length === 0
               ? ""
               : `, files ${(input.uploads ?? []).map(({ file_name: name, upload }) => `${whole(name)} (${quoted(upload, 12)})`).join(", ")}`
-          }${input.status === undefined ? "" : `, status ${input.status}`}. ${input.public ? "They are mailed" : "Agents may be mailed"}`,
+          }${input.status === undefined ? "" : `, status ${input.status}`}. ${solvesToo(input.incidents_now, true, isBrief)}${input.public ? "They are mailed" : "Agents may be mailed"}`,
         input.account
       ),
     output: Ticket,
-    wrong: (input) => noPlaceholder(input.body),
+    wrong: (input) => solvesNone(input) ?? noPlaceholder(input.body),
   });

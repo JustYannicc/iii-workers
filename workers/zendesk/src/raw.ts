@@ -22,6 +22,7 @@ export const RawTicket = Schema.Struct({
   due_at: maybe(Schema.String),
   follower_ids: Ids,
   group_id: maybe(Schema.Int),
+  has_incidents: maybe(Schema.Boolean),
   id: Schema.Int,
   organization_id: maybe(Schema.Int),
   priority: maybe(Schema.String),

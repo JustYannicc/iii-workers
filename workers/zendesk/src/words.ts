@@ -70,6 +70,18 @@ export const fitted = (
   return lines.find(isShown) ?? lines.at(-1) ?? "";
 };
 
+/**
+ * `fitted`, and in brief where the person would not be shown all of it: what follows from a call is
+ * no reason to refuse it.
+ */
+export const fittedOrBrief = (
+  says: (most: number, isBrief: boolean) => string,
+  account: string | undefined
+) => {
+  const full = fitted((most) => says(most, false), account);
+  return isShown(full) ? full : fitted((most) => says(most, true), account);
+};
+
 /** What a call changes, only what was given: `rename it to "Home", close it`. */
 export const listing = (...parts: readonly (string | false | undefined)[]) =>
   parts
