@@ -4,6 +4,7 @@ import { Deferred, Effect, Exit, Fiber } from "effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
+import { findAccount, updateAccount } from "../src/accounts.ts";
 import { syncDeclared } from "../src/declared-copies.ts";
 import { copies } from "../src/declared-copy-records.ts";
 import { registerDeclared } from "../src/declared.ts";
@@ -13,9 +14,13 @@ import {
   removeAccountLive,
   setDefaultAccountLive,
 } from "../src/functions.ts";
+import { listServicesLive } from "../src/services.ts";
 import { tokenName } from "../src/token-store.ts";
+import { lostBySwitch } from "../ui/src/declared.ts";
+import { suitesOf } from "../ui/src/suites.ts";
 import {
   accessOf,
+  allow,
   FIXED,
   readOf,
   reviewFixture,
@@ -282,6 +287,124 @@ test("a service the chosen account has not turned on keeps no other account's co
       assert.equal(made.secrets.get(FIXED), accessOf(made, "home"));
       assert.equal(made.secrets.has(FILES), false);
       assert.deepEqual(yield* status, { active: ["home"], pending: [] });
+    }).pipe(under(both))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+/** What the page says before `name` becomes the default. */
+const asked = (name: string) =>
+  Effect.gen(function* asks() {
+    const { accounts } = yield* listAccountsLive.handler({});
+    const { services } = yield* listServicesLive.handler({});
+    const suite = suitesOf(services, accounts).find(({ id }) => id === "slack");
+    const row = suite?.accounts.find(({ account }) => account === name);
+    assert.ok(suite !== undefined && row !== undefined);
+    return lostBySwitch(suite, row);
+  });
+
+test.each(
+  [true, false].flatMap((firstAsks) =>
+    [true, false].flatMap((filesAsk) =>
+      [true, false].map((filesOn) => ({ filesAsk, filesOn, firstAsks }))
+    )
+  )
+)(
+  "what a switch says will stop is what stops: first on an Allow $firstAsks, files on an Allow $filesAsk, files on $filesOn",
+  async ({ filesAsk, filesOn, firstAsks }) => {
+    const { made, run } = world();
+    const first = { ...slack, suite: SUITE };
+    const kept = (
+      description: typeof files,
+      secret: string,
+      asks: boolean
+    ) => ({
+      description,
+      owner: "slack",
+      ...(asks
+        ? { deliver_on_allow: { reader: "slack", secret } }
+        : { store_as: { readers: ["slack"], secret } }),
+    });
+    const result = await run(
+      Effect.gen(function* says() {
+        yield* operatorApp;
+        yield* registerDeclared;
+        yield* signInToBoth("work");
+        for (const [service, asks] of [
+          ["slack", firstAsks],
+          ["slack-files", filesAsk],
+        ] as const) {
+          if (asks) {
+            assert.equal((yield* allow("work", service)).status_code, 200);
+          }
+        }
+        if (filesOn) {
+          yield* signInToBoth("home");
+        } else {
+          provider.person = { email: "home@example.com", id: "home" };
+          yield* signInOnPage("home", first);
+        }
+        const work = accessOf(made, "work");
+        assert.equal(made.secrets.get(FIXED), work);
+        assert.equal(made.secrets.get(FILES), work);
+        const said = yield* asked("home");
+        yield* choose("home");
+        const home = accessOf(made, "home");
+        assert.equal(made.secrets.get(FIXED), firstAsks ? undefined : home);
+        assert.equal(
+          said?.includes("until you review") === true,
+          firstAsks || (filesAsk && filesOn)
+        );
+        if (firstAsks) {
+          assert.equal((yield* allow("home")).status_code, 200);
+        }
+        assert.equal(made.secrets.get(FIXED), home);
+        // The switch is done: Files is here for the new account, or it was said to stop.
+        const stopped = filesAsk || !filesOn;
+        assert.equal(made.secrets.get(FILES), stopped ? undefined : home);
+        assert.equal(
+          said === undefined,
+          !firstAsks && !stopped,
+          said ?? "nothing said"
+        );
+        assert.equal(
+          said?.includes("turned on for this account") === true,
+          !filesOn
+        );
+      }).pipe(
+        under(
+          readOf(kept(first, FIXED, firstAsks), kept(files, FILES, filesAsk))
+        )
+      )
+    );
+    assert.ok(Exit.isSuccess(result), String(result));
+  }
+);
+
+test("a switch to an account that needs a sign-in is said to be able to stop its services, which keep the account they had", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* waits() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInToBoth("work");
+      yield* signInToBoth("home");
+      yield* updateAccount(yield* findAccount("slack", "home"), (account) => ({
+        ...account,
+        status: "needs_sign_in" as const,
+      }));
+      assert.equal(
+        yield* asked("home"),
+        "This account needs a sign-in first. Until then Slack and Slack files can stop working on this server."
+      );
+      yield* choose("home");
+      const work = accessOf(made, "work");
+      assert.equal(made.secrets.get(FIXED), work);
+      assert.equal(made.secrets.get(FILES), work);
+      yield* signInToBoth("home");
+      const home = accessOf(made, "home");
+      assert.equal(made.secrets.get(FIXED), home);
+      assert.equal(made.secrets.get(FILES), home);
     }).pipe(under(both))
   );
   assert.ok(Exit.isSuccess(result), String(result));
