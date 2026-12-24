@@ -38,12 +38,15 @@ export const isFoundBy = (
 
 /**
  * What a typed text means: the value of the choice it is or names, else the text itself. Another
- * name counts only where one choice alone has it.
+ * name counts only where one choice alone has it. A value counts letter by letter: it may be an
+ * address, and one with an accent is another address.
  */
 export const valueOf = (options: readonly Choice[], text: string): string => {
   const typed = plain(text);
+  const asValue = text.trim().toLowerCase();
   const exact = options.find(
-    ({ label, value }) => plain(value) === typed || plain(label) === typed
+    ({ label, value }) =>
+      value.toLowerCase() === asValue || plain(label) === typed
   );
   if (exact !== undefined) {
     return exact.value;
