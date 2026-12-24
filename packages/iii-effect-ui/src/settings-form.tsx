@@ -472,7 +472,13 @@ const editor = (field: Field): ReactNode => {
       <SettingsRow
         data-setting-path={pointer(path)}
         label={label}
-        description={referenceState(value)}
+        description={
+          <>
+            {words(schema.description)}
+            <br />
+            <strong>{referenceState(value)}</strong>
+          </>
+        }
         meta={source}
         control={<ConnectionsButton worker={field.worker} />}
       />
