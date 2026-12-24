@@ -70,7 +70,7 @@ const OpeningEvent = Schema.Struct({
 });
 export const onEnrolmentOpening = defineFunction({
   description:
-    "Raised once for a followed lesson shortly before its enrolment opens (the leadSeconds setting), or as soon as it is seen within a minute after; again if ASVZ moves the opening. Not raised for a lesson whose enrolment opened earlier. Call asvz::enrolments::create once it has opened: before then it fails with NotOpenYet. Nothing enrols by itself.",
+    "Raised once for a followed lesson shortly before its enrolment opens (the leadSeconds setting), or as soon as it is seen within a minute after; again if ASVZ moves the opening or raising it failed. Not raised for a lesson whose enrolment opened earlier. Call asvz::enrolments::create once it has opened: before then it fails with NotOpenYet. Nothing enrols by itself.",
   id: "asvz::on-enrolment-opening",
   input: OpeningEvent,
   output: OpeningEvent,
@@ -92,7 +92,8 @@ const CancelledEvent = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
 });
 export const onLessonCancelled = defineFunction({
-  description: "Raised once when ASVZ cancels a followed lesson.",
+  description:
+    "Raised when ASVZ cancels a followed lesson, once unless raising it failed.",
   id: "asvz::on-lesson-cancelled",
   input: CancelledEvent,
   output: CancelledEvent,

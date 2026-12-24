@@ -132,6 +132,8 @@ Migros has no customer API, so nothing goes through one. Of the worker's 41 func
 | Add or change a payment method | `migros::account::payment` |  |  | ✔ |
 | Sign in, change the password or second factor | `migros::account::sign-in` |  |  | ✔ |
 
+An event whose raise failed is raised again at every look while it still holds. A raise that failed by timing out may have arrived all the same, so an event can come more than once: compare the order and its state, the watch and the slot, or the products.
+
 ## Prove it against the stand-in shop
 
 `stand-in/` is a small shop written for proofs. It answers every route above over invented goods and one invented account, and it can be told to change things (a price, stock, a slot filling up, an order moving on, a second factor, a payment to confirm). The tests run every function against it over HTTP, the writes as they will be served once confirmed (`tests/unconfirmed.ts`) and as they are served now (`tests/refusals.test.ts`: each refuses, sends nothing and asks nobody), and the four spends also on `web-sessions`' own functions with the stand-in behind the site's pages (`tests/approved.test.ts`): once with the person's allow, nothing without it, and nothing when the body holds a total or a fact the person did not approve. To run the worker against it on an engine:

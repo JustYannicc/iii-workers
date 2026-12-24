@@ -1,7 +1,9 @@
 // The job behind the events. Every minute it raises asvz::on-enrolment-opening from what it
 // already knows, without a request. It looks at each followed lesson again every
 // checkEveryMinutes, and at each followed class's coming lessons as often. Its requests take their
-// turn like every other request here. It writes to state only when something changed.
+// turn like every other request here. It writes to state only when something changed. When a raise
+// failed, what was last told is kept beside today's lesson (`untold`), and the next run raises it
+// again.
 import { Clock, Effect, Option, Result } from "effect";
 import { EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
@@ -24,18 +26,19 @@ import { settings } from "./settings.ts";
 import { fetchLesson, sameClassIn } from "./timetable.ts";
 
 /**
- * An event raised; nobody observing is fine. A failed raise is said on the job's wide event with
- * the engine's code and logged, never the job's failure.
+ * An event raised, and whether that worked; nobody observing is fine. A failed raise is said on
+ * the job's wide event with the engine's code and logged, never the job's failure.
  */
 const raise = <I>(contract: FunctionSpec<I, I, never>, event: I) =>
   raiseEvent(contract, event).pipe(
-    Effect.asVoid,
+    Effect.as(true),
     Effect.catchTag("CallFailed", ({ code, message }) =>
       Effect.gen(function* notRaised() {
         (yield* EvlogLogger).set({ not_raised: { [contract.id]: code } });
         yield* Effect.logWarning(
           `${contract.id} was not raised (${code}): ${message}`
         );
+        return false;
       })
     )
   );
@@ -50,7 +53,10 @@ const placeOf = (lesson: Lesson) => ({
 const moved = (before: Lesson, after: Lesson) =>
   JSON.stringify(placeOf(before)) !== JSON.stringify(placeOf(after));
 
-/** What changed between what was seen and what is seen now, raised as events. */
+/**
+ * What changed between what was told and what is seen now, raised as events. `untold` is what to
+ * compare with next time when a raise failed: today's lesson, but for what could not be told.
+ */
 export const compare = (
   before: Lesson,
   after: Lesson,
@@ -59,34 +65,48 @@ export const compare = (
 ) =>
   Effect.gen(function* comparing() {
     const raised: string[] = [];
+    let untold: Lesson | undefined;
     if (after.cancelled && !before.cancelled) {
-      yield* raise(onLessonCancelled, {
+      const landed = yield* raise(onLessonCancelled, {
         lesson: after,
         reason: after.cancellation_reason,
         whole_class: wholeClass,
       });
-      raised.push("cancelled");
+      if (landed) {
+        raised.push("cancelled");
+      } else {
+        untold = before;
+      }
     }
     if (!after.cancelled && moved(before, after)) {
-      yield* raise(onLessonMoved, {
+      const landed = yield* raise(onLessonMoved, {
         before: placeOf(before),
         lesson: after,
         whole_class: wholeClass,
       });
-      raised.push("moved");
+      if (landed) {
+        raised.push("moved");
+      } else {
+        const { ends, facilities, rooms, starts } = before;
+        untold = { ...after, ends, facilities, rooms, starts };
+      }
     }
     const open =
       at(after.enrolment.opens) <= now && !(at(after.enrolment.closes) <= now);
     const free = after.places.free ?? 0;
     if (!after.cancelled && open && before.places.free === 0 && free > 0) {
-      yield* raise(onPlaceFreed, {
+      const landed = yield* raise(onPlaceFreed, {
         free,
         lesson: after,
         whole_class: wholeClass,
       });
-      raised.push("place-freed");
+      if (landed) {
+        raised.push("place-freed");
+      } else {
+        untold = { ...(untold ?? after), places: before.places };
+      }
     }
-    return raised;
+    return { raised, untold };
   });
 
 /**
@@ -233,6 +253,13 @@ const openingDue = (seen: Seen, now: number, leadMs: number) => {
   );
 };
 
+/** Whether less is owed than was kept: what is owed and not raised now either stays as it is. */
+const owedChanged = (
+  kept: Seen,
+  untold: Lesson | undefined,
+  raised: readonly string[]
+) => kept.untold !== undefined && (untold === undefined || raised.length > 0);
+
 /**
  * One look at one followed lesson: events from what changed, and the opening when it is near.
  * `fresh` is the lesson when this run already fetched it. A lesson ASVZ no longer has is
@@ -283,9 +310,6 @@ const look = (
         current = { ...kept.value, checked_at: now };
       } else {
         const lesson = got.success;
-        if (Option.isSome(kept)) {
-          raised = yield* compare(kept.value.lesson, lesson, now, wholeClass);
-        }
         current = {
           checked_at: now,
           lesson,
@@ -300,15 +324,26 @@ const look = (
     } else {
       current = kept.value;
     }
+    if (Option.isSome(kept)) {
+      const { lesson, untold: _, ...rest } = current;
+      const before = kept.value.untold ?? kept.value.lesson;
+      const told = yield* compare(before, lesson, now, wholeClass);
+      ({ raised } = told);
+      const { untold } = told;
+      current = { ...rest, lesson, ...(untold && { untold }) };
+      changed ||= owedChanged(kept.value, untold, raised);
+    }
     if (openingDue(current, now, leadMs)) {
-      yield* raise(onEnrolmentOpening, {
+      const landed = yield* raise(onEnrolmentOpening, {
         lesson: current.lesson,
         opens: current.lesson.enrolment.opens ?? "",
         whole_class: wholeClass,
       });
-      current = { ...current, opening_raised: true };
-      raised = [...raised, "opening"];
-      changed = true;
+      if (landed) {
+        current = { ...current, opening_raised: true };
+        raised = [...raised, "opening"];
+        changed = true;
+      }
     }
     // A lesson that has ended is forgotten; a single followed lesson stops being followed.
     if (at(current.lesson.ends) < now) {

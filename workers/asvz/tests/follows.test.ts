@@ -2,9 +2,10 @@
 // restart of the worker raises nothing twice.
 import assert from "node:assert/strict";
 
-import { Predicate } from "effect";
+import { Predicate, Schema } from "effect";
 import { call, memoryState } from "iii-effect";
-import { test, vi } from "vitest";
+import type { MemoryState } from "iii-effect";
+import { onTestFinished, test, vi } from "vitest";
 
 import {
   checkFollowsNow as check,
@@ -14,12 +15,24 @@ import {
 } from "../src/contracts.ts";
 import { local } from "../src/raw.ts";
 import { fromNow, hit, lesson, ok, search, standIn } from "./support.ts";
-import type { Asvz, LessonFields } from "./support.ts";
+import type { Asvz, LessonFields, Options } from "./support.ts";
+
+const Kept = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));
+const Said = Schema.Struct({
+  follows: Schema.Struct({ raised: Schema.Array(Schema.String) }),
+});
+
+/** What the job keeps of the lesson, as state holds it. */
+const keptOf = (state: MemoryState) =>
+  Schema.decodeUnknownSync(Kept)(
+    state("state::get", { key: "seen/800001", scope: "asvz" })?.value
+  );
 
 // One fixed moment: these tests write next week's lesson as seven times 24 hours from now, which is
 // another time of day across a clock change, and another minute when the minute turns meanwhile.
+const NOW = new Date("2026-06-10T10:00:00Z");
 vi.useFakeTimers({
-  now: new Date("2026-06-10T10:00:00Z"),
+  now: NOW,
   toFake: ["Date"],
 });
 
@@ -368,75 +381,131 @@ test("following a lesson again raises its opening no second time", async () => {
   assert.deepEqual(again.raised, []);
 });
 
-// Events go through the engine, where a raise can time out or be refused. The job still ends
-// well and keeps what it saw: a failed raise is logged and passed over, never raised again.
-const throughFailedRaises = async (code: "TIMEOUT" | "FORBIDDEN") => {
-  const state = memoryState();
-  let fields: LessonFields = {
-    enrollmentFrom: fromNow(-1000),
-    enrollmentUntil: fromNow(3_600_000),
-    ends: fromNow(7_200_000),
-    participantCount: 60,
-    participantsMax: 60,
-    starts: fromNow(3_600_000),
-  };
-  const asvz = () => ok(lesson(fields));
-  const options = {
-    raiseFails: code,
-    settings: { checkEveryMinutes: 0 },
-    state,
-  };
-  const first = standIn(asvz, options);
-  await first.run(call(follow, { lesson_id: 800_001 }));
-  const opened = await first.run(call(check, {}));
-  assert.ok(opened._tag === "Success", JSON.stringify(opened));
-  assert.equal(opened.success.ran, true);
-  assert.deepEqual(
-    first.raised.map(({ dispatch, id }) => ({ dispatch, id })),
-    [{ dispatch: "remote", id: "asvz::on-enrolment-opening" }]
-  );
-  // The job's wide event says which event was not raised, with the engine's code.
-  assert.partialDeepStrictEqual(
-    first.events.findLast((event) => event.action === check.id),
-    { not_raised: { "asvz::on-enrolment-opening": code } }
-  );
+// Events go through the engine, where a raise can time out or be refused. The job still ends well,
+// says so, and raises that event again at its next run.
+const CANCELLED = "asvz::on-lesson-cancelled";
+const OPENING = "asvz::on-enrolment-opening";
+const FREED = "asvz::on-place-freed";
+const MOVED = "asvz::on-lesson-moved";
 
-  fields = { ...fields, participantCount: 59, rooms: ["Halle B"] };
-  const second = standIn(asvz, options);
-  const changed = await second.run(call(check, {}));
-  assert.ok(changed._tag === "Success", JSON.stringify(changed));
-  assert.equal(changed.success.ran, true);
-  assert.deepEqual(
-    second.raised.map(({ dispatch, id }) => ({ dispatch, id })),
-    [
-      { dispatch: "remote", id: "asvz::on-lesson-moved" },
-      { dispatch: "remote", id: "asvz::on-place-freed" },
-    ]
-  );
-  assert.partialDeepStrictEqual(
-    second.events.findLast((event) => event.action === check.id),
-    {
-      not_raised: {
-        "asvz::on-lesson-moved": code,
-        "asvz::on-place-freed": code,
-      },
+/** A lesson that starts in an hour, followed now and read again every ten minutes. */
+const followed = async (first: LessonFields) => {
+  onTestFinished(() => {
+    vi.setSystemTime(NOW);
+  });
+  const memory = memoryState();
+  const writes: string[] = [];
+  const state: MemoryState = (functionId, payload) => {
+    if (functionId === "state::set") {
+      writes.push(functionId);
     }
-  );
-
-  // What was seen was kept: the engine back, nothing is raised a second time.
-  const after = standIn(asvz, { settings: { checkEveryMinutes: 0 }, state });
-  const quiet = await after.run(call(check, {}));
-  assert.ok(quiet._tag === "Success");
-  assert.deepEqual(after.raised, []);
-  const listed = await after.run(call(listFollows, {}));
-  assert.ok(listed._tag === "Success");
-  assert.equal(listed.success.follows.length, 1);
+    return memory(functionId, payload);
+  };
+  let fields: LessonFields = {
+    ends: fromNow(7_200_000),
+    enrollmentFrom: fromNow(-3_600_000),
+    enrollmentUntil: fromNow(3_600_000),
+    starts: fromNow(3_600_000),
+    ...first,
+  };
+  let reachable = true;
+  const asvz: Asvz = () => (reachable ? ok(lesson(fields)) : "lost");
+  await standIn(asvz, { state }).run(call(follow, { lesson_id: 800_001 }));
+  return {
+    change: (changed: LessonFields) => {
+      fields = { ...fields, ...changed };
+    },
+    lose: () => {
+      reachable = false;
+    },
+    /** One run `minutes` later: the events it tried to raise, and those it says it raised. */
+    run: async (minutes: number, raiseFails?: Options["raiseFails"]) => {
+      vi.setSystemTime(Date.now() + minutes * 60_000);
+      const job = standIn(asvz, { state, ...(raiseFails && { raiseFails }) });
+      const ran = await job.run(call(check, {}));
+      assert.ok(ran._tag === "Success", JSON.stringify(ran));
+      assert.ok(job.raised.every(({ dispatch }) => dispatch === "remote"));
+      const said = job.events.findLast((event) => event.action === check.id);
+      return {
+        landed: Schema.decodeUnknownSync(Said)(said).follows.raised,
+        said,
+        tried: job.raised.map(({ id }) => id),
+      };
+    },
+    state,
+    /** How often state was written so far. */
+    written: () => writes.length,
+  };
 };
 
-test("a raise that times out fails no look, and what was seen is kept", async () => {
-  await throughFailedRaises("TIMEOUT");
+for (const [failing, other, code] of [
+  [MOVED, "place-freed", "TIMEOUT"],
+  [FREED, "moved", "FORBIDDEN"],
+] as const) {
+  test(`${failing} that failed twice (${code}) is raised again until it lands, the other event once`, async () => {
+    const { change, run, state, written } = await followed({
+      participantCount: 60,
+      participantsMax: 60,
+    });
+    const fails = (id: string) => (id === failing ? code : undefined);
+    // The record as it was before anything could be untold: read as it is.
+    const plain = ["checked_at", "lesson", "opening_raised"];
+    assert.deepEqual(Object.keys(keptOf(state)).toSorted(), plain);
+
+    change({ participantCount: 59, rooms: ["Halle B"] });
+    const first = await run(10, fails);
+    assert.deepEqual(first.tried, [MOVED, FREED]);
+    assert.deepEqual(first.landed, [other]);
+    assert.partialDeepStrictEqual(first.said, {
+      not_raised: { [failing]: code },
+    });
+    // A minute later, from what is kept: the lesson is not read again yet.
+    const before = written();
+    const second = await run(1, fails);
+    assert.deepEqual([second.tried, second.landed], [[failing], []]);
+    assert.equal(written(), before, "what is kept has not changed");
+    const third = await run(1);
+    assert.deepEqual(third.tried, [failing]);
+    const fourth = await run(10);
+    assert.deepEqual(fourth.tried, []);
+    assert.deepEqual(Object.keys(keptOf(state)).toSorted(), plain);
+  });
+}
+
+test("an opening whose raise failed is raised again at the next run, once", async () => {
+  const { run } = await followed({ enrollmentFrom: fromNow(90_000) });
+  const first = await run(1, () => "TIMEOUT");
+  assert.deepEqual([first.tried, first.landed], [[OPENING], []]);
+  const second = await run(1);
+  assert.deepEqual(second.tried, [OPENING]);
+  const third = await run(0);
+  assert.deepEqual(third.tried, []);
 });
 
-test("a raise the engine refuses fails no look, and what was seen is kept", async () => {
-  await throughFailedRaises("FORBIDDEN");
+test("a cancelled lesson's opening is not announced when its raise and the next read failed", async () => {
+  const { change, lose, run } = await followed({
+    enrollmentFrom: fromNow(21 * 60_000),
+  });
+  change({ status: 3 });
+  const first = await run(10, () => "FORBIDDEN");
+  assert.deepEqual(first.tried, [CANCELLED]);
+  lose();
+  const second = await run(10);
+  assert.deepEqual(second.tried, [CANCELLED]);
+});
+
+test("a lesson moved to later stays followed when its raise and the next read failed", async () => {
+  const { change, lose, run, state } = await followed({
+    ends: fromNow(30 * 60_000),
+    starts: fromNow(20 * 60_000),
+  });
+  change({ ends: fromNow(7_200_000), starts: fromNow(3_600_000) });
+  const first = await run(10, () => "FORBIDDEN");
+  assert.deepEqual(first.tried, [MOVED]);
+  lose();
+  // Past the end it had before it moved.
+  await run(25, () => "FORBIDDEN");
+  const listed = await standIn(later, { state }).run(call(listFollows, {}));
+  assert.ok(listed._tag === "Success");
+  assert.equal(listed.success.follows.length, 1);
 });

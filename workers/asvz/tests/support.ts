@@ -69,8 +69,8 @@ export interface Options {
   /** The pace's gap; the real one is a second, tests use less. */
   readonly gapMs?: number;
   readonly state?: MemoryState;
-  /** Every event raised fails at the engine with this code, as a timeout or a refusal does. */
-  readonly raiseFails?: "TIMEOUT" | "FORBIDDEN";
+  /** The code this event's raise fails with at the engine, as a timeout or a refusal does. */
+  readonly raiseFails?: (id: string) => "TIMEOUT" | "FORBIDDEN" | undefined;
 }
 
 /** The worker against a stand-in ASVZ: what it sent, and the events it raised. */
@@ -155,7 +155,7 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
             event: made.payload,
             id: made.functionId,
           });
-          const code = options.raiseFails;
+          const code = options.raiseFails?.(made.functionId);
           return code === undefined
             ? proceed
             : Effect.fail(
