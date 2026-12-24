@@ -25,7 +25,7 @@ iii call chat-history::search query="sourdough starter smells like acetone"
 iii call chat-history::read conversationId=… fromMessage=…
 ```
 
-Each new export replaces what changed, adds what is new, and removes what you deleted in ChatGPT.
+Each new export replaces what changed, adds what is new, and removes what you deleted in ChatGPT. An export uploaded before the one last imported is refused with `OlderExport`: it would put old text over newer. To bring it in anyway, upload it again.
 
 ## Configuration
 
@@ -51,21 +51,21 @@ Where the index lives is the host's business, read once at start: `CHAT_HISTORY_
 | `chat-history::search` | Conversations by words in titles and messages, and by meaning when on; source and dates narrow it | `InvalidDate`, `NoWords`, `MeaningUnavailable` |
 | `chat-history::read` | One conversation's messages, a page at a time, or from a hit's message | `NotFound` |
 | `chat-history::list` | Conversations, most recently active first | `InvalidDate` |
-| `chat-history::status` | Per source: running or not, how it is connected, what it can do, the exports it holds; what the index holds and how fresh |  |
-| `chat-history::import` | Has a source bring in its conversations | `NoSource`, `ImportFailed` |
+| `chat-history::status` | Per source: running or not, how it is connected, the exports it holds; what the index holds and how fresh |  |
+| `chat-history::import` | Has a source bring in its conversations, from an export uploaded no earlier than the one last imported | `NoSource`, `ImportFailed`, `OlderExport` |
 | `chat-history::forget` | Removes one conversation from this index, off the disk; the assistant keeps it | `NotFound` |
 | `chat-history::forget-all` | Empties this index of a source (or every source), stops imports of it still running, and has the sources delete their stored exports; names any it could not reach |  |
-| `chat-history::continue` | Sends the person's next message in a conversation, in the assistant | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed` |
-| `chat-history::rename` | Renames a conversation in the assistant, and in the index when it does | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed` |
-| `chat-history::move` | Moves a conversation into a project, in the assistant | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed` |
-| `chat-history::archive` | Archives a conversation in the assistant | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed` |
-| `chat-history::unarchive` | Takes a conversation out of the archive, in the assistant | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed` |
-| `chat-history::delete` | Deletes a conversation in the assistant, and from the index when it does | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed` |
-| `chat-history::share` | A share link anyone holding it can open, made in the assistant, only on the person's allow | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed`, `NeedsPersonApproval` |
-| `chat-history::unshare` | Removes a conversation's share link, in the assistant | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed` |
-| `chat-history::shared-links` | Every shared link of the account, in the assistant | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed` |
-| `chat-history::archive-all` | Archives every conversation of the account, in the assistant | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed` |
-| `chat-history::delete-all` | Deletes every conversation of the account, in the assistant | `NotFound`, `NoSource`, `NeedsAnotherRoute`, `NotPossible`, `ActionFailed` |
+| `chat-history::continue` | Sends the person's next message in a conversation, in the assistant | `NeedsAnotherRoute` |
+| `chat-history::rename` | Renames a conversation, in the assistant | `NeedsAnotherRoute` |
+| `chat-history::move` | Moves a conversation into a project, in the assistant | `NeedsAnotherRoute` |
+| `chat-history::archive` | Archives a conversation in the assistant | `NeedsAnotherRoute` |
+| `chat-history::unarchive` | Takes a conversation out of the archive, in the assistant | `NeedsAnotherRoute` |
+| `chat-history::delete` | Deletes a conversation, in the assistant | `NeedsAnotherRoute` |
+| `chat-history::share` | A share link anyone holding it can open, made in the assistant | `NeedsAnotherRoute` |
+| `chat-history::unshare` | Removes a conversation's share link, in the assistant | `NeedsAnotherRoute` |
+| `chat-history::shared-links` | Every shared link of the account, in the assistant | `NeedsAnotherRoute` |
+| `chat-history::archive-all` | Archives every conversation of the account, in the assistant | `NeedsAnotherRoute` |
+| `chat-history::delete-all` | Deletes every conversation of the account, in the assistant | `NeedsAnotherRoute` |
 | `chat-history::on-conversations-changed` | Raised when an import adds, changes or removes conversations: the source, counts and ids |  |
 
 Search ranks titles and messages that hold every word (titles first); when no single title or message holds them all, it returns those holding some, saying so in `note`. With meaning on, the words and the meaning are ranked together by reciprocal rank fusion. Each answer's `asOf` is when the newest import ran, and `nextOffset` where the next page starts (pass it as `offset`), up to the first 500 hits.
@@ -89,13 +89,13 @@ Everything the ChatGPT app lets a person do with their conversations, each with 
 | Archive | `chat-history::archive` |  | the same live source |  |
 | Unarchive | `chat-history::unarchive` |  | the same live source |  |
 | Delete | `chat-history::delete` |  | the same live source (a conversation deleted in ChatGPT leaves the index at the next import) |  |
-| Share a link | `chat-history::share` |  | the same live source, and the person's allow of exactly that call |  |
+| Share a link | `chat-history::share` |  | the same live source |  |
 | Remove a shared link | `chat-history::unshare` |  | the same live source |  |
 | See shared links | `chat-history::shared-links` |  | the same live source |  |
 | Archive all | `chat-history::archive-all` |  | the same live source |  |
 | Delete all | `chat-history::delete-all` |  | the same live source |  |
 
-A function in the middle column fails with `NeedsAnotherRoute`, naming that route; one an assistant does not offer at all fails with `NotPossible` and the reason. The live route acts in the person's own session on chatgpt.com, which OpenAI's terms of use forbid doing programmatically: building it is the account holder's choice. The answers are the source's, not the layer's: a source answers `describe` with each action's state (`done`, `another-route`, `not-possible`), and a source that can do one serves `chat-history-<source>::<action>`, which the same function then calls. `share` publishes a conversation to anyone holding the link, so it also waits for the person to allow exactly that call. It checks in that order: a source that cannot share fails it as any other action does (ChatGPT's with `NeedsAnotherRoute`); one that can share gets `NeedsPersonApproval` until that approval is available on the engine. Either way no source is asked to share.
+A function in the middle column fails with `NeedsAnotherRoute`, naming that route, whatever the source: every source reads an export, so none is asked. The live route acts in the person's own session on chatgpt.com, which OpenAI's terms of use forbid doing programmatically: building it is the account holder's choice. Once it is built, `continue`, `move`, `delete`, `delete-all`, `share` and `unshare` ask the person first, each time, since others can be reached or lose something: their inputs already take the conversation's `title`, so the person reads which one it is.
 
 ## Forgetting
 
@@ -103,18 +103,17 @@ Removing a conversation from this index and deleting it in the assistant are two
 
 - `chat-history::forget` removes one conversation from this index: its messages, its words in the full-text index and its passages for search by meaning. The assistant keeps it, and the next import of an export that still holds it brings it back.
 - `chat-history::forget-all` empties the index of one source or of all of them, with their import records, stops any import of them still running, and has each source delete the exports it holds (ChatGPT's source: every export under its prefix in the storage bucket). A source it cannot reach is named in `notReached`, its exports still there.
-- Deleting in the assistant is `chat-history::delete` and `delete-all`, through the source.
+- Deleting in the assistant would be `chat-history::delete` and `delete-all`, which refuse for now.
 
-What is forgotten is gone from the disk, not only from the tables: SQLite's `secure_delete` overwrites freed pages, the full-text indexes use FTS5's `secure-delete` so a deleted row's words leave the index at once, and the write-ahead log is checkpointed and truncated after every forget. A test reads every table and the raw files after a forget and finds none of the conversation's words. ChatGPT's source also deletes an export from the bucket once it is imported (its setting `deleteAfterImport`, on by default).
+What is forgotten is gone from the disk, not only from the tables: SQLite's `secure_delete` overwrites freed pages, the full-text indexes use FTS5's `secure-delete` so a deleted row's words leave the index at once, and the write-ahead log is checkpointed and truncated after every forget. A test reads every table and the raw files after a forget and finds none of the conversation's words. ChatGPT's source also deletes the export file once all of it is imported (its setting `deleteAfterImport`, on by default), with the pictures and files in it, which the index does not keep; `chat-history::import` answers how many there were (`notKept`).
 
 ## Sources
 
 A source is a worker named `chat-history-<source>` that serves the contracts `sourceContracts("<source>")` from `chat-history/contracts` gives it:
 
-- `chat-history-<source>::describe`: how it reaches the assistant (`export` or `live`), the exports it holds, and for each action whether it can and why not. The layer finds sources by this id in the engine's function list, as `judge` finds its providers.
-- `chat-history-<source>::import`: reads the assistant's conversations and hands them to the index through `chat-history::ingest::begin`, `ingest::add` in batches, and `ingest::finish`.
+- `chat-history-<source>::describe`: how it reaches the assistant (`export` or `live`), and the exports it holds. The layer finds sources by this id in the engine's function list, as `judge` finds its providers.
+- `chat-history-<source>::import`: reads the assistant's conversations and hands them to the index through `chat-history::ingest::begin`, `ingest::add` in batches, and `ingest::finish`. It tells `ingest::begin` when the export was uploaded (`uploadedAt`), and fails with `OlderExport`, before reading anything, when that is before the `notBefore` it was given.
 - `chat-history-<source>::forget-exports`: deletes the exports it holds.
-- `chat-history-<source>::<action>` for each action it can do (`continue`, `rename`, `move`, `archive`, `unarchive`, `delete`, `share`, `unshare`, `shared-links`, `archive-all`, `delete-all`), failing with `ActionFailed` and its reason when the assistant refuses.
 
 The index replaces a changed conversation whole, keeps an unchanged one, and on `finish` removes those a whole import no longer has (the source says when it is not whole). One import per source is open at a time: a new one replaces an older one still open, whose next call answers `ImportGone`, so an older import never removes what a newer one brought in. `chat-history::import` waits up to 30 minutes for the source.
 
@@ -134,7 +133,7 @@ Your conversations are as private as anything you have.
 
 ## Permissions
 
-Search, read, list and status only read the index, so agents may call them without approval. Everything else needs approval: import, forget and forget-all change the index (and forget-all deletes the stored exports); the actions in the assistant change the assistant itself, and share also waits for the person to allow exactly that call. They declare themselves writes to the rules. The ingest functions are for sources, `chat-history::embed` is the worker's own background embedder, `chat-history::on-conversations-changed` is an event and `chat-history::on-config-change` re-reads the settings; agents may call none of them.
+Search, read, list and status only read the index, so agents may call them without approval. They may import too: it does what an upload does by itself, and never takes an older export. Forget and forget-all delete from the index for good (and forget-all the stored exports), so they need approval. The actions in the assistant refuse every call for now. The ingest functions are for sources, `chat-history::embed` is the worker's own background embedder, `chat-history::on-conversations-changed` is an event and `chat-history::on-config-change` re-reads the settings; agents may call none of them.
 
 ## Observability
 

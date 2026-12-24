@@ -134,6 +134,8 @@ export const importLive = implement(importConversations, (input) =>
     const log = yield* EvlogLogger;
     const source = input.source ?? DEFAULT_SOURCE;
     log.set({ import: { source } });
+    const { store } = yield* Index;
+    const notBefore = store.lastUpload(source);
     const result = yield* call(
       contractsOf(source).import,
       {
@@ -141,6 +143,7 @@ export const importLive = implement(importConversations, (input) =>
         ...(input.keepMissing === undefined
           ? {}
           : { keepMissing: input.keepMissing }),
+        ...(notBefore === null ? {} : { notBefore }),
       },
       // A real account's export takes minutes to read and hand over, past the engine's default.
       { timeout: IMPORT_TIMEOUT }

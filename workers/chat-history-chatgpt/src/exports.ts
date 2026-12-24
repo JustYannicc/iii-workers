@@ -20,6 +20,24 @@ export class UnreadableError extends Error {
 export const isPart = (name: string): boolean =>
   /(?:^|\/)conversations-\d+\.json$/iu.test(name);
 
+/**
+ * How many of an export's entries are the person's pictures and files, which no conversation holds:
+ * all but the conversations, ChatGPT's own page and its own data files (`message_feedback.json`).
+ */
+const filesIn = (names: readonly string[]): number =>
+  names.filter(
+    (name) =>
+      !name.endsWith("/") &&
+      !isConversationsFile(name) &&
+      !/^(?:chat\.html|[a-z]+(?:_[a-z]+)*\.json)$/u.test(name)
+  ).length;
+
+/** What one conversations file of an export holds. */
+export interface Part extends Parsed {
+  /** The export's pictures and other files, counted with its first part. */
+  readonly notKept: number;
+}
+
 const parse = (bytes: Buffer, where: string): Parsed => {
   if (bytes.length > constants.MAX_STRING_LENGTH) {
     throw new UnreadableError(`${where} is too large to read in one piece`);
@@ -42,12 +60,12 @@ const parse = (bytes: Buffer, where: string): Parsed => {
  * parts are parsed and handed on one after another, so at most one file's text is in memory.
  * `name` is its key in the bucket, which says what it is. Fails with `UnreadableError`.
  *
- * @yields {Parsed} The conversations of one conversations file, and how many of its entries were not.
+ * @yields {Part} The conversations of one conversations file, and how many of its entries were not.
  */
 export const readExport = async function* readExport(
   file: string,
   name: string
-): AsyncGenerator<Parsed> {
+): AsyncGenerator<Part> {
   if (/\.json$/iu.test(name)) {
     const where = path.posix.basename(name);
     // The size first: a file past what one piece of text can be is refused, never loaded.
@@ -55,7 +73,7 @@ export const readExport = async function* readExport(
     if (size > constants.MAX_STRING_LENGTH) {
       throw new UnreadableError(`${where} is too large to read in one piece`);
     }
-    yield parse(await readFile(file), where);
+    yield { ...parse(await readFile(file), where), notKept: 0 };
     return;
   }
   if (!/\.zip$/iu.test(name)) {
@@ -74,6 +92,7 @@ export const readExport = async function* readExport(
       throw new UnreadableError("the zip has no conversations.json");
     }
     let total = 0;
+    let notKept = filesIn(zip.names);
     for (const entry of names) {
       // oxlint-disable-next-line no-await-in-loop -- one after another is the point: one file's text in memory at a time.
       const bytes = await zip.read(entry, constants.MAX_STRING_LENGTH);
@@ -83,7 +102,8 @@ export const readExport = async function* readExport(
           "its conversations inflate past what an export holds"
         );
       }
-      yield parse(bytes, path.posix.basename(entry));
+      yield { ...parse(bytes, path.posix.basename(entry)), notKept };
+      notKept = 0;
     }
   } catch (error) {
     if (error instanceof ZipUnreadableError) {

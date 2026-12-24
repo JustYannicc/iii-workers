@@ -23,6 +23,8 @@ import { settings } from "./settings.ts";
 interface Open {
   readonly source: Source;
   readonly file: string;
+  /** When its export was uploaded (Unix milliseconds), or null when the source did not say. */
+  readonly uploadedAt: number | null;
   /** Unix milliseconds of the last batch, for the hour after which it is dropped. */
   touched: number;
   readonly seen: Set<string>;
@@ -62,37 +64,40 @@ const IDLE_MS = 60 * 60 * 1000;
  * answers ImportGone, so an older import can never remove what a newer one brought in. An
  * import left unfinished for an hour is dropped.
  */
-export const ingestBeginLive = implement(ingestBegin, ({ file, source }) =>
-  Effect.gen(function* begin() {
-    const log = yield* EvlogLogger;
-    const { open } = yield* Imports;
-    const importId = randomUUID();
-    const now = Date.now();
-    const replaced = yield* Ref.modify(open, (current) => {
-      const next = new Map<string, Open>();
-      let dropped = 0;
-      for (const [id, entry] of current) {
-        if (entry.source === source || now - entry.touched > IDLE_MS) {
-          dropped += 1;
-        } else {
-          next.set(id, entry);
+export const ingestBeginLive = implement(
+  ingestBegin,
+  ({ file, source, uploadedAt }) =>
+    Effect.gen(function* begin() {
+      const log = yield* EvlogLogger;
+      const { open } = yield* Imports;
+      const importId = randomUUID();
+      const now = Date.now();
+      const replaced = yield* Ref.modify(open, (current) => {
+        const next = new Map<string, Open>();
+        let dropped = 0;
+        for (const [id, entry] of current) {
+          if (entry.source === source || now - entry.touched > IDLE_MS) {
+            dropped += 1;
+          } else {
+            next.set(id, entry);
+          }
         }
-      }
-      next.set(importId, {
-        added: new Set(),
-        changed: new Set(),
-        file,
-        messages: 0,
-        seen: new Set(),
-        source,
-        touched: now,
-        unchanged: 0,
+        next.set(importId, {
+          added: new Set(),
+          changed: new Set(),
+          file,
+          messages: 0,
+          seen: new Set(),
+          source,
+          touched: now,
+          unchanged: 0,
+          uploadedAt: uploadedAt ?? null,
+        });
+        return [dropped, next] as const;
       });
-      return [dropped, next] as const;
-    });
-    log.set({ ingest: { file, importId, replaced, source } });
-    return { importId };
-  })
+      log.set({ ingest: { file, importId, replaced, source } });
+      return { importId };
+    })
 );
 
 export const ingestAddLive = implement(
@@ -137,7 +142,7 @@ const MAX_IDS = 500;
 
 export const ingestFinishLive = implement(
   ingestFinish,
-  ({ importId, keepMissing, skipped }) =>
+  ({ importId, keepMissing, notKept = 0, skipped }) =>
     Effect.gen(function* finish() {
       const log = yield* EvlogLogger;
       const value = yield* settings.get;
@@ -153,7 +158,12 @@ export const ingestFinishLive = implement(
       const removed = keepMissing
         ? 0
         : store.removeExcept(target.source, target.seen);
-      store.recordImport(target.source, target.file, Date.now());
+      store.recordImport(
+        target.source,
+        target.file,
+        Date.now(),
+        target.uploadedAt
+      );
       if (value.meaning) {
         yield* backfill.kick;
       }
@@ -192,6 +202,7 @@ export const ingestFinishLive = implement(
         file: target.file,
         meaning: value.meaning ? ("embedding" as const) : ("off" as const),
         messages: target.messages,
+        notKept,
         skipped,
         source: target.source,
       };

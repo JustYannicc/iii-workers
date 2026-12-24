@@ -93,8 +93,8 @@ export type Retrieval = typeof Retrieval.Type;
 /** The reason a search by meaning gives while the `meaning` setting is off. */
 export const MEANING_OFF = "it is off (the meaning setting)";
 
-/** What a person can do to a conversation in the assistant's own app, beyond reading it. */
-export const CONVERSATION_ACTIONS = [
+/** What a person can do in the assistant's own app, beyond reading. */
+export const Action = Schema.Literals([
   "continue",
   "rename",
   "move",
@@ -103,44 +103,14 @@ export const CONVERSATION_ACTIONS = [
   "delete",
   "share",
   "unshare",
-] as const;
-export const ACCOUNT_ACTIONS = [
   "shared-links",
   "archive-all",
   "delete-all",
-] as const;
-export const Action = Schema.Literals([
-  ...CONVERSATION_ACTIONS,
-  ...ACCOUNT_ACTIONS,
 ]);
 export type Action = typeof Action.Type;
 
-/**
- * What a source can do about one action: do it through the route it has (`done`), only through
- * another route it names (`another-route`), or not at all (`not-possible`).
- */
-export const ActionState = Schema.Literals([
-  "done",
-  "another-route",
-  "not-possible",
-]);
-export type ActionState = typeof ActionState.Type;
-
-/** What a source says of itself: how it reaches the assistant, and what it can do there. */
+/** What a source says of itself: how it reaches the assistant, and the exports it holds. */
 export const SourceDescription = Schema.Struct({
-  actions: Schema.Array(
-    Schema.Struct({
-      action: Action,
-      route: Schema.NullOr(Schema.String).annotate({
-        description:
-          "For another-route: the route that would do it, such as a live source in the person's signed-in session.",
-      }),
-      state: ActionState,
-      why: Schema.NullOr(Schema.String).annotate({
-        description: "Why not through this source.",
-      }),
-    })
-  ),
   name: Schema.String.annotate({
     description: "The assistant, as people say it.",
   }),
@@ -168,6 +138,10 @@ export const ImportResult = Schema.Struct({
       "embedding: new passages are being embedded in the background.",
   }),
   messages: Count,
+  notKept: Count.annotate({
+    description:
+      "Pictures and other files the export holds, which the index does not keep. The source may delete the export now that it is in: when this is not 0, tell the person before they throw their own copy away.",
+  }),
   skipped: Count.annotate({
     description: "Entries of the export that were not conversations.",
   }),

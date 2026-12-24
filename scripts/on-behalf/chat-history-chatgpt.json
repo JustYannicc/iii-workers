@@ -1,7 +1,9 @@
 {
   "backlog": [
-    "chat-history-chatgpt::forget-exports",
-    "chat-history-chatgpt::import",
-    "chat-history-chatgpt::on-export-uploaded"
+    "chat-history-chatgpt::forget-exports"
+  ],
+  "exits": [
+    {"id":"chat-history-chatgpt::import","to":"nobody_else","why":"reads the person's own export into chat-history's index and deletes the export file once all of it is in, with the pictures and files in it, which the index does not keep, a setting; chat-history says which exports it may take; denied to agents"},
+    {"id":"chat-history-chatgpt::on-export-uploaded","to":"nobody_else","why":"imports an export the person uploaded into chat-history's index; denied to agents"}
   ]
 }

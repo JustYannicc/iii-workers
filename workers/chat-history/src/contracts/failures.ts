@@ -81,16 +81,6 @@ export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
   }
 }
 
-/** The assistant itself offers no way to do this. */
-export class NotPossible extends Schema.TaggedError<NotPossible>()(
-  "NotPossible",
-  { action: Action, source: SourceName, why: Schema.String }
-) {
-  override get message() {
-    return `${this.source} cannot ${this.action} a conversation: ${this.why}`;
-  }
-}
-
 /** A source could not import: no export to read, or one it cannot read. */
 export class ImportFailed extends Schema.TaggedError<ImportFailed>()(
   "ImportFailed",
@@ -118,26 +108,12 @@ export class ImportGone extends Schema.TaggedError<ImportGone>()("ImportGone", {
   }
 }
 
-/** The source tried the action in the assistant and could not, for a reason of its own. */
-export class ActionFailed extends Schema.TaggedError<ActionFailed>()(
-  "ActionFailed",
-  { action: Action, reason: Schema.String, source: SourceName }
+/** An export uploaded before the one last imported: it would undo what that one brought in. */
+export class OlderExport extends Schema.TaggedError<OlderExport>()(
+  "OlderExport",
+  { file: Schema.String, source: SourceName }
 ) {
   override get message() {
-    return `${this.source} could not ${this.action} the conversation: ${this.reason}`;
-  }
-}
-
-/**
- * Sending a conversation to others (a share link anyone holding it can open) waits for the
- * person to allow exactly this call, once. Until that approval is available on this engine,
- * every such call is refused here: no source is asked to share.
- */
-export class NeedsPersonApproval extends Schema.TaggedError<NeedsPersonApproval>()(
-  "NeedsPersonApproval",
-  { action: Action, source: SourceName }
-) {
-  override get message() {
-    return `${this.action} through ${this.source} needs the person to allow exactly this call, and that approval is not available here yet: nothing was shared`;
+    return `${this.source}'s export ${this.file} was uploaded before the one last imported: importing it could put old text over newer and remove newer conversations. Only the person can bring it in, by uploading it again`;
   }
 }

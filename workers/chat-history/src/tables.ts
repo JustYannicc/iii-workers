@@ -47,7 +47,8 @@ CREATE INDEX IF NOT EXISTS passages_conversation ON passages (conversation);
 CREATE TABLE IF NOT EXISTS imports (
   source TEXT PRIMARY KEY,
   at INTEGER NOT NULL,
-  file TEXT NOT NULL
+  file TEXT NOT NULL,
+  uploaded_at INTEGER
 ) STRICT;
 CREATE VIRTUAL TABLE IF NOT EXISTS message_text USING fts5 (
   text, content = 'messages', content_rowid = 'rowid',
@@ -162,6 +163,18 @@ export const filterSql = (filter: Filter, alias: string) => {
     values.push(filter.before);
   }
   return { sql: clauses.join(" AND "), values };
+};
+
+/** Adds a column an index made by an earlier version does not have. */
+export const addColumns = (db: DatabaseSync) => {
+  const has = db
+    .prepare(
+      "SELECT 1 FROM pragma_table_info('imports') WHERE name = 'uploaded_at'"
+    )
+    .get();
+  if (has === undefined) {
+    db.exec("ALTER TABLE imports ADD COLUMN uploaded_at INTEGER");
+  }
 };
 
 export const metaText = (db: DatabaseSync, key: string): string | null => {

@@ -19,12 +19,12 @@ It keeps the branch of each conversation the person last saw, and only what they
 
 - As fresh as the last export: a conversation newer than it is not there until the person exports again.
 - It cannot rename, archive, delete or share in ChatGPT: chat-history's functions for those fail with `NeedsAnotherRoute`: a live source in the person's signed-in session, which OpenAI's terms forbid and is the account holder's choice.
-- An export upload under the bucket's prefix is imported on its own (setting `importOnUpload`), and deleted from the bucket once imported (setting `deleteAfterImport`).
+- An export upload under the bucket's prefix is imported on its own (setting `importOnUpload`), and its file deleted once all of it is in (setting `deleteAfterImport`), with the pictures and files in it, which the index does not keep: `chat-history::import` answers how many (`notKept`).
 - A whole export removes from the index what ChatGPT no longer has; one part of a split export, or one with entries it cannot read, removes nothing.
 
 ## Functions
 
-- `chat-history-chatgpt::describe` — what chat-history's status shows for ChatGPT: an export, the exports it holds, and why it cannot act in ChatGPT. chat-history calls it.
-- `chat-history-chatgpt::import` — reads the newest export (or the one named) and hands it to chat-history's index; fails with `ImportFailed` and the reason. chat-history::import calls it.
+- `chat-history-chatgpt::describe` — what chat-history's status shows for ChatGPT: that it reads an export, and the exports it holds. chat-history calls it.
+- `chat-history-chatgpt::import` — reads the newest export (or the one named) and hands it to chat-history's index; fails with `ImportFailed` and the reason, or `OlderExport` for one uploaded before the one last imported. chat-history::import calls it.
 - `chat-history-chatgpt::forget-exports` — deletes every export the bucket holds under the prefix. chat-history::forget-all calls it.
 - `chat-history-chatgpt::on-export-uploaded` — the storage worker's upload event, imported when it is an export under the prefix.

@@ -4,12 +4,11 @@
 // forget-exports deletes every export the bucket holds. Wide events carry the export's name and
 // counts, never a title or a message.
 import {
-  ACCOUNT_ACTIONS,
-  CONVERSATION_ACTIONS,
   ImportFailed,
   ingestAdd,
   ingestBegin,
   ingestFinish,
+  OlderExport,
 } from "chat-history/contracts";
 import type { ImportGone, SourceDescription } from "chat-history/contracts";
 import { Effect, Stream } from "effect";
@@ -23,23 +22,11 @@ import {
   onExportUploaded,
 } from "./contracts.ts";
 import { isPart, readExport, UnreadableError } from "./exports.ts";
-import type { Parsed } from "./parse.ts";
+import type { Part } from "./exports.ts";
 import { settings } from "./settings.ts";
 import { deleteObject, download, exportsIn, isExport } from "./storage.ts";
 
 const SOURCE = "chatgpt";
-
-/** Why this source does nothing beyond reading: the same answer for every action. */
-const EXPORT_ONLY =
-  "it reads ChatGPT's data export, which cannot change anything in ChatGPT";
-
-/**
- * The route that could: acting in the person's own signed-in session on chatgpt.com, through the
- * signed-in web sessions worker. ChatGPT's terms of use forbid extracting data programmatically,
- * so whether that source is built is the account holder's choice.
- */
-const LIVE_ROUTE =
-  "a live ChatGPT source acting in the person's own signed-in session, through the signed-in web sessions route; OpenAI's terms of use forbid programmatic access, so building it is the account holder's choice";
 
 const failed = (file: string | null, reason: string) =>
   new ImportFailed({ file, reason, source: SOURCE });
@@ -66,13 +53,6 @@ export const describeLive = implement(describe, () =>
       Effect.orElseSucceed(() => [])
     );
     const description: SourceDescription = {
-      // Everything a person does in ChatGPT itself needs the live route; none is impossible.
-      actions: [...CONVERSATION_ACTIONS, ...ACCOUNT_ACTIONS].map((action) => ({
-        action,
-        route: LIVE_ROUTE,
-        state: "another-route" as const,
-        why: EXPORT_ONLY,
-      })),
       name: "ChatGPT",
       route: "export",
       waiting,
@@ -81,112 +61,126 @@ export const describeLive = implement(describe, () =>
   })
 );
 
-export const importLive = implement(importExport, ({ file, keepMissing }) =>
-  Effect.scoped(
-    Effect.gen(function* importChats() {
-      const log = yield* EvlogLogger;
-      const value = yield* settings.get;
-      const found = yield* exportsIn(value.bucket, value.prefix).pipe(
-        Effect.mapError(storageFailed(file ?? null))
-      );
-      const chosen =
-        file === undefined
-          ? found[0]
-          : found.find(
-              (item) =>
-                item.key === `${value.prefix}${file}` || item.key === file
-            );
-      if (chosen === undefined) {
-        return yield* failed(
-          file ?? null,
-          file === undefined
-            ? `the bucket ${value.bucket} holds no export under ${value.prefix}: upload ChatGPT's export zip there`
-            : "the bucket has no such export"
+export const importLive = implement(
+  importExport,
+  ({ file, keepMissing, notBefore }) =>
+    Effect.scoped(
+      Effect.gen(function* importChats() {
+        const log = yield* EvlogLogger;
+        const value = yield* settings.get;
+        const found = yield* exportsIn(value.bucket, value.prefix).pipe(
+          Effect.mapError(storageFailed(file ?? null))
         );
-      }
-      const name = chosen.key.slice(value.prefix.length);
-      log.set({ import: { file: name } });
-      const local = yield* download(value.bucket, chosen.key).pipe(
-        Effect.mapError((failure) => failed(name, failure.message))
-      );
-      // The import opens with the first file read, so an export that cannot be read at all
-      // never opens one; each file goes to the index as soon as it is read, then is dropped.
-      let importId: string | null = null;
-      let conversations = 0;
-      let skipped = 0;
-      const handOver = (part: Parsed) =>
-        Effect.gen(function* oneFile() {
-          if (importId === null) {
-            const opened = yield* call(ingestBegin, {
-              file: name,
-              source: SOURCE,
-            }).pipe(Effect.mapError(layerFailed(name)));
-            ({ importId } = opened);
-          }
-          const id = importId;
-          conversations += part.conversations.length;
-          skipped += part.skipped;
-          for (
-            let at = 0;
-            at < part.conversations.length;
-            at += value.batchSize
-          ) {
-            yield* call(ingestAdd, {
-              conversations: part.conversations.slice(at, at + value.batchSize),
-              importId: id,
-            }).pipe(Effect.mapError(layerFailed(name)));
-          }
-        });
-      const read = yield* Stream.fromAsyncIterable(
-        readExport(local, chosen.key),
-        (error) =>
-          // An error of our own says what is wrong in words; any other may quote a host path.
-          failed(
-            name,
-            error instanceof UnreadableError
-              ? error.message
-              : "it cannot be read"
-          )
-      ).pipe(Stream.runForEach(handOver), Effect.result);
-      if (read._tag === "Failure") {
-        // A later file failed after earlier ones went in: close the import with what came in,
-        // removing nothing, so it is recorded and announced, then say what failed.
-        if (importId !== null) {
-          yield* call(ingestFinish, {
-            importId,
-            keepMissing: true,
-            skipped,
-          }).pipe(Effect.ignore);
+        const chosen =
+          file === undefined
+            ? found[0]
+            : found.find(
+                (item) =>
+                  item.key === `${value.prefix}${file}` || item.key === file
+              );
+        if (chosen === undefined) {
+          return yield* failed(
+            file ?? null,
+            file === undefined
+              ? `the bucket ${value.bucket} holds no export under ${value.prefix}: upload ChatGPT's export zip there`
+              : "the bucket has no such export"
+          );
         }
-        return yield* read.failure;
-      }
-      if (importId === null || conversations === 0) {
-        // Not finished, so nothing is removed: an open import lapses or a newer one replaces it.
-        return yield* failed(name, "it holds no conversations");
-      }
-      // Removing what an export lacks is only safe when it is whole: not one part of a split
-      // export, and not one with entries this worker could not read.
-      const whole = skipped === 0 && !isPart(chosen.key);
-      const result = yield* call(ingestFinish, {
-        importId,
-        keepMissing: keepMissing ?? !whole,
-        skipped,
-      }).pipe(Effect.mapError(layerFailed(name)));
-      // Only an export read whole is deleted: one with entries this worker could not read stays,
-      // since it is their only copy.
-      const deleted = value.deleteAfterImport && skipped === 0;
-      if (deleted) {
-        yield* call(deleteObject, {
-          bucket: value.bucket,
-          key: chosen.key,
-        }).pipe(Effect.mapError(storageFailed(name)));
-      }
-      log.set({
-        import: { ...result.conversations, deleted },
-      });
-      return result;
-    })
-  )
+        const name = chosen.key.slice(value.prefix.length);
+        log.set({ import: { file: name } });
+        if (notBefore !== undefined && chosen.modified < notBefore) {
+          return yield* new OlderExport({ file: name, source: SOURCE });
+        }
+        const local = yield* download(value.bucket, chosen.key).pipe(
+          Effect.mapError((failure) => failed(name, failure.message))
+        );
+        // The import opens with the first file read, so an export that cannot be read at all
+        // never opens one; each file goes to the index as soon as it is read, then is dropped.
+        let importId: string | null = null;
+        let conversations = 0;
+        let skipped = 0;
+        let notKept = 0;
+        const handOver = (part: Part) =>
+          Effect.gen(function* oneFile() {
+            if (importId === null) {
+              const opened = yield* call(ingestBegin, {
+                file: name,
+                source: SOURCE,
+                // 0 when storage gave no date this worker can read.
+                uploadedAt: chosen.modified === 0 ? null : chosen.modified,
+              }).pipe(Effect.mapError(layerFailed(name)));
+              ({ importId } = opened);
+            }
+            const id = importId;
+            conversations += part.conversations.length;
+            skipped += part.skipped;
+            notKept += part.notKept;
+            for (
+              let at = 0;
+              at < part.conversations.length;
+              at += value.batchSize
+            ) {
+              yield* call(ingestAdd, {
+                conversations: part.conversations.slice(
+                  at,
+                  at + value.batchSize
+                ),
+                importId: id,
+              }).pipe(Effect.mapError(layerFailed(name)));
+            }
+          });
+        const read = yield* Stream.fromAsyncIterable(
+          readExport(local, chosen.key),
+          (error) =>
+            // An error of our own says what is wrong in words; any other may quote a host path.
+            failed(
+              name,
+              error instanceof UnreadableError
+                ? error.message
+                : "it cannot be read"
+            )
+        ).pipe(Stream.runForEach(handOver), Effect.result);
+        if (read._tag === "Failure") {
+          // A later file failed after earlier ones went in: close the import with what came in,
+          // removing nothing, so it is recorded and announced, then say what failed.
+          if (importId !== null) {
+            yield* call(ingestFinish, {
+              importId,
+              keepMissing: true,
+              notKept,
+              skipped,
+            }).pipe(Effect.ignore);
+          }
+          return yield* read.failure;
+        }
+        if (importId === null || conversations === 0) {
+          // Not finished, so nothing is removed: an open import lapses or a newer one replaces it.
+          return yield* failed(name, "it holds no conversations");
+        }
+        // Removing what an export lacks is only safe when it is whole: not one part of a split
+        // export, and not one with entries this worker could not read.
+        const whole = skipped === 0 && !isPart(chosen.key);
+        const result = yield* call(ingestFinish, {
+          importId,
+          keepMissing: keepMissing ?? !whole,
+          notKept,
+          skipped,
+        }).pipe(Effect.mapError(layerFailed(name)));
+        // Only an export read whole is deleted: one with entries this worker could not read stays,
+        // since it is their only copy.
+        const deleted = value.deleteAfterImport && skipped === 0;
+        if (deleted) {
+          yield* call(deleteObject, {
+            bucket: value.bucket,
+            key: chosen.key,
+          }).pipe(Effect.mapError(storageFailed(name)));
+        }
+        log.set({
+          import: { ...result.conversations, deleted, notKept },
+        });
+        return result;
+      })
+    )
 );
 
 export const forgetExportsLive = implement(forgetExports, () =>
