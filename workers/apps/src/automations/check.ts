@@ -6,7 +6,7 @@ import { everyStep } from "./definition.ts";
 import type { Condition, Definition, Step } from "./definition.ts";
 import { follow, itemOf, placeOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
-import { isList, isObject, isOnePath, pathsIn } from "./values.ts";
+import { isList, isObject, isOnePath, pathsIn, unreadIn } from "./values.ts";
 import type { Named } from "./values.ts";
 import { saysWhere } from "./where.ts";
 
@@ -28,6 +28,8 @@ export interface FunctionFacts {
   readonly takes?: readonly string[];
   /** The arguments it cannot do without. */
   readonly needs: readonly string[];
+  /** What it must be told to be watched at all, such as which table. */
+  readonly watchedWith?: readonly string[];
   /** What it answers; for an event, what it carries. */
   readonly gives?: Schema.Json;
 }
@@ -136,6 +138,15 @@ const itemPlace = (list: string, scope: Scope): Place | undefined => {
   return found?.kind === "there" ? itemOf(found.place) : undefined;
 };
 
+/** The steps whose results a run knows after `steps`: what `each` learns stays inside it. */
+const learnedIn = (steps: readonly Step[]): readonly Step[] =>
+  steps.flatMap((step) => {
+    if (step.kind === "if") {
+      return learnedIn([...step.yes, ...(step.no ?? [])]);
+    }
+    return step.kind === "each" || step.kind === "stop" ? [] : [step];
+  });
+
 /** Every `{{path}}` must lead somewhere: to a step before it, the event or its item, and a field it has. */
 const pathProblems = (
   steps: readonly Step[],
@@ -160,7 +171,7 @@ const pathProblems = (
         ...pathProblems(step.no ?? [], scope, facts)
       );
       // A later step may use what one way learned; a run that took the other says what is missing.
-      for (const inner of everyStep([...step.yes, ...(step.no ?? [])])) {
+      for (const inner of learnedIn([step])) {
         scope.set(inner.id, resultPlace(inner, facts));
       }
     } else if (step.kind === "each" || step.kind === "collect") {
@@ -246,11 +257,14 @@ const callProblems = (
 
 /**
  * Workers whose events no automation may start from. They carry what passes between the person, their
- * agents and iii itself: every chat's messages, stored values, settings, secrets' names, held calls.
- * iii gives an agent none of them, and an automation is written by one. Times have a trigger of
- * their own, and this worker's own event would start automations from automations.
+ * agents, their screen and iii itself: every chat's messages, what is dictated, the pages a browser
+ * opens, stored values, settings, held calls. iii gives an agent none of them, and an automation is
+ * written by one. Times have a trigger of their own, and this worker's own event would start
+ * automations from automations. A new worker of that kind belongs here.
  */
 const CLOSED = new Set([
+  "a2ui",
+  "acp-client",
   "ade",
   "agent-guard",
   "approval",
@@ -258,45 +272,88 @@ const CLOSED = new Set([
   "apps",
   "auth",
   "bridge",
+  "browser",
+  "canvas",
   "capture",
+  "claude",
+  "claude-code",
   "client-auth",
   "code-runner",
   "coder",
+  "codex",
   "compose",
+  "computer",
   "configuration",
+  "connect",
   "context",
   "cron",
+  "cursor",
+  "database",
+  "devin",
   "directory",
+  "egress",
   "engine",
+  "eval",
   "events",
+  "fp",
+  "gateway",
+  "grok",
   "harness",
+  "hermes",
   "http",
+  "ide",
   "iii",
+  "iii-cloud",
   "inbox",
+  "ios-simulator",
   "judge",
+  "lsp",
   "mcp",
   "mcp-client",
   "mcp-server",
   "memory",
+  "mesh",
   "observability",
   "onepassword",
+  "opencode",
+  "pi",
   "provider",
   "publish",
   "queue",
+  "quick-tunnel",
   "rbac-proxy",
   "router",
   "rules",
+  "sandbox",
+  "sandbox-code-runner",
   "secrets",
+  "sentinel",
   "session",
   "shell",
   "state",
+  "storage",
   "stream",
+  "system",
+  "tailscale",
+  "tmux",
+  "tunnel",
+  "ui-runtime",
+  "voice",
   "web-sessions",
   "workflow",
 ]);
+/** iii's families of workers, such as judge-typesafe. */
+const CLOSED_FAMILY = /^(?:judge|memory|provider)-/u;
+/** What a worker of any kind hears of its own settings and secrets. */
+const CLOSED_NAME =
+  /::on[-_](?:config|configuration|options|secret|secrets|settings)(?:[-_]|$)/u;
 
-export const isClosed = (event: string): boolean =>
-  CLOSED.has(event.split("::")[0] ?? "");
+export const isClosed = (event: string): boolean => {
+  const worker = event.split("::")[0] ?? "";
+  return (
+    CLOSED.has(worker) || CLOSED_FAMILY.test(worker) || CLOSED_NAME.test(event)
+  );
+};
 
 const eventProblems = (
   trigger: Definition["trigger"],
@@ -321,7 +378,12 @@ const eventProblems = (
       `${trigger.event} is not an event but a function anybody can call: watching it would show this automation other people's calls.`,
     ];
   }
-  const { takes } = known;
+  const { takes, watchedWith = [] } = known;
+  if (watchedWith.length > 0) {
+    return [
+      `${trigger.event} is only watched with ${watchedWith.join(", ")}, which an automation cannot give. Take another event, or a schedule that looks.`,
+    ];
+  }
   return takes === undefined
     ? []
     : Object.keys(trigger.where ?? {})
@@ -391,6 +453,20 @@ const wordingProblems = (step: Step): readonly string[] => {
         ]),
   ];
 };
+
+/** Everything a step fills in, with what only its items know. */
+const filledIn = (step: Step): readonly Schema.Json[] =>
+  step.kind === "collect"
+    ? [step.list, step.text, ...conditionTexts(step.onlyIf ?? {})]
+    : textsOf(step);
+
+const unreadProblems = (step: Step): readonly string[] =>
+  filledIn(step)
+    .flatMap(unreadIn)
+    .map(
+      (inside) =>
+        `Step ${step.id}: {{${inside.trim().slice(0, 40)}}} is no path. Write {{path}}, {{path?}}, {{path|date}} or {{path|time}}.`
+    );
 
 const listProblems = (step: Step): readonly string[] =>
   (step.kind === "each" || step.kind === "collect") && !isOnePath(step.list)
@@ -477,6 +553,7 @@ export const problemsOf = (
   ...everyStep(definition.steps).flatMap((step) => [
     ...wordingProblems(step),
     ...listProblems(step),
+    ...unreadProblems(step),
     ...conditionsOf(step).flatMap((each) => conditionProblems(step, each)),
     ...(step.kind === "call" ? callProblems(step, facts) : []),
   ]),

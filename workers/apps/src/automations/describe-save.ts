@@ -16,8 +16,9 @@ const NAME_SHOWN = 40;
 const PART_SHOWN = 70;
 
 /** Addresses inside any other text: a link, a mail address, a host with a path, a phone number. */
+// Each way starts only where a word does, so a long text without an address costs one pass.
 const ADDRESS =
-  /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+|[^\s"'<>@{}]+@[^\s"'<>@{}]+|(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s"'<>]*|\+\d[\d ()-]{6,}\d/giu;
+  /(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s"'<>]+|(?<![^\s"'<>@{}])[^\s"'<>@{}]+@[^\s"'<>@{}]+|(?<![a-z0-9.-])(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s"'<>]*|\+\d[\d ()-]{6,}\d/giu;
 
 const addressesIn = (
   value: Schema.Json,

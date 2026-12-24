@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 
 const Node = Schema.Struct({
   $ref: Schema.optionalKey(Schema.String),
+  additionalProperties: Schema.optionalKey(Schema.Json),
   allOf: Schema.optionalKey(Schema.Array(Schema.Json)),
   anyOf: Schema.optionalKey(Schema.Array(Schema.Json)),
   items: Schema.optionalKey(Schema.Json),
@@ -46,7 +47,13 @@ const referred = (root: Schema.Json, ref: string): Schema.Json | undefined => {
 /** How far references are followed, so one that names itself ends. */
 const DEEPEST = 12;
 
-/** The places a node may stand for: itself, or each way it can be, `null` aside. */
+/** Whether a node says something of its own, beside the ways it can be. */
+const saysMore = (node: typeof Node.Type): boolean =>
+  node.properties !== undefined ||
+  node.items !== undefined ||
+  node.additionalProperties !== undefined;
+
+/** The places a node may stand for: itself, and each way it can be, `null` aside. */
 const ways = (place: Place, depth = 0): readonly (typeof Node.Type)[] => {
   const node = Option.getOrUndefined(readNode(place.node));
   if (node === undefined || depth > DEEPEST) {
@@ -56,11 +63,10 @@ const ways = (place: Place, depth = 0): readonly (typeof Node.Type)[] => {
     node.$ref === undefined
       ? [...(node.anyOf ?? []), ...(node.oneOf ?? []), ...(node.allOf ?? [])]
       : [referred(place.root, node.$ref) ?? true];
-  return next.length === 0
-    ? [node]
-    : next.flatMap((inner) =>
-        ways({ node: inner, root: place.root }, depth + 1)
-      );
+  const inner = next.flatMap((way) =>
+    ways({ node: way, root: place.root }, depth + 1)
+  );
+  return next.length === 0 || saysMore(node) ? [node, ...inner] : inner;
 };
 
 const step = (place: Place, key: string): Found => {
@@ -76,7 +82,11 @@ const step = (place: Place, key: string): Found => {
     if (node.items !== undefined && /^\d+$/u.test(key)) {
       return { kind: "there", place: { node: node.items, root: place.root } };
     }
-    silent ||= names.length === 0 && node.items === undefined;
+    // Named fields and others beside them: what those are is not said.
+    const isOpen =
+      node.additionalProperties !== undefined &&
+      node.additionalProperties !== false;
+    silent ||= isOpen || (names.length === 0 && node.items === undefined);
     for (const name of names) {
       has.add(name);
     }

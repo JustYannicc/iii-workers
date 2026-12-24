@@ -16,4 +16,7 @@ export const MessageSchema = Schema.Struct({
   is_error: Schema.optionalKey(Schema.Boolean),
   role: Schema.String,
 });
-export type Message = typeof MessageSchema.Type;
+export type Message = typeof MessageSchema.Type & {
+  /** The harness wrote it itself, whoever it speaks as. */
+  readonly byHarness?: boolean;
+};

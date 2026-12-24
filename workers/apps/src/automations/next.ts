@@ -54,7 +54,7 @@ export const MOST_ITEMS = 100;
 
 /** What an `ask` step's card is headed with: the harness hands the answer back as `<header>: …`. */
 export const headerOf = (step: AskStep): string =>
-  step.title.replaceAll(/\s+/gu, " ").trim().slice(0, 60);
+  step.title.replaceAll(/\s+/gu, " ").trim();
 
 type Walked =
   | { readonly kind: "through"; readonly known: Known }

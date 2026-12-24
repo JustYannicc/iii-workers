@@ -41,6 +41,7 @@ export const functionsInfo = defineFunction({
   output: Schema.Struct({
     functions: Schema.Array(
       Schema.Struct({
+        args_format: Schema.optionalKey(Schema.Json),
         error: Schema.optionalKey(Schema.NullOr(Schema.String)),
         function_id: Schema.String,
         private: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
@@ -61,6 +62,8 @@ const factsOf = (
     gives,
     needs: takesThese?.required ?? [],
     private: isPrivate,
+    watchedWith:
+      Option.getOrUndefined(readArguments(fn.args_format))?.required ?? [],
   };
   const named = takesThese?.properties;
   // Fields a schema does not list are refused only by one that says it lists them all; an event's
@@ -124,6 +127,18 @@ const slug = (name: string): string => {
   return `${words === "" ? "automation" : words}-${randomUUID().slice(0, 6)}`;
 };
 
+const NOT_ITS_OWN = new Set([
+  "_caller_worker_id",
+  "changedAt",
+  "createdAt",
+  "removed",
+  "revision",
+  "savedIn",
+  "since",
+  "stoppedBecause",
+  "watchedAs",
+]);
+
 /**
  * Fields the definition does not have. The contract would drop them, and an automation with a
  * misspelled condition would do something else than it says.
@@ -135,8 +150,10 @@ const misspelled = Effect.gen(function* findMisspelled() {
   if (Option.isNone(sent)) {
     return [];
   }
-  // The engine's own stamp aside.
-  const { _caller_worker_id: _stamp, ...input } = sent.value;
+  // The engine's own stamp aside, and what `get` shows beside the definition it is asked for.
+  const input = Object.fromEntries(
+    Object.entries(sent.value).filter(([name]) => !NOT_ITS_OWN.has(name))
+  );
   const read = Schema.decodeUnknownResult(
     Schema.toCodecJson(saveAutomation.input),
     { errors: "all", onExcessProperty: "error" }
@@ -172,11 +189,17 @@ const inspect = (definition: Definition) =>
   });
 
 /** Another trigger, or on again, watches from now; any other change goes on from where it was. */
-const keptSince = (was: Automation, now: Definition, on: boolean) => {
+const keptWatch = (was: Automation, now: Definition, on: boolean) => {
   const goesOn =
     was.on === on &&
     JSON.stringify(was.trigger) === JSON.stringify(now.trigger);
-  return goesOn && was.since !== undefined ? { since: was.since } : {};
+  if (!goesOn) {
+    return {};
+  }
+  const watchedAs = was.watchedAs ?? was.revision;
+  return was.since === undefined
+    ? { watchedAs }
+    : { since: was.since, watchedAs };
 };
 
 export const saveLive = implement(
@@ -201,6 +224,7 @@ export const saveLive = implement(
         removed: false,
         revision: 1,
         since: now,
+        watchedAs: 1,
       };
       const next: Automation =
         was === undefined
@@ -210,7 +234,8 @@ export const saveLive = implement(
               createdAt: was.createdAt,
               id: was.id,
               revision: was.revision + 1,
-              ...keptSince(was, definition, on),
+              watchedAs: was.revision + 1,
+              ...keptWatch(was, definition, on),
             };
       log.set({ automation: { id: next.id, revision: next.revision } });
       const chat = sessionOf(yield* CurrentInvocation);
@@ -222,6 +247,10 @@ export const saveLive = implement(
       const kept = chat === undefined ? noted : { ...noted, savedIn: chat };
       if (was === undefined && !(yield* (yield* Store).create(kept))) {
         return yield* new ChangedMeanwhile({ id: next.id });
+      }
+      if (on && was?.on === false) {
+        // It gets a whole hour's starts again: the ones before are what stopped it.
+        yield* (yield* Store).forgetStarts(kept.id);
       }
       const watching =
         was === undefined ? yield* follow(kept) : yield* change(was, kept);

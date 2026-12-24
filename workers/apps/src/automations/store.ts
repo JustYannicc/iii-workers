@@ -43,6 +43,10 @@ const run = {
 export const StoredRun = Schema.Struct({
   ...run,
   event: Schema.Json,
+  /** How often the harness was asked to go on with it since it last did, and when. */
+  retried: Schema.optionalKey(
+    Schema.Struct({ at: Schema.Finite, times: Schema.Int })
+  ),
   /** `starting` until the harness has it. */
   state: Schema.Literals(["starting", "running"]),
   /** The steps as they were when it started: a change reaches the next run, not this one. */
@@ -97,6 +101,8 @@ export class Store extends Context.Service<
     readonly begin: (run: Run) => Kept<boolean>;
     /** The harness has it. */
     readonly taken: (run: Run) => Kept<void>;
+    /** Keeps how often it was tried again; false when it ended or changed meanwhile. */
+    readonly keepRetried: (run: Run, retried: Run["retried"]) => Kept<boolean>;
     /** Writes how a run ended; a second end changes nothing. */
     readonly end: (run: Run, at: number, why?: string) => Kept<void>;
     readonly forget: (run: Ended) => Kept<void>;
@@ -193,7 +199,11 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
         journal
           .create(automations, slot(automation.id), automation)
           .pipe(Effect.map(Option.isNone)),
-      end: ({ event: _event, steps: _steps, ...ended }, at, why) =>
+      end: (
+        { event: _event, retried: _retried, steps: _steps, ...ended },
+        at,
+        why
+      ) =>
         Effect.gen(function* endRun() {
           const done: Ended = { ...ended, endedAt: at, state: "done" };
           const how: Ended =
@@ -214,6 +224,13 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
               Option.isSome(found) ? Effect.succeed(true) : isOver(key)
             )
           ),
+      keepRetried: ({ retried: _was, ...started }, retried) =>
+        journal.swap(
+          live,
+          liveSlot(started),
+          _was === undefined ? started : { ...started, retried: _was },
+          retried === undefined ? started : { ...started, retried }
+        ),
       keepToken: (token) =>
         Effect.gen(function* keepToken() {
           const was = yield* journal.create(tokens, TOKEN, token);
