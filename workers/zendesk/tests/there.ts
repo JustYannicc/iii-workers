@@ -28,13 +28,40 @@ const people = (sent: Sent, address: string) =>
     })),
   });
 
+/** A comment as Zendesk lists it, with its files. */
+export const comment = (
+  id: number,
+  isPublic: boolean,
+  attachments: readonly {
+    readonly file_name: string | null;
+    readonly id: number;
+  }[]
+) => ({
+  attachments,
+  author_id: 905,
+  body: "See the file",
+  created_at: "2026-12-01T09:00:00Z",
+  id,
+  public: isPublic,
+});
+
 const routes = ({ address, name, subject }: World) => {
   const suspended = { author: { email: address }, id: 5, subject };
   const answers = {
     "/api/v2/api_tokens.json": () =>
       ok({
         api_tokens: [
-          { active: true, created_at: "2026-01-01", description: name, id: 4 },
+          {
+            active: true,
+            assigned_user_id: 42,
+            created_at: "2026-01-01",
+            description: name,
+            id: 4,
+            last_used: "2026-12-20T07:08:09Z",
+            user_email: address,
+            user_id: 901,
+            user_name: "Someone",
+          },
         ],
       }),
     "/api/v2/deleted_tickets": () =>
@@ -42,7 +69,20 @@ const routes = ({ address, name, subject }: World) => {
     "/api/v2/groups/360": () => ok({ group: { id: 360, name } }),
     "/api/v2/groups/360.json": () => ok({ group: { id: 360, name } }),
     "/api/v2/macros/3": () => ok({ macro: { id: 3, title: name } }),
-    "/api/v2/macros/3.json": () => ok({ macro: { id: 3, title: name } }),
+    "/api/v2/macros/3.json": () =>
+      ok({
+        macro: {
+          actions: [
+            { field: "status", value: "solved" },
+            { field: "current_tags", value: "thanked" },
+            { field: "cc", value: "77" },
+            { field: "comment_value_html", value: "<p>Thanks!</p>" },
+            { field: "comment_mode_is_public", value: "true" },
+          ],
+          id: 3,
+          title: name,
+        },
+      }),
     "/api/v2/macros/3/attachments.json": () =>
       ok({ macro_attachments: [{ filename: "manual.pdf", id: 100 }] }),
     "/api/v2/oauth/clients/9.json": () =>
@@ -100,6 +140,15 @@ const routes = ({ address, name, subject }: World) => {
           requester_id: 905,
           subject: "Again",
         }),
+      }),
+    // Its files: one the customer sent, one on an internal note.
+    "/api/v2/tickets/8/comments.json": () =>
+      ok({
+        comments: [
+          comment(1, true, [{ file_name: "jam.png", id: 31 }]),
+          comment(2, false, [{ file_name: "prices.pdf", id: 32 }]),
+        ],
+        meta: { has_more: false },
       }),
     "/api/v2/users/show_many.json": (sent: Sent) => people(sent, address),
     "/api/v2/views/50": () => ok({ view: { id: 50, title: name } }),

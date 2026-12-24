@@ -22,7 +22,7 @@ const Complete = Schema.Boolean.annotate({
 
 export const listApiTokens = defineFunction({
   description:
-    "Lists the Zendesk account's API tokens: which exist, what each is for, whether it is active. Admins only; never a token's value. Zendesk turns every API token off on 2027-04-30 and drops these calls then.",
+    "Lists the Zendesk account's API tokens: which exist, what each is for, who made it, when it was last used, whether it is active. Admins only; never a token's value. Zendesk turns every API token off on 2027-04-30 and drops these calls then.",
   error: Failure,
   id: "zendesk::api-tokens::list",
   input: Schema.Struct({ account }),
@@ -30,9 +30,19 @@ export const listApiTokens = defineFunction({
     tokens: Schema.Array(
       Schema.Struct({
         active: Schema.Boolean,
+        assigned_user_id: Schema.NullOr(Schema.Int).annotate({
+          description: "The agent or admin it was made for, if it was for one.",
+        }),
         created_at: Schema.String,
         description: Schema.String,
         id: Schema.Int,
+        last_used_at: Schema.NullOr(Schema.String).annotate({
+          description: "When it last signed a request in; null for never.",
+        }),
+        made_by: Schema.NullOr(Schema.String).annotate({
+          description:
+            "Who made it, by email address, or by name when Zendesk has none.",
+        }),
       })
     ),
   }),
@@ -42,6 +52,10 @@ export const listApiTokens = defineFunction({
 const NOW =
   "The person reads it when approving, and nothing changes when Zendesk has it otherwise.";
 const Said = Schema.String.check(Schema.isMinLength(1));
+
+const DAY = /^\d{4}-\d{2}-\d{2}(?:$|T)/u;
+/** The day of a time Zendesk gives: a token in use moves by the minute. */
+export const dayOf = (time: string) => time.slice(0, 10);
 
 const tokenNameNow = Schema.String.annotate({
   description: `What the token is called now, from zendesk::api-tokens::list. ${NOW}`,
@@ -58,18 +72,39 @@ export const { contract: deleteApiToken, describe: describeDeleteApiToken } =
     id: "zendesk::api-tokens::delete",
     input: Schema.Struct({
       account,
+      assigned_to_now: Schema.optionalKey(
+        Said.annotate({
+          description: `Whom it was made for, by email address (zendesk::users::get of the list's assigned_user_id), or by name when Zendesk has none; leave out when the list gives nobody. ${NOW}`,
+        })
+      ),
       created_now: Said.annotate({
         description: `When it was made, as zendesk::api-tokens::list gives it. ${NOW}`,
       }),
       description_now: tokenNameNow,
       id: ZendeskId,
-    }),
-    line: (input) =>
-      fitted(
-        () =>
-          `Delete FOR GOOD the Zendesk API token ${whole(input.description_now)} (${input.id}), made ${whole(input.created_now)}: everything signing in with it stops at once. Zendesk doesn't say who uses it`,
-        input.account
+      last_used_now: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(DAY)).annotate({
+          description: `The day it was last used, or the list's last_used_at; leave out when that is null. ${NOW} Its day alone is compared.`,
+        })
       ),
+      made_by_now: Schema.optionalKey(
+        Said.annotate({
+          description: `Who made it, as the list's made_by gives it; leave out when that is null. ${NOW}`,
+        })
+      ),
+    }),
+    line: (input) => {
+      const {
+        assigned_to_now: assigned,
+        last_used_now: used,
+        made_by_now: maker,
+      } = input;
+      return fitted(
+        () =>
+          `Delete FOR GOOD the Zendesk API token ${whole(input.description_now)} (${input.id}), made ${whole(input.created_now)} ${maker === undefined ? "by nobody Zendesk names" : `by ${whole(maker)}`}${assigned === undefined ? "" : ` for ${whole(assigned)}`}, ${used === undefined ? "NEVER used" : `last used ${dayOf(used)}`}: everything signing in with it stops at once`,
+        input.account
+      );
+    },
     output: Removed,
   });
 
@@ -140,7 +175,7 @@ export const {
   describe: describeDeleteOAuthClient,
 } = asking({
   description:
-    "Removes a Zendesk OAuth client, for good; every sign-in made through it stops working, everybody's. If it is the client connect signs in with for this Zendesk, this account's own connection ends too, until an admin makes a new client and the operator gives it to connect.",
+    "Removes a Zendesk OAuth client, for good; every sign-in made through it stops working, everybody's: zendesk::oauth-tokens::list with all says whose those are. If it is the client connect signs in with for this Zendesk, this account's own connection ends too, until an admin makes a new client and the operator gives it to connect.",
   error: AskFailure,
   id: "zendesk::oauth-clients::delete",
   input: Schema.Struct({
@@ -168,7 +203,7 @@ export const {
     );
     return fitted(
       () =>
-        `Delete FOR GOOD the Zendesk OAuth client ${whole(input.name_now)} (${whole(input.identifier_now)}, ${input.id})${known === "" ? "" : ` ${known}`}: everything signing in with it stops at once, iii too if it is iii's${known === "" ? ". Zendesk doesn't say who uses it" : ""}`,
+        `Delete FOR GOOD the Zendesk OAuth client ${whole(input.name_now)} (${whole(input.identifier_now)}, ${input.id})${known === "" ? "" : ` ${known}`}: everything signing in with it stops at once, iii too if it is iii's${known === "" ? ". Zendesk names no company or maker" : ""}`,
       input.account
     );
   },

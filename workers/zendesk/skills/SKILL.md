@@ -59,7 +59,7 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - `zendesk::macros::apply` — do what the preview said, and save the ticket. A write.
 - `zendesk::api::read` — any other GET of Zendesk's Support API v2.
 - `zendesk::api::write` — one of the writes the README lists. A write.
-- `zendesk::api-tokens::list` — the account's API tokens, never their values.
+- `zendesk::api-tokens::list` — the account's API tokens, who made each and when it was last used, never their values.
 - `zendesk::api-tokens::create` — refuses with `NotOffered`: Zendesk stopped creating API tokens; use `zendesk::oauth-clients::create`.
 - `zendesk::api-tokens::update` — describe an API token, or turn it off or on. A write.
 - `zendesk::api-tokens::delete` — turn an API token off and remove it, for good. A write.

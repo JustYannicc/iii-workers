@@ -327,7 +327,9 @@ test("credentials in Zendesk's answers are blanked, where Zendesk uses each fiel
 
 test("a macro's comment inside the ticket is read too, and a list of macros says whether it is whole", async () => {
   const { run } = zendesk({
-    "GET /api/v2/macros/3.json": ok({ macro: { id: 3, title: "Assign" } }),
+    "GET /api/v2/macros/3.json": ok({
+      macro: { actions: [], id: 3, title: "Assign" },
+    }),
     "GET /api/v2/macros/3/attachments.json": ok({ macro_attachments: [] }),
     "GET /api/v2/macros/active.json": ok({
       macros: [{ description: "", id: 3, title: "Assign" }],
@@ -415,7 +417,9 @@ test("what a macro sets by number is named in the preview: brand, form, status, 
   };
   const { run } = zendesk({
     ...named,
-    "GET /api/v2/macros/3.json": ok({ macro: { id: 3, title: "Repair" } }),
+    "GET /api/v2/macros/3.json": ok({
+      macro: { actions: [], id: 3, title: "Repair" },
+    }),
     "GET /api/v2/macros/3/attachments.json": ok({ macro_attachments: [] }),
     "GET /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
     "GET /api/v2/tickets/7/macros/3/apply.json": ok({
@@ -448,10 +452,10 @@ test("what a macro sets by number is named in the preview: brand, form, status, 
   assert.deepEqual(preview.changes.toSorted(), [
     '"Plan" (65) "gold"',
     'assignee "cy@example.com"',
-    'brand "Acme"',
-    'custom status "Waiting for parts"',
-    'form "Fault"',
-    'group "Repairs"',
+    'brand "Acme" (61)',
+    'custom status "Waiting for parts" (62)',
+    'form "Fault" (63)',
+    'group "Repairs" (64)',
     'take off tags "hardware"',
   ]);
 });

@@ -15,11 +15,8 @@ export const whole = (words: string) =>
     (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
   );
 
-/**
- * A text in quotes, or its start, at most `room` characters as shown, cut between characters, and
- * how long the whole of it is.
- */
-export const quoted = (words: string, room: number) => {
+/** A text in quotes, or its start, at most `room` characters as shown, cut between characters. */
+export const cut = (words: string, room: number) => {
   const most = Math.max(room, LEAST);
   if (words.length <= most && whole(words).length <= most) {
     return whole(words);
@@ -32,7 +29,15 @@ export const quoted = (words: string, room: number) => {
     }
     start += segment;
   }
-  return `${whole(`${start}…`)} (${words.length} characters)`;
+  return whole(`${start}…`);
+};
+
+/** The same, and how long the whole of it is when it is cut. */
+export const quoted = (words: string, room: number) => {
+  const shown = cut(words, room);
+  return shown === whole(words)
+    ? shown
+    : `${shown} (${words.length} characters)`;
 };
 
 /** Which account a call acts for, its name whole: another of the person's may begin the same. */

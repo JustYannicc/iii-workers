@@ -14,6 +14,12 @@ import {
   peopleOf,
   ticketNow,
 } from "./held.ts";
+import {
+  actionsLeft,
+  MacroAction,
+  MacroComment,
+  wordsLeft,
+} from "./macro-actions.ts";
 import { listAll } from "./paging.ts";
 import { maybe, OneTicket, ticketOf, ticketAt } from "./raw.ts";
 import { service } from "./service.ts";
@@ -87,12 +93,6 @@ const DERIVED: ReadonlySet<string> = new Set([
 
 const isText = Schema.is(Schema.String);
 const Fields = Schema.Record(Schema.String, Schema.Json);
-const MacroComment = Schema.Struct({
-  body: maybe(Schema.String),
-  html_body: maybe(Schema.String),
-  public: maybe(Schema.Boolean),
-  uploads: maybe(Schema.Array(Schema.Json)),
-});
 const Applied = Schema.Struct({
   result: Schema.Struct({
     comment: maybe(MacroComment),
@@ -116,11 +116,14 @@ const commentOf = (
   const uploads = raw?.uploads ?? [];
   // Files without any words, or that Zendesk hands no upload for, are not carried: what it takes for
   // a comment with no body is unverified.
+  const without = (why: string) =>
+    files.map(({ name }) => `file ${whole(name)} ${why}`);
   if (html === null && plain === null) {
-    return { left_out: files, read: null, sent: undefined };
+    return { left_out: without("without words"), read: null, sent: undefined };
   }
   return {
-    left_out: uploads.length === 0 ? files : [],
+    left_out:
+      uploads.length === 0 ? without("that Zendesk gives no upload for") : [],
     read: {
       files: uploads.length === 0 ? [] : files,
       formatted: html !== null,
@@ -162,8 +165,11 @@ const movesOf = (now: Value, then: Value) => {
   ];
 };
 
-const MacroName = Schema.Struct({
-  macro: Schema.Struct({ title: Schema.String }),
+const OneMacro = Schema.Struct({
+  macro: Schema.Struct({
+    actions: Schema.Array(MacroAction),
+    title: Schema.String,
+  }),
 });
 
 /** A value as a person reads it; one that is no plain value whole, as JSON. */
@@ -269,11 +275,12 @@ const wordsOf = Effect.fnUntraced(function* wordsOf(
     return [`assignee ${whole(email)}`];
   }
   if (key === "group_id" && isId(then)) {
-    return [`group ${whole(yield* groupName(account, then))}`];
+    return [`group ${whole(yield* groupName(account, then))} (${then})`];
   }
   const kind = NAMED.get(key);
   if (kind !== undefined && isId(then)) {
-    return [`${kind.called} ${whole(yield* calledAt(account, kind, then))}`];
+    const name = yield* calledAt(account, kind, then);
+    return [`${kind.called} ${whole(name)} (${then})`];
   }
   if (key === "tags" && isTexts(then)) {
     return tagWords(isTexts(now) ? now : [], then);
@@ -317,7 +324,7 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
       params: { id: input.id },
       path: "/api/v2/macros/{id}.json",
     })
-    .pipe(service.as(MacroName));
+    .pipe(service.as(OneMacro));
   const { result } = yield* service
     .send({
       account,
@@ -391,15 +398,18 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
         : undefined,
     }),
     comment,
+    // A change the worker does not know may be an action it does not know too.
     left_out: [
-      ...left.map((key) =>
-        key === "email_cc_ids"
-          ? "CCs with an internal note"
-          : key.replaceAll("_", " ")
-      ),
-      ...comment.left_out.map(
-        ({ name }) => `file ${whole(name)} without words`
-      ),
+      ...new Set([
+        ...left.map((key) =>
+          key === "email_cc_ids"
+            ? "CCs with an internal note"
+            : key.replaceAll("_", " ")
+        ),
+        ...comment.left_out,
+        ...actionsLeft(macro.actions, then, raw),
+        ...wordsLeft(raw, result.ticket.comment),
+      ]),
     ],
     macro_name: macro.title,
     stamp,

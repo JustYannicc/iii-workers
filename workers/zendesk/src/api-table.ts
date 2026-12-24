@@ -80,6 +80,8 @@ export interface Named {
   readonly id: string;
   /** For a ticket: what `now` calls whom it is for and, where they matter, who is copied in. */
   readonly people?: { readonly others?: string; readonly requester: string };
+  /** For a ticket: what `now` calls its files, and the field that, true, shows them to others. */
+  readonly files?: { readonly thing: string; readonly when: string };
 }
 
 export interface Entry {
@@ -133,7 +135,7 @@ const mergeComment = (
   isPublic: Json | undefined,
   most: number
 ) =>
-  `${where} ${isPublic === true ? "PUBLIC" : "private"}${words === undefined ? ", no text" : ` ${saying(plain(words), most)}`}`;
+  `${where} ${isPublic === true ? "PUBLIC" : "private"}${words === undefined ? "" : ` ${saying(plain(words), most)}`}`;
 const MAILED = "They are mailed; triggers may mail others";
 const GONE = "It is gone for good, for everyone";
 
@@ -194,7 +196,7 @@ export const TABLE: readonly Entry[] = [
       ids: [merged],
       ...rest,
     }),
-    effect: "Its people can then read both; no undo",
+    effect: "Its people see both; no undo",
     fields: {
       merged_ticket_id: id,
       source_comment: said,
@@ -204,9 +206,11 @@ export const TABLE: readonly Entry[] = [
     },
     method: "POST",
     named: [
-      TICKET,
+      { ...TICKET, people: { others: "copied in", requester: "requester" } },
       {
         ...TICKET,
+        // Zendesk copies them to the other ticket, on this comment.
+        files: { thing: "merged files", when: "target_comment_is_public" },
         id: "merged_ticket_id",
         path: "/tickets/{merged_ticket_id}",
         people: { others: "merged copied in", requester: "merged requester" },
