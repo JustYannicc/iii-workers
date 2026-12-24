@@ -4,12 +4,19 @@
 // ones before it leave them.
 import { Effect, Schema } from "effect";
 
+import { asksOf } from "./api.ts";
 import { AsksFirst, ASKING, CannotChange } from "./asks.ts";
-import type { Before, NamedRequest, Request } from "./contracts/requests.ts";
+import type {
+  Before,
+  ChangedItem,
+  NamedRequest,
+  Request,
+} from "./contracts/requests.ts";
 import {
   canGiveBack,
   CHANGEABLE,
   namedIn,
+  otherKind,
   QUESTION,
   sectionsLedTo,
 } from "./contracts/requests.ts";
@@ -137,7 +144,7 @@ const isText = Schema.is(Schema.String);
 const idOf = ({ itemId = null }: ItemNow) => (isText(itemId) ? itemId : null);
 
 /** What an update of an item replaces, and the item after it. */
-const update = (item: ItemNow, changes: Json, mask: string) => {
+const update = (item: ItemNow, changes: ChangedItem, mask: string) => {
   const fields = namedIn(mask);
   const asked = fields.filter(isAsked);
   const now = asked.length === 0 ? [] : askedNow(item);
@@ -145,16 +152,20 @@ const update = (item: ItemNow, changes: Json, mask: string) => {
   // grading when that changes: both come back with it.
   const grading = `${QUESTION}grading`;
   const isGraded = now.length > 0 && valueAt(item, grading) !== null;
-  const all = new Set([...fields, ...now, ...(isGraded ? [grading] : [])]);
+  // The new kind had no value, and goes when the old one is given back, so it is not named. Where
+  // the old one is not known it stays named, so that what is left is refused, not half undone.
+  const kept = fields.filter((field) => now.length === 0 || !isAsked(field));
+  const all = new Set([...kept, ...now, ...(isGraded ? [grading] : [])]);
   const { updateMask, values } = masked(
     item,
     CHANGEABLE.filter((field) => all.has(field))
   );
   return {
     after: changedBy(item, changes, [...new Set([...fields, ...now])]),
-    asks: asked.every((field) => now.includes(field))
-      ? undefined
-      : ("other_question" as const),
+    asks:
+      otherKind(changes, asksOf(item)) === undefined
+        ? undefined
+        : ("other_question" as const),
     before: { item: values, item_id: idOf(item), updateMask },
   };
 };

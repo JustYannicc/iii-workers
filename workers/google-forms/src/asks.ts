@@ -32,7 +32,7 @@ const WHY = {
   published:
     "the form is published, or Google does not say that it is not, so people who answer it are concerned",
   other_question:
-    "the question would ask for something of another kind, and its points, right answers and feedback may be lost, or answers already given no longer fit",
+    "the question would be of another kind: its points, right answers, feedback and the rule its answers must meet may be lost, and answers already given may no longer fit",
   publishes: "a published form can be opened and answered by others",
   quiz_off:
     "turning a quiz off deletes the points, right answers and feedback of every question for good",
@@ -180,7 +180,7 @@ export const ASKS = "It runs only after the person approves exactly this call.";
 
 /** What a change that runs says of what it replaces. */
 export const HANDS_BACK =
-  "What it replaces comes back as before: give that back to undo it. Old words come back without formatting or links, which Google's API does not show. Google Forms keeps no older version, and an answer that is lost loses before too, so read the form first when it matters.";
+  "What it replaces comes back as before: give that back to undo it. Old words come back without formatting or links, and the rule a question's answers must meet does not come back: Google's API shows neither. Google Forms keeps no older version, and an answer that is lost loses before too, so read the form first when it matters.";
 
 /** What a change that runs only on an unpublished form says of the others. */
 export const ON_A_DRAFT = `Only on a form that is not published: on a published one it fails with AsksFirst, changing nothing, and ${ASKING.change} does it once the person approved it.`;

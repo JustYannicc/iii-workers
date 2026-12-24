@@ -1,11 +1,11 @@
 // The worker's requests to Google Forms as an account, and a form shaped as the worker answers it.
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { KINDS } from "./contracts.ts";
 import type { Form } from "./contracts.ts";
-import { ASKED } from "./contracts/requests.ts";
+import { kindAsked, KindNow } from "./contracts/requests.ts";
 import type { Request } from "./contracts/requests.ts";
 import { BatchUpdateAnswer, FormNow, GoogleForm } from "./google.ts";
 import type { GoogleItem, ItemNow, PublishSettings } from "./google.ts";
@@ -28,15 +28,16 @@ const questionIdsOf = (item: GoogleItem) =>
 export const kindOf = (item: Partial<Record<string, unknown>>) =>
   KINDS.find(([field]) => item[field] !== undefined)?.[1] ?? "other";
 
-/** What an item's question asks for, by Google's name for it. */
-export const asksOf = (item: GoogleItem | ItemNow) => {
-  const question =
-    Predicate.hasProperty(item, "questionItem") &&
-    Predicate.hasProperty(item.questionItem, "question")
-      ? item.questionItem.question
-      : undefined;
-  return ASKED.find((each) => Predicate.hasProperty(question, each)) ?? null;
-};
+const asksIn = Schema.decodeUnknownOption(
+  Schema.Struct({ questionItem: Schema.Struct({ question: KindNow }) })
+);
+
+/** The kind of an item's question; null for what is no question. */
+export const asksOf = (item: GoogleItem | ItemNow) =>
+  Option.match(asksIn(item), {
+    onNone: () => null,
+    onSome: ({ questionItem }) => kindAsked(questionItem.question),
+  });
 
 // A form made before publishing existed (a legacy form) has no publishSettings. A form that has
 // them but no publishState is a new form that was never published.

@@ -35,7 +35,7 @@ export const KINDS = [
 export const Item = Schema.Struct({
   asks: Schema.NullOr(Schema.Literals(ASKED)).annotate({
     description:
-      "What a question asks for, in Google's name for it, such as choiceQuestion; null for what is no question, or one Google has no name for here.",
+      "The kind of a question, such as multiple_choice; null for what is no question, and for a kind this worker does not know.",
   }),
   id: Schema.NullOr(Schema.String),
   kind: Schema.Literals(ITEM_KINDS),

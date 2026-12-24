@@ -17,6 +17,7 @@ import type {
 import {
   CHANGEABLE,
   namedIn,
+  otherKind,
   QUESTION,
   sectionsAdded,
   VIDEO,
@@ -260,19 +261,12 @@ const KINDS = {
   text: "the text block",
   video: "the video",
 } as const;
-const ASKS = {
-  choiceQuestion: "the question with choices",
-  dateQuestion: "the question for a date",
-  fileUploadQuestion: "the question for files",
-  ratingQuestion: "the question for a rating",
-  scaleQuestion: "the question with a scale",
-  textQuestion: "the question for a text",
-  timeQuestion: "the question for a time",
-} as const satisfies Record<Asked, string>;
+/** A question's kind in words. */
+const kindSaid = (kind: Asked) => kind.replaceAll("_", " ");
 
-/** What a question may lose when it asks for something else. */
-const OTHER =
-  " (ANOTHER KIND: may lose its points, right answers, feedback and answer rule; given answers may not fit)";
+/** What a question may lose as another kind; a grading the call gives is in the line already. */
+const mayLose = (isGraded: boolean) =>
+  `may lose its ${isGraded ? "" : "points, right answers, feedback and "}answer rule; given answers may not fit`;
 
 /** Places are counted from 1 for the person. */
 const nth = (index: number) => `no. ${index + 1}`;
@@ -301,14 +295,18 @@ const requestSaid = (
   if ("updateItem" in request) {
     const { item, location, updateMask } = request.updateItem;
     const { asks_now, item_kind_now, item_title_now } = request;
-    const kind = asks_now === null ? KINDS[item_kind_now] : ASKS[asks_now];
-    const isOther = namedIn(updateMask).some(
-      (field) =>
-        field.startsWith(QUESTION) &&
-        field.endsWith("Question") &&
-        field !== `${QUESTION}${asks_now}`
-    );
-    return `change ${kind} ${thereCalled(item_title_now, location.index, most)} to: ${changesSaid(item, updateMask, most, sections)}${isOther ? OTHER : ""}`;
+    const there = thereCalled(item_title_now, location.index, most);
+    const changes = changesSaid(item, updateMask, most, sections);
+    const other = otherKind(item, asks_now);
+    if (other !== undefined) {
+      const from = asks_now === null ? "an unknown kind" : kindSaid(asks_now);
+      return `change ${there} FROM ${from} TO ${kindSaid(other)}: ${changes} (${mayLose(namedIn(updateMask).includes(`${QUESTION}grading`))})`;
+    }
+    const kind =
+      asks_now === null
+        ? KINDS[item_kind_now]
+        : `the ${kindSaid(asks_now)} question`;
+    return `change ${kind} ${there} to: ${changes}`;
   }
   if ("updateFormInfo" in request) {
     const { info, updateMask } = request.updateFormInfo;
