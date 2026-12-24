@@ -1,9 +1,12 @@
 // The kinds of request google-docs::documents::batch-update takes: those the worker's own functions
-// that run without asking send, each kept by the document's version history. A list of what may go,
-// never of what may not: Google adds kinds, and one nobody looked at must not run.
+// that run without asking send, but for those that answer what they removed or replaced, since Google
+// does not say that the version history keeps it. A list of what may go, never of what may not:
+// Google adds kinds and fields, and one nobody looked at must not run.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
 import { fieldName } from "google-suite/words";
+
+import { whyNotRequest } from "./google-fields.ts";
 
 export const EDITS = [
   "addDocumentTab",
@@ -39,7 +42,6 @@ export const EDITS = [
   "unmergeTableCells",
   "updateDocumentStyle",
   "updateDocumentTabProperties",
-  "updateDropdownDefinitionProperties",
   "updateDropdownProperties",
   "updateNamedStyle",
   "updateParagraphStyle",
@@ -64,9 +66,13 @@ const ELSEWHERE: ReadonlyMap<string, string> = new Map([
   ["insertPerson", "google-docs::person-chips::insert"],
   ["rejectSuggestion", "google-docs::suggestions::reject"],
   ["updateCommentPost", "google-docs::comments::update"],
+  [
+    "updateDropdownDefinitionProperties",
+    "google-docs::dropdowns::update-definition",
+  ],
 ]);
 
-export const EditRequest = Schema.Record(Schema.String, Schema.Unknown).check(
+export const EditRequest = Schema.Record(Schema.String, Schema.Json).check(
   Schema.makeFilter((request) => {
     const kinds = Object.keys(request);
     const other = kinds.find((kind) => !edits.has(kind));
@@ -76,6 +82,9 @@ export const EditRequest = Schema.Record(Schema.String, Schema.Unknown).check(
         ? `it takes no request ${fieldName(other)}`
         : `it takes no ${other}: use ${instead}`;
     }
-    return kinds.length === 1 || "each request has one key, its kind";
+    if (kinds.length !== 1) {
+      return "each request has one key, its kind";
+    }
+    return whyNotRequest(request) ?? true;
   })
 );

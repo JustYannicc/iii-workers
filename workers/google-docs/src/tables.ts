@@ -122,6 +122,7 @@ export const updateTableCellStyle = change({
     row: Schema.optionalKey(row),
     row_span: Schema.optionalKey(span),
     style: styleOf(
+      "TableCellStyle",
       '{ "backgroundColor": { "color": { "rgbColor": { "red": 1, "green": 0.9, "blue": 0.8 } } } }'
     ),
   }).check(
@@ -152,6 +153,7 @@ export const updateTableColumns = change({
     columns: indices("columns"),
     fields: fieldMask,
     style: styleOf(
+      "TableColumnProperties",
       '{ "widthType": "FIXED_WIDTH", "width": { "magnitude": 120, "unit": "PT" } }; a width under 5 points is refused'
     ),
   }).check(styleChecked),
@@ -167,7 +169,10 @@ export const updateTableRowStyle = change({
     ...table,
     fields: fieldMask,
     rows: indices("rows"),
-    style: styleOf('{ "minRowHeight": { "magnitude": 30, "unit": "PT" } }'),
+    style: styleOf(
+      "TableRowStyle",
+      '{ "minRowHeight": { "magnitude": 30, "unit": "PT" } }'
+    ),
   }).check(styleChecked),
   output: Edited,
 });

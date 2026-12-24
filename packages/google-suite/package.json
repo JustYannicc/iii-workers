@@ -8,6 +8,8 @@
     ".": "./src/index.ts",
     "./formulas": "./src/formulas.ts",
     "./asking": "./src/asking.ts",
+    "./mentions": "./src/mentions.ts",
+    "./fields": "./src/fields.ts",
     "./words": "./src/words.ts"
   },
   "scripts": {

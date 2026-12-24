@@ -23,7 +23,7 @@ The name of the account given, or of the service's default, once `service` (what
 
 ## `callDrive(contract, input)`
 
-Calls a function of the `google-drive` worker, which makes, copies and moves the files the other workers write into. Google's refusals come through as they are. A call the engine ends says whether something may have been done: google-drive not running is `ServiceUnavailable` and an input it does not take `ServiceRefused`, and nothing was done; anything else, such as no answer in time or the worker stopping in the middle, is `UnexpectedAnswer` for a change, since the file may exist.
+Calls a function of the `google-drive` worker, which makes, copies and moves the files the other workers write into. Google's refusals come through as they are. A call the engine ends says whether something may have been done: google-drive not running is `ServiceUnavailable` and an input it does not take, or a call the engine does not let through, `ServiceRefused`, and nothing was done; anything else, such as no answer in time or the worker stopping in the middle, is `UnexpectedAnswer` for a change, since the file may exist.
 
 ## `google-suite/asking`: `change`, `asking`, `refused`
 
@@ -35,6 +35,10 @@ A worker's writes are made with these instead of `defineFunction`, so that each 
 - `heldTo(what, holds)` fails with `NotWhatWasApproved` when something reads otherwise than the call the person approved says.
 
 `google-suite/words` has the line's parts: `fitted` picks the longest texts that leave the whole line shown and ends it with the account, `quoted` cuts a text where it can be seen, and `whole` never cuts, for people, addresses, files and accounts.
+
+`google-suite/mentions` has what a comment needs beside them: `naming(text)` names every address in it, and the filter `allNamed` refuses a text in which one could be missed.
+
+`google-suite/fields` is for a function that takes Google's own request objects. `fieldTable(text)` reads the fields of each type from Google's discovery document, and `whyNotTaken(table, type, value)` says which field is not among them, at any depth.
 
 ## `reads`, `writes`
 
