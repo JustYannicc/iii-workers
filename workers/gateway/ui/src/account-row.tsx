@@ -100,6 +100,8 @@ const noLimitsText = (account: Account) => {
 export interface RowActions {
   readonly busy: "toggle" | "remove" | null;
   readonly error: string | null;
+  /** The row is from an earlier visit: nothing acts on it before this visit's list is there. */
+  readonly locked: boolean;
   readonly onToggle: () => void;
   readonly onRemove: () => void;
   /** Absent for a vendor the proxy cannot sign in to itself. */
@@ -122,11 +124,11 @@ const Actions = ({
   signedOut: boolean;
   actions: RowActions;
 }) => {
-  const busy = actions.busy !== null;
+  const disabled = actions.busy !== null || actions.locked;
   return (
     <div className="gateway-ui-actions">
       <Button
-        disabled={busy}
+        disabled={disabled}
         onClick={actions.onToggle}
         size="sm"
         variant="secondary"
@@ -140,7 +142,7 @@ const Actions = ({
       </Button>
       {actions.onSignIn !== undefined && (
         <Button
-          disabled={busy}
+          disabled={disabled}
           onClick={actions.onSignIn}
           size="sm"
           variant={signedOut ? "primary" : "secondary"}
@@ -150,7 +152,7 @@ const Actions = ({
         </Button>
       )}
       <Button
-        disabled={busy}
+        disabled={disabled}
         onClick={actions.onRemove}
         size="sm"
         variant="secondary"

@@ -27,6 +27,7 @@ const ManagedAccountRow = ({
   alike,
   announce,
   confirm,
+  locked,
   now,
   onRemoved,
   onSignIn,
@@ -36,6 +37,7 @@ const ManagedAccountRow = ({
   alike: boolean;
   announce: Announce;
   confirm: ReturnType<typeof useConfirm>["confirm"];
+  locked: boolean;
   now: number;
   onRemoved: (account: Account) => void;
   onSignIn: (provider: SignInProvider) => void;
@@ -80,6 +82,7 @@ const ManagedAccountRow = ({
   const actions: RowActions = {
     busy: result.waiting ? last.current : null,
     error,
+    locked,
     onRemove: () => {
       remove().catch(reportError);
     },
@@ -138,12 +141,15 @@ export const AccountsSection = ({
   now,
   when,
   announce,
+  locked,
   onSignIn,
 }: {
   accounts: readonly Account[];
   now: number;
   when: (at: string) => string;
   announce: Announce;
+  /** The accounts are from an earlier visit. */
+  locked: boolean;
   onSignIn: (provider: SignInProvider) => void;
 }) => {
   const labs = labsOf(accounts);
@@ -193,6 +199,7 @@ export const AccountsSection = ({
                     )}
                     announce={announce}
                     confirm={confirm}
+                    locked={locked}
                     onRemoved={onRemoved}
                     onSignIn={onSignIn}
                     key={account.index}

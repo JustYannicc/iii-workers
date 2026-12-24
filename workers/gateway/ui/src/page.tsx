@@ -9,7 +9,7 @@ import {
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import { errorMessage } from "@iii-dev/console-ui/format";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { failureOf } from "iii-effect-ui";
+import { failureOf, visit } from "iii-effect-ui";
 import {
   useAtom,
   useAtomRefresh,
@@ -25,8 +25,9 @@ import { BalanceSection } from "./balance-view.tsx";
 import { errorText } from "./error-text.ts";
 import { bringIntoView, useAnnouncer } from "./focus.ts";
 import type { Announce } from "./focus.ts";
-import { providerName } from "./format.ts";
+import { agoText, providerName } from "./format.ts";
 import { Freshness } from "./freshness.tsx";
+import { fromBefore } from "./old-figures.ts";
 import { PersonalBars } from "./pool/live-bars.tsx";
 import { SummaryOverview } from "./pool/summary-view.tsx";
 import { visibleAccounts } from "./pool/visible-accounts.ts";
@@ -50,6 +51,7 @@ const Body = ({
   balance,
   now,
   announce,
+  locked,
   onSignIn,
 }: {
   data: AccountList | null;
@@ -57,6 +59,8 @@ const Body = ({
   balance: { data: BalanceExplain | null; error: string | null };
   now: number;
   announce: Announce;
+  /** The accounts are from an earlier visit, so nothing may act on them yet. */
+  locked: boolean;
   onSignIn: (provider: SignInProvider) => void;
 }): ReactNode => {
   const accounts = useMemo(() => data?.accounts ?? [], [data]);
@@ -87,6 +91,7 @@ const Body = ({
         <AccountsSection
           accounts={accounts}
           announce={announce}
+          locked={locked}
           now={now}
           onSignIn={onSignIn}
           when={dateText}
@@ -104,6 +109,7 @@ const historyHasRows = (
 const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
   const list = useAtomValue(visibleAccounts);
   const data = AsyncResult.getOrElse(list, () => null);
+  const old = fromBefore(list, useAtomValue(visit));
   const handleRefresh = useAtomRefresh(State.accounts);
   const error = readError(list);
   const balance = useAtomValue(State.balance);
@@ -123,7 +129,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
   }, []);
   const settled = AsyncResult.isSuccess(list) ? "current" : "failed";
   const accountRead = list.waiting ? "refreshing" : settled;
-  const accountsCurrent = accountRead === "current";
+  const accountsCurrent = accountRead === "current" || old;
   const view = useMemo(
     () =>
       data === null
@@ -174,12 +180,12 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
           ? document.activeElement
           : null;
       before.current =
-        data === null
+        data === null || old
           ? null
           : new Set(data.accounts.map((account) => account.index));
       signIn.start(provider);
     },
-    [data, signIn]
+    [data, old, signIn]
   );
   const doneDetail = useCallback(
     (provider: SignInProvider) =>
@@ -215,6 +221,11 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
             controls={{ range, by, metric, onRange, onBy, onMetric }}
             shownBy={usage.shownBy}
             updating={usage.updating && usage.state !== undefined}
+            readAgo={
+              usage.old === true && usage.state !== undefined
+                ? agoText(Date.parse(usage.state.bounds.to), now)
+                : undefined
+            }
             view={view}
             providers={providers}
             now={now}
@@ -228,6 +239,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
             noHistory={historyRows === 0 && !hasRecordedHistory}
             onOpenAdd={openAdd}
             readError={
+              usage.failed ??
               (history?.ok === false ? history.message : null) ??
               (status?.ok === false ? status.message : null)
             }
@@ -245,6 +257,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
               }}
               data={data}
               error={error}
+              locked={old}
               now={now}
               onSignIn={startSignIn}
             />

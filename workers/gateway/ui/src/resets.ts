@@ -280,14 +280,21 @@ export const refusedText = ({ reason }: Pick<ResetRefused, "reason">) => {
   return `Nothing was sent: ${why}.`;
 };
 
-/** A use nobody answered: what is known, and what to do. */
-export const unansweredText = ({
-  at,
-  heldUntil,
-}: {
-  readonly at: string;
-  readonly heldUntil?: string;
-}) =>
-  heldUntil === undefined
-    ? `A reset was sent ${dayText(at)} and no answer came. The number above was read since: compare it before you use another.`
-    : `A reset was sent ${dayText(at)} and no answer came. It may have been used. It is not sent again by itself. Read again after ${timeText(heldUntil)}; until then none can be used.`;
+/** A use nobody answered: what is known, and what to do. `counted`: a number read since is shown. */
+export const unansweredText = (
+  {
+    at,
+    heldUntil,
+  }: {
+    readonly at: string;
+    readonly heldUntil?: string;
+  },
+  counted = true
+) => {
+  if (heldUntil === undefined) {
+    return counted
+      ? `A reset was sent ${dayText(at)} and no answer came. The number above was read since: compare it before you use another.`
+      : `A reset was sent ${dayText(at)} and no answer came. It may have been used.`;
+  }
+  return `A reset was sent ${dayText(at)} and no answer came. It may have been used. It is not sent again by itself. Read again after ${timeText(heldUntil)}; until then none can be used.`;
+};

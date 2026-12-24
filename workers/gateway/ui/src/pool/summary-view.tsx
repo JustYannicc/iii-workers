@@ -35,6 +35,7 @@ const UsageHead = ({
   noHistory,
   now,
   onHistory,
+  readAgo,
   showIncidents,
   summary,
   updating,
@@ -44,6 +45,7 @@ const UsageHead = ({
   noHistory: boolean;
   now: number;
   onHistory: () => void;
+  readAgo: string | undefined;
   showIncidents: boolean;
   summary: PoolUsageSummaryResult | undefined;
   updating: boolean;
@@ -51,6 +53,7 @@ const UsageHead = ({
   <>
     <Header
       controls={controls}
+      readAgo={readAgo}
       updating={updating}
       since={
         summary === undefined
@@ -82,6 +85,7 @@ export const SummaryOverview = function SummaryOverview({
   state,
   shownBy,
   updating,
+  readAgo,
   controls,
   view,
   providers,
@@ -99,6 +103,8 @@ export const SummaryOverview = function SummaryOverview({
   state: SummaryState | undefined;
   shownBy: Breakdown;
   updating: boolean;
+  /** How long ago the figures were read, when the last read did not give them. */
+  readAgo?: string | undefined;
   controls: SummaryControls;
   view: PoolView | undefined;
   providers: readonly Provider[];
@@ -144,6 +150,7 @@ export const SummaryOverview = function SummaryOverview({
           noHistory={noHistory}
           now={now}
           onHistory={onHistory}
+          readAgo={readAgo}
           showIncidents={showIncidents}
           summary={availableSummary(summary)}
           updating={updating}

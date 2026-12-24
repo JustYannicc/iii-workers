@@ -43,7 +43,7 @@ test("the weekly estimate stays hidden during a refresh and after a failed read"
     /At this week’s pace|No complete weekly reading/u
   );
   await act(async () => {
-    next.reject(new Error("Cannot refresh"));
+    next.reject(Object.assign(new Error("Too slow"), { code: "TIMEOUT" }));
     await Promise.resolve();
   });
   assert.match(verdict(), /Couldn’t refresh accounts/u);

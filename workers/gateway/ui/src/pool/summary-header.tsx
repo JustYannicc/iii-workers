@@ -78,12 +78,26 @@ const sinceLabel = function sinceLabel(
     : `Since ${formatMonth(first, month, bounds.timeZone)}`;
 };
 
-export const UsageTitle = ({ updating }: { updating: boolean }) => (
-  <div className="pool-summary-title-line">
-    <h1 className="pool-summary-title">How much are we using?</h1>
-    {updating && <output className="pool-caption">Updating…</output>}
-  </div>
-);
+export const UsageTitle = ({
+  readAgo,
+  updating,
+}: {
+  readAgo?: string | undefined;
+  updating: boolean;
+}) => {
+  const words = [
+    readAgo === undefined ? null : `Read ${readAgo}`,
+    updating ? "Updating…" : null,
+  ].filter((word) => word !== null);
+  return (
+    <div className="pool-summary-title-line">
+      <h1 className="pool-summary-title">How much are we using?</h1>
+      {words.length > 0 && (
+        <output className="pool-caption">{words.join(" · ")}</output>
+      )}
+    </div>
+  );
+};
 
 /** No history source is set up, so there is nothing to choose a range of. */
 export const HistorySetup = () => (
@@ -107,12 +121,14 @@ export const HistorySetup = () => (
 export const Header = function Header({
   controls,
   updating,
+  readAgo,
   since,
   bounds,
   now,
 }: {
   controls: SummaryControls;
   updating: boolean;
+  readAgo?: string | undefined;
   since: ReturnType<typeof sinceOption>;
   /** The page's clock tick, so labels stay stable between renders. */
   now: number;
@@ -140,7 +156,7 @@ export const Header = function Header({
     <section className="pool-summary-header">
       {/* A grid item sizes to its content by default; min-w-0 keeps the switches within a phone. */}
       <div className="pool-summary-header-line">
-        <UsageTitle updating={updating} />
+        <UsageTitle readAgo={readAgo} updating={updating} />
         <div className="pool-summary-choices">
           <Choice
             fill

@@ -1,6 +1,8 @@
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import { visit } from "iii-effect-ui";
 
+import { fromBefore } from "../old-figures.ts";
 import { accounts, clock, now } from "../state.ts";
 import { personalLimits } from "./live-limits.ts";
 
@@ -29,10 +31,13 @@ export const liveLimits = Atom.make((get) => {
   const list = get(polled);
   get(now);
   const at = get(clock).read();
+  // What an earlier visit read stays, under its age, until this visit has read the list itself.
+  const shown =
+    (AsyncResult.isSuccess(list) && !list.waiting) ||
+    fromBefore(list, get(visit));
+  const accountsRead = AsyncResult.getOrElse(list, () => null)?.accounts;
   const groups =
-    AsyncResult.isSuccess(list) && !list.waiting
-      ? personalLimits(list.value.accounts, at)
-      : [];
+    shown && accountsRead !== undefined ? personalLimits(accountsRead, at) : [];
   const deadline = Math.min(
     ...groups.flatMap((group) =>
       group.rows.flatMap(({ balance }) => (balance ? [balance.reset] : []))

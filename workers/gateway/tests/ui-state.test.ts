@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { consoleClient } from "iii-effect-ui";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
@@ -12,6 +13,7 @@ import {
   setEnabled,
   signInCancel,
   signInStart,
+  signInStatus,
 } from "../src/accounts-contract.ts";
 import { balanceRun } from "../src/balance-contract.ts";
 import { accountsList } from "../src/contracts.ts";
@@ -225,6 +227,38 @@ test("instants take the selected locale and zone while bucket dates keep their c
   assert.equal(
     formatBucketDay("2026-11-29", { day: "numeric", month: "short" }, "en-US"),
     "Nov 29"
+  );
+});
+
+test("a sign-in's status is heard only once it says ok, not on every check", (context) => {
+  const { iii } = fixtureConsole();
+  const heard: Parameters<typeof iii.observe>[0][] = [];
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [
+        consoleClient,
+        {
+          ...iii,
+          observe: (...given: Parameters<typeof iii.observe>) => {
+            heard.push(given[0]);
+            return iii.observe(...given);
+          },
+        },
+      ],
+    ],
+  });
+  context.onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(State.accounts);
+  assert.deepEqual(
+    heard.filter((source) => JSON.stringify(source).includes(signInStatus.id)),
+    [
+      {
+        filters: { "output.status": { $eq: "ok" } },
+        function_id: signInStatus.id,
+      },
+    ]
   );
 });
 

@@ -5,13 +5,14 @@ import type { Host } from "@iii-dev/console-ui";
 import { ConsolePage } from "iii-effect-ui/react";
 
 import { GatewayPage } from "./src/page.tsx";
+import { forgetOn } from "./src/state.ts";
 
 export default function setup(host: Host) {
   host.pages.register({
     configurationId: "gateway",
     id: "gateway-models",
     render: (props) => (
-      <ConsolePage host={host} remember={false}>
+      <ConsolePage forgetOn={forgetOn} host={host}>
         <GatewayPage {...props} />
       </ConsolePage>
     ),
