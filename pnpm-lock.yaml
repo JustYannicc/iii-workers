@@ -1666,9 +1666,12 @@ importers:
       iii-effect-workflow:
         specifier: workspace:*
         version: link:../../packages/iii-effect-workflow
-      linkedom:
-        specifier: 0.18.15
-        version: 0.18.15
+      notify:
+        specifier: workspace:*
+        version: link:../notify
+      parse5:
+        specifier: 8.1.1
+        version: 8.1.1
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
@@ -6174,6 +6177,9 @@ packages:
     resolution: {integrity: sha512-TXfryirbmq34y8QBwgqCVLi+8oA3oWx2eAnSn62ITyEhEYaWRlVZ2DvMM9eZbMs/RfxPu/PK/aBLyGj4IrqMHw==}
     engines: {node: '>=18'}
 
+  parse5@8.1.1:
+    resolution: {integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==}
+
   path-key@4.0.0:
     resolution: {integrity: sha512-haREypq7xkM7ErfgIyA0z+Bj4AGKlMSdlQE2jvJo6huWD1EdkKYV+G/T4nq0YEF2vgTT8kqMFKo1uHn950r4SQ==}
     engines: {node: '>=12'}
@@ -8605,6 +8611,10 @@ snapshots:
       '@oxlint/binding-win32-x64-msvc': 1.96.0
 
   parse-ms@4.0.0: {}
+
+  parse5@8.1.1:
+    dependencies:
+      entities: 9.0.0
 
   path-key@4.0.0: {}
 

@@ -4,12 +4,14 @@ import assert from "node:assert/strict";
 
 import { wentTo, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
+import { Layer } from "effect";
 import type { Effect } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  createAnyFilter,
   createDraft,
   createScheduled,
   deleteCseIdentity,
@@ -33,6 +35,7 @@ import {
   getSendAs,
   getSmime,
   getVacation,
+  howToUnsubscribe,
   importMessage,
   insertMessage,
   insertSmime,
@@ -48,7 +51,6 @@ import {
   searchMessages,
   setDefaultSmime,
   unblockSender,
-  unsubscribe,
   updateCseIdentity,
   updateDraft,
   updateImap,
@@ -58,6 +60,8 @@ import {
   updateSendAs,
   updateVacation,
 } from "../src/contracts.ts";
+import { SENDABLE } from "./drafts-there.ts";
+import { FROM_HARNESS, gated, once } from "./gate.ts";
 import { served, standIn } from "./served.ts";
 
 const ME = "/gmail/v1/users/me";
@@ -132,12 +136,23 @@ const gmail = (sent: Sent): Answer => {
   }
   // A message, a draft, a conversation and a label at once.
   return {
-    body: { ...message, message, name: "Q3 plan/draft", raw: "aGk" },
+    body: {
+      ...message,
+      action: { removeLabelIds: ["INBOX"] },
+      emailAddress: EMAIL,
+      message,
+      messages: [message],
+      name: "Q3 plan/draft",
+      raw: "aGk",
+    },
     status: 200,
   };
 };
 
 const compose = { body: "Hi", subject: "Q3 plan/draft", to: [EMAIL] };
+
+const all = Layer.mergeAll(served, gated);
+const stand = () => ({ ...standIn(), ...FROM_HARNESS });
 
 type Case = readonly [
   name: string,
@@ -205,7 +220,10 @@ const cases: readonly Case[] = [
   [
     "replacing a draft",
     call(updateDraft, { ...compose, account: "work", id: "r_1-a" }),
-    ["PUT /gmail/v1/users/me/drafts/r_1-a"],
+    [
+      "GET /gmail/v1/users/me/drafts/r_1-a?format=full",
+      "PUT /gmail/v1/users/me/drafts/r_1-a",
+    ],
   ],
   [
     "replacing a draft with a large message",
@@ -215,7 +233,10 @@ const cases: readonly Case[] = [
       body: LARGE,
       id: "r_1-a",
     }),
-    ["PUT /upload/gmail/v1/users/me/drafts/r_1-a?uploadType=multipart"],
+    [
+      "GET /gmail/v1/users/me/drafts/r_1-a?format=full",
+      "PUT /upload/gmail/v1/users/me/drafts/r_1-a?uploadType=multipart",
+    ],
   ],
   [
     "a draft replying to a message",
@@ -244,13 +265,14 @@ const cases: readonly Case[] = [
     ],
   ],
   [
-    "scheduling a draft that is there",
-    call(createScheduled, {
+    "scheduling a draft",
+    once(createScheduled, {
+      ...SENDABLE,
       account: "work",
-      draft_id: "r_1-a",
+      id: "r_1-a",
       send_at: "2099-12-24T08:00:00+01:00",
     }),
-    ["GET /gmail/v1/users/me/drafts/r_1-a?format=minimal"],
+    ["GET /gmail/v1/users/me/drafts/r_1-a?format=full"],
   ],
   [
     "listing labels with counts, one label at a time",
@@ -267,7 +289,10 @@ const cases: readonly Case[] = [
       id: "Label_1",
       name: "Q3 plan/draft",
     }),
-    ["PATCH /gmail/v1/users/me/labels/Label_1"],
+    [
+      "GET /gmail/v1/users/me/labels/Label_1",
+      "PATCH /gmail/v1/users/me/labels/Label_1",
+    ],
   ],
   [
     "deleting a label",
@@ -277,7 +302,10 @@ const cases: readonly Case[] = [
   [
     "deleting a filter",
     call(deleteFilter, { account: "work", id: "f_1-a" }),
-    ["DELETE /gmail/v1/users/me/settings/filters/f_1-a"],
+    [
+      "GET /gmail/v1/users/me/settings/filters/f_1-a",
+      "DELETE /gmail/v1/users/me/settings/filters/f_1-a",
+    ],
   ],
   [
     "unblocking a sender, its block filter deleted",
@@ -288,13 +316,18 @@ const cases: readonly Case[] = [
     ],
   ],
   [
-    "unsubscribing reads the message first",
-    call(unsubscribe, { account: "work", message_id: "m_1-a" }),
+    "how to unsubscribe",
+    call(howToUnsubscribe, { account: "work", message_id: "m_1-a" }),
     ["GET /gmail/v1/users/me/messages/m_1-a?format=metadata"],
   ],
   [
+    "adding a filter that forwards",
+    once(createAnyFilter, { account: "work", forward: EMAIL, from: "ada" }),
+    ["POST /gmail/v1/users/me/settings/filters"],
+  ],
+  [
     "importing a message",
-    call(importMessage, {
+    once(importMessage, {
       account: "work",
       internal_date_source: "dateHeader",
       never_mark_spam: true,
@@ -305,12 +338,12 @@ const cases: readonly Case[] = [
     ],
   ],
   [
-    "importing a large message",
-    call(importMessage, {
+    "inserting a large message",
+    call(insertMessage, {
       account: "work",
       raw: Buffer.from(LARGE).toString("base64"),
     }),
-    ["POST /upload/gmail/v1/users/me/messages/import?uploadType=multipart"],
+    ["POST /upload/gmail/v1/users/me/messages/insert?uploadType=multipart"],
   ],
   [
     "inserting a message",
@@ -320,22 +353,36 @@ const cases: readonly Case[] = [
   [
     "changing messages' labels",
     call(modifyMessages, { account: "work", ids: ["m_1-a"], starred: true }),
-    ["POST /gmail/v1/users/me/messages/batchModify"],
+    [
+      "GET /gmail/v1/users/me/messages/m_1-a?format=minimal",
+      "POST /gmail/v1/users/me/messages/batchModify",
+    ],
   ],
   [
     "changing a conversation's labels",
     call(modifyThreads, { account: "work", ids: ["t_1-a"], starred: true }),
-    ["POST /gmail/v1/users/me/threads/t_1-a/modify"],
+    [
+      "GET /gmail/v1/users/me/threads/t_1-a?format=minimal",
+      "POST /gmail/v1/users/me/messages/batchModify",
+    ],
   ],
   [
     "trashing a message",
     call(modifyMessages, { account: "work", ids: ["m_1-a"], trash: true }),
-    ["POST /gmail/v1/users/me/messages/m_1-a/trash"],
+    [
+      "GET /gmail/v1/users/me/messages/m_1-a?format=minimal",
+      "POST /gmail/v1/users/me/messages/batchModify",
+      "GET /gmail/v1/users/me/messages/m_1-a?format=minimal",
+    ],
   ],
   [
     "taking a conversation out of the trash",
     call(modifyThreads, { account: "work", ids: ["t_1-a"], trash: false }),
-    ["POST /gmail/v1/users/me/threads/t_1-a/untrash"],
+    [
+      "GET /gmail/v1/users/me/threads/t_1-a?format=minimal",
+      "POST /gmail/v1/users/me/messages/batchModify",
+      "GET /gmail/v1/users/me/threads/t_1-a?format=minimal",
+    ],
   ],
   [
     "reading auto-forwarding",
@@ -349,8 +396,17 @@ const cases: readonly Case[] = [
   ],
   [
     "changing IMAP",
-    call(updateImap, { account: "work", enabled: true }),
-    ["PUT /gmail/v1/users/me/settings/imap"],
+    call(updateImap, {
+      account: "work",
+      autoExpunge: true,
+      enabled: true,
+      expungeBehavior: "archive",
+      maxFolderSize: 0,
+    }),
+    [
+      "GET /gmail/v1/users/me/settings/imap",
+      "PUT /gmail/v1/users/me/settings/imap",
+    ],
   ],
   [
     "reading POP",
@@ -359,8 +415,15 @@ const cases: readonly Case[] = [
   ],
   [
     "changing POP",
-    call(updatePop, { account: "work", accessWindow: "disabled" }),
-    ["PUT /gmail/v1/users/me/settings/pop"],
+    call(updatePop, {
+      accessWindow: "allMail",
+      account: "work",
+      disposition: "archive",
+    }),
+    [
+      "GET /gmail/v1/users/me/settings/pop",
+      "PUT /gmail/v1/users/me/settings/pop",
+    ],
   ],
   [
     "reading the language",
@@ -370,7 +433,10 @@ const cases: readonly Case[] = [
   [
     "changing the language",
     call(updateLanguage, { account: "work", displayLanguage: "en-GB" }),
-    ["PUT /gmail/v1/users/me/settings/language"],
+    [
+      "GET /gmail/v1/users/me/settings/language",
+      "PUT /gmail/v1/users/me/settings/language",
+    ],
   ],
   [
     "reading the vacation reply",
@@ -379,8 +445,11 @@ const cases: readonly Case[] = [
   ],
   [
     "changing the vacation reply",
-    call(updateVacation, { account: "work", enableAutoReply: false }),
-    ["PUT /gmail/v1/users/me/settings/vacation"],
+    once(updateVacation, { account: "work", enableAutoReply: false }),
+    [
+      "GET /gmail/v1/users/me/settings/vacation",
+      "PUT /gmail/v1/users/me/settings/vacation",
+    ],
   ],
   [
     "listing forwarding addresses",
@@ -401,7 +470,7 @@ const cases: readonly Case[] = [
   ],
   [
     "changing the account's own send-as address, read first",
-    call(updateSendAs, {
+    once(updateSendAs, {
       account: "work",
       displayName: "Ada",
       sendAsEmail: EMAIL,
@@ -443,6 +512,7 @@ const cases: readonly Case[] = [
     "making an S/MIME certificate the default",
     call(setDefaultSmime, { account: "work", id: KEY, sendAsEmail: EMAIL }),
     [
+      "GET /gmail/v1/users/me/settings/sendAs/a.b%2Bc%40example.com/smimeInfo",
       "POST /gmail/v1/users/me/settings/sendAs/a.b%2Bc%40example.com/smimeInfo/k%2B1%3D%40x%3Ay/setDefault",
     ],
   ],
@@ -453,17 +523,26 @@ const cases: readonly Case[] = [
   ],
   [
     "changing a client-side encryption identity",
-    call(updateCseIdentity, {
+    once(updateCseIdentity, {
       account: "work",
       emailAddress: EMAIL,
+      kept_at: ["unknown"],
+      key_pairs_now: [],
       primaryKeyPairId: KEY,
     }),
-    ["PATCH /gmail/v1/users/me/settings/cse/identities/a.b%2Bc%40example.com"],
+    [
+      "GET /gmail/v1/users/me/settings/cse/keypairs/k%2B1%3D%40x%3Ay",
+      "GET /gmail/v1/users/me/settings/cse/identities/a.b%2Bc%40example.com",
+      "PATCH /gmail/v1/users/me/settings/cse/identities/a.b%2Bc%40example.com",
+    ],
   ],
   [
     "deleting a client-side encryption identity",
     call(deleteCseIdentity, { account: "work", emailAddress: EMAIL }),
-    ["DELETE /gmail/v1/users/me/settings/cse/identities/a.b%2Bc%40example.com"],
+    [
+      "GET /gmail/v1/users/me/settings/cse/identities/a.b%2Bc%40example.com",
+      "DELETE /gmail/v1/users/me/settings/cse/identities/a.b%2Bc%40example.com",
+    ],
   ],
   [
     "getting a key pair",
@@ -491,14 +570,14 @@ const cases: readonly Case[] = [
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = withConnect(served, gmail, standIn());
+    const { run, sent } = withConnect(all, gmail, stand());
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
   });
 }
 
 test("an S/MIME upload names only inputs connect has declared for its path", async () => {
-  const { run } = withConnect(served, gmail, standIn());
+  const { run } = withConnect(all, gmail, stand());
   const result = await run(
     call(insertSmime, {
       account: "work",

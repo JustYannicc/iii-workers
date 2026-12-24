@@ -1,101 +1,54 @@
-/* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Sending later: a durable workflow per scheduled send (iii-effect-workflow, journal in iii's
-// state worker) that sleeps until send_at and then calls gmail::drafts::send. Each send's row in
-// the state scope `gmail.scheduled` is what gmail::scheduled::list reads.
+// state worker) that sleeps until send_at and then sends the draft, when it is still the one
+// approved. Each send's row in the state scope `gmail.scheduled` is what gmail::scheduled::list
+// reads.
 //
 // What a send ends as: sent; gone when Gmail answers 404 (the person sent or deleted the draft by
-// hand), which ends the run quietly; failed with Gmail's status on any other refusal, left listed.
-// A lost answer (ServiceUnavailable, UnexpectedAnswer, a call that timed out) is asked again: a
-// draft is consumed by sending it, so a second send never sends twice, and a 404 after a lost
-// answer counts as sent.
-import { Duration, Effect, Schema } from "effect";
+// hand), which ends the run quietly; changed when the draft is another than the one approved;
+// failed on anything else, left listed, may_have_gone_out when nobody knows (scheduled-send.ts).
+// Of changed and failed the person is told, again and again until a notice is known to have
+// arrived.
+import { Duration, Effect, Option, Schedule, Schema } from "effect";
 import { Activity, DurableClock, Workflow } from "effect/workflow";
-import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
-
-import { sendDraft } from "./compose-contracts.ts";
-import { draftThere, newDraft } from "./drafts.ts";
-import type { ScheduleJournal } from "./rows.ts";
 import {
-  newId,
-  passing,
-  rowsIn,
-  throughOutage,
-  timeOf,
-  unavailable,
-  untilTime,
-} from "./rows.ts";
+  asUnit,
+  CallFailed,
+  EvlogLogger,
+  implement,
+  sayingChanges,
+} from "iii-effect";
+import { requirePersonApproval } from "person-approval";
+
+import {
+  createScheduled,
+  describeCreateScheduled,
+  scheduleLine,
+} from "./draft-send-contracts.ts";
+import { newId, timeOf, unavailable, untilTime } from "./rows.ts";
 import {
   cancelScheduled,
-  createScheduled,
   listScheduled,
-  Scheduled,
   ScheduleNotFound,
 } from "./scheduled-contracts.ts";
+import type { Scheduled } from "./scheduled-contracts.ts";
+import { Outcome, rows, sendNow, Waits } from "./scheduled-send.ts";
+import { raiseNotSent, tellPerson } from "./scheduled-tell.ts";
+import { gone } from "./send-approved.ts";
+import { isStill } from "./sendable-now.ts";
+import { describing, takesAll } from "./takes.ts";
 
-/** The scheduled sends' rows. */
-const rows = rowsIn("gmail.scheduled", Scheduled);
-
-/** Tries of one send, waiting 2, 4, 8 and 16 seconds between them: about half a minute. */
-const TRIES = 5;
-
-const Outcome = Schema.Struct({
-  failure: Schema.optionalKey(Schema.String),
-  gmail_status: Schema.optionalKey(Schema.Int),
-  message_id: Schema.optionalKey(Schema.String),
-  status: Schema.Literals(["sent", "gone", "failed"]),
-});
-type Outcome = typeof Outcome.Type;
-
-/**
- * Send the draft. Each try is counted on the row before Gmail is asked, so a run replayed after a
- * crash knows an earlier try may have sent it: a 404 after any earlier try counts as sent.
- */
-const sendNow = (payload: {
-  readonly id: string;
-  readonly account: string;
-  readonly draft_id: string;
-}) =>
-  Effect.gen(function* send(): Effect.fn.Return<
-    Outcome,
-    CallFailed,
-    IIIWorker | ScheduleJournal
-  > {
-    for (let attempt = 1; ; attempt += 1) {
-      // Count the try on the row first, and only while it is still being sent: a row dismissed
-      // meanwhile is left as the person left it, and nothing more is sent.
-      let tried = 0;
-      const { moved } = yield* rows.move(payload.id, (row) => {
-        tried = row.send_attempts ?? 0;
-        return row.status === "sending"
-          ? { ...row, send_attempts: tried + 1 }
-          : undefined;
-      });
-      if (!moved) {
-        return { failure: "Dismissed", status: "failed" };
-      }
-      const result = yield* Effect.result(
-        call(sendDraft, { account: payload.account, id: payload.draft_id })
-      );
-      if (result._tag === "Success") {
-        return { message_id: result.success.id, status: "sent" };
-      }
-      const { failure } = result;
-      if (failure._tag === "DraftNotFound") {
-        return { status: tried > 0 ? "sent" : "gone" };
-      }
-      if (!passing(failure) || attempt >= TRIES) {
-        return {
-          failure: failure._tag,
-          status: "failed",
-          ...(failure._tag === "ServiceRefused"
-            ? { gmail_status: failure.status }
-            : {}),
-        };
-      }
-      yield* Effect.sleep(Duration.seconds(2 ** attempt));
-    }
-  });
+/** Asks iii's state again until it answers: a run never ends with its row left behind. */
+const untilBack = <A, E, R>(ask: Effect.Effect<A, E, R>) =>
+  Waits.pipe(
+    Effect.flatMap(({ state }) =>
+      ask.pipe(
+        sayingChanges("keeping a scheduled send in iii's state", {
+          say: "kind",
+        }),
+        Effect.retry(Schedule.spaced(state))
+      )
+    )
+  );
 
 /** Move the waiting row to sending, unless a cancel moved it first. */
 const claim = (id: string) =>
@@ -109,6 +62,47 @@ const claim = (id: string) =>
       // Moved now, or by this run before a crash: go. Anything else was cancelled or is gone.
       Effect.map(({ row }) => (row?.status === "sending" ? "go" : "stop"))
     );
+
+/**
+ * The row while the person has to be told of it. Read each time, so that nothing is told of a send
+ * the person dismissed or was told of.
+ */
+const untold = (id: string) =>
+  rows
+    .get(id)
+    .pipe(
+      untilBack,
+      Effect.map(
+        Option.filter(
+          (row) =>
+            (row.status === "changed" || row.status === "failed") &&
+            row.person_told !== true
+        )
+      )
+    );
+
+/**
+ * Tells the person once, and answers after how many milliseconds to tell them again; null when it
+ * arrived or there is nothing to tell. A notice whose answer was lost is told again too: twice is
+ * better than never.
+ */
+const tell = Effect.fnUntraced(function* tell(
+  id: string,
+  wait: Duration.Duration
+) {
+  const row = Option.getOrUndefined(yield* untold(id));
+  if (row === undefined) {
+    return null;
+  }
+  const answer = Option.getOrElse(yield* tellPerson(row), () => ({
+    told: false as const,
+    wait,
+  }));
+  yield* rows
+    .move(id, (each) => ({ ...each, person_told: answer.told }))
+    .pipe(untilBack);
+  return answer.told ? null : Duration.toMillis(answer.wait);
+});
 
 export const ScheduledSend = Workflow.make("ScheduledSend", {
   error: CallFailed,
@@ -131,7 +125,7 @@ export const ScheduledSendLive = ScheduledSend.toLayer((payload) =>
     });
     const go = yield* Activity.make({
       error: CallFailed,
-      execute: claim(payload.id).pipe(Effect.retry(throughOutage)),
+      execute: claim(payload.id).pipe(untilBack),
       name: "claim",
       success: Schema.Literals(["go", "stop"]),
     });
@@ -140,7 +134,7 @@ export const ScheduledSendLive = ScheduledSend.toLayer((payload) =>
     }
     const outcome = yield* Activity.make({
       error: CallFailed,
-      execute: sendNow(payload).pipe(Effect.retry(throughOutage)),
+      execute: sendNow(payload).pipe(untilBack),
       name: "send",
       success: Outcome,
     });
@@ -153,28 +147,58 @@ export const ScheduledSendLive = ScheduledSend.toLayer((payload) =>
             ? { ...row, ...outcome, finished_at: new Date().toISOString() }
             : undefined
         )
-        .pipe(Effect.retry(throughOutage), Effect.asVoid),
+        .pipe(untilBack, Effect.asVoid),
       name: "record",
     });
+    yield* Activity.make({
+      error: CallFailed,
+      execute: untold(payload.id).pipe(
+        Effect.flatMap(
+          Option.match({ onNone: () => Effect.void, onSome: raiseNotSent })
+        )
+      ),
+      name: "raise",
+    });
+    const { notices } = yield* Waits;
+    for (const [round, wait] of notices.entries()) {
+      const next = yield* Activity.make({
+        error: CallFailed,
+        execute: tell(payload.id, wait).pipe(
+          asUnit("gmail.scheduled.tell", { scheduled_id: payload.id })
+        ),
+        name: `tell-${round}`,
+        success: Schema.NullOr(Schema.Finite),
+      });
+      if (next === null) {
+        break;
+      }
+      yield* DurableClock.sleep({
+        duration: Duration.millis(next),
+        name: `tell-again-${round}`,
+      });
+    }
     return outcome.status;
   })
 );
 
 export const createScheduledLive = implement(createScheduled, (input) =>
   Effect.gen(function* create() {
+    yield* requirePersonApproval(createScheduled);
+    yield* takesAll(createScheduled, input);
     const log = yield* EvlogLogger;
     const sendAt = yield* timeOf("send_at", input.send_at);
-    const { draft_id: given, send_at: _, ...compose } = input;
-    if (given !== undefined) {
-      yield* draftThere(input.account, given);
-    }
-    const draftId = given ?? (yield* newDraft(compose)).id;
+    const { account, id: draftId } = input;
+    yield* isStill(account, draftId, { sendable: input }).pipe(
+      Effect.mapError(gone(draftId))
+    );
     const row: Scheduled = {
-      account: input.account,
+      account,
       draft_id: draftId,
+      draft_message_id: input.message_id,
       id: newId(),
       scheduled_at: new Date().toISOString(),
       send_at: sendAt,
+      send_at_given: input.send_at,
       status: "waiting",
     };
     // The row first: a send due at once records its outcome over it, never under it.
@@ -193,7 +217,12 @@ export const createScheduledLive = implement(createScheduled, (input) =>
   })
 );
 
-const OPEN = new Set(["waiting", "sending", "failed"]);
+export const describeCreateScheduledLive = describing(
+  describeCreateScheduled,
+  scheduleLine
+);
+
+const OPEN = new Set(["waiting", "sending", "failed", "changed"]);
 
 export const listScheduledLive = implement(listScheduled, (input) =>
   rows.list({ ...input, open: (row) => OPEN.has(row.status) }).pipe(
@@ -212,10 +241,15 @@ const stale = (row: Scheduled) =>
   Date.now() - Date.parse(row.sending_since ?? row.send_at) > STALE_MS;
 
 const cancellable = (row: Scheduled) =>
-  row.status === "waiting" || row.status === "failed" || stale(row);
+  row.status === "waiting" ||
+  row.status === "failed" ||
+  row.status === "changed" ||
+  stale(row);
 
-export const cancelScheduledLive = implement(cancelScheduled, ({ id }) =>
+export const cancelScheduledLive = implement(cancelScheduled, (input) =>
   Effect.gen(function* cancel() {
+    yield* takesAll(cancelScheduled, input);
+    const { id } = input;
     const before = yield* rows.get(id).pipe(Effect.mapError(unavailable));
     if (before._tag === "None") {
       return yield* new ScheduleNotFound({ id });

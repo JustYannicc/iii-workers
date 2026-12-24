@@ -23,6 +23,7 @@ import {
   listSnoozed,
   Snoozed,
 } from "./snooze-contracts.ts";
+import { takesAll } from "./takes.ts";
 
 const SCOPE = "gmail.snoozed";
 const rows = rowsIn(SCOPE, Snoozed);
@@ -32,7 +33,19 @@ const relabel = (
   account: string,
   threadId: string,
   change: { archive: boolean; read?: boolean }
-) => call(modifyThreads, { account, ids: [threadId], ...change });
+) =>
+  call(modifyThreads, { account, ids: [threadId], ...change }).pipe(
+    Effect.flatMap(({ unknown: [failed] }) =>
+      failed === undefined
+        ? Effect.void
+        : Effect.fail(
+            new ServiceUnavailable({
+              reason: `the conversation may not have changed: ${failed.failure}`,
+              service: "gmail",
+            })
+          )
+    )
+  );
 
 const unanswered = (failure: CallFailed) =>
   new ServiceUnavailable({
@@ -138,12 +151,14 @@ const put = (
     Effect.catchTags({
       AsksFirst: Effect.die,
       ConflictingChanges: Effect.die,
+      FieldNotTaken: Effect.die,
       LabelNotFound: Effect.die,
     })
   );
 
 export const createSnoozedLive = implement(createSnoozed, (input) =>
   Effect.gen(function* create() {
+    yield* takesAll(createSnoozed, input);
     const log = yield* EvlogLogger;
     const until = yield* timeOf("until", input.until);
     const row: Snoozed = {
@@ -161,10 +176,11 @@ export const createSnoozedLive = implement(createSnoozed, (input) =>
       // Refused by Gmail (a 4xx other than 429): nothing was archived, so there is no snooze.
       // Anything else may have archived it: the row stays, failed, and a cancel puts it back.
       Effect.tapError((failure) =>
+        (failure._tag === "OnlyDrafts" ||
         (failure._tag === "ServiceRefused" &&
-        failure.status >= 400 &&
-        failure.status < 500 &&
-        failure.status !== 429
+          failure.status >= 400 &&
+          failure.status < 500 &&
+          failure.status !== 429)
           ? rows.remove(row.id)
           : rows
               .move(row.id, (current) =>
@@ -197,8 +213,10 @@ export const listSnoozedLive = implement(listSnoozed, (input) =>
   )
 );
 
-export const cancelSnoozedLive = implement(cancelSnoozed, ({ id }) =>
+export const cancelSnoozedLive = implement(cancelSnoozed, (input) =>
   Effect.gen(function* cancel() {
+    yield* takesAll(cancelSnoozed, input);
+    const { id } = input;
     const { row } = yield* rows
       .move(id, (each) =>
         each.status === "waiting" || each.status === "failed"

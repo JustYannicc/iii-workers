@@ -1,4 +1,3 @@
-/* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Gmail's settings a person may read and change with their own sign-in: IMAP, POP, language,
 // the vacation responder, and reading auto-forwarding and forwarding addresses. Fields keep
 // Google's names. Changing auto-forwarding and adding or removing forwarding addresses is allowed
@@ -8,85 +7,20 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
+import { FieldNotKnown, HANDS_BACK, RunFailure, WriteFailure } from "./asks.ts";
 import { service } from "./service.ts";
+import { updateAnyImap, updateAnyPop } from "./setting-asks-contracts.ts";
+import {
+  AutoForwarding,
+  ForwardingAddress,
+  Imap,
+  Language,
+  Pop,
+  Vacation,
+} from "./setting-shapes.ts";
 import { AddressInPath } from "./thin.ts";
 
 const { account, Failure } = service;
-const opt = Schema.optionalKey;
-
-const Disposition = Schema.Literals([
-  "dispositionUnspecified",
-  "leaveInInbox",
-  "archive",
-  "trash",
-  "markRead",
-]).annotate({
-  description: "What happens to a message once it was forwarded or fetched.",
-});
-
-// https://developers.google.com/workspace/gmail/api/reference/rest/v1/AutoForwarding
-export const AutoForwarding = Schema.Struct({
-  disposition: opt(Disposition),
-  emailAddress: opt(Schema.String),
-  enabled: opt(Schema.Boolean),
-});
-
-// https://developers.google.com/workspace/gmail/api/reference/rest/v1/ImapSettings
-export const Imap = Schema.Struct({
-  autoExpunge: opt(Schema.Boolean),
-  enabled: opt(Schema.Boolean),
-  expungeBehavior: opt(
-    Schema.Literals([
-      "expungeBehaviorUnspecified",
-      "archive",
-      "trash",
-      "deleteForever",
-    ])
-  ),
-  maxFolderSize: opt(Schema.Int),
-});
-
-// https://developers.google.com/workspace/gmail/api/reference/rest/v1/PopSettings
-export const Pop = Schema.Struct({
-  accessWindow: opt(
-    Schema.Literals([
-      "accessWindowUnspecified",
-      "disabled",
-      "fromNowOn",
-      "allMail",
-    ])
-  ),
-  disposition: opt(Disposition),
-});
-
-// https://developers.google.com/workspace/gmail/api/reference/rest/v1/LanguageSettings
-export const Language = Schema.Struct({
-  displayLanguage: opt(
-    Schema.String.annotate({ description: "An RFC 3066 tag, such as en-GB." })
-  ),
-});
-
-// https://developers.google.com/workspace/gmail/api/reference/rest/v1/VacationSettings
-export const Vacation = Schema.Struct({
-  enableAutoReply: opt(Schema.Boolean),
-  endTime: opt(
-    Schema.String.annotate({ description: "Milliseconds since 1970, as text." })
-  ),
-  responseBodyHtml: opt(Schema.String),
-  responseBodyPlainText: opt(Schema.String),
-  responseSubject: opt(Schema.String),
-  restrictToContacts: opt(Schema.Boolean),
-  restrictToDomain: opt(Schema.Boolean),
-  startTime: opt(
-    Schema.String.annotate({ description: "Milliseconds since 1970, as text." })
-  ),
-});
-
-// https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.forwardingAddresses#ForwardingAddress
-export const ForwardingAddress = Schema.Struct({
-  forwardingEmail: Schema.String,
-  verificationStatus: opt(Schema.String),
-});
 
 export const getAutoForwarding = defineFunction({
   ...reads,
@@ -134,44 +68,48 @@ export const getVacation = defineFunction({
   output: Vacation,
 });
 
+const LEAVES =
+  "Only the fields given change: the others go to Gmail as they are now, and one that Gmail does not say and the call leaves out fails with FieldNotKnown, changing nothing.";
+
 export const updateImap = defineFunction({
   ...writes,
-  description:
-    "Changes the IMAP settings of a Gmail account. The fields given replace the current ones, as Gmail's update does: read them first and send the whole set.",
-  error: Failure,
+  description: `Changes the IMAP settings of a Gmail account. ${LEAVES} ${HANDS_BACK} One that deletes mail for good (expungeBehavior deleteForever) fails with AsksFirst, changing nothing: ${updateAnyImap.id} sets it.`,
+  error: Schema.Union([RunFailure, FieldNotKnown]),
   id: "gmail::settings::imap::update",
   input: Schema.Struct({ ...Imap.fields, account }),
-  output: Imap,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ ...Imap.fields, before: Imap }),
 });
 
 export const updatePop = defineFunction({
   ...writes,
-  description:
-    "Changes the POP settings of a Gmail account. The fields given replace the current ones, as Gmail's update does: read them first and send the whole set.",
-  error: Failure,
+  description: `Changes the POP settings of a Gmail account. ${LEAVES} ${HANDS_BACK} One that bins every mail fetched (disposition trash) fails with AsksFirst, changing nothing: ${updateAnyPop.id} sets it.`,
+  error: Schema.Union([RunFailure, FieldNotKnown]),
   id: "gmail::settings::pop::update",
   input: Schema.Struct({ ...Pop.fields, account }),
-  output: Pop,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ ...Pop.fields, before: Pop }),
 });
 
 export const updateLanguage = defineFunction({
   ...writes,
-  description:
-    "Changes the display language of a Gmail account. The fields given replace the current ones, as Gmail's update does: read them first and send the whole set.",
-  error: Failure,
+  description: `Changes the display language of a Gmail account. The fields given replace the current ones, as Gmail's update does: read them first and send the whole set. ${HANDS_BACK}`,
+  error: WriteFailure,
   id: "gmail::settings::language::update",
   input: Schema.Struct({ ...Language.fields, account }),
-  output: Language,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ ...Language.fields, before: Language }),
 });
 
-export const updateVacation = defineFunction({
+export const turnOffVacation = defineFunction({
   ...writes,
   description:
-    "Changes the vacation responder (auto-reply), such as turning it on with a subject, text and an end time of a Gmail account. The fields given replace the current ones, as Gmail's update does: read them first and send the whole set.",
-  error: Failure,
-  id: "gmail::settings::vacation::update",
-  input: Schema.Struct({ ...Vacation.fields, account }),
-  output: Vacation,
+    "Turns the vacation responder (auto-reply) of a Gmail account off and leaves its subject, text and times as they are. Turning it on again is gmail::settings::vacation::update, which asks the person.",
+  error: WriteFailure,
+  id: "gmail::settings::vacation::turn-off",
+  input: Schema.Struct({ account }),
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ ...Vacation.fields, before: Vacation }),
 });
 
 export const listForwardingAddresses = defineFunction({

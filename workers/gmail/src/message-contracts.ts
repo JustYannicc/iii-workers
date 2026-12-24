@@ -7,6 +7,7 @@ import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
 import { DraftNotFound } from "./compose-contracts.ts";
+import { NotSendable, Sendable } from "./sendable.ts";
 import { service } from "./service.ts";
 
 /** What any Gmail function can fail with. The first two say what a person has to do. */
@@ -271,7 +272,19 @@ export const getDraft = defineFunction({
   error: Schema.Union([Failure, DraftNotFound]),
   id: "gmail::drafts::get",
   input: Schema.Struct({ account, id: Id }),
-  output: Schema.Struct({ id: Schema.String, message: ReadMessage }),
+  output: Schema.Struct({
+    id: Schema.String,
+    message: ReadMessage,
+    sendable: Schema.NullOr(Sendable).annotate({
+      description:
+        "What gmail::drafts::send and gmail::scheduled::create take beside the id; null when not_sendable says why.",
+    }),
+    not_sendable: NotSendable,
+    hidden_parts: Schema.Array(Schema.String).annotate({
+      description:
+        "The places in the mail for what only some mail programs show, such as comments, templates or an AMP part; empty when it has none.",
+    }),
+  }),
 });
 
 export const getOriginal = defineFunction({

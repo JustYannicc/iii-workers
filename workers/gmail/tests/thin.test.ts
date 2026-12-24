@@ -35,6 +35,7 @@ import {
   updateVacation,
 } from "../src/contracts.ts";
 import { service, SMIME_PATH } from "../src/service.ts";
+import { once } from "./gate.ts";
 import { b64, gmail, ok, refused } from "./harness.ts";
 
 const ME = "/gmail/v1/users/me";
@@ -52,14 +53,29 @@ test("a setting is read as Gmail keeps it, and changed with a PUT of the fields 
     responseSubject: "Away",
   });
   const changed = await run(
-    call(updateImap, { enabled: true, maxFolderSize: 1000 })
+    call(updateImap, {
+      autoExpunge: false,
+      enabled: true,
+      expungeBehavior: "archive",
+      maxFolderSize: 1000,
+    })
   );
   assert.ok(changed._tag === "Success");
   assert.deepEqual(
     sent.map((each) => [each.method, each.path, each.body]),
     [
       ["GET", `${ME}/settings/vacation`, undefined],
-      ["PUT", `${ME}/settings/imap`, { enabled: true, maxFolderSize: 1000 }],
+      ["GET", `${ME}/settings/imap`, undefined],
+      [
+        "PUT",
+        `${ME}/settings/imap`,
+        {
+          autoExpunge: false,
+          enabled: true,
+          expungeBehavior: "archive",
+          maxFolderSize: 1000,
+        },
+      ],
     ]
   );
 });
@@ -67,14 +83,14 @@ test("a setting is read as Gmail keeps it, and changed with a PUT of the fields 
 test("the vacation responder takes its times as text, as Gmail does", async () => {
   const { run, sent } = gmail(() => ok({ enableAutoReply: true }));
   await run(
-    call(updateVacation, {
+    once(updateVacation, {
       account: "work",
       enableAutoReply: true,
       endTime: "1767225600000",
       responseBodyPlainText: "Back in January.",
     })
   );
-  assert.deepEqual(sent[0]?.body, {
+  assert.deepEqual(sent[1]?.body, {
     enableAutoReply: true,
     endTime: "1767225600000",
     responseBodyPlainText: "Back in January.",
@@ -124,7 +140,7 @@ test("send-as: listed, the account's own address changed by PATCH, an alias refu
   assert.ok(listed._tag === "Success");
   assert.equal(listed.success.sendAs[0]?.sendAsEmail, "bo@example.com");
   const changed = await run(
-    call(updateSendAs, {
+    once(updateSendAs, {
       sendAsEmail: "bo@example.com",
       signature: "<b>Bo</b>",
     })
@@ -140,7 +156,7 @@ test("send-as: listed, the account's own address changed by PATCH, an alias refu
   );
   const before = sent.length;
   const alias = await run(
-    call(updateSendAs, { displayName: "Team", sendAsEmail: "team@example.com" })
+    once(updateSendAs, { displayName: "Team", sendAsEmail: "team@example.com" })
   );
   assert.ok(alias._tag === "Failure" && alias.failure._tag === "NotOffered");
   assert.equal(sent.length, before + 1, "only the read, no PATCH");
@@ -169,10 +185,10 @@ test("an S/MIME key goes in from what the person gave connect, and never comes b
   assert.deepEqual(sent[1]?.body, { pkcs12: { $input: "smime-pkcs12" } });
   // Both are declared for that path only, and each is used once.
   assert.deepEqual(
-    service.service.api.inputs?.map(({ fills, name, once }) => ({
-      name,
-      once,
-      fills,
+    service.service.api.inputs?.map((input) => ({
+      name: input.name,
+      once: input.once,
+      fills: input.fills,
     })),
     [
       {
@@ -294,6 +310,7 @@ test("a label is made, changed and deleted in Gmail's own names", async () => {
           name: "Taxes",
         },
       ],
+      ["GET", `${ME}/labels/Label_9`, undefined],
       ["PATCH", `${ME}/labels/Label_9`, { messageListVisibility: "hide" }],
       ["DELETE", `${ME}/labels/Label_9`, undefined],
     ]
@@ -357,7 +374,7 @@ test("import and insert put a raw message in as base64url, within the size limit
   );
   const raw = Buffer.from("Subject: Hi\r\n\r\nHello").toString("base64");
   const imported = await run(
-    call(importMessage, { label_ids: ["INBOX"], never_mark_spam: true, raw })
+    once(importMessage, { never_mark_spam: true, raw })
   );
   assert.ok(imported._tag === "Success");
   assert.deepEqual(imported.success, {
@@ -366,7 +383,6 @@ test("import and insert put a raw message in as base64url, within the size limit
     thread_id: "t5",
   });
   assert.deepEqual(sent[0]?.body, {
-    labelIds: ["INBOX"],
     raw: b64("Subject: Hi\r\n\r\nHello"),
   });
   assert.deepEqual(sent[0]?.query, { neverMarkSpam: "true" });
@@ -403,14 +419,12 @@ test("watch asks Gmail to publish to a Pub/Sub topic, and stop ends it", async (
       : { body: null, status: 204 }
   );
   const watching = await run(
-    call(startWatch, {
-      labelIds: ["INBOX"],
+    once(startWatch, {
       topicName: "projects/demo/topics/mail",
     })
   );
   assert.ok(watching._tag === "Success");
   assert.deepEqual(sent[0]?.body, {
-    labelIds: ["INBOX"],
     topicName: "projects/demo/topics/mail",
   });
   const stopped = await run(call(stopWatch, {}));
@@ -444,7 +458,18 @@ test("a draft read as text, and replaced in place; a gone draft is DraftNotFound
     call(updateDraft, { body: "New text", id: "r1", to: ["ada@example.com"] })
   );
   assert.ok(replaced._tag === "Success");
-  assert.equal(sent[1]?.method, "PUT");
+  assert.deepEqual(replaced.success.before, {
+    bcc: null,
+    cc: null,
+    files: [],
+    from: null,
+    headers: [{ name: "Subject", value: "Hi" }],
+    html: null,
+    subject: "Hi",
+    text: "Draft text",
+    to: null,
+  });
+  assert.equal(sent[2]?.method, "PUT");
   const gone = await run(call(updateDraft, { body: "x", id: "gone" }));
   assert.ok(gone._tag === "Failure" && gone.failure instanceof DraftNotFound);
 });

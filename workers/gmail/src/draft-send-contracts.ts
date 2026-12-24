@@ -1,0 +1,77 @@
+// Sending a draft, now or at a time, on the person's approval of exactly that mail
+// (`onBehalf: "sends"`).
+import { AccountLabel } from "connect/contracts";
+import { Schema } from "effect";
+import { writes } from "google-suite";
+import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
+
+import { ASKS, SendFailure, showsWhole } from "./asks.ts";
+import { DraftNotFound, MessageSent } from "./compose-contracts.ts";
+import { InvalidTime, Scheduled } from "./scheduled-contracts.ts";
+import { mailLine, ofDraft } from "./sendable.ts";
+import { momentOf } from "./times.ts";
+import type { Line } from "./words.ts";
+
+const SEND = { id: "gmail::drafts::send" };
+const SendInput = Schema.Struct(ofDraft);
+export const sendLine = (input: typeof SendInput.Type): Line =>
+  mailLine("Send", input);
+
+export const sendDraft = defineFunction({
+  ...writes,
+  ...SEND,
+  approvalDescribe: describeId(SEND),
+  description: `Sends a draft of a Gmail account as it is now, to the recipients it names. ${ASKS} Read it with gmail::drafts::get and give its sendable with the id. Fails with DraftNotFound when the draft is gone: someone sent or deleted it.`,
+  error: Schema.Union([SendFailure, DraftNotFound]),
+  input: SendInput.check(showsWhole(sendLine)),
+  onBehalf: "sends",
+  output: MessageSent,
+});
+export const describeSendDraft = describeContract({
+  ...sendDraft,
+  input: SendInput,
+});
+
+const SCHEDULE = { id: "gmail::scheduled::create" };
+const ScheduleInput = Schema.Struct({
+  ...ofDraft,
+  account: AccountLabel.annotate({
+    description:
+      "Which connected Google account sends it, such as work. Named, so a later change of the default account does not move the send.",
+  }),
+  send_at: Schema.String.annotate({
+    description:
+      "When to send, strictly as an ISO 8601 time with its offset, such as 2026-12-24T08:00:00+01:00. A time already past sends at once.",
+  }),
+});
+export const scheduleLine = (input: typeof ScheduleInput.Type): Line => {
+  // The time as the worker read it, never the caller's text.
+  const moment = momentOf(input.send_at);
+  const line = mailLine("Send", input, (tight) => {
+    const said = tight >= 1 ? moment?.short : moment?.said;
+    return ` AT ${said ?? "NO TIME"}`;
+  });
+  return moment === null
+    ? {
+        ...line,
+        refused:
+          "send_at is not an ISO 8601 time with its offset, such as 2026-12-24T08:00:00+01:00",
+      }
+    : line;
+};
+
+export const createScheduled = defineFunction({
+  ...writes,
+  ...SCHEDULE,
+  approvalDescribe: describeId(SCHEDULE),
+  description: `Sends a draft of a Gmail account at a time. ${ASKS} Make the draft with gmail::drafts::create, read it with gmail::drafts::get and give its sendable with the id. The draft stays in Gmail until then. When it is changed before the time, it is not sent, the send is listed as changed and the person is told: schedule it again. When it is sent or deleted first, nothing is sent.`,
+  error: Schema.Union([SendFailure, DraftNotFound, InvalidTime]),
+  input: ScheduleInput.check(showsWhole(scheduleLine)),
+  onBehalf: "sends",
+  output: Scheduled,
+});
+export const describeCreateScheduled = describeContract({
+  ...createScheduled,
+  input: ScheduleInput,
+});

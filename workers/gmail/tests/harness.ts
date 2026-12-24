@@ -1,19 +1,23 @@
-import { listAccounts, request } from "connect/contracts";
+import { listAccounts, request, SignInRequired } from "connect/contracts";
 import type { Account } from "connect/contracts";
 import { asSent } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 // The worker's functions on a test worker, with stand-ins for connect::request (answering as
 // Gmail would) and connect::accounts::list, and the wide events kept. No engine, no connect, no
 // Google.
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Duration, Effect, Layer, ManagedRuntime, Predicate } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, memoryState, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
+import { notify } from "notify/contracts";
+import type { Failure as NotifyFailure } from "notify/contracts";
 
 import { functions } from "../src/functions.ts";
+import { Waits } from "../src/scheduled-send.ts";
 import { settings } from "../src/settings.ts";
 import { workflowLayer } from "../src/workflows.ts";
+import { FROM_HARNESS, gated } from "./gate.ts";
 
 export const account = (name: string, services = ["gmail"]): Account => ({
   account: name,
@@ -32,7 +36,22 @@ export interface Options {
   /** The accounts connect lists; none unless given. */
   readonly accounts?: readonly Account[];
   readonly maxBodyChars?: number;
+  /** Why a notice does not reach the person, by how many came before it; it does unless given. */
+  readonly refusesNotice?: (
+    before: number
+  ) => typeof NotifyFailure.Type | undefined;
+  /** Whether iii's state is away for the rows of the scheduled sends. */
+  readonly isStateAway?: () => boolean;
+  /** Whether the account has to be signed in again. */
+  readonly isSignedOut?: () => boolean;
 }
+
+/** The waits of the scheduled sends, short enough for a test. */
+const quick = Layer.succeed(Waits, {
+  notices: Array.from({ length: 5 }, () => Duration.millis(50)),
+  state: Duration.millis(50),
+  tries: Array.from({ length: 4 }, () => Duration.millis(30)),
+});
 
 export const gmail = (
   answer: (sent: Sent & { readonly account: string }) => Answer,
@@ -40,14 +59,27 @@ export const gmail = (
 ) => {
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
+  const told: (typeof notify.input.Type)[] = [];
   const state = memoryState();
   const connect = serve(
     implement(request, (given) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         const input = asSent(given);
         sent.push(input);
         const named = input.account ?? "personal";
-        return { account: named, ...answer({ ...input, account: named }) };
+        return options.isSignedOut?.() === true
+          ? Effect.fail(
+              new SignInRequired({
+                account: named,
+                reason: "Google ended it.",
+                service: "gmail",
+                sign_in_url: "https://engine.example.com/connect/start",
+              })
+            )
+          : Effect.succeed({
+              account: named,
+              ...answer({ ...input, account: named }),
+            });
       })
     ),
     implement(listAccounts, (given) =>
@@ -59,6 +91,7 @@ export const gmail = (
       })
     )
   );
+  const kept = withJournalScopes(state);
   const layer = Layer.mergeAll(
     functions.pipe(
       Layer.provide(
@@ -70,13 +103,39 @@ export const gmail = (
         })
       ),
       // No cron here: a clock's own timer calls the sweep when it is due.
-      Layer.provide(workflowLayer({ sweep: false, worker: "gmail" }))
+      Layer.provide(
+        workflowLayer({ sweep: false, worker: "gmail" }).pipe(
+          Layer.provide(quick)
+        )
+      )
     ),
-    connect
+    connect,
+    gated,
+    serve(
+      implement(notify, (notice) =>
+        Effect.suspend(() => {
+          told.push(notice);
+          const why = options.refusesNotice?.(told.length - 1);
+          return why === undefined
+            ? Effect.succeed({ chat: "own", message: "n1" })
+            : Effect.fail(why);
+        })
+      )
+    )
   ).pipe(
     Layer.provideMerge(
       testLayer({
-        state: withJournalScopes(state),
+        ...FROM_HARNESS,
+        state: (id, payload) => {
+          if (
+            Predicate.hasProperty(payload, "scope") &&
+            payload.scope === "gmail.scheduled" &&
+            options.isStateAway?.() === true
+          ) {
+            throw new Error("state is away");
+          }
+          return kept(id, payload);
+        },
         onEvent: (event) => {
           events.push(event);
         },
@@ -118,6 +177,8 @@ export const gmail = (
     },
     sent,
     state,
+    /** What notify::send was given, whether or not it reached the person. */
+    told,
   };
 };
 

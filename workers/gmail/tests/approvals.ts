@@ -5,11 +5,18 @@ import assert from "node:assert/strict";
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
-import { call, serve } from "iii-effect";
+import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
-import { GateStandIn } from "person-approval/testing";
 
+import {
+  FROM_HARNESS,
+  fromSession,
+  gate,
+  gated,
+  once,
+  SESSION,
+} from "./gate.ts";
 import { ok, refused } from "./harness.ts";
 import { served, standIn } from "./served.ts";
 
@@ -45,22 +52,6 @@ interface Failed extends Error {
   readonly _tag: string;
 }
 
-/** approval-gate with receipts, standing in: only a person's allow of a call lets it run. */
-const gate = new GateStandIn();
-const gated = serve(gate.consume);
-const SESSION = "s_1";
-/** The call as the agent harness makes it for a session, once the gate released it. */
-const fromSession = { metadata: { __harness_session: SESSION } };
-const FROM_HARNESS = { caller: { worker: "harness" } };
-
-/** The call, allowed by the person exactly as it is. */
-const once = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
-  Effect.suspend(() => {
-    gate.clear();
-    gate.allow(contract, input, SESSION);
-    return call(contract, input, fromSession);
-  });
-
 const worker = (route: Route) =>
   withConnect(Layer.mergeAll(served, gated), google(route), {
     ...standIn(),
@@ -95,6 +86,7 @@ export const runs = async <I, O, E extends Failed>(
     changes: sent.filter(({ method }) => method !== "GET"),
     failure: result._tag === "Failure" ? result.failure : undefined,
     result,
+    sent,
   };
 };
 

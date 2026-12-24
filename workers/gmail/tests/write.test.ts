@@ -21,6 +21,8 @@ import {
   ServiceRefused,
   TooLarge,
 } from "../src/contracts.ts";
+import { DRAFT, SENDABLE } from "./drafts-there.ts";
+import { once } from "./gate.ts";
 import { gmail, ok, refused } from "./harness.ts";
 
 const SEND_AS = {
@@ -331,21 +333,24 @@ test("sending a draft: sent, gone (404), or refused otherwise, told apart", asyn
     refused(400, "Invalid To header"),
   ];
   let next = 0;
-  const { run, sent } = gmail(
-    () => answers[(next += 1) - 1] ?? refused(500, "?")
+  const { run, sent } = gmail((request) =>
+    request.method === "GET"
+      ? DRAFT
+      : (answers[(next += 1) - 1] ?? refused(500, "?"))
   );
-  const done = await run(call(sendDraft, { id: "d1" }));
-  assert.deepEqual(sent[0]?.body, { id: "d1" });
-  assert.equal(sent[0]?.path, "/gmail/v1/users/me/drafts/send");
-  assert.ok(done._tag === "Success");
+  const send = once(sendDraft, { ...SENDABLE, id: "r1" });
+  const done = await run(send);
+  assert.deepEqual(sent[1]?.body, { id: "r1" });
+  assert.equal(sent[1]?.path, "/gmail/v1/users/me/drafts/send");
+  assert.ok(done._tag === "Success", JSON.stringify(done));
   assert.deepEqual(done.success, {
     id: "m9",
     label_ids: ["SENT"],
     thread_id: "t1",
   });
-  const gone = await run(call(sendDraft, { id: "d1" }));
+  const gone = await run(send);
   assert.ok(gone._tag === "Failure" && gone.failure instanceof DraftNotFound);
-  const other = await run(call(sendDraft, { id: "d1" }));
+  const other = await run(send);
   assert.ok(
     other._tag === "Failure" && other.failure instanceof ServiceRefused
   );
@@ -403,8 +408,14 @@ const LABELS = ok({
 });
 
 test("archive, read, star and a label by name on messages are one batch change", async () => {
-  const { run, sent } = gmail((request) =>
-    request.path.endsWith("/labels") ? LABELS : { body: null, status: 204 }
+  const { run, sent } = gmail(({ path }) =>
+    path.endsWith("/labels")
+      ? LABELS
+      : ok({
+          id: path.slice(-2),
+          labelIds: ["INBOX", "Label_7"],
+          threadId: "t1",
+        })
   );
   const result = await run(
     call(modifyMessages, {
@@ -424,9 +435,17 @@ test("archive, read, star and a label by name on messages are one batch change",
   });
   assert.deepEqual(result.success, {
     added_label_ids: ["STARRED", "Label_7"],
-    ids: ["m1", "m2"],
+    before: [
+      { label_id: "STARRED", message_ids: [] },
+      { label_id: "Label_7", message_ids: ["m1", "m2"] },
+      { label_id: "INBOX", message_ids: ["m1", "m2"] },
+      { label_id: "UNREAD", message_ids: [] },
+    ],
+    changed: ["m1", "m2"],
+    not_changed: [],
     removed_label_ids: ["INBOX", "UNREAD"],
     trashed: null,
+    unknown: [],
   });
 });
 
@@ -444,22 +463,23 @@ test("a label that does not exist changes nothing", async () => {
   );
 });
 
-test("conversations are changed and trashed one by one", async () => {
-  const { run, sent } = gmail(() => ok({ id: "t" }));
+test("conversations are changed one by one, by the messages they held", async () => {
+  const { run, sent } = gmail(({ path }) => {
+    const id = path.slice(-2);
+    return ok({ id, messages: [{ id: `m-${id}`, threadId: id }] });
+  });
   const result = await run(
     call(modifyThreads, { ids: ["t1", "t2"], read: false, trash: true })
   );
   assert.ok(result._tag === "Success");
-  assert.deepEqual(sent.map((each) => each.path).toSorted(), [
-    "/gmail/v1/users/me/threads/t1/modify",
-    "/gmail/v1/users/me/threads/t1/trash",
-    "/gmail/v1/users/me/threads/t2/modify",
-    "/gmail/v1/users/me/threads/t2/trash",
-  ]);
-  assert.deepEqual(sent[0]?.body, {
-    addLabelIds: ["UNREAD"],
-    removeLabelIds: [],
-  });
+  const changes = sent.filter(({ method }) => method === "POST");
+  assert.deepEqual(
+    changes.map(({ body, path }) => ({ body, path })),
+    ["m-t1", "m-t2"].map((id) => ({
+      body: { addLabelIds: ["UNREAD", "TRASH"], ids: [id], removeLabelIds: [] },
+      path: "/gmail/v1/users/me/messages/batchModify",
+    }))
+  );
 });
 
 test("a filter: criteria and label actions as Gmail keeps them", async () => {
@@ -587,7 +607,7 @@ test("a forward with HTML carries the forwarded message in the HTML too", async 
   );
   assert.match(
     html,
-    /^<p>FYI<\/p><br><br><div style="white-space:pre-wrap">---------- Forwarded message ---------/u
+    /^<p>FYI<\/p><br><br><div>---------- Forwarded message ---------<br>/u
   );
   assert.match(html, /The &lt;plan&gt;\./u);
 });

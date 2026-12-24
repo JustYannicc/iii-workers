@@ -1,15 +1,16 @@
 /* oxlint-disable max-classes-per-file, no-redeclare -- the failures are one-line tagged classes; a schema and its type share a name. */
 // Writing mail in Gmail's own way: a draft (a new message or a reply kept in its conversation,
 // from a send-as address), sent or deleted later. Plain sending is the stock email worker's
-// email::send; a draft sent at a time is what an automation does with gmail::drafts::send.
+// email::send; sending a draft is in draft-send-contracts.ts.
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
+import { LOOK_FIRST, WriteFailure } from "./asks.ts";
 import { service } from "./service.ts";
 
-const { account, Failure } = service;
+const { account } = service;
 
 /** The most a message travels to Gmail inside a JSON request, encoded; larger ones are uploaded. */
 export const MOST_RAW_BYTES = 5 * 1024 * 1024;
@@ -40,6 +41,30 @@ export class TooLarge extends Schema.TaggedError<TooLarge>()("TooLarge", {
 }) {
   override get message() {
     return `The message is ${this.bytes} bytes, more than the ${this.most} the worker's maxMessageMegabytes setting lets through (Gmail takes up to 25 MB). Send a link to the file instead.`;
+  }
+}
+
+/** The HTML has a place for what only some mail programs show. Nothing was changed. */
+export class HasHiddenParts extends Schema.TaggedError<HasHiddenParts>()(
+  "HasHiddenParts",
+  {
+    parts: Schema.Array(Schema.String).annotate({
+      description: "The places found, such as <template> or srcdoc.",
+    }),
+  }
+) {
+  override get message() {
+    return `Nothing was changed: this mail has parts only some mail programs show (${this.parts.join("; ")}). Send it in Gmail, or take them out.`;
+  }
+}
+
+/** What changing a draft would replace could not be read whole, so it could not be handed back. */
+export class NotHandedBack extends Schema.TaggedError<NotHandedBack>()(
+  "NotHandedBack",
+  { id: Schema.String }
+) {
+  override get message() {
+    return `Nothing was changed: Gmail does not give all of draft ${this.id}'s text, so it could not be handed back. gmail::drafts::create makes a new one.`;
   }
 }
 
@@ -97,7 +122,7 @@ export const Compose = Schema.Struct({
   html: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "The message as HTML, sent beside the text. Without body, the text is made from it.",
+        "The message as HTML, sent beside the text. Without body, the text is made from it. HTML with a place for what only some mail programs show (a comment, a template, iframe, object, svg, a form's textarea or select, …) fails with HasHiddenParts.",
     })
   ),
   reply_all: Schema.optionalKey(
@@ -129,14 +154,15 @@ export const MessageSent = Schema.Struct({
   thread_id: Schema.String,
 });
 
-const ComposeFailure = Schema.Union([Failure, InvalidMessage, TooLarge]);
+const ComposeFailure = Schema.Union([WriteFailure, InvalidMessage, TooLarge]);
 
 export const createDraft = defineFunction({
   ...writes,
   description:
     "Keeps an email as a draft in a Gmail account: a new message, or a reply that stays in its conversation (reply_all for everyone on it), with text or HTML, copies, blind copies, files and a send-as address. Send it with gmail::drafts::send, now or when the time comes.",
-  error: ComposeFailure,
+  error: Schema.Union([ComposeFailure, HasHiddenParts]),
   id: "gmail::drafts::create",
+  onBehalf: "nobody_else",
   input: Compose,
   output: Schema.Struct({
     id: Schema.String.annotate({
@@ -149,29 +175,40 @@ export const createDraft = defineFunction({
 
 export const updateDraft = defineFunction({
   ...writes,
-  description:
-    "Replaces a draft of a Gmail account with a new message, composed as gmail::drafts::create composes it; the draft keeps its id. Fails with DraftNotFound when the draft is gone.",
-  error: Schema.Union([ComposeFailure, DraftNotFound]),
+  description: `Replaces a draft of a Gmail account with a new message, composed as gmail::drafts::create composes it; the draft keeps its id. Gmail destroys the old message: its headers and text come back as before once Gmail confirms the change, its files only by name, so attach again the ones that should stay. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
+  error: Schema.Union([
+    ComposeFailure,
+    HasHiddenParts,
+    DraftNotFound,
+    NotHandedBack,
+  ]),
   id: "gmail::drafts::update",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ ...Compose.fields, id: Id }),
   output: Schema.Struct({
+    before: Schema.Struct({
+      bcc: Schema.NullOr(Schema.String),
+      cc: Schema.NullOr(Schema.String),
+      files: Schema.Array(Schema.String),
+      from: Schema.NullOr(Schema.String),
+      headers: Schema.Array(
+        Schema.Struct({ name: Schema.String, value: Schema.String })
+      ),
+      html: Schema.NullOr(Schema.String),
+      subject: Schema.NullOr(Schema.String),
+      text: Schema.String,
+      to: Schema.NullOr(Schema.String),
+    }).annotate({
+      description:
+        "The message it replaced: every header as Gmail gives it, its text and HTML whole, and its files' names and sizes. This worker sets no Reply-To, and In-Reply-To and References only from reply_to_message_id.",
+    }),
     id: Schema.String,
     message_id: Schema.String,
     thread_id: Schema.String,
   }),
 });
 
-const DraftFailure = Schema.Union([Failure, DraftNotFound]);
-
-export const sendDraft = defineFunction({
-  ...writes,
-  description:
-    "Sends a draft of a Gmail account as it is now, to the recipients it names. Fails with DraftNotFound when the draft is gone: someone sent or deleted it.",
-  error: DraftFailure,
-  id: "gmail::drafts::send",
-  input: Schema.Struct({ account, id: Id }),
-  output: MessageSent,
-});
+const DraftFailure = Schema.Union([WriteFailure, DraftNotFound]);
 
 export const deleteDraft = defineFunction({
   ...writes,

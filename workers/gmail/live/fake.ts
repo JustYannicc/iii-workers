@@ -279,6 +279,10 @@ const settings: Route = (box, [, what, id, ...rest], request) => {
   if (method === "DELETE") {
     return box.filters.delete(id ?? "") ? NO_CONTENT : notFound();
   }
+  if (id !== undefined) {
+    const filter = box.filters.get(id);
+    return filter === undefined ? notFound() : ok(filter);
+  }
   return ok({ filter: [...box.filters.values()] });
 };
 

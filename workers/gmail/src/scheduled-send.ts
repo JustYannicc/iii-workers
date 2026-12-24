@@ -1,0 +1,198 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// Sending a scheduled mail at its time, once. A send whose end nobody knows (Gmail had an error of
+// its own, its answer was lost, the worker died meanwhile) is never sent again: the draft is looked
+// at instead, since sending uses it up. Gone means that the mail went out; still there after a
+// while means that nobody can say, and the person is told so.
+import { Context, Duration, Effect, Option, Schema } from "effect";
+import { asUnit } from "iii-effect";
+import type { CallFailed, IIIWorker } from "iii-effect";
+
+import { Draft, ME } from "./google.ts";
+import type { ScheduleJournal } from "./rows.ts";
+import { passing, rowsIn } from "./rows.ts";
+import { Scheduled } from "./scheduled-contracts.ts";
+import { gone, sendApproved } from "./send-approved.ts";
+import { service } from "./service.ts";
+
+/** The scheduled sends' rows. */
+export const rows = rowsIn("gmail.scheduled", Scheduled);
+
+/** In minutes. */
+const DAY = 24 * 60;
+
+/** How long the runs wait: shorter in tests. */
+export const Waits = Context.Reference<{
+  /** Before the person is told again, after the first, second, … notice that did not arrive. */
+  readonly notices: readonly Duration.Duration[];
+  /** Between the questions to iii's state while it is away. */
+  readonly state: Duration.Duration;
+  /** Between the tries of one send, and between the looks at a draft that may have gone out. */
+  readonly tries: readonly Duration.Duration[];
+}>("gmail/ScheduledWaits", {
+  defaultValue: () => ({
+    // From a minute up to a day, and then each day for a month.
+    notices: [1, 5, 30, 120, 480, ...Array.from({ length: 30 }, () => DAY)].map(
+      (each) => Duration.minutes(each)
+    ),
+    state: Duration.seconds(5),
+    tries: [2, 4, 8, 16].map((each) => Duration.seconds(each)),
+  }),
+});
+
+export const Outcome = Schema.Struct({
+  failure: Schema.optionalKey(Schema.String),
+  gmail_status: Schema.optionalKey(Schema.Int),
+  may_have_gone_out: Schema.optionalKey(Schema.Boolean),
+  message_id: Schema.optionalKey(Schema.String),
+  status: Schema.Literals(["sent", "gone", "changed", "failed"]),
+});
+export type Outcome = typeof Outcome.Type;
+
+interface Payload {
+  readonly account: string;
+  readonly draft_id: string;
+  readonly id: string;
+}
+
+const draftNow = ({ account, draft_id: id }: Payload) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      params: { id },
+      path: `${ME}/drafts/{id}`,
+      query: { format: "minimal" },
+    })
+    .pipe(service.as(Draft));
+
+/** The row was dismissed while it was being sent. */
+class Dismissed extends Schema.TaggedError<Dismissed>()("Dismissed", {}) {}
+const DISMISSED: Outcome = { failure: "Dismissed", status: "failed" };
+
+const failedBy = (failure: {
+  readonly _tag: string;
+  readonly status?: number;
+}): Pick<Outcome, "failure" | "gmail_status"> =>
+  failure.status === undefined
+    ? { failure: failure._tag }
+    : { failure: failure._tag, gmail_status: failure.status };
+
+/** What became of a mail Gmail was asked to send without a clear answer, by looking at its draft. */
+const whatBecameOf = Effect.fnUntraced(function* whatBecameOf(
+  payload: Payload,
+  why: Pick<Outcome, "failure" | "gmail_status">
+) {
+  const { tries } = yield* Waits;
+  for (const wait of tries) {
+    yield* Effect.sleep(wait);
+    const look = yield* Effect.result(
+      draftNow(payload).pipe(
+        Effect.mapError(gone(payload.draft_id)),
+        asUnit("gmail.scheduled.look", { scheduled_id: payload.id })
+      )
+    );
+    if (look._tag === "Failure" && look.failure._tag === "DraftNotFound") {
+      return { may_have_gone_out: false, status: "sent" } satisfies Outcome;
+    }
+  }
+  return {
+    ...why,
+    may_have_gone_out: true,
+    status: "failed",
+  } satisfies Outcome;
+});
+
+/** Whether an earlier try may have sent it: this run's before a crash, or an earlier version's. */
+const mayBeOut = ({ may_have_gone_out, send_attempts = 0 }: Scheduled) =>
+  may_have_gone_out ?? send_attempts > 0;
+
+/**
+ * Sends the draft. Just before Gmail is asked, the row says that the mail may have gone out, and
+ * after a plain refusal that it has not: so a run replayed after a crash knows.
+ */
+export const sendNow = (
+  payload: Payload
+): Effect.Effect<Outcome, CallFailed, IIIWorker | ScheduleJournal> =>
+  Effect.gen(function* send() {
+    const { tries } = yield* Waits;
+    for (let attempt = 0; ; attempt += 1) {
+      const row = Option.getOrUndefined(yield* rows.get(payload.id));
+      // Only a row still being sent is sent: one dismissed meanwhile is left as the person left it.
+      if (row?.status !== "sending") {
+        return DISMISSED;
+      }
+      if (mayBeOut(row)) {
+        return yield* whatBecameOf(payload, { failure: "ServiceUnavailable" });
+      }
+      const justBefore = rows
+        .move(payload.id, (each) =>
+          each.status === "sending"
+            ? {
+                ...each,
+                may_have_gone_out: true,
+                send_attempts: (each.send_attempts ?? 0) + 1,
+              }
+            : undefined
+        )
+        .pipe(
+          Effect.flatMap(({ moved }) =>
+            moved ? Effect.void : Effect.fail(new Dismissed())
+          )
+        );
+      const result = yield* Effect.result(
+        sendApproved({
+          account: payload.account,
+          approved: { message_id: row.draft_message_id },
+          id: payload.draft_id,
+          justBefore,
+        }).pipe(asUnit("gmail.scheduled.send", { scheduled_id: payload.id }))
+      );
+      let failure;
+      if (result._tag === "Failure") {
+        ({ failure } = result);
+      } else {
+        const answer = result.success;
+        if (answer.result === "sent") {
+          return {
+            may_have_gone_out: false,
+            message_id: answer.message.id,
+            status: "sent",
+          };
+        }
+        if (answer.result === "draft_gone") {
+          return { may_have_gone_out: false, status: "gone" };
+        }
+        if (answer.result === "may_have_gone_out") {
+          return yield* whatBecameOf(payload, failedBy(answer.why));
+        }
+        failure = answer.why;
+      }
+      if (failure._tag === "CallFailed") {
+        // The state worker is away: nothing was sent, and the whole of this is tried again.
+        return yield* failure;
+      }
+      if (failure._tag === "Dismissed") {
+        return DISMISSED;
+      }
+      if (failure._tag === "DraftNotFound") {
+        return { may_have_gone_out: false, status: "gone" };
+      }
+      if (failure._tag === "NotWhatWasApproved") {
+        return { status: "changed" };
+      }
+      const wait = tries[attempt];
+      if (!passing(failure) || wait === undefined) {
+        return {
+          ...failedBy(failure),
+          may_have_gone_out: false,
+          status: "failed",
+        };
+      }
+      yield* rows.move(payload.id, (each) =>
+        each.status === "sending"
+          ? { ...each, may_have_gone_out: false }
+          : undefined
+      );
+      yield* Effect.sleep(wait);
+    }
+  });

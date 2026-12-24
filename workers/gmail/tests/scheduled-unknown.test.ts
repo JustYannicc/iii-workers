@@ -1,0 +1,218 @@
+// A scheduled send nobody knows the end of is not sent again, and of every send that did not go
+// out the person is told why, again until it reached them.
+import assert from "node:assert/strict";
+
+import type { Answer, Sent } from "connect/testing";
+import { Effect, Predicate, Schema } from "effect";
+import { call, waitFor } from "iii-effect";
+import { Failure as NotifyFailure } from "notify/contracts";
+import { test } from "vitest";
+
+import { createScheduled, listScheduled } from "../src/contracts.ts";
+import type { Scheduled } from "../src/contracts.ts";
+import { DRAFT, SENDABLE } from "./drafts-there.ts";
+import { once } from "./gate.ts";
+import { gmail, ok, refused } from "./harness.ts";
+import type { Options } from "./harness.ts";
+
+const SCOPE = "gmail.scheduled";
+const GONE = refused(404, "Requested entity was not found.");
+const BUSY = refused(503, "Backend Error");
+
+const isSend = ({ path }: Sent) => path.endsWith("/drafts/send");
+/** What notify::send fails with, some of it messages' own. */
+const noticeFailure = Schema.decodeUnknownSync(NotifyFailure);
+
+/** The worker's look at the draft at its time, not the one at scheduling. */
+const isLook = ({ query }: Sent) => query?.format === "minimal";
+
+/** Schedules a mail for soon with Gmail answering so, and waits until its row is as wanted. */
+const scheduled = async (
+  answer: (request: Sent) => Answer,
+  until: (row: Scheduled) => boolean,
+  options: Options & {
+    readonly early?: Partial<Scheduled>;
+    readonly onScheduled?: () => void;
+  } = {}
+) => {
+  const worker = gmail(
+    (request) => (isSend(request) || isLook(request) ? answer(request) : DRAFT),
+    options
+  );
+  const { dispose, run } = worker.runtime();
+  const created = await run(
+    once(createScheduled, {
+      ...SENDABLE,
+      account: "work",
+      id: "r1",
+      send_at: new Date(Date.now() + 200).toISOString(),
+    })
+  );
+  assert.ok(created._tag === "Success", JSON.stringify(created));
+  options.onScheduled?.();
+  const slot = { key: created.success.id, scope: SCOPE };
+  const stored = worker.state("state::get", slot)?.value;
+  assert.ok(Predicate.isObject(stored));
+  if (options.early !== undefined) {
+    worker.state("state::set", {
+      ...slot,
+      value: { ...stored, ...options.early },
+    });
+  }
+  const now = async () => {
+    const listed = await run(call(listScheduled, { all: true }));
+    return listed._tag === "Success" ? listed.success.scheduled[0] : undefined;
+  };
+  let row: Scheduled | undefined;
+  await Effect.runPromise(
+    waitFor(
+      "the scheduled send to end",
+      Effect.promise(now).pipe(
+        Effect.map((each) => {
+          row = each;
+          return each !== undefined && until(each);
+        })
+      )
+    )
+  );
+  await dispose();
+  assert.ok(row !== undefined);
+  return {
+    row,
+    sends: worker.sent.filter(isSend).length,
+    told: worker.told,
+  };
+};
+
+const isTold = (row: Scheduled) => row.person_told === true;
+
+test("after a lost answer it is not sent again: a draft that is gone went out", async () => {
+  for (const lost of [ok({ unexpected: true }), BUSY]) {
+    let isAsked = false;
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other.
+    const { row, sends, told } = await scheduled(
+      (request) => {
+        if (isSend(request)) {
+          isAsked = true;
+          return lost;
+        }
+        return isAsked ? GONE : DRAFT;
+      },
+      ({ status }) => status === "sent"
+    );
+    assert.equal(row.may_have_gone_out, false);
+    assert.equal(sends, 1);
+    assert.deepEqual(told, []);
+  }
+});
+
+test("when the draft is still there nobody knows, and the person is told so", async () => {
+  const { row, sends, told } = await scheduled(
+    (request) => (isSend(request) ? BUSY : DRAFT),
+    isTold
+  );
+  assert.equal(row.status, "failed");
+  assert.equal(row.may_have_gone_out, true);
+  assert.equal(row.gmail_status, 503);
+  assert.equal(sends, 1);
+  assert.equal(told.length, 1);
+  assert.equal(told[0]?.title, "A scheduled mail may have gone out");
+  assert.match(told[0]?.body ?? "", /It is not sent again/u);
+});
+
+test("a run replayed after a crash mid-send only looks at the draft", async () => {
+  // An earlier run asked Gmail once and died before it could record the answer.
+  for (const early of [{ send_attempts: 1 }, { may_have_gone_out: true }]) {
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other.
+    const out = await scheduled(
+      () => GONE,
+      ({ status }) => status === "sent",
+      { early }
+    );
+    assert.equal(out.sends, 0);
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other.
+    const unknown = await scheduled(() => DRAFT, isTold, { early });
+    assert.equal(unknown.sends, 0);
+    assert.equal(unknown.told[0]?.title, "A scheduled mail may have gone out");
+  }
+});
+
+test("Gmail asking to slow down sent nothing, so it is sent a little later", async () => {
+  let asked = 0;
+  const { row, sends } = await scheduled(
+    (request) => {
+      if (!isSend(request)) {
+        return DRAFT;
+      }
+      asked += 1;
+      return asked === 1
+        ? refused(429, "Too many")
+        : ok({ id: "m9", threadId: "t9" });
+    },
+    ({ status }) => status === "sent"
+  );
+  assert.equal(sends, 2);
+  assert.equal(row.message_id, "m9");
+});
+
+test("a mail Gmail was never asked to send did not go out", async () => {
+  const { row, sends, told } = await scheduled(() => BUSY, isTold);
+  assert.equal(row.may_have_gone_out, false);
+  assert.equal(sends, 0);
+  assert.match(told[0]?.body ?? "", /Gmail could not be reached/u);
+});
+
+test("an account that is signed out is named as the reason", async () => {
+  let isSignedOut = false;
+  const { row, told } = await scheduled(() => DRAFT, isTold, {
+    isSignedOut: () => isSignedOut,
+    onScheduled: () => {
+      isSignedOut = true;
+    },
+  });
+  assert.equal(row.failure, "SignInRequired");
+  assert.match(told[0]?.body ?? "", /needs you to sign in again/u);
+});
+
+test("a notice that did not arrive is given again until it does", async () => {
+  for (const why of [
+    { _tag: "BackendUnavailable", backend: "chat", reason: "away" },
+    { _tag: "NowhereToTell", reason: "no chat" },
+    {
+      _tag: "TooFast",
+      account: "me",
+      network: "chat",
+      retry_after_seconds: 0,
+    },
+  ].map((each) => noticeFailure(each))) {
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other.
+    const { row, told } = await scheduled(
+      (request) => (isSend(request) ? refused(400, "Invalid To") : DRAFT),
+      isTold,
+      { refusesNotice: (before) => (before < 2 ? why : undefined) }
+    );
+    assert.equal(row.status, "failed");
+    assert.equal(told.length, 3, why._tag);
+    assert.match(told[0]?.body ?? "", /because Gmail refused it/u);
+  }
+});
+
+test("a state that was away while a mail was sent leaves no send without its end", async () => {
+  let awaySince = 0;
+  const { row, sends } = await scheduled(
+    (request) => {
+      if (isSend(request)) {
+        awaySince = Date.now();
+        return ok({ id: "m9", threadId: "t9" });
+      }
+      return DRAFT;
+    },
+    ({ status }) => status === "sent",
+    {
+      // Longer than one call of the worker's own waits for it.
+      isStateAway: () => Date.now() - awaySince < 5500,
+    }
+  );
+  assert.equal(row.message_id, "m9");
+  assert.equal(sends, 1);
+});
