@@ -199,6 +199,8 @@ export const deleteDropdownDefinition = change({
   error: Failure,
   id: "google-docs::dropdowns::delete-definition",
   input: Schema.Struct({ ...plain, definition_id: Schema.String }),
+  keeps:
+    "No chip uses the list, or Google refuses, and it answers the list in before, which google-docs::dropdowns::define makes again under a new id.",
   output: Schema.Struct({
     ...editedFields,
     before: DefinitionBefore,

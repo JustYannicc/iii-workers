@@ -5,7 +5,7 @@ import { Id } from "connect/service";
 // worker, which must run on the same engine with Drive turned on for the account.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { change } from "google-suite/asking";
+import { change, IN_TRASH } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
 
 import { account, documentId, Failure, NotOffered } from "./fields.ts";
@@ -87,6 +87,7 @@ export const trashDocument = change({
       })
     ),
   }),
+  keeps: IN_TRASH,
   output: Done,
 });
 

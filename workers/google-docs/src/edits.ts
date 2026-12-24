@@ -1,7 +1,7 @@
 // The contracts of edits of one kind: each is one Google Docs batchUpdate request. Indexes come
 // from google-docs::documents::text or google-docs::documents::get; an edit moves the indexes after it.
 import { Schema } from "effect";
-import { change } from "google-suite/asking";
+import { change, IN_HISTORY } from "google-suite/asking";
 
 import {
   account,
@@ -90,6 +90,7 @@ export const replaceAllText = change({
     suggest,
     tab_ids: tabIds,
   }),
+  keeps: IN_HISTORY,
   output: Schema.Struct({
     ...editedFields,
     occurrences_changed: Schema.Int,
@@ -101,6 +102,7 @@ export const deleteContent = change({
   error: Failure,
   id: "google-docs::content::delete",
   input: Schema.Struct({ ...inSegment, ...rangeFields }).check(rangeChecked),
+  keeps: IN_HISTORY,
   output: Edited,
 });
 
@@ -162,6 +164,8 @@ export const removeBullets = change({
   error: Failure,
   id: "google-docs::paragraphs::remove-bullets",
   input: Schema.Struct({ ...inSegment, ...rangeFields }).check(rangeChecked),
+  keeps:
+    "The text and its indent stay, google-docs::paragraphs::bullets makes a list of it again, and the file's version history keeps the list as it was.",
   output: Edited,
 });
 
@@ -237,6 +241,8 @@ export const deleteNamedRange = change({
     suggest: neverSuggested,
     tab_ids: tabIds,
   }).check(oneTarget),
+  keeps:
+    "The text stays, and it answers each range it took the name from in before, which google-docs::named-ranges::create names again under a new id.",
   output: Schema.Struct({
     ...editedFields,
     before: Schema.Array(
@@ -269,5 +275,6 @@ export const replaceNamedRange = change({
     tab_ids: tabIds,
     text: Schema.String,
   }).check(oneTarget),
+  keeps: IN_HISTORY,
   output: Edited,
 });
