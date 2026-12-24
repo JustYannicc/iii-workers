@@ -183,6 +183,10 @@ export const updateGroupLive = implement(updateGroup, (input) =>
     if (input.etag !== undefined && input.etag !== current.etag) {
       return yield* new Changed({ resource_name: input.resource_name });
     }
+    // Without its name now, the group could not be named back.
+    const before = yield* Effect.succeed(current).pipe(
+      service.as(Schema.Struct({ name: Schema.String }))
+    );
     const group = yield* service
       .send({
         account: input.account,
@@ -199,7 +203,7 @@ export const updateGroupLive = implement(updateGroup, (input) =>
         ...groupAt(input.resource_name),
       })
       .pipe(service.as(ContactGroup));
-    return { ...groupOf(group), before: { name: current.name ?? null } };
+    return { ...groupOf(group), before };
   })
 );
 

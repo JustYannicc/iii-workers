@@ -14,6 +14,8 @@ import {
   NotOffered,
   NotWhatWasApproved,
   replacePhoto,
+  UnexpectedAnswer,
+  updateGroup,
   updatePerson,
   updatePhoto,
 } from "../src/contracts.ts";
@@ -118,4 +120,21 @@ test("a delegate is refused before anybody is asked", async () => {
   );
   assert.ok(failure instanceof NotOffered);
   assert.deepEqual(sent, []);
+});
+
+test("what cannot be read cannot be handed back, so it is not replaced", async () => {
+  const id = { resource_name: "people/c7" };
+  const odd = await runs(updatePerson, { ...id, notes: "Hi" }, () => ({
+    ...ADA,
+    biographies: ["Likes engines."],
+  }));
+  assert.ok(odd.failure instanceof UnexpectedAnswer, String(odd.failure));
+  assert.deepEqual(odd.changes, []);
+  const nameless = await runs(
+    updateGroup,
+    { name: "Friends", resource_name: "contactGroups/a1" },
+    () => ({ etag: "g1", resourceName: "contactGroups/a1" })
+  );
+  assert.ok(nameless.failure instanceof UnexpectedAnswer);
+  assert.deepEqual(nameless.changes, []);
 });

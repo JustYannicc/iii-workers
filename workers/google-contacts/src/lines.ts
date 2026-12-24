@@ -20,11 +20,15 @@ const imageSaid = (base64: string) => {
 };
 
 export const replacePhotoLine = (
-  input: Whose & { readonly name: string | null; readonly photo: string }
+  input: Whose & {
+    readonly name: string | null;
+    readonly photo: string;
+    readonly resource_name: string;
+  }
 ): Line => ({
   account: input.account,
   says: () =>
-    `Replace the photo of the contact ${input.name === null ? "WITHOUT A NAME" : whole(input.name)} with ${imageSaid(input.photo)}. The old photo is gone FOR GOOD`,
+    `Replace the photo of the contact ${input.name === null ? "WITHOUT A NAME" : whole(input.name)} (${input.resource_name}) with ${imageSaid(input.photo)}. The old photo is gone FOR GOOD`,
 });
 
 export const addDelegateLine = (
