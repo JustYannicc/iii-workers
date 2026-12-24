@@ -152,7 +152,7 @@ test("each comment of a merge is said with whether it is public, whatever order 
   });
   assert.match(
     line,
-    /merged PUBLIC "Customer is a pain"; other private "Same jam"/u
+    /comments merged PUBLIC "Customer is a pain"; other private "Same jam"/u
   );
 });
 
@@ -253,6 +253,59 @@ test("a merge whose comment is public names every file of the merged ticket, or 
     comment(3, true, [{ file_name: null, id: 33 }]),
   ]);
   assert.deepEqual([unnamed.failure, unnamed.changes], ["not_found", []]);
+});
+
+test("a list of files Zendesk does not say is whole refuses the merge", async () => {
+  const there = world();
+  const known = comment(1, true, []);
+  const { attachments: _none, ...unsaid } = known;
+  const answers = [
+    { comments: [known] },
+    { comments: [known], meta: {} },
+    { comments: [known], meta: { has_more: true } },
+    { comments: [known], meta: { after_cursor: null, has_more: true } },
+    { comments: [unsaid], meta: { has_more: false } },
+  ];
+  const call = {
+    ...PUBLIC_MERGE,
+    now: { ...PUBLIC_MERGE.now, "merged files": "none" },
+  };
+  const ran = await Promise.all(
+    answers.map(
+      async (answer) =>
+        await allowed(apiWrite, call, (sent) =>
+          sent.path === COMMENTS ? ok(answer) : there(sent)
+        )
+    )
+  );
+  assert.deepEqual(
+    ran.map(({ changes, failure }) => [failure, changes.length]),
+    answers.map(() => ["not_found", 0])
+  );
+});
+
+test("a file called none is not taken for no file", async () => {
+  const there = world();
+  const merged = async (files: string) =>
+    await allowed(
+      apiWrite,
+      { ...PUBLIC_MERGE, now: { ...PUBLIC_MERGE.now, "merged files": files } },
+      (sent) => {
+        if (sent.path === COMMENTS) {
+          return ok({
+            comments: [comment(1, true, [{ file_name: "none", id: 31 }])],
+            meta: { has_more: false },
+          });
+        }
+        return sent.method === "GET" ? there(sent) : ok({ done: true });
+      }
+    );
+  const [hidden, said] = await Promise.all([
+    merged("none"),
+    merged("none (a file)"),
+  ]);
+  assert.deepEqual([hidden.failure, hidden.changes], ["reads_otherwise", []]);
+  assert.equal(said.failure, undefined, said.said);
 });
 
 test("a merge of ordinary length has a line that fits", async () => {

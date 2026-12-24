@@ -62,7 +62,8 @@ const MOST_PAGES = 60;
 
 /**
  * Every file on a ticket, images inside a text among them, as `now` names them: the oldest first, one
- * on an internal note saying so; none for none. Fails when one cannot be named.
+ * on an internal note saying so; none for none. Fails when Zendesk does not name each, or does not say
+ * that these are all.
  */
 export const filesOn = Effect.fnUntraced(function* filesOn(
   account: string | undefined,
@@ -83,7 +84,10 @@ export const filesOn = Effect.fnUntraced(function* filesOn(
       },
     }).pipe(service.as(CommentsPage));
     for (const { attachments, public: isPublic } of found.comments) {
-      for (const { file_name: name } of attachments ?? []) {
+      if (attachments === undefined || attachments === null) {
+        return yield* notFound("thing its path names");
+      }
+      for (const { file_name: name } of attachments) {
         if (name === undefined || name === null || name === "") {
           return yield* notFound("thing its path names");
         }
@@ -91,11 +95,20 @@ export const filesOn = Effect.fnUntraced(function* filesOn(
       }
     }
     cursor = nextOf(found.meta);
+    // Not said to be the last page is not the last page.
+    if (cursor === null && found.meta?.has_more !== false) {
+      return yield* notFound("thing its path names");
+    }
   }
   if (cursor !== null) {
     return yield* notFound("thing its path names");
   }
-  return files.length === 0 ? "none" : files.join(", ");
+  const named = files.join(", ");
+  if (named === "none") {
+    // A file may be called that.
+    return "none (a file)";
+  }
+  return files.length === 0 ? "none" : named;
 });
 
 // Zendesk keeps a comment's file under /attachments/token/<token>/?name=<file>, on the account's

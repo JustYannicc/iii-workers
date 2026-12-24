@@ -114,7 +114,8 @@ export const deleteApiTokenLive = implement(deleteApiToken, (input) =>
     const [assigned = ""] = yield* peopleOf(
       account,
       "API token",
-      assignee === null ? [] : [assignee]
+      assignee === null ? [] : [assignee],
+      { withDeleted: true }
     );
     yield* heldTo(
       "API token",
@@ -241,7 +242,8 @@ export const deleteOAuthClientLive = implement(deleteOAuthClient, (input) =>
     const [madeBy = ""] = yield* peopleOf(
       account,
       "OAuth client",
-      maker === null ? [] : [maker]
+      maker === null ? [] : [maker],
+      { withDeleted: true }
     );
     yield* heldTo(
       "OAuth client",
@@ -289,7 +291,9 @@ export const revokeOAuthTokenLive = implement(revokeOAuthToken, (input) =>
     ) {
       return yield* notFound("sign-in");
     }
-    const [email = ""] = yield* peopleOf(account, "sign-in", [user]);
+    const [email = ""] = yield* peopleOf(account, "sign-in", [user], {
+      withDeleted: true,
+    });
     const { name } = yield* clientNow(account, client);
     yield* heldTo(
       "sign-in",

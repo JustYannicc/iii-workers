@@ -17,6 +17,8 @@ import {
 } from "./held.ts";
 import {
   actionsLeft,
+  commentIn,
+  isAboutMe,
   MacroAction,
   MacroComment,
   wordsLeft,
@@ -306,6 +308,12 @@ const wordsOf = Effect.fnUntraced(function* wordsOf(
   return [`${key.replaceAll("_", " ")} ${shown(then)}`];
 });
 
+const myId = (account: string | undefined) =>
+  service.send({ account, method: "GET", path: "/api/v2/users/me.json" }).pipe(
+    service.as(Schema.Struct({ user: Schema.Struct({ id: Schema.Int }) })),
+    Effect.map(({ user }) => user.id)
+  );
+
 /** What a macro would do to a ticket: in words for the person, and as it goes to Zendesk. */
 const planOf = Effect.fnUntraced(function* planOf(input: {
   readonly account?: string | undefined;
@@ -341,8 +349,8 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
     params: { id: input.id },
     path: "/api/v2/macros/{id}/attachments.json",
   }).pipe(service.as(MacroFiles));
-  // Zendesk's examples put the macro's comment beside the ticket; some answers put it inside.
-  const raw = result.comment ?? result.ticket.comment;
+  // Zendesk's examples put the macro's comment beside the ticket; some answers put it inside, or both.
+  const raw = commentIn(result.comment, result.ticket.comment);
   const uploads = raw?.uploads ?? [];
   if (uploads.length > 0 && uploads.length !== attached.length) {
     // What it would attach is not what the macro has: nobody can say what a customer would get.
@@ -358,6 +366,7 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
     fields: before.ticket.fields ?? before.ticket.custom_fields ?? null,
   };
   const { ticket: then } = result;
+  const me = isAboutMe(macro.actions) ? yield* myId(account) : undefined;
   const changed = Object.keys(then).filter(
     (key) => !DERIVED.has(key) && differs(now[key], then[key])
   );
@@ -407,8 +416,8 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
             : key.replaceAll("_", " ")
         ),
         ...comment.left_out,
-        ...actionsLeft(macro.actions, then, raw),
-        ...wordsLeft(raw, result.ticket.comment),
+        ...actionsLeft(macro.actions, { after: then, before: now, me }, raw),
+        ...wordsLeft(result.comment, result.ticket.comment),
       ]),
     ],
     macro_name: macro.title,
