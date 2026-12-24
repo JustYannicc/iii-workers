@@ -86,10 +86,12 @@ const fromStorage = (bucket: string, key: string) =>
     const request = yield* HttpServerRequest.HttpServerRequest;
     const url = yield* signedGet(bucket, key);
     const { range } = request.headers;
+    // The signal ends the wait for storage's answer; the stream below cancels the body itself.
     const answer = yield* Effect.tryPromise(
-      async () =>
+      async (signal) =>
         await fetch(url, {
           headers: range !== undefined && range !== "" ? { range } : {},
+          signal,
         })
     );
     const { body } = answer;

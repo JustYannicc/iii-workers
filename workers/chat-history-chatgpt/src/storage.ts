@@ -125,11 +125,12 @@ export const download = (bucket: string, key: string) =>
         new DownloadFailed({
           message: "the export could not be downloaded from storage",
         }),
-      try: async () => {
+      try: async (signal) => {
         // A plain fetch on purpose, not iii's `web::fetch`: the signed address is the engine's
         // own storage listener, not the web, and `web::fetch` would carry the whole export
         // through a function's output (and its trace) and refuse a loopback address.
-        const answer = await fetch(url);
+        // The signal ends the body too, so a cancelled import stops mid-file.
+        const answer = await fetch(url, { signal });
         if (!answer.ok || answer.body === null) {
           throw new Error(`storage answered ${answer.status}`);
         }

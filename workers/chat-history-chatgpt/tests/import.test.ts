@@ -6,7 +6,7 @@ import path from "node:path";
 
 import { ingestAdd, ingestBegin, ingestFinish } from "chat-history/contracts";
 import type { Incoming } from "chat-history/contracts";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -26,14 +26,37 @@ import {
   onExportUploadedLive,
 } from "../src/importer.ts";
 import { settings } from "../src/settings.ts";
-import { deleteObject, listObjects, presignUrl } from "../src/storage.ts";
+import {
+  deleteObject,
+  download,
+  listObjects,
+  presignUrl,
+} from "../src/storage.ts";
 import { conversations, dataDir, HIDDEN, zip } from "./fixture.ts";
 
 // --- A stand-in for iii's storage worker: objects in memory, signed GETs from a local listener. --
 
 const objects = new Map<string, { bytes: Buffer; modified: string }>();
+// An export whose transfer never finishes. Its first part is far more than the sockets hold, so
+// once it is sent, the worker is reading the body.
+const ENDLESS = "chatgpt/endless.zip";
+const FIRST_PART = 32 * 1024 * 1024;
+const endless = {
+  ended: Promise.withResolvers<null>(),
+  reading: Promise.withResolvers<null>(),
+};
 const listener = createServer((request, response) => {
   const key = decodeURIComponent((request.url ?? "/").slice(1));
+  if (key === ENDLESS) {
+    response.on("close", () => {
+      endless.ended.resolve(null);
+    });
+    response.writeHead(200, { "content-length": String(2 * FIRST_PART) });
+    response.write(Buffer.alloc(FIRST_PART), () => {
+      endless.reading.resolve(null);
+    });
+    return;
+  }
   const found = objects.get(key);
   if (found === undefined) {
     response.writeHead(404).end();
@@ -184,6 +207,21 @@ test("imports the newest export in the bucket, in batches, into chat-history", a
     "chatgpt/older.zip",
     "elsewhere/other.zip",
   ]);
+});
+
+// Interrupted itself, as a stopping worker interrupts the import it is part of.
+test("a download cancelled halfway ends the transfer from storage", async () => {
+  const { result } = await run(
+    Effect.gen(function* cancelled() {
+      const downloading = yield* Effect.forkChild(
+        Effect.scoped(download("chat-history", ENDLESS))
+      );
+      yield* Effect.promise(async () => await endless.reading.promise);
+      yield* Fiber.interrupt(downloading);
+      yield* Effect.promise(async () => await endless.ended.promise);
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
 });
 
 test("forget-exports deletes every export the bucket holds under the prefix, and nothing else", async () => {

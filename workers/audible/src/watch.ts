@@ -5,7 +5,7 @@
 // reaching a marketplace it did not before, raises nothing for books bought long ago. A raise that fails stays due in
 // that record and is raised again at the next check (src/raises.ts says how far).
 import { ServiceUnavailable } from "connect/service";
-import { Clock, Effect, Result, Schema } from "effect";
+import { Clock, Effect, Option, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { EvlogLogger, implement, raise } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
@@ -265,6 +265,23 @@ const withDue = (
 const Checked = Schema.Struct({ checked_at: Schema.String });
 const CheckedJson = Schema.fromJsonString(Checked);
 
+/** When the last check ran; 0 when none did, or when what is kept cannot be read as a time. */
+const lastChecked = (kept: string | undefined) => {
+  if (kept === undefined) {
+    return Effect.succeed(0);
+  }
+  const at = Schema.decodeUnknownOption(CheckedJson)(kept).pipe(
+    Option.map(({ checked_at }) => Date.parse(checked_at)),
+    Option.filter((time) => !Number.isNaN(time))
+  );
+  // Said once: the check that follows writes a value that can be read.
+  return Option.isSome(at)
+    ? Effect.succeed(at.value)
+    : Effect.logWarning(
+        "when the last check ran could not be read: checking now"
+      ).pipe(Effect.as(0));
+};
+
 /**
  * The schedule fires every five minutes; the check itself runs when `checkEveryMinutes` has
  * passed since the last one, so the interval is a setting that changes without a restart.
@@ -285,11 +302,7 @@ export const watch = schedule(
         return;
       }
       const store = yield* KeyValueStore.KeyValueStore;
-      const last = yield* store.get("checked");
-      const lastAt =
-        last === undefined
-          ? 0
-          : Date.parse(Schema.decodeUnknownSync(CheckedJson)(last).checked_at);
+      const lastAt = yield* lastChecked(yield* store.get("checked"));
       const nowAt = yield* Clock.currentTimeMillis;
       if (nowAt - lastAt < checkEveryMinutes * 60_000 - 30_000) {
         log.set({ audible: { skipped: "not due" } });
