@@ -173,6 +173,8 @@ export const secretPlace = (
   row: AccountRow
 ): SecretPlace | undefined => {
   const noSignIns = suite.notYet !== undefined || row.renewalBlocked === true;
+  // A default still to be put in use waits for the secret itself: writing its copy renews it.
+  const { deliveryPending: _pending, ...rest } = row;
   if (
     row.trouble !== "app_secret_missing" ||
     row.siteBlocked === true ||
@@ -180,7 +182,7 @@ export const secretPlace = (
     // The secret renews an account whose service takes no new sign-in, but signs none in again.
     (row.needsPerson && noSignIns) ||
     // Its row says what a declared one waits for first, such as to be allowed.
-    (!row.needsPerson && declaredAccountLine(suite, row) !== undefined)
+    (!row.needsPerson && declaredAccountLine(suite, rest) !== undefined)
   ) {
     return;
   }

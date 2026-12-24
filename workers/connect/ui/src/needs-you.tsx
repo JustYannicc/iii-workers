@@ -11,6 +11,7 @@ import type { EndsAccount } from "./ends-words.ts";
 import { appOf } from "./look.ts";
 import { EditApp } from "./one-flow/edit-app.tsx";
 import { usePressRow } from "./row-presses.tsx";
+import type { SuiteRow } from "./suites.ts";
 
 /** Where the list can take the person on the page. */
 export interface Reach {
@@ -67,28 +68,24 @@ const useSigningIn = (
   return new Set([...open, ...ended]);
 };
 
-/** The form of the app an account signs in through, for its client secret. */
-const SecretForm = ({
-  at,
-  give,
-  onClose,
-  problems,
-}: {
-  readonly at: ListedEnd | undefined;
-  readonly give: Give;
-  readonly onClose: () => void;
-  readonly problems: Readonly<Record<string, string>>;
-}) => {
-  const app = at?.from === "suite" ? appOf(at.suite, at.row) : undefined;
-  return at?.from !== "suite" || app === undefined ? null : (
-    <EditApp
-      editing={app.ref}
-      give={give}
-      onClose={onClose}
-      problem={problems[at.suite.id]}
-      suite={at.suite}
-    />
+/** The app whose form the list opened, and the sign-in it is shown for. */
+interface AskedApp {
+  readonly ref: string;
+  readonly suite: string;
+}
+
+/** That app's sign-in as the lists have it now, while they still have the app. */
+const suiteOf = (
+  all: readonly ListedEnd[],
+  asked: AskedApp | undefined
+): SuiteRow | undefined => {
+  const at = all.find(
+    (each) =>
+      each.from === "suite" &&
+      each.suite.id === asked?.suite &&
+      each.suite.clients?.some(({ ref }) => ref === asked.ref) === true
   );
+  return at?.from === "suite" ? at.suite : undefined;
 };
 
 export const NeedsYou = ({
@@ -109,7 +106,12 @@ export const NeedsYou = ({
 }) => {
   const pressRow = usePressRow();
   const [pressed, setPressed] = useState<EndsAccount>();
-  const [asked, setAsked] = useState<string>();
+  // The app itself, not the account: what is typed is for this one, whatever the lists say next.
+  const [asked, setAsked] = useState<AskedApp>();
+  const askedSuite = suiteOf(all, asked);
+  if (asked !== undefined && askedSuite === undefined) {
+    setAsked(undefined);
+  }
   const closeForm = useCallback(() => {
     setAsked(undefined);
   }, []);
@@ -148,8 +150,12 @@ export const NeedsYou = ({
           }
           // The row first, so that closing its dialog leaves the person there.
           reach.show(account.service, () => {
-            if (at.from === "suite" && at.opensForm) {
-              setAsked(endKey(account));
+            const app =
+              at.from === "suite" && at.opensForm
+                ? appOf(at.suite, at.row)
+                : undefined;
+            if (at.from === "suite" && app !== undefined) {
+              setAsked({ ref: app.ref, suite: at.suite.id });
             } else {
               pressRow(account.service, rowId(at));
             }
@@ -160,12 +166,16 @@ export const NeedsYou = ({
           reach.show(service);
         }}
       />
-      <SecretForm
-        at={all.find(({ shown }) => endKey(shown) === asked)}
-        give={give}
-        onClose={closeForm}
-        problems={problems}
-      />
+      {asked !== undefined && askedSuite !== undefined && (
+        <EditApp
+          editing={asked.ref}
+          give={give}
+          key={`${asked.suite} ${asked.ref}`}
+          onClose={closeForm}
+          problem={problems[asked.suite]}
+          suite={askedSuite}
+        />
+      )}
     </>
   );
 };
