@@ -21,7 +21,7 @@ export const vaultKeysPhrases = {
   "vault-keys.not-for-site":
     "This item does not name every address of {{service}} this key would go to among its websites, so its key is not sent there. The person can add the account's own address to the item, not {{service}}'s public website, or paste the key on the Connections page.",
   "vault-keys.another-key":
-    "{{service}} already has an account here that this key may belong to, and only the person gives an account another key: on its row on the Connections page.",
+    "{{service}} already has an account here that this key may belong to, and only the person changes an account: on its row on the Connections page.",
   "vault-keys.takes-no-key":
     "{{service}} is not connected with a key kept in a vault. The person connects it on the Connections page.",
   "vault-keys.shared-suite":
