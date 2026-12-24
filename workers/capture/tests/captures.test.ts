@@ -1,5 +1,6 @@
 // The device routes of the second step: every capture in pages, marks, and what a detail adds.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import { Schema } from "effect";
 import { onTestFinished, test } from "vitest";
@@ -189,4 +190,35 @@ test("nobody but the owner reads the list or writes marks", async () => {
   });
   assert.deepEqual([read.status, written.status], [403, 403]);
   assert.equal(listener.records.get(id)?.marks, undefined);
+});
+
+test("a checksum comes from storage, and damage or loss there never answers one", async () => {
+  const { json, listener, note, recording, send } = await setup();
+  const id = await recording(1, 2);
+  const audio = await send("GET", `/v1/items/${id}/audio`);
+  const sent = Buffer.from(await audio.arrayBuffer());
+  assert.deepEqual(await json(`/v1/items/${id}/checksum`), {
+    bytes: sent.length,
+    id,
+    sha256: createHash("sha256").update(sent).digest("hex"),
+  });
+  const status = async (target: string) => {
+    const answer = await send("GET", `/v1/items/${target}/checksum`);
+    await answer.arrayBuffer();
+    return answer.status;
+  };
+  await note(2, "no recording");
+  assert.equal(await status(idOf(2)), 404);
+  assert.equal(await status(idOf(3)), 404);
+  const key = listener.records.get(id)?.wav?.key ?? "";
+  const whole = listener.storage.objects.get(key) ?? Buffer.alloc(0);
+  const damaged = Buffer.from(whole);
+  damaged[100] = 0x7f;
+  for (const stored of [damaged, whole.subarray(0, -2)]) {
+    listener.storage.objects.set(key, stored);
+    // eslint-disable-next-line no-await-in-loop -- one state of the storage after the other
+    assert.equal(await status(id), 503);
+  }
+  listener.storage.objects.delete(key);
+  assert.equal(await status(id), 503);
 });

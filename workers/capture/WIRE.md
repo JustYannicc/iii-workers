@@ -26,11 +26,14 @@ The request target must match exactly, including any query string. Only `/v1/cap
 | `GET` | `/v1/items/{id}` | `200`, the full original item with its title and what was made from it, below |
 | `PUT` | `/v1/items/{id}` | `201` when kept now, `200` for an identical retry. The body is `{"id":"<id>"}` |
 | `GET` | `/v1/items/{id}/audio` | `200`, the recording exactly as it was sent, `audio/wav` |
+| `GET` | `/v1/items/{id}/checksum` | `200` with `{"id","bytes","sha256"}` of the recording, read back from storage for this answer |
 | `PUT` | `/v1/items/{id}/marks` | `200` with `{"id":"<id>"}`, the marked moments kept instead of any before |
 
 **`/v1/captures`** takes `limit` (1 to 100, 50 without it), `before` (the `next` of the page before) and `q` (words to find in title, text and transcript, up to 200 characters, percent-encoded). Any other parameter or value is `400`. It answers `{"items":[…],"next":"…"}`, where `next` is `null` on the last page. A page of a search looks through up to 400 captures, so it can hold fewer items than `limit`, or none, while `next` is set. An item has the fields of a preview and, for recordings, `seconds`, `marks` (how many) and `transcription` (the state of a transcript that isn't there yet), each left out when unknown or empty.
 
 **`/v1/items/{id}`** adds, when they exist: `transcript` (cleaned up when clean-up is on), `heard` (what the recognizer heard, only when `transcript` was cleaned), `words` (`{"text","start","end"}` in seconds, one per whitespace-separated word of `transcript`, in order), `marks` (seconds from the start, ascending), `seconds` and `transcription`. Recordings kept before these were added have no `seconds`.
+
+**`/v1/items/{id}/checksum`** lets a device delete its own copy safely: only when the length and SHA-256 equal those of the WAV it sent. `404` for an unknown capture or one without a recording, `503` when the stored recording is missing or damaged.
 
 **`/v1/items/{id}/marks`** takes `{"marks":[12,95]}` with a `Content-Length` of at most 64 KiB: 1 to 1000 distinct whole seconds, ascending. `404` for an unknown capture, `400` for one without a recording. Marks aren't part of the original, so they never make a repeated `PUT` of it a conflict. See `captures.test.ts`.
 

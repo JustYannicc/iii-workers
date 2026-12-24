@@ -24,6 +24,7 @@ import type { Recording } from "./spool.ts";
 import {
   getObject,
   putObject,
+  readBack,
   refOf,
   removeObject,
   TransferFailed,
@@ -258,6 +259,19 @@ export const audioBytes = (
   }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
 
 type DetailDraft = { -readonly [Key in keyof Detail]: Detail[Key] };
+
+/**
+ * What the recording kept with `id` is in storage right now: read back for this answer, never from
+ * the index. A device deletes its own copy on the strength of it.
+ */
+export const recordingChecksum = (id: string) =>
+  Effect.gen(function* checkRecording() {
+    const found = yield* recordAt(id);
+    if (Option.isNone(found) || found.value.wav === null) {
+      return yield* missing;
+    }
+    return yield* readBack(yield* StoreBucket, found.value.wav);
+  }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
 
 export const detail = (
   id: string

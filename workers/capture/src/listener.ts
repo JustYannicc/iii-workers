@@ -28,6 +28,7 @@ import {
   originalRef,
   recent,
   recentRefs,
+  recordingChecksum,
   StoreBucket,
 } from "./store.ts";
 import { body, declared, upload } from "./upload.ts";
@@ -69,6 +70,7 @@ const isCaptures = (path: string) =>
 /** How many requests of a kind may prepare their answer at once. */
 const SLOTS = {
   audio: 1,
+  checksum: 1,
   // Several apps, and a person typing into a search field.
   captures: 4,
   history: 2,
@@ -94,6 +96,10 @@ const routeItem = (
       }
       case "GET /audio": {
         reply(res, delivery, 200, yield* audioBytes(id, delivery.reserve));
+        return;
+      }
+      case "GET /checksum": {
+        reply(res, delivery, 200, { id, ...(yield* recordingChecksum(id)) });
         return;
       }
       case "PUT /marks": {
@@ -130,9 +136,10 @@ const route = (req: IncomingMessage, res: ServerResponse, delivery: Delivery) =>
       reply(res, delivery, 200, yield* page(yield* askedFor(params)));
       return;
     }
-    const match = /^\/v1\/items\/(?<id>[^/]+)(?<part>\/audio|\/marks)?$/u.exec(
-      path
-    );
+    const match =
+      /^\/v1\/items\/(?<id>[^/]+)(?<part>\/audio|\/checksum|\/marks)?$/u.exec(
+        path
+      );
     const id = match?.groups?.id;
     if (id !== undefined && validId(id)) {
       yield* routeItem(req, res, delivery, id, match?.groups?.part);
@@ -144,6 +151,9 @@ const route = (req: IncomingMessage, res: ServerResponse, delivery: Delivery) =>
 const transferKind = (req: IncomingMessage) => {
   if (req.method === "PUT") {
     return req.url?.endsWith("/marks") === true ? "marks" : "upload";
+  }
+  if (req.url?.endsWith("/checksum") === true) {
+    return "checksum";
   }
   if (isCaptures(req.url ?? "")) {
     return "captures";
@@ -161,6 +171,7 @@ export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
     const active = {
       audio: 0,
       captures: 0,
+      checksum: 0,
       history: 0,
       marks: 0,
       previews: 0,
