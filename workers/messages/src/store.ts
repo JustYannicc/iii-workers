@@ -16,6 +16,7 @@ import type { SqlError } from "effect/sql";
 
 import { storedSender } from "./display.ts";
 import { split } from "./ids.ts";
+import { mediaIn } from "./media.ts";
 import { Message } from "./model.ts";
 import type { Chat, Person } from "./model.ts";
 
@@ -57,24 +58,9 @@ export const whatFailed = (error: SqlError.SqlError | Schema.SchemaError) =>
     ? `the database refused it (${error.reason._tag})`
     : "a stored message did not read back as one";
 
-const LINK = /https?:\/\//iu;
-const MEDIA_OF = {
-  audio: "file",
-  file: "file",
-  image: "image",
-  sticker: "image",
-  video: "video",
-  voice: "file",
-} as const;
-
 /** The kinds of media a message has, as search filters on them: `,image,link,`, or empty. */
 const mediaOf = (message: Message) => {
-  const kinds = new Set<string>(
-    message.attachments.map((each) => MEDIA_OF[each.kind])
-  );
-  if (message.text !== undefined && LINK.test(message.text)) {
-    kinds.add("link");
-  }
+  const kinds = mediaIn(message);
   return kinds.size === 0 ? "" : `,${[...kinds].toSorted().join(",")},`;
 };
 
