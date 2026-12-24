@@ -175,6 +175,7 @@ const routes = ({ day, mine, minutes, name }: World) => {
               recordId: ID,
               status: "pending",
               toDate: "2026-03-06",
+              totalHours: 180,
             },
             tsArr: [
               {
