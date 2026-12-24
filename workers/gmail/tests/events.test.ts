@@ -1,0 +1,389 @@
+// New and changed mail, from the poll to the event, against a stand-in for connect and Gmail: where
+// a first look starts, what each event carries, and what happens when Gmail's history is gone or an
+// account name now means another mailbox. The loop around it is changes()'s own, tested there.
+import assert from "node:assert/strict";
+
+import { getAccount, listAccounts, request } from "connect/contracts";
+import type { Account } from "connect/contracts";
+import { asSent } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
+import { Effect, Layer } from "effect";
+import type { WideEvent } from "evlog";
+import {
+  call,
+  eventText,
+  implement,
+  memoryState,
+  serve,
+  testLayer,
+} from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
+
+import { messageChanged, messageReceived } from "../src/contracts.ts";
+import { changedEvents, receivedEvents } from "../src/events.ts";
+import { settings } from "../src/settings.ts";
+import { account, ok, refused } from "./harness.ts";
+
+const ME = "/gmail/v1/users/me";
+type Gmail = (sent: Sent & { readonly account: string }) => Answer;
+
+const mailbox = (
+  gmail: Gmail,
+  options: {
+    readonly accounts?: Account[];
+    readonly eventAccounts?: readonly string[];
+  } = {}
+) => {
+  const accounts = options.accounts ?? [account("work")];
+  const sent: Sent[] = [];
+  const raised: { readonly event: string; readonly input: unknown }[] = [];
+  const events: WideEvent[] = [];
+  const connect = serve(
+    implement(listAccounts, () => Effect.succeed({ accounts })),
+    implement(getAccount, ({ account: name }) =>
+      Effect.sync(() => {
+        const found = accounts.find((each) => each.account === name);
+        assert.ok(found);
+        return found;
+      })
+    ),
+    implement(request, (given) =>
+      Effect.sync(() => {
+        const input = asSent(given);
+        const named = input.account ?? "work";
+        sent.push(input);
+        return { account: named, ...gmail({ ...input, account: named }) };
+      })
+    )
+  );
+  const layer = Layer.mergeAll(receivedEvents.layer, changedEvents.layer).pipe(
+    Layer.provide(
+      settings.of({
+        dueLimit: 1000,
+        eventAccounts: options.eventAccounts ?? [],
+        eventAttempts: 5,
+        maxAttachmentMegabytes: 10,
+        maxBodyChars: 20_000,
+        maxMessageMegabytes: 25,
+        pollSeconds: 30,
+        searchLimit: 20,
+      })
+    ),
+    Layer.provideMerge(connect),
+    Layer.provideMerge(
+      testLayer({
+        intercept: (made, proceed) =>
+          made.functionId === messageReceived.id ||
+          made.functionId === messageChanged.id
+            ? Effect.tap(proceed, () =>
+                Effect.sync(() => {
+                  raised.push({ event: made.functionId, input: made.payload });
+                })
+              )
+            : proceed,
+        observed: () => true,
+        onEvent: (event) => {
+          events.push(event);
+        },
+        state: memoryState(),
+      })
+    )
+  );
+  return {
+    accounts,
+    events,
+    raised,
+    run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
+      await Effect.runPromise(effect.pipe(Effect.provide(layer))),
+    sent,
+  };
+};
+
+const profile = (historyId: string) =>
+  ok({
+    emailAddress: "work@example.com",
+    historyId,
+    messagesTotal: 3,
+    threadsTotal: 2,
+  });
+
+const ref = (id: string, labelIds?: readonly string[]) => {
+  const bare = { id, threadId: `t-${id}` };
+  return labelIds === undefined ? bare : { ...bare, labelIds };
+};
+
+test("the first look starts from now, then each message that arrives is one event", async () => {
+  const { raised, run, sent } = mailbox(({ path }) =>
+    path === `${ME}/profile`
+      ? profile("100")
+      : ok({
+          history: [
+            {
+              id: "101",
+              messagesAdded: [{ message: ref("m1", ["UNREAD", "INBOX"]) }],
+            },
+            {
+              id: "102",
+              messagesAdded: [
+                { message: ref("m2", ["SPAM", "UNREAD"]) },
+                { message: ref("m3", ["Label_7", "UNREAD"]) },
+              ],
+            },
+            // The person's own writing: a draft being saved, and a message they sent.
+            { id: "103", messagesAdded: [{ message: ref("m4", ["DRAFT"]) }] },
+            { id: "104", messagesAdded: [{ message: ref("m5", ["SENT"]) }] },
+            // Sent to themselves: it did arrive.
+            {
+              id: "105",
+              messagesAdded: [{ message: ref("m6", ["SENT", "INBOX"]) }],
+            },
+          ],
+          historyId: "110",
+        })
+  );
+  const [first, second] = await run(
+    Effect.all([call(receivedEvents.spec, {}), call(receivedEvents.spec, {})])
+  );
+  assert.equal(first.emitted, 0);
+  assert.equal(second.emitted, 4);
+  assert.deepEqual(
+    raised.map(({ event, input }) => ({ event, input })),
+    [
+      {
+        event: messageReceived.id,
+        input: {
+          account: "work",
+          event_id: "work/m1/101",
+          label_ids: ["UNREAD", "INBOX"],
+          message_id: "m1",
+          place: "inbox",
+          thread_id: "t-m1",
+        },
+      },
+      {
+        event: messageReceived.id,
+        input: {
+          account: "work",
+          event_id: "work/m2/102",
+          label_ids: ["SPAM", "UNREAD"],
+          message_id: "m2",
+          place: "spam",
+          thread_id: "t-m2",
+        },
+      },
+      {
+        event: messageReceived.id,
+        input: {
+          account: "work",
+          event_id: "work/m3/102",
+          label_ids: ["Label_7", "UNREAD"],
+          message_id: "m3",
+          place: "elsewhere",
+          thread_id: "t-m3",
+        },
+      },
+      {
+        event: messageReceived.id,
+        input: {
+          account: "work",
+          event_id: "work/m6/105",
+          label_ids: ["SENT", "INBOX"],
+          message_id: "m6",
+          place: "inbox",
+          thread_id: "t-m6",
+        },
+      },
+    ]
+  );
+  assert.deepEqual(
+    sent.map(({ path, query }) => ({ path, query })),
+    [
+      { path: `${ME}/profile`, query: undefined },
+      {
+        path: `${ME}/history`,
+        query: {
+          historyTypes: "messageAdded",
+          maxResults: "100",
+          startHistoryId: "100",
+        },
+      },
+    ]
+  );
+});
+
+test("a message read, archived and deleted is an event each, a draft being written none", async () => {
+  const { raised, run } = mailbox(({ path }) =>
+    path === `${ME}/profile`
+      ? profile("100")
+      : ok({
+          history: [
+            {
+              id: "101",
+              labelsAdded: [
+                { labelIds: ["STARRED"], message: ref("m1", ["STARRED"]) },
+              ],
+              labelsRemoved: [
+                { labelIds: ["UNREAD", "INBOX"], message: ref("m1") },
+              ],
+            },
+            { id: "102", messagesDeleted: [{ message: ref("m1") }] },
+            {
+              id: "103",
+              labelsAdded: [
+                { labelIds: ["Label_7"], message: ref("m9", ["DRAFT"]) },
+              ],
+            },
+          ],
+          historyId: "110",
+        })
+  );
+  await run(
+    Effect.all([call(changedEvents.spec, {}), call(changedEvents.spec, {})])
+  );
+  assert.deepEqual(raised, [
+    {
+      event: messageChanged.id,
+      input: {
+        account: "work",
+        event_id: "work/m1/101",
+        kind: "relabelled",
+        labels_added: ["STARRED"],
+        labels_removed: ["UNREAD", "INBOX"],
+        message_id: "m1",
+        thread_id: "t-m1",
+      },
+    },
+    {
+      event: messageChanged.id,
+      input: {
+        account: "work",
+        event_id: "work/m1/102",
+        kind: "deleted",
+        labels_added: [],
+        labels_removed: [],
+        message_id: "m1",
+        thread_id: "t-m1",
+      },
+    },
+  ]);
+});
+
+test("a long history is read on from its last record, and an empty page by its token", async () => {
+  const pages = new Map([
+    [
+      "100/",
+      ok({
+        history: [{ id: "101", messagesAdded: [{ message: ref("m1") }] }],
+        historyId: "200",
+        nextPageToken: "p2",
+      }),
+    ],
+    ["101/", ok({ historyId: "200", nextPageToken: "p3" })],
+    [
+      "101/p3",
+      ok({
+        history: [{ id: "150", messagesAdded: [{ message: ref("m2") }] }],
+        historyId: "200",
+      }),
+    ],
+    ["200/", ok({ historyId: "200" })],
+  ]);
+  const { raised, run, sent } = mailbox(({ path, query }) => {
+    if (path === `${ME}/profile`) {
+      return profile("100");
+    }
+    const answer = pages.get(
+      `${query?.startHistoryId ?? ""}/${query?.pageToken ?? ""}`
+    );
+    assert.ok(answer);
+    return answer;
+  });
+  const looks = await run(
+    Effect.all(Array.from({ length: 5 }, () => call(receivedEvents.spec, {})))
+  );
+  assert.deepEqual(
+    looks.map(({ emitted, more }) => ({ emitted, more })),
+    [
+      { emitted: 0, more: false },
+      { emitted: 1, more: true },
+      { emitted: 0, more: true },
+      { emitted: 1, more: false },
+      { emitted: 0, more: false },
+    ]
+  );
+  assert.equal(raised.length, 2);
+  assert.equal(sent.at(-1)?.query?.startHistoryId, "200");
+});
+
+test("history Gmail no longer has starts again from now, and says so", async () => {
+  const { raised, run } = mailbox(({ path }) =>
+    path === `${ME}/profile` ? profile("100") : refused(404, "Not Found")
+  );
+  const [, second] = await run(
+    Effect.all([call(receivedEvents.spec, {}), call(receivedEvents.spec, {})])
+  );
+  assert.equal(second.looks?.[0]?.restarted, "token_dropped");
+  assert.deepEqual(raised, []);
+});
+
+test("an account name given to another mailbox starts from now instead of reading its past", async () => {
+  const { accounts, raised, run, sent } = mailbox(({ path }) =>
+    path === `${ME}/profile`
+      ? profile("9000")
+      : ok({
+          history: [{ id: "9001", messagesAdded: [{ message: ref("old") }] }],
+          historyId: "9001",
+        })
+  );
+  const second = await run(
+    Effect.gen(function* renamed() {
+      yield* call(receivedEvents.spec, {});
+      accounts[0] = {
+        ...account("work"),
+        identity: { id: "someone-else", name: "other@example.com" },
+      };
+      return yield* call(receivedEvents.spec, {});
+    })
+  );
+  assert.equal(second.looks?.[0]?.restarted, "account_changed");
+  assert.deepEqual(raised, []);
+  assert.deepEqual(
+    sent.map(({ path }) => path),
+    [`${ME}/profile`, `${ME}/profile`]
+  );
+});
+
+test("every connected mailbox is followed, or only those the settings name", async () => {
+  const accounts = [
+    account("work"),
+    account("home"),
+    account("files", ["google-drive"]),
+  ];
+  const asked = async (eventAccounts: readonly string[]) => {
+    const { run, sent } = mailbox(() => profile("100"), {
+      accounts: [...accounts],
+      eventAccounts,
+    });
+    await run(call(receivedEvents.spec, {}));
+    return sent.map((each) => each.account);
+  };
+  assert.deepEqual(await asked([]), ["work", "home"]);
+  assert.deepEqual(await asked(["home"]), ["home"]);
+});
+
+test("Gmail's limit fails the poll with the wait it asked for, and no address is logged", async () => {
+  const { events, run } = mailbox(({ path }) =>
+    path === `${ME}/profile`
+      ? profile("100")
+      : { ...refused(429, "slow down"), headers: { "retry-after": "120" } }
+  );
+  const failure = await run(
+    call(receivedEvents.spec, {}).pipe(
+      Effect.andThen(Effect.flip(call(receivedEvents.spec, {})))
+    )
+  );
+  assert.ok(failure._tag === "PollFailed");
+  assert.equal(failure.retry_after_ms, 120_000);
+  assert.ok(!eventText(events).includes("example.com"));
+});

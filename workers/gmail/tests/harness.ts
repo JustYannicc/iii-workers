@@ -63,6 +63,10 @@ export const gmail = (
     functions.pipe(
       Layer.provide(
         settings.of({
+          dueLimit: 1000,
+          eventAccounts: [],
+          eventAttempts: 5,
+          pollSeconds: 30,
           maxAttachmentMegabytes: 10,
           maxBodyChars: options.maxBodyChars ?? 20_000,
           maxMessageMegabytes: 25,

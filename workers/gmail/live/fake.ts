@@ -3,7 +3,7 @@
 // function of the worker; nothing here is Gmail's real behaviour beyond the shapes.
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
 import { b64, seed } from "./fake-seed.ts";
-import type { Mailbox, Stored } from "./fake-seed.ts";
+import type { Happened, Mailbox, Stored } from "./fake-seed.ts";
 import { answerSettings } from "./fake-settings.ts";
 
 const boxes = new Map<string, Mailbox>();
@@ -58,13 +58,39 @@ const matches = (message: Stored, q: string) =>
     return JSON.stringify(message).toLowerCase().includes(term.toLowerCase());
   });
 
-const relabel = (message: Stored, add: string[], remove: string[]) => {
+const HISTORY_FROM = 100;
+const historyIdOf = (box: Mailbox) => String(HISTORY_FROM + box.history.length);
+const refOf = ({ id, labelIds, threadId }: Stored) => ({
+  id,
+  labelIds,
+  threadId,
+});
+const record = (box: Mailbox, what: Omit<Happened, "id">) => {
+  const id = String(HISTORY_FROM + box.history.length + 1);
+  box.history.push({ ...what, id });
+};
+
+const relabel = (
+  box: Mailbox,
+  message: Stored,
+  add: string[],
+  remove: string[]
+) => {
+  const added = add.filter((each) => !message.labelIds.includes(each));
+  const removed = remove.filter((each) => message.labelIds.includes(each));
   message.labelIds = [
     ...new Set([
       ...message.labelIds.filter((each) => !remove.includes(each)),
       ...add,
     ]),
   ];
+  const ref = refOf(message);
+  if (added.length > 0) {
+    record(box, { labelsAdded: [{ labelIds: added, message: ref }] });
+  }
+  if (removed.length > 0) {
+    record(box, { labelsRemoved: [{ labelIds: removed, message: ref }] });
+  }
 };
 
 // What the worker sent, read without trusting its shape.
@@ -85,17 +111,23 @@ const text = (body: unknown, key: string): string | undefined => {
 
 const NO_CONTENT = { body: null, status: 204 };
 
-const trash = (message: Stored, verb: string | undefined, body: unknown) => {
+const trash = (
+  box: Mailbox,
+  message: Stored,
+  verb: string | undefined,
+  body: unknown
+) => {
   if (verb === "modify") {
     relabel(
+      box,
       message,
       strings(body, "addLabelIds"),
       strings(body, "removeLabelIds")
     );
   } else if (verb === "trash") {
-    relabel(message, ["TRASH"], []);
+    relabel(box, message, ["TRASH"], []);
   } else if (verb === "untrash") {
-    relabel(message, [], ["TRASH"]);
+    relabel(box, message, [], ["TRASH"]);
   }
 };
 
@@ -113,12 +145,14 @@ const placed = (
   verb: string | undefined,
   body: unknown
 ): ReturnType<typeof ok> | undefined => {
-  if (verb !== "send" && verb !== "import" && verb !== "insert") {
+  // An insert posts to the collection itself.
+  if (verb !== "send" && verb !== "import" && verb !== undefined) {
     return undefined;
   }
   const message = fromRaw(box, text(body, "raw") ?? "");
   message.labelIds = verb === "send" ? ["SENT"] : strings(body, "labelIds");
   box.messages.set(message.id, message);
+  record(box, { messagesAdded: [{ message: refOf(message) }] });
   return ok({
     id: message.id,
     labelIds: message.labelIds,
@@ -157,7 +191,7 @@ const messages: Route = (
     for (const each of strings(body, "ids")) {
       const message = box.messages.get(each);
       if (message !== undefined) {
-        trash(message, "modify", body);
+        trash(box, message, "modify", body);
       }
     }
     return NO_CONTENT;
@@ -171,7 +205,7 @@ const messages: Route = (
       ? ok({ data: b64("item,cost\nsoil,12\n"), size: 18 })
       : ok({ data: b64("%PDF-1.4"), size: 52_000 });
   }
-  trash(message, verb, body);
+  trash(box, message, verb, body);
   if (query?.format === "raw") {
     const lines = message.payload.headers.map(
       (each) => `${each.name}: ${each.value}`
@@ -210,7 +244,7 @@ const threads: Route = (box, [, id, verb], { body }) => {
     return notFound();
   }
   for (const message of thread) {
-    trash(message, verb, body);
+    trash(box, message, verb, body);
   }
   return verb === undefined
     ? ok({
@@ -332,26 +366,32 @@ const drafts: Route = (box, [, id], { body, method }) => {
 const profile: Route = (box, _, { account }) =>
   ok({
     emailAddress: `${account}@example.com`,
-    historyId: String(100 + box.next),
+    historyId: historyIdOf(box),
     messagesTotal: box.messages.size,
     threadsTotal: new Set(
       [...box.messages.values()].map((each) => each.threadId)
     ).size,
   });
 
-const history: Route = (box, _, { query }) =>
-  ok({
-    history: [...box.messages.values()].map((each, index) => ({
-      id: String(Number(query?.startHistoryId ?? 0) + index + 1),
-      messagesAdded: [{ message: { id: each.id, threadId: each.threadId } }],
-    })),
-    historyId: String(100 + box.next),
-  });
+const history: Route = (box, _, { query }) => {
+  const since = Number(query?.startHistoryId ?? 0);
+  // Gmail answers 404 for an id older than what it keeps; here, one from before the mailbox.
+  if (since < HISTORY_FROM) {
+    return notFound();
+  }
+  const kinds = query?.historyTypes === "messageAdded" ? "messagesAdded" : "";
+  const found = box.history.filter(
+    (each) => Number(each.id) > since && (kinds === "" || kinds in each)
+  );
+  const historyId = historyIdOf(box);
+  // Gmail leaves history out when nothing changed.
+  return ok(found.length === 0 ? { historyId } : { history: found, historyId });
+};
 
 const watch: Route = (box) =>
   ok({
     expiration: String(Date.parse("2026-12-15T09:00:00Z")),
-    historyId: String(100 + box.next),
+    historyId: historyIdOf(box),
   });
 
 const ROUTES: Readonly<Record<string, Route>> = {

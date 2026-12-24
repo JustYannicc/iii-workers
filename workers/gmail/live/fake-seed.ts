@@ -15,6 +15,14 @@ export interface Stored {
   snippet: string;
   payload: Record<string, unknown> & { headers: Header[] };
 }
+type Ref = Pick<Stored, "id" | "labelIds" | "threadId">;
+/** One record of the mailbox's history. */
+export interface Happened {
+  id: string;
+  labelsAdded?: { labelIds: string[]; message: Ref }[];
+  labelsRemoved?: { labelIds: string[]; message: Ref }[];
+  messagesAdded?: { message: Ref }[];
+}
 export interface Mailbox {
   settings: Settings;
   messages: Map<string, Stored>;
@@ -22,6 +30,8 @@ export interface Mailbox {
   filters: Map<string, Record<string, unknown>>;
   labels: { id: string; name: string; type: "system" | "user" }[];
   next: number;
+  /** What changed, oldest first, as history.list answers it; ids only grow. */
+  history: Happened[];
 }
 
 export const b64 = (text: string) =>
@@ -113,6 +123,7 @@ export const seed = (account: string): Mailbox => {
     settings: seedSettings(account),
     drafts: new Map(),
     filters: new Map(),
+    history: [],
     labels: [
       { id: "INBOX", name: "INBOX", type: "system" },
       { id: "UNREAD", name: "UNREAD", type: "system" },

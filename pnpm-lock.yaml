@@ -1733,9 +1733,15 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      iii-effect-adapters:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-adapters
       iii-effect-workflow:
         specifier: workspace:*
         version: link:../../packages/iii-effect-workflow
+      iii-sdk:
+        specifier: 0.28.0
+        version: 0.28.0
       linkedom:
         specifier: 0.18.15
         version: 0.18.15
