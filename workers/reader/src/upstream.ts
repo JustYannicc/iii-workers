@@ -30,6 +30,8 @@ export interface Rendered {
   readonly status: number | null;
   readonly url: string;
   readonly html: string;
+  /** The page was longer than the browser hands over; `html` is its beginning. */
+  readonly truncated: boolean;
 }
 
 export interface Converted {
@@ -112,6 +114,10 @@ const converted = (output: {
   pagesWithoutText: output.pages_needing_ocr ?? [],
   text: output.body.text,
 });
+
+/** What the browser worker ends a page with that it cut at its limit. */
+const CUT_BY_BROWSER =
+  "[truncated; narrow with css_selector/selectors or fetch one URL]";
 
 // The answer travels as one message, and base64 adds a third: leave the call room beside the
 // request's own time.
@@ -203,7 +209,6 @@ export const upstreamLive: Layer.Layer<Upstream, never, IIIWorker> =
             call(
               stealth ? stealthyFetch : dynamicFetch,
               {
-                format: "markdown",
                 include_html: true,
                 // Waiting for the network to go quiet takes the whole timeout on any page with
                 // trackers; a fixed pause after load is as good and ten times faster.
@@ -223,8 +228,11 @@ export const upstreamLive: Layer.Layer<Upstream, never, IIIWorker> =
             Effect.flatMap((answer) =>
               typeof answer.html === "string" && answer.html !== ""
                 ? Effect.succeed({
-                    html: answer.html,
+                    html: answer.html.endsWith(CUT_BY_BROWSER)
+                      ? answer.html.slice(0, -CUT_BY_BROWSER.length)
+                      : answer.html,
                     status: answer.status ?? null,
+                    truncated: answer.html.endsWith(CUT_BY_BROWSER),
                     url: answer.url ?? url,
                   })
                 : Effect.fail(

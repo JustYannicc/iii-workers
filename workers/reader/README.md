@@ -107,7 +107,7 @@ One answer returns at most `max_chars` characters (the `maxChars` setting, 60,00
 
 - `kind`: `page`, `pdf`, `document`, `video`, `audio`, `post` or `text`.
 - `url`: where the text came from after redirects. `title`, `author`, `published`, `site`, `language`, `description` and `duration_seconds` where they are known, `null` where they are not. `text` is the content alone: put the title and source around it yourself when you hand it to a model.
-- `warnings`: what limits trust in the text. A transcript made by a speech model or from automatic captions says so here; so does a PDF with pages that are scans, a page with very little on it, and a page the browser could not open.
+- `warnings`: what limits trust in the text. A transcript made by a speech model or from automatic captions says so here; so does a PDF with pages that are scans, a page with very little on it, a page the browser could not open, and one it handed over only in part (it gives at most 64 KB of HTML).
 - `complete`: `false` when part of it is known to be missing. Such a read is answered and not kept.
 - `paywalled`: `true` when the publisher marks the article as not free to read; the text is then only what was shown.
 - `notes`: plain facts about the read, such as its page count or that a browser was used.
@@ -124,7 +124,7 @@ A read that fails does so with `ReadFailed`: a `reason` to branch on, a `message
 | `not_found` | The site says there is nothing there, or the name does not exist. |
 | `refused` | A sign-in page, a bot check, a consent wall, a rate limit or another refusal (HTTP 4xx) that the reader did not get past. A sign-in page is a short page with a password field at a sign-in address (`/login`, `/signin`, `/users/sign_in`, `wp-login.php` and the like) or host (`login.`, `accounts.`, `sso.` and the like), or at such a host under a sign-in title. A title alone, a site's own password box beside a short article, or a short page about signing in is read (in a browser too, when the plain request gave little), and under `minWords` words it carries a warning: that it may need a sign-in, or, when the browser could not open it, that it is likely not whole. |
 | `no_text` | It was opened and holds nothing to read: a scan, a video without speech, a live stream. |
-| `too_large` | Larger than `maxDownloadMb`, or audio longer than the media worker's `maxAudioMinutes`. |
+| `too_large` | Larger than `maxDownloadMb`, a page with no text in the first 64 KB the browser hands over, or audio longer than the media worker's `maxAudioMinutes`. |
 | `timeout` | It did not answer in time. |
 | `unavailable` | A worker the link needs is missing, the media worker among them, or the media worker's container is not held to the internet, which every video and audio read needs where the reader refuses private addresses, its default (`MEDIA_CONTAINER_ARGS`); `reader::status` says which. |
 | `failed` | Anything else, the site's own errors (HTTP 5xx) among them. |

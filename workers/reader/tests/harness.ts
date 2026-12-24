@@ -29,8 +29,9 @@ import { settings } from "../src/settings.ts";
 import type { ReaderSettings } from "../src/settings.ts";
 import { storeInMemory } from "../src/store.ts";
 import { Trouble } from "../src/trouble.ts";
-import { Upstream } from "../src/upstream.ts";
-import type { Fetched, Rendered } from "../src/upstream.ts";
+import { dynamicFetch, stealthyFetch } from "../src/upstream-contracts.ts";
+import { Upstream, upstreamLive } from "../src/upstream.ts";
+import type { Fetched } from "../src/upstream.ts";
 
 export const html = (body: string, head = "", title = "A page") =>
   `<!doctype html><html lang="en"><head><title>${title}</title>${head}</head><body><article><h1>${title}</h1>${body}</article></body></html>`;
@@ -111,6 +112,74 @@ const asWeb = defineFunction({
   output: fetch.output,
 });
 
+/** A page as Chrome has it once its scripts ran, before the browser worker answers with it. */
+interface Drawn {
+  readonly html: string;
+  readonly status: number;
+  readonly url: string;
+}
+
+/** What the browser worker reads of a fetch that decides which fields it answers with. */
+const Asked = Schema.Struct({
+  format: Schema.optionalKey(Schema.String),
+  include_html: Schema.optionalKey(Schema.Boolean),
+  url: Schema.String,
+});
+
+const BROWSER_BUDGET = 65_536;
+const BROWSER_MARKER =
+  "[truncated; narrow with css_selector/selectors or fetch one URL]";
+
+/** A text as the browser worker cuts it to the bytes left: marked, where the marker still fits. */
+const cutTo = (text: string, left: number) => {
+  const bytes = Buffer.from(text, "utf-8");
+  if (bytes.length <= left) {
+    return text;
+  }
+  const marker = left >= BROWSER_MARKER.length ? BROWSER_MARKER : "";
+  // Streaming leaves out a character the cut went through.
+  const kept = new TextDecoder().decode(
+    bytes.subarray(0, left - marker.length),
+    { stream: true }
+  );
+  return `${kept}${marker}`;
+};
+
+/**
+ * The browser worker's answer in its default safe mode: `content` only when a `format` was asked
+ * for, and one budget for both, spent on `content` before `html`.
+ */
+const browserAnswer = (
+  { html: drawn, status, url }: Drawn,
+  { format, include_html: includeHtml }: typeof Asked.Type
+) => {
+  const content =
+    format === "markdown" || format === "text"
+      ? cutTo(drawn.replaceAll(/<[^>]*>/gu, " "), BROWSER_BUDGET)
+      : null;
+  return {
+    cookies: {},
+    encoding: "utf-8",
+    headers: {},
+    status,
+    url,
+    ...(content === null ? {} : { content, format }),
+    ...(includeHtml === true
+      ? {
+          html: cutTo(drawn, BROWSER_BUDGET - Buffer.byteLength(content ?? "")),
+        }
+      : {}),
+  };
+};
+
+const browserFetch = (id: string) =>
+  defineFunction({
+    description: "Stand-in for a fetch of iii's browser worker.",
+    id,
+    input: Asked,
+    output: Schema.Record(Schema.String, Schema.Unknown),
+  });
+
 /** What a test sends as a web::fetch payload: the values web forwards, nulls among them. */
 type Sent =
   | string
@@ -123,7 +192,11 @@ type Sent =
 export interface World {
   /** What a plain request for an address answers; it may fail or take its time. */
   readonly fetch?: (url: string) => Effect.Effect<Answer, Trouble>;
-  readonly render?: (url: string) => Effect.Effect<Rendered, Trouble>;
+  /**
+   * The page the browser worker draws for an address; it may fail. Without it, the browser
+   * worker is not on the engine.
+   */
+  readonly render?: (url: string) => Effect.Effect<Drawn, Trouble>;
   /**
    * What media::transcript answers for a link; it may fail or take its time. Without it, the
    * media worker is not on the engine.
@@ -166,7 +239,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
   const defaults = Schema.decodeUnknownSync(
     Schema.toCodecJson(settings.schema)
   )({});
-  const upstream = Layer.succeed(Upstream, {
+  const standIns: Omit<Upstream["Service"], "render"> = {
     document: () =>
       Effect.succeed({
         pages: null,
@@ -193,11 +266,25 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
         pagesWithoutText: [],
         text: "# A paper\n\nIts text.",
       }),
-    render: ({ url }) => {
-      calls.render += 1;
-      return world.render?.(url) ?? missing("browser");
-    },
-  });
+  };
+  // Pages are asked of the browser by the reader's own code, from the browser worker below.
+  const upstream = Layer.effect(
+    Upstream,
+    Upstream.pipe(Effect.map(({ render }) => ({ ...standIns, render })))
+  ).pipe(Layer.provide(upstreamLive));
+  const { render: draw } = world;
+  const browserTier = (id: string) =>
+    draw === undefined
+      ? Layer.empty
+      : serve(
+          implement(browserFetch(id), (asked) => {
+            calls.render += 1;
+            return draw(asked.url).pipe(
+              Effect.orDie,
+              Effect.map((drawn) => browserAnswer(drawn, asked))
+            );
+          })
+        );
   // The media worker, served on the test engine as the real one is on a real engine.
   const askMedia = world.media;
   const media =
@@ -214,6 +301,8 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
         );
   const layer = Layer.mergeAll(
     media,
+    browserTier(dynamicFetch.id),
+    browserTier(stealthyFetch.id),
     // The reader's door, served on the test engine as web reaches it on a real one.
     serve(
       fetchLive,

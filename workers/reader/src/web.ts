@@ -22,6 +22,8 @@ interface Candidate {
   readonly status: number | null;
   readonly url: string;
   readonly found: Extracted;
+  /** The browser handed over only the beginning of the page. */
+  readonly cutByBrowser: boolean;
 }
 
 const errorStatus = (candidate: Candidate): boolean =>
@@ -39,7 +41,7 @@ const better = (a: Candidate, b: Candidate): Candidate => {
 };
 
 const describe = (candidate: Candidate) =>
-  `HTTP ${candidate.status ?? "?"}, ${candidate.found.words} words${candidate.found.wall === null ? "" : `, behind a ${candidate.found.wall}`}`;
+  `HTTP ${candidate.status ?? "?"}, ${candidate.found.words} words${candidate.found.wall === null ? "" : `, behind a ${candidate.found.wall}`}${candidate.cutByBrowser ? ", cut off" : ""}`;
 
 /** Why the site's answer is not the page, by what it answered. */
 const refusal = (answer: {
@@ -99,12 +101,53 @@ const render = (url: string, stealth: boolean) =>
     }
     const found = yield* extract(rendered.html, rendered.url);
     return {
+      cutByBrowser: rendered.truncated,
       found,
       status: rendered.status,
       url: rendered.url,
       via: "browser",
     } satisfies Candidate;
   });
+
+/** Why a page that was opened gives no text. */
+const wordless = (cut: boolean): Trouble =>
+  cut
+    ? new Trouble({
+        message:
+          "The browser hands over only the first 64 KB of a page, and this one has no text in them.",
+        reason: "too_large",
+      })
+    : new Trouble({
+        message: "The page holds no text the reader could find.",
+        reason: "no_text",
+      });
+
+/** What limits trust in a page's text. */
+const warningsOf = (
+  found: Extracted,
+  read: {
+    readonly browserFailed: boolean;
+    readonly cut: boolean;
+    readonly thin: boolean;
+  }
+): string[] => {
+  const warnings: string[] = [];
+  if (read.cut) {
+    warnings.push("The page was cut off at the 64 KB the browser hands over.");
+  } else if (read.thin) {
+    warnings.push(
+      read.browserFailed
+        ? `Only ${found.words} words came from a plain request, and the browser could not open the page: this is likely not the whole page.`
+        : `Only ${found.words} words were found on the page. It may be this short, or it may need a sign-in or scripts the reader could not run.`
+    );
+  }
+  if (found.paywalled) {
+    warnings.push(
+      "The publisher marks this as not free to read: the text is likely only the part shown before the paywall."
+    );
+  }
+  return warnings;
+};
 
 /** The article of a page: from the plain request, or from the browser when that gave too little. */
 const fromPage = (first: Candidate) =>
@@ -115,6 +158,7 @@ const fromPage = (first: Candidate) =>
 
     let best = first;
     let browserFailed: string | null = null;
+    let browserCut = false;
     if (short(first) && current.useBrowser) {
       for (const stealth of current.stealth ? [false, true] : [false]) {
         if (!short(best)) {
@@ -128,6 +172,7 @@ const fromPage = (first: Candidate) =>
         if (Result.isSuccess(tried)) {
           best = better(best, tried.success);
           browserFailed = null;
+          browserCut = tried.success.cutByBrowser;
         } else if (tried.failure.reason === "blocked_address") {
           return yield* tried.failure;
         } else {
@@ -147,36 +192,18 @@ const fromPage = (first: Candidate) =>
         wall: best.found.wall,
       });
     }
-    if (found.words === 0) {
-      return yield* new Trouble({
-        message: "The page holds no text the reader could find.",
-        reason: "no_text",
-      });
-    }
     const thin = found.words < current.minWords;
-    const warnings = [
-      ...(thin && browserFailed !== null
-        ? [
-            `Only ${found.words} words came from a plain request, and the browser could not open the page: this is likely not the whole page.`,
-          ]
-        : []),
-      ...(thin && browserFailed === null
-        ? [
-            `Only ${found.words} words were found on the page. It may be this short, or it may need a sign-in or scripts the reader could not run.`,
-          ]
-        : []),
-      ...(found.paywalled
-        ? [
-            "The publisher marks this as not free to read: the text is likely only the part shown before the paywall.",
-          ]
-        : []),
-    ];
+    // Few words from the request count as cut too, when the browser had more than it handed over.
+    const cut = best.cutByBrowser || (thin && browserCut);
+    if (found.words === 0) {
+      return yield* wordless(cut);
+    }
     return {
       found,
       reading: {
         ...plainReading("page", best.url, found.markdown),
         author: found.author,
-        complete: !(thin && browserFailed !== null),
+        complete: !(cut || (thin && browserFailed !== null)),
         description: found.description,
         language: found.language,
         notes: best.via === "browser" ? ["Read in a browser."] : [],
@@ -184,7 +211,11 @@ const fromPage = (first: Candidate) =>
         published: found.published,
         site: found.site,
         title: found.title,
-        warnings,
+        warnings: warningsOf(found, {
+          browserFailed: browserFailed !== null,
+          cut,
+          thin,
+        }),
       } satisfies Reading,
     };
   });
@@ -278,6 +309,7 @@ export const readWeb = (url: URL) =>
     yield* setKind("page");
     const found = yield* extract(body, fetched.url);
     const page = yield* fromPage({
+      cutByBrowser: false,
       found,
       status: fetched.status,
       url: fetched.url,
