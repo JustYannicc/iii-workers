@@ -172,3 +172,5 @@ try {
   await page.shutdown();
   await probe.shutdown();
 }
+// The SDK keeps the process alive after both workers are gone; what failed has thrown by here.
+process.exit(0);
