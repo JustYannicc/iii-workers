@@ -9,7 +9,7 @@ import { plain } from "../../../connect/src/steps-words.ts";
 import { accounts, cancel, chats, forget, step } from "../../src/contracts.ts";
 import { networkOf } from "../../src/networks/index.ts";
 import { selfOf } from "../../src/portals.ts";
-import { signInsHeld } from "../../src/sign-in-registry.ts";
+import { signInFor, signInsHeld } from "../../src/sign-in-registry.ts";
 import { keptAccounts } from "../../src/sign-in-state.ts";
 import { GROUP, ROOM, USER } from "../homeserver.ts";
 import { BRIDGE_SECRET, world } from "../world.ts";
@@ -306,12 +306,15 @@ const stop = async (
   assert.ok(answer._tag === "Success");
 };
 
-/** Whether a sign-in is being let go of, waiting for what is on its way. */
-const lettingGo = () =>
-  signInsHeld().some(
-    ({ hurry, service: row, waiting }) =>
-      row === service && hurry !== undefined && waiting === undefined
-  );
+/** Tells whether this very sign-in, held now, is being let go of and waits for what is on its way. */
+const watching = ({ sign_in_id }: { readonly sign_in_id: string }) => {
+  const sign = signInFor(sign_in_id);
+  assert.ok(sign);
+  return () =>
+    signInsHeld().includes(sign) &&
+    sign.hurry !== undefined &&
+    sign.waiting === undefined;
+};
 
 /** Nothing is left open at Telegram or at the bridge. */
 const nothingLeft = async ({
@@ -379,6 +382,7 @@ test("asking for a code just after the phone confirmed waits a moment for that s
   const sign = await start("home");
   await advance(sign);
   bridge.confirm(first);
+  const lettingGo = watching(sign);
   const switching = advance({ ...sign, input: { use: "code" } });
   // The bridge says so only once the worker lets go of the QR code, and waits for it.
   await vi.waitFor(() => {
@@ -395,6 +399,7 @@ test("Cancel while the code asked for instead still waits for the confirmed phon
   const sign = await start("home");
   await advance(sign);
   bridge.confirm(first);
+  const lettingGo = watching(sign);
   const switching = advance({ ...sign, input: { use: "code" } });
   await vi.waitFor(() => {
     assert.ok(lettingGo());
