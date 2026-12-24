@@ -95,10 +95,12 @@ const forwardingRefused = (
   to: string | undefined,
   kept: keyof typeof KEPT | undefined
 ) => {
-  if (kept === "dispositionUnspecified") {
-    return "it leaves open what becomes of the mail here";
+  if (isOn && (to ?? "") === "") {
+    return "it does not say to whom; give emailAddress";
   }
-  return isOn && (to ?? "") === "" ? "it does not say to whom" : undefined;
+  return kept === "dispositionUnspecified" || (isOn && kept === undefined)
+    ? "it does not say what becomes of the mail here; give disposition as leaveInInbox, markRead, archive or trash"
+    : undefined;
 };
 
 export const forwardAllLine = (
@@ -122,14 +124,8 @@ export const forwardAllLine = (
     const kept =
       input.disposition === undefined ? undefined : KEPT[input.disposition];
     return input.enabled === true
-      ? listing(
-          `FORWARD ALL new mail but spam${to}`,
-          kept ?? "what becomes of it here not said"
-        )
-      : listing(
-          `Stop forwarding all new mail${to}. Filters that forward still do`,
-          kept !== undefined && `set for later: ${kept}`
-        );
+      ? listing(`FORWARD ALL new mail but spam${to}`, kept)
+      : `Stop forwarding all new mail${to}. Filters that forward go on forwarding now${kept === undefined ? "" : `. Kept as the setting for when it is on: ${kept}`}`;
   },
 });
 

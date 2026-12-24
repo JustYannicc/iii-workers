@@ -362,14 +362,12 @@ const cases: readonly Case[] = [
   fields(
     contracts.importMessage,
     contracts.describeImportMessage,
-    { raw: rawOf(`${RAW}Hello`) },
+    { internal_date_source: "receivedTime", raw: rawOf(`${RAW}Hello`) },
     { raw: rawOf(`${RAW}${TEXT}`) },
     {
       account,
-      internal_date_source: [
-        { internal_date_source: "dateHeader" },
-        { internal_date_source: "receivedTime" },
-      ],
+      // Without one it is dated as with this: tests/google-says.test.ts.
+      internal_date_source: [{ internal_date_source: "dateHeader" }],
       labels: [{ labels: ["INBOX", "Receipts"] }],
       never_mark_spam: [{ never_mark_spam: true }, { never_mark_spam: false }],
       process_for_calendar: [
@@ -512,13 +510,16 @@ const cases: readonly Case[] = [
   fields(
     contracts.updateAutoForwarding,
     contracts.describeUpdateAutoForwarding,
-    { emailAddress: "cy@example.com", enabled: true },
+    {
+      disposition: "leaveInInbox",
+      emailAddress: "cy@example.com",
+      enabled: true,
+    },
     {},
     {
       account,
       disposition: [
         { disposition: "archive" },
-        { disposition: "leaveInInbox" },
         { disposition: "markRead" },
         { disposition: "trash" },
       ],
