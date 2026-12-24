@@ -1636,6 +1636,11 @@ export const keyNeverWorked = (
   record: Pick<AccountRecord, "identity" | "key_worked_at">
 ) => unnamedIdentity(record) && record.key_worked_at === undefined;
 
+/** Whether nothing ever showed that a key works: no request, and no check. */
+export const neverShown = (
+  record: Pick<AccountRecord, "identity" | "key_worked_at" | "proved_at">
+) => keyNeverWorked(record) && record.proved_at === undefined;
+
 /** A request may finish after the same secret reference was linked again. */
 export const sameKey = (current: AccountRecord, checked: AccountRecord) =>
   current.secret === checked.secret &&
@@ -1700,11 +1705,19 @@ export const workedNow = (
  * unless its last check failed, and only while the credential is still the one used. A write that
  * fails is said and leaves the request's answer as it is: the next request tries again.
  */
-export const keyWorked = (service: Service, record: AccountRecord) =>
+export const keyWorked = (
+  service: Service,
+  record: AccountRecord,
+  /**
+   * Whether it went where the key is looked at. Any other address may answer without looking, so
+   * for a key nothing ever showed to work it neither shows that nor takes a refusal back.
+   */
+  looked = true
+) =>
   now.pipe(
     Effect.flatMap((at) =>
       saysMore(service, record, at)
-        ? noteWorked(service, record, at)
+        ? noteWorked(service, record, at, looked)
         : Effect.void
     )
   );
@@ -1718,12 +1731,18 @@ const overruledBy = (
     ? { overruled_at: at }
     : {};
 
-const noteWorked = (service: Service, record: AccountRecord, at: string) =>
+const noteWorked = (
+  service: Service,
+  record: AccountRecord,
+  at: string,
+  looked: boolean
+) =>
   Effect.gen(function* keyWorkedAt() {
     const changed = yield* modifyAccount(record, (current) =>
       current.status === "connected" &&
       sameKey(current, record) &&
       credentialOf(current) === credentialOf(record) &&
+      (looked || !neverShown(current)) &&
       saysMore(service, current, at)
         ? Option.some(
             // For a check that did not go through, it stands in: the next is a whole round away.
