@@ -1,6 +1,14 @@
 // The functions written by hand that ask, each as the generated one beside it does: the same
 // events mail the same people. Whoever reads a comment or a file is said first.
-import { richText, textAt, valueAt, whole, words, quoted } from "atlassian";
+import {
+  richText,
+  textAt,
+  textsAt,
+  valueAt,
+  whole,
+  words,
+  quoted,
+} from "atlassian";
 import type { Asks, Given, LineOf } from "atlassian";
 
 import {
@@ -16,7 +24,15 @@ import { asks } from "../names/reads.ts";
 import type { Fails, Needs, Site } from "../names/reads.ts";
 import { requestFields, wrongFields } from "../shows/fields.ts";
 import { files } from "../shows/files.ts";
-import { readBy, theRequest, theType } from "./requests.ts";
+import {
+  INTO_DESK_WHY,
+  intoDesk,
+  NEW_CUSTOMER_WHY,
+  newCustomer,
+  readBy,
+  theRequest,
+  theType,
+} from "./requests.ts";
 
 type DeskAsks = Asks<Site, Fails, Needs>;
 
@@ -71,6 +87,30 @@ export const transitionRequestMark: DeskAsks = {
   }),
   mark: "sends",
   why: "The customer may be mailed, and automation can start from it.",
+};
+
+export const createCustomerMark: DeskAsks = {
+  asks: asks({
+    said: ["display_name", "email"],
+    says: ({ text }) => newCustomer(text("email"), text("display_name")),
+  }),
+  mark: "sends",
+  why: NEW_CUSTOMER_WHY,
+};
+
+export const addCustomersMark: DeskAsks = {
+  asks: asks({
+    names: { desk: deskName("service_desk_id") },
+    people: ["account_ids"],
+    said: ["account_ids", "service_desk_id"],
+    says: ({ given, holder, name }) =>
+      intoDesk(
+        textsAt(given, "account_ids").map(holder).join(", "),
+        name("desk")
+      ),
+  }),
+  mark: "sends",
+  why: INTO_DESK_WHY,
 };
 
 export const createCommentMark: DeskAsks = {

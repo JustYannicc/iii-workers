@@ -13,6 +13,7 @@ import { addAttachmentsLive, downloadAttachmentLive } from "./attachments.ts";
 import { BY_HAND } from "./by-hand.ts";
 import { createCommentLive, listCommentsLive } from "./comments.ts";
 import { listSites } from "./contracts/requests.ts";
+import { addCustomersLive, createCustomerLive } from "./customers.ts";
 import {
   listRequestFieldsLive,
   listRequestTypesLive,
@@ -54,6 +55,8 @@ export const implementations = [
   transitionRequestLive,
   listApprovalsLive,
   answerApprovalLive,
+  createCustomerLive,
+  addCustomersLive,
   searchAssetsLive,
   addAttachmentsLive,
   downloadAttachmentLive,

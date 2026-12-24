@@ -82,9 +82,52 @@ export const statusNow = (field: string) =>
     ["currentStatus"]
   );
 
+const MAILS_UNSAID = "Atlassian does not say whether they are mailed";
+/** What an account made for an address lets its owner do, by the desks' own settings. */
+export const newCustomer = (email: string, called: string) =>
+  `Make ${whole(email)} a customer of the WHOLE SITE, called ${whole(called)}. They get an account, and can use every desk that is open to anyone with one. ${MAILS_UNSAID}`;
+/** People let into a desk, by their names and the ends of their ids. */
+export const intoDesk = (who: string, desk: string) =>
+  `Make ${who} a customer of the desk ${whole(desk)}. They see it from then on and can raise requests there. ${MAILS_UNSAID}`;
+export const NEW_CUSTOMER_WHY =
+  "Somebody gets an account on the site, and may be mailed about it.";
+export const INTO_DESK_WHY =
+  "They see a desk they may not have seen before, and may be mailed about it.";
+const ONLY_THE_CODE =
+  "it only changes the code Atlassian answers when they are there already";
+
 const MAILED = "They are mailed, and see the request from then on";
 
 export const requests: DeskMarks = {
+  "api::add-customers": {
+    asks: asks({
+      names: { desk: deskName() },
+      people: ["body.accountIds"],
+      said: ["body.accountIds", "serviceDeskId"],
+      says: (call) => intoDesk(people(call), call.name("desk")),
+    }),
+    mark: "sends",
+    refusedFor: somebody,
+    why: INTO_DESK_WHY,
+    without: { "body.usernames": CLOSED_NAMES },
+  },
+  "api::create-customer": {
+    asks: asks({
+      said: ["body.displayName", "body.email"],
+      says: ({ text }) =>
+        newCustomer(text("body.email"), text("body.displayName")),
+    }),
+    mark: "sends",
+    refusedFor: (given) =>
+      lacks("body.email", "has to be the address")(given) ??
+      lacks("body.displayName", "has to be their name")(given),
+    why: NEW_CUSTOMER_WHY,
+    without: {
+      "body.fullName":
+        "Atlassian took it out of use; body.displayName is the name",
+      strictConflictStatusCode: ONLY_THE_CODE,
+    },
+  },
   "api::add-request-participants": {
     asks: asks({
       names: { request: requestSummary() },
@@ -187,8 +230,7 @@ export const requests: DeskMarks = {
     refusedFor: lacks("body.email", "has to be the address"),
     why: "Atlassian mails them an invitation.",
     without: {
-      strictConflictStatusCode:
-        "it only changes the code Atlassian answers when they are there already",
+      strictConflictStatusCode: ONLY_THE_CODE,
     },
   },
   "api::perform-customer-transition": {

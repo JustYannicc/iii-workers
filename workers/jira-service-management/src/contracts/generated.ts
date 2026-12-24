@@ -9,6 +9,11 @@ export const apiGetAssetsWorkspaces = contractOf(
   "jira-service-management::api::get-assets-workspaces"
 );
 
+/** POST /rest/servicedeskapi/customer */
+export const apiCreateCustomer = contractOf(
+  "jira-service-management::api::create-customer"
+);
+
 /** PUT /rest/servicedeskapi/customer/user/{accountId}/revoke-portal-only-access */
 export const apiRevokePortalOnlyAccessForUser = contractOf(
   "jira-service-management::api::revoke-portal-only-access-for-user"
@@ -255,6 +260,11 @@ export const apiAttachTemporaryFile = contractOf(
 /** GET /rest/servicedeskapi/servicedesk/{serviceDeskId}/customer (experimental) */
 export const apiGetCustomers = contractOf(
   "jira-service-management::api::get-customers"
+);
+
+/** POST /rest/servicedeskapi/servicedesk/{serviceDeskId}/customer */
+export const apiAddCustomers = contractOf(
+  "jira-service-management::api::add-customers"
 );
 
 /** DELETE /rest/servicedeskapi/servicedesk/{serviceDeskId}/customer (experimental) */
@@ -1884,6 +1894,9 @@ export const opsGetStakeholderCommsAssignmentsByStakeholderV2 = contractOf(
   "jira-service-management::ops::get-stakeholder-comms-assignments-by-stakeholder-v2"
 );
 
+export const describeApiAddCustomers = lineOf(
+  "jira-service-management::api::add-customers::describe"
+);
 export const describeApiAddOrganization = lineOf(
   "jira-service-management::api::add-organization::describe"
 );
@@ -1895,6 +1908,9 @@ export const describeApiAddUsersToOrganization = lineOf(
 );
 export const describeApiAnswerApproval = lineOf(
   "jira-service-management::api::answer-approval::describe"
+);
+export const describeApiCreateCustomer = lineOf(
+  "jira-service-management::api::create-customer::describe"
 );
 export const describeApiCreateCustomerRequest = lineOf(
   "jira-service-management::api::create-customer-request::describe"

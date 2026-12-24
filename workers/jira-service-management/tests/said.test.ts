@@ -354,3 +354,24 @@ test("whatever puts a new value in place of an old one hands the old one back", 
     []
   );
 });
+
+test("a new customer and one let into a desk may be mailed, and the line says that Atlassian does not say", () => {
+  assert.equal(
+    lineOf("api::create-customer", {
+      body: { displayName: "Grace Hopper", email: "grace@example.com" },
+    }),
+    'Make "grace@example.com" a customer of the WHOLE SITE, called "Grace Hopper". They get an account, and can use every desk that is open to anyone with one. Atlassian does not say whether they are mailed. As default account'
+  );
+  assert.equal(
+    lineOf("api::add-customers", {
+      body: { accountIds: ["u-2"] },
+      names: { desk: "Help desk", people: ["Bentley Cook"] },
+      serviceDeskId: "1",
+    }),
+    'Make "Bentley Cook" (id u-2) a customer of the desk "Help desk". They see it from then on and can raise requests there. Atlassian does not say whether they are mailed. As default account'
+  );
+  isRefused(
+    lineOf("api::create-customer", { body: { email: "grace@example.com" } }),
+    /body\.displayName has to be their name/u
+  );
+});

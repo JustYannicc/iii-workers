@@ -29,7 +29,6 @@ import {
   opsGetJecChannel,
   opsGetOnCalls,
   opsListStakeholderCommsStakeholders,
-  addCustomers,
   apiAddRequestParticipants,
   apiAttachTemporaryFile,
   apiCreateCommentWithAttachment,
@@ -38,7 +37,6 @@ import {
   apiGetQueues,
   apiGetSlaInformation,
   createCannedResponse,
-  createCustomer,
   createQueue,
   downloadAttachment,
   getReport,
@@ -68,7 +66,7 @@ test("every operation of the three documents is served, under its own segment", 
     functions.contracts.length,
     TABLES.reduce((sum, table) => sum + table.operations.length, 0)
   );
-  assert.equal(functions.contracts.length, 71 + 64 + 248);
+  assert.equal(functions.contracts.length, 73 + 64 + 248);
   const segments = new Set(
     functions.contracts.map(({ id }) => String(id.split("::")[1]))
   );
@@ -483,16 +481,6 @@ test("what needs another route fails with NotOffered, naming the route", async (
     }),
     call(listAutomationRules, site),
     call(setAutomationRule, { enabled: false, rule_id: "r-1", ...site }),
-    call(createCustomer, {
-      display_name: "Grace",
-      email: "grace@example.com",
-      ...site,
-    }),
-    call(addCustomers, {
-      account_ids: ["557058:customer-2"],
-      service_desk_id: "1",
-      ...site,
-    }),
   ];
   const before = sent.length;
   const results = await Promise.all(refusals.map(run));

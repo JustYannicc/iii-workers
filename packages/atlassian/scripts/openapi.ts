@@ -678,7 +678,10 @@ const build = (source: Source, document: string) => {
     parameters: isNode(components.parameters) ? components.parameters : {},
     refs: new Set<string>(),
   };
-  const excluded = new Set(source.excluded.map((each) => each.operationId));
+  // By its address: an internal one can share the operation id of the public one beside it.
+  const excluded = new Set(
+    source.excluded.map((each) => `${each.method} ${each.path}`)
+  );
   const kinds = {
     queries: new Set(source.queries),
     writes: new Set(source.writes),
@@ -695,7 +698,7 @@ const build = (source: Source, document: string) => {
       if (
         !isNode(op) ||
         typeof op.operationId !== "string" ||
-        excluded.has(op.operationId)
+        excluded.has(`${method.toUpperCase()} ${path}`)
       ) {
         continue;
       }
