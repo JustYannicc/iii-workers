@@ -397,6 +397,44 @@ test("labels Google does not name are taken off only when the person read that",
   assert.equal(changes.length, 1);
 });
 
+test("a label is taken off a calendar with many, those that stay by their number", async () => {
+  const many = Array.from({ length: 60 }, (_, count) => ({
+    backgroundColor: "#ff0000",
+    id: `l${count}`,
+    name: `A label with a long name, number ${count}`,
+  }));
+  const google = there({
+    answers: CALENDAR,
+    calendar: { ...CALENDAR, labelProperties: { eventLabels: many } },
+  });
+  const input = {
+    calendar_id: TEAM_ID,
+    calendar_name: "Team",
+    event_labels: many.slice(1).map(({ id }) => ({ id })),
+    labels_gone: ["A label with a long name, number 0"],
+    public_calendar: false,
+  };
+  assert.match(
+    await lineOf(describeUpdateCalendarAny, input),
+    /TAKE the label "A label with a long name, number 0" off every event, labels then: 59 as they are\./u
+  );
+  const { changes } = await allowed(updateAnyCalendar, input, google);
+  assert.equal(changes.length, 1);
+  const renamed = { color: "#ff0000", id: "l1", name: "Trip" };
+  const { failure } = await allowed(
+    updateAnyCalendar,
+    {
+      ...input,
+      event_labels: [
+        ...input.event_labels.slice(1),
+        { ...renamed, name_now: "Client" },
+      ],
+    },
+    google
+  );
+  assert.equal(at(failure, "reason"), "other_labels");
+});
+
 const known = {
   calendar_id: TEAM_ID,
   calendar_name: "Team",

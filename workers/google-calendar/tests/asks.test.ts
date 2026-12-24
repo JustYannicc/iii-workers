@@ -140,7 +140,7 @@ const cases: readonly Case[] = [
     },
     there(),
     `POST ${TEAM}/events`,
-    'Create the event "Plants", 2026-12-10 11:00 to 12:00 (America/Chicago), calendar "Team", inviting "bo@example.com", inviting as optional "cy@example.com", place "Garden". Google mails guests not on Google Calendar. As account "work"'
+    'Create the event "Plants", 2026-12-10 11:00 to 12:00 (America/Chicago), calendar "Team" (id c_team1), inviting "bo@example.com", inviting as optional "cy@example.com", place "Garden". Google mails guests not on Google Calendar. As account "work"'
   ),
   asking(
     updateAnyEvent,
@@ -155,7 +155,7 @@ const cases: readonly Case[] = [
     },
     there({ event: MET }),
     `PATCH ${TEAM}/events/e1`,
-    'Change the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests: invite "di@example.com", TAKE OFF "Bo@example.com", place "Garden". Google mails the guests. As account "work"'
+    'Change the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), with its 2 guests: invite "di@example.com", TAKE OFF "Bo@example.com", place "Garden". Google mails the guests. As account "work"'
   ),
   asking(
     deleteAnyEvent,
@@ -163,7 +163,7 @@ const cases: readonly Case[] = [
     { ...met, status_now: null },
     there({ event: MET }),
     `DELETE ${TEAM}/events/e1`,
-    'Delete the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests: it goes for them too. The bin keeps it 30 days, maybe not all of it. Google mails guests not on Google Calendar. As account "work"'
+    'Delete the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), with its 2 guests: it goes for them too. The bin keeps it 30 days, maybe not all of it. Google mails guests not on Google Calendar. As account "work"'
   ),
   asking(
     moveAnyEvent,
@@ -178,7 +178,7 @@ const cases: readonly Case[] = [
     },
     there({ event: MET }),
     `POST ${TEAM}/events/e1/move`,
-    'Move the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests, to the calendar "Team". Those who see only the first LOSE sight of it, those of the second then see it. No mails, but guests see it. As account "work"'
+    'Move "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), 2 guests, to calendar "Team" (id …_garden1). Its viewers LOSE it, new ones see it. No mails, but guests see it. As account "work"'
   ),
   asking(
     duplicateAnyEvent,
@@ -186,7 +186,7 @@ const cases: readonly Case[] = [
     { ...met, ...when, public_destination: false, public_details: false },
     there({ event: MET }),
     `POST ${TEAM}/events`,
-    'Copy the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests, into the same calendar, 2026-12-10 11:00 to 12:00 (America/Chicago), INVITING them. Google mails guests not on Google Calendar. As account "work"'
+    'Copy the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), with its 2 guests, into the same calendar, 2026-12-10 11:00 to 12:00 (America/Chicago), INVITING them. Google mails guests not on Google Calendar. As account "work"'
   ),
   asking(
     respond,
@@ -194,7 +194,7 @@ const cases: readonly Case[] = [
     { ...invited, comment: "Will be late", response: "accepted" },
     there({ event: INVITED }),
     `PATCH ${TEAM}/events/e1`,
-    'Answer YES to the event "Plants" by "bo@example.com", 2026-12-09 10:00 UTC-6, calendar "Team", with its 1 guest, with the note "Will be late". The organizer is told. Google mails only guests not on Google Calendar. As account "work"'
+    'Answer YES to the event "Plants" by "bo@example.com", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), with its 1 guest, with the note "Will be late". The organizer is told. Google mails only guests not on Google Calendar. As account "work"'
   ),
   asking(
     quickAdd,
@@ -202,7 +202,7 @@ const cases: readonly Case[] = [
     { ...team, public_calendar: false, text: "Lunch with Bo tomorrow 12:30" },
     there(),
     `POST ${TEAM}/events/quickAdd`,
-    'Make an event from "Lunch with Bo tomorrow 12:30", calendar "Team". Google INVITES whoever it reads as a guest. Google mails only guests not on Google Calendar. As account "work"'
+    'Make an event from "Lunch with Bo tomorrow 12:30", calendar "Team" (id c_team1). Google INVITES whoever it reads as a guest. Google mails only guests not on Google Calendar. As account "work"'
   ),
   asking(
     createOutOfOffice,
@@ -216,7 +216,7 @@ const cases: readonly Case[] = [
     },
     there(),
     `POST ${PRIMARY}/events`,
-    'Say "Out of office", 2026-12-10 11:00 to 12:00 (America/Chicago), on the person\'s own calendar, to all who see it. DECLINES all invitations then, accepted ones too, noting "Away"; organizers are told. As account "work"'
+    'Say "Out of office", 2026-12-10 11:00 to 12:00 (America/Chicago), on the person\'s primary calendar, to all who see it. DECLINES all invitations then, accepted ones too, noting "Away"; organizers are told. As account "work"'
   ),
   asking(
     createDecliningFocusTime,
@@ -224,7 +224,7 @@ const cases: readonly Case[] = [
     { account: "work", ...when, auto_decline: "new", public_calendar: false },
     there(),
     `POST ${PRIMARY}/events`,
-    'Block "Focus time", 2026-12-10 11:00 to 12:00 (America/Chicago), on the person\'s own calendar. DECLINES new invitations then; organizers are told. As account "work"'
+    'Block "Focus time", 2026-12-10 11:00 to 12:00 (America/Chicago), on the person\'s primary calendar. DECLINES new invitations then; organizers are told. As account "work"'
   ),
   asking(
     setWorkingLocation,
@@ -246,14 +246,16 @@ const cases: readonly Case[] = [
     describeUpdateCalendarAny,
     {
       ...team,
-      event_labels: [{ color: "#00ff00", id: "l2" }],
+      event_labels: [
+        { color: "#00ff00", id: "l2", name: "Trip", name_now: null },
+      ],
       labels_gone: ["Client"],
       public_calendar: false,
       summary: "Ours",
     },
     there({ answers: CALENDAR }),
     `PATCH ${TEAM}`,
-    'Change the calendar "Team" (id c_team1), for everyone who has it: call it "Ours", TAKE the label "Client" off every event, then 1 label, "#00ff00". As account "work"'
+    'Change the calendar "Team" (id c_team1), for everyone who has it: call it "Ours", TAKE the label "Client" off every event, labels then: one without a name becomes "Trip" #00ff00. As account "work"'
   ),
   asking(
     deleteCalendar,
@@ -273,7 +275,7 @@ const cases: readonly Case[] = [
     },
     there(),
     `POST ${PRIMARY}/clear`,
-    'Delete EVERY event of the account\'s own calendar, "Team" of "ada@example.com", FOR GOOD, those with guests too. As account "work"'
+    'Delete EVERY event of the account\'s primary calendar, "Team" of "ada@example.com", FOR GOOD, those with guests too. As account "work"'
   ),
   asking(
     transferCalendar,

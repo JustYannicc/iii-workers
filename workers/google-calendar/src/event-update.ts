@@ -114,21 +114,21 @@ const zonesAlone = Effect.fnUntraced(function* zonesAlone(
   const zone = added
     ? yield* calendarZone(input.account, input.calendar_id ?? PRIMARY)
     : input.time_zone;
-  // With one time given, time_zone is that time's.
-  const both = isAlone ? zone : undefined;
-  const { end_time_zone = both } = input;
-  if (
-    isAlone &&
-    current.start?.date !== undefined &&
-    [both, end_time_zone].some(isNamedZone)
-  ) {
+  // With one time given, time_zone is that time's, unless the end has a zone of its own.
+  const ofStart =
+    input.start === undefined && (isAlone || input.end_time_zone !== undefined)
+      ? zone
+      : undefined;
+  const { end_time_zone = isAlone ? zone : undefined } = input;
+  const ofEnd = input.end === undefined ? end_time_zone : undefined;
+  if (current.start?.date !== undefined && [ofStart, ofEnd].some(isNamedZone)) {
     return yield* new BadTimes({
       reason: "a whole day has no time zone: give start and end as times too",
     });
   }
   return {
-    end: end_time_zone === undefined ? undefined : { timeZone: end_time_zone },
-    start: both === undefined ? undefined : { timeZone: both },
+    end: ofEnd === undefined ? undefined : { timeZone: ofEnd },
+    start: ofStart === undefined ? undefined : { timeZone: ofStart },
   };
 });
 

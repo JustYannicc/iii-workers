@@ -2,6 +2,7 @@
 // event's when, what and where need; alarms are skipped, and changed occurrences are named, not
 // imported. Writing is in ics-write.ts.
 import { ianaZone } from "./ics-zones.ts";
+import { isRealTime } from "./shapes.ts";
 
 /** One event read from an .ics file, as Google's import takes it. */
 export interface IcsEvent {
@@ -93,6 +94,11 @@ type Time =
 
 /** A DTSTART or DTEND as Google's start or end; floating when it names no zone. */
 const timeOf = (property: Property): Time => {
+  if (!isRealTime(property.value)) {
+    return {
+      reason: `${property.name} ${property.value} is not a date or a time`,
+    };
+  }
   const day = DATE.exec(property.value)?.groups;
   if (day !== undefined) {
     return { floating: false, time: { date: `${day.y}-${day.m}-${day.d}` } };

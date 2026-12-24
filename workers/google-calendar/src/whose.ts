@@ -13,28 +13,20 @@ const MADE = "@group.calendar.google.com";
 /** Whether the address is that of a calendar made beside people's own, which is no person's day. */
 export const isMade = (calendarId: string) => calendarId.endsWith(MADE);
 
-/**
- * A calendar by its name, whole, since another may begin the same; and by its address where that is
- * a person's, or anything else nobody can tell from a person's.
- */
-export const calendarCalled = (name: string, id: string = PRIMARY) =>
-  id === PRIMARY || isMade(id) || id === name
-    ? whole(name)
-    : `${whole(name)} of ${whole(id)}`;
-
 /** How much of a made calendar's address tells it from another: the end, since many begin alike. */
 const TELLING = 8;
 
 /**
- * The same where the calendar itself is changed, shared or deleted: two may have one name, so a made
- * one comes with the end of its id, as its settings in Google Calendar show it.
+ * A calendar by its name, whole. Two may have one name, so a made one comes with the end of its id,
+ * as its settings in Google Calendar show it, and any other with its address: a person's, or one
+ * nobody can tell from a person's. The account's own, when the call names no calendar, comes alone.
  */
-export const calendarItself = (name: string, id: string = PRIMARY) => {
-  if (id === PRIMARY) {
-    return `${whole(name)}, the account's own`;
+export const calendarCalled = (name: string, id: string = PRIMARY) => {
+  if (id === PRIMARY || id === name) {
+    return whole(name);
   }
   if (!isMade(id)) {
-    return calendarCalled(name, id);
+    return `${whole(name)} of ${whole(id)}`;
   }
   const own = id.slice(0, -MADE.length);
   return `${whole(name)} (id ${own.length > TELLING ? `…${own.slice(-TELLING)}` : own})`;

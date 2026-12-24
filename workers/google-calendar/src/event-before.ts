@@ -31,8 +31,7 @@ const lookNow = ({ colorId, eventLabelId = "" }: GoogleEvent, input: Input) => {
     return {};
   }
   return given({
-    color_id:
-      colorId ?? when(input.color_id !== undefined && eventLabelId === "", ""),
+    color_id: colorId ?? when(input.color_id !== undefined, ""),
     label_id: when(
       input.label_id !== undefined || eventLabelId !== "",
       eventLabelId

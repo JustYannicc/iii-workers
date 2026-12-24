@@ -24,14 +24,15 @@ import {
   notOffered,
   notOfferedSend,
 } from "./common.ts";
-import { Email, Event, EventTime, TimeZone } from "./shapes.ts";
+import { Email, Event, EventTime, isReal, TimeZone } from "./shapes.ts";
 
 const eventId = Id.annotate({ description: "The event's id." });
 const Minutes = Schema.Int.check(
   Schema.isBetween({ maximum: 1440, minimum: 1 })
 );
 export const Day = Schema.String.check(
-  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u),
+  isReal
 );
 
 export const restoreEvent = defineFunction({

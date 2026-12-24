@@ -96,30 +96,37 @@ interface About {
   readonly summary?: string;
   readonly description?: string;
   readonly location?: string;
-  readonly time_zone?: string;
+  readonly time_zone?: string | null;
   readonly working_hours?: typeof WorkingHours.Type;
   readonly event_labels?: readonly {
+    readonly color?: string;
     readonly id?: string;
     readonly name?: string;
-    readonly color: string;
+    readonly name_now?: string | null;
   }[];
 }
 
-const aboutOf = (input: About) =>
+type Labels = NonNullable<
+  NonNullable<(typeof GoogleCalendar.Type)["labelProperties"]>["eventLabels"]
+>;
+
+/** The labels as Google takes them, one kept by its id alone as the calendar has it now. */
+const labelsSent = (asked: NonNullable<About["event_labels"]>, now: Labels) => {
+  const kept = new Map(now.map((each) => [each.id, each]));
+  return asked.map(({ color, id = "", name }) =>
+    color === undefined
+      ? kept.get(id)
+      : given({ backgroundColor: color, id: id === "" ? undefined : id, name })
+  );
+};
+
+const aboutOf = (input: About, now: Labels = []) =>
   given({
     description: input.description,
     labelProperties:
       input.event_labels === undefined
         ? undefined
-        : {
-            eventLabels: input.event_labels.map((each) =>
-              given({
-                backgroundColor: each.color,
-                id: each.id,
-                name: each.name,
-              })
-            ),
-          },
+        : { eventLabels: labelsSent(input.event_labels, now) },
     location: input.location,
     summary: input.summary,
     timeZone: input.time_zone,
@@ -186,6 +193,17 @@ const labelsGone = (calendar: Now, { event_labels }: About) => {
   );
 };
 
+/** Whether every label named by an id is there, and called now as the call says it is. */
+const labelsAreAsSaid = (calendar: Now, { event_labels = [] }: About) =>
+  event_labels.every(({ id, name_now }) => {
+    const now = labelsOf(calendar).find((each) => each.id === id);
+    return (
+      id === undefined ||
+      (now !== undefined &&
+        (name_now === undefined || name_now === (now.name ?? null)))
+    );
+  });
+
 /** What the change replaces of the calendar; nothing for a field it does not give. */
 const replaced = (calendar: Now, input: About) =>
   given({
@@ -201,18 +219,19 @@ const replaced = (calendar: Now, input: About) =>
     ),
     location: when(input.location !== undefined, calendar.location ?? ""),
     summary: when(input.summary !== undefined, calendar.summary ?? ""),
-    time_zone: when(input.time_zone !== undefined, calendar.timeZone),
+    time_zone: when(input.time_zone !== undefined, calendar.timeZone ?? null),
   });
 
 const patch = (
   account: string | undefined,
   calendar_id: string,
-  about: About
+  about: About,
+  now: Now
 ) =>
   service
     .send({
       account,
-      body: aboutOf(about),
+      body: aboutOf(about, labelsOf(now)),
       method: "PATCH",
       ...calendarAt(calendar_id),
     })
@@ -233,10 +252,10 @@ export const updateCalendarLive = implement(updateCalendar, (input) =>
     yield* leftTo(
       updateAnyCalendar,
       "labels",
-      labelsGone(now, input)?.length !== 0
+      labelsGone(now, input)?.length !== 0 || !labelsAreAsSaid(now, input)
     );
     yield* notPublic(account, calendar_id, updateAnyCalendar);
-    const changed = yield* patch(account, calendar_id, input);
+    const changed = yield* patch(account, calendar_id, input, now);
     const before = replaced(now, input);
     return Object.keys(before).length === 0 ? changed : { ...changed, before };
   })
@@ -256,9 +275,10 @@ export const updateAnyCalendarLive = implement(updateAnyCalendar, (input) =>
     yield* heldTo(
       "calendar",
       "other_labels",
-      sorted(labelsGone(now, input)) === sorted(labels_gone)
+      sorted(labelsGone(now, input)) === sorted(labels_gone) &&
+        labelsAreAsSaid(now, input)
     );
-    return yield* patch(account, calendar_id, input);
+    return yield* patch(account, calendar_id, input, now);
   })
 );
 

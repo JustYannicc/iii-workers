@@ -16,11 +16,44 @@ export const CalendarId = Schema.String.check(
     "A calendar's id from google-calendar::calendars::list, or primary for the account's own calendar.",
 });
 
+const PARTS =
+  /^(?<year>\d{4})-?(?<month>\d{2})-?(?<day>\d{2})(?:T(?<hour>\d{2}):?(?<minute>\d{2}):?(?<second>\d{2})?)?/u;
+const OFFSET = /[+-](?<hours>\d{2}):(?<minutes>\d{2})$/u;
+
+/** Whether a day and its clock exist: 2026-13-01, 2026-02-30 and 25:00 are written well and do not. */
+export const isRealTime = (time: string) => {
+  const {
+    day,
+    hour = 0,
+    minute = 0,
+    month,
+    second = 0,
+    year,
+  } = PARTS.exec(time)?.groups ?? {};
+  const { hours = 0, minutes = 0 } = OFFSET.exec(time)?.groups ?? {};
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  return (
+    date.getUTCMonth() === Number(month) - 1 &&
+    date.getUTCDate() === Number(day) &&
+    Number(hour) < 24 &&
+    Number(minute) < 60 &&
+    Number(second) < 60 &&
+    Number(hours) < 24 &&
+    Number(minutes) < 60
+  );
+};
+
+/** Refuses a day or a time that does not exist, which no line could say and Google would refuse. */
+export const isReal = Schema.makeFilter((time: string) =>
+  isRealTime(time) ? true : "there is no such day or time"
+);
+
 /** A moment with its offset, as RFC 3339 writes it: 2026-12-09T10:00:00+01:00 or …Z. */
 export const Instant = Schema.String.check(
   Schema.isPattern(
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u
-  )
+  ),
+  isReal
 ).annotate({
   description:
     "A moment with its offset, as 2026-12-09T10:00:00+01:00 or 2026-12-09T09:00:00Z.",
@@ -30,7 +63,8 @@ export const Instant = Schema.String.check(
 export const EventTime = Schema.String.check(
   Schema.isPattern(
     /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/u
-  )
+  ),
+  isReal
 ).annotate({
   description:
     "2026-12-09 for an all-day event; 2026-12-09T10:00 for a time in the calendar's time zone (or time_zone's); 2026-12-09T10:00:00+01:00 for a moment with its offset.",
