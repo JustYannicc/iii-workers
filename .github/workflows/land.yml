@@ -81,7 +81,7 @@ jobs:
     outputs:
       # The train for finish: main's tip, and each pull request's head, prefix commit and tree.
       train: ${{ steps.pick.outputs.train }}
-      # The matrix: [{prefix, ref}], one entry per prefix.
+      # The matrix: [{prefix, ref, onto, base}], one entry per prefix.
       prefixes: ${{ steps.pick.outputs.prefixes }}
       # `true` when a verdict could only be left as an annotation.
       unsaid: ${{ steps.pick.outputs.unsaid }}
@@ -123,6 +123,9 @@ jobs:
       ref: ${{ matrix.ref }}
       # The lists that only shrink are held against main, as on a pull request.
       since: main
+      # Where this pull request's own commits start, and main's tip before the train.
+      onto: ${{ matrix.onto }}
+      base: ${{ matrix.base }}
 
   finish:
     needs: [pick, prove]

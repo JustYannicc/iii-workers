@@ -1,6 +1,7 @@
 name: Managed release on ARM64
-# Exercise the release inputs on pull requests. The nightly run also covers
-# shared libraries and changes that GitHub's path filter misses.
+# On a pull request this runs only when the packaging itself changes. A change to what is packaged is
+# rehearsed once, when it lands: the lander's proof calls this for a pull request that touches a path
+# in scripts/release-paths.ts, before it merges. The nightly run covers what no path names.
 on:
   workflow_dispatch:
   schedule:
@@ -8,7 +9,6 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release-linux.yml"
-      - "examples/cliproxy/**"
       - "examples/pool-runtime/managed/**"
       - "examples/pool-runtime/assemble.py"
       - "examples/pool-runtime/check-zone.mjs"
@@ -16,71 +16,64 @@ on:
       - "examples/pool-runtime/restrict.c"
       - "examples/pool-runtime/supervise.py"
       - "examples/pool-runtime/worker-compose.lock"
-      - "workers/access/**"
-      - "workers/events/**"
-      - "workers/gateway/**"
-      - "workers/ledger/**"
-      - "workers/pools/**"
-      - "workers/watch/**"
-      - "!workers/*/tests/**"
-      - "workers/onepassword/README.md"
-      - "packages/health-contract/**"
-      - "packages/managed-contract/**"
-      - "packages/pools-cli/package.json"
-      - "packages/pool-restore/**"
-      - "packages/pool-routing/**"
-      - "packages/pools-tools/**"
-      - "packages/unix-peer/**"
-      - "packages/iii-effect-adapters/src/egress-contracts.ts"
-      - "packages/iii-effect-adapters/src/generation.ts"
-      - "packages/iii-effect-adapters/src/managed-postgres.ts"
-      - "packages/iii-effect-adapters/src/pool-*.ts"
-      - "packages/iii-effect-adapters/src/postgres-transport.ts"
-      - "packages/iii-effect-adapters/src/private-sql.ts"
-      - "packages/iii-effect-adapters/src/writer-lease.ts"
       - "scripts/gateway-bundle.ts"
       - "scripts/iii-release.json"
       - "scripts/pack-worker.ts"
-      - "scripts/settings-asset.ts"
       - "scripts/stock-workers.ts"
       - "scripts/tarball.ts"
-      - "scripts/templates.ts"
-      - "scripts/worker-docs.ts"
-      - "scripts/worker-shape.ts"
       - ".node-version"
-      - "package.json"
-      - "pnpm-workspace.yaml"
-      - "pnpm-lock.yaml"
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to rehearse, the top of a prefix of the lander's train.
+        type: string
+        required: true
+      earlier:
+        description: The commit to roll back to, main's tip before the train.
+        type: string
+        required: true
+# The commit is part of the group: the prefixes of one train call this from the same run.
 concurrency:
-  group: release-linux-${{ github.event.pull_request.number || github.run_id }}
+  group: release-linux-${{ github.event.pull_request.number || format('{0}-{1}', github.run_id, inputs.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
-  release-linux:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+  # A job of its own, so a rehearsal its pins rule out shows as skipped, not as passed.
+  pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      earlier: ${{ steps.pins.outputs.earlier }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
       - name: Verify the two release commits
         id: pins
         env:
+          CANDIDATE: ${{ inputs.ref || github.sha }}
+          EARLIER: ${{ inputs.earlier }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          test "$(uname -m)" = aarch64
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          # Always roll back to the checked-out commit's first parent.
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          # Roll back to the checked-out commit's first parent, or to the commit the caller names: a
+          # train's prefix holds several commits, and its first parent never was on main.
           earlier=$(git rev-parse HEAD^1)
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          if [[ -n "$EARLIER" ]]; then
+            [[ "$EARLIER" =~ ^[0-9a-f]{40}$ && "$EARLIER" != "$CANDIDATE" ]] || exit 1
+            test "$(git cat-file -t "$EARLIER")" = commit
+            git merge-base --is-ancestor "$EARLIER" "$CANDIDATE"
+            earlier=$EARLIER
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]] || exit 1
             test "$(git cat-file -t "$PR_BASE")" = commit
             parents=$(git rev-list --parents -1 HEAD)
-            test "$parents" = "$GITHUB_SHA $earlier $PR_HEAD"
+            test "$parents" = "$CANDIDATE $earlier $PR_HEAD"
             test "$earlier" != "$PR_HEAD"
             # The base can advance between the event snapshot and GitHub's
             # test merge. Prove the move using only the checked-out history.
@@ -89,32 +82,40 @@ jobs:
               exit 1
             fi
           fi
-          echo "Rollback $earlier, candidate $GITHUB_SHA"
+          echo "Rollback $earlier, candidate $CANDIDATE"
           # build.revisions shares these inputs across both builds. Pin upgrades
           # need a later pair of compatible commits to exercise rollback.
-          if git diff --quiet "$earlier" "$GITHUB_SHA" -- .node-version scripts/iii-release.json examples/pool-runtime/worker-compose.lock; then
+          if git diff --quiet "$earlier" "$CANDIDATE" -- .node-version scripts/iii-release.json examples/pool-runtime/worker-compose.lock; then
             echo "earlier=$earlier" >> "$GITHUB_OUTPUT"
           else
             status=$?
             if [[ "$status" != 1 ]]; then exit "$status"; fi
-            reason="Release rehearsal skipped. Node, engine or stock worker pins differ between $earlier and $GITHUB_SHA."
+            reason="Release rehearsal skipped. Node, engine or stock worker pins differ between $earlier and $CANDIDATE."
             echo "::warning::$reason"
             echo "$reason" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  rehearse:
+    needs: pins
+    if: needs.pins.outputs.earlier != ''
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        if: steps.pins.outputs.earlier != ''
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        if: steps.pins.outputs.earlier != ''
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        if: steps.pins.outputs.earlier != ''
         with:
           go-version-file: examples/cliproxy/go.mod
           cache: false
       - name: Install locked dependencies and PostgreSQL 18
-        if: steps.pins.outputs.earlier != ''
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile --reporter=append-only
@@ -123,12 +124,14 @@ jobs:
           echo 'create_main_cluster = false' | sudo -n tee -a /etc/postgresql-common/createcluster.conf
           sudo -n apt-get install -y --no-install-recommends postgresql-18
       - name: Build, install, sample, replace and roll back on loopback
-        if: steps.pins.outputs.earlier != ''
         env:
-          EARLIER_SHA: ${{ steps.pins.outputs.earlier }}
+          CANDIDATE: ${{ inputs.ref || github.sha }}
+          EARLIER_SHA: ${{ needs.pins.outputs.earlier }}
         run: |
           set -euo pipefail
-          python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build "$EARLIER_SHA" "$GITHUB_SHA"
+          test "$(uname -m)" = aarch64
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build "$EARLIER_SHA" "$CANDIDATE"
           if pgrep -x postgres >/dev/null; then
             echo "PostgreSQL still running"
             exit 1

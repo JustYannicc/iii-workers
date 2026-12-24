@@ -7,6 +7,10 @@ name: Public
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
+# A newer push to a pull request cancels the run it replaces; every other run has its own group.
+concurrency:
+  group: public-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

@@ -9,6 +9,10 @@ on:
     paths:
       - "examples/cliproxy/**"
       - ".github/workflows/cliproxy-vet.yml"
+# A newer push to a pull request cancels the run it replaces; every other run has its own group.
+concurrency:
+  group: cliproxy-vet-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

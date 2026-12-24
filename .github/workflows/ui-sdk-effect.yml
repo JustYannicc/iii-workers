@@ -16,6 +16,10 @@ on:
       - "packages/ui-sdk-effect/**"
       - ".github/workflows/ui-sdk-effect.yml"
       - "tsconfig.base.json"
+# A newer push to a pull request cancels the run it replaces; every other run has its own group.
+concurrency:
+  group: ui-sdk-effect-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

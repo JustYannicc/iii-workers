@@ -41,6 +41,7 @@ import {
   nextTrainSize,
   prefixLabel,
   prefixOutcomes,
+  rehearsalSkipped,
   pullRef,
   pushAnswer,
   QUEUE_BRANCHES,
@@ -1056,7 +1057,7 @@ const landingCommentExists = (
   ).length > 0;
 
 const landingComment = (landing: LandingNote): string =>
-  `Landed as ${landing.sha}: CI passed on it rebased onto main's ${short(landing.base)} (${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}).`;
+  `Landed as ${landing.sha}: CI passed on it rebased onto main's ${short(landing.base)} (${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}).${landing.rehearsalSkipped === true ? " The ARM64 release rehearsal was skipped, not passed: the Node, engine or stock worker pins changed." : ""}`;
 
 const PullMergeState = Schema.Struct({
   mergeCommit: Schema.String,
@@ -1376,7 +1377,12 @@ const pick = async (): Promise<void> => {
   );
   output({
     prefixes: JSON.stringify(
-      train.map((each, index) => ({ prefix: index + 1, ref: each.rebased }))
+      train.map((each, index) => ({
+        base,
+        onto: train[index - 1]?.rebased ?? base,
+        prefix: index + 1,
+        ref: each.rebased,
+      }))
     ),
     train: JSON.stringify({ base, pulls: train }),
   });
@@ -1520,6 +1526,7 @@ interface InTrain {
   readonly prefix: number;
   readonly ahead: readonly number[];
   readonly runUrl: string;
+  readonly rehearsalSkipped: boolean;
 }
 
 /**
@@ -1608,6 +1615,7 @@ const confirmedLanding = (
     base: expected,
     number: one.pull.number,
     prefix: one.prefix,
+    rehearsalSkipped: one.rehearsalSkipped,
     runUrl: one.runUrl,
     sha,
     tree: one.pull.tree,
@@ -1706,6 +1714,7 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
         base: expected,
         number,
         prefix: one.prefix,
+        rehearsalSkipped: one.rehearsalSkipped,
         runUrl: one.runUrl,
         sha: answer.sha,
         tree: one.pull.tree,
@@ -1806,8 +1815,11 @@ const finish = (): boolean => {
       ]);
     }
   });
-  const { outcomes, unknown } = measurePhase("finish", "read-prefixes", () =>
-    prefixOutcomes(runJobs(runId), train.pulls.length, proved)
+  const jobs = measurePhase("finish", "read-prefixes", () => runJobs(runId));
+  const { outcomes, unknown } = prefixOutcomes(
+    jobs,
+    train.pulls.length,
+    proved
   );
   const small = wantsSmallTrain(outcomes);
   if (small) {
@@ -1830,6 +1842,7 @@ const finish = (): boolean => {
           ahead: train.pulls.slice(0, index).map((each) => each.number),
           prefix: index + 1,
           pull,
+          rehearsalSkipped: rehearsalSkipped(jobs, index + 1),
           runUrl,
         };
   };
