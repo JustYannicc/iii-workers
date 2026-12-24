@@ -26,6 +26,7 @@ export {
   isObserved,
   neverLanded,
   observe,
+  observerFilters,
   raise,
   reconnects,
 } from "./call.ts";
@@ -42,6 +43,7 @@ export type {
   IIIWorker,
   Invocation,
   ObserveOptions,
+  ObserverFilter,
   ObserveSource,
 } from "./service.ts";
 // The invocation a handler runs in, with the worker that called it (as the engine names it).

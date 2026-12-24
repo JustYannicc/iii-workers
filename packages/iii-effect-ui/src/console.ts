@@ -132,6 +132,7 @@ export const consoleWorker = (iii: ExtensionIii): Layer.Layer<IIIWorker> =>
     invoke: (request) => Effect.suspend(() => send(iii, request)),
     // A page offers no events of its own, and the console client does not say who observes.
     isObserved: () => false,
+    observerFilters: () => [],
     name: `console-${iii.browserId}`,
     observe: (source, target, options) =>
       observer(iii, source, target, options),

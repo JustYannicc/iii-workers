@@ -22,6 +22,7 @@ import type {
   IIIWorker,
   Invocation,
   ObserveOptions,
+  ObserverFilter,
   ObserverState,
   ObserveSource,
   Registration,
@@ -85,6 +86,9 @@ export interface SdkClient {
       }
     | undefined;
   readonly isObserved: (functionId: string) => boolean;
+  readonly observers: (functionId: string) => readonly {
+    readonly filters: ObserverFilter;
+  }[];
   readonly getFatalError: () => Error | undefined;
   readonly getConnectionState: () => string;
   readonly shutdown: () => Promise<void>;
@@ -272,6 +276,8 @@ const serviceOver = (
       });
     }),
   isObserved: (functionId) => client.isObserved(functionId),
+  observerFilters: (functionId) =>
+    client.observers(functionId).map(({ filters }) => filters),
   name: options.name,
   observe: (source: ObserveSource, target, observeOptions: ObserveOptions) =>
     Effect.gen(function* observe() {

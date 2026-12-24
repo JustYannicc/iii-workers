@@ -14,6 +14,7 @@ import type {
   Handler,
   IncomingCall,
   ObserveOptions,
+  ObserverFilter,
   ObserveSource,
   Request,
 } from "./service.ts";
@@ -69,6 +70,11 @@ export interface TestLayerOptions {
    * observes anything unless this says so.
    */
   readonly observed?: (functionId: string) => boolean;
+  /**
+   * The filters of a function's observers, as `observerFilters` answers them: one without filters
+   * where `observed` says there is an observer, unless this names them.
+   */
+  readonly observers?: (functionId: string) => readonly ObserverFilter[];
   /** How long running invocations may finish when the layer closes. Default 0. */
   readonly shutdownGrace?: Duration.Input;
   /**
@@ -239,6 +245,9 @@ const inMemory = (options: TestLayerOptions) =>
         ),
       isObserved: options.observed ?? (() => false),
       name,
+      observerFilters:
+        options.observers ??
+        ((functionId) => (options.observed?.(functionId) === true ? [{}] : [])),
       observe: (source, target, observeOptions) =>
         Effect.sync(() => {
           options.onObserve?.({ options: observeOptions, source, target });
