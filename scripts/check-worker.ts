@@ -13,7 +13,7 @@ import {
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { Option, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import { parse as parseJsonc } from "jsonc-parser";
 import type { ParseError } from "jsonc-parser";
 
@@ -66,7 +66,6 @@ import {
   pendingListProblems,
   readKeepsPending,
 } from "./keeps.ts";
-import type { KeepsPending } from "./keeps.ts";
 import {
   keyGuardProblems,
   malformedModes,
@@ -84,9 +83,9 @@ import {
   runtimeImports,
   servesLayer,
 } from "./layers.ts";
+import { leftMain } from "./left-main.ts";
 import { lineHeldProblems } from "./line-held.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
-import { mergeBase } from "./lint-since.ts";
 import { readBaseline } from "./on-behalf-baseline.ts";
 import {
   ON_BEHALF_DIR,
@@ -833,38 +832,27 @@ const layers = added.filter((folder) => {
   const manifest = path.join(root, "workers", folder, "iii.worker.yaml");
   return existsSync(manifest) && isLayer(readFileSync(manifest, "utf-8"));
 });
-/** The allow list where this branch left main; all of it counts as before where git cannot tell. */
-const allowedBefore = (): Allowed => {
-  try {
-    return Option.getOrElse(
-      allowedAt(root, mergeBase(root, "origin/main")),
-      () => allowed
-    );
-  } catch {
-    return allowed;
-  }
-};
-/** The page limits where this branch left main; today's where git cannot tell or had none. */
-const weightsBefore = (): Weights => {
-  try {
-    return Option.getOrElse(
-      weightsAt(root, mergeBase(root, "origin/main")),
-      () => weights
-    );
-  } catch {
-    return weights;
-  }
-};
-/** The deletions still to be sorted where this branch left main; nothing where git cannot tell. */
-const keepsPendingBefore = (): KeepsPending | undefined => {
-  let before: KeepsPending | undefined;
-  try {
-    before = keepsPendingAt(root, mergeBase(root, "origin/main"));
-  } catch {
-    before = undefined;
-  }
-  return before;
-};
+/** What is wrong with the lists that only shrink, against where this branch left main. */
+const grownLists = (): string[] =>
+  Result.match(leftMain(root), {
+    onFailure: (problem) => [problem],
+    onSuccess: (commit) => [
+      ...pendingListProblems(
+        keepsPending,
+        keepsPendingAt(root, commit),
+        folders
+      ),
+      // All of it counts as before where main had no such list yet.
+      ...grownAllowed(
+        allowed,
+        Option.getOrElse(allowedAt(root, commit), () => allowed)
+      ),
+      ...raisedWeights(
+        weights,
+        Option.getOrElse(weightsAt(root, commit), () => weights)
+      ),
+    ],
+  });
 // Across the repository, not one worker: lint directives a formatter may have pushed down, and
 // baseline entries for workers that are gone, and names on the list of layers without a backend
 // that are no layer.
@@ -876,7 +864,7 @@ const problems = [
         ...lintDirectiveProblems(root),
         ...malformedModes(KEY_GUARD_MODES),
         ...goneWorkers(baseline, folders),
-        ...pendingListProblems(keepsPending, keepsPendingBefore(), folders),
+        ...grownLists(),
         ...Object.keys(pendingSettings).flatMap((worker) =>
           folders.includes(worker) &&
           existsSync(path.join(root, "workers", worker, "src/settings.ts"))
@@ -906,9 +894,7 @@ const problems = [
               `${ALLOW_FILE} is not { "<function id>": { "<field>": "<why it is no credential>" } }. Fix: write it in that shape`,
             ]),
         ...staleAllowed(allowed, credentialLike),
-        ...grownAllowed(allowed, allowedBefore()),
         ...(await formWeightProblems(weights)),
-        ...raisedWeights(weights, weightsBefore()),
         ...Object.keys(weights.pages).flatMap((worker) =>
           existsSync(path.join(root, "workers", worker, "ui/build.mjs"))
             ? []
