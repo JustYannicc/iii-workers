@@ -50,6 +50,7 @@ export const searchAssetsLive = implement(searchAssets, (input) =>
         method: "POST",
         params: { workspaceId: workspace.workspaceId },
         path: `${at.root}/jsm/assets/workspace/{workspaceId}/v1/object/aql`,
+        reads: true,
         query: {
           includeAttributes: false,
           maxResults: yield* pageOf(input.limit),

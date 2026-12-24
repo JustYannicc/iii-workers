@@ -156,6 +156,7 @@ const readPage = (
       method: "POST",
       params: { cloudId },
       path: "/ex/jira/{cloudId}/rest/api/3/search/jql",
+      reads: true,
     });
     const page = yield* Effect.succeed(body).pipe(service.as(Found));
     const read: Omit<Changed, "before">[] = [];

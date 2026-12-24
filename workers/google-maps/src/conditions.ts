@@ -111,6 +111,7 @@ export const currentAirQualityLive = implement(currentAirQuality, (input) =>
         }),
         method: "POST",
         path: "/v1/currentConditions:lookup",
+        reads: true,
       })
       .pipe(airQuality.as(GoogleAir));
     const indexes = (air.indexes ?? []).map((index) => ({

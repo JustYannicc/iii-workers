@@ -60,6 +60,7 @@ export const searchLive = implement(search, (input) =>
         }),
         method: "POST",
         path: "/v2/search",
+        reads: true,
       })
       .pipe(service.as(SearchAnswer));
     const web = (answer.data.web ?? []).map((found) => ({
@@ -100,6 +101,7 @@ export const extractLive = implement(extract, (input) =>
         },
         method: "POST",
         path: "/v2/scrape",
+        reads: true,
       })
       .pipe(service.as(ScrapeAnswer));
     const { metadata } = answer.data;
@@ -134,6 +136,7 @@ export const mapLive = implement(map, (input) =>
         }),
         method: "POST",
         path: "/v2/map",
+        reads: true,
       })
       .pipe(service.as(MapAnswer));
     const links = answer.links.map((link) => ({

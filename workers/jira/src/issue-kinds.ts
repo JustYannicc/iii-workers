@@ -163,6 +163,7 @@ const movesOf = (
           method: "POST",
           params: { cloudId },
           path: `${API}/changelog/bulkfetch`,
+          reads: true,
         })
         .pipe(service.as(Moves));
       for (const { changeHistories, issueId } of issueChangeLogs.flatMap(

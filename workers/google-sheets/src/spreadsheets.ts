@@ -188,6 +188,7 @@ export const getSpreadsheetByDataFilterLive = implement(
           method: "POST",
           params: { spreadsheetId: input.spreadsheet_id },
           path: `${SPREADSHEET}:getByDataFilter`,
+          reads: true,
           query: { fields: GRID_FIELDS },
         })
         .pipe(service.as(Spreadsheet));

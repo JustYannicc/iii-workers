@@ -56,6 +56,7 @@ export const searchDeveloperMetadataLive = implement(
         method: "POST",
         params: { spreadsheetId: input.spreadsheet_id },
         path: `${SPREADSHEET}/developerMetadata:search`,
+        reads: true,
       })
       .pipe(
         service.as(MatchedMetadata),

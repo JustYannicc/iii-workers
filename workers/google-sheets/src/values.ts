@@ -93,6 +93,7 @@ export const batchGetValuesLive = implement(batchGetValues, (input) =>
       method: "POST",
       params: { spreadsheetId: input.spreadsheet_id },
       path: `${SPREADSHEET}/values:batchGetByDataFilter`,
+      reads: true,
     })
     .pipe(
       service.as(MatchedValueRanges),
