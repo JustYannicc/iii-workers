@@ -152,8 +152,10 @@ test("the preview of a macro is what applying it takes, and changes nothing", as
       formatted: true,
       public: true,
       text: "<p>Thanks!</p>",
+      uploads: ["macro-file"],
     },
     followers_now: [],
+    left_out: [],
     macro_name: "Support",
     requester_now: "ada@example.com",
     subject_now: "Printer jam",
@@ -182,8 +184,10 @@ test("a macro that would say something else by then is not saved", async () => {
         formatted: true,
         public: true,
         text: "<p>Bye!</p>",
+        uploads: ["macro-file"],
       },
       id: 3,
+      left_out: [],
       macro_name: "Support",
       requester_now: "ada@example.com",
       subject_now: "Printer jam",
@@ -246,32 +250,39 @@ test("a macro whose file is another one by then is not saved, though as many", a
   ]);
   const ran = await applied({ has: after.has, preview: before.preview });
   assert.deepEqual([ran.failure, ran.changes], ["reads_otherwise", []]);
+  // The same file by its name and number, handed out as something else.
+  const other = await macroWith({ comment: { ...REPLY, uploads: ["u2"] } });
+  const swapped = await applied({ has: other.has, preview: before.preview });
+  assert.deepEqual([swapped.failure, swapped.changes], ["reads_otherwise", []]);
   // Nobody can say which files it would attach.
   const unclear = await macroWith({ comment: REPLY }, []);
   assert.equal(unclear.preview._tag, "Failure");
 });
 
-test("a macro's people go as Zendesk takes them, and what is left out is said", async () => {
-  const made = await macroWith({
-    comment: { body: "Hi", public: true },
-    ticket: {
-      collaborator_ids: [77, 42],
-      email_cc_ids: [77],
-      follower_ids: [42],
-      share_ticket: "partner",
+test("a macro's people go as Zendesk takes them", async () => {
+  const made = await macroWith(
+    {
+      comment: { body: "Hi", public: true },
+      ticket: {
+        collaborator_ids: [77, 42],
+        due_at: "2026-12-31T10:00:00Z",
+        email_cc_ids: [77],
+        follower_ids: [42],
+      },
     },
-  });
+    []
+  );
   assert.deepEqual(success(made.preview).changes, [
+    'due at "2026-12-31T10:00:00Z"',
     'copied in "agent77@example.com"',
     'followers "agent42@example.com"',
-    "leave out share ticket",
-    "leave out its 1 files",
   ]);
   const ran = await applied(made);
   assert.equal(ran.failure, undefined, ran.said);
   assert.deepEqual(ran.changes[0]?.body, {
     ticket: {
       comment: { body: "Hi", public: true },
+      due_at: "2026-12-31T10:00:00Z",
       email_ccs: [{ action: "put", user_id: 77 }],
       followers: [{ action: "put", user_id: 42 }],
       safe_update: true,
@@ -280,23 +291,50 @@ test("a macro's people go as Zendesk takes them, and what is left out is said", 
   });
 });
 
-test("a macro's CCs stay as they are with an internal note, and the person is told so", async () => {
-  const made = await macroWith({
-    comment: { body: "Hi", public: false },
-    ticket: { due_at: "2026-12-31T10:00:00Z", email_cc_ids: [77] },
+for (const [what, outcome, files, left] of [
+  [
+    "a change this worker does not know",
+    { ticket: { share_ticket: "partner", status: "solved" } },
+    [],
+    ["share ticket"],
+  ],
+  [
+    "CCs beside an internal note, which Zendesk does not change then",
+    {
+      comment: { body: "Hi", public: false },
+      ticket: { email_cc_ids: [77], status: "solved" },
+    },
+    [],
+    ["CCs with an internal note"],
+  ],
+  [
+    "a file without any words",
+    { ticket: { status: "solved" } },
+    [{ filename: "manual.pdf", id: 100 }],
+    ['file "manual.pdf" without words'],
+  ],
+] as const) {
+  test(`a macro with ${what} is refused, not done in part`, async () => {
+    const made = await macroWith(outcome, files);
+    const preview = success(made.preview);
+    assert.deepEqual(preview.left_out, left);
+    const call_ = { ...preview, id: 3, ticket_id: 7 };
+    assert.match(
+      await lineOf(contracts.describeApplyMacro, call_),
+      /^This will be refused: the macro also does what cannot be done here/u
+    );
+    // A call that leaves it out by itself is held to the macro as it is.
+    const hidden = await allowed(
+      contracts.applyMacro,
+      { ...call_, left_out: [] },
+      made.has
+    );
+    assert.deepEqual([hidden.failure, hidden.changes], ["reads_otherwise", []]);
   });
-  assert.deepEqual(success(made.preview).changes, [
-    'due at "2026-12-31T10:00:00Z"',
-    "leave the CCs as they are, as Zendesk does with a note",
-    "leave out its 1 files",
-  ]);
-  const ran = await applied(made);
-  assert.equal(ran.failure, undefined, ran.said);
-  assert.doesNotMatch(JSON.stringify(ran.changes), /email_cc/u);
-});
+}
 
 test("a macro's comment that may be public or not is refused", async () => {
-  const made = await macroWith({ comment: { body: "Hi" } });
+  const made = await macroWith({ comment: { body: "Hi" } }, []);
   const line = await lineOf(contracts.describeApplyMacro, {
     ...success(made.preview),
     id: 3,
@@ -326,7 +364,7 @@ test("an address left out of those the person read stops the change of a client"
       id: 9,
       name_now: "Support",
       redirect_uris: [uri],
-      redirect_uris_now: [uri, uri],
+      redirect_uris_now: [uri],
     },
     (sent) =>
       sent.path === "/api/v2/oauth/clients/9.json"
@@ -341,6 +379,76 @@ test("an address left out of those the person read stops the change of a client"
         : has(sent)
   );
   assert.deepEqual([ran.failure, ran.changes], ["reads_otherwise", []]);
+  const twice = await lineOf(contracts.describeUpdateOAuthClient, {
+    id: 9,
+    name_now: "Support",
+    redirect_uris: ["https://new.example.com/back"],
+    redirect_uris_now: [uri, uri],
+  });
+  assert.equal(twice, "This will be refused: it names an address twice");
+});
+
+const FILE = {
+  base64: "aGk=",
+  content_type: "text/plain",
+  file_name: "a.txt",
+};
+
+test("a reply takes only a file this worker uploaded, by the name it was uploaded as", async () => {
+  const usual = world();
+  const has: typeof usual = (sent) => {
+    if (sent.path === "/api/v2/uploads.json") {
+      // Zendesk may keep a name of its own.
+      return ok({
+        upload: {
+          attachment: { file_name: "a_1.txt", id: 77 },
+          token: "own-token",
+        },
+      });
+    }
+    return sent.method === "PUT" ? ok({ ticket: rawTicket(7) }) : usual(sent);
+  };
+  const made = await allowed(contracts.createUpload, FILE, has);
+  assert.match(JSON.stringify(made.answer), /"file_name":"a_1\.txt"/u);
+  const reply = async (file_name: string, upload: string) =>
+    await allowed(
+      contracts.createComment,
+      {
+        body: "Here",
+        public: true,
+        requester_now: "ada@example.com",
+        subject_now: "Printer jam",
+        ticket_id: 7,
+        uploads: [{ file_name, upload }],
+      },
+      has
+    );
+  const [right, renamed, foreign] = await Promise.all([
+    reply("a_1.txt", "own-token"),
+    reply("a.txt", "own-token"),
+    reply("a_1.txt", "somebody-elses"),
+  ]);
+  assert.equal(right.failure, undefined, right.said);
+  assert.deepEqual([renamed.failure, renamed.paths], ["reads_otherwise", []]);
+  assert.deepEqual([foreign.failure, foreign.paths], ["not_found", []]);
+  // A token opens the file: no failure repeats it.
+  assert.doesNotMatch(`${renamed.said}${foreign.said}`, /own-token|somebody/u);
+});
+
+test("a ticket's first comment goes out as public as the line says", async () => {
+  const has = world();
+  const ran = await allowed(
+    contracts.createTicket,
+    { body: "It jams.", subject: "Printer jam" },
+    (sent) =>
+      sent.method === "POST" ? ok({ ticket: rawTicket(7) }) : has(sent)
+  );
+  assert.deepEqual(ran.changes[0]?.body, {
+    ticket: {
+      comment: { body: "It jams.", public: true },
+      subject: "Printer jam",
+    },
+  });
 });
 
 test("a placeholder Zendesk would fill in after the approval is refused", async () => {
@@ -361,6 +469,10 @@ test("a placeholder Zendesk would fill in after the approval is refused", async 
     lineOf(contracts.describeUpdateTicket, {
       ...update,
       custom_fields: [field],
+    }),
+    lineOf(contracts.describeUpdateTicket, {
+      ...update,
+      add_tags: ["{{ticket.id}}"],
     }),
   ]);
   for (const line of lines) {

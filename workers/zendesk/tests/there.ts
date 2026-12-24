@@ -48,10 +48,12 @@ const routes = ({ address, name, subject }: World) => {
     "/api/v2/oauth/clients/9.json": () =>
       ok({
         client: {
+          company: "Acme",
           id: 9,
           identifier: "agents",
           name,
           redirect_uri: ["https://old.example.com/back"],
+          user_id: 901,
         },
       }),
     "/api/v2/oauth/tokens.json": () =>

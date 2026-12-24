@@ -357,6 +357,7 @@ test("a macro's comment inside the ticket is read too, and a list of macros says
     formatted: false,
     public: false,
     text: "Assigned to you.",
+    uploads: [],
   });
   assert.deepEqual(preview.changes, ['status "pending"']);
 });

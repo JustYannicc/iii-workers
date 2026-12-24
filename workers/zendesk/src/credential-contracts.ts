@@ -58,13 +58,16 @@ export const { contract: deleteApiToken, describe: describeDeleteApiToken } =
     id: "zendesk::api-tokens::delete",
     input: Schema.Struct({
       account,
+      created_now: Said.annotate({
+        description: `When it was made, as zendesk::api-tokens::list gives it. ${NOW}`,
+      }),
       description_now: tokenNameNow,
       id: ZendeskId,
     }),
     line: (input) =>
       fitted(
         () =>
-          `Delete FOR GOOD the Zendesk API token ${whole(input.description_now)} (${input.id}): whatever uses it is cut off`,
+          `Delete FOR GOOD the Zendesk API token ${whole(input.description_now)} (${input.id}), made ${whole(input.created_now)}: everything signing in with it stops at once. Zendesk doesn't say who uses it`,
         input.account
       ),
     output: Removed,
@@ -119,9 +122,13 @@ export const listOAuthClients = defineFunction({
       Schema.Struct({
         created_at: Schema.String,
         id: Schema.Int,
+        company: Schema.NullOr(Schema.String),
         identifier: Schema.String.annotate({ description: "The client id." }),
         name: Schema.String,
         redirect_uris: Schema.Array(Schema.String),
+        user_id: Schema.NullOr(Schema.Int).annotate({
+          description: "The admin who made it.",
+        }),
       })
     ),
   }),
@@ -136,13 +143,35 @@ export const {
     "Removes a Zendesk OAuth client, for good; every sign-in made through it stops working, everybody's. If it is the client connect signs in with for this Zendesk, this account's own connection ends too, until an admin makes a new client and the operator gives it to connect.",
   error: AskFailure,
   id: "zendesk::oauth-clients::delete",
-  input: Schema.Struct({ account, id: ZendeskId, name_now: clientNameNow }),
-  line: (input) =>
-    fitted(
-      () =>
-        `Delete FOR GOOD the Zendesk OAuth client ${whole(input.name_now)} (${input.id}): EVERYBODY signed in through it is cut off, this account too when connect uses it`,
-      input.account
+  input: Schema.Struct({
+    account,
+    company_now: Schema.optionalKey(
+      Said.annotate({
+        description: `The company it says it is of; leave out when the list gives none. ${NOW}`,
+      })
     ),
+    id: ZendeskId,
+    identifier_now: Said.annotate({
+      description: `Its client id, as the list gives it. ${NOW}`,
+    }),
+    made_by_now: Schema.optionalKey(
+      Said.annotate({
+        description: `Who made it, by email address (zendesk::users::get of the list's user_id), or by name when Zendesk has none; leave out when the list gives nobody. ${NOW}`,
+      })
+    ),
+    name_now: clientNameNow,
+  }),
+  line: (input) => {
+    const known = listing(
+      input.company_now !== undefined && `of ${whole(input.company_now)}`,
+      input.made_by_now !== undefined && `made by ${whole(input.made_by_now)}`
+    );
+    return fitted(
+      () =>
+        `Delete FOR GOOD the Zendesk OAuth client ${whole(input.name_now)} (${whole(input.identifier_now)}, ${input.id})${known === "" ? "" : ` ${known}`}: everything signing in with it stops at once, iii too if it is iii's${known === "" ? ". Zendesk doesn't say who uses it" : ""}`,
+      input.account
+    );
+  },
   output: Removed,
 });
 
@@ -195,17 +224,23 @@ export const {
     name: Schema.String,
     redirect_uris: Schema.Array(Schema.String),
   }),
-  wrong: (input) =>
-    changesNothing(Object.keys(input), [
-      "account",
-      "id",
-      "name_now",
-      "redirect_uris_now",
-    ]) ??
-    ((input.redirect_uris === undefined) ===
-    (input.redirect_uris_now === undefined)
-      ? undefined
-      : "redirect_uris and redirect_uris_now go together"),
+  wrong: (input) => {
+    const { redirect_uris: then, redirect_uris_now: now } = input;
+    if ([then, now].some((uris = []) => new Set(uris).size < uris.length)) {
+      return "it names an address twice";
+    }
+    return (
+      changesNothing(Object.keys(input), [
+        "account",
+        "id",
+        "name_now",
+        "redirect_uris_now",
+      ]) ??
+      ((then === undefined) === (now === undefined)
+        ? undefined
+        : "redirect_uris and redirect_uris_now go together")
+    );
+  },
 });
 
 export const listOAuthTokens = defineFunction({

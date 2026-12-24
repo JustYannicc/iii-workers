@@ -1,11 +1,11 @@
 // Tickets opened, changed and answered, once the person approved exactly that call and while the
 // ticket is the one they read.
 import { given } from "connect/service";
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { areNamed, heldTo, isTicket, peopleOf } from "./held.ts";
+import { areNamed, heldTo, isTicket, notFound, peopleOf } from "./held.ts";
 import {
   attachmentOf,
   OneTicket,
@@ -46,7 +46,7 @@ export const createTicketLive = implement(createTicket, (input) =>
         body: {
           ticket: given({
             assignee_id: input.assignee_id,
-            comment: given({ body: input.body, public: input.public }),
+            comment: { body: input.body, public: input.public ?? true },
             custom_fields: valuesOf(input.custom_fields),
             group_id: input.group_id,
             priority: input.priority,
@@ -113,11 +113,33 @@ export const updateTicketLive = implement(updateTicket, (input) =>
   })
 );
 
+/**
+ * What each file was uploaded as, by its token: Zendesk does not say it again. Kept in this process
+ * alone, since a token opens its file; after a restart the file is uploaded again.
+ */
+const uploaded = new Map<
+  string,
+  { readonly at: number; readonly name: string }
+>();
+/** Zendesk takes a token for 60 minutes. */
+const UPLOAD_LASTS = 3_600_000;
+
 export const createCommentLive = implement(createComment, (input) =>
   Effect.gen(function* createCommentHandler() {
     yield* requirePersonApproval(createComment);
     const log = yield* EvlogLogger;
     log.set({ zendesk: { public: input.public, ticket: input.ticket_id } });
+    const at = yield* Clock.currentTimeMillis;
+    yield* Effect.forEach(
+      input.uploads ?? [],
+      ({ file_name: name, upload }) => {
+        const known = uploaded.get(upload);
+        return known === undefined || at - known.at > UPLOAD_LASTS
+          ? notFound("file")
+          : heldTo("file", known.name === name);
+      },
+      { discard: true }
+    );
     const now = yield* isTicket(input.ticket_id, input);
     const { ticket } = yield* service
       .send({
@@ -161,6 +183,19 @@ export const createUploadLive = implement(createUpload, (input) =>
       })
       .pipe(service.as(Upload));
     log.set({ zendesk: { attachment: upload.attachment.id } });
-    return { attachment: attachmentOf(upload.attachment), token: upload.token };
+    const attachment = attachmentOf(upload.attachment);
+    const name =
+      attachment.file_name === "" ? input.file_name : attachment.file_name;
+    const at = yield* Clock.currentTimeMillis;
+    for (const [token, file] of uploaded) {
+      if (at - file.at > UPLOAD_LASTS) {
+        uploaded.delete(token);
+      }
+    }
+    uploaded.set(upload.token, { at, name });
+    return {
+      attachment: { ...attachment, file_name: name },
+      token: upload.token,
+    };
   })
 );
