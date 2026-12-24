@@ -208,7 +208,7 @@ export const deleteItem = defineFunction({
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
-  description: `Deletes a question or other item of a Google Form for good, with its choices, points and right answers: Google Forms keeps no older version. Google does not say whether answers already given to it can still be read. ${ASKS}`,
+  description: `Deletes a question or other item of a Google Form for good, with its choices, points and right answers: Google Forms keeps no older version. Google does not say whether answers already given to it can still be read, or what becomes of choices that lead to a deleted section. ${ASKS}`,
   error: Schema.Union([SendFailure, ItemNotFound]),
   input: Schema.Struct({
     account,
