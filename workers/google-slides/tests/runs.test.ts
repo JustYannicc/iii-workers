@@ -46,7 +46,11 @@ const CHARTS = [
 ] as const;
 
 test("a batch takes every kind on its list, and none beside it", async () => {
-  const all = await batch(REQUESTS.map((kind) => ({ [kind]: {} })));
+  const all = await batch(
+    REQUESTS.map((kind) => ({
+      [kind]: kind === "createVideo" ? { source: "YOUTUBE" } : {},
+    }))
+  );
   assert.deepEqual(all, { failure: "", sent: 1 });
   for (const [request, why] of [
     [{ insertComment: {} }, /use google-drive::comments::create/u],
@@ -59,6 +63,25 @@ test("a batch takes every kind on its list, and none beside it", async () => {
     ),
     [{ createVideo: { id: "f1", source: "DRIVE" } }, /source YOUTUBE/u],
     [{ createVideo: { id: "f1", source: 2 } }, /source YOUTUBE/u],
+    [{ createVideo: { id: "f1" } }, /source YOUTUBE/u],
+    [
+      { createImage: { url: ["https://example.com/a.png"] } },
+      /url in Google's CreateImageRequest is an address as text/u,
+    ],
+    [
+      {
+        updatePageProperties: {
+          pageProperties: {
+            pageBackgroundFill: { stretchedPictureFill: { contentUrl: 1 } },
+          },
+        },
+      },
+      /contentUrl in Google's StretchedPictureFill is an address as text/u,
+    ],
+    [
+      { updateTextStyle: { style: { link: { url: { a: 1 } } } } },
+      /url in Google's Link is an address as text/u,
+    ],
     [{ shareWithEveryone: {} }, /it takes no request shareWithEveryone/u],
     [{ create_line: {} }, /it takes no request create_line/u],
     [{ createLine: {}, insertComment: {} }, /comments::create/u],
