@@ -1,8 +1,15 @@
 # Agent permissions for the google-slides worker. First match wins.
 #
 # The reading functions change nothing, but what they read is a person's presentations. Until a
-# rule decides what an agent may read unattended, none is listed here. Every other function changes a deck in the person's name. So
-# each call needs approval.
+# rule decides what an agent may read unattended, none is listed here, so each call needs approval.
+# No write is listed either: whether an agent's call of one waits for the person is then up to the
+# deployment's gate and its mode.
+#
+# Every write that acts is an edit a person can take back in the presentation's version history, or
+# keeps to the account's own file, and gives nobody access, so it runs without asking. What would
+# reach others (presentations::share and ::publish, comments::create and ::resolve) always refuses,
+# naming the google-drive function that asks. The ::describe functions are what a person would read
+# there; they change nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -11,5 +18,7 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!google-slides::on-config-change"
-  # What a person would read before a call of ::share, which always refuses. It changes nothing.
+  - google-slides::comments::create::describe
+  - google-slides::comments::resolve::describe
+  - google-slides::presentations::publish::describe
   - google-slides::presentations::share::describe

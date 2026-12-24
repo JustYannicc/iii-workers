@@ -136,13 +136,19 @@ test("rename, copy and trash go to Drive's update and copy with the presentation
   const trashed = await run(
     call(trashPresentation, { presentation_id: "deck1" })
   );
-  assert.ok(renamed._tag === "Success" && renamed.success.title === "Q4");
+  assert.ok(renamed._tag === "Success");
+  assert.deepEqual(renamed.success, {
+    before: { title: "Quarterly review" },
+    presentation_id: "deck1",
+    title: "Q4",
+  });
   assert.ok(copied._tag === "Success");
   assert.deepEqual(copied.success, {
     edit_link: "https://docs.google.com/presentation/d/deck2/edit",
     presentation_id: "deck2",
   });
   assert.ok(trashed._tag === "Success" && trashed.success.trashed);
+  assert.equal(trashed.success.restorable_until, "2027-01-23T09:00:00.000Z");
   assert.deepEqual(changes(), [
     { id: updateFile.id, input: { account: "work", id: "deck1", name: "Q4" } },
     {

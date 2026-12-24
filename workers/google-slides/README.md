@@ -59,7 +59,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::pages::get` | One slide, layout or master, described as above |
 | `google-slides::pages::thumbnail` | A PNG of a slide, as base64, at most 8 MB |
 | `google-slides::presentations::create` | A new presentation with one slide (through `google-drive`) |
-| `google-slides::presentations::batch-update` | Google's own batchUpdate requests, for anything the functions below do not do |
+| `google-slides::presentations::batch-update` | Google's own batchUpdate requests, for a change the functions below do not make ([which](#what-runs)) |
 | `google-slides::slides::create` | Adds a slide, on a predefined layout or one of the deck's |
 | `google-slides::slides::move` | Moves slides to a position, keeping their order |
 | `google-slides::objects::delete` | Deletes a slide or element |
@@ -82,9 +82,9 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::text::align` | Paragraph alignment |
 | `google-slides::lines::create` | A straight, bent or curved line |
 | `google-slides::videos::create` | A YouTube video |
-| `google-slides::presentations::rename` | The title, which is its name in Drive (through `google-drive`) |
+| `google-slides::presentations::rename` | The title, which is its name in Drive (through `google-drive`); answers the one before |
 | `google-slides::presentations::copy` | A copy, slides, notes and theme (through `google-drive`) |
-| `google-slides::presentations::trash` | Moves it to the bin, or out (through `google-drive`) |
+| `google-slides::presentations::trash` | Moves it to the bin where the account may take it out again, or out of it (through `google-drive`); answers until when it can come back |
 | `google-slides::presentations::share` | Refuses with `NeedsAnotherRoute`: `google-drive::permissions::create` shares it, and asks the person |
 | `google-slides::presentations::export` | Downloads it as PowerPoint or PDF, or its text (through `google-drive`); ODP fails with `NeedsAnotherRoute` until `google-drive` exports it |
 
@@ -96,6 +96,12 @@ pnpm call google-slides::notes::update '{"presentation_id":"<id>","slide_id":"<o
 ```
 
 `google-slides::objects::transform` and `google-slides::notes::update` read the deck first and change it only at the revision they read: a deck someone changed in between is refused with `ServiceRefused` (400), and trying again reads it afresh. A transform is always sent as an absolute one worked out from the element as it is, because Google's own relative mode scales an element's position along with its size. An element inside a group is placed relative to its group: descriptions give its place on the slide, and moving it alone fails with `GroupedElement` (move the group). Notes are found through the slide's notes page; deleting text from empty notes is refused by Google, so the worker deletes only what is there, and when the insert makes the notes shape it reads back the shape's id, which Google may change.
+
+### What runs
+
+An edit inside a presentation runs without asking: it gives nobody access, and a person can bring back an [earlier version](https://support.google.com/docs/answer/190843), which no function here can. A presentation [published to the web](https://support.google.com/docs/answer/183965) shows an edit there by itself, which cannot be turned off. No edit looks whose presentation it is. Copying, renaming and the bin run what `google-drive` lets run; for the rest its refusal names the function that asks the person.
+
+`google-slides::presentations::batch-update` takes a list of kinds (`src/contracts/requests.ts`) and, at any depth, the fields Google documents for them (`src/contracts/google-fields.ts`), so one Google adds is refused until somebody looked at it. Not on it: comments (`google-drive::comments::create` and `google-drive::replies::create`, on the whole file), charts from Google Sheets, which show another file's numbers, and videos from Drive. A field a function does not take is refused by its name.
 
 ## Failures
 
@@ -120,8 +126,8 @@ Everything a person can do in Google Slides has a function here. Where Google's 
 | --- | --- | --- |
 | `google-slides::presentations::history` | Version history | Drive |
 | `google-slides::presentations::restore-version` | Restoring an earlier version | Browser |
-| `google-slides::presentations::publish` | Publishing to the web | Drive |
-| `google-slides::comments::list`, `google-slides::comments::create`, `google-slides::comments::resolve` | Reading, adding, resolving comments on the deck as a whole (Drive cannot anchor one to a slide) | Drive |
+| `google-slides::presentations::publish` | Publishing to the web | Drive: `google-drive::revisions::update-any` does it now, and asks the person |
+| `google-slides::comments::list`, `google-slides::comments::create`, `google-slides::comments::resolve` | Reading, adding, resolving comments on the deck as a whole (Drive cannot anchor one to a slide) | Drive: `google-drive::comments::list`, `google-drive::comments::create` and `google-drive::replies::create` do it now; the last two ask the person |
 | `google-slides::slides::import` | Importing slides from another presentation | Browser |
 | `google-slides::slides::set-layout` | Another layout for an existing slide | Browser |
 | `google-slides::slides::transition` | Slide transitions | Browser |
@@ -143,7 +149,7 @@ Other limits: a presentation id belongs to one account, so each function acts in
 
 ## Permissions
 
-Every function needs approval: the reading ones show what is in a person's decks, and the rest change them in the person's name. The worker's own on-config-change function re-reads the settings when the configuration worker reports a change; agents may not call it.
+The reading functions show what is in a person's decks, so none is open to agents without approval until a rule decides what an agent may read unattended. The writes [run without asking](#what-runs); whether an agent's call of one waits for the person is up to the deployment's gate and its mode. The worker's own on-config-change function re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Files
 
@@ -152,6 +158,7 @@ Every function needs approval: the reading ones show what is in a person's decks
 | `src/service.ts` | Slides in the Google suite: its address and scope |
 | `src/settings.ts` | What a person can change while it runs |
 | `src/contracts.ts`, `src/contracts/` | The functions' contracts, the shape of a page and element |
+| `src/contracts/requests.ts`, `src/contracts/google-fields.ts` | The requests a batch takes, and their fields |
 | `src/google.ts` | The parts of Google's answers the worker reads |
 | `src/describe.ts` | Google's pages as the worker describes them |
 | `src/drive.ts`, `src/files.ts` | The deck as a Drive file: calls to the `google-drive` worker |
