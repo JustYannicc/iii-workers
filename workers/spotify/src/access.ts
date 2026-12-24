@@ -15,9 +15,9 @@ export const REMOVE_FOLLOWED = "spotify::playlists::remove-followed";
 const WHY = {
   access: "who can open or change a playlist is for the person to approve",
   not_named:
-    "Spotify does not say what the playlist is called or whose it is (name_now is null there), and gives back only the person's own",
+    "Spotify does not say what the playlist is called or whose it is (name_now is null there), and may not give it back",
   not_theirs:
-    "the playlist is somebody else's, and Spotify gives back only the person's own",
+    "the playlist is somebody else's, and Spotify may not give it back",
 } as const;
 
 export const Access = Schema.Literals(["private", "public", "collaborative"]);
