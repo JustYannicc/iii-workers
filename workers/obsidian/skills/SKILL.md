@@ -27,6 +27,8 @@ Reach for it before asking the person to paste a note. Notes are private: quote 
 - `obsidian::move` does not rewrite links to the moved note.
 - Search matches every word as text, not meaning. Try other words or `obsidian::list` before concluding a note does not exist.
 - Attachments, Obsidian's own settings (`.obsidian`) and anything hidden are not notes here.
+- `BadPath` naming an ignore rule: the person keeps that path out of the vault on purpose. Tell them; never look for another way in.
+- `FolderUnavailable` with `landed`: the write is made. Do not send it again.
 - The `obsidian::sync::*` functions belong to the person's devices. Never call them.
 
 ## Functions

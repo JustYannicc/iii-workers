@@ -13,6 +13,7 @@ import {
   FolderUnavailable,
   NoteNotFound,
 } from "./contracts.ts";
+import { gitUnavailable, ignoredOf } from "./git.ts";
 import { same } from "./links.ts";
 
 export interface Folder {
@@ -47,6 +48,9 @@ const io = <A>(run: () => Promise<A>) =>
 // oxlint-disable-next-line no-bitwise -- combining open flags
 const READ_NO_SYMLINK = constants.O_RDONLY | constants.O_NOFOLLOW;
 
+/** The file system does not let the worker read it. */
+const isDenied = (code: string) => code === "EACCES" || code === "EPERM";
+
 const unavailable = (code: string) => new FolderUnavailable({ code });
 
 /** What a file system error on one note means to the caller. */
@@ -67,7 +71,8 @@ const unlessMissing = <A>(effect: Effect.Effect<A, string>) =>
   effect.pipe(
     Effect.map((value): A | undefined => value),
     Effect.catchIf(
-      (code) => code === "ENOENT" || code === "ELOOP",
+      // ENOTDIR: a file is where a folder of the path would be.
+      (code) => code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP",
       () => Effect.succeed(undefined)
     ),
     Effect.mapError(unavailable)
@@ -197,7 +202,8 @@ const describe = (folder: Folder, path: string) =>
 
 /**
  * Every note in the folder, excluded folders included (links still lead into them), skipping
- * hidden files and folders and not following symlinks.
+ * hidden files and folders and what an ignore rule keeps out of the vault, and not following
+ * symlinks. A folder that cannot be read counts as empty.
  */
 export const allNotes = (folder: Folder) =>
   Effect.gen(function* allNotesEffect() {
@@ -209,7 +215,13 @@ export const allNotes = (folder: Folder) =>
             await readdir(dir === "" ? folder.root : absolute(folder, dir), {
               withFileTypes: true,
             })
-        ).pipe(Effect.mapError(unavailable));
+        ).pipe(
+          Effect.catchIf(
+            (code) => dir !== "" && isDenied(code),
+            () => Effect.succeed([])
+          ),
+          Effect.mapError(unavailable)
+        );
         const folders: string[] = [];
         for (const entry of entries) {
           const path = dir === "" ? entry.name : `${dir}/${entry.name}`;
@@ -231,7 +243,10 @@ export const allNotes = (folder: Folder) =>
         });
       });
     yield* visit("");
-    return found.toSorted();
+    const ignored = yield* ignoredOf(folder.root, found).pipe(
+      Effect.mapError(gitUnavailable)
+    );
+    return found.filter((path) => !ignored.has(path)).toSorted();
   });
 
 /** Size and change time of every note, for the paths given. A note gone since is left out. */
@@ -267,13 +282,17 @@ export const readNote = (folder: Folder, path: string) =>
     );
   });
 
-/** The texts of many notes at once, skipping notes deleted since they were listed. */
+/** The texts of many notes at once, skipping notes deleted since they were listed or unreadable. */
 export const readAll = (folder: Folder, paths: readonly string[]) =>
   Effect.forEach(
     paths,
     (path) =>
       unlessMissing(
-        readText(folder, path).pipe(Effect.map(({ text }) => ({ path, text })))
+        readText(folder, path).pipe(
+          Effect.map(({ text }) => ({ path, text })),
+          // One file nobody may read stops only itself.
+          Effect.mapError((code) => (isDenied(code) ? "ENOENT" : code))
+        )
       ),
     { concurrency: 16 }
   ).pipe(Effect.map((notes) => notes.filter((note) => note !== undefined)));

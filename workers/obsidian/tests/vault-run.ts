@@ -1,0 +1,123 @@
+// The worker's functions on a throwaway vault: a fresh folder per test, which the worker turns into
+// its repository.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
+
+import { Effect, Layer } from "effect";
+import type { WideEvent } from "evlog";
+import { implement, serve, testLayer } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import manifest from "../package.json" with { type: "json" };
+import { onHead } from "../src/contracts.ts";
+import { settings } from "../src/settings.ts";
+import { all } from "./vault-fixture.ts";
+
+// A throwaway vault per test: a fresh folder the worker turns into its repository.
+const made: string[] = [];
+process.once("exit", () => {
+  for (const dir of made) {
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+export const vault = async (files: Record<string, string> = {}) => {
+  const root = await mkdtemp(nodePath.join(tmpdir(), "obsidian-repo-"));
+  made.push(root);
+  await Promise.all(
+    Object.entries(files).map(async ([path, text]) => {
+      await mkdir(nodePath.dirname(nodePath.join(root, path)), {
+        recursive: true,
+      });
+      await writeFile(nodePath.join(root, path), text);
+    })
+  );
+  return root;
+};
+
+export const gitIn = (root: string, ...args: string[]) =>
+  execFileSync("git", ["-C", root, ...args], { encoding: "utf-8" }).trim();
+
+/** The on-head hints the stand-in devices received, in the current run. */
+export const hinted: { device: string; head: string }[] = [];
+
+/** Serves every function, plus stand-ins for devices' on-head hints that record each call. */
+export const run = async <A, E>(
+  root: string,
+  effect: Effect.Effect<A, E, IIIWorker>
+) => {
+  const events: WideEvent[] = [];
+  hinted.length = 0;
+  const stand = (device: string) =>
+    implement(onHead(device), ({ head }) =>
+      Effect.sync(() => {
+        hinted.push({ device, head });
+        return {};
+      })
+    );
+  const worker = serve(...all, stand("laptop"), stand("phone")).pipe(
+    Layer.provide(
+      settings.of({
+        agentName: "Agent",
+        dailyFolder: "",
+        dailyFormat: "YYYY-MM-DD",
+        excluded: [],
+        folder: root,
+        maxFileBytes: 64,
+        searchLimit: 20,
+        timeZone: "UTC",
+      })
+    ),
+    Layer.provideMerge(
+      testLayer({
+        name: manifest.name,
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  const result = await Effect.runPromise(
+    Effect.result(effect).pipe(Effect.provide(worker))
+  );
+  return { events, result };
+};
+
+export const ok = async <A, E>(
+  root: string,
+  effect: Effect.Effect<A, E, IIIWorker>
+) => {
+  const { result } = await run(root, effect);
+  if (result._tag === "Failure") {
+    assert.fail(JSON.stringify(result.failure));
+  }
+  return result.success;
+};
+
+export const no = async <A, E>(
+  root: string,
+  effect: Effect.Effect<A, E, IIIWorker>
+) => {
+  const { result } = await run(root, effect);
+  if (result._tag === "Success") {
+    assert.fail(`expected a failure, got ${JSON.stringify(result.success)}`);
+  }
+  return result.failure;
+};
+
+/** The failures of calls that must all fail, in one run. */
+export const refusals = async (
+  root: string,
+  effects: readonly Effect.Effect<unknown, unknown, IIIWorker>[]
+) => await ok(root, Effect.all(effects.map((effect) => Effect.flip(effect))));
+
+/** Another repository in the folder, as `git init` leaves it. */
+export const repositoryAt = async (dir: string) => {
+  await mkdir(nodePath.join(dir, ".git/objects"), { recursive: true });
+  await mkdir(nodePath.join(dir, ".git/refs"), { recursive: true });
+  await writeFile(nodePath.join(dir, ".git/HEAD"), "ref: refs/heads/main\n");
+};
