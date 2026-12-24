@@ -5,7 +5,7 @@ import { Id } from "connect/service";
 // worker does it in the editor; until then it fails with NotOffered.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { fitted, quoted, whole } from "google-suite/words";
 
 import {
   account,
@@ -19,15 +19,17 @@ import {
   tabId,
   tableStart,
   target,
+  documentTitle,
+  placed,
 } from "./fields.ts";
-import { BROWSER, Done, notOffered, refuse } from "./planned.ts";
+import { asksLater, BROWSER, Done, readsLater, runsLater } from "./planned.ts";
 import { TabMade } from "./structure.ts";
 
 const doc = { account, document_id: documentId };
 const madeObject = Schema.Struct({ ...editedFields, object_id: Schema.String });
 const points = Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0)));
 
-export const insertImageFromDrive = notOffered({
+export const insertImageFromDrive = runsLater({
   capability: "Insert > Image from Drive, Photos, the camera or an upload",
   id: "google-docs::images::insert-from-drive",
   input: Schema.Struct({
@@ -37,7 +39,6 @@ export const insertImageFromDrive = notOffered({
     index: insertAt,
     width_pt: points,
   }),
-  mark: writes,
   output: madeObject,
   reason:
     "The Docs API takes an image only by a public address that Google fetches; a Drive or Photos file has none unless it is shared publicly.",
@@ -48,7 +49,7 @@ const fraction = Schema.Finite.check(
   Schema.isBetween({ maximum: 1, minimum: 0 })
 );
 
-export const editImage = notOffered({
+export const editImage = runsLater({
   capability: "Image options: alt text, size, crop, recolour, text wrapping",
   id: "google-docs::images::edit",
   input: Schema.Struct({
@@ -78,14 +79,13 @@ export const editImage = notOffered({
       ])
     ),
   }),
-  mark: writes,
   output: Edited,
   reason:
     "The Docs API can replace or remove an image but not change its alt text, size, crop, colour or wrapping.",
   route: BROWSER,
 });
 
-export const checkChecklistItem = notOffered({
+export const checkChecklistItem = runsLater({
   capability: "Tick or untick a checklist item",
   id: "google-docs::checklists::check",
   input: Schema.Struct({
@@ -96,14 +96,13 @@ export const checkChecklistItem = notOffered({
     }),
     segment_id: segmentId,
   }),
-  mark: writes,
   output: Edited,
   reason:
     "The Docs API makes checklists but has no field for whether an item is ticked.",
   route: BROWSER,
 });
 
-export const restartListNumbering = notOffered({
+export const restartListNumbering = runsLater({
   capability: "Format > Bullets and numbering > Restart numbering",
   id: "google-docs::lists::restart-numbering",
   input: Schema.Struct({
@@ -115,13 +114,12 @@ export const restartListNumbering = notOffered({
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
     ),
   }),
-  mark: writes,
   output: Edited,
   reason: "The Docs API cannot restart or continue a numbered list's count.",
   route: BROWSER,
 });
 
-export const sortTable = notOffered({
+export const sortTable = runsLater({
   capability: "Sort a table by a column",
   id: "google-docs::tables::sort",
   input: Schema.Struct({
@@ -134,55 +132,61 @@ export const sortTable = notOffered({
     segment_id: segmentId,
     table_start_index: tableStart,
   }),
-  mark: writes,
   output: Edited,
   reason: "The Docs API has no request to sort a table's rows.",
   route: BROWSER,
 });
 
-export const duplicateTab = notOffered({
+export const duplicateTab = runsLater({
   capability: "Duplicate a tab",
   id: "google-docs::tabs::duplicate",
   input: Schema.Struct({ ...doc, tab_id: Schema.String }),
-  mark: writes,
   output: Schema.Struct({ ...editedFields, tab: TabMade }),
   reason: "The Docs API adds empty tabs only; it cannot copy one.",
   route: BROWSER,
 });
 
-export const addReaction = notOffered({
-  capability: "React with an emoji to text or a comment",
-  id: "google-docs::reactions::add",
-  input: Schema.Struct({
-    ...doc,
-    comment_id: Schema.optionalKey(Schema.String),
-    emoji: Schema.String,
-    end_index: Schema.optionalKey(Position),
-    start_index: Schema.optionalKey(Position),
-    tab_id: tabId,
-  }).check(
-    Schema.makeFilter(
-      (input: {
-        readonly comment_id?: string;
-        readonly start_index?: number;
-        readonly end_index?: number;
-      }) =>
-        (input.comment_id === undefined) !==
-          (input.start_index === undefined || input.end_index === undefined) ||
-        "give comment_id, or start_index and end_index, not both"
-    )
-  ),
-  mark: writes,
-  output: Done,
-  reason: "The Docs API cannot read or add emoji reactions.",
-  route: BROWSER,
-});
+export const { contract: addReaction, describe: describeAddReaction } =
+  asksLater({
+    capability: "React with an emoji to text or a comment",
+    id: "google-docs::reactions::add",
+    input: Schema.Struct({
+      ...doc,
+      document_title: documentTitle,
+      comment_id: Schema.optionalKey(Schema.String),
+      emoji: Schema.String,
+      end_index: Schema.optionalKey(Position),
+      start_index: Schema.optionalKey(Position),
+      tab_id: tabId,
+    }).check(
+      Schema.makeFilter(
+        (input: {
+          readonly comment_id?: string;
+          readonly start_index?: number;
+          readonly end_index?: number;
+        }) =>
+          (input.comment_id === undefined) !==
+            (input.start_index === undefined ||
+              input.end_index === undefined) ||
+          "give comment_id, or start_index and end_index, not both"
+      )
+    ),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `React with ${quoted(input.emoji, most)} to ${input.comment_id === undefined ? `characters ${input.start_index} to ${input.end_index}` : `the comment ${whole(input.comment_id)}`} of the Google Doc ${whole(input.document_title)}${input.tab_id === undefined ? "" : placed({ tab_id: input.tab_id })}: everyone who can open it sees that`,
+        input.account
+      ),
+    onBehalf: "sends",
+    output: Done,
+    reason: "The Docs API cannot read or add emoji reactions.",
+    route: BROWSER,
+  });
 
-export const checkSpelling = notOffered({
+export const checkSpelling = readsLater({
   capability: "Tools > Spelling and grammar",
   id: "google-docs::spelling::check",
   input: Schema.Struct({ ...doc, tab_id: tabId }),
-  mark: reads,
   output: Schema.Struct({
     issues: Schema.Array(
       Schema.Struct({
@@ -203,7 +207,7 @@ const Made = Schema.Struct({
   web_link: Schema.String,
 });
 
-export const compareDocuments = notOffered({
+export const compareDocuments = runsLater({
   capability: "Tools > Compare documents",
   id: "google-docs::documents::compare",
   input: Schema.Struct({
@@ -213,13 +217,12 @@ export const compareDocuments = notOffered({
     }),
     title: Schema.optionalKey(Schema.String),
   }),
-  mark: writes,
   output: Made,
   reason: "No Google API compares two documents into a third with suggestions.",
   route: BROWSER,
 });
 
-export const translateDocument = notOffered({
+export const translateDocument = runsLater({
   capability: "Tools > Translate document",
   id: "google-docs::documents::translate",
   input: Schema.Struct({
@@ -229,13 +232,12 @@ export const translateDocument = notOffered({
     }),
     title: Schema.optionalKey(Schema.String),
   }),
-  mark: writes,
   output: Made,
   reason: "No Google API makes Docs' translated copy of a document.",
   route: BROWSER,
 });
 
-export const insertCitation = notOffered({
+export const insertCitation = runsLater({
   capability: "Tools > Citations",
   id: "google-docs::citations::insert",
   input: Schema.Struct({
@@ -247,13 +249,12 @@ export const insertCitation = notOffered({
     }),
     style: Schema.optionalKey(Schema.Literals(["APA", "MLA", "CHICAGO"])),
   }),
-  mark: writes,
   output: Edited,
   reason: "The Docs API has no request for citations or a bibliography.",
   route: BROWSER,
 });
 
-export const updatePreferences = notOffered({
+export const updatePreferences = runsLater({
   capability:
     "Tools > Preferences: substitutions, smart quotes, automatic links",
   id: "google-docs::preferences::update",
@@ -264,7 +265,6 @@ export const updatePreferences = notOffered({
         "As the Preferences dialog names them, such as smart quotes: false.",
     }),
   }),
-  mark: writes,
   output: Done,
   reason: "No Google API reads or sets a person's Docs preferences.",
   route: BROWSER,
@@ -284,20 +284,4 @@ export const toolGaps = [
   translateDocument,
   insertCitation,
   updatePreferences,
-] as const;
-
-/** Their handlers: each fails with NotOffered. */
-export const toolRefusals = [
-  refuse(insertImageFromDrive),
-  refuse(editImage),
-  refuse(checkChecklistItem),
-  refuse(restartListNumbering),
-  refuse(sortTable),
-  refuse(duplicateTab),
-  refuse(addReaction),
-  refuse(checkSpelling),
-  refuse(compareDocuments),
-  refuse(translateDocument),
-  refuse(insertCitation),
-  refuse(updatePreferences),
 ] as const;

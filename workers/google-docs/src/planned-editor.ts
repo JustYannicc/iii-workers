@@ -4,7 +4,7 @@ import { Id } from "connect/service";
 // NotOffered. Checked against the Docs API's request list:
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
-import { writes } from "google-suite";
+import { fitted, quoted, whole } from "google-suite/words";
 
 import {
   account,
@@ -16,13 +16,15 @@ import {
   Position,
   segmentId,
   target,
+  documentTitle,
+  placed,
 } from "./fields.ts";
-import { BROWSER, Done, notOffered, refuse } from "./planned.ts";
+import { asksLater, BROWSER, Done, runsLater } from "./planned.ts";
 
 const doc = { account, document_id: documentId };
 const madeObject = Schema.Struct({ ...editedFields, object_id: Schema.String });
 
-export const restoreVersion = notOffered({
+export const restoreVersion = runsLater({
   capability: "File > Version history > Restore this version",
   id: "google-docs::versions::restore",
   input: Schema.Struct({
@@ -31,14 +33,13 @@ export const restoreVersion = notOffered({
       description: "The version, from google-docs::versions::list.",
     }),
   }),
-  mark: writes,
   output: Edited,
   reason:
     "Google's APIs cannot restore an earlier version of a Google Doc; Drive lists its revisions but does not restore them.",
   route: BROWSER,
 });
 
-export const nameVersion = notOffered({
+export const nameVersion = runsLater({
   capability: "File > Version history > Name current version",
   id: "google-docs::versions::name",
   input: Schema.Struct({
@@ -50,13 +51,12 @@ export const nameVersion = notOffered({
       })
     ),
   }),
-  mark: writes,
   output: Done,
   reason: "Neither the Docs nor the Drive API can name a version.",
   route: BROWSER,
 });
 
-export const setDocumentLanguage = notOffered({
+export const setDocumentLanguage = runsLater({
   capability: "File > Language",
   id: "google-docs::documents::set-language",
   input: Schema.Struct({
@@ -65,13 +65,12 @@ export const setDocumentLanguage = notOffered({
       description: "A language tag such as pt-BR.",
     }),
   }),
-  mark: writes,
   output: Edited,
   reason: "The Docs API cannot set a document's language.",
   route: BROWSER,
 });
 
-export const insertTableOfContents = notOffered({
+export const insertTableOfContents = runsLater({
   capability: "Insert > Table of contents",
   id: "google-docs::tables-of-contents::insert",
   input: Schema.Struct({
@@ -84,14 +83,13 @@ export const insertTableOfContents = notOffered({
       })
     ),
   }),
-  mark: writes,
   output: Edited,
   reason:
     "The Docs API reads a table of contents but has no request to insert or refresh one.",
   route: BROWSER,
 });
 
-export const insertPageNumbers = notOffered({
+export const insertPageNumbers = runsLater({
   capability: "Insert > Page numbers, Page count",
   id: "google-docs::page-numbers::insert",
   input: Schema.Struct({
@@ -104,23 +102,21 @@ export const insertPageNumbers = notOffered({
     ),
     segment_id: segmentId,
   }),
-  mark: writes,
   output: Edited,
   reason: "The Docs API has no request to insert a page number or page count.",
   route: BROWSER,
 });
 
-export const createBookmark = notOffered({
+export const createBookmark = runsLater({
   capability: "Insert > Bookmark",
   id: "google-docs::bookmarks::create",
   input: Schema.Struct({ ...plain, index: Position }),
-  mark: writes,
   output: Schema.Struct({ ...editedFields, bookmark_id: Schema.String }),
   reason: "The Docs API has no request to make a bookmark.",
   route: BROWSER,
 });
 
-export const insertEquation = notOffered({
+export const insertEquation = runsLater({
   capability: "Insert > Equation",
   id: "google-docs::equations::insert",
   input: Schema.Struct({
@@ -130,13 +126,12 @@ export const insertEquation = notOffered({
     }),
     index: insertAt,
   }),
-  mark: writes,
   output: Edited,
   reason: "The Docs API reads equations but cannot insert one.",
   route: BROWSER,
 });
 
-export const insertDrawing = notOffered({
+export const insertDrawing = runsLater({
   capability: "Insert > Drawing",
   id: "google-docs::drawings::insert",
   input: Schema.Struct({
@@ -146,13 +141,12 @@ export const insertDrawing = notOffered({
     }),
     index: insertAt,
   }),
-  mark: writes,
   output: madeObject,
   reason: "The Docs API cannot insert or edit a drawing.",
   route: BROWSER,
 });
 
-export const insertChart = notOffered({
+export const insertChart = runsLater({
   capability: "Insert > Chart from Sheets, and updating linked objects",
   id: "google-docs::charts::insert",
   input: Schema.Struct({
@@ -166,34 +160,31 @@ export const insertChart = notOffered({
     ),
     spreadsheet_id: Id,
   }),
-  mark: writes,
   output: madeObject,
   reason:
     "The Docs API has no request to insert a Sheets chart into a document.",
   route: BROWSER,
 });
 
-export const insertHorizontalLine = notOffered({
+export const insertHorizontalLine = runsLater({
   capability: "Insert > Horizontal line",
   id: "google-docs::horizontal-lines::insert",
   input: Schema.Struct({ ...target, index: insertAt }),
-  mark: writes,
   output: Edited,
   reason: "The Docs API reads horizontal lines but cannot insert one.",
   route: BROWSER,
 });
 
-export const insertColumnBreak = notOffered({
+export const insertColumnBreak = runsLater({
   capability: "Insert > Break > Column break",
   id: "google-docs::column-breaks::insert",
   input: Schema.Struct({ ...target, index: insertAt }),
-  mark: writes,
   output: Edited,
   reason: "The Docs API reads column breaks but cannot insert one.",
   route: BROWSER,
 });
 
-export const setWatermark = notOffered({
+export const setWatermark = runsLater({
   capability: "Insert > Watermark",
   id: "google-docs::watermarks::set",
   input: Schema.Struct({
@@ -218,18 +209,21 @@ export const setWatermark = notOffered({
         "give exactly one of text, image_uri or remove"
     )
   ),
-  mark: writes,
   output: Edited,
   reason: "The Docs API cannot add, change or remove a watermark.",
   route: BROWSER,
 });
 
-export const insertBuildingBlock = notOffered({
+export const {
+  contract: insertBuildingBlock,
+  describe: describeInsertBuildingBlock,
+} = asksLater({
   capability:
     "Insert > Building blocks, and place, finance, stopwatch, timer and variable chips",
   id: "google-docs::building-blocks::insert",
   input: Schema.Struct({
     ...target,
+    document_title: documentTitle,
     index: insertAt,
     kind: Schema.String.annotate({
       description:
@@ -242,7 +236,13 @@ export const insertBuildingBlock = notOffered({
       })
     ),
   }),
-  mark: writes,
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Insert ${quoted(input.kind, most)}${input.value === undefined ? "" : `, ${quoted(input.value, most)},`} in the Google Doc ${whole(input.document_title)}${placed(input)}. What it does, and whom it tells, depends on its kind`,
+      input.account
+    ),
+  onBehalf: "sends",
   output: Edited,
   reason:
     "The Docs API inserts person, date, link and dropdown chips only, and no building blocks.",
@@ -264,21 +264,4 @@ export const insertGaps = [
   insertColumnBreak,
   setWatermark,
   insertBuildingBlock,
-] as const;
-
-/** Their handlers: each fails with NotOffered. */
-export const insertRefusals = [
-  refuse(restoreVersion),
-  refuse(nameVersion),
-  refuse(setDocumentLanguage),
-  refuse(insertTableOfContents),
-  refuse(insertPageNumbers),
-  refuse(createBookmark),
-  refuse(insertEquation),
-  refuse(insertDrawing),
-  refuse(insertChart),
-  refuse(insertHorizontalLine),
-  refuse(insertColumnBreak),
-  refuse(setWatermark),
-  refuse(insertBuildingBlock),
 ] as const;

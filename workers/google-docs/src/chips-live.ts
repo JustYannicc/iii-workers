@@ -1,9 +1,10 @@
-import { given } from "connect/service";
+import { given, ServiceRefused } from "connect/service";
 // The handlers of smart chips: one batchUpdate request each, the dropdown ones reading back the
 // ids Google made.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/response
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import { edit, one, replied, where } from "./batch.ts";
 import {
@@ -16,13 +17,20 @@ import {
   selectDropdown,
   updateDropdownDefinition,
 } from "./chips.ts";
+import { namesNow } from "./names-now.ts";
+import { service } from "./service.ts";
+import { theDocumentNow } from "./threads-now.ts";
 
 export const insertPersonLive = implement(insertPerson, (input) =>
-  one(input, {
-    insertPerson: {
-      personProperties: given({ email: input.email, name: input.name }),
-      ...where(input.index, input),
-    },
+  Effect.gen(function* mention() {
+    yield* requirePersonApproval(insertPerson);
+    const { target } = yield* theDocumentNow(input);
+    return yield* one(target, {
+      insertPerson: {
+        personProperties: given({ email: input.email, name: input.name }),
+        ...where(input.index, input),
+      },
+    });
   })
 );
 
@@ -136,11 +144,33 @@ export const updateDropdownDefinitionLive = implement(
 export const deleteDropdownDefinitionLive = implement(
   deleteDropdownDefinition,
   (input) =>
-    one(input, {
-      deleteDropdownDefinition: given({
-        dropdownDefinitionId: input.definition_id,
-        tabId: input.tab_id,
-      }),
+    Effect.gen(function* remove() {
+      const { required_revision_id, tabs } = yield* namesNow(input);
+      const tab =
+        input.tab_id === undefined
+          ? tabs[0]
+          : tabs.find(({ id }) => id === input.tab_id);
+      const before = tab?.dropdowns.find(
+        ({ definition_id }) => definition_id === input.definition_id
+      );
+      if (before === undefined) {
+        return yield* new ServiceRefused({
+          reason:
+            "the tab has no dropdown definition of that id, and nothing was changed",
+          service: service.service.name,
+          status: 404,
+        });
+      }
+      const edited = yield* one(
+        { ...input, required_revision_id },
+        {
+          deleteDropdownDefinition: given({
+            dropdownDefinitionId: input.definition_id,
+            tabId: input.tab_id,
+          }),
+        }
+      );
+      return { ...edited, before };
     })
 );
 

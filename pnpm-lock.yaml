@@ -417,6 +417,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../iii-effect
+      person-approval:
+        specifier: workspace:*
+        version: link:../person-approval
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

@@ -5,6 +5,7 @@ import { Id } from "connect/service";
 // worker, which must run on the same engine with Drive turned on for the account.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
+import { change } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
 
 import { account, documentId, Failure, NotOffered } from "./fields.ts";
@@ -15,8 +16,7 @@ const Done = Schema.Struct({ done: Schema.Boolean });
 const calls = (func: string) =>
   ` It calls google-drive::${func}, so the google-drive worker must run and Drive be turned on for the account.`;
 
-export const copyDocument = defineFunction({
-  ...writes,
+export const copyDocument = change({
   description: `Copies a Google Doc, as File > Make a copy does, optionally under a new title or into another folder; copying a template makes a new document from it.${calls("files::copy")}`,
   error: Failure,
   id: "google-docs::documents::copy",
@@ -36,16 +36,18 @@ export const copyDocument = defineFunction({
   }),
 });
 
-export const renameDocument = defineFunction({
-  ...writes,
-  description: `Renames a Google Doc, as File > Rename does.${calls("files::update")}`,
+export const renameDocument = change({
+  description: `Renames a Google Doc, as File > Rename does, and answers the title it had in before.${calls("files::update")}`,
   error: Failure,
   id: "google-docs::documents::rename",
   input: Schema.Struct({
     ...doc,
     title: Schema.String.check(Schema.isMinLength(1)),
   }),
-  output: Done,
+  output: Schema.Struct({
+    before: Schema.Struct({ title: Schema.String }),
+    done: Schema.Boolean,
+  }),
 });
 
 export const moveDocument = defineFunction({
@@ -65,8 +67,7 @@ export const moveDocument = defineFunction({
   output: Done,
 });
 
-export const starDocument = defineFunction({
-  ...writes,
+export const starDocument = change({
   description: `Stars a Google Doc, or takes its star away.${calls("files::update")}`,
   error: Failure,
   id: "google-docs::documents::star",
@@ -74,8 +75,7 @@ export const starDocument = defineFunction({
   output: Done,
 });
 
-export const trashDocument = defineFunction({
-  ...writes,
+export const trashDocument = change({
   description: `Moves a Google Doc to the trash, as File > Move to trash does, or with restore takes it out again.${calls("files::update")}`,
   error: Failure,
   id: "google-docs::documents::trash",

@@ -25,6 +25,17 @@ The name of the account given, or of the service's default, once `service` (what
 
 Calls a function of the `google-drive` worker, which makes, copies and moves the files the other workers write into. Google's refusals come through as they are. A call the engine ends says whether something may have been done: google-drive not running is `ServiceUnavailable` and an input it does not take `ServiceRefused`, and nothing was done; anything else, such as no answer in time or the worker stopping in the middle, is `UnexpectedAnswer` for a change, since the file may exist.
 
+## `google-suite/asking`: `change`, `asking`, `refused`
+
+A worker's writes are made with these instead of `defineFunction`, so that each says whom it acts for ([`person-approval`](../person-approval/README.md)) and refuses a field it does not take by name. A struct alone drops such a field, and the call would then do something else than its caller, or the person approving it, was told.
+
+- `change({ id, description, error, input, output })` is `"nobody_else"`: the person's own, or what can be taken back. With `refuses`, one that would be once its route is built.
+- `asking({ …, line })` is `"sends"` and answers `{ contract, describe }`. Its handler starts with `requirePersonApproval(contract)`; serve `describe` with `implementDescription(describe, describe.line)`. `line` has to say every field: a call whose line is longer than the 256 characters a person is shown is refused, and the line they get says that it will be.
+- `refused({ …, line, onBehalf, refuses })` cannot act yet, and would be `"sends"` or `"administers"`.
+- `heldTo(what, holds)` fails with `NotWhatWasApproved` when something reads otherwise than the call the person approved says.
+
+`google-suite/words` has the line's parts: `fitted` picks the longest texts that leave the whole line shown and ends it with the account, `quoted` cuts a text where it can be seen, and `whole` never cuts, for people, addresses, files and accounts.
+
 ## `reads`, `writes`
 
 Spread into a contract: `defineFunction({ ...writes, id: "gmail::messages::send", … })`.

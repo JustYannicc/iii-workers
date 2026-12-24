@@ -4,9 +4,9 @@
 // reading.ts, edits.ts, structure.ts, tables.ts, chips.ts, comments.ts and planned.ts, and every
 // contract is exported from this file.
 import { Schema } from "effect";
-import { writes } from "google-suite";
-import { defineFunction } from "iii-effect/contract";
+import { change } from "google-suite/asking";
 
+import { EDITS, EditRequest } from "./edit-kinds.ts";
 import {
   account,
   documentId,
@@ -16,6 +16,7 @@ import {
   suggest,
 } from "./fields.ts";
 
+export { NotWhatWasApproved } from "google-suite/asking";
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
   Edited,
@@ -29,6 +30,7 @@ export {
 export {
   createDropdownDefinition,
   deleteDropdownDefinition,
+  describeInsertPerson,
   insertDate,
   insertDropdown,
   insertPerson,
@@ -38,20 +40,27 @@ export {
 } from "./chips.ts";
 export {
   acceptSuggestion,
-  createSuggestion,
-  describeSuggestion,
   createComment,
   deleteComment,
   deleteReply,
   deleteSuggestion,
-  listComments,
-  listSuggestions,
+  describeAcceptSuggestion,
+  describeCreateComment,
+  describeDeleteComment,
+  describeDeleteReply,
+  describeDeleteSuggestion,
+  describeRejectSuggestion,
+  describeReplyComment,
+  describeUpdateComment,
   rejectSuggestion,
   replyComment,
   updateComment,
-} from "./comments.ts";
+} from "./comment-asks.ts";
+export { listComments, listSuggestions } from "./comments.ts";
+export { createSuggestion, describeSuggestion } from "./suggesting.ts";
 export {
   createBookmark,
+  describeInsertBuildingBlock,
   insertBuildingBlock,
   insertChart,
   insertColumnBreak,
@@ -70,6 +79,7 @@ export {
   checkChecklistItem,
   checkSpelling,
   compareDocuments,
+  describeAddReaction,
   duplicateTab,
   editImage,
   insertCitation,
@@ -80,6 +90,8 @@ export {
   updatePreferences,
 } from "./planned-tools.ts";
 export {
+  describeEmailDocument,
+  describeRunExtension,
   documentActivity,
   emailDocument,
   runExtension,
@@ -155,8 +167,7 @@ export {
 } from "./reading.ts";
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
-export const createDocument = defineFunction({
-  ...writes,
+export const createDocument = change({
   description:
     "Creates a blank Google Doc with a title, in the account's Drive. Fill it with google-docs::text::insert or google-docs::text::append. The google-drive worker makes it, so that only the account can open it even where an organisation has new files start open to everyone in it: without that worker it fails with ServiceUnavailable, and without Google Drive turned on for the account with SignInRequired, whose link turns it on.",
   error: Failure,
@@ -178,19 +189,20 @@ export const createDocument = defineFunction({
   }),
 });
 
-export const batchUpdate = defineFunction({
-  ...writes,
+export const batchUpdate = change({
   description:
-    "Applies Google Docs batchUpdate requests as Google spells them, for what the other functions do not cover, such as headers, footers, table rows or deleting bullets. Each request is an object with one key, such as { insertText: { text, location: { index } } }; they apply in order, all or none. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
+    "Applies several edits to a Google Doc at once, all or none and in order, as Google's own batchUpdate requests: each an object with one key, such as { insertText: { text, location: { index } } }. It takes the kinds that change content or formatting; any other is refused, naming the function that does it. A person can bring back an earlier version under File > Version history. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
   error: Failure,
   id: "google-docs::documents::batch-update",
   input: Schema.Struct({
     account,
     document_id: documentId,
     required_revision_id: requiredRevisionId,
-    requests: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)).check(
-      Schema.isMinLength(1)
-    ),
+    requests: Schema.Array(EditRequest)
+      .check(Schema.isMinLength(1))
+      .annotate({
+        description: `Google's requests, each with one key, one of ${EDITS.join(", ")}.`,
+      }),
     suggest,
   }),
   output: Schema.Struct({

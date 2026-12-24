@@ -1,8 +1,7 @@
 // The contracts of edits of one kind: each is one Google Docs batchUpdate request. Indexes come
 // from google-docs::documents::text or google-docs::documents::get; an edit moves the indexes after it.
 import { Schema } from "effect";
-import { writes } from "google-suite";
-import { defineFunction } from "iii-effect/contract";
+import { change } from "google-suite/asking";
 
 import {
   account,
@@ -10,6 +9,7 @@ import {
   Edited,
   editedFields,
   Failure,
+  HISTORY,
   fieldMask as fields,
   inSegment,
   insertIndex,
@@ -46,8 +46,7 @@ export const BulletPreset = Schema.Literals([
   "NUMBERED_ZERODECIMAL_ALPHA_ROMAN",
 ]);
 
-export const insertText = defineFunction({
-  ...writes,
+export const insertText = change({
   description:
     "Inserts text into a Google Doc at an index; 1 is the start of the body. A line break in the text starts a new paragraph.",
   error: Failure,
@@ -60,8 +59,7 @@ export const insertText = defineFunction({
   output: Edited,
 });
 
-export const appendText = defineFunction({
-  ...writes,
+export const appendText = change({
   description:
     "Adds text at the end of a Google Doc's body, or of one tab. Start it with a line break to make it a paragraph of its own.",
   error: Failure,
@@ -70,8 +68,7 @@ export const appendText = defineFunction({
   output: Edited,
 });
 
-export const replaceAllText = defineFunction({
-  ...writes,
+export const replaceAllText = change({
   description:
     "Replaces every occurrence of some text in a Google Doc, in every tab unless tab_ids says which.",
   error: Failure,
@@ -99,18 +96,15 @@ export const replaceAllText = defineFunction({
   }),
 });
 
-export const deleteContent = defineFunction({
-  ...writes,
-  description:
-    "Deletes the content of a Google Doc between two indexes. Google refuses to delete part of a table or the body's last line break.",
+export const deleteContent = change({
+  description: `Deletes the content of a Google Doc between two indexes. Google refuses to delete part of a table or the body's last line break. ${HISTORY}`,
   error: Failure,
   id: "google-docs::content::delete",
   input: Schema.Struct({ ...inSegment, ...rangeFields }).check(rangeChecked),
   output: Edited,
 });
 
-export const updateTextStyle = defineFunction({
-  ...writes,
+export const updateTextStyle = change({
   description:
     "Styles the text of a Google Doc between two indexes: bold, italic, size, colour, font, a link.",
   error: Failure,
@@ -126,8 +120,7 @@ export const updateTextStyle = defineFunction({
   output: Edited,
 });
 
-export const updateParagraphStyle = defineFunction({
-  ...writes,
+export const updateParagraphStyle = change({
   description:
     "Styles the paragraphs of a Google Doc that overlap a range: heading level, alignment, spacing, indents.",
   error: Failure,
@@ -143,8 +136,7 @@ export const updateParagraphStyle = defineFunction({
   output: Edited,
 });
 
-export const createBullets = defineFunction({
-  ...writes,
+export const createBullets = change({
   description:
     "Turns the paragraphs of a Google Doc that overlap a range into a bulleted or numbered list. Leading tabs set each paragraph's nesting level and are removed, which moves later indexes.",
   error: Failure,
@@ -162,8 +154,7 @@ export const createBullets = defineFunction({
   output: Edited,
 });
 
-export const removeBullets = defineFunction({
-  ...writes,
+export const removeBullets = change({
   description:
     "Takes the paragraphs of a Google Doc that overlap a range out of their list, keeping their indent.",
   error: Failure,
@@ -172,8 +163,7 @@ export const removeBullets = defineFunction({
   output: Edited,
 });
 
-export const insertTable = defineFunction({
-  ...writes,
+export const insertTable = change({
   description:
     "Inserts an empty table into a Google Doc. A line break goes before it, so it starts one index later; fill its cells with google-docs::text::insert at the indexes google-docs::documents::text then shows.",
   error: Failure,
@@ -187,8 +177,7 @@ export const insertTable = defineFunction({
   output: Edited,
 });
 
-export const insertImage = defineFunction({
-  ...writes,
+export const insertImage = change({
   description:
     "Inserts an image into a Google Doc from a public address. Google fetches it once and keeps a copy: PNG, JPEG or GIF, under 50 MB and 25 megapixels. With one of width_pt and height_pt the other keeps the aspect ratio.",
   error: Failure,
@@ -211,8 +200,7 @@ export const insertImage = defineFunction({
   }),
 });
 
-export const insertPageBreak = defineFunction({
-  ...writes,
+export const insertPageBreak = change({
   description:
     "Inserts a page break into a Google Doc's body, followed by a line break. Not inside a table, header, footer or footnote.",
   error: Failure,
@@ -221,8 +209,7 @@ export const insertPageBreak = defineFunction({
   output: Edited,
 });
 
-export const createNamedRange = defineFunction({
-  ...writes,
+export const createNamedRange = change({
   description:
     "Names a range of a Google Doc so it can be found again after edits move its indexes. Names need not be unique.",
   error: Failure,
@@ -235,10 +222,9 @@ export const createNamedRange = defineFunction({
   output: Schema.Struct({ ...editedFields, named_range_id: Schema.String }),
 });
 
-export const deleteNamedRange = defineFunction({
-  ...writes,
+export const deleteNamedRange = change({
   description:
-    "Removes a name from a range of a Google Doc, by name (every range with it) or by id. The text stays.",
+    "Removes a name from a range of a Google Doc, by name (every range with it) or by id. The text stays. It answers the ranges it removed in before, which google-docs::named-ranges::create makes again, under new ids.",
   error: Failure,
   id: "google-docs::named-ranges::delete",
   input: Schema.Struct({
@@ -249,13 +235,27 @@ export const deleteNamedRange = defineFunction({
     suggest: neverSuggested,
     tab_ids: tabIds,
   }).check(oneTarget),
-  output: Edited,
+  output: Schema.Struct({
+    ...editedFields,
+    before: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        named_range_id: Schema.String,
+        ranges: Schema.Array(
+          Schema.Struct({
+            end_index: Schema.Int,
+            segment_id: Schema.NullOr(Schema.String),
+            start_index: Schema.Int,
+            tab_id: Schema.String,
+          })
+        ),
+      })
+    ),
+  }),
 });
 
-export const replaceNamedRange = defineFunction({
-  ...writes,
-  description:
-    "Replaces the content of named ranges of a Google Doc with text, by name (every range with it) or by id. A name nobody has changes nothing; an unknown id is refused.",
+export const replaceNamedRange = change({
+  description: `Replaces the content of named ranges of a Google Doc with text, by name (every range with it) or by id. A name nobody has changes nothing; an unknown id is refused. ${HISTORY}`,
   error: Failure,
   id: "google-docs::named-ranges::replace",
   input: Schema.Struct({
