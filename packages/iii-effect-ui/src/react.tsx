@@ -22,6 +22,9 @@ export {
 } from "@effect/atom-react";
 export { bring } from "./bring.ts";
 
+export { Private } from "./private.tsx";
+export type { PrivateProps } from "./private.tsx";
+
 /**
  * Wrap a page's render in this, with the `host` given to `setup`. The page's atoms live as long as
  * the page is open. What its reads last answered stays in the tab's memory for an hour after the

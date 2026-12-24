@@ -191,7 +191,7 @@ test("only workers are packed, by folder", () => {
 });
 
 test("each page in the browser test selects iii-effect-ui once without packing other workers", () => {
-  for (const name of ["capture", "sample-service"]) {
+  for (const name of ["aws", "capture", "sample-service"]) {
     const worker = { dir: `workers/${name}`, name };
     const ui = { dir: "packages/iii-effect-ui", name: "iii-effect-ui" };
     for (const selected of [[worker], [worker, ui]]) {

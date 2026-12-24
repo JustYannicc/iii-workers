@@ -23,6 +23,7 @@ import { failureOf } from "iii-effect-ui";
 import {
   LastUpdate,
   PageScroll,
+  Private,
   useAtom,
   useAtomRefresh,
   useAtomValue,
@@ -33,6 +34,7 @@ import { iconAws } from "service-logos/icons";
 import { Mark } from "service-logos/mark";
 
 import type { Accounts, AwsAccount, checkAccess } from "../../src/contracts.ts";
+import { endingOf, withoutDetails } from "./account-words.ts";
 import { SignInCard } from "./sign-in.tsx";
 import {
   accounts,
@@ -72,7 +74,9 @@ const CheckLine = ({
     return null;
   }
   if (failed !== undefined) {
-    return <output className="aws-ui-check">{failed.message}</output>;
+    return (
+      <output className="aws-ui-check">{withoutDetails(failed.message)}</output>
+    );
   }
   const answered = AsyncResult.value(checked);
   if (Option.isNone(answered)) {
@@ -83,7 +87,7 @@ const CheckLine = ({
     <output className="aws-ui-check">
       {works
         ? `Works: AWS ran a read as ${ran.role} in ${ran.account_name}.`
-        : `AWS refused a read as ${ran.role} in ${ran.account_name}: ${text.join(" ") || "no reason given"}`}
+        : `AWS refused a read as ${ran.role} in ${ran.account_name}: ${withoutDetails(text.join(" ")) || "no reason given"}`}
     </output>
   );
 };
@@ -93,6 +97,7 @@ const AccountRow = ({
   signIn,
   saved,
   busy,
+  ending,
   started,
 }: {
   account: AwsAccount;
@@ -100,6 +105,8 @@ const AccountRow = ({
   /** The default role, when the default is in this account. */
   saved: string | undefined;
   busy: boolean;
+  /** How its number ends, when another account has its name. */
+  ending: string | undefined;
   started: Started;
 }) => {
   const [picked, setPicked] = useState<string | undefined>(
@@ -128,7 +135,16 @@ const AccountRow = ({
     <li className="aws-ui-row">
       <div className="aws-ui-name">
         <strong>{account.account_name}</strong>
-        <small>{account.account_id}</small>
+        {ending !== undefined && <small>{ending}</small>}
+        <small>
+          <Private
+            of={[account.account_name, ending]
+              .filter((part) => part !== undefined)
+              .join(" ")}
+            value={account.account_id}
+            what="account number"
+          />
+        </small>
         {account.production && <Badge variant="destructive">Production</Badge>}
       </div>
       <div className="aws-ui-controls">
@@ -140,7 +156,9 @@ const AccountRow = ({
             }}
           >
             <SelectTrigger
-              aria-label={`Role in ${account.account_name}`}
+              aria-label={["Role in", account.account_name, ending]
+                .filter((part) => part !== undefined)
+                .join(" ")}
               size="sm"
             >
               <SelectValue />
@@ -254,9 +272,21 @@ const Listing = ({
     <>
       <div className="aws-ui-bar">
         <span>
-          {target === null
-            ? "No default: each task names its account and role."
-            : `Default: ${named?.account_name ?? target.account_id} · ${target.role}`}
+          {target === null ? (
+            "No default: each task names its account and role."
+          ) : (
+            <>
+              Default:{" "}
+              {named === undefined ? (
+                <Private value={target.account_id} what="account number" />
+              ) : (
+                [named.account_name, endingOf(named, data.accounts)]
+                  .filter((part) => part !== undefined)
+                  .join(" ")
+              )}{" "}
+              · {target.role}
+            </>
+          )}
         </span>
         {target !== null && (
           <Button
@@ -278,6 +308,7 @@ const Listing = ({
           <AccountRow
             account={account}
             signIn={data.sign_in}
+            ending={endingOf(account, data.accounts)}
             busy={busy}
             key={account.account_id}
             saved={
@@ -311,7 +342,7 @@ const WriteStatus = ({
   }
   const failed = failureOf(result);
   if (failed !== undefined && !requiresPerson(failed)) {
-    return <p role="alert">{failed.message}</p>;
+    return <p role="alert">{withoutDetails(failed.message)}</p>;
   }
   return (
     <output className="sr-only">
@@ -333,9 +364,10 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
   const data = useAtomValue(shownAccounts);
   const prompt = useAtomValue(signInPrompt);
   const { kind } = useStanding(result);
-  const { status, errorMessage } = blockState(
-    result,
-    () => failureOf(result)?.message ?? "Couldn't read your AWS accounts."
+  const { status, errorMessage } = blockState(result, () =>
+    withoutDetails(
+      failureOf(result)?.message ?? "Couldn't read your AWS accounts."
+    )
   );
   return (
     <PageShell className="aws-ui-shell">
