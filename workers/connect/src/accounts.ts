@@ -1667,6 +1667,19 @@ const saysMore = (service: Service, record: AccountRecord, at: string) => {
   );
 };
 
+/**
+ * The accounts a request's refusal was noted of in this process. A request sent before that carries
+ * the account from before: this tells it that its success has something to take back, with no read
+ * more for every other request.
+ */
+const refusedLately = new Set<string>();
+const lately = ({ account, service }: AccountRecord) => keyOf(service, account);
+export const noteRefusal = (record: AccountRecord) => {
+  refusedLately.add(lately(record));
+};
+export const wasRefusedLately = (record: AccountRecord) =>
+  refusedLately.has(lately(record));
+
 /** What a record keeps of checks that did not go through: nothing, once one or a request did. */
 export const MISSES = [
   "check_retry",
@@ -1719,7 +1732,7 @@ export const keyWorked = (
 ) =>
   now.pipe(
     Effect.flatMap((at) =>
-      saysMore(service, record, at)
+      saysMore(service, record, at) || wasRefusedLately(record)
         ? noteWorked(service, record, at, looked)
         : Effect.void
     )
@@ -1741,6 +1754,8 @@ const noteWorked = (
   looked: boolean
 ) =>
   Effect.gen(function* keyWorkedAt() {
+    // Before the account is read: a refusal noted from here on is remembered anew.
+    refusedLately.delete(lately(record));
     const changed = yield* modifyAccount(record, (current) =>
       current.status === "connected" &&
       sameKey(current, record) &&

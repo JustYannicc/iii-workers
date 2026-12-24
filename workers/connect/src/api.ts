@@ -12,14 +12,18 @@ import {
 import type { HttpClientResponse } from "effect/http";
 
 import {
+  keyNeverWorked,
   keyWorked,
   membersOf,
   modifyAccount,
+  needsSignIn,
   neverShown,
+  noteRefusal,
   now,
   pickService,
   sameAccount,
   sameKey,
+  wasRefusedLately,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, publicAddress, safeAddress } from "./addresses.ts";
@@ -1531,7 +1535,7 @@ const workedOnce = (
   response.keyCheck === "accepted" ||
   (response.worked === true &&
     request.media === undefined &&
-    heedsUse(record, service))
+    (heedsUse(record, service) || wasRefusedLately(record)))
     ? keyWorked(
         service,
         record,
@@ -1621,6 +1625,11 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
     pickService(bestToProve(members), record),
     () => service
   );
+  const firstUse = service.api.key_check?.paths.includes(request.path) === true;
+  const judge = (stored: AccountRecord) => ({
+    ...nextNo(stored.first_no, "credential", at, service),
+    ...(firstUse && neverShown(stored) && { counts: true }),
+  });
   let counts = false;
   yield* modifyAccount(record, (stored) => {
     counts = false;
@@ -1632,16 +1641,10 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
     ) {
       return Option.none();
     }
-    if (
-      neverShown(stored) &&
-      service.api.key_check?.paths.includes(request.path) === true
-    ) {
-      counts = true;
-      return Option.none();
-    }
-    const no = nextNo(stored.first_no, "credential", at, service);
+    const no = judge(stored);
     const { first, second } = no;
     ({ counts } = no);
+    noteRefusal(stored);
     if (counts || Equal.equals(first, stored.first_no)) {
       return Option.none();
     }
@@ -1665,7 +1668,28 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
     }
     return Option.some(noted);
   });
-  return counts;
+  if (!counts) {
+    return false;
+  }
+  // Ended here and not by whoever is told, since only here is it known what would take it back: a
+  // request that worked since the refusal was judged keeps the key.
+  let worked = false;
+  yield* needsSignIn(
+    record,
+    service.name,
+    say(
+      keyNeverWorked(record)
+        ? "credentials.key-refused-first-use"
+        : "credentials.key-refused",
+      { service: nameOf(service) }
+    ),
+    undefined,
+    (stored) => {
+      worked = !judge(stored).counts;
+      return !worked && sameKey(stored, record);
+    }
+  );
+  return !worked;
 });
 
 /** The description with an Amazon device sign-in's store in place of api.base_url, when one is named. */
