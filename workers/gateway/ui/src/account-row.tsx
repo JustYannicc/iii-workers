@@ -8,16 +8,17 @@ import { accountName, accountTag } from "./account-name.ts";
 import { accountState, modelCooldowns } from "./account-state.ts";
 import type { AccountState, Tone } from "./account-state.ts";
 import { InlineError, Meter, ToneChip } from "./bits.tsx";
-import { percentText, planName } from "./format.ts";
+import { leftText, planName } from "./format.ts";
 import {
   isHeld,
-  labNotTracked,
+  labNotRead,
   leftShare,
   limitsRead,
   readAgeText,
   windowLabel,
 } from "./limits.ts";
 import type { Account, Limits, LimitWindow } from "./types.ts";
+import { untilText } from "./when.ts";
 
 type When = (at: string) => string;
 
@@ -47,8 +48,8 @@ const stateChip = (
   }
 };
 
-const windowNote = (window: LimitWindow, now: number, when: When) => {
-  if (!isHeld(window, now)) {
+const windowNote = (window: LimitWindow, now: number, held: boolean) => {
+  if (!held) {
     return "reset since this reading";
   }
   const share = leftShare(window);
@@ -56,39 +57,40 @@ const windowNote = (window: LimitWindow, now: number, when: When) => {
     return window.status ?? "no figure";
   }
   return window.resetsAt === undefined
-    ? `${percentText(share)} left`
-    : `${percentText(share)} left · resets ${when(window.resetsAt)}`;
+    ? `${leftText(share * 100)} left`
+    : `${leftText(share * 100)} left · resets in ${untilText(window.resetsAt, now)}`;
 };
 
 const WindowLine = ({
   account,
   window,
   now,
-  when,
+  observedAt,
 }: {
   account: Account;
   window: LimitWindow;
   now: number;
-  when: When;
+  observedAt: string | undefined;
 }) => {
   const label = windowLabel(window);
+  const held = isHeld(window, now, observedAt);
   const share = leftShare(window);
   return (
     <div className="gateway-ui-window">
       <span className="gateway-ui-window-name">{label}</span>
-      {isHeld(window, now) && share !== null ? (
+      {held && share !== null ? (
         <Meter label={`${accountName(account)} ${label} left`} share={share} />
       ) : (
         <span aria-hidden="true" className="gateway-ui-meter" />
       )}
-      <span className="gateway-ui-quiet">{windowNote(window, now, when)}</span>
+      <span className="gateway-ui-quiet">{windowNote(window, now, held)}</span>
     </div>
   );
 };
 
 const noLimitsText = (account: Account) => {
   if (!limitsRead(account.kind)) {
-    return labNotTracked;
+    return labNotRead;
   }
   return account.limits.observedAt === undefined
     ? "No limit readings yet: it has not answered since the proxy started."
@@ -220,7 +222,7 @@ export const AccountRow = ({
             account={account}
             key={window.name}
             now={now}
-            when={when}
+            observedAt={observedAt}
             window={window}
           />
         ))}

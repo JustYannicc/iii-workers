@@ -4,7 +4,7 @@ import type { LabHealth } from "../account-state.ts";
 import { labName, planName } from "../format.ts";
 import {
   hasWindow,
-  LIMITS_NOT_TRACKED,
+  LIMITS_NOT_READ,
   limitsRead,
   poolWindows,
 } from "../limits.ts";
@@ -29,7 +29,7 @@ export interface LabWindow {
   /** Accounts the sum covers. */
   readonly of: number;
   readonly share: number;
-  /** When each counted account was read, so a late reading can say its age. */
+  /** Every serving account, counted or not, so a late reading can say whose it is. */
   readonly readings: readonly Reading[];
 }
 
@@ -60,7 +60,7 @@ export interface EnoughRow {
 /** Labs with accounts in the pool, most accounts first. Each serving account counts as one. */
 export const enoughRows = function enoughRows(
   view: PoolView,
-  capacity: Result<PoolCapacityHistory> | undefined,
+  capacity: Result<PoolCapacityHistory | null> | undefined,
   summary: PoolUsageSummaryResult | undefined,
   now: number,
   failed = false,
@@ -126,6 +126,7 @@ export const enoughRows = function enoughRows(
         fiveHourExpected:
           members.some((account) => hasWindow(account, "five-hour")) ||
           (capacity?.ok === true &&
+            capacity.value !== null &&
             capacity.value.windows.some(
               (window) =>
                 window.provider === lab && window.windowSeconds === 18_000
@@ -144,7 +145,10 @@ export const weeklyText = function weeklyText(
   weekly: NonNullable<EnoughRow["weekly"]>,
   notServing: number
 ) {
-  const left = weekly.left.toFixed(weekly.left < 1 ? 2 : 1);
+  // Rounded down, like the percentage beside it: never more than there is.
+  const digits = weekly.left < 1 ? 2 : 1;
+  const step = 10 ** digits;
+  const left = (Math.floor(weekly.left * step + 1e-9) / step).toFixed(digits);
   const noun = weekly.of === 1 ? "account's" : "accounts'";
   return {
     amount: `${left} of ${weekly.of}`,
@@ -157,7 +161,7 @@ export const missingWeeklyText = function missingWeeklyText(row: EnoughRow) {
   if (row.notServing === row.accounts || row.unreadable > 0) {
     return uncountedText(row);
   }
-  return limitsRead(row.lab) ? "No weekly reading" : LIMITS_NOT_TRACKED;
+  return limitsRead(row.lab) ? "No weekly reading" : LIMITS_NOT_READ;
 };
 
 /** The 5-hour cell of a lab with no 5-hour figure. */

@@ -147,7 +147,7 @@ test("the Models capacity table warns at 3% left with four of five accounts cool
     reason: "4 of 5 accounts cooling down",
     tone: "warn",
     title: null,
-    text: "3% of the weekly limit left; 4 of 5 accounts cooling down. First back Mon 07:00.",
+    text: "3% of the weekly limit left; 4 of 5 accounts cooling down. First back 30.11.2026, 07:00.",
   });
 });
 

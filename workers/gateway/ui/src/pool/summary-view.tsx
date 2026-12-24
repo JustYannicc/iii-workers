@@ -203,6 +203,7 @@ export const SummaryOverview = function SummaryOverview({
         </div>
       )}
       <EnoughAccounts
+        hasHistory={!notSetUp}
         onOpenLab={onOpenLab}
         rows={rows}
         onOpenAdd={onOpenAdd}

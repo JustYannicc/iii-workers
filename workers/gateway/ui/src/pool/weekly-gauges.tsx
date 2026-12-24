@@ -1,16 +1,16 @@
 import { useMemo, useSyncExternalStore } from "react";
 
 import { isServing } from "../account-state.ts";
-import { plural, providerName, whenText } from "../format.ts";
+import { leftText, plural, providerName } from "../format.ts";
 import {
   accountWindow,
-  LIMITS_NOT_TRACKED,
+  LIMITS_NOT_READ,
   limitsRead,
   poolWindows,
 } from "../limits.ts";
-import { coolingText, exactAgeText } from "../reading-age.ts";
-import { dayText } from "../resets.ts";
+import { detailAgeText } from "../reading-age.ts";
 import { weeklyPosition, weeklyReservePercent } from "../verdict.ts";
+import { dateText } from "../when.ts";
 import type { EnoughRow } from "./enough-accounts.ts";
 import { GaugeCard } from "./gauge.tsx";
 import type { GaugeDetail } from "./gauge.tsx";
@@ -91,14 +91,14 @@ const speedDetails = (speed: Speed, now: number) => {
       label: "Window",
       value: speed.window === "session" ? "5-hour" : "Weekly",
     },
-    { label: "If this keeps up", value: `${Math.round(speed.percent)}% left` },
+    { label: "If this keeps up", value: `${leftText(speed.percent)} left` },
     {
       label: "Pace",
       value: "Last five minutes compared with recent active hours",
     },
     {
       label: "Projected to",
-      value: dayText(new Date(speed.until).toISOString()),
+      value: dateText(speed.until),
     },
   ];
   if (speed.emptyAt !== undefined) {
@@ -128,7 +128,7 @@ const currentReading = (
     const { count: additionalAtZero, until } = row.shortfall;
     return {
       dial: { percent: 0, reserve, tone: "short" as const, additionalAtZero },
-      summary: `to last until ${whenText(until)}`,
+      summary: `to last until ${dateText(until)}`,
     };
   }
   const verdict = row?.verdict;
@@ -211,11 +211,11 @@ export const WeeklyGauges = ({
               <GaugeCard
                 key={id}
                 {...shared}
-                status={LIMITS_NOT_TRACKED}
+                status={LIMITS_NOT_READ}
                 details={[
                   {
                     label: "Why",
-                    value: "Gateway tracks limits for Claude and Codex only.",
+                    value: "Gateway reads limits for Claude and Codex only.",
                   },
                 ]}
               />
@@ -256,7 +256,7 @@ export const WeeklyGauges = ({
           if (speed) {
             details.unshift(...speedDetails(speed, observed), {
               label: "Weekly share left",
-              value: `${Math.round(weekly.share * 100)}%`,
+              value: leftText(weekly.share * 100),
             });
           }
           if (view.learningSpeed?.includes(id) === true) {
@@ -268,12 +268,9 @@ export const WeeklyGauges = ({
               value: warning.reason ?? warning.text,
             });
           }
-          const read = [
-            exactAgeText(weekly.readings, now),
-            coolingText(weekly.readings, weekly.of, now),
-          ].filter((part) => part !== null);
-          if (read.length > 0) {
-            details.push({ label: "Read", value: read.join(" · ") });
+          const age = detailAgeText(weekly.readings, now);
+          if (age !== null) {
+            details.push({ label: "Read", value: age });
           }
           return (
             <GaugeCard

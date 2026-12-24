@@ -8,7 +8,7 @@ import { test, vi } from "vitest";
 import { setEnabled } from "../../src/accounts-contract.ts";
 import { accountsList, poolMode } from "../../src/contracts.ts";
 import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
-import { whenText } from "../../ui/src/format.ts";
+import { dateText } from "../../ui/src/when.ts";
 import { renderModels } from "./models.ts";
 
 test("a weekly estimate clears while the account list refreshes and after a failed read", async () => {
@@ -126,7 +126,7 @@ test.each([
       expected > 4
     );
     const value = `${expected} more ${expected === 1 ? "account" : "accounts"}`;
-    const status = `to last until ${whenText(until)}`;
+    const status = `to last until ${dateText(until)}`;
     assert.equal(card.querySelector(".pool-gauge-value")?.textContent, value);
     assert.equal(card.querySelectorAll(".pool-gauge-status").length, 1);
     assert.doesNotMatch(card.textContent ?? "", /faster than usual/u);
@@ -142,7 +142,7 @@ test.each([
     assert.ok(
       container
         .querySelector(".pool-verdict-content")
-        ?.textContent?.includes(`about ${value} until ${whenText(until)}`) ===
+        ?.textContent?.includes(`about ${value} until ${dateText(until)}`) ===
         true
     );
   }

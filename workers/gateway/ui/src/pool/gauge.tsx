@@ -1,5 +1,7 @@
 import { useId } from "react";
 
+import { wholeLeft } from "../format.ts";
+
 export interface Dial {
   readonly percent: number;
   readonly reserve: number;
@@ -144,7 +146,7 @@ const valueText = ({
     return "Empty";
   }
   // Keep a sliver of quota distinct from empty or exactly at reserve.
-  const rounded = Math.round(percent);
+  const rounded = wholeLeft(percent);
   if (rounded === 0 && percent > 0) {
     return "<1%";
   }

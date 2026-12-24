@@ -58,7 +58,7 @@ test.each([
     assert.deepEqual(result.shortfall, { count, until: SAMPLE_NOW + 2 * day });
     assert.equal(
       result.verdict.text,
-      `At this week’s pace, about ${count} more ${count === 1 ? "account" : "accounts"} until Mon 12:00.`
+      `At this week’s pace, about ${count} more ${count === 1 ? "account" : "accounts"} until 16.03.2026, 12:00.`
     );
   }
 );

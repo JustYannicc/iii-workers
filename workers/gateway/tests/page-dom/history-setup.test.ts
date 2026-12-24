@@ -54,7 +54,7 @@ const open = async (source: string) => {
 };
 
 const FAILED =
-  /No history imported yet|may be missing requests|couldn.t be read|history is incomplete/u;
+  /No history imported yet|may be missing requests|couldn.t be (?:read|worked out)|history is incomplete|your history/u;
 
 test("without a history source the page says so once and how to set one up", async () => {
   const container = await open("");

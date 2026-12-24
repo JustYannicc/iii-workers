@@ -3,13 +3,14 @@ import type {
   CapacityForecast,
   PoolCapacityHistory,
 } from "../../../src/history-contract.ts";
-import { whenText as formatWhen } from "../format.ts";
-import { labNotTracked, limitsRead } from "../limits.ts";
+import { leftText } from "../format.ts";
+import { labNotRead, limitsRead } from "../limits.ts";
 import { runningLowVerdict } from "../verdict.ts";
+import { dateText } from "../when.ts";
 import { notEnoughUseText, refusalText, waitingFor } from "./enough-history.ts";
 import type { DisplayFormat } from "./moments.ts";
 import type { Result, PoolUsageSummaryResult } from "./pool-types.ts";
-import { formatShare, plural } from "./summary-format.ts";
+import { plural } from "./summary-format.ts";
 import { forecastFor } from "./summary-insights.ts";
 import type { WeeklyShortfall } from "./weekly-shortfall.ts";
 
@@ -27,6 +28,8 @@ export type VerdictChip =
   | "Covered"
   | "Learning"
   | "Not enough use"
+  | "Not read"
+  | "No forecast"
   | "Unavailable";
 
 export interface LabVerdict {
@@ -81,6 +84,8 @@ const horizonDays = (forecast: CapacityForecast, to: number) => {
  * - Not enough use: no estimate, and the usage forecast says the lab is too little used.
  * - Unavailable: a forecast exists but its own state says an input is missing, the limits
  *   couldn't be read at all, or accounts that couldn't be read could still decide the answer.
+ * - Not read: the gateway does not read this lab's limits, so no figure is on its way.
+ * - No forecast: nothing failed; this gateway has no forecast to give.
  * - Learning: too few completed weeks yet, with how many more.
  */
 export const labVerdict = function labVerdict(input: {
@@ -90,7 +95,8 @@ export const labVerdict = function labVerdict(input: {
   name: string;
   weekly: WeeklyFacts | null;
   readings?: Parameters<typeof runningLowVerdict>[0];
-  capacity: Result<PoolCapacityHistory> | undefined;
+  /** Null when there is no forecast to give, which is no failure. */
+  capacity: Result<PoolCapacityHistory | null> | undefined;
   summary: PoolUsageSummaryResult | undefined;
   display: DisplayFormat;
   /** The usage read failed, so no capacity read will follow it. */
@@ -106,7 +112,8 @@ export const labVerdict = function labVerdict(input: {
   unread?: number;
 }): LabVerdict | null {
   const { lab, weekly, capacity, summary } = input;
-  const whenText = (at: string | number) => formatWhen(at, input.display);
+  const whenText = (at: string | number) =>
+    dateText(at, input.display.timeZone);
   const unreadable = input.unreadable ?? 0;
   const unread = weekly?.unread ?? input.unread ?? unreadable;
   // No "just now": nothing re-reads on a timer, so this can stay on screen long after the check.
@@ -119,14 +126,6 @@ export const labVerdict = function labVerdict(input: {
     [text, lost === null ? null : `${lost}.`, history]
       .filter((part): part is string => part !== null && part !== "")
       .join(" ");
-  if (!limitsRead(lab)) {
-    return {
-      chip: "Unavailable",
-      tone: "muted",
-      title: null,
-      text: withHistory(labNotTracked),
-    };
-  }
   // Only "every serving account read 0 left" rests on the figures this page reads. Every other
   // answer is the pool's forecast, made from the pool's own readings, which this viewer's reads
   // never change. So failed reads leave the answer unknown while that one could still be it
@@ -171,6 +170,14 @@ export const labVerdict = function labVerdict(input: {
       return warning;
     }
   }
+  if (!limitsRead(lab)) {
+    return {
+      chip: "Not read",
+      tone: "muted",
+      title: null,
+      text: withHistory(labNotRead),
+    };
+  }
   const limitsUnread: LabVerdict = {
     chip: "Unavailable",
     tone: "muted",
@@ -187,17 +194,31 @@ export const labVerdict = function labVerdict(input: {
       return {
         chip: "Unavailable",
         tone: "muted",
-        title: `${formatShare(weekly.share)} of the weekly limit left.`,
+        title: `${leftText(weekly.share * 100)} of the weekly limit left.`,
         text: withHistory("The forecast couldn't be worked out just now."),
       };
     }
     return unknown ?? limitsUnread;
   }
+  if (capacity.value === null && unknown === null) {
+    return {
+      chip: "No forecast",
+      tone: "muted",
+      title:
+        weekly === null
+          ? null
+          : `${leftText(weekly.share * 100)} of the weekly limit left.`,
+      text: withHistory(weekly === null ? "No weekly reading yet." : ""),
+    };
+  }
+  if (capacity.value === null) {
+    return unknown;
+  }
   // A lab-wide share would rest on the accounts that couldn't be read.
   const left =
     weekly === null || unreadable > 0
       ? null
-      : `${formatShare(weekly.share)} of the weekly limit left.`;
+      : `${leftText(weekly.share * 100)} of the weekly limit left.`;
   const week = forecastsOf(capacity.value, lab, weekSeconds);
   const short = forecastsOf(capacity.value, lab, fiveHourSeconds);
   const [runOut] = [...week, ...short]

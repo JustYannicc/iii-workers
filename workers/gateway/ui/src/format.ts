@@ -41,6 +41,15 @@ export const agoText = (then: number, now: number): string => {
 export const percentText = (share: number) =>
   `${Math.round(Math.max(0, Math.min(1, share)) * 100)}%`;
 
+/** The whole percent of what is left, rounded down so it never shows more than there is. */
+export const wholeLeft = (percent: number) =>
+  // A mean of 39.5 can arrive as 39.49999999999999, and one of 40 as 39.99999999999999.
+  Math.floor(Math.max(0, Math.min(100, percent)) + 1e-9);
+
+/** "39%", or "<1%" for a sliver, so it never reads as empty. */
+export const leftText = (percent: number) =>
+  percent > 0 && percent < 1 ? "<1%" : `${wholeLeft(percent)}%`;
+
 export const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 

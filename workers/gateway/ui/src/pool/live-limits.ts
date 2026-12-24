@@ -1,9 +1,9 @@
 import { allowanceOf, perAllowance } from "../../../src/limits-allowances.ts";
 import type { Figure } from "../../../src/limits-allowances.ts";
 import { isSpent } from "../../../src/limits-windows.ts";
-import { coolingUntil, isServing } from "../account-state.ts";
-import { leftShare, limitsRead, windowKind } from "../limits.ts";
-import type { Reading } from "../limits.ts";
+import { isServing } from "../account-state.ts";
+import { leftShare, limitsRead, restOf, windowKind } from "../limits.ts";
+import type { Reading, Rest } from "../limits.ts";
 import type { Account, Limits, LimitWindow } from "../types.ts";
 
 const hour = 3_600_000;
@@ -18,6 +18,8 @@ const order = ["Session", "Weekly", ...families.values()];
 export interface LiveRow {
   readonly name: string;
   readonly segments: readonly (Segment | "reset" | "unknown")[];
+  /** One per segment: when it was read and why it rests, if it does. */
+  readonly readings: readonly Reading[];
   readonly measured: number;
   readonly balance: {
     readonly percent: number;
@@ -32,9 +34,8 @@ export interface LiveGroup {
   readonly rows: readonly LiveRow[];
   /** Each subscription's last reading, whichever limit it was of. */
   readonly readings: readonly Reading[];
-  readonly accounts: number;
-  /** Gateway reads this lab's limits; without them it has no rows to come. */
-  readonly tracked: boolean;
+  /** The gateway reads this lab's limits; if not, it has no rows to come. */
+  readonly read: boolean;
 }
 
 const familyWeek = (name: string, model?: string) => {
@@ -61,7 +62,8 @@ const common = (window: LimitWindow) => {
   return kind === "weekly" ? "Weekly" : undefined;
 };
 
-interface Segment extends Reading {
+interface Segment {
+  readonly at: number;
   readonly reset: number;
   readonly percent: number;
   readonly timePercent: number;
@@ -109,8 +111,7 @@ const record = (
 const segment = (
   figures: [string, Figure][],
   length: number,
-  now: number,
-  cooling: boolean
+  now: number
 ): Segment | "reset" | "unknown" => {
   // Resolve duplicate observations before expiring them. An earlier
   // reading must never come back to life when the latest one resets.
@@ -132,7 +133,6 @@ const segment = (
   }
   return {
     at,
-    cooling,
     reset,
     percent: 100 - used,
     timePercent: ((reset - now) / length) * 100,
@@ -142,19 +142,17 @@ const segment = (
 const isRead = (part: Segment | "reset" | "unknown"): part is Segment =>
   part !== "unknown" && part !== "reset";
 
-/** The readings a row's figure rests on. */
-export const segmentsRead = (row: LiveRow) => row.segments.filter(isRead);
-
 const pool = (
   name: string,
-  keys: ReadonlyMap<string, boolean>,
+  keys: ReadonlyMap<string, Rest | null>,
   members: Members,
   now: number
 ): LiveRow => {
   const length = name === "Session" ? 5 * hour : 168 * hour;
-  const segments = [...keys].map(([key, cooling]) =>
-    segment(members.get(key) ?? [], length, now, cooling)
+  const segments = [...keys.keys()].map((key) =>
+    segment(members.get(key) ?? [], length, now)
   );
+  const rests = [...keys.values()];
   const valid = segments.filter(isRead);
   const measured = valid.length;
   const first = Math.min(...valid.map((v) => v.reset));
@@ -163,6 +161,10 @@ const pool = (
   return {
     name,
     segments,
+    readings: segments.map((part, position) => ({
+      at: isRead(part) ? part.at : null,
+      rest: rests[position] ?? null,
+    })),
     measured,
     balance:
       measured === 0
@@ -183,22 +185,13 @@ export const personalLimits = (
   const groups = Map.groupBy(accounts.filter(isServing), (a) => a.kind);
   return [...groups].map(([provider, active]) => {
     if (!limitsRead(provider)) {
-      return {
-        provider,
-        rows: [],
-        readings: [],
-        accounts: active.length,
-        tracked: false,
-      };
+      return { provider, rows: [], readings: [], read: false };
     }
     // Accounts that share an allowance rest only when none of them can use it.
-    const keys = new Map<string, boolean>();
+    const keys = new Map<string, Rest | null>();
     for (const account of active) {
       const key = allowanceOf(account);
-      keys.set(
-        key,
-        (keys.get(key) ?? true) && coolingUntil(account, now) !== null
-      );
+      keys.set(key, keys.get(key) === null ? null : restOf(account, now));
     }
     const windows: Windows = new Map();
     for (const account of active) {
@@ -213,13 +206,10 @@ export const personalLimits = (
       const figures = windows.get(name);
       return figures === undefined ? [] : [pool(name, keys, figures, now)];
     });
-    const readings = [...keys.values()].flatMap((cooling, position) => {
-      const times = rows.flatMap(({ segments }) => {
-        const part = segments[position];
-        return part !== undefined && isRead(part) ? [part.at] : [];
-      });
-      return times.length === 0 ? [] : [{ at: Math.max(...times), cooling }];
+    const readings = [...keys.values()].map((rest, position) => {
+      const times = rows.flatMap((row) => row.readings[position]?.at ?? []);
+      return { at: times.length === 0 ? null : Math.max(...times), rest };
     });
-    return { provider, rows, readings, accounts: keys.size, tracked: true };
+    return { provider, rows, readings, read: true };
   });
 };

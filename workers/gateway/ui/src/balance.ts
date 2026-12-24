@@ -1,6 +1,6 @@
 // The words of "Where new conversations go": each account's share and why, how the lab is run, and
 // when the shares were worked out. Read only from gateway::balance::explain.
-import { agoText } from "./format.ts";
+import { agoText, leftText } from "./format.ts";
 import { durationText } from "./limits.ts";
 import type {
   BalanceAccount,
@@ -33,10 +33,10 @@ export const reasonText = (
   even: boolean,
   now: number,
   when: When,
-  tracked = true
+  limitsRead = true
 ): string => {
   const left =
-    account.left === undefined ? "" : `${percent(account.left)} left`;
+    account.left === undefined ? "" : `${leftText(account.left * 100)} left`;
   const until =
     account.until === undefined ? "" : ` until ${when(account.until)}`;
   const resets =
@@ -50,7 +50,7 @@ export const reasonText = (
         ? "another account has no reading yet: an even share"
         : `${left}, but another account has no reading yet: an even share`,
     "no-reading": () =>
-      `${tracked ? "no reading yet" : "limits not tracked"}: ${even ? "an even share" : "the average share"}`,
+      `${limitsRead ? "no reading yet" : "limits not read"}: ${even ? "an even share" : "the average share"}`,
     off: () => "turned off: none",
     pinned: () => `pinned at ${percent(account.share)}`,
     reading: () => `${left}${resets}: ${portionText(account.share)}`,

@@ -1,9 +1,9 @@
 import { useAtomValue } from "iii-effect-ui/react";
 
 import { providerName } from "../format.ts";
-import { durationText, LIMITS_NOT_TRACKED, READING_OLD_MS } from "../limits.ts";
-import { ageText, coolingText, exactAgeText } from "../reading-age.ts";
-import { dayText } from "../resets.ts";
+import { LIMITS_NOT_READ, READING_OLD_MS } from "../limits.ts";
+import { ageText, detailAgeText, restingText } from "../reading-age.ts";
+import { dateText, untilText } from "../when.ts";
 import {
   amount,
   LimitButton,
@@ -12,7 +12,6 @@ import {
   tone,
 } from "./limit-parts.tsx";
 import { liveLimits } from "./limit-state.ts";
-import { segmentsRead } from "./live-limits.ts";
 import type { LiveGroup, LiveRow } from "./live-limits.ts";
 
 interface BarProps {
@@ -60,7 +59,7 @@ const Detail = ({ row, now, reserve }: BarProps) => {
   if (!balance) {
     return "Waiting for the next reading.";
   }
-  const age = exactAgeText(segmentsRead(row), now);
+  const age = detailAgeText(row.readings, now);
   return (
     <>
       <span>
@@ -68,7 +67,7 @@ const Detail = ({ row, now, reserve }: BarProps) => {
         {segments.length} read{age !== null && ` · ${age}`}
       </span>
       <span>
-        Next reset {dayText(new Date(balance.reset).toISOString())} · +
+        Next reset {dateText(balance.reset)} · +
         {Number(balance.restored.toFixed(2))} points
       </span>
       <span>
@@ -92,35 +91,11 @@ const Detail = ({ row, now, reserve }: BarProps) => {
   );
 };
 
-/** The age every row with a figure shares, said once beside the lab's name. */
-const sharedAge = (rows: readonly LiveRow[], at: number) => {
-  const [first, ...others] = rows.flatMap((row) =>
-    row.balance === null ? [] : [ageText(segmentsRead(row), at)]
-  );
-  return first !== undefined && others.every((age) => age === first)
-    ? first
-    : null;
-};
-
-const LimitBar = ({
-  row,
-  now,
-  reserve,
-  groupAge,
-}: BarProps & { groupAge: string | null }) => {
+const LimitBar = ({ row, now, reserve }: BarProps) => {
   const { balance, name, segments, measured } = row;
-  const delay = balance ? balance.reset - now : 0;
-  const age = ageText(segmentsRead(row), now);
   const refilled = segments.includes("reset");
-  const note = [
-    balance && refilled && "Refilled, not read yet",
-    age !== groupAge && age,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   const prefix = segments.length > 1 ? "Next reset in" : "Resets in";
   const missing = refilled ? "Refilled, not read yet" : "No reading";
-  const countdown = delay < 60_000 ? "<1m" : durationText(delay);
   return (
     <LimitButton detail={<Detail row={row} now={now} reserve={reserve} />}>
       <span className="pool-live-caption">
@@ -132,11 +107,13 @@ const LimitBar = ({
           </span>
         )}
         <span className="pool-caption pool-live-reset">
-          {balance ? `${prefix} ${countdown}` : missing}
+          {balance ? `${prefix} ${untilText(balance.reset, now)}` : missing}
         </span>
       </span>
       <Track row={row} reserve={reserve} now={now} />
-      {note !== "" && <span className="pool-caption">{note}</span>}
+      {balance && refilled && (
+        <span className="pool-caption">Refilled, not read yet</span>
+      )}
     </LimitButton>
   );
 };
@@ -153,36 +130,33 @@ export const LiveBars = ({
   if (groups.length === 0) {
     return null;
   }
-  const untracked = groups.flatMap(({ provider, tracked }) =>
-    tracked ? [] : [providerName(provider)]
+  const unread = groups.flatMap(({ provider, read }) =>
+    read ? [] : [providerName(provider)]
   );
   return (
     <LimitSection
       caption={
-        untracked.length > 0
-          ? `${LIMITS_NOT_TRACKED}: ${untracked.join(", ")}`
+        unread.length > 0
+          ? `${LIMITS_NOT_READ}: ${unread.join(", ")}`
           : undefined
       }
     >
-      {groups.map(({ accounts, provider, readings, rows, tracked }) => {
-        if (!tracked) {
+      {groups.map(({ provider, read, readings, rows }) => {
+        if (!read) {
           return null;
         }
-        const groupAge = sharedAge(rows, at);
-        const cooling = coolingText(readings, accounts, at);
+        const age = ageText(
+          rows.flatMap((row) => row.readings),
+          at
+        );
+        const resting = restingText(readings, at);
         return (
-          <ProviderLimits key={provider} provider={provider} age={groupAge}>
+          <ProviderLimits key={provider} provider={provider} age={age}>
             {rows.length === 0 && <p className="pool-caption">No reading</p>}
             {rows.map((row) => (
-              <LimitBar
-                key={row.name}
-                groupAge={groupAge}
-                row={row}
-                now={at}
-                reserve={reserve}
-              />
+              <LimitBar key={row.name} row={row} now={at} reserve={reserve} />
             ))}
-            {cooling !== null && <p className="pool-caption">{cooling}</p>}
+            {resting !== null && <p className="pool-caption">{resting}</p>}
           </ProviderLimits>
         );
       })}

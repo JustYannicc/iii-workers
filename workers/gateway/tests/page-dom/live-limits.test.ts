@@ -234,12 +234,16 @@ test("an account that is cooling down is named on its own and never ages the oth
   ]);
   const text = section()?.textContent ?? "";
   assert.match(text, /1 of 3 cooling down, last read 4d 23h ago/u);
-  assert.equal(text.match(/4d 23h/gu)?.length, 1);
+  // Once under the bars and once in the week's own detail.
+  assert.equal(text.match(/4d 23h/gu)?.length, 2);
   assert.doesNotMatch(
     section()?.querySelector("h3")?.textContent ?? "",
     /ago/u
   );
-  assert.match(text, /3 of 3 read · 1m ago/u);
+  assert.match(
+    text,
+    /3 of 3 read · 1m ago · 1 of 3 cooling down, last read 4d 23h ago/u
+  );
   assert.match(
     container.querySelector("[data-weekly-gauges]")?.textContent ?? "",
     /Read1m ago · 1 of 3 cooling down, last read 4d 23h ago/u
@@ -256,6 +260,96 @@ test("several cooling accounts read at different times say which age is the olde
     section()?.textContent ?? "",
     /2 of 3 cooling down, oldest read 3d 1h ago/u
   );
+});
+
+test("used-up and refused accounts are named too, and never age the others", async () => {
+  const usedUp = await start(() => [
+    account("a", win("7d", 60)),
+    ...readBefore(119, account("spent", win("7d", 0))),
+  ]);
+  const text = usedUp.section()?.textContent ?? "";
+  assert.match(text, /1 of 2 used up, last read 4d 23h ago/u);
+  assert.equal(text.match(/oldest/gu), null);
+});
+
+test("an account that is cooling down counts even when it was never read", async () => {
+  const { section } = await start(() => [
+    account("a", win("7d", 60)),
+    ...resting(30, account("b", win("7d", 0))),
+    ...resting(30, account("c")),
+  ]);
+  assert.match(
+    section()?.textContent ?? "",
+    /2 of 3 cooling down, last read 1d 6h ago/u
+  );
+});
+
+test("a dial whose accounts are all cooling down still says when they were read", async () => {
+  const { container } = await start(() =>
+    resting(0.5, account("a", win("7d", 20)))
+  );
+  assert.match(
+    container.querySelector("[data-weekly-gauges]")?.textContent ?? "",
+    /Read1 of 1 cooling down, last read 30m ago/u
+  );
+});
+
+test("the age stands beside the lab's name also when its rows were read at different times", async () => {
+  const { section } = await start(() => [
+    account("a", win("5h", 80), win("7d", 60)),
+    ...readBefore(26, account("b", win("7d", 40))),
+  ]);
+  const block = section();
+  assert.match(
+    block?.querySelector("h3")?.textContent ?? "",
+    /oldest read 1d 2h ago/u
+  );
+  assert.equal(block?.textContent?.match(/oldest read/gu)?.length, 1);
+});
+
+test("the dial, the bars and the table show one figure, never more than is left", async () => {
+  const { container, section } = await start(() => [
+    account("a", win("7d", 58)),
+    account("b", win("7d", 21)),
+  ]);
+  assert.match(section()?.textContent ?? "", /Weekly39%/u);
+  assert.equal(
+    container.querySelector(".pool-gauge-value span")?.textContent,
+    "39%"
+  );
+  assert.equal(
+    container.querySelector(".pool-weekly-percent")?.textContent,
+    "39%"
+  );
+  assert.doesNotMatch(container.textContent ?? "", /40%/u);
+});
+
+test("an account says how long until its limits reset, without a weekday", async () => {
+  const { container } = await start(() => [
+    account("a", win("7d", 58, 6 * 24 * 60 * minute + 120 * minute)),
+  ]);
+  const row = container.querySelector(".gateway-ui-account");
+  assert.match(row?.textContent ?? "", /58% left · resets in 6d 2h/u);
+  assert.match(
+    container.querySelector(".pool-capacity-row")?.textContent ?? "",
+    /resets in 6d 2h/u
+  );
+});
+
+test("a five-hour limit read a day ago is over, whatever reset it names", async () => {
+  const { container, section } = await start(() =>
+    readBefore(26, account("a", win("7d", 60), win("5h", 38)))
+  );
+  const row = container.querySelector(".gateway-ui-account");
+  assert.match(row?.textContent ?? "", /5-hourreset since this reading/u);
+  for (const place of [
+    row,
+    section(),
+    container.querySelector(".pool-capacity"),
+  ]) {
+    assert.ok(place);
+    assert.doesNotMatch(place.textContent ?? "", /38%/u);
+  }
 });
 
 test("a lab with one limit shows its age beside the name, like a lab with two", async () => {
@@ -275,7 +369,7 @@ const unread = (kind: string): Account => ({
   limits: { signals: {}, windows: [] },
 });
 
-test("labs whose limits are not tracked are named instead of left out", async () => {
+test("labs whose limits are not read are named instead of left out", async () => {
   const { section } = await start(() => [
     account("a", win("7d", 60)),
     unread("xai"),
@@ -283,7 +377,7 @@ test("labs whose limits are not tracked are named instead of left out", async ()
   ]);
   assert.match(
     section()?.textContent ?? "",
-    /Limits not tracked: xAI, Antigravity/u
+    /Limits not read: xAI, Antigravity/u
   );
   assert.equal(section()?.querySelectorAll("h3").length, 1);
 });
