@@ -761,11 +761,6 @@ const secretField = () =>
   [
     ...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input'),
   ].find(({ type, value }) => type !== "checkbox" && value === "");
-/** How often the page read the saved apps. */
-const readsOf = ({ client }: Page) =>
-  client.calls.filter(
-    ({ functionId }) => functionId === "connect::clients::list"
-  ).length;
 
 test("the app's form keeps its app and what is typed when another app comes, and stays closed once its own is gone", async () => {
   const asksFirst: ServiceEntry = {
@@ -781,7 +776,10 @@ test("the app's form keeps its app and what is typed when another app comes, and
   };
   const own = { ...appOf("music"), accounts_bound: [] };
   const other = { ...own, client_ref: "other", default: false, name: "Other" };
-  const world: World & { clients: readonly ClientEntry[] } = {
+  const world: World & {
+    clients: readonly ClientEntry[];
+    services: readonly ServiceEntry[];
+  } = {
     accounts: [
       home("music", {
         ...lostSecret,
@@ -798,28 +796,33 @@ test("the app's form keeps its app and what is typed when another app comes, and
   const field = secretField();
   assert.ok(field);
   field.value = "typed so far";
-  const reread = async (clients: readonly ClientEntry[]) => {
+  /** The lists are read again, and on the page: the service has another name in each. */
+  const reread = async (name: string, clients: readonly ClientEntry[]) => {
     world.clients = clients;
-    const before = readsOf(page);
+    world.services = [{ ...asksFirst, name, suite_name: name }];
     await act(async () => {
       await page.client.fire("connect::accounts::on-checks-finished", {});
     });
-    await vi.waitFor(async () => {
-      await act(async () => {
-        await Promise.resolve();
-      });
-      assert.ok(readsOf(page) > before);
-    });
+    // The page reads at most once a second.
+    await vi.waitFor(
+      async () => {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        assert.ok(page.lines().some((line) => line.startsWith(name)));
+      },
+      { timeout: 5000 }
+    );
   };
-  await reread([own, other]);
+  await reread("Songs", [own, other]);
   assert.match(form() ?? "no dialog", /^Edit Work/u);
   assert.ok(document.contains(field));
   assert.equal(field.value, "typed so far");
-  await reread([other]);
+  await reread("Tunes", [other]);
   await vi.waitFor(() => {
     assert.equal(form(), undefined);
   });
-  await reread([own]);
+  await reread("Hits", [own]);
   assert.equal(form(), undefined);
 });
 
