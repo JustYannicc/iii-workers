@@ -21,7 +21,7 @@ const SHARD_SIZE = 10;
 const MAX_SHARDS = 6;
 // A package's seconds when test-weights.json does not list it, and the tests of scripts/.
 const DEFAULT_SECONDS = 3;
-const SCRIPTS_SECONDS = 5;
+const SCRIPTS_SECONDS = 45;
 const SECONDS: Readonly<Record<string, number>> = weights;
 // Packages whose tests need Python: their shard gets uv. Anki's environment is made by CI's own
 // step (`pnpm --filter anki python`); provider-sherpa's test script makes its own.
