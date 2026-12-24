@@ -73,12 +73,16 @@ const invalidTerms = (w: Counter, name: string, observedAt: number) =>
 
 const invalidReset = (
   { resetAt, observedAt, periodMs }: Counter,
-  now: number
+  now: number,
+  mayEndLate = false
 ) =>
   resetAt !== null &&
   (!Number.isSafeInteger(resetAt) ||
     resetAt <= now ||
-    resetAt - observedAt > (periodMs ?? 0));
+    (!mayEndLate && resetAt - observedAt > (periodMs ?? 0)));
+
+const invalidBalance = ({ remaining }: Counter) =>
+  !Number.isSafeInteger(remaining) || remaining < 0 || remaining > 10_000;
 
 interface ReportedLimits {
   readonly provider: string;
@@ -121,20 +125,20 @@ const codexWeekAlone = ({ windows, observedAt }: ReportedLimits) => {
     week !== undefined &&
     /^[a-z][a-z0-9-]{0,47}-secondary$/u.test(week.bucket) &&
     week.resetAt !== null &&
+    !invalidReset(week, week.observedAt, true) &&
     !invalidTerms(week, "secondary", observedAt)
   );
 };
 
 // Only the proxy can attest to a plan without a session limit, and only its
 // Claude reader to a balance without a reset time.
-// Check every counter, including those a model-specific route may omit. Leave
-// their clocks to selection: a week that has just begun can end moments late,
-// and refusing its row here would refuse the inventory of the whole pool.
+// Check every counter, including those a model-specific route may omit.
+// A week that has just begun can end moments late. Selection keeps such an
+// account out. Refusing its row here would refuse the whole pool, so accept
+// it from a plan without a session, as from one whose limits are all dated.
 export const validUndatedLimits = (route: ReportedLimits) => {
-  if (
-    route.noSession !== true &&
-    !route.windows.some((w) => w.resetAt === null)
-  ) {
+  const weekly = route.noSession === true;
+  if (!weekly && !route.windows.some((w) => w.resetAt === null)) {
     return completeDatedLimits(route);
   }
   if (route.billing !== "quota" || route.quotaScope !== undefined) {
@@ -162,19 +166,15 @@ export const validUndatedLimits = (route: ReportedLimits) => {
       !names.has(name) ||
       seen.has(name) ||
       w.shared !== first.shared ||
-      !Number.isSafeInteger(w.remaining) ||
-      w.remaining < 0 ||
-      w.remaining > 10_000 ||
-      invalidTerms(w, name, route.observedAt)
+      invalidBalance(w) ||
+      invalidTerms(w, name, route.observedAt) ||
+      invalidReset(w, w.observedAt, weekly)
     ) {
       return false;
     }
     seen.add(name);
   }
-  return (
-    seen.has("five_hour") !== (route.noSession === true) &&
-    seen.has("seven_day")
-  );
+  return seen.has("five_hour") !== weekly && seen.has("seven_day");
 };
 
 // A zero must belong exclusively to a different family. The live caller

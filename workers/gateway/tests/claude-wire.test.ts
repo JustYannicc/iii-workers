@@ -12,6 +12,7 @@ import { validUndatedLimits } from "pool-routing/claude-windows";
 import { test } from "vitest";
 
 import { proxyClient } from "../src/proxy/client.ts";
+import { operatorBalanceCurrent } from "../src/team/checked-quota-sampling.ts";
 import { draftInventory } from "../src/team/draft-inventory.ts";
 import { agrees, decodeInventory } from "../src/team/operator-inventory.ts";
 import { route, sonnet } from "./claude-routes.ts";
@@ -195,6 +196,10 @@ test("a week that ends moments late leaves the other accounts usable", async () 
     const [week] = row.windows;
     assert.ok(week);
     assert.ok(!validWindowReadings(row, input));
+    // Sampling takes the reading, as it does from an account with both limits.
+    assert.ok(
+      operatorBalanceCurrent(row, input.now, input.now, input.maxAgeMs)
+    );
     assert.ok(
       validWindowReadings(
         { ...row, windows: [{ ...week, resetAt: end }] },
@@ -235,6 +240,7 @@ test("a Codex week without a short limit needs the reader's confirmation", () =>
     { ...only, windows: [short] },
     { ...only, windows: [{ ...week, bucket: "one-primary" }] },
     { ...only, windows: [{ ...week, resetAt: null }] },
+    { ...only, windows: [{ ...week, resetAt: week.observedAt }] },
     { ...only, windows: [{ ...week, periodMs: short.periodMs }] },
     { ...only, windows: [week, { ...week, bucket: "one-extra" }] },
     { ...only, provider: "lab" },
