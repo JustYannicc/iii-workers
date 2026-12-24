@@ -316,6 +316,23 @@ test("what cannot be turned on now is shown off, and never asked for", () => {
   );
 });
 
+test("a service that is on is turned off though an old entry still says it was left out", () => {
+  const google = suite("google");
+  const row: AccountRow = {
+    ...accountOf("google"),
+    choice: {
+      cannot: [],
+      leftOut: ["google-drive"],
+      on: ["gmail", "google-drive"],
+      withheld: [],
+    },
+    turnOn: [],
+  };
+  assert.deepEqual(leftOutNow(google, row, ["google-drive"]), ["google-drive"]);
+  // The person changed nothing: the old entry alone is no choice to send.
+  assert.equal(leftOutNow(google, row, []), undefined);
+});
+
 test("a working account says the day it ends, and offers a new sign-in only where one helps", () => {
   const now = new Date();
   const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5, 12);

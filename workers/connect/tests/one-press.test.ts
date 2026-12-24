@@ -1377,6 +1377,64 @@ test("of two tabs that ask for the same, the one that declines does not call mis
   );
 });
 
+test("a second tab for a new account never turns on again what was taken out since", async () => {
+  await world()(
+    Effect.gen(function* overtakenTab() {
+      provider.person = { email: "u-ada@example.com", id: "u-ada" };
+      const input = {
+        account: "ada",
+        left_out: ["files"],
+        service: "mail",
+        services: ["mail", "projects"],
+      };
+      const one = yield* opens(input);
+      const two = yield* opens(input);
+      const signIns = yield* SignIns;
+      const first = yield* signIns.finish(provider.consent(one.url));
+      assert.ok(first.next !== undefined);
+      yield* signIns.finish(provider.consent(first.next.url));
+      yield* adaLeavesOut("projects");
+      assert.deepEqual(yield* accountsOf("google-cloud"), []);
+      const done = yield* signIns.finish(provider.consent(two.url));
+      assert.equal(done.next, undefined);
+      assert.deepEqual(done.withheld, []);
+      const shown = yield* shownIn("google");
+      assert.equal(shown.left_out?.includes("projects"), true);
+      assert.equal(shown.withheld, undefined);
+      assert.deepEqual(yield* accountsOf("google-cloud"), []);
+    })
+  );
+});
+
+test("what a second tab was not given stays the person's choice where they took it out since", async () => {
+  await world()(
+    Effect.gen(function* notGiven() {
+      provider.person = { email: "u-ada@example.com", id: "u-ada" };
+      const input = {
+        account: "ada",
+        service: "mail",
+        services: ["mail", "files"],
+      };
+      const one = yield* opens(input);
+      const two = yield* opens(input);
+      const three = yield* opens(input);
+      const signIns = yield* SignIns;
+      yield* signIns.finish(provider.consent(one.url));
+      yield* adaLeavesOut("files");
+      provider.withhold = ["files.read"];
+      const done = yield* signIns.finish(provider.consent(two.url));
+      provider.withhold = [];
+      assert.deepEqual(done.withheld, []);
+      const shown = yield* shownIn("google");
+      assert.equal(shown.left_out?.includes("files"), true);
+      assert.equal(shown.withheld, undefined);
+      // One begun before it was taken out does not turn it on either.
+      yield* signIns.finish(provider.consent(three.url)).pipe(Effect.exit);
+      assert.deepEqual(yield* onIn("google", "ada"), ["mail"]);
+    })
+  );
+});
+
 test("a grant kept apart is signed in again alone, for the account it is, with no choosing", async () => {
   await world()(
     Effect.gen(function* again() {

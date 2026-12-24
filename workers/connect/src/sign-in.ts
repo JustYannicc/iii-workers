@@ -614,16 +614,24 @@ const madeByAnother = Effect.fnUntraced(function* madeByAnother(
     return;
   }
   const listed = yield* listedWith(suiteOf(attempt.service));
-  yield* updateAccount(theirs, (current) =>
-    sameAccount(current, theirs)
+  yield* updateAccount(theirs, (current) => {
+    // What the person took out since this one began is their later word, whatever it asked for.
+    const out = takenOut(attempt.leftOutThen, [current]);
+    return sameAccount(current, theirs)
       ? rechosen(current, {
-          asked: attempt.services.map(({ id }) => id),
-          leftOut: keptOut(current, attempt.leftOut, listed),
+          asked: attempt.services.flatMap(({ id }) =>
+            out.includes(id) ? [] : [id]
+          ),
+          leftOut: keptOut(
+            current,
+            withTakenOut(attempt.leftOut, attempt.leftOutThen, current),
+            listed
+          ),
           notFor: cannot.map(({ id }) => id),
           on: Object.keys(onOf(current)),
         })
-      : current
-  ).pipe(
+      : current;
+  }).pipe(
     Effect.catchDefect((defect) =>
       Effect.logWarning(
         `what a person left out at a sign-in was not kept: ${failureKind(Cause.fail(defect))}`
@@ -1331,12 +1339,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           // works is still only what a check of it says.
           yield* checkSoon(record);
           const has = onOf(record);
+          const out = takenOut(attempt.leftOutThen, [record]);
           return {
             overtaken: true,
             record,
             service,
             withheld: left
-              .filter(({ id }) => !Object.hasOwn(has, id))
+              .filter(({ id }) => !Object.hasOwn(has, id) && !out.includes(id))
               .map(({ name }) => name),
           } as const;
         }

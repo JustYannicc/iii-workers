@@ -119,7 +119,9 @@ export const leftOutNow = (
     ),
     ...row.choice.on.filter((id) => unticked.includes(id)),
   ];
-  const before = new Set(row.choice.leftOut);
+  // One that is on is no longer left out, though the account may still say so.
+  const { on } = row.choice;
+  const before = new Set(row.choice.leftOut.filter((id) => !on.includes(id)));
   return next.length === before.size && next.every((id) => before.has(id))
     ? undefined
     : next;
