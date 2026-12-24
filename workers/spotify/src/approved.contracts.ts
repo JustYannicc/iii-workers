@@ -54,11 +54,14 @@ const THEN = {
     "Make PUBLIC: anyone with the link can open it, search finds it, it may show on your profile",
 } as const;
 
-/** What others lose by it. */
+/**
+ * What others lose by it. A private playlist closes to everybody who was not invited, whether they had
+ * its link or had saved it (https://support.spotify.com/us/article/playlist-privacy-and-access/).
+ */
 const NO_LONGER = {
   collaborative: "; others can no longer change it",
   private: "",
-  public: "; others with only the link no longer can open it",
+  public: "; others no longer can open it, by its link or from their library",
 } as const;
 
 /** The input of the change, held to the line the person reads. */
@@ -106,7 +109,12 @@ export const setPlaylistAccess = defineFunction({
   output: Schema.Struct({ access: Access, id: Playlist.fields.id }),
 });
 
-/** The input of the change, held to the line the person reads. */
+/**
+ * The input of the change, held to the line the person reads. Spotify's help gives back a playlist "you
+ * deleted" and speaks of those one created (https://support.spotify.com/us/article/save-recover-playlists/),
+ * its API page calls that following it again
+ * (https://developer.spotify.com/documentation/web-api/concepts/playlists): so it may work here, or not.
+ */
 export const followedRemoval = asked(
   Schema.Struct({
     account,
@@ -123,7 +131,7 @@ export const followedRemoval = asked(
           { account: named }
         )
       : approvalLine(
-          line`Take the Spotify playlist ${cutSized(name_now)} out of your library. It is somebody else's: Spotify does not give it back, and a private one may not open for you again`,
+          line`Take the Spotify playlist ${cutSized(name_now)} out of your library. It is somebody else's: Spotify may not give it back, and a private one may not open for you again`,
           { account: named, id }
         )
 );
@@ -131,7 +139,7 @@ export const followedRemoval = asked(
 export const removeFollowedPlaylist = defineFunction({
   approvalDescribe: describeId({ id: REMOVE_FOLLOWED }),
   description:
-    "Takes a playlist that belongs to somebody else out of a Spotify account's library, or one Spotify does not name to apps, such as some it makes itself. Spotify gives back only the person's own, and one that is private may not open for them again, so it runs only after the person approves exactly this call.",
+    "Takes a playlist that belongs to somebody else out of a Spotify account's library, or one Spotify does not name to apps, such as some it makes itself. Spotify says of the person's own alone that it gives them back, and one that is private may not open for them again, so it runs only after the person approves exactly this call.",
   error: Schema.Union([Failure, NeedsPersonApproval, NotWhatWasApproved]),
   id: REMOVE_FOLLOWED,
   input: followedRemoval.input,

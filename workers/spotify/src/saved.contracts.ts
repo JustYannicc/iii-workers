@@ -136,7 +136,7 @@ export const removeFromLibrary = defineFunction({
   ...REMOVE,
   approvalDescribe: describeId(REMOVE),
   description:
-    "Takes tracks, albums, shows or episodes out of a Spotify account's library, once the person approved exactly this call. When each was saved is lost for good: Spotify takes no date with what is saved, so saving one again gives it a new one and another place, such as in Liked Songs. When it fails with ServiceUnavailable or UnexpectedAnswer it may have happened all the same: look with spotify::library::check before asking again.",
+    "Takes tracks, albums, shows or episodes out of a Spotify account's library, once the person approved exactly this call. When each was saved is lost for good: Spotify takes no date with what is saved, so saving one again gives it a new one and another place, such as in Liked Songs. A show that is taken out is no longer followed. When it fails with ServiceUnavailable or UnexpectedAnswer it may have happened all the same: look with spotify::library::check before asking again.",
   error: Schema.Union([Failure, NeedsPersonApproval, NotWhatWasApproved]),
   input: removal.input,
   onBehalf: "deletes_for_good",

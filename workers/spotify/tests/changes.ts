@@ -54,12 +54,12 @@ export const changes: readonly Change[] = [
   setting(
     "public",
     "private",
-    `${PRIVATE}; others with only the link no longer can open it`
+    `${PRIVATE}; others no longer can open it, by its link or from their library`
   ),
   setting(
     "public",
     "collaborative",
-    `${SHARED}; others with only the link no longer can open it`
+    `${SHARED}; others no longer can open it, by its link or from their library`
   ),
   setting(
     "collaborative",
